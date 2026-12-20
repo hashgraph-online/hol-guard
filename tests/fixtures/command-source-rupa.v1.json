@@ -1192,8 +1192,10 @@
         "command.rupa"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
-      "id": "force-nohup-not-unwrapped",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "force-nohup",
       "rule_id": "command.rupa.force"
     },
     {

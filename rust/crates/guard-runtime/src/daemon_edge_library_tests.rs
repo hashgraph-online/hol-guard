@@ -291,7 +291,7 @@ fn a_stalled_evidence_submission_retires_the_library_without_retrying() {
         Ok(json!("settled"))
     );
     let deadline = Instant::now() + Duration::from_secs(5);
-    while stalled.evidence_bytes.load(Ordering::SeqCst) != 0 {
+    while has_pending_evidence(&config) {
         assert!(
             Instant::now() < deadline,
             "stalled evidence retained the queue"

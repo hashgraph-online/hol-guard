@@ -3077,6 +3077,40 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
     ] })
   ] });
 }
+function OwnerCode({ fingerprint }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "my-3 block rounded-lg bg-white p-3 text-sm leading-6 text-slate-900", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block max-w-[20ch]", children: fingerprint.match(/.{4}/g)?.join(" ") }) });
+}
+function OwnerCheck({ received, name, expiresAt, fingerprint, confirmed, disabled, onConfirm }) {
+  const heading = reactExports.useRef(null);
+  reactExports.useEffect(() => {
+    if (received) heading.current?.focus();
+  }, [received]);
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-lg bg-surface-2 p-4 text-sm text-slate-700", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { ref: heading, tabIndex: -1, className: "text-lg font-semibold text-brand-dark", children: "Check the owner’s code" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1", children: [
+      "Unverified Cluster · ",
+      /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all font-semibold", children: name })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+      "Expires ",
+      new Date(expiresAt).toLocaleString()
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3", children: "Call the owner on a number you trust. Ask them to read their code aloud. If any group differs, stop and discard the invite." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(OwnerCode, { fingerprint }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-3 font-medium text-brand-dark", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "input",
+        {
+          type: "checkbox",
+          checked: confirmed,
+          disabled,
+          onChange: (event) => onConfirm(event.target.checked)
+        }
+      ),
+      "Every group matches the owner’s code."
+    ] })
+  ] });
+}
 function InviteCheck({ checking, waiting, disabled, onCheck }) {
   let label2 = "Check for invite";
   if (checking) label2 = "Checking…";
@@ -3317,7 +3351,7 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
           onCheck: () => void checkInvite()
         }
       ),
-      received ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: labelClass, children: "Invite received. Verify the owner before joining." }) : pending !== "check" && /* @__PURE__ */ jsxRuntimeExports.jsx(
+      !received && pending !== "check" && /* @__PURE__ */ jsxRuntimeExports.jsx(
         TransferInput,
         {
           id: "network-invite",
@@ -3335,32 +3369,18 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
       ),
       inviteText && !invite ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/80", role: "status", children: "Paste the complete invite from the owner." }) : null,
       invite && expired ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/80", role: "status", children: "This invite has expired. Ask the owner for a fresh one." }) : null,
-      invite && profiles && !pending && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { cloudProfile: profiles.cloudProfile, inviteExpired: expired, onInviteSetup }) }),
-      invite && !expired ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "my-3 rounded-lg bg-surface-2 p-3", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: labelClass, children: [
-          "Unverified Cluster · ",
-          /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all", children: invite.display_name })
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-700", children: [
-          "Expires ",
-          new Date(expiresAt).toLocaleString()
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-slate-700", children: "Call the owner using a number you already trust. Compare every group of this fingerprint. If any differ, stop and discard the invite." }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "mt-2 block break-words text-xs", children: invite.owner_fingerprint_sha256.match(/.{4}/g)?.join(" ") }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "mt-3 flex items-start gap-2 text-sm text-brand-dark", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "input",
-            {
-              type: "checkbox",
-              className: "mt-1",
-              checked: confirmed,
-              disabled: busy,
-              onChange: (event) => setConfirmed(event.target.checked)
-            }
-          ),
-          "The full owner fingerprint matches."
-        ] })
-      ] }) : null,
+      invite && !expired && /* @__PURE__ */ jsxRuntimeExports.jsx(
+        OwnerCheck,
+        {
+          received,
+          name: invite.display_name,
+          expiresAt,
+          fingerprint: invite.owner_fingerprint_sha256,
+          confirmed,
+          disabled: busy,
+          onConfirm: setConfirmed
+        }
+      ),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: !invite || !confirmed || expired || busy, onClick: () => void join(), children: pending === "join" ? "Verifying invite…" : "Join verified Cluster" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => {
@@ -3372,7 +3392,8 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
           setReceived(false);
           setWaiting(false);
         }, children: "Stop and discard" })
-      ] })
+      ] }),
+      invite && profiles && !pending && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { cloudProfile: profiles.cloudProfile, inviteExpired: expired, onInviteSetup }) })
     ] }),
     error ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-brand-dark", role: "alert", children: error }) : null
   ] });
@@ -3465,8 +3486,8 @@ function NetworkInvitePanel({ networkId, name }) {
         /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer font-medium", children: "Share the invite manually" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "network-signed-invite", label: "Signed invite", value: JSON.stringify(prepared.invite) })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-slate-700", children: "Compare every group with the member over a trusted call." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "block text-sm", children: prepared.invite.owner_fingerprint_sha256.match(/.{4}/g)?.join(" ") }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-slate-700", children: "On a trusted call, read this code to the member. Ask them to check every group before joining." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(OwnerCode, { fingerprint: prepared.invite.owner_fingerprint_sha256 }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-brand-dark/80", children: "If the Cluster already has members, send them this membership update so they can continue receiving messages." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "network-membership-update", label: "Membership update", value: JSON.stringify(prepared.membershipUpdate) }),
       !prepared.relayQueued ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-sm text-brand-dark", role: "status", children: "The relay queue is full. Share this membership update with existing members." }) : null,

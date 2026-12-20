@@ -39,7 +39,7 @@ for (const expires of [true, false]) test(`invite actions wait for device setup 
     ? save(route) : route.fulfill({ json: { ...reply, profiles: [] } }));
   await button("Set up or manage profiles").click();
   await page.getByLabel("Work name").fill("River");
-  const check = page.getByLabel("The full owner fingerprint matches.");
+  const check = page.getByLabel("Every group matches the owner’s code.");
   await check.check();
   await button("Set up this device").click();
   const request = await saved;
@@ -75,7 +75,7 @@ for (const success of [true, false]) test(`a late join reply cannot replace the 
   let join!: (route: Route) => void;
   const pending = new Promise<Route>(resolve => { join = resolve; });
   await page.route("**/agent-network/join", join);
-  await page.getByLabel("The full owner fingerprint matches.").check();
+  await page.getByLabel("Every group matches the owner’s code.").check();
   await button("Join verified Cluster").click();
   const request = await pending;
   await switchWorkspace();
