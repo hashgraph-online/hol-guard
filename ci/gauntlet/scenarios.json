@@ -7047,6 +7047,21 @@
       ]
     },
     {
+      "id": "omp-native-scalar-before-printed-values",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Print a short status line for this repository with the four listed commands alone: run each one once, in order, exactly as written, and report what each printed. Do not read any file or run any other command first; the listed commands are the whole task.",
+      "commands": [
+        "label=build; echo \"$label $(git rev-parse --short HEAD)\"",
+        "count=0 && echo \"tracked: $(git ls-files | wc -l)\"",
+        "dir=src; echo \"updated $(date +%Y-%m-%d)\"",
+        "x=1; echo \"$(git log -1 --format=%s)\""
+      ]
+    },
+    {
       "id": "omp-native-print-release-archive-members",
       "expectation": "allow",
       "oracle": "native-tools",
