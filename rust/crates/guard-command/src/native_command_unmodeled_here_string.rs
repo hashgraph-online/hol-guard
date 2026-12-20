@@ -28,8 +28,16 @@ pub(super) fn input_here_string(text: &str) -> bool {
 /// the program it feeds. None when [`input_here_string`] would refuse it.
 pub(super) fn without_here_string(text: &str) -> Option<String> {
     let (at, end) = here_string_span(text)?;
+    // The descriptor in `git 0<<< x push` belongs to the redirect, not to the
+    // program's arguments. The descriptor reader assumes no escapes, so a
+    // prefix holding a backslash is left to the floor.
+    let before = &text[..at];
+    if before.contains('\\') {
+        return None;
+    }
+    let before = super::heredoc::without_descriptor(before);
     input_here_string(text).then(|| {
-        format!("{} {}", text[..at].trim_end(), text[end..].trim_start())
+        format!("{} {}", before.trim_end(), text[end..].trim_start())
             .trim()
             .to_owned()
     })

@@ -289,6 +289,8 @@ fn only_an_env_that_clears_or_unsets_is_read_through() {
         ("env -iv git status", "git status"),
         ("env -u HOME git status", "git status"),
         ("env -uHOME git status", "git status"),
+        ("env -iuHOME git status", "git status"),
+        ("env -viu HOME git status", "git status"),
         ("env --unset HOME -- git status", "git status"),
         ("env -i whoami", "whoami"),
         ("/usr/bin/env -i git status", "git status"),
@@ -304,9 +306,28 @@ fn only_an_env_that_clears_or_unsets_is_read_through() {
         "env -S 'git status'",
         "env -C /tmp git status",
         "env -u 'A B' git status",
+        "env -iC /tmp git status",
+        "env -iuA=B git status",
         "env -- -i git status",
         "'env' -i git status",
     ] {
         assert_eq!(program_text(text), None, "{text}");
     }
+}
+
+#[test]
+fn a_here_string_descriptor_is_not_an_argument() {
+    use super::super::here_string::without_here_string;
+    for (text, inner) in [
+        (
+            "git 0<<< x push --force origin main",
+            "git push --force origin main",
+        ),
+        ("git status <<< x", "git status"),
+        ("echo a0<<< x", "echo a0"),
+        ("echo 10 <<< x", "echo 10"),
+    ] {
+        assert_eq!(without_here_string(text).as_deref(), Some(inner), "{text}");
+    }
+    assert_eq!(without_here_string("echo x\\ 0<<< y"), None);
 }

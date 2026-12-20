@@ -121,12 +121,19 @@ fn env_program(text: &str) -> Option<&str> {
             "-u" | "--unset" => strip_word(after, is_name)?,
             "--ignore-environment" | "--debug" => after,
             _ if word.starts_with("--unset=") && is_name(&word[8..]) => after,
-            _ if word.starts_with("-u") && is_name(&word[2..]) => after,
-            _ if word.len() > 1
-                && word.starts_with('-')
-                && word[1..].chars().all(|flag| matches!(flag, 'i' | 'v')) =>
-            {
-                after
+            // A short cluster reads like the launcher grammar: `-i` and `-v`
+            // stack, and `u` takes the rest of the cluster or the next word.
+            _ if word.len() > 1 && word.starts_with('-') && !word.starts_with("--") => {
+                let flags = &word[1..];
+                match flags.find(|flag| !matches!(flag, 'i' | 'v')) {
+                    None => after,
+                    Some(at) if flags[at..].starts_with('u') => match &flags[at + 1..] {
+                        "" => strip_word(after, is_name)?,
+                        name if is_name(name) => after,
+                        _ => return None,
+                    },
+                    Some(_) => return None,
+                }
             }
             _ => return plain_program(rest),
         };

@@ -407,7 +407,7 @@ pub(super) fn without_heredoc_bodies(text: &str) -> Option<String> {
 /// `before` never holds a backslash outside single quotes here, because
 /// [`plainly_unquoted`] refuses one, so every character this reads is
 /// unescaped.
-fn without_descriptor(before: &str) -> &str {
+pub(super) fn without_descriptor(before: &str) -> &str {
     let kept = before.trim_end_matches(|ch: char| ch.is_ascii_digit());
     if kept.len() == before.len() {
         return before;
