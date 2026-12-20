@@ -166,6 +166,7 @@ def test_lease_renews_only_near_expiry(tmp_path: Path, monkeypatch: pytest.Monke
     publisher = _publisher(tmp_path)
     clock = [1_000_000]
     monkeypatch.setattr(direct_lane, "_now_ms", lambda: clock[0])
+    monkeypatch.setattr(direct_lane, "write_posix_ack_natively", lambda *args, **kwargs: None)
     publisher._acked = True
     publisher._publish_direct_lane_ack({"generation": 3, "policy_digest": DIGEST})
     ack = publisher._direct_lane_ack_path()

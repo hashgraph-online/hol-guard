@@ -22,6 +22,7 @@ from .native_policy_snapshot_constants import (
     POSTURE_RETIREMENT_FEATURE,
     NativePolicySnapshotError,
 )
+from .native_policy_snapshot_direct_lane import DIRECT_LANE_OBSERVATIONS_FEATURE
 from .native_policy_snapshot_direct_lane_owner import (
     WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE,
     WORKSPACE_READINESS_LEASE_FEATURE,
@@ -134,11 +135,13 @@ def _publish_snapshot_v3(
     )
     master_key = b""
 
+    planned_consumer: str | None = None
+    planned_windows_consumer = False
     sent_consumer: str | None = None
-    windows_consumer_sent = False
+    normalize_lane = DIRECT_LANE_OBSERVATIONS_FEATURE in getattr(capabilities, "features", ())
 
     def make_head(features: frozenset[str]) -> tuple[bytearray, float]:
-        nonlocal sent_consumer, windows_consumer_sent
+        nonlocal planned_consumer, planned_windows_consumer
         publication_request = request
         # Count runtime selection and process startup against the shared
         # deadline: Rust starts the budget it is given only after launch.
@@ -176,30 +179,41 @@ def _publish_snapshot_v3(
                 "postures": dict(posture_authority),
                 "startup_build_budget_ms": startup_budget_ms,
             }
-        if direct_lane is not None:
+        if direct_lane is not None and (not normalize_lane or DIRECT_LANE_OBSERVATIONS_FEATURE in features):
             binding = dict(direct_lane)
             if WORKSPACE_READINESS_LEASE_FEATURE not in features:
                 binding.pop("workspace_readiness_lease", None)
             if WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE not in features:
                 binding.pop("windows_workspace_readiness_lease", None)
-            windows_consumer_sent = (
+            planned_windows_consumer = (
                 WINDOWS_EVIDENCE_CONSUMER_FEATURE in features
                 and "workspace_readiness_lease" not in direct_lane
                 and "evidence_consumer" in binding
             )
             if EVIDENCE_CONSUMER_FEATURE not in features or (
-                "workspace_readiness_lease" not in binding and not windows_consumer_sent
+                "workspace_readiness_lease" not in binding and not planned_windows_consumer
             ):
                 binding.pop("evidence_consumer", None)
             publication = binding.get("evidence_consumer")
-            sent_consumer = publication if isinstance(publication, str) else None
-            windows_consumer_sent = windows_consumer_sent and sent_consumer is not None
+            planned_consumer = publication if isinstance(publication, str) else None
             settings["direct_lane"] = binding
+            if normalize_lane:
+                settings["normalize_direct_lane"] = True
         push_budget = _PUBLISH_STARTUP_TIMEOUT_SECONDS if posture_authority is not None else publish_timeout
         lifetime = available_budget_ms / 1_000 + push_budget + 2 * _PUBLISH_STARTUP_TIMEOUT_SECONDS
         return _publish_head(settings, materialize_scope_request(publication_request, features)), lifetime
 
     def relay(payload: bytes, timeout_ms: int, resident_generation: int | None = None) -> bytes | None:
+        nonlocal sent_consumer
+        sent_consumer = None
+        if planned_consumer is not None:
+            envelope = _strict_json_loads_v3(payload)
+            request = envelope.get("request") if isinstance(envelope, dict) else None
+            if not isinstance(request, dict):
+                raise NativePolicySnapshotError("native_policy_snapshot_build_invalid")
+            binding = request.get("direct_lane")
+            if isinstance(binding, dict) and binding.get("evidence_consumer") == planned_consumer:
+                sent_consumer = planned_consumer
         if consumer_attempt is not None:
             consumer_attempt(sent_consumer, resident_generation)
         return client(
@@ -213,11 +227,11 @@ def _publish_snapshot_v3(
     def receipt(publication: object) -> None:
         if readiness_receipt is not None:
             readiness_receipt(publication)
-        if consumer_receipt is not None and sent_consumer is not None and not windows_consumer_sent:
+        if consumer_receipt is not None and sent_consumer is not None and not planned_windows_consumer:
             consumer_receipt(publication)
 
     def windows_receipt(publication: object) -> None:
-        if consumer_receipt is not None and windows_consumer_sent:
+        if consumer_receipt is not None and sent_consumer is not None and planned_windows_consumer:
             consumer_receipt(publication)
 
     try:

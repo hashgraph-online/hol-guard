@@ -126,16 +126,7 @@ fn render(
             .get("event_name")
             .and_then(Value::as_str)
             .ok_or("native_hook_render_invalid")?;
-        let workspace = params
-            .get("workspace")
-            .map(|value| {
-                value
-                    .as_str()
-                    .map(std::path::Path::new)
-                    .filter(|path| path.is_absolute())
-                    .ok_or("native_hook_render_invalid")
-            })
-            .transpose()?;
+        let workspace = structured_outage::workspace(params)?;
         return Ok(structured_outage::render(
             harness,
             event,
@@ -162,12 +153,25 @@ fn render(
     ) {
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
         let payload = object_of(params.get("payload")).ok_or("native_hook_render_invalid")?;
+        let workspace = structured_outage::workspace(params)?;
         let mut document = unavailable_event::render(harness, payload, params, store)?;
         if params.get("include_structured_outage") == Some(&Value::Bool(true)) {
             let event = document["event_name"]
                 .as_str()
                 .ok_or("native_hook_render_invalid")?;
-            if let Some(outage) = structured_outage::bound(harness, event, store) {
+            if let Some(outage) =
+                structured_outage::unavailable_event(harness, event, store, workspace)
+            {
+                let mut delivery = document
+                    .get("response")
+                    .and_then(Value::as_object)
+                    .ok_or("native_hook_render_invalid")?
+                    .clone();
+                delivery.extend(outage.clone());
+                document.insert(
+                    "structured_outage_response".to_owned(),
+                    Value::Object(delivery),
+                );
                 document.insert("structured_outage".to_owned(), Value::Object(outage));
             }
         }

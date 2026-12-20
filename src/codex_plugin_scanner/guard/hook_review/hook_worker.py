@@ -43,7 +43,7 @@ from ..native_policy_snapshot_constants import _PUBLISH_TIMEOUT_SECONDS
 from ..native_post_tool_evidence import PostToolEvidenceAttempt
 from ..native_runtime import NativeRuntimeStatus, native_runtime_status
 from ..native_runtime_status_share import share_verified_runtime_status
-from ..resident_evidence_dispatch import ResidentEvidenceDispatch, dispatch_hook_evidence
+from ..resident_evidence_dispatch import dispatch_hook_evidence
 from ..runtime.extension_control_runtime import current_extension_control_binding_digest
 from .hook_worker_native import HookWorkerNativeMixin
 from .hook_worker_readiness import prepare_workspace_policy, workspace_readiness_facts
@@ -96,7 +96,6 @@ class HookWorker(HookWorkerNativeMixin):
         workspace: Path | None = None,
         home_dir: Path | None = None,
         activity_writer: CommandActivityWriter | None = None,
-        evidence_dispatch: ResidentEvidenceDispatch | None = None,
         wait_for_native_policy: bool = True,
         publish_native_policy: bool = True,
         start_native_policy: bool = True,
@@ -108,9 +107,6 @@ class HookWorker(HookWorkerNativeMixin):
         self.daemon_origin = daemon_origin
         self.guard_home = store.guard_home
         self.activity_writer = activity_writer
-        # Without one, evidence is recorded on the thread that answered the
-        # hook, exactly as it was before the dispatch existed.
-        self.evidence_dispatch = evidence_dispatch
         self._publish_native_policy = publish_native_policy
         from ..route_metrics import RouteMetricsRecorder
 
@@ -474,7 +470,6 @@ class HookWorker(HookWorkerNativeMixin):
 
         # Keep the writer round trip out of the hook's decision budget.
         dispatch_hook_evidence(
-            self,
             "submit_post_tool_activity",
             {"harness": harness, "event": event, "payload": payload},
             writer.submit_post_tool_activity,

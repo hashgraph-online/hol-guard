@@ -243,6 +243,9 @@ impl Writer {
             Err(error) if error == EVIDENCE_SUBMISSION_UNCERTAIN => {
                 self.record_failure(EVIDENCE_SUBMISSION_UNCERTAIN)
             }
+            Err(error) if error == "native_resident_owner_busy" => {
+                split_post_tool(call).map_or(Outcome::Forward, Outcome::Split)
+            }
             Err(_) => Outcome::Forward,
         }
     }

@@ -6,6 +6,9 @@ import json
 from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
+from time import monotonic
+
+_STANDALONE_FEATURE = "native-hook-cli-emit-standalone-v1"
 
 
 def native_cli_hook_emit(
@@ -42,7 +45,24 @@ def native_cli_hook_emit(
         with suppress(RuntimeError):
             params["home_dir"] = str(Path.home())
     rendered = native_render_cli("cli_hook_emit", harness, params, guard_home=guard_home, deadline=deadline)
-    return rendered[1] if rendered is not None else None
+    answer = rendered[1] if rendered is not None else None
+    if not document or not deliver_failure or (answer is not None and "stderr" in answer):
+        return answer
+
+    from .mdm.runtime_request import runtime_answer
+
+    # A previous resident can still send the old document shape. Re-render
+    # the settled decision without another resident request or a policy lookup.
+    probe_deadline = monotonic() + 0.25
+    canonical = runtime_answer(
+        _STANDALONE_FEATURE,
+        "hook-cli-emit",
+        {"harness": harness, "params": params},
+        output_limit=2 * 1024 * 1024,
+        deadline=probe_deadline if deadline is None else min(probe_deadline, deadline),
+        bounded_input=True,
+    )
+    return answer if canonical is None else canonical
 
 
 __all__ = ["native_cli_hook_emit"]

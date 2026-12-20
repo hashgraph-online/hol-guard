@@ -112,6 +112,41 @@ fn unavailable_event_can_include_the_structured_outage_for_its_canonical_event()
         document["structured_outage"]["structured_content_mediation"]["action"],
         "withhold"
     );
+    assert_eq!(
+        document["structured_outage_response"]["structured_content_mediation"],
+        document["structured_outage"]["structured_content_mediation"]
+    );
+    assert!(document["response"]
+        .get("structured_content_mediation")
+        .is_none());
+}
+
+#[test]
+#[cfg(unix)]
+fn workspace_outage_projection_preserves_the_legacy_envelope() {
+    use crate::policy_store::policy_store_direct_lane::tests::fixture;
+
+    let fixture = fixture("unbound-outage");
+    let mut req = request("unavailable_event");
+    req.harness = "codex".into();
+    req.cli = Some(json!({
+        "payload": {"hook_event_name": "PostToolUse"},
+        "include_structured_outage": true,
+    }));
+    let legacy = decode(evaluate_with_store(&req, Some(&fixture.store)).expect("encoded"));
+    let legacy = &legacy.payload.unwrap()["response"];
+    assert!(legacy.get("structured_outage").is_none());
+
+    req.cli.as_mut().unwrap()["workspace"] = json!("/work/repo");
+    let modern = decode(evaluate_with_store(&req, Some(&fixture.store)).expect("encoded"));
+    let modern = &modern.payload.unwrap()["response"];
+    assert_eq!(modern["response"], legacy["response"]);
+    assert_eq!(
+        modern["post_tool_activity_pending"],
+        legacy["post_tool_activity_pending"]
+    );
+    assert_eq!(modern["structured_outage"], json!({}));
+    assert_eq!(modern["structured_outage_response"], legacy["response"]);
 }
 
 #[test]

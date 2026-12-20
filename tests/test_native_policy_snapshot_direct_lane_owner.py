@@ -10,11 +10,17 @@ from types import SimpleNamespace
 import pytest
 
 from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane as direct_lane
+from codex_plugin_scanner.guard.mdm import runtime_request
 from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import (
     DIRECT_LANE_ACK_LEASE_MS,
     NativePolicySnapshotDirectLaneAck,
 )
-from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane_owner import WORKSPACE_READINESS_LEASE_FEATURE
+from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane_owner import (
+    WORKSPACE_READINESS_LEASE_FEATURE,
+    hold_native_liveness,
+    stage_workspace_readiness,
+    write_posix_ack_natively,
+)
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher_inputs import NativePolicySnapshotPublisherInputs
 from codex_plugin_scanner.guard.resident_evidence_drain import EVIDENCE_CONSUMER_FEATURE
@@ -35,6 +41,8 @@ def clock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[int]:
     (tmp_path / "native-runtime").mkdir(mode=0o700)
     now = [1_000_000]
     monkeypatch.setattr(direct_lane, "_now_ms", lambda: now[0])
+    # Rust's lease clock is independent of the Python test clock.
+    monkeypatch.setattr(direct_lane, "write_posix_ack_natively", lambda *args, **kwargs: None)
     return now
 
 
@@ -65,6 +73,7 @@ def test_evidence_consumer_cannot_renew_or_withdraw_same_generation_replacement(
 def test_consumer_withdrawal_can_retry_after_ownership_read_fails(
     tmp_path: Path, clock: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(direct_lane, "retire_posix_ack_natively", lambda *args, **kwargs: None)
     publisher = _Publisher(tmp_path, 3)
     snapshot = {"generation": 3, "policy_digest": "3" * 64}
     consumer = (17, "a" * 32)
@@ -199,11 +208,22 @@ def test_writerless_daemon_binds_a_self_recovering_resident(tmp_path: Path, cloc
 
 
 @pytest.mark.parametrize(
-    "readiness,consumer,lost_reply",
-    [(False, False, False), (True, False, False), (True, True, False), (True, True, True)],
+    "readiness,consumer,lost_reply,lane_omitted",
+    [
+        (False, False, False, False),
+        (True, False, False, False),
+        (True, True, False, False),
+        (True, True, True, False),
+        (True, True, False, True),
+    ],
 )
 def test_evidence_consumer_requires_selected_compiler_capability_and_publication_receipt(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, readiness: bool, consumer: bool, lost_reply: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    readiness: bool,
+    consumer: bool,
+    lost_reply: bool,
+    lane_omitted: bool,
 ) -> None:
     from codex_plugin_scanner.guard import native_policy_snapshot_publisher_transport as transport
 
@@ -237,15 +257,17 @@ def test_evidence_consumer_requires_selected_compiler_capability_and_publication
         binding = json.loads(head.splitlines()[0])["direct_lane"]
         assert ("workspace_readiness_lease" in binding) is readiness
         assert ("evidence_consumer" in binding) is consumer
-        relay(b"{}", 10, 17 if consumer else None)
+        request = {} if lane_omitted else {"direct_lane": binding}
+        active_consumer = consumer and not lane_omitted
+        relay(json.dumps({"request": request}).encode(), 10, 17 if active_consumer else None)
         if lost_reply:
             raise transport.NativePolicySnapshotError("native_policy_snapshot_deadline_exceeded")
-        readiness_receipt(publication if readiness else None)
+        readiness_receipt(publication if readiness and not lane_omitted else None)
         windows_evidence_receipt(None)
         return {}, 17
 
     def client(**_values: object) -> None:
-        assert attempts == ([(publication, 17)] if consumer else [(None, None)])
+        assert attempts == ([(publication, 17)] if consumer and not lane_omitted else [(None, None)])
 
     monkeypatch.setattr(transport, "_run_publish", publish)
 
@@ -275,8 +297,8 @@ def test_evidence_consumer_requires_selected_compiler_capability_and_publication
         assert not consumer_receipts
     else:
         publish_snapshot()
-        assert readiness_receipts == [publication if readiness else None]
-        assert consumer_receipts == ([publication] if consumer else [])
+        assert readiness_receipts == [publication if readiness and not lane_omitted else None]
+        assert consumer_receipts == ([publication] if consumer and not lane_omitted else [])
 
 
 @pytest.mark.parametrize("windows_supported", [False, True])
@@ -314,7 +336,7 @@ def test_windows_consumer_uses_its_own_receipt(
         binding = json.loads(head.splitlines()[0])["direct_lane"]
         assert "workspace_readiness_lease" not in binding
         assert ("evidence_consumer" in binding) is windows_supported
-        relay(b"{}", 10)
+        relay(json.dumps({"request": {"direct_lane": binding}}).encode(), 10)
         if lost_reply:
             raise transport.NativePolicySnapshotError("native_policy_snapshot_deadline_exceeded")
         readiness_receipt("b" * 32)
@@ -448,7 +470,11 @@ def test_readiness_lease_requires_its_own_receipt_and_revokes_if_the_file_remain
             return unlink(path, *args, **kwargs)
 
         with monkeypatch.context() as patch:
+            from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane_owner
+
             patch.setattr(os, "unlink", refuse_first_unlink)
+            patch.setattr(direct_lane, "retire_posix_ack_natively", lambda *args, **kwargs: None)
+            patch.setattr(native_policy_snapshot_direct_lane_owner, "_posix_ack_request", lambda *args, **kwargs: None)
             first._close_direct_lane_ack()
         assert first._workspace_readiness_publication(target) is None
         assert second._workspace_readiness_publication(target) == second_lease.publication
@@ -619,3 +645,160 @@ def test_a_live_writer_keeps_its_ack_after_moving_to_a_new_generation(tmp_path: 
     assert sorted(entry.name for entry in ack.parent.iterdir()) == sorted(
         [ack.name, f".{ack.name}.lock", f".{ack.name}.4.live"]
     )
+
+
+def test_abandoned_ack_prune_uses_python_only_before_native_dispatch(
+    tmp_path: Path, clock: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gone = _Publisher(tmp_path, 5)
+    ack = gone._direct_lane_ack_path()
+    gone._release_direct_lane_liveness()
+    dispatched = True
+
+    def request(feature, command, payload, *, on_dispatch, **options):
+        assert feature == "native-posix-hook-ack-v1"
+        assert command == "posix-hook-ack"
+        assert payload["guard_home"] == str(tmp_path.resolve())
+        if dispatched:
+            on_dispatch()
+        return None
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", request)
+    gone._withdraw_abandoned_direct_lane_ack()
+    assert ack.exists()
+
+    dispatched = False
+    gone._withdraw_abandoned_direct_lane_ack()
+    assert not ack.exists()
+
+
+def test_unconfirmed_native_consumer_withdrawal_keeps_ownership(
+    tmp_path: Path, clock: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publisher = _Publisher(tmp_path, 5)
+    snapshot = {"generation": 5, "policy_digest": "5" * 64}
+    consumer = (17, "a" * 32)
+    publisher.enable_direct_evidence_drain(True, native_consumer=True)
+    publisher._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=consumer)
+    ack = publisher._direct_lane_ack_path()
+    target = (5, snapshot["policy_digest"], consumer[1])
+    calls = []
+
+    def retire(guard_home, *, target, deadline):
+        calls.append((guard_home, target))
+        if len(calls) == 1:
+            return False
+        ack.unlink()
+        return True
+
+    monkeypatch.setattr(direct_lane, "retire_posix_ack_natively", retire)
+    assert not publisher._unlink_direct_lane_ack()
+    assert publisher._direct_lane_written_target == target
+    assert ack.exists()
+    assert publisher._unlink_direct_lane_ack()
+    assert not ack.exists()
+    assert calls == [(tmp_path, target), (tmp_path, target)]
+
+
+def test_native_ack_renewal_uses_confirmed_expiry_without_replay(
+    tmp_path: Path, clock: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publisher = _Publisher(tmp_path, 5)
+    target = (5, "5" * 64)
+    ack = publisher._direct_lane_ack_path()
+    previous = ack.read_bytes()
+    clock[0] += DIRECT_LANE_ACK_LEASE_MS
+    expiry = clock[0] + DIRECT_LANE_ACK_LEASE_MS
+    answer: dict[str, object] = {}
+
+    def renew(guard_home: Path, current: tuple[object, ...], *, renew: bool, prepare) -> dict[str, object]:
+        assert (guard_home, current) == (tmp_path, target)
+        assert renew
+        prepare()
+        return answer
+
+    monkeypatch.setattr(direct_lane, "write_posix_ack_natively", renew)
+    publisher._renew_direct_lane_ack()
+    assert publisher._direct_lane_lease_expires_at_ms == 0
+    assert publisher._direct_lane_written_target == target
+    assert ack.read_bytes() == previous
+    answer.update(outcome="written", lease_expires_at_ms=expiry)
+    publisher._renew_direct_lane_ack()
+    assert publisher._direct_lane_lease_expires_at_ms == expiry
+
+
+def test_native_ack_publication_holds_generation_before_dispatch(
+    tmp_path: Path, clock: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import fcntl
+
+    expiry = clock[0] + DIRECT_LANE_ACK_LEASE_MS
+
+    def request(feature, command, payload, *, on_dispatch, **kwargs):
+        assert (feature, command) == ("native-posix-hook-ack-v1", "posix-hook-ack")
+        assert payload()["action"] == "publish"
+        root = tmp_path / "native-runtime" / direct_lane.DIRECT_LANE_ACK_DIRECTORY
+        with (root / ".ack.json.5.live").open("rb") as lock, pytest.raises(BlockingIOError):
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert not (root / direct_lane.DIRECT_LANE_ACK_FILE_NAME).exists()
+        on_dispatch()
+        return {"outcome": "written", "lease_expires_at_ms": expiry}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", request)
+    monkeypatch.setattr(direct_lane, "write_posix_ack_natively", write_posix_ack_natively)
+    publisher = _Publisher(tmp_path, 5)
+    assert publisher._direct_lane_written_target == (5, "5" * 64)
+    assert publisher._direct_lane_lease_expires_at_ms == expiry
+    assert not publisher._direct_lane_ack_path().exists()
+
+
+def test_cancelled_readiness_does_not_issue_a_legacy_lease(tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.native_process_stop_scope import native_process_stop_scope
+
+    cancelled = threading.Event()
+    cancelled.set()
+    path = tmp_path / "native-runtime" / direct_lane.DIRECT_LANE_ACK_DIRECTORY / direct_lane.DIRECT_LANE_ACK_FILE_NAME
+    with native_process_stop_scope(cancelled):
+        assert stage_workspace_readiness(path) is None
+    assert not (tmp_path / "native-runtime").exists()
+
+
+def test_native_leases_survive_the_issuing_process(tmp_path: Path) -> None:
+    import fcntl
+
+    (tmp_path / "native-runtime").mkdir(mode=0o700)
+    descriptor = hold_native_liveness(tmp_path, 9)
+    if descriptor is None:
+        pytest.skip("runtime lacks native POSIX lease issuance")
+    root = tmp_path / "native-runtime" / direct_lane.DIRECT_LANE_ACK_DIRECTORY
+    try:
+        with (root / ".ack.json.9.live").open("rb") as generation:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(generation, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            assert not os.get_inheritable(descriptor)
+            os.close(descriptor)
+            descriptor = None
+            fcntl.flock(generation, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+
+    lease = stage_workspace_readiness(root / direct_lane.DIRECT_LANE_ACK_FILE_NAME)
+    assert lease is not None
+    path = root / f".workspace-readiness-{lease.publication}.live"
+    try:
+        with path.open("rb") as readiness, pytest.raises(BlockingIOError):
+            fcntl.flock(readiness, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    finally:
+        lease.close()
+    assert not path.exists()
+
+    replaced = stage_workspace_readiness(root / direct_lane.DIRECT_LANE_ACK_FILE_NAME)
+    assert replaced is not None
+    path = root / f".workspace-readiness-{replaced.publication}.live"
+    try:
+        path.rename(root / "original")
+        path.write_bytes(b"replacement")
+    finally:
+        replaced.close()
+    assert path.read_bytes() == b"replacement"

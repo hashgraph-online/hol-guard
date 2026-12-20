@@ -120,6 +120,7 @@ def native_unavailable_event_response(
     record_post_tool_activity: bool = False,
     record_pre_tool_activity: bool = False,
     include_structured_outage: bool = False,
+    workspace: Path | None = None,
     reason_code: str | None = None,
     reason: str | None = None,
     prompt_reason: str | None = None,
@@ -140,6 +141,8 @@ def native_unavailable_event_response(
         params["record_pre_tool_activity"] = True
     if include_structured_outage:
         params["include_structured_outage"] = True
+        if workspace is not None and workspace.is_absolute():
+            params["workspace"] = str(workspace)
     if reason_code is not None:
         params["reason_code"] = reason_code
     if reason is not None:
@@ -175,8 +178,10 @@ def native_unavailable_event_response(
         result["post_tool_activity_pending"] = pending
     if document.get("watch_continue") is True:
         result["watch_continue"] = True
-    if include_structured_outage and isinstance(outage := document.get("structured_outage"), dict):
-        result["structured_outage"] = outage
+    if include_structured_outage:
+        for key in ("structured_outage", "structured_outage_response"):
+            if isinstance(outage := document.get(key), dict):
+                result[key] = outage
     return result
 
 

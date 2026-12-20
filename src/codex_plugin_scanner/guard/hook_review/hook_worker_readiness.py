@@ -292,13 +292,8 @@ def prepare_workspace_policy(
             readiness_deadline = min(readiness_deadline, deadline)
         outcome = converge_direct_workspace(
             readiness_deadline,
-            lambda step: workspace_readiness_step(
-                worker,
-                workspace,
-                step,
-                deadline=readiness_deadline,
-                include_proof=for_readiness,
-                allow_late_ready=for_readiness,
+            lambda step: observe_direct_workspace(
+                worker, workspace, step, deadline=readiness_deadline, for_readiness=for_readiness
             ),
             binding_ready=lambda: acknowledged_binding() is not None,
             resident=resident,
@@ -341,6 +336,29 @@ def workspace_readiness_facts(
 
     covered = _wait_for_workspace_publication(worker, workspace, deadline=deadline, now=now)
     return _readiness_observation(worker, workspace, covered=covered, include_proof=include_proof)
+
+
+def observe_direct_workspace(
+    worker: HookWorker,
+    workspace: Path | None,
+    step: dict[str, object],
+    *,
+    deadline: float,
+    for_readiness: bool,
+) -> dict[str, object]:
+    step = dict(step)
+    registration = step.pop("workspace_registration", None)
+    if step == {"action": "begin"}:
+        registration = {"receipt": None}
+    return workspace_readiness_step(
+        worker,
+        workspace,
+        step,
+        deadline=deadline,
+        include_proof=for_readiness,
+        allow_late_ready=for_readiness,
+        registration=registration,
+    )
 
 
 def workspace_readiness_step(

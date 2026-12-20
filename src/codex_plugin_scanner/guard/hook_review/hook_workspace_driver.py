@@ -1,0 +1,100 @@
+"""Carry a live publisher's observations to the Rust convergence driver."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import threading
+import time
+from collections.abc import Callable
+from contextlib import suppress
+from pathlib import Path
+from typing import Literal
+
+from ..native_process_stop_scope import scoped_native_stop_event
+from ..native_runtime import _isolated_environment_with
+
+FEATURE = "native-hook-workspace-convergence-driver-v1"
+_MAX_FRAME = 4096
+
+
+def run_workspace_driver(
+    executable: Path,
+    deadline: float,
+    observe: Callable[[dict[str, object]], dict[str, object]],
+    binding_ready: Callable[[], bool] | None,
+    initial: dict[str, object] | None,
+) -> Literal["unavailable", "refused", "ready", "acknowledged"]:
+    stop = scoped_native_stop_event()
+    if time.monotonic() >= deadline or (stop is not None and stop.is_set()):
+        return "unavailable"
+    try:
+        process = subprocess.Popen(
+            (str(executable), "hook-workspace-convergence", "--stdio"),
+            cwd=executable.parent,
+            env=_isolated_environment_with(()),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError:
+        return "unavailable"
+    assert process.stdin is not None and process.stdout is not None
+    done = threading.Event()
+
+    def stop_at_deadline() -> None:
+        while not done.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or (stop is not None and stop.is_set()):
+                with suppress(OSError):
+                    process.kill()
+                return
+            done.wait(min(0.05, remaining))
+
+    def send(message: dict[str, object]) -> None:
+        frame = json.dumps(message, separators=(",", ":")).encode() + b"\n"
+        if len(frame) > _MAX_FRAME:
+            raise ValueError("workspace publisher observation exceeds the wire limit")
+        assert process.stdin is not None
+        process.stdin.write(frame)
+        process.stdin.flush()
+
+    try:
+        threading.Thread(target=stop_at_deadline, name="hol-guard-workspace-driver", daemon=True).start()
+        send({"remaining_ms": max(0, int((deadline - time.monotonic()) * 1000))})
+        while time.monotonic() < deadline:
+            line = process.stdout.readline(_MAX_FRAME + 1)
+            if len(line) > _MAX_FRAME or not line.endswith(b"\n"):
+                return "unavailable"
+            message = json.loads(line)
+            if not isinstance(message, dict):
+                return "unavailable"
+            outcome = message.get("outcome")
+            if outcome in ("ready", "refused", "acknowledged"):
+                if process.wait(timeout=max(0.0, deadline - time.monotonic())) == 0:
+                    return outcome
+                return "unavailable"
+            if time.monotonic() >= deadline or (stop is not None and stop.is_set()):
+                return "unavailable"
+            observation = observe(message) if initial is None else initial
+            initial = None
+            send(
+                {
+                    "acknowledged": binding_ready is not None and binding_ready(),
+                    "workspace_preparation": observation.get("workspace_preparation"),
+                    "workspace_convergence": observation.get("workspace_convergence"),
+                    "workspace_registration": observation.get("workspace_registration"),
+                }
+            )
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+        pass
+    finally:
+        done.set()
+        if process.poll() is None:
+            with suppress(OSError, subprocess.TimeoutExpired):
+                process.kill()
+                process.wait(timeout=0.1)
+        process.stdin.close()
+        process.stdout.close()
+    return "unavailable"

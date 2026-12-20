@@ -17,9 +17,11 @@ from .native_policy_snapshot_constants import (
     NativePolicySnapshotError,
 )
 from .native_policy_snapshot_direct_lane import (
+    DIRECT_LANE_OBSERVATIONS_FEATURE,
     contained_sink_command,
     direct_lane_binding,
     direct_lane_integrity_key,
+    direct_lane_observations,
     local_cli_block_rules_present,
     with_direct_hook_state,
 )
@@ -237,12 +239,9 @@ class NativePolicySnapshotPublicationMixin:
                 # a stat mismatch, never a stale pass. The binding is optional, so an
                 # observation failure only keeps the lane closed.
                 try:
-                    direct_lane = direct_lane_binding(
-                        inputs=publisher._current_policy_input_stats(),
-                        workspaces=compiled_workspaces,
-                    )
+                    input_stats = publisher._current_policy_input_stats()
                 except (OSError, RuntimeError, ValueError, sqlite3.Error):
-                    direct_lane = None
+                    input_stats = None
                 local_cli_revision = publisher._current_local_cli_revision()
                 # Probed after the revision: a rule saved in between fails the
                 # revision recheck below rather than escaping the binding.
@@ -267,6 +266,12 @@ class NativePolicySnapshotPublicationMixin:
                 return
             identity, capabilities, master_key, config, command_extensions, client = context
             features = getattr(capabilities, "features", ())
+            build_lane = (
+                direct_lane_observations if DIRECT_LANE_OBSERVATIONS_FEATURE in features else direct_lane_binding
+            )
+            direct_lane = (
+                build_lane(inputs=input_stats, workspaces=compiled_workspaces) if input_stats is not None else None
+            )
             evidence_owned = publisher.direct_evidence_bound() and EVIDENCE_BATCH_FEATURE in features
             bound_postures = valid_harness_postures(config.get(HARNESS_POSTURES_BINDING_KEY))
             bound_watch_ends = signed_watch_ends(bound_postures, publisher._compiled_watch_ends)

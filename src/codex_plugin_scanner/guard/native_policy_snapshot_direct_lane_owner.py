@@ -25,6 +25,7 @@ import json
 import os
 import secrets
 import stat
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -165,6 +166,11 @@ def stage_workspace_readiness(ack_path: Path) -> WorkspaceReadinessLease | None:
         return None
     try:
         state = ack_path.parent.parent
+        guard_home = state.parent
+        native = _open_native_lease(guard_home, kind="readiness")
+        if native is not None:
+            descriptor, binding = native
+            return _native_workspace_readiness(guard_home, descriptor, binding)
         with contextlib.suppress(FileExistsError):
             os.mkdir(state, 0o700)
         metadata = os.lstat(state)
@@ -179,6 +185,31 @@ def stage_workspace_readiness(ack_path: Path) -> WorkspaceReadinessLease | None:
             return _hold_workspace_readiness(ack_path)
     except (OSError, RuntimeError):
         return None
+
+
+def _native_workspace_readiness(
+    guard_home: Path, descriptor: int, binding: dict[str, object]
+) -> WorkspaceReadinessLease:
+    publication = binding.get("publication")
+    if not isinstance(publication, str):
+        os.close(descriptor)
+        raise OSError("native workspace lease is missing its publication identifier")
+    owner = os.getpid()
+
+    def close() -> None:
+        import fcntl
+
+        try:
+            if os.getpid() == owner:
+                with contextlib.suppress(OSError):
+                    fcntl.flock(descriptor, fcntl.LOCK_UN)
+                with contextlib.suppress(OSError, RuntimeError):
+                    _posix_ack_request(guard_home, "release_readiness", None, readiness=binding)
+        finally:
+            with contextlib.suppress(OSError):
+                os.close(descriptor)
+
+    return WorkspaceReadinessLease(publication, binding, close)
 
 
 def _hold_workspace_readiness(ack_path: Path) -> WorkspaceReadinessLease:
@@ -279,6 +310,32 @@ def hold_liveness(ack_path: Path, generation: int) -> int:
     return descriptor
 
 
+def hold_native_liveness(guard_home: Path, generation: int) -> int | None:
+    native = _open_native_lease(guard_home, kind="generation", generation=generation)
+    if native is None:
+        return None
+    descriptor, binding = native
+    if binding.get("generation") != generation:
+        os.close(descriptor)
+        raise OSError("native generation lease returned a different generation")
+    return descriptor
+
+
+def _open_native_lease(
+    guard_home: Path, *, kind: str, generation: int | None = None
+) -> tuple[int, dict[str, object]] | None:
+    from .native_runtime_fd import native_runtime_fd
+
+    request: dict[str, object] = {
+        "schema": "posix-hook-lease.v1",
+        "guard_home": str(guard_home.resolve()),
+        "kind": kind,
+    }
+    if generation is not None:
+        request["generation"] = generation
+    return native_runtime_fd("native-posix-hook-lease-v1", "posix-hook-lease", request, deadline=time.monotonic() + 2)
+
+
 def _held(lock_path: Path, *, shared_probe: bool = False) -> bool:
     import fcntl
 
@@ -334,3 +391,66 @@ def prune_liveness(ack_path: Path) -> None:
                 entry.unlink()
         except FileNotFoundError:
             continue
+
+
+def retire_posix_ack_natively(
+    guard_home: Path, *, target: AckTarget | None = None, deadline: float | None = None
+) -> bool | None:
+    """Return the native result, or None when no native request was sent."""
+
+    answer = _posix_ack_request(guard_home, "retire", target, deadline=deadline)
+    return None if answer is None else answer.get("outcome") == "ok"
+
+
+def write_posix_ack_natively(
+    guard_home: Path, target: AckTarget, *, renew: bool, prepare: Callable[[], None]
+) -> dict[str, object] | None:
+    return _posix_ack_request(guard_home, "renew" if renew else "publish", target, prepare=prepare)
+
+
+def _posix_ack_request(
+    guard_home: Path,
+    action: str,
+    target: AckTarget | None,
+    *,
+    prepare: Callable[[], None] | None = None,
+    deadline: float | None = None,
+    readiness: dict[str, object] | None = None,
+) -> dict[str, object] | None:
+    from .mdm.runtime_request import runtime_answer
+
+    dispatched = False
+
+    def mark_dispatched() -> None:
+        nonlocal dispatched
+        dispatched = True
+
+    payload: dict[str, object] = {
+        "schema": "posix-hook-ack.v1",
+        "guard_home": str(guard_home.resolve()),
+        "action": action,
+    }
+    if target is not None:
+        payload["target"] = {
+            "generation": target[0],
+            "policy_digest": target[1],
+            "evidence_consumer": target[2] if len(target) == 3 else None,
+        }
+    if readiness is not None:
+        payload["readiness"] = readiness
+
+    def prepared_payload() -> dict[str, object]:
+        if prepare is not None:
+            prepare()
+        return payload
+
+    limit = time.monotonic() + 2
+    answer = runtime_answer(
+        "native-posix-hook-ack-v1",
+        "posix-hook-ack",
+        prepared_payload if prepare is not None else payload,
+        deadline=limit if deadline is None else min(limit, deadline),
+        output_limit=256,
+        on_dispatch=mark_dispatched,
+    )
+    return (answer or {}) if dispatched else None

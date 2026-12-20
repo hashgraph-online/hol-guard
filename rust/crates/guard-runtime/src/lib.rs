@@ -1373,6 +1373,10 @@ mod policy_snapshot_build;
 mod policy_snapshot_publish;
 mod policy_store;
 mod policy_verifier_key_provision;
+#[cfg(unix)]
+mod posix_hook_ack;
+#[cfg(unix)]
+mod posix_hook_lease;
 mod posix_processes;
 mod pre_tool_extension_evidence_op;
 mod process_identity;

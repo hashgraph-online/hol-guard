@@ -698,6 +698,15 @@ fn answer(
             );
         }
     }
+    if let Some(transition) = answered
+        .as_object_mut()
+        .and_then(|answer| answer.remove("transition_hook_observation"))
+    {
+        if let Some(reply) = answered.get_mut("harness_response") {
+            crate::transition_hook_observation::attach(reply, Some(&transition));
+        }
+        answered["transition_hook_observation"] = transition;
+    }
     Ok(answered)
 }
 

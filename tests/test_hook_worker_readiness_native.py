@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -6,7 +7,42 @@ import pytest
 
 from codex_plugin_scanner.guard.hook_review import hook_worker_readiness as readiness
 from codex_plugin_scanner.guard.hook_review import hook_workspace_convergence as convergence
+from codex_plugin_scanner.guard.hook_review.hook_workspace_driver import FEATURE
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePolicySnapshotPublisher
+from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+
+
+def test_native_driver_observes_an_ack_after_one_wait() -> None:
+    status = native_runtime_status()
+    if status.capabilities is None or FEATURE not in status.capabilities.features:
+        pytest.skip("runtime lacks the workspace convergence driver")
+    assert status.identity is not None
+    registration = {"receipt": {"publisher": "a" * 32, "workspace": "/example"}}
+    pending = {
+        "workspace_preparation": {"acknowledged": False, "covered_by_ack": False, "overlay_pending": True},
+        "workspace_convergence": {
+            "closed": False,
+            "can_wait": True,
+            "can_nudge": True,
+            "last_error": None,
+            "resident_failure_streak": 0,
+            "remaining_ms": 1000,
+        },
+        "workspace_registration": registration,
+    }
+    observe = Mock(return_value=pending)
+    binding = Mock(side_effect=[False, True])
+    outcome = convergence.converge_direct_workspace(
+        time.monotonic() + 2,
+        observe,
+        binding_ready=binding,
+        resident=(status.identity.path.parent, status),
+    )
+    assert outcome == "acknowledged"
+    assert [call.args[0] for call in observe.call_args_list] == [
+        {"action": "begin"},
+        {"action": "wait", "wait_ms": 500, "workspace_registration": registration},
+    ]
 
 
 def test_direct_workspace_reuses_a_settled_binding_without_launching_a_planner(tmp_path: Path, monkeypatch) -> None:

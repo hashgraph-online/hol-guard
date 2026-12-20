@@ -2,6 +2,40 @@ use crate::policy_store::PolicySnapshotStore;
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
+pub(super) fn workspace(params: &Map<String, Value>) -> Result<Option<&Path>, &'static str> {
+    params
+        .get("workspace")
+        .map(|value| {
+            value
+                .as_str()
+                .map(Path::new)
+                .filter(|path| path.is_absolute())
+                .ok_or("native_hook_render_invalid")
+        })
+        .transpose()
+}
+
+pub(super) fn unavailable_event(
+    harness: &str,
+    event: &str,
+    store: Option<&PolicySnapshotStore>,
+    workspace: Option<&Path>,
+) -> Option<Map<String, Value>> {
+    if let Some(outage) = bound(harness, event, store) {
+        return Some(outage);
+    }
+    let workspace = workspace?;
+    let store = store?;
+    if !crate::hook_direct::pi::structured_mediation(harness, event) {
+        return Some(Map::new());
+    }
+    let mut projection = render(harness, event, None, Some(store), Some(workspace));
+    match projection["response"].take() {
+        Value::Object(outage) => Some(outage),
+        _ => None,
+    }
+}
+
 pub(super) fn bound(
     harness: &str,
     event: &str,

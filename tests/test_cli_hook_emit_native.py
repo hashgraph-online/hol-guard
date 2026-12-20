@@ -194,6 +194,7 @@ def test_claude_code_exits_zero_when_the_resident_is_down(monkeypatch: pytest.Mo
 
 def test_the_document_request_names_this_home(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     from codex_plugin_scanner.guard import native_hook_render as render
+    from codex_plugin_scanner.guard.mdm import runtime_request
 
     sent: list[dict[str, object]] = []
 
@@ -202,6 +203,7 @@ def test_the_document_request_names_this_home(monkeypatch: pytest.MonkeyPatch, t
         return ("document", {"stdout": "{}", "exit_code": 0})
 
     monkeypatch.setattr(render, "native_render_cli", native_render_cli)
+    monkeypatch.setattr(runtime_request, "runtime_answer", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(render.Path, "home", classmethod(lambda _cls: Path("/Users/alice")))
     answer = {"policy_action": "allow"}
     assert render.native_cli_hook_emit(
@@ -224,6 +226,30 @@ def test_the_document_request_names_this_home(monkeypatch: pytest.MonkeyPatch, t
     assert sent[0]["guard_home"] == str(tmp_path)
     assert "document" not in sent[1] and "home_dir" not in sent[1]
     assert sent[2]["document"] is True and "home_dir" not in sent[2]
+
+
+def test_previous_resident_document_is_rendered_by_local_rust(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import native_hook_render as render
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    monkeypatch.setattr(
+        render, "native_render_cli", lambda *_args, **_kwargs: ("document", {"stdout": "{}", "exit_code": 0})
+    )
+
+    def answer(feature, command, request, **options):
+        assert (feature, command) == ("native-hook-cli-emit-standalone-v1", "hook-cli-emit")
+        assert request["harness"] == "codex"
+        assert request["params"]["event_name"] == "Stop"
+        assert request["params"]["response_json"] == "{}"
+        assert options["bounded_input"] is True
+        return {"stdout": "", "stderr": "", "exit_code": 0}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    assert render.native_cli_hook_emit("codex", {}, event_name="Stop", document=True, deliver_failure=True) == {
+        "stdout": "",
+        "stderr": "",
+        "exit_code": 0,
+    }
 
 
 def test_the_emit_render_ships_a_large_answer_under_its_own_budget(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:

@@ -216,8 +216,9 @@ def try_native_hook_authority(
             if isinstance(rendered, dict):
                 response = {str(key): value for key, value in rendered.items()}
                 transition = direct.get("transition_hook_observation")
-                if isinstance(transition, dict) and isinstance(transition.get("observation"), dict):
-                    response["guard_transition_observation"] = dict(transition["observation"])
+                observation = transition.get("observation") if isinstance(transition, dict) else None
+                if isinstance(observation, dict) and response.get("guard_transition_observation") != observation:
+                    response["guard_transition_observation"] = dict(observation)
                 return response
         if trace is not None and isinstance(direct, dict) and isinstance(direct.get("reason"), str):
             trace["direct_defer"] = direct["reason"]

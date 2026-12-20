@@ -5,10 +5,17 @@ use std::io;
 use crate::hook_render_op::unavailable_event;
 use crate::{
     codex_hook_trust, hook_cli_input, hook_launch_scan, hook_payload_facts_op,
-    hook_policy_admission_op, read_stdin_bounded, write_bytes_response, write_json,
+    hook_policy_admission_op, hook_workspace_convergence, read_stdin_bounded, write_bytes_response,
+    write_json,
 };
 
 pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
+    use crate::daemon_edge::legacy_library_evidence as relay;
+    if let [command, flag, guard_home, separator, argv @ ..] = args {
+        if command == relay::COMMAND && flag == "--guard-home" && separator == "--" {
+            return Some(relay::run(guard_home, argv));
+        }
+    }
     if let [command, flag, timeout_millis] = args {
         if command == hook_cli_input::STDIN_ADMISSION_COMMAND && flag == "--stdin" {
             return Some(
@@ -26,12 +33,24 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
     let [command, flag] = args else {
         return None;
     };
+    if command == hook_workspace_convergence::DRIVER_COMMAND && flag == "--stdio" {
+        return Some(hook_workspace_convergence::run_driver(
+            io::stdin().lock(),
+            io::stdout().lock(),
+        ));
+    }
     if flag != "--stdin" {
         return None;
     }
     if command == hook_cli_input::COMMAND {
         return Some(
             hook_cli_input::run(io::stdin().lock()).and_then(|answer| write_json(&answer)),
+        );
+    }
+    if command == crate::hook_cli_emit::CLI_COMMAND {
+        return Some(
+            crate::hook_cli_emit::run_cli(io::stdin().lock())
+                .and_then(|answer| write_json(&answer)),
         );
     }
     if command == hook_payload_facts_op::CLI_ADMISSION_COMMAND {

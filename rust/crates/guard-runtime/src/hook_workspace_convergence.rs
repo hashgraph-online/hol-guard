@@ -1,12 +1,136 @@
 //! Choose the next workspace publication step from a publisher observation.
 
-use std::time::Duration;
+use std::io::{BufRead, Write};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 const NUDGE_INTERVAL: Duration = Duration::from_millis(500);
 pub(crate) const MAX_PUBLICATION_WAIT: Duration = Duration::from_secs(25);
+pub(crate) const DRIVER_FEATURE: &str = "native-hook-workspace-convergence-driver-v1";
+pub(crate) const DRIVER_COMMAND: &str = "hook-workspace-convergence";
+const DRIVER_INVALID: &str = "hook_workspace_convergence_driver_invalid";
+const MAX_FRAME: u64 = 4096;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DriverRequest {
+    remaining_ms: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Observation {
+    acknowledged: bool,
+    workspace_preparation: Option<Preparation>,
+    workspace_convergence: Option<Convergence>,
+    workspace_registration: Option<Registration>,
+}
+
+/// Binds a convergence step to the publisher that registered its workspace.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RegistrationReceipt {
+    publisher: String,
+    workspace: String,
+}
+
+impl RegistrationReceipt {
+    pub(crate) fn valid(&self) -> bool {
+        !self.workspace.is_empty()
+            && self.publisher.len() == 32
+            && self
+                .publisher
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, untagged)]
+pub(crate) enum Registration {
+    Registered { receipt: RegistrationReceipt },
+    Required { receipt: () },
+}
+
+/// Drive an in-process publisher over stdio. Only its condition waits and
+/// current ACK observations cross the boundary.
+pub(crate) fn run_driver(mut input: impl BufRead, mut output: impl Write) -> Result<(), String> {
+    let request: DriverRequest = read_frame(&mut input)?;
+    if request.remaining_ms == 0 {
+        return write_frame(&mut output, &json!({"outcome": "refused"}));
+    }
+    let deadline =
+        Instant::now() + Duration::from_millis(request.remaining_ms).min(MAX_PUBLICATION_WAIT);
+    let mut step = json!({"action": "begin"});
+    let mut after_begin = true;
+    let outcome = loop {
+        write_frame(&mut output, &step)?;
+        let observation: Observation = read_frame(&mut input)?;
+        if observation.acknowledged {
+            break "acknowledged";
+        }
+        let Some((preparation, convergence)) = observation
+            .workspace_preparation
+            .zip(observation.workspace_convergence)
+        else {
+            break "unavailable";
+        };
+        let remaining = deadline
+            .saturating_duration_since(Instant::now())
+            .as_millis();
+        let registration = match observation.workspace_registration {
+            None => None,
+            Some(Registration::Registered { receipt }) if receipt.valid() => Some(receipt),
+            Some(Registration::Required { receipt: () }) => {
+                if after_begin || remaining == 0 {
+                    break "refused";
+                }
+                after_begin = true;
+                step = json!({"action": "begin"});
+                continue;
+            }
+            Some(Registration::Registered { .. }) => return Err(DRIVER_INVALID.into()),
+        };
+        let planner = DirectWorkspaceStep {
+            workspace_preparation: preparation,
+            workspace_convergence: convergence,
+            remaining_ms: u64::try_from(remaining).unwrap_or(0),
+            after_begin,
+        };
+        step = planner.response()?;
+        match step["action"].as_str() {
+            Some("ready") => break "ready",
+            Some("refuse") => break "refused",
+            Some("wait" | "retry") => {
+                after_begin = false;
+                if let Some(receipt) = registration {
+                    step["workspace_registration"] = json!({"receipt": receipt});
+                }
+            }
+            _ => return Err(DRIVER_INVALID.into()),
+        }
+    };
+    write_frame(&mut output, &json!({"outcome": outcome}))
+}
+
+fn read_frame<T: serde::de::DeserializeOwned>(input: &mut impl BufRead) -> Result<T, String> {
+    let mut frame = Vec::new();
+    std::io::Read::take(input, MAX_FRAME + 1)
+        .read_until(b'\n', &mut frame)
+        .map_err(|_| DRIVER_INVALID)?;
+    if frame.len() as u64 > MAX_FRAME || !frame.ends_with(b"\n") {
+        return Err(DRIVER_INVALID.into());
+    }
+    serde_json::from_slice(&frame).map_err(|_| DRIVER_INVALID.into())
+}
+
+fn write_frame(output: &mut impl Write, message: &Value) -> Result<(), String> {
+    writeln!(output, "{message}")
+        .and_then(|()| output.flush())
+        .map_err(|_| DRIVER_INVALID.into())
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -112,5 +236,55 @@ impl DirectWorkspaceStep {
             true,
         );
         serde_json::to_value(step).map_err(|_| "hook_workspace_convergence_response_invalid".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn driver_slices_waits_and_recovers_a_stale_workspace_registration() {
+        let mut input = Vec::new();
+        writeln!(input, "{}", json!({"remaining_ms": 25000})).unwrap();
+        let registration = |publisher: &str| json!({"receipt": {"publisher": publisher.repeat(32), "workspace": "/workspace"}});
+        let first = registration("a");
+        let second = registration("b");
+        let mut observation = json!({
+            "acknowledged": false,
+            "workspace_preparation": {
+                "acknowledged": false, "covered_by_ack": false, "overlay_pending": true
+            },
+            "workspace_convergence": {
+                "closed": false, "can_wait": true, "can_nudge": true, "last_error": null,
+                "resident_failure_streak": 0, "remaining_ms": 5000
+            },
+            "workspace_registration": first,
+        });
+        writeln!(input, "{observation}").unwrap();
+        observation["workspace_registration"] = json!({"receipt": null});
+        writeln!(input, "{observation}").unwrap();
+        observation["workspace_registration"] = second.clone();
+        writeln!(input, "{observation}\n{observation}").unwrap();
+        writeln!(input, "{}", json!({"acknowledged": true})).unwrap();
+
+        let mut output = Vec::new();
+        run_driver(input.as_slice(), &mut output).unwrap();
+        let frames: Vec<Value> = output
+            .split(|byte| *byte == b'\n')
+            .filter(|frame| !frame.is_empty())
+            .map(|frame| serde_json::from_slice(frame).unwrap())
+            .collect();
+        assert_eq!(
+            frames,
+            [
+                json!({"action": "begin"}),
+                json!({"action": "wait", "wait_ms": 500, "workspace_registration": first}),
+                json!({"action": "begin"}),
+                json!({"action": "wait", "wait_ms": 500, "workspace_registration": second}),
+                json!({"action": "retry", "wait_ms": 500, "workspace_registration": second}),
+                json!({"outcome": "acknowledged"}),
+            ]
+        );
     }
 }

@@ -34,10 +34,13 @@ from .native_policy_snapshot_direct_lane_owner import (
     ack_file_lock,
     ensure_private_ack_directory,
     hold_liveness,
+    hold_native_liveness,
     names_target,
     prune_liveness,
     renewable,
+    retire_posix_ack_natively,
     stage_workspace_readiness,
+    write_posix_ack_natively,
     writer_alive,
 )
 from .native_policy_snapshot_direct_lane_windows import WindowsAckPublication, prune_windows_ack
@@ -75,6 +78,7 @@ _DATABASE_FILE_NAMES = frozenset({"guard.db", "guard.db-wal", "guard.db-shm", "g
 # Serializes each barrier value change with its file operation, so a renewal
 # can never resurrect an ACK that a concurrent withdrawal just unlinked.
 _ACK_LOCK = threading.Lock()
+DIRECT_LANE_OBSERVATIONS_FEATURE = "native-policy-snapshot-direct-lane-observations-v1"
 
 
 def _path_valid(value: str) -> bool:
@@ -133,6 +137,36 @@ def direct_lane_binding(
     if len({entry["path"] for entry in bound_inputs}) != len(bound_inputs):
         return None
     return {"workspaces": bound_workspaces, "inputs": bound_inputs}
+
+
+def direct_lane_observations(
+    *,
+    inputs: Iterable[tuple[str, tuple[int, int, int, int] | None]],
+    workspaces: Iterable[Path],
+) -> dict[str, object]:
+    """Encode observed values without deciding which paths bind the lane."""
+
+    def utf8_path(path: str) -> str:
+        # An unencodable input makes the lane unusable. An unencodable
+        # workspace is simply unknown, just like any other unsupported path.
+        try:
+            path.encode("utf-8")
+        except UnicodeEncodeError:
+            return ""
+        return path
+
+    return {
+        "inputs": [
+            {
+                "path": utf8_path(path),
+                "stat": None
+                if identity is None
+                else dict(zip(("mtime_ns", "size", "ino", "ctime_ns"), identity, strict=True)),
+            }
+            for path, identity in inputs
+        ],
+        "workspaces": [utf8_path(str(path)) for path in workspaces],
+    }
 
 
 def daemon_home_dir() -> str:
@@ -614,6 +648,12 @@ class NativePolicySnapshotDirectLaneAck:
                         deadline_monotonic=deadline_monotonic,
                     )
                 return True
+            if owned is not None:
+                retired = retire_posix_ack_natively(self.guard_home, target=owned, deadline=deadline_monotonic)
+                if retired is False:
+                    raise OSError("native POSIX ACK withdrawal was not confirmed")
+                if retired is True:
+                    return True
             with ack_file_lock(path):
                 if owned is not None and names_target(path, owned):
                     path.unlink()
@@ -655,6 +695,8 @@ class NativePolicySnapshotDirectLaneAck:
                 return
             if not path.parent.is_dir():
                 return
+            if retire_posix_ack_natively(self.guard_home) is not None:
+                return
             with ack_file_lock(path):
                 with contextlib.suppress(FileNotFoundError):
                     if not writer_alive(path):
@@ -673,6 +715,11 @@ class NativePolicySnapshotDirectLaneAck:
         if descriptor is not None:
             with contextlib.suppress(OSError):
                 os.close(descriptor)
+
+    def _bind_direct_lane_liveness(self, descriptor: int, generation: int) -> None:
+        self._release_direct_lane_liveness()
+        self._direct_lane_liveness_fd = descriptor
+        self._direct_lane_liveness_generation = generation
 
     def _write_direct_lane_ack_locked(self, *, unless_superseded: bool = False) -> None:
         """Write the ACK for the current target.
@@ -708,6 +755,29 @@ class NativePolicySnapshotDirectLaneAck:
                 self._direct_lane_written_target = target
                 self._direct_lane_lease_expires_at_ms = lease_expires_at_ms
                 return
+
+            def prepare() -> None:
+                if self._direct_lane_liveness_generation != generation:
+                    descriptor = hold_native_liveness(self.guard_home, generation)
+                    if descriptor is None:
+                        ensure_private_ack_directory(path.parent)
+                        with ack_file_lock(path):
+                            descriptor = hold_liveness(path, generation)
+                    self._bind_direct_lane_liveness(descriptor, generation)
+
+            answer = write_posix_ack_natively(self.guard_home, target, renew=unless_superseded, prepare=prepare)
+            if answer is not None:
+                if answer.get("outcome") == "superseded":
+                    return
+                expiry = answer.get("lease_expires_at_ms")
+                if answer.get("outcome") != "unavailable":
+                    # An unanswered write may have committed. Retain its exact
+                    # ownership for withdrawal without replaying it in Python.
+                    self._direct_lane_written_target = target
+                if answer.get("outcome") != "written" or type(expiry) is not int or expiry <= _now_ms():
+                    raise OSError("native POSIX ACK write was not confirmed")
+                self._direct_lane_lease_expires_at_ms = expiry
+                return
             ensure_private_ack_directory(path.parent)
             with ack_file_lock(path):
                 if unless_superseded and not renewable(path, target):
@@ -725,10 +795,7 @@ class NativePolicySnapshotDirectLaneAck:
                     # Held before the ACK appears, so no new publisher can
                     # mistake it for one a dead process left behind.
                     if self._direct_lane_liveness_generation != generation:
-                        held = hold_liveness(path, generation)
-                        self._release_direct_lane_liveness()
-                        self._direct_lane_liveness_fd = held
-                        self._direct_lane_liveness_generation = generation
+                        self._bind_direct_lane_liveness(hold_liveness(path, generation), generation)
                     os.replace(temporary, path)
                 except BaseException:
                     with contextlib.suppress(OSError):

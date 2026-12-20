@@ -14,6 +14,8 @@ from ..mdm.runtime_request import runtime_answer
 from ..native_execution import _resident_request
 from ..native_runtime import native_runtime_status
 from ..native_runtime_values import NativeRuntimeStatus
+from .hook_workspace_driver import FEATURE as DRIVER_FEATURE
+from .hook_workspace_driver import run_workspace_driver
 
 _FEATURE = "hook-workspace-direct-convergence-v1"
 _RESULT_SCHEMA = "guard-hook-policy-admission-result.v1"
@@ -48,6 +50,8 @@ def converge_direct_workspace(
     )
     if status.capabilities is None or _FEATURE not in status.capabilities.features:
         return "unsupported"
+    if DRIVER_FEATURE in status.capabilities.features and status.available and status.compatible and status.identity:
+        return run_workspace_driver(status.identity.path, deadline, observe, binding_ready, initial)
     if cold_home is not None:
         resident = cold_home, status
     while True:

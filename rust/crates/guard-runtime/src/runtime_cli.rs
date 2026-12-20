@@ -479,6 +479,17 @@ pub(super) fn run() -> Result<(), String> {
             let response = resident_state_prune::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        #[cfg(unix)]
+        [command, flag] if command == posix_hook_ack::COMMAND && flag == "--stdin" => {
+            let response = posix_hook_ack::run(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
+        #[cfg(unix)]
+        [command, flag] if command == posix_hook_lease::COMMAND && flag == "--stdio-socket" => {
+            use std::os::fd::AsRawFd;
+
+            posix_hook_lease::run(io::stdin().lock(), io::stdout().as_raw_fd())
+        }
         [command, flag] if device_key_helper::is_command(command) && flag == "--stdin" => {
             let response = device_key_helper::run_command(io::stdin().lock())?;
             write_bytes_response(&response)

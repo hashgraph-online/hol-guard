@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from time import monotonic
 from typing import TYPE_CHECKING
 
 from ..native_hook_availability import standalone_unavailable_event, unavailable_reason_fields
@@ -14,6 +15,7 @@ from ..native_hook_render import (
 )
 from ..native_resident_client import native_resident_client_failure_code
 from ..resident_evidence_dispatch import dispatch_hook_evidence, frame_edge_facts
+from .hook_worker_unavailable import current_outage_response
 
 if TYPE_CHECKING:
     from .hook_worker_native import _HookWorkerNativeHost
@@ -63,7 +65,7 @@ def _handoff(
     if callable(submit) and (
         (receipt is not None and not receipt_recorded) or (activity is not None and not activity_recorded)
     ):
-        dispatch_hook_evidence(host, "submit_hook_edge_evidence", fields, submit)
+        dispatch_hook_evidence("submit_hook_edge_evidence", fields, submit)
 
 
 def submit_edge_receipt(host: _HookWorkerNativeHost, receipt: Mapping[str, object] | None, *, recorded: bool) -> None:
@@ -97,7 +99,7 @@ def submit_post_tool_edge(
             host._record_post_tool_activity(harness=harness, event="PostToolUse", payload=payload)
         return
     if fields["receipt"] is not None or fields["payload"] is not None:
-        dispatch_hook_evidence(host, "submit_post_tool_edge_evidence", fields, submit)
+        dispatch_hook_evidence("submit_post_tool_edge_evidence", fields, submit)
 
 
 def _record_native_pre_activity(
@@ -143,15 +145,23 @@ def _record_unavailable_native(
     submit = getattr(host.activity_writer, "submit_pre_tool_activity", None)
     reason_deadline = structured_outage.deadline if deadline is None and structured_outage is not None else deadline
     reason_fields = unavailable_reason_fields(reason, failure_code, reason_deadline)
+    # Rendering the base fail-safe can outlive review. The workspace lookup
+    # gets only the time left in the hook budget.
+    include_structured_outage = structured_outage is not None and (
+        reason_deadline is None or monotonic() < reason_deadline
+    )
     try:
         native = native_unavailable_event_response(
             payload,
             harness,
             guard_home=guard_home,
-            deadline=deadline,
+            deadline=reason_deadline if include_structured_outage else deadline,
             record_post_tool_activity=False,
-            record_pre_tool_activity=event_name == "PreToolUse" and callable(submit) and not watch_continue,
-            include_structured_outage=structured_outage is not None,
+            record_pre_tool_activity=(
+                event_name == "PreToolUse" and callable(submit) and not watch_continue and not include_structured_outage
+            ),
+            include_structured_outage=include_structured_outage,
+            workspace=structured_outage.workspace if include_structured_outage and structured_outage else None,
             reason_code=reason_code,
             watch_continue=watch_continue and event_name == "PreToolUse",
             **reason_fields,
@@ -200,6 +210,10 @@ def _record_unavailable_native(
             recorded=isinstance(native, dict) and native.get("activity_recorded") is True,
         )
     if structured_outage is not None:
+        if native is not None and response == native_response:
+            delivery = current_outage_response(native, event_name=event_name, deadline=structured_outage.deadline)
+            if delivery is not None:
+                return delivery
         # The renderer derives its own event. Only reuse an overlay for the
         # event that this route would have sent to the standalone projection.
         projection = native.get("structured_outage") if native and native.get("event_name") == event_name else None

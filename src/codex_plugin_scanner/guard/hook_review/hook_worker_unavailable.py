@@ -91,6 +91,15 @@ def _offline_overlay(harness: str, event_name: str) -> dict[str, object]:
     return {}
 
 
+def current_outage_response(
+    native: dict[str, object], *, event_name: str, deadline: float | None
+) -> dict[str, object] | None:
+    if native.get("event_name") != event_name or (deadline is not None and monotonic() >= deadline):
+        return None
+    response = native.get("structured_outage_response")
+    return response if isinstance(response, dict) else None
+
+
 def unavailable_event_response(
     worker: HookWorker,
     *,
@@ -114,6 +123,7 @@ def unavailable_event_response(
             deadline=deadline,
             record_post_tool_activity=render_records_activity,
             include_structured_outage=True,
+            workspace=workspace,
         )
     except (OSError, RuntimeError, TypeError, ValueError):
         native = None
@@ -135,6 +145,9 @@ def unavailable_event_response(
                     payload=payload,
                     event=native_event,
                 )
+            delivery = current_outage_response(native, event_name=native_event, deadline=deadline)
+            if delivery is not None:
+                return delivery
             return worker._apply_structured_unavailable_overlay(
                 cast("dict[str, object]", native_response),
                 harness=harness,

@@ -24,12 +24,10 @@ The bundled standalone Rust runtime now provides:
 - Version-matched Linux x64, macOS Intel, macOS Apple Silicon, and Windows x64 wheel artifacts plus a pure-Python compatibility wheel.
 - Manifest binding for package version, source SHA, rule digest, platform tag, runtime digest, and runtime size.
 
-Native execution remains source-default `off`. Python is authoritative in `off`
-and `shadow`; `auto` and `force` use the native generic PreToolUse and
-PostToolUse results under the current compatibility contract. Supported
-PreToolUse action classification and command floors remain Rust-owned in
-those native modes; Python retains only explicit compatibility and approval
-presentation boundaries.
+Native execution defaults to `auto`. Legacy `off` and `shadow` settings resolve
+to `auto`. Rust owns supported PreToolUse action classification, command floors,
+and PostToolUse enforcement. The hook cutover also covers the Python
+compatibility and approval code described below.
 
 ## Current performance premise
 
@@ -51,6 +49,14 @@ The dominant opportunity is avoiding interpreter startup, nested Python worker p
 ## Remaining release gates
 
 The canonical remaining work is tracked in `docs/guard/rust-runtime-hardening-todo.md` and includes protocol v2, authentication-first bounded admission, fixed workers, overload and fallback circuit breaking, crash supervision, daemon fail-safe behavior, cross-platform installed-wheel parity and performance, catastrophic-risk effect expansion, DX, privacy-safe diagnostics, and capability-by-capability deletion of dead Python duplicates.
+
+## Hook migration completion
+
+The cutover is complete when Rust owns every production hook path, including installation and repair, event dispatch, admission and recovery, hook policy publication and readiness, and evidence capture, delivery, and shutdown. The Python package can still expose CLI and API surfaces through the existing runtime boundary. It carries no hook implementation after cutover. The Rust runtime preserves supported upgrade paths and handles runtime loss with the established fail-safe outcome.
+
+Deliver the remaining hook cutover in one pull request. Combine the Rust implementation, compatibility cutover, Python deletions, parity tests, and completion evidence on one candidate. Changes already under review can finish through their existing gates. Validate the combined candidate locally before publishing it and run the required hosted checks, installed-runtime verification, and review loop against that same candidate.
+
+Exercise mixed-version installations through the supported entry points. Cover the previous supported daemon calling the new library, the current matched pair, and runtime loss after dispatch. The upgrade must preserve readiness, decision floors, approval links, and ordered evidence without replaying a write whose outcome is uncertain. Bind every publication wait to its current publisher and workspace, and let native evidence recovery resume a verified store journal within the caller's original budget.
 
 ## Non-goals
 

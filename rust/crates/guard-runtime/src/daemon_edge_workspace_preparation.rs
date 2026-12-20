@@ -2,41 +2,15 @@
 
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
+pub(super) use crate::hook_workspace_convergence::RegistrationReceipt;
 use crate::hook_workspace_convergence::{
-    self, Convergence, Preparation, Step, MAX_PUBLICATION_WAIT,
+    self, Convergence, Preparation, Registration, Step, MAX_PUBLICATION_WAIT,
 };
 
 pub(super) const VERSION: u64 = 2;
-
-/// The current publisher's receipt for one workspace. Its scope is one
-/// convergence, so the daemon keeps no second pending-workspace registry.
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct RegistrationReceipt {
-    publisher: String,
-    workspace: String,
-}
-
-impl RegistrationReceipt {
-    fn valid(&self) -> bool {
-        !self.workspace.is_empty()
-            && self.publisher.len() == 32
-            && self
-                .publisher
-                .bytes()
-                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields, untagged)]
-enum Registration {
-    Registered { receipt: RegistrationReceipt },
-    Required { receipt: () },
-}
 
 pub(super) fn ready(reply: &Map<String, Value>) -> bool {
     let Some(facts) = reply.get("workspace_preparation") else {
