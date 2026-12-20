@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[path = "policy_snapshot_publish_observation_tests.rs"]
+mod observation;
 #[path = "policy_snapshot_publish_program_tests.rs"]
 mod program;
 
@@ -423,6 +425,25 @@ fn a_missing_resident_answer_reports_the_relay_failure() {
         |_| json!({"output": null, "failure": "Not A Code"}),
     );
     assert_eq!(answer, json!({"error": ACK_INVALID}));
+}
+
+#[test]
+fn a_relay_failure_returns_the_requested_retry_timing() {
+    let root = home("relay-retry-timing");
+    let mut options = settings(None);
+    options["retry_timing"] = json!({"failure_count": 4, "poll_seconds": 0.25});
+    let (answer, _) = run_with(
+        &options,
+        &request(&root),
+        |_| json!({"output": null, "failure": "native_provider_catalog_changed"}),
+    );
+    assert_eq!(
+        answer,
+        json!({
+            "error": "native_provider_catalog_changed",
+            "retry_timing": [4, 0.5, 0.009115219116210938],
+        })
+    );
 }
 
 #[test]

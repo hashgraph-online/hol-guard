@@ -61,7 +61,7 @@ pub(crate) const POSTURE_RESIDENT_CONFIRMATION_FEATURE: &str =
     "native-policy-snapshot-resident-confirmation-v1";
 
 #[path = "policy_snapshot_resident_confirmation.rs"]
-mod resident_confirmation;
+pub(crate) mod resident_confirmation;
 const POSTURES: [&str; 3] = ["protected", "extra_careful", "watch"];
 const WATCH: &str = "watch";
 const OBSERVE_MODE: &str = "observe";

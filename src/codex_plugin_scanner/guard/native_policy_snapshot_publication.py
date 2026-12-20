@@ -45,6 +45,10 @@ from .native_policy_snapshot_harness_postures import (
     valid_harness_postures,
     write_harness_postures_sidecar,
 )
+from .native_policy_snapshot_publisher_transport import (
+    NativePolicySnapshotRetryError,
+    publication_resident_observation,
+)
 from .native_policy_snapshot_reconcile import reconcile_policy_inputs
 from .native_process_stop_scope import native_process_stop_scope
 from .native_resident_client_pool import background_resident_lane
@@ -59,6 +63,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from .native_policy_snapshot_publisher import NativePolicySnapshotPublisher
+    from .native_policy_snapshot_resident_recovery import ResidentRecoveryPlan
 
 
 def _publisher_api():
@@ -204,7 +209,13 @@ class NativePolicySnapshotPublicationMixin:
             publisher._failure_count = 0
         publisher._publish_event.set()
 
-    def _record_error(self, error: str) -> None:
+    def _record_error(
+        self,
+        error: str,
+        *,
+        retry_timing: tuple[int, float, float] | None = None,
+        resident_recovery: ResidentRecoveryPlan | None = None,
+    ) -> None:
         publisher = cast("NativePolicySnapshotPublisher", self)
         safe = error.strip().lower()
         if not safe or len(safe) > 128 or not all(character.isalnum() or character in "_-=,:?" for character in safe):
@@ -215,24 +226,20 @@ class NativePolicySnapshotPublicationMixin:
             if not (publisher._acked and isinstance(expires, int) and expires > int(publisher._wall_clock() * 1_000)):
                 publisher._acked = False
             publisher._failure_count += 1
-            revive_due = publisher._note_publish_failure_locked(safe)
-            delay = min(
-                _TRANSIENT_PUBLISH_RETRY_MAX_SECONDS
-                if safe in TRANSIENT_PUBLICATION_ERRORS
-                else _PUBLISH_RETRY_MAX_SECONDS,
-                publisher._poll_interval_seconds * (2 ** min(publisher._failure_count - 1, 5)),
-            )
-            retry_seed = hashlib.sha256(f"{publisher._failure_count}:{safe}".encode("ascii")).digest()
-            retry_fraction = int.from_bytes(retry_seed[:2], "big") / float(1 << 16)
-            publisher._retry_not_before_monotonic = (
-                publisher._monotonic_clock()
-                + delay
-                + min(
-                    0.1,
-                    publisher._poll_interval_seconds * 0.25,
+            revive_due = publisher._note_publish_failure_locked(safe, resident_recovery if safe == error else None)
+            if retry_timing is not None and retry_timing[0] == publisher._failure_count and safe == error:
+                _, delay, jitter = retry_timing
+            else:
+                delay = min(
+                    _TRANSIENT_PUBLISH_RETRY_MAX_SECONDS
+                    if safe in TRANSIENT_PUBLICATION_ERRORS
+                    else _PUBLISH_RETRY_MAX_SECONDS,
+                    publisher._poll_interval_seconds * (2 ** min(publisher._failure_count - 1, 5)),
                 )
-                * retry_fraction
-            )
+                retry_seed = hashlib.sha256(f"{publisher._failure_count}:{safe}".encode("ascii")).digest()
+                retry_fraction = int.from_bytes(retry_seed[:2], "big") / float(1 << 16)
+                jitter = min(0.1, publisher._poll_interval_seconds * 0.25) * retry_fraction
+            publisher._retry_not_before_monotonic = publisher._monotonic_clock() + delay + jitter
             publisher._condition.notify_all()
         if revive_due:
             publisher._start_resident_revival()
@@ -384,11 +391,17 @@ class NativePolicySnapshotPublicationMixin:
             elif readiness_lease is not None and os.name != "nt":
                 consumer_receipt = readiness_lease.confirm_consumer
             resident_fingerprint_before = publisher._current_input_fingerprint()[1]
+            resident_observation: list[object] = []
             renewal_due_at_ms: int | None = None
 
             def record_renewal_due(due_at_ms: int) -> None:
                 nonlocal renewal_due_at_ms
                 renewal_due_at_ms = due_at_ms
+
+            def record_consumer_attempt(publication: str | None, resident_generation: int | None) -> None:
+                if publication is not None and resident_generation is None:
+                    resident_generation = publisher._live_resident_generation()
+                publisher._record_direct_evidence_consumer_attempt(publication, resident_generation=resident_generation)
 
             try:
                 business_source = publisher._compiled_business_source()
@@ -401,6 +414,9 @@ class NativePolicySnapshotPublicationMixin:
                     and not publisher.native_evidence_consumer_enabled(features)
                 ):
                     return
+                with publisher._condition:
+                    retry_timing = publisher._failure_count + 1, publisher._poll_interval_seconds
+                    resident_recovery = publisher._resident_failure_streak, publisher._resident_revive_attempts
                 snapshot, resident_generation = _publisher_api()._publish_snapshot_v3(
                     publisher=publisher,
                     identity=identity,
@@ -413,12 +429,12 @@ class NativePolicySnapshotPublicationMixin:
                     posture_authority=posture_authority,
                     direct_lane=direct_lane,
                     readiness_receipt=readiness_lease.confirm if readiness_lease is not None else None,
-                    consumer_attempt=lambda publication: publisher._record_direct_evidence_consumer_attempt(
-                        publication,
-                        resident_generation=publisher._live_resident_generation() if publication is not None else None,
-                    ),
+                    consumer_attempt=record_consumer_attempt,
                     consumer_receipt=consumer_receipt,
                     renewal_receipt=record_renewal_due,
+                    observation_receipt=resident_observation.append,
+                    retry_timing=retry_timing,
+                    resident_recovery=resident_recovery,
                     business_policy=(
                         cast(Mapping[str, object], _strict_json_loads_v3(business_source.binding_bytes))
                         if business_source is not None
@@ -437,8 +453,9 @@ class NativePolicySnapshotPublicationMixin:
                 # The master is only an ephemeral input to derivation/signing;
                 # never retain it in publisher state or an exception context.
                 master_key = None
-            resident_fingerprint = publisher._current_input_fingerprint()[1]
-            resident_directory_fingerprint = publisher._resident_directory_fingerprint()
+            resident_fingerprint, resident_directory_fingerprint = publication_resident_observation(
+                publisher, resident_observation
+            )
             # A separate process may commit authority while the resident is
             # acknowledging this candidate. Re-read verified authority outside
             # the hook barrier and reject an ACK for the earlier controls.
@@ -576,6 +593,8 @@ class NativePolicySnapshotPublicationMixin:
                     publisher._schedule_renewal_locked(snapshot, renewal_due_at_ms=renewal_due_at_ms)
                     publisher._commit_workspace_readiness_locked(compiled_workspaces)
                     publisher._condition.notify_all()
+        except NativePolicySnapshotRetryError as error:
+            publisher._record_error(str(error), retry_timing=error.timing, resident_recovery=error.recovery)
         except NativePolicySnapshotError as error:
             publisher._record_error(str(error))
         except (OSError, RuntimeError, TypeError, ValueError, AttributeError, sqlite3.Error) as error:
