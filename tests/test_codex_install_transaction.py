@@ -5,7 +5,6 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
 from contextvars import copy_context
 from pathlib import Path
 
@@ -299,17 +298,15 @@ def test_failed_installer_cannot_remove_separate_process_winner(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
-        # Adapter admission now refuses busy configurations before discovery.
-        # The competing call must neither publish nor snapshot A's generation.
-        with suppress(subprocess.TimeoutExpired):
-            second.wait(timeout=1)
-        (tmp_path / "release-A").touch()
-        first_out, first_err = first.communicate(timeout=10)
-        second_out, second_err = second.communicate(timeout=10)
-        assert first.returncode == 0, (first_out, first_err)
+        # Keep A paused until B has actually attempted admission. Releasing A
+        # during B's interpreter startup would let B legitimately succeed.
+        second_out, second_err = second.communicate(timeout=8)
         assert second.returncode == 0, (second_out, second_err)
         assert (tmp_path / "B-refused-busy").exists()
         assert not (tmp_path / "B-committed").exists()
+        (tmp_path / "release-A").touch()
+        first_out, first_err = first.communicate(timeout=10)
+        assert first.returncode == 0, (first_out, first_err)
         # A new operation after the failed owner has retired can win safely.
         winner = subprocess.run(
             [sys.executable, "-c", INSTALLER, str(tmp_path), "B"],

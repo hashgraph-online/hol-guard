@@ -116,7 +116,7 @@ def check_lane(
             with urllib.request.urlopen(_request(settings, effort), timeout=timeout) as response:
                 result = _read_stream(response, identity, timeout)
         except (urllib.error.URLError, http.client.HTTPException, OSError, TimeoutError) as exc:
-            raise RuntimeError(f"inference lane is not answering ({identity}): {exc}") from exc
+            raise RuntimeError(f"inference lane is not answering ({identity}): {exc}{route.stderr_tail()}") from exc
     if not result["completed"]:
         raise RuntimeError(
             f"inference lane stopped mid-response ({identity}): "

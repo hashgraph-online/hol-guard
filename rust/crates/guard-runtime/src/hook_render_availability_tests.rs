@@ -116,10 +116,21 @@ fn unavailable_event_can_include_the_structured_outage_for_its_canonical_event()
 
 #[test]
 fn standalone_unavailable_event_matches_the_resident_without_recording_evidence() {
-    for (harness, wire_event, event) in [
-        ("claude-code", "PermissionRequestV2", "PermissionRequest"),
-        ("codex", "beforeShellExecution", "PreToolUse"),
-        ("pi", "post_toolcall", "PostToolUse"),
+    for (harness, wire_event, event, pending) in [
+        (
+            "claude-code",
+            "PermissionRequestV2",
+            "PermissionRequest",
+            false,
+        ),
+        ("codex", "beforeShellExecution", "PreToolUse", false),
+        ("pi", "post_toolcall", "PostToolUse", true),
+        (
+            "claude-code",
+            "PostToolUseFailure",
+            "PostToolUseFailure",
+            true,
+        ),
     ] {
         let payload = json!({"hook_event_name": wire_event});
         let input = json!({"harness": harness, "payload": payload});
@@ -133,6 +144,7 @@ fn standalone_unavailable_event_matches_the_resident_without_recording_evidence(
         assert_eq!(standalone, resident.payload.expect("payload")["response"]);
         assert_eq!(standalone["event_name"], event);
         assert_eq!(standalone["activity_recorded"], false);
+        assert_eq!(standalone["post_tool_activity_pending"], pending);
     }
 }
 

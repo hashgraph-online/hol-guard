@@ -15,6 +15,7 @@ from .native_runtime import native_runtime_status
 
 if TYPE_CHECKING:
     from .native_policy_snapshot_publisher import NativePolicySnapshotPublisher
+    from .native_runtime_values import NativeRuntimeStatus
 
 
 _OVERLAY_READINESS_BUDGET_SECONDS = 0.15
@@ -139,6 +140,23 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
     stalls every concurrent harness, and bumping the publish epoch discards
     in-flight ACKs so a stream of new workspaces can starve readiness.
     """
+
+    def workspace_planner_runtime_status(self) -> NativeRuntimeStatus | None:
+        """Read the verified runtime for pure planning while publication is pending."""
+
+        publisher = cast("NativePolicySnapshotPublisher", self)
+        with publisher._condition:
+            status: NativeRuntimeStatus | None = publisher._last_runtime_status
+            if (
+                publisher._closed
+                or status is None
+                or not getattr(status, "available", False)
+                or not getattr(status, "compatible", False)
+                or getattr(status, "identity", None) is None
+                or getattr(status, "capabilities", None) is None
+            ):
+                return None
+            return status
 
     def workspace_registration_receipt(self, workspace: Path | None) -> dict[str, str] | None:
         """Bind a convergence step to this publisher's registered workspace."""
