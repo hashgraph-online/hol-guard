@@ -163,16 +163,22 @@ each file, then check its output:"
 /// reads `sed` substitutions over named files without a sandbox, where an
 /// inline `perl` script has to be contained or reviewed. The expression runs
 /// twice: a match takes the character after the name, so in `old(old)` the
-/// first pass cannot see the second name's start. macOS `sed` needs an empty
-/// backup suffix where GNU `sed` takes none.
+/// first pass cannot see the second name's start.
 pub(in super::super) fn sed(old: &str, new: &str) -> String {
-    let in_place = if cfg!(target_os = "macos") {
-        "sed -i ''"
-    } else {
-        "sed -i"
-    };
+    let in_place = if bsd_sed() { "sed -i ''" } else { "sed -i" };
     let edit = format!("'s/(^|[^[:alnum:]_-]){old}([^[:alnum:]_-]|$)/\\1{new}\\2/g'");
     format!("{in_place} -E -e {edit} -e {edit}")
+}
+
+/// Whether the `sed` a shell runs here is the macOS one, which needs an
+/// empty backup suffix that GNU `sed` reads as a file: on macOS, unless a
+/// `sed` outside `/usr/bin` comes first on PATH, as a GNU one installed
+/// over it does.
+fn bsd_sed() -> bool {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    cfg!(target_os = "macos")
+        && (std::env::split_paths(&path).find(|dir| dir.join("sed").is_file()))
+            .is_none_or(|dir| dir == Path::new("/usr/bin"))
 }
 
 /// Whether each `name` in `line` stands alone the same way for the list and

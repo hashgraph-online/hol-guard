@@ -3,13 +3,14 @@
 use super::project_tests::{app_map, project, ON};
 
 /// The `sed` edit a rename command opens with, spelled out apart from the
-/// code making it: macOS `sed` needs an empty backup suffix.
+/// code making it: the macOS `sed` needs an empty backup suffix.
 pub(super) fn sed(old: &str, new: &str) -> String {
-    let in_place = if cfg!(target_os = "macos") {
-        "sed -i ''"
-    } else {
-        "sed -i"
-    };
+    // Which `sed` runs is read from PATH the same way the note reads it.
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let first = std::env::split_paths(&path).find(|dir| dir.join("sed").is_file());
+    let bsd = cfg!(target_os = "macos")
+        && first.is_none_or(|dir| dir == std::path::Path::new("/usr/bin"));
+    let in_place = if bsd { "sed -i ''" } else { "sed -i" };
     let edit = format!("'s/(^|[^[:alnum:]_-]){old}([^[:alnum:]_-]|$)/\\1{new}\\2/g'");
     format!("{in_place} -E -e {edit} -e {edit}")
 }
