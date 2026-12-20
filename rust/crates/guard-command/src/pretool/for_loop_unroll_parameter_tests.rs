@@ -167,3 +167,17 @@ fn a_quoted_value_before_a_redirection_is_written_out() {
         Some(" echo \"2\">out.txt; done")
     );
 }
+
+#[test]
+fn unquoted_braces_keep_parameter_projection_under_review() {
+    assert_eq!(bodies(" echo {${f:+word}}>out.txt; done", &["x"]), None);
+    assert_eq!(bodies(" echo {${f:+a,b}}; done", &["x"]), None);
+    assert_eq!(
+        one(r#" echo "{${f:+word}}">out.txt; done"#, "x").as_deref(),
+        Some(r#" echo "{word}">out.txt; done"#)
+    );
+    assert_eq!(
+        one(r#" echo "{${f:+a,b}}"; done"#, "x").as_deref(),
+        Some(r#" echo "{a,b}"; done"#)
+    );
+}

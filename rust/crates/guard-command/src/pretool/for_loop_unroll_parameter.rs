@@ -91,6 +91,9 @@ fn evaluated(text: &str, name: &str, word: &str, trim_work: &mut usize) -> Optio
             // Substitutions have their own quoting context. This linear
             // parameter projection does not model that nested grammar.
             return None;
+        } else if !double && matches!(character, '{' | '}') {
+            // Braces outside quotes can change the projected argument shape.
+            return None;
         } else if let Some(inner) = rest.strip_prefix(opening.as_str()) {
             let end = inner.find('}')?;
             let operation = &inner[..end];
