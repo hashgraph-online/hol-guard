@@ -22,8 +22,10 @@
 //! either way.
 
 use super::{inline, Routed, ROUTE_UNSUPPORTED};
+use crate::mcp_proxy_actions::{norm_opt, TOOL_CATALOG_INCOMPLETE};
 use crate::mcp_tool_policy_decision::Decision;
-use serde_json::Value;
+use guard_command::effect_decision::GuardAction;
+use serde_json::{json, Value};
 
 /// `blocked_request_mode`, under which the queue route blocks in place.
 pub(super) const SAFE_ALTERNATIVE_MODE: &str = "safe-alternative";
@@ -54,6 +56,36 @@ pub(super) const ROUTE_KIND_UNSUPPORTED: &str = "mcp_relay_route_kind_unsupporte
 const INLINE_NEED: &str = "inline_approval";
 /// The one forward that also saves the allow it was granted.
 const INLINE_APPROVED_SOURCE: &str = "inline-approved";
+
+/// Applies the saved-allow gate to the decision before it is routed, as the
+/// proxy replaces a gated decision: a saved approval the gate rejects (the
+/// server has not advertised a complete tool catalog yet) leaves the action
+/// the gate names, a rejected reuse and no pending approval to claim. The
+/// route was already chosen for that decision, so the gate is then spent.
+pub(super) fn apply_gate(proxy: &mut Value, decision: &mut Decision) -> Result<(), &'static str> {
+    let gate = &proxy["gate"];
+    if gate.get("disable") != Some(&Value::Bool(true)) {
+        return Ok(());
+    }
+    let text = |key: &str| gate.get(key).and_then(Value::as_str);
+    if text("approval_reuse_status") != Some("rejected")
+        || text("approval_reuse_reason_code") != Some(TOOL_CATALOG_INCOMPLETE)
+    {
+        return Err(ROUTE_GATE_DISABLED);
+    }
+    let (Some(source), Some(summary)) = (text("source"), text("summary")) else {
+        return Err(ROUTE_GATE_DISABLED);
+    };
+    decision.action = norm_opt(text("action"), GuardAction::Review);
+    decision.source = source.to_owned();
+    decision.summary = summary.to_owned();
+    decision.approval_reuse_status = Some("rejected");
+    decision.approval_reuse_reason_code = Some(TOOL_CATALOG_INCOMPLETE.to_owned());
+    decision.pending = None;
+    decision.claim_disposition = None;
+    proxy["gate"] = json!({"disable": false});
+    Ok(())
+}
 
 /// The proxy route for a decided call, when it is a forward, a block, a
 /// queue or an observe-forward, or a forward that first claims the pending

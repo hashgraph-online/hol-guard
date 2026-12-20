@@ -197,3 +197,37 @@ fn only_an_approved_prompt_saves_the_allow_it_forwards() {
         Err(ROUTE_UNSUPPORTED)
     );
 }
+
+#[test]
+fn a_gated_saved_approval_routes_the_decision_the_gate_leaves() {
+    let mut pending = decision(GuardAction::Allow);
+    pending.pending = Some(Map::new());
+    let gate =
+        crate::mcp_proxy_catalog::saved_allow_gate(&guard_contracts::McpSavedAllowGateQueryV1 {
+            catalog_state: "partial".to_owned(),
+            decision: crate::mcp_tool_policy_proxy::facts(&pending),
+        });
+    let mut gated = proxy(json!({"kind": "queue", "policy_action": "review"}));
+    gated["gate"] = gate;
+    assert_eq!(route(&gated, &pending, None), Err(ROUTE_GATE_DISABLED));
+    apply_gate(&mut gated, &mut pending).unwrap();
+    assert!(pending.pending.is_none());
+    assert_eq!(pending.action, GuardAction::Allow);
+    assert_eq!(pending.source, "tool-catalog-state");
+    assert_eq!(pending.approval_reuse_status, Some("rejected"));
+    assert_eq!(
+        route(&gated, &pending, None),
+        Ok(Routed::Queue {
+            policy_action: "review".to_owned(),
+        })
+    );
+    // A gate that names no rejected catalog reuse is not one the resident applies.
+    let mut odd = proxy(json!({"kind": "queue", "policy_action": "review"}));
+    odd["gate"] = json!({"disable": true, "action": "review"});
+    let mut review = decision(GuardAction::Review);
+    assert_eq!(apply_gate(&mut odd, &mut review), Err(ROUTE_GATE_DISABLED));
+    // An open gate leaves the decision as it is.
+    let mut open = proxy(json!({"kind": "queue", "policy_action": "review"}));
+    apply_gate(&mut open, &mut review).unwrap();
+    assert_eq!(review.source, "policy");
+}
