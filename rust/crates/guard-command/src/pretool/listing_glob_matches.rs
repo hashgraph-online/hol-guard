@@ -44,7 +44,7 @@ const MAX_INSPECTED: usize = 4096;
 
 /// Whether `ls` of the glob `value`, with the option words in `arguments`,
 /// lists only what the same `ls` of every path the glob matches lists.
-pub(super) fn lists_like_its_matches(
+pub(in crate::pretool) fn lists_like_its_matches(
     value: &str,
     arguments: &[String],
     context: PathContext<'_>,

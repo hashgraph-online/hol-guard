@@ -17,6 +17,7 @@ mod glob_matches;
 mod leaf_glob;
 #[path = "listing_shared_root_glob.rs"]
 mod shared_root_glob;
+pub(super) use glob_matches::lists_like_its_matches;
 pub(super) use leaf_glob::{leaf_glob_operand, matched_leaf_glob_operand};
 #[path = "listing_words.rs"]
 mod words;

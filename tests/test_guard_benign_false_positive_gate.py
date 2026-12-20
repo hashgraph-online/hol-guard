@@ -122,6 +122,14 @@ _FIXED_TOOLS = {
     "task_update": "TaskUpdate",
     "task_list": "TaskList",
     "task_get": "TaskGet",
+    # Qoder's own session goal tools and its MCP discovery tools. `mcp_call` runs
+    # an MCP tool; negatives name it to show it keeps the MCP review.
+    "qoder_get_goal": "GetGoal",
+    "qoder_create_goal": "CreateGoal",
+    "qoder_update_goal": "UpdateGoal",
+    "qoder_mcp_list": "mcp_list",
+    "qoder_mcp_get": "mcp_get",
+    "qoder_mcp_call": "mcp_call",
     # Claude Code's and Qoder's Monitor runs a shell command and streams its output.
     "monitor": "Monitor",
     # Grok's keyword search over its configured integration (MCP) tools.
