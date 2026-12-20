@@ -11,7 +11,7 @@ Deliver the remaining work in one pull request. Group local commits into tested 
 - [x] Move POSIX generation and readiness leases, ACK issuance, renewal, and retirement to Rust. Verify descriptor lifetime after the issuer exits, stale retirement against a replacement, and use of the manifest-verified helper while the previous runtime remains selected.
 - [ ] Verify the packaged Windows direct-lane leases and ACK retirement. Rust holds the readiness lease, checks whether an ACK was superseded, prepares the exact bytes for the resident to commit, and settles evidence ACK withdrawal using the recorded receipts. The bundled driver sequences withdrawal through an earlier resident. An unanswered mutation ends the sequence.
 - [x] Verify that Rust binds the observed policy inputs before publishing a direct lane. Cover invalid or repeated paths, the snapshot-only fallback, and evidence-consumer ownership when the publisher omits an invalid or oversized binding.
-- [ ] Move the remaining workspace-registration policy out of the Python publisher. The Rust driver sequences registration, ACK waits, and retries. Rust translates earlier residents' overlay observations into the current ACK reuse conditions within the existing probe deadline. The publisher still checks those conditions against its live ACK and watched inputs.
+- [ ] Finish moving workspace registration out of the Python publisher. Rust sequences registration, ACK waits, and retries. Its overlay response binds the workspace, eligible ancestor prefixes, snapshot eligibility and watched files. The bundled helper can translate an older resident's observation within the original deadline. The publisher still checks these keys against live state and maintains the deferred cache.
 - [x] Remove the Python readers for persisted hook ACKs, retained snapshot authority, and signed posture overrides. Use the selected Rust reader or the manifest-verified bundled reader within the original deadline. Retain independent fixture decoders under `tests/python_oracles`.
 - [x] Retire the Python posture sidecar reader and writer. Rust plans retirement and commits postures for earlier selected runtimes. The installed bundled writer reproduced the sidecar for an ACK from the previous stable runtime, including its Watch deadline.
 - [ ] Verify posture retirement and publication on the final mixed-version package. A posture change must retire the old Watch generation even if the new sidecar is never written.
@@ -19,6 +19,7 @@ Deliver the remaining work in one pull request. Group local commits into tested 
 - [x] Require a Rust plan to provide the mode for a replacement policy binding. If an earlier resident omits the mode, the verified Rust planner can answer within the original deadline. A missing or unknown mode cannot authorize a refresh.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [x] Remove the unused Python wrapper for rendering settled pre-tool verdicts. The rendering contract tests call the Rust protocol directly.
+- [x] Remove the Python verdict-floor and approval-link fallback for paused reviews. The resident and standalone Rust renderer own the reason and link redaction. If neither answers, deliver a fixed deny without any verdict text.
 - [x] Use the Rust renderer for containment review receipts. A verified bundled runtime supplies the same review marker when the selected resident cannot render it. If neither runtime answers, refuse the attempt without queueing approval.
 - [x] Replace the unframed delivery queue in `resident_evidence_dispatch.py` with the Rust relay. Move pending journal recovery and replacement staging into one Rust call, with the caller retaining scratch cleanup if the helper exits early.
 - [x] Make pre-tool and post-tool outage rendering read-only for older and current runtimes. Hand off activity through the native writer once, even when the renderer's reply is lost.
@@ -47,8 +48,9 @@ The remaining production paths to verify and retire in this pull request are:
 - `cli/commands_hook_native_authority.py` handles deferred CLI reviews.
   `hook_review/hook_worker_unavailable.py` and
   `hook_review/hook_fail_closed.py` still assemble replies when both native
-  renderers are unavailable. `runtime/bound_bash_sink.py` prepares the
-  acknowledged policy binding for contained shell execution.
+  renderers are unavailable. `runtime/bound_bash_sink.py` waits for the
+  publisher and passes the observed host context and ACK to Rust. Verify
+  that review and execution use the same Rust-normalized payload on upgrade.
 - `codex_hook_repair.py` sequences repair authorization, publication,
   verification, and rollback. `hook_removal_workflow.py` acknowledges a valid
   report. Rust verifies each receipt before retiring the result data. Verify both through the

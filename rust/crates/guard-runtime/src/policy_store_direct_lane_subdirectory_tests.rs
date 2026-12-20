@@ -36,6 +36,13 @@ fn workspace_registration_probe_binds_the_reply_and_obeys_its_deadline() {
         Some(json!({
             "workspace": "/example/workspace",
             "observed_at_unix_ns": 100,
+            "expires_at_unix_ns": 150_000_100,
+            "binding": {
+                "workspace": "/example/workspace",
+                "snapshot": false,
+                "ancestor_prefix_bytes": [8, 1],
+                "watch_absent": OVERLAYS.map(|name| format!("/example/workspace/{name}")),
+            },
             "reuse_with": ["settled_ancestor"],
         }))
     );
@@ -164,6 +171,34 @@ fn publisher_overlay_response_names_the_eligible_ack_bases() {
     let result = response();
     assert_eq!(result["reuse_with"], json!([]));
     assert_eq!(result["readiness"], json!("unproven"));
+}
+
+#[test]
+fn earlier_overlay_replies_bind_strict_parent_bytes_and_watched_inputs() {
+    let request = json!({
+        "workspace": "/é/project",
+        "request_id": "probe",
+        "readiness": "directory_and_ancestors",
+    });
+    let translate = |input: &serde_json::Value| legacy_overlay_plan(input.to_string().as_bytes());
+    let binding = &translate(&request).unwrap()["binding"];
+    assert_eq!(binding["ancestor_prefix_bytes"], json!([3, 1]));
+    assert_eq!(binding["snapshot"], true);
+    assert_eq!(
+        binding["watch_absent"],
+        json!(OVERLAYS.map(|name| format!("/é/project/{name}")))
+    );
+    let mut earlier = request;
+    earlier["reuse_with"] = json!(["settled_ancestor"]);
+    assert!(translate(&earlier).is_err());
+    earlier.as_object_mut().unwrap().remove("readiness");
+    assert_eq!(translate(&earlier).unwrap()["binding"]["snapshot"], false);
+    earlier["reuse_with"] = json!([]);
+    let invalidated = translate(&earlier).unwrap();
+    assert_eq!(invalidated["binding"]["snapshot"], false);
+    assert_eq!(invalidated["binding"]["ancestor_prefix_bytes"], json!([]));
+    earlier["reuse_with"] = json!(["unknown"]);
+    assert!(translate(&earlier).is_err());
 }
 
 #[test]

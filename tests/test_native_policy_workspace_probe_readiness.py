@@ -13,20 +13,32 @@ from codex_plugin_scanner.guard.hook_review import hook_worker as worker_module
 from codex_plugin_scanner.guard.hook_review import hook_worker_readiness as hook_readiness
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
 
-from .test_native_policy_workspace_pending_readiness import _overlay, _published, _subdirectory_worker
+from .test_native_policy_workspace_pending_readiness import (
+    _binding_reply,
+    _covered,
+    _overlay,
+    _published,
+    _subdirectory_worker,
+)
 
 pytestmark = pytest.mark.usefixtures("simulated_native_posture_transport")
-
-_COVERAGE_BASES = frozenset({"settled_ancestor", "acknowledged_snapshot"})
 
 
 def _coverage_hint(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
     now = 1_000_000_000
     monkeypatch.setattr(readiness.time, "time_ns", lambda: now)
-    return {"workspace": str(workspace), "observed_at_unix_ns": now, "reuse_with": sorted(_COVERAGE_BASES)}
+    return {
+        "workspace": str(workspace),
+        "observed_at_unix_ns": now,
+        "expires_at_unix_ns": now + 150_000_000,
+        "binding": _binding_reply(workspace),
+    }
 
 
-@pytest.mark.parametrize("kind", ["covered", "unproven", "stale", "future", "different_workspace", "malformed"])
+@pytest.mark.parametrize(
+    "kind",
+    ["covered", "unproven", "stale", "future", "different_workspace", "malformed", "partial_watch", "overlong", "old"],
+)
 def test_native_registration_probe_is_bounded_and_separate_from_admission(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
@@ -41,16 +53,24 @@ def test_native_registration_probe_is_bounded_and_separate_from_admission(
             "stale": now - 150_000_000,
             "future": now + 1,
         }.get(kind, now),
-        "reuse_with": {
-            "unproven": [],
-            "malformed": ["unknown-basis"],
-        }.get(kind, ["settled_ancestor", "acknowledged_snapshot"]),
+        "expires_at_unix_ns": now if kind == "stale" else now + 150_000_000,
+        "binding": {
+            "unproven": {**_binding_reply(workspace), "snapshot": False, "ancestor_prefix_bytes": []},
+            "malformed": {**_binding_reply(workspace), "ancestor_prefix_bytes": [0]},
+            "partial_watch": {**_binding_reply(workspace), "watch_absent": [str(workspace / ".hol-guard.toml")]},
+        }.get(kind, _binding_reply(workspace)),
     }
+    if kind == "overlong":
+        registration_probe["expires_at_unix_ns"] = now + 150_000_001
+    if kind == "old":
+        registration_probe.pop("binding")
+        registration_probe.pop("expires_at_unix_ns")
+        registration_probe["reuse_with"] = ["acknowledged_snapshot"]
     observed: list[Path] = []
 
     def probe(_publisher: NativePolicySnapshotPublisher, candidate: Path, _deadline: float | None) -> object:
         observed.append(candidate)
-        return frozenset()
+        return False
 
     monkeypatch.setattr(readiness, "_workspace_overlay_readiness", probe)
     try:
@@ -78,7 +98,7 @@ def test_registration_hints_require_an_admission_probe_before_timeout_reuse(
     registration_probe = _coverage_hint(workspace, monkeypatch)
     if not admission_covered:
         _overlay(workspace)
-    answers = iter([_COVERAGE_BASES if admission_covered else None, None])
+    answers = iter([_covered(workspace) if admission_covered else None, None])
     monkeypatch.setattr(readiness, "_workspace_overlay_readiness", lambda *_args: next(answers))
     try:
         assert publisher.register_workspace(workspace, registration_probe=registration_probe)
@@ -112,7 +132,7 @@ def test_timed_hook_rechecks_a_monitored_workspace_before_reusing_its_ack(
     registration_probe = _coverage_hint(workspace, monkeypatch)
 
     def probe(_publisher, candidate, _deadline):
-        return frozenset() if (candidate / ".hol-guard.toml").exists() else _COVERAGE_BASES
+        return frozenset() if (candidate / ".hol-guard.toml").exists() else _covered(workspace)
 
     def converge(_deadline, observe, *, binding_ready, binding_after_loss, runtime_status, cold_start):
         assert runtime_status is not None
@@ -156,7 +176,7 @@ def test_overlay_baseline_changes_invalidate_the_hint_timeout_fallback(
     workspace = existing / "candidate"
     workspace.mkdir()
     registration_probe = _coverage_hint(workspace, monkeypatch)
-    answers = iter([_COVERAGE_BASES, None])
+    answers = iter([_covered(workspace), None])
     monkeypatch.setattr(readiness, "_workspace_overlay_readiness", lambda *_args: next(answers))
     try:
         assert publisher.register_workspace(workspace, registration_probe=registration_probe)
@@ -183,7 +203,7 @@ def test_direct_binding_rechecks_coverage_before_the_first_overlay_sample(
     workspace = existing / "candidate"
     workspace.mkdir()
     registration_probe = _coverage_hint(workspace, monkeypatch)
-    answers = iter([_COVERAGE_BASES, _COVERAGE_BASES if fresh_coverage else frozenset()])
+    answers = iter([_covered(workspace), _covered(workspace) if fresh_coverage else frozenset()])
     monkeypatch.setattr(readiness, "_workspace_overlay_readiness", lambda *_args: next(answers))
     try:
         assert publisher.register_workspace(workspace, registration_probe=registration_probe)
@@ -213,7 +233,7 @@ def test_direct_binding_rechecks_proof_committed_during_a_probe(
     def probe(*_args: object) -> object:
         nonlocal overlapping
         if overlapping:
-            return _COVERAGE_BASES
+            return _covered(workspace)
         overlapping = True
         assert publisher.workspace_admissible_without_overlay(workspace)
         if overlay_added:
@@ -269,7 +289,7 @@ def test_deferred_subdirectory_whose_probe_misses_its_budget_keeps_its_proven_an
     def later_probes_miss(*_args: object, **_kwargs: object) -> object:
         # Fixed results keep the deferred state independent of how fast the
         # resident answers on this host.
-        result = frozenset({"settled_ancestor", "acknowledged_snapshot"}) if not calls else None
+        result = _covered(nested) if not calls else None
         calls.append(result)
         return result
 
@@ -283,7 +303,7 @@ def test_deferred_subdirectory_whose_probe_misses_its_budget_keeps_its_proven_an
             snapshot = worker.prepare_workspace_policy(nested, deadline=time.monotonic() + 3.0)
             assert snapshot is not None, "the hook keeps the ACK that already covers its workspace"
             assert time.monotonic() - started < 1.0, "a missed probe must not wait for a publish"
-        assert calls[0] == frozenset({"settled_ancestor", "acknowledged_snapshot"})
+        assert calls[0] == _covered(nested)
         assert set(calls[1:]) == {None}
         with publisher._condition:
             assert nested in publisher._deferred_workspace_paths
@@ -302,7 +322,7 @@ def test_deferred_subdirectory_that_gains_an_overlay_after_a_missed_probe_waits_
     monkeypatch.setattr(worker_module, "get_native_policy_snapshot_publisher", lambda store: publisher)
     nested = existing / "src"
     nested.mkdir()
-    answers = iter([frozenset({"settled_ancestor", "acknowledged_snapshot"}), None, frozenset()])
+    answers = iter([_covered(nested), None, frozenset()])
     monkeypatch.setattr(readiness, "_workspace_overlay_readiness", lambda *_a, **_k: next(answers, frozenset()))
 
     assert publisher.register_workspace(nested)

@@ -99,6 +99,11 @@ def test_real_sink_quiet_replay_and_current_persistence_review(
             native_prepare = bound_bash_sink.prepare
 
             def capture_prepared(*args, **kwargs):
+                envelope = args[0]["envelope"]
+                assert envelope["source"]["execution_environment"] == args[0]["capture"]["execution_environment"]
+                assert envelope["raw_payload"]["cwd"] == str(project.resolve())
+                assert "cwd" not in envelope["raw_payload"]["tool_input"]
+                assert "guard_execution_environment" not in envelope["raw_payload"]
                 prepared = native_prepare(*args, **kwargs)
                 prepared_evidence.append(prepared)
                 return prepared
@@ -106,7 +111,11 @@ def test_real_sink_quiet_replay_and_current_persistence_review(
             monkeypatch.setattr(bound_bash_sink, "prepare", capture_prepared)
             assert (
                 run_bound_bash(
-                    payload,
+                    {
+                        **payload,
+                        "tool_input": {**payload["tool_input"], "cwd": "already-applied"},
+                        "guard_execution_environment": {"path": "unobserved"},
+                    },
                     store=store,
                     workspace=project,
                     harness="omp",

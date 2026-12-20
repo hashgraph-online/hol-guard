@@ -20,6 +20,21 @@ from .native_policy_snapshot_test_fixtures import _ack, _status
 pytestmark = pytest.mark.usefixtures("simulated_native_posture_transport")
 
 
+def _binding_reply(workspace: Path, *, snapshot: bool = True) -> dict[str, object]:
+    return {
+        "workspace": str(workspace),
+        "snapshot": snapshot,
+        "ancestor_prefix_bytes": [len(str(workspace.parent).encode())],
+        "watch_absent": [str(workspace / name) for name in (".ai-plugin-scanner-guard.toml", ".hol-guard.toml")],
+    }
+
+
+def _covered(workspace: Path) -> readiness._OverlayBinding:
+    answer = readiness._decode_binding(workspace, _binding_reply(workspace))
+    assert answer is not None
+    return answer
+
+
 class _Resident:
     """Fake resident that ACKs every push and can hold one push open."""
 
@@ -337,7 +352,7 @@ def test_deferred_subdirectory_that_gains_an_overlay_queues_its_publish(
     monkeypatch.setattr(
         readiness,
         "_workspace_overlay_readiness",
-        lambda *_args: frozenset() if overlay.exists() else frozenset({"settled_ancestor", "acknowledged_snapshot"}),
+        lambda *_args: frozenset() if overlay.exists() else _covered(nested),
     )
     try:
         assert worker.prepare_workspace_policy(nested, deadline=time.monotonic() + 2.0) is not None
@@ -365,7 +380,7 @@ def test_deferred_subdirectory_that_gains_an_overlay_while_probes_miss_triggers_
     publisher, _resident, existing = _published(tmp_path, monkeypatch)
     nested = existing / "src"
     nested.mkdir()
-    answers = iter([frozenset({"settled_ancestor", "acknowledged_snapshot"})])
+    answers = iter([_covered(nested)])
     monkeypatch.setattr(readiness, "_workspace_overlay_readiness", lambda *_a, **_k: next(answers, None))
     try:
         assert publisher.register_workspace(nested)

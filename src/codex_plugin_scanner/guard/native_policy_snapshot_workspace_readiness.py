@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 import uuid
 from collections.abc import Iterable
@@ -12,6 +13,7 @@ from typing import TYPE_CHECKING, cast
 from .mdm.runtime_request import runtime_answer
 from .native_context import ensure_resident_prerequisite
 from .native_execution import _resident_request
+from .native_guard_config import WORKSPACE_CONFIG_FILENAMES
 from .native_runtime import native_runtime_status
 
 if TYPE_CHECKING:
@@ -20,42 +22,67 @@ if TYPE_CHECKING:
 
 
 _OVERLAY_READINESS_BUDGET_SECONDS = 0.15
-_SETTLED_ANCESTOR = "settled_ancestor"
-_ACKNOWLEDGED_SNAPSHOT = "acknowledged_snapshot"
-_REUSE_BASES = frozenset({_SETTLED_ANCESTOR, _ACKNOWLEDGED_SNAPSHOT})
-_LEGACY_OVERLAY_PLAN_FEATURE = "native-hook-workspace-overlay-plan-v1"
+_OVERLAY_BINDING_FEATURE = "native-hook-workspace-overlay-binding-v1"
 _LEGACY_OVERLAY_PLAN_COMMAND = "hook-workspace-overlay-plan"
 _RESULT_SCHEMA = "guard-hook-workspace-overlay-readiness-result.v1"
 
 
 @dataclass(frozen=True, slots=True)
+class _OverlayBinding:
+    snapshot: bool
+    ancestor_prefix_bytes: frozenset[int]
+    watch_absent: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
 class _MonitoredReadiness:
-    bases: object
+    binding: _OverlayBinding
 
 
-def _input_stats_show_no_overlay(
-    publisher: NativePolicySnapshotPublisher, workspace: Path, stats: Iterable[tuple[str, object]]
-) -> bool:
-    paths = {str(path) for path in publisher._overlay_paths((workspace,))}
-    return paths <= {path for path, metadata in stats if path in paths and metadata is None}
+def _input_stats_show_no_overlay(binding: _OverlayBinding, stats: Iterable[tuple[str, object]]) -> bool:
+    return binding.watch_absent <= {path for path, metadata in stats if metadata is None}
 
 
-def _decode_reuse_bases(value: object) -> frozenset[str] | None:
-    if isinstance(value, list) and all(isinstance(basis, str) and basis in _REUSE_BASES for basis in value):
-        return frozenset(value)
-    return None
+def _decode_binding(candidate: Path, value: object) -> _OverlayBinding | None:
+    if not isinstance(value, dict) or value.get("workspace") != str(candidate):
+        return None
+    snapshot = value.get("snapshot")
+    prefixes = value.get("ancestor_prefix_bytes")
+    paths = value.get("watch_absent")
+    if (
+        not isinstance(snapshot, bool)
+        or not isinstance(prefixes, list)
+        or not isinstance(paths, list)
+        or len(paths) != len(WORKSPACE_CONFIG_FILENAMES)
+        or not all(isinstance(path, str) and path for path in paths)
+        or set(paths) != {str(candidate / name) for name in WORKSPACE_CONFIG_FILENAMES}
+    ):
+        return None
+    encoded = str(candidate).encode("utf-8")
+    anchor_size = len(candidate.anchor.encode("utf-8"))
+    previous = len(encoded)
+    for size in prefixes:
+        if type(size) is not int or not 0 < size < previous:
+            return None
+        if size != anchor_size and encoded[size] != ord(os.sep):
+            return None
+        previous = size
+    return _OverlayBinding(snapshot, frozenset(prefixes), frozenset(paths))
 
 
-def _registration_readiness(candidate: Path, probe: object) -> frozenset[str] | None:
-    # The daemon attaches this observation only to its internal begin call.
-    # An older worker ignores it. An expired or mismatched answer takes the
-    # normal probe path, including after time spent in the worker queue.
+def _registration_readiness(candidate: Path, probe: object) -> _OverlayBinding | None:
+    # Earlier daemons do not bind their hints. Probe again instead.
     if not isinstance(probe, dict) or probe.get("workspace") != str(candidate):
         return None
-    observed_at = probe.get("observed_at_unix_ns")
-    if type(observed_at) is not int or not 0 <= time.time_ns() - observed_at < 150_000_000:
+    observed = probe.get("observed_at_unix_ns")
+    expires = probe.get("expires_at_unix_ns")
+    if (
+        type(observed) is not int
+        or type(expires) is not int
+        or not observed <= time.time_ns() < expires <= observed + int(_OVERLAY_READINESS_BUDGET_SECONDS * 1e9)
+    ):
         return None
-    return _decode_reuse_bases(probe.get("reuse_with"))
+    return _decode_binding(candidate, probe.get("binding"))
 
 
 def _workspace_overlay_readiness(
@@ -92,25 +119,29 @@ def _workspace_overlay_readiness(
         )
     except (OSError, RuntimeError, TypeError, ValueError):
         return None
-    if not result or result.get("request_id") != request_id:
+    if result is None:
         return None
-    if "reuse_with" not in result:
-        result = _legacy_overlay_plan(result.get("readiness"), request_id, probe_deadline)
-        if result is None:
-            return frozenset()
-    # An answered probe with a malformed plan clears previously proved coverage.
-    return _decode_reuse_bases(result.get("reuse_with")) or frozenset()
+    if result.get("request_id") != request_id:
+        return False
+    if "binding" not in result:
+        result = _legacy_overlay_plan(candidate, result, request_id, probe_deadline)
+    # An answered but invalid probe must invalidate any cached coverage.
+    binding = _decode_binding(candidate, result.get("binding")) if result is not None else None
+    return binding if binding is not None else False
 
 
-def _legacy_overlay_plan(readiness: object, request_id: str, deadline: float) -> dict[str, object] | None:
-    if not isinstance(readiness, str) or len(readiness) > 32 or time.monotonic() >= deadline:
+def _legacy_overlay_plan(
+    candidate: Path, reply: dict[str, object], request_id: str, deadline: float
+) -> dict[str, object] | None:
+    key = "reuse_with" if "reuse_with" in reply else "readiness"
+    if key not in reply or time.monotonic() >= deadline:
         return None
     try:
         result = runtime_answer(
-            _LEGACY_OVERLAY_PLAN_FEATURE,
+            _OVERLAY_BINDING_FEATURE,
             _LEGACY_OVERLAY_PLAN_COMMAND,
-            {"request_id": request_id, "readiness": readiness},
-            output_limit=512,
+            {"request_id": request_id, "workspace": str(candidate), key: reply[key]},
+            output_limit=256 * 1024,
             deadline=deadline,
             allow_bundled_helper=True,
         )
@@ -145,8 +176,8 @@ def _readiness_or_last_proven(publisher: NativePolicySnapshotPublisher, candidat
     cached = publisher._deferred_workspace_readiness.get(candidate)
     if isinstance(cached, _MonitoredReadiness):
         fingerprint = publisher._input_fingerprint
-        if fingerprint is not None and _input_stats_show_no_overlay(publisher, candidate, fingerprint[0]):
-            return cached.bases
+        if fingerprint is not None and _input_stats_show_no_overlay(cached.binding, fingerprint[0]):
+            return cached.binding
         publisher._deferred_workspace_readiness.pop(candidate, None)
         return None
     return cached
@@ -213,7 +244,9 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
             # Only a new or deferred workspace needs the overlay scans below.
             if candidate in publisher._workspace_paths and candidate not in publisher._deferred_workspace_paths:
                 return False
-            can_reuse_snapshot = publisher._acked or publisher._under_settled_workspace_locked(candidate)
+            can_reuse_snapshot = publisher._acked or bool(
+                publisher._workspace_paths - publisher._pending_workspace_paths
+            )
         registration_readiness = None
         readiness: object = None
         if can_reuse_snapshot:
@@ -345,13 +378,13 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
                 # A hinted registration can establish no timeout fallback until
                 # the watcher has sampled both absent overlay paths.
                 if (
-                    observed is not None
+                    isinstance(observed, _OverlayBinding)
                     and (cached is None or isinstance(cached, _MonitoredReadiness))
                     and fingerprint is not None
                     and fingerprint is publisher._input_fingerprint
-                    and _input_stats_show_no_overlay(publisher, candidate, fingerprint[0])
+                    and _input_stats_show_no_overlay(observed, fingerprint[0])
                 ):
-                    publisher._deferred_workspace_readiness[candidate] = _MonitoredReadiness(readiness)
+                    publisher._deferred_workspace_readiness[candidate] = _MonitoredReadiness(observed)
                 return True
         # The hook now waits for an ACK that compiles this workspace. A
         # deferred workspace queues no publish of its own, so without this the
@@ -375,16 +408,22 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
         """Apply the returned reuse conditions to the current publisher state."""
 
         publisher = cast("NativePolicySnapshotPublisher", self)
-        if not isinstance(readiness, frozenset):
+        if not isinstance(readiness, _OverlayBinding):
             return False
-        return (_ACKNOWLEDGED_SNAPSHOT in readiness and publisher._acked and publisher._snapshot is not None) or (
-            _SETTLED_ANCESTOR in readiness and publisher._under_settled_workspace_locked(candidate)
-        )
-
-    def _under_settled_workspace_locked(self, candidate: Path) -> bool:
-        publisher = cast("NativePolicySnapshotPublisher", self)
-        settled = publisher._workspace_paths - publisher._pending_workspace_paths
-        return any(candidate != parent and candidate.is_relative_to(parent) for parent in settled)
+        if readiness.snapshot and publisher._acked and publisher._snapshot is not None:
+            return True
+        if not readiness.ancestor_prefix_bytes:
+            return False
+        # Only compare the exact keys Rust supplied. Expand a prefix lazily
+        # so deeply nested candidates never materialize a quadratic path list.
+        encoded = str(candidate).encode("utf-8")
+        for path in publisher._workspace_paths:
+            if path in publisher._pending_workspace_paths:
+                continue
+            size = len(str(path).encode("utf-8"))
+            if size in readiness.ancestor_prefix_bytes and path == Path(encoded[:size].decode("utf-8")):
+                return True
+        return False
 
     def _queue_pending_workspace_publish_locked(self) -> None:
         publisher = cast("NativePolicySnapshotPublisher", self)

@@ -62,9 +62,13 @@ Exercise mixed-version installations through the supported entry points. Cover t
 
 Keep outage rendering read-only across runtime versions. If the selected resident omits the activity flag, obtain it from the verified bundled renderer for the same event and retain the resident's policy-bound response. Deliver activity through the native writer once so an unanswered rendering call can fall back without replaying evidence.
 
+For contained Bash execution, Rust binds the acknowledged generation to the environment observed at the sink. Use the already applied working directory exactly once. Review and execution must share this normalized payload. If the selected runtime predates this operation, the verified bundled helper may build the request. A missing request stops before preparation or launch.
+
 Only Rust may select a paused review's denial reason or redact its approval link. If the resident misses the deadline, use the standalone renderer within the remaining budget. If neither answers, return a fixed denial without copying verdict text, reason codes, or links.
 
 Earlier readiness protocols must share the Rust workspace driver when the installed runtime provides it. The library sends current publisher observations and returns readiness facts in the caller's protocol. The driver confirms current workspace coverage before returning a binding and continues within the original deadline if the publisher withdraws an ACK while preparing its reply. If the driver reply is lost, the library can only reuse independently verified coverage within that same deadline.
+
+Bind overlay reuse to the exact workspace and probe. Rust supplies eligible ancestor prefixes and files that must stay absent. Recheck the live publisher state after the probe. A missing answer can retain previously proven coverage while the watched inputs remain unchanged. A mismatched reply must revoke deferred coverage and queue publication.
 
 The Rust review planner selects the replacement mode when admission rejects a stale binding. A verified bundled planner can supply the mode for an earlier resident within the original review deadline. The worker refreshes only when it receives an explicit, recognized mode.
 

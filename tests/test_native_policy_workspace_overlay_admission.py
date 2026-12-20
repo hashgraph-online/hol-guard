@@ -10,6 +10,8 @@ from codex_plugin_scanner.guard import native_policy_snapshot_workspace_readines
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.store import GuardStore
 
+from .test_native_policy_workspace_pending_readiness import _binding_reply
+
 
 @pytest.mark.parametrize(
     ("second_reply", "ancestor_becomes_pending", "bound_legacy_answer", "covered"),
@@ -18,6 +20,7 @@ from codex_plugin_scanner.guard.store import GuardStore
         ({"readiness": "directory_only"}, False, True, True),
         ({"readiness": "directory_only"}, False, False, False),
         ({}, False, True, False),
+        ({"request_id": "another-probe"}, False, True, False),
         ({"readiness": None}, False, True, False),
         ({"readiness": "directory_only", "reuse_with": ["unknown"]}, False, True, False),
     ],
@@ -52,7 +55,7 @@ def test_overlay_plan_uses_the_publisher_state_after_each_probe(
                 publisher._pending_workspace_paths.remove(ancestor)
                 return {
                     "request_id": request["request_id"],
-                    "readiness": "directory_only",
+                    "binding": _binding_reply(workspace, snapshot=False),
                     "reuse_with": ["settled_ancestor"],
                 }
             if ancestor_becomes_pending:
@@ -66,9 +69,12 @@ def test_overlay_plan_uses_the_publisher_state_after_each_probe(
     def legacy_overlay_plan(
         feature: str, command: str, request: dict[str, object], **options: object
     ) -> dict[str, object]:
-        assert feature == "native-hook-workspace-overlay-plan-v1"
+        assert feature == "native-hook-workspace-overlay-binding-v1"
         assert command == "hook-workspace-overlay-plan"
-        assert request["readiness"] == "directory_only"
+        assert request["workspace"] == str(workspace)
+        assert request.get("reuse_with", request.get("readiness")) == second_reply.get(
+            "reuse_with", second_reply.get("readiness")
+        )
         assert options["allow_bundled_helper"] is True
         assert isinstance(options["deadline"], float)
         legacy_calls.append(request)
@@ -76,7 +82,9 @@ def test_overlay_plan_uses_the_publisher_state_after_each_probe(
             "schema": "guard-hook-workspace-overlay-readiness-result.v1",
             "status": "ok",
             "request_id": request["request_id"] if bound_legacy_answer else "wrong-request",
-            "reuse_with": ["settled_ancestor"],
+            "binding": _binding_reply(workspace, snapshot=False)
+            if request.get("reuse_with") == ["settled_ancestor"] or request.get("readiness") == "directory_only"
+            else None,
         }
 
     monkeypatch.setattr(readiness, "runtime_answer", legacy_overlay_plan)
@@ -92,9 +100,7 @@ def test_overlay_plan_uses_the_publisher_state_after_each_probe(
             assert publisher._epoch == epoch
             assert publisher._renewal_after_generation == (None if covered else 1)
         assert probes == [str(workspace), str(workspace)]
-        assert len(legacy_calls) == (
-            "reuse_with" not in second_reply and isinstance(second_reply.get("readiness"), str)
-        )
+        assert len(legacy_calls) == int("readiness" in second_reply or "reuse_with" in second_reply)
         assert publisher._publish_event.is_set() is not covered
     finally:
         publisher.close()

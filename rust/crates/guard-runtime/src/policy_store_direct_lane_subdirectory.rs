@@ -29,6 +29,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub(crate) const WORKSPACE_OVERLAY_READINESS_FEATURE: &str = "hook-workspace-overlay-readiness-v1";
 pub(crate) const LEGACY_OVERLAY_PLAN_FEATURE: &str = "native-hook-workspace-overlay-plan-v1";
+pub(crate) const OVERLAY_BINDING_FEATURE: &str = "native-hook-workspace-overlay-binding-v1";
 pub(crate) const LEGACY_OVERLAY_PLAN_COMMAND: &str = "hook-workspace-overlay-plan";
 const REQUEST_SCHEMA: &str = "guard-hook-workspace-overlay-readiness-request.v1";
 const RESULT_SCHEMA: &str = "guard-hook-workspace-overlay-readiness-result.v1";
@@ -50,11 +51,33 @@ enum WorkspaceOverlayReadiness {
     DirectoryAndAncestors,
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum WorkspaceAckBasis {
     SettledAncestor,
     AcknowledgedSnapshot,
+}
+
+/// The publisher matches these keys against its live ACK and watcher under
+/// the publication lock. Prefix lengths keep the response linear in depth.
+fn overlay_binding(workspace: &str, bases: &[WorkspaceAckBasis]) -> serde_json::Value {
+    let path = Path::new(workspace);
+    let ancestors: Vec<usize> = if bases.contains(&WorkspaceAckBasis::SettledAncestor) {
+        path.ancestors()
+            .skip(1)
+            .filter_map(|parent| parent.to_str())
+            .filter(|parent| !parent.is_empty() && workspace.starts_with(parent))
+            .map(str::len)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    json!({
+        "workspace": workspace,
+        "snapshot": bases.contains(&WorkspaceAckBasis::AcknowledgedSnapshot),
+        "ancestor_prefix_bytes": ancestors,
+        "watch_absent": WORKSPACE_CONFIG_FILENAMES.map(|name| path.join(name)),
+    })
 }
 
 impl WorkspaceOverlayReadiness {
@@ -77,9 +100,41 @@ struct LegacyOverlayPlanRequest {
     readiness: WorkspaceOverlayReadiness,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OverlayBindingRequest {
+    request_id: String,
+    workspace: String,
+    #[serde(default, deserialize_with = "present_reuse_with")]
+    reuse_with: Option<Vec<WorkspaceAckBasis>>,
+    #[serde(default)]
+    readiness: Option<WorkspaceOverlayReadiness>,
+}
+
 /// Translate the selected resident's observation without probing the filesystem again.
 pub(crate) fn legacy_overlay_plan(input: &[u8]) -> Result<serde_json::Value, String> {
     let invalid = || "native_workspace_overlay_readiness_invalid".to_owned();
+    if input.len() <= 64 * 1024 {
+        if let Ok(request) = serde_json::from_slice::<OverlayBindingRequest>(input) {
+            if request.request_id.is_empty()
+                || request.request_id.len() > 128
+                || !Path::new(&request.workspace).is_absolute()
+            {
+                return Err(invalid());
+            }
+            let bases = match (request.reuse_with, request.readiness) {
+                (Some(bases), None) => bases,
+                (None, Some(readiness)) => readiness.reuse_with().to_vec(),
+                _ => return Err(invalid()),
+            };
+            return Ok(json!({
+                "schema": RESULT_SCHEMA,
+                "status": "ok",
+                "request_id": request.request_id,
+                "binding": overlay_binding(&request.workspace, &bases),
+            }));
+        }
+    }
     if input.len() > 512 {
         return Err(invalid());
     }
@@ -175,6 +230,10 @@ fn registration_probe_from_reply(
             json!({
                 "workspace": request.workspace,
                 "observed_at_unix_ns": observed_at_unix_ns,
+                "expires_at_unix_ns": observed_at_unix_ns.saturating_add(
+                    u64::try_from(REGISTRATION_PROBE_WAIT.as_nanos()).unwrap_or(u64::MAX)
+                ),
+                "binding": overlay_binding(&request.workspace, &reuse_with),
                 "reuse_with": reuse_with,
             })
         })
@@ -195,6 +254,7 @@ pub(crate) fn evaluate_workspace_overlay_readiness(
         "status": "ok",
         "request_id": request.request_id,
         "readiness": readiness,
+        "binding": overlay_binding(&request.workspace, readiness.reuse_with()),
         "reuse_with": readiness.reuse_with(),
     }))
     .map_err(|_| "native_workspace_overlay_readiness_encoding_failed".to_owned())
