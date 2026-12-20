@@ -120,12 +120,14 @@ fn evaluated(text: &str, name: &str, word: &str, trim_work: &mut usize) -> Optio
             let tail = &inner[end + 1..];
             // Bare projection can create a redirection descriptor or
             // assignment prefix that the original expansion did not parse as syntax.
-            if !double && tail.starts_with(['<', '>', '=']) {
-                return None;
-            }
-            // Removing an unquoted empty value can move a literal tilde
-            // to the start of a projected word, where it expands.
-            if !double && value.is_empty() && tail.starts_with('~') {
+            let name_tail = tail.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+            let digit_tail = tail.trim_start_matches(|c: char| c.is_ascii_digit());
+            if !double
+                && (name_tail.starts_with('=')
+                    || digit_tail.starts_with(['<', '>'])
+                    || (value.is_empty() && tail.starts_with(['~', '!'])))
+            {
+                // An empty value must not expose a new tilde or shell negation.
                 return None;
             }
             out.push_str(&value);

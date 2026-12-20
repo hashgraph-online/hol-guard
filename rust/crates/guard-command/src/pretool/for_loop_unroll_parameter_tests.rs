@@ -117,6 +117,10 @@ fn an_expansion_this_does_not_evaluate_keeps_its_review() {
         (" cat 2${f:+}<in.txt; done", "2"),
         (r#" echo "$${f:+v}"; done"#, "x"),
         (" echo ${f:+name}=value; done", "x"),
+        (" echo ${f:+}2>/dev/null; done", "x"),
+        (" echo ${f:+1}2>/dev/null; done", "x"),
+        (" ${f:+X}Y=1 ls; done", "x"),
+        (" ${f:+}! printf example; done", "x"),
         (" echo ~${f:+/}; done", "x"),
         (" echo ~+${f:+/}; done", "x"),
         // A substitution inside double quotes quotes on its own.
@@ -143,6 +147,10 @@ fn an_empty_value_does_not_expose_a_new_expansion() {
     assert_eq!(
         one(" echo ${f:+}; done", "x").as_deref(),
         Some(" echo ; done")
+    );
+    assert_eq!(
+        one(" echo ${f:+}x>/dev/null; done", "x").as_deref(),
+        Some(" echo x>/dev/null; done")
     );
 }
 
