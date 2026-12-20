@@ -7367,6 +7367,10 @@
    "omp-native-glob-route-group-folder": {
     "expectation": "allow",
     "sha256": "1172908b48d85de298ef1f3df0b4ad622fa2f9c9e2148534f62717807006c767"
+   },
+   "omp-native-shell-lists-sibling-notes-without-a-file-type-test": {
+    "expectation": "allow",
+    "sha256": "340934e64d2de809189feb84819fbb2e08e93b6d08b16b1112614c1345892575"
    }
   },
   "browser.json": {
