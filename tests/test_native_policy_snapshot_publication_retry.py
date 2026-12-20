@@ -114,3 +114,22 @@ def test_worker_schedules_fallback_while_launcher_cleans_up(tmp_path: Path, monk
         release.set()
         worker.join(5.0)
         publisher.close()
+
+
+def test_failed_attempt_cannot_replace_a_publication_requested_during_retry_planning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publisher = _idle_publisher(tmp_path, _DeterministicClock())
+
+    def request_new_attempt(_code: str) -> None:
+        publisher.request_publish()
+
+    monkeypatch.setattr(publisher, "_plan_worker_retry", request_new_attempt)
+    try:
+        publisher._record_error("native_policy_snapshot_integrity_key_unavailable", worker_failure=True)
+        assert publisher._publish_event.is_set()
+        assert publisher._last_error is None
+        assert publisher._retry_not_before_monotonic is None
+        assert publisher._failure_count == 0
+    finally:
+        publisher.close()

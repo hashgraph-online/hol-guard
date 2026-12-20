@@ -244,8 +244,15 @@ class NativePolicySnapshotResidentRecoveryMixin:
             or not all(character.isalnum() or character in "_-=,:?" for character in safe)
         ):
             safe = "native_policy_snapshot_publish_failed"
-        receipt = self._plan_worker_retry(safe) if worker_failure and retry_timing is None else None
+        receipt = None
+        publish_epoch = None
+        if worker_failure and retry_timing is None:
+            with publisher._condition:
+                publish_epoch = publisher._epoch
+            receipt = self._plan_worker_retry(safe)
         with publisher._condition:
+            if publish_epoch is not None and (publisher._closed or publisher._epoch != publish_epoch):
+                return
             publisher._last_error = safe
             expires = publisher._snapshot.get("expires_at_ms") if publisher._snapshot else None
             if not (publisher._acked and isinstance(expires, int) and expires > int(publisher._wall_clock() * 1_000)):
