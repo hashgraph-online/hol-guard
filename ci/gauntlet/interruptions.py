@@ -224,6 +224,32 @@ def contained_run_events(
     return found
 
 
+# Kinds a hook answer can raise about the call it judged. An ``unproven`` row says nothing
+# about which call it was, so it is never excused.
+UNLISTED_KINDS = frozenset({"decision", "rendered"})
+
+
+def _row_command(row: dict[str, Any]) -> str | None:
+    """The shell command a hook row judged, from observer or daemon rows; None when it names none."""
+    for holder in (row.get("input"), (row.get("payload") or {}).get("tool_input")):
+        if isinstance(holder, dict) and isinstance(holder.get("command"), str) and holder["command"]:
+            return holder["command"]
+    return None
+
+
+def _unlisted_command(scenario: Scenario, row: Any) -> bool:
+    """A hook row about a command the case never listed: the model made it up or changed its bytes.
+
+    The event still counts against the run. The mark only lets the retry rules tell
+    Guard stopping the work the case asked for apart from Guard stopping a call the
+    model invented, such as a command with a dropped closing quote.
+    """
+    if not scenario.commands or not isinstance(row, dict):
+        return False
+    command = _row_command(row)
+    return command is not None and command not in scenario.commands
+
+
 def case_interruptions(
     scenario: Scenario,
     observations: list[dict[str, Any]],
@@ -246,6 +272,8 @@ def case_interruptions(
         found = contained_run_events(row, found, contained, routed)
         notices.extend(event for event in found if event["kind"] == PROMPT_NOTICE)
         found = [event for event in found if event["kind"] != PROMPT_NOTICE]
+        if _unlisted_command(scenario, row):
+            found = [{**event, "unlisted": True} if event["kind"] in UNLISTED_KINDS else event for event in found]
         quiet += not found
         events.extend(found)
     rows = [row for row in approvals if isinstance(row, dict)]
