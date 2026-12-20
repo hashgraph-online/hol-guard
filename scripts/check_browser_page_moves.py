@@ -229,16 +229,24 @@ def _review_facts(review: dict[str, object]) -> str:
     """The fields of a review that say why it was raised, for a report."""
 
     facts = {key: str(review.get(key))[:120] for key in _REVIEW_FACT_KEYS if key in review}
-    facts["keys"] = ",".join(sorted(review))[:300]
-    context = str(review.get("artifact_hash", ""))
-    prefix = "guard-approval-context:v1:"
-    if context.startswith(prefix):
-        encoded = context.removeprefix(prefix)
-        try:
-            facts["context"] = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)).decode()[:500]
-        except (ValueError, UnicodeDecodeError):
-            facts["context"] = "undecodable"
+    for key in ("changed_fields", "decision_v2_json", "workspace", "publisher", "applied_scope"):
+        if key in review:
+            facts[key] = str(review.get(key))[:400]
+    facts["context"] = _context(str(review.get("artifact_hash", "")))
     return str(facts)
+
+
+def _context(token: str) -> str:
+    """An approval context token decoded for a report, or the token's start when it is not one."""
+
+    prefix = "guard-approval-context:v1:"
+    if not token.startswith(prefix):
+        return token[:60]
+    encoded = token.removeprefix(prefix)
+    try:
+        return base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)).decode()[:500]
+    except (ValueError, UnicodeDecodeError):
+        return "undecodable"
 
 
 # A stopped call's answer names the review it queued: "(request <id>)" and a link to it.
@@ -377,7 +385,7 @@ def check_move(browser: Browser, sites: Sites, reviews: Reviews, move: Move) -> 
     return report
 
 
-_REUSE_FIELD = re.compile(r'"(approval_reuse_[a-z_]+|validation_reason)":\s*("[^"]*"|null)')
+_REUSE_FIELD = re.compile(r'"([a-z_]*reason[a-z_]*|changed_fields|validation_[a-z_]+)":\s*("[^"]*"|null|\[[^\]]*\])')
 
 
 def _navigate_receipts(guard_home: Path) -> list[str]:
@@ -399,10 +407,20 @@ def _navigate_receipts(guard_home: Path) -> list[str]:
                             continue
                         reuse = sorted(set(_REUSE_FIELD.findall(text.replace('\\"', '"'))))
                         action = re.search(r"\b(allow|review|require-reapproval|block)\b", text)
-                        found.append(f"{database.name}/{table}: {action.group(1) if action else '?'} {reuse}"[:400])
+                        found.append(f"{table}: {action.group(1) if action else '?'} {reuse}"[:400])
+                        if table == "policy_decisions":
+                            columns = [
+                                column[0] for column in connection.execute(f'SELECT * FROM "{table}"').description
+                            ]
+                            saved = {
+                                key: _context(str(value)) if key == "artifact_hash" else str(value)[:60]
+                                for key, value in zip(columns, row, strict=False)
+                                if key not in {"signature", "integrity_signature", "reason"}
+                            }
+                            found.append(f"saved row {saved}"[:900])
         except sqlite3.Error:
             continue
-    return found[:24]
+    return found[:30]
 
 
 @contextlib.contextmanager
