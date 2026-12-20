@@ -276,7 +276,14 @@ impl PageGate {
                     source: source_site(params.pointer("/request/headers")),
                     redirected: text("/redirectedRequestId").is_some(),
                 };
-                decider.page_load(&load) == RelayDecision::Forward
+                eprintln!("hol-guard browser relay: page protection is deciding a page load");
+                let started = std::time::Instant::now();
+                let go = decider.page_load(&load) == RelayDecision::Forward;
+                let spent = started.elapsed().as_millis();
+                eprintln!(
+                    "hol-guard browser relay: page load decided in {spent} ms, forwarded {go}"
+                );
+                go
             }
             _ => false,
         };
