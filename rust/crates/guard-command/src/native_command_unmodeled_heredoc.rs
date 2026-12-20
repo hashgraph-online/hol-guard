@@ -416,8 +416,8 @@ pub(super) fn redirects_standard_input(tail: &str) -> bool {
 }
 
 /// Byte spans of the unquoted redirects of standard input in `text`: a `<`,
-/// `<>` or `<&` on descriptor 0, from its descriptor digits through its
-/// target word. `None` when a target is not a plain word or a `<` cannot be
+/// `<>` or `<&` on descriptor 0, or an explicit `0>`, `0>>` or `0>&`, from
+/// its descriptor digits through its target word. `None` when a target is not a plain word or a `<` cannot be
 /// read. A `<(` process substitution is an argument, not a redirect.
 pub(super) fn standard_input_redirects(text: &str) -> Option<Vec<(usize, usize)>> {
     let bytes = text.as_bytes();
@@ -445,11 +445,11 @@ pub(super) fn standard_input_redirects(text: &str) -> Option<Vec<(usize, usize)>
                     index += 1;
                 }
             }
-            (None, b'<') => {
+            (None, b'<' | b'>') => {
                 let at = index - 1;
-                match bytes.get(index) {
-                    Some(b'(') => continue,
-                    Some(b'<') => return None,
+                match (current, bytes.get(index)) {
+                    (b'<', Some(b'(')) => continue,
+                    (b'<', Some(b'<')) => return None,
                     _ => {}
                 }
                 let digits = text[..at]
@@ -462,10 +462,14 @@ pub(super) fn standard_input_redirects(text: &str) -> Option<Vec<(usize, usize)>
                 // before the operator; `a0<x` is the argument `a0` and fd 0.
                 let names_descriptor = digits > 0
                     && (word_start == 0 || matches!(bytes[word_start - 1], b' ' | b'\t'));
-                if names_descriptor && !text[word_start..at].bytes().all(|digit| digit == b'0') {
+                let zero = text[word_start..at].bytes().all(|digit| digit == b'0');
+                // `<` with no descriptor reads descriptor 0; `>` with none
+                // writes standard output, and only an explicit `0>`, as in
+                // `0>&-`, takes descriptor 0 from the heredoc.
+                if (names_descriptor && !zero) || (current == b'>' && !names_descriptor) {
                     continue;
                 }
-                if matches!(bytes.get(index), Some(b'>' | b'&')) {
+                if matches!(bytes.get(index), Some(b'>' | b'&' | b'|')) {
                     index += 1;
                 }
                 while matches!(bytes.get(index), Some(b' ' | b'\t')) {

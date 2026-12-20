@@ -395,7 +395,17 @@ fn input_on_another_descriptor_or_a_closed_stdin_is_not_stdin_execution() {
 #[test]
 fn only_a_real_input_redirect_after_the_input_replaces_it() {
     use super::super::heredoc::redirects_standard_input;
-    for tail in [" </dev/null", " 0<&-", " 00< in.txt", " <>log", "x0<in"] {
+    for tail in [
+        " </dev/null",
+        " 0<&-",
+        " 00< in.txt",
+        " <>log",
+        "x0<in",
+        " 0>&-",
+        " 0>/dev/null",
+        " 0>>file",
+        " 00>|out",
+    ] {
         assert!(redirects_standard_input(tail), "{tail:?}");
     }
     for tail in [
@@ -404,6 +414,10 @@ fn only_a_real_input_redirect_after_the_input_replaces_it() {
         "\t#0<&-",
         " 3< in.txt",
         " 2>/dev/null",
+        " >out.log",
+        " >>out.log",
+        " 1>&2",
+        "x0>out",
         " '<x'",
         " \"0< y\"",
         " <(true)",
