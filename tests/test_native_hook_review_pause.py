@@ -46,21 +46,16 @@ def test_disposition_decodes_bound_resident_plan(
     ) == pause.PausePlan("custom_block")
 
 
-def test_cached_only_plan_skips_resident_request_on_a_cold_runtime(
+def test_confirmed_pending_plan_fails_closed_when_no_local_runtime_answers(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(pause, "time", SimpleNamespace(monotonic=lambda: 10.0))
-
-    def runtime_status(**kwargs: object) -> object:
-        assert kwargs == {"deadline_monotonic": 10.05, "cached_only": True}
-        return SimpleNamespace(identity=None)
-
-    monkeypatch.setattr(pause, "native_runtime_status", runtime_status)
-    monkeypatch.setattr(pause, "_resident_request", lambda **_: pytest.fail("no verified runtime in cache"))
+    monkeypatch.setattr(pause, "runtime_answer", lambda *_a, **_k: None)
+    monkeypatch.setattr(pause, "_resident_request", lambda **_: pytest.fail("confirmed pending only uses the helper"))
 
     with pytest.raises(pause.NativeHookReviewPauseError, match="unavailable"):
         pause.native_hook_review_pause(
-            {"reuse": "pending"}, guard_home=tmp_path, deadline=10.05, cached_runtime_only=True
+            {"reuse": "pending"}, guard_home=tmp_path, deadline=10.05, confirmed_pending=True
         )
 
 
@@ -68,20 +63,13 @@ def test_confirmed_pending_retry_uses_the_local_planner_if_the_resident_is_unava
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(pause, "time", SimpleNamespace(monotonic=lambda: 10.0))
-    monkeypatch.setattr(
-        pause,
-        "native_runtime_status",
-        lambda **_: SimpleNamespace(
-            identity=SimpleNamespace(sha256="a" * 64),
-            capabilities=SimpleNamespace(features=(pause.FEATURE, pause._CLI_FEATURE)),
-        ),
-    )
-    monkeypatch.setattr(pause, "_resident_request", lambda **_: None)
+    monkeypatch.setattr(pause, "_resident_request", lambda **_: pytest.fail("do not contact the earlier store again"))
     monkeypatch.setattr(pause, "native_record_resident_success", lambda *_: pytest.fail("resident is unavailable"))
 
     def local_plan(feature, command, request, **options):
         assert feature == pause._CLI_FEATURE and command == "hook-review-pause"
         assert options["deadline"] == 10.05
+        assert options["allow_bundled_helper"] is True
         assert request["reuse"] == "pending"
         return {
             "schema": pause.RESULT_SCHEMA,
@@ -93,7 +81,7 @@ def test_confirmed_pending_retry_uses_the_local_planner_if_the_resident_is_unava
         {"reuse": "pending", "saved_decision": True},
         guard_home=tmp_path,
         deadline=10.05,
-        cached_runtime_only=True,
+        confirmed_pending=True,
     ) == pause.PausePlan("saved_decision")
 
 

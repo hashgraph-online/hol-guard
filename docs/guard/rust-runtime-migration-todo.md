@@ -66,10 +66,11 @@ encountered a policy-source mutation refusal or timed out waiting for readiness.
 Crash recovery, evidence ordering at shutdown, and approval compatibility
 remain acceptance gates for the final build.
 
-The fallback for a confirmed pending approval reads a fixed projection checked
-against the Rust planner. Reachable Python code still includes final approval
-and receipt delivery ordering. Verify those paths against the previous
-supported package before removing them.
+An earlier store's confirmed pending approval goes to the read-only Rust
+planner without another store call. If the planner cannot answer, the
+attempt stays denied and its once approval remains unused. Reachable Python
+code still includes final approval and receipt delivery ordering. Verify
+those paths against the previous supported package before removing them.
 
 ## Foundation
 

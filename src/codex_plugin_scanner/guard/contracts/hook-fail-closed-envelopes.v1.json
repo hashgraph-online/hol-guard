@@ -106,7 +106,6 @@
       }
     }
   },
-  "confirmed_pending_review_actions": ["reuse", "custom_response", "saved_decision", "saved_decision"],
   "cursor_frozen": {
     "observer": ["{}\n", 0],
     "deny": ["{\"permission\": \"deny\", \"user_message\": \"HOL Guard could not complete the native hook decision safely.\"}\n", 2]

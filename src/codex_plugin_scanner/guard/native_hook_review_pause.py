@@ -285,7 +285,7 @@ def _reuse_completion(reuse: object, response: object) -> ReuseCompletion | None
 
 
 def native_hook_review_pause(
-    inputs: Mapping[str, object], *, guard_home: Path, deadline: float | None = None, cached_runtime_only: bool = False
+    inputs: Mapping[str, object], *, guard_home: Path, deadline: float | None = None, confirmed_pending: bool = False
 ) -> PausePlan:
     """Return the ordered action and the resident's fallback if a reuse disappears."""
 
@@ -296,45 +296,47 @@ def native_hook_review_pause(
     }
     if deadline is not None and deadline <= time.monotonic():
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
-    status = native_runtime_status(deadline_monotonic=deadline, cached_only=cached_runtime_only)
-    now = time.monotonic()
-    transport_deadline = min(deadline, now + 1.0) if deadline is not None else None
-    timeout = 1.0 if transport_deadline is None else transport_deadline - now
-    if status.identity is None or timeout <= 0:
-        raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
-    supports_fallback = status.capabilities is not None and _REUSE_FALLBACK_FEATURE in status.capabilities.features
-    if supports_fallback:
-        request["include_reuse_fallback"] = True
-    response = _resident_request(
-        operation="hook_review_pause",
-        request=request,
-        guard_home=guard_home,
-        timeout_seconds=timeout,
-        required_feature=_REUSE_FALLBACK_FEATURE if supports_fallback else FEATURE,
-        response_schema=RESULT_SCHEMA,
-        max_request_bytes=64 * 1024,
-        record_success=False,
-        status=status,
-        deadline_monotonic=transport_deadline,
-    )
-    from_resident = response is not None
-    if (
-        response is None
-        and cached_runtime_only
-        and request.get("reuse") == "pending"
-        and status.capabilities is not None
-        and _CLI_FEATURE in status.capabilities.features
-    ):
-        # The old store has already confirmed a pending retry. The local
-        # Rust planner can choose its continuation without touching that row.
+    resident_sha = None
+    supports_fallback = False
+    if confirmed_pending:
+        if request.get("reuse") != "pending":
+            raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
+        # The earlier store already confirmed the pending retry. Select a
+        # disposition without another store call or dependence on its resident.
         response = runtime_answer(
             _CLI_FEATURE,
             "hook-review-pause",
             request,
-            deadline=transport_deadline,
+            deadline=deadline,
+            timeout_seconds=1.0,
             output_limit=4096,
             bounded_input=True,
+            allow_bundled_helper=True,
         )
+    else:
+        status = native_runtime_status(deadline_monotonic=deadline)
+        now = time.monotonic()
+        transport_deadline = min(deadline, now + 1.0) if deadline is not None else None
+        timeout = 1.0 if transport_deadline is None else transport_deadline - now
+        if status.identity is None or timeout <= 0:
+            raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
+        supports_fallback = status.capabilities is not None and _REUSE_FALLBACK_FEATURE in status.capabilities.features
+        if supports_fallback:
+            request["include_reuse_fallback"] = True
+        response = _resident_request(
+            operation="hook_review_pause",
+            request=request,
+            guard_home=guard_home,
+            timeout_seconds=timeout,
+            required_feature=_REUSE_FALLBACK_FEATURE if supports_fallback else FEATURE,
+            response_schema=RESULT_SCHEMA,
+            max_request_bytes=64 * 1024,
+            record_success=False,
+            status=status,
+            deadline_monotonic=transport_deadline,
+        )
+        if response is not None:
+            resident_sha = status.identity.sha256
     result = response.get("result") if isinstance(response, Mapping) else None
     action = result.get("action") if isinstance(result, Mapping) else None
     fallback = result.get("without_reuse") if isinstance(result, Mapping) else None
@@ -351,15 +353,15 @@ def native_hook_review_pause(
         or action not in _ACTIONS
         or ("without_reuse" in expected_keys and fallback not in ("containment", "package_response", "queue"))
     ):
-        if from_resident:
+        if resident_sha is not None:
             native_record_resident_failure(
-                status.identity.sha256,
+                resident_sha,
                 guard_home,
                 reason="native_hook_review_pause_malformed",
             )
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
-    if from_resident:
-        native_record_resident_success(status.identity.sha256, guard_home)
+    if resident_sha is not None:
+        native_record_resident_success(resident_sha, guard_home)
     return PausePlan(action, fallback if isinstance(fallback, str) else None)
 
 

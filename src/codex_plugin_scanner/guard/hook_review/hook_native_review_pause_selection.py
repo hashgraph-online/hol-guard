@@ -18,9 +18,8 @@ from ..native_hook_review_pause import (
     terminal_review_selection,
 )
 from ..native_review_payload_facts import ReviewPayloadFacts
-from .hook_fail_closed import CONFIRMED_PENDING_REVIEW_ACTIONS
 
-_PENDING_RETRY_PLAN_SECONDS = 0.05
+_PENDING_RETRY_PLAN_SECONDS = 0.20
 
 
 class _ReuseIdentity(TypedDict):
@@ -137,18 +136,12 @@ def select_review_pause(
         # A scalar reply from an older store only confirms that the retry
         # exists. The planner is read-only and this path never settles again.
         if plan is None:
-            try:
-                plan = standalone_plan(
-                    plan_inputs,
-                    guard_home=guard_home,
-                    deadline=time.monotonic() + _PENDING_RETRY_PLAN_SECONDS,
-                    cached_runtime_only=True,
-                )
-            except NativeHookReviewPauseError:
-                # The packaged Rust projection applies only after the store
-                # independently confirmed an existing pending retry.
-                action = CONFIRMED_PENDING_REVIEW_ACTIONS[2 * int(saved) + int(custom)]
-                plan = PausePlan(action)
+            plan = standalone_plan(
+                plan_inputs,
+                guard_home=guard_home,
+                deadline=time.monotonic() + _PENDING_RETRY_PLAN_SECONDS,
+                confirmed_pending=True,
+            )
         if plan.action not in {"saved_decision", "custom_response", "reuse"}:
             raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
         return PauseSelection(plan.action, "pending" if plan.action == "reuse" else None)

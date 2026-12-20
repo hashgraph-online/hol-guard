@@ -27,9 +27,7 @@ fn action(request: Request) -> String {
 }
 
 #[test]
-fn confirmed_pending_outage_projection_matches_the_standalone_planner() {
-    let contract: Value =
-        serde_json::from_str(crate::hook_fail_closed_envelopes::ENVELOPES).unwrap();
+fn standalone_pending_plan_preserves_saved_and_custom_precedence() {
     let mut actions = Vec::new();
     for saved in [false, true] {
         for custom in [false, true] {
@@ -52,7 +50,15 @@ fn confirmed_pending_outage_projection_matches_the_standalone_planner() {
             actions.push(output["result"]["action"].clone());
         }
     }
-    assert_eq!(contract["confirmed_pending_review_actions"], json!(actions));
+    assert_eq!(
+        json!(actions),
+        json!([
+            "reuse",
+            "custom_response",
+            "saved_decision",
+            "saved_decision"
+        ])
+    );
 }
 
 #[test]
