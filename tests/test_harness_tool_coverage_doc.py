@@ -24,8 +24,15 @@ def test_every_profile_has_a_table_and_an_unverified_row() -> None:
     assert section.count("| any other built-in tool |") == len(coverage.load_profiles())
 
 
-def test_shell_tools_are_in_the_box_and_file_tools_are_decided() -> None:
+def test_shell_tools_are_box_capable_only_where_a_box_exists() -> None:
     for profile in coverage.load_profiles():
+        box_platforms = [name for name in profile["platforms"] if name in coverage.BOX_PLATFORMS]
         for tool in profile["builtInTools"]:
-            expected = coverage.IN_THE_BOX if tool["kind"] == "shell" else coverage.DECIDED
-            assert coverage.coverage(profile, tool).startswith(expected)
+            label = coverage.coverage(profile, tool)
+            if tool["kind"] != "shell":
+                assert label == coverage.DECIDED
+            elif box_platforms:
+                assert label.startswith(coverage.BOX_CAPABLE)
+                assert "Windows" not in label
+            else:
+                assert label == coverage.NO_BOX
