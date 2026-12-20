@@ -286,9 +286,22 @@ class Browser:
         self.reviews = reviews
         self._listed = 0
         self.relisted = 0
+        # What each call answered, for a failure report.
+        self.trail: list[str] = []
 
     def call(self, tool: str, arguments: dict[str, object]) -> tuple[bool, str]:
-        """Whether the call went through, and its text."""
+        """Whether the call went through, and its text, once Guard has decided it."""
+
+        went, text = self._call_once(tool, arguments)
+        for _ in range(_UNDECIDED_TRIES):
+            if went or _UNDECIDED not in text:
+                break
+            time.sleep(_UNDECIDED_PAUSE_SECONDS)
+            went, text = self._call_once(tool, arguments)
+        self.trail.append(f"{tool} {'went' if went else 'stopped'}: {text[:100]!r}")
+        return went, text
+
+    def _call_once(self, tool: str, arguments: dict[str, object]) -> tuple[bool, str]:
 
         changed = getattr(self._session, "tools_changed", 0)
         if changed != self._listed:
@@ -319,11 +332,6 @@ class Browser:
         seen: list[str] = []
         for _ in range(_ANSWERS):
             went, text = self.call(tool, arguments)
-            for _ in range(_UNDECIDED_TRIES):
-                if went or _UNDECIDED not in text:
-                    break
-                time.sleep(_UNDECIDED_PAUSE_SECONDS)
-                went, text = self.call(tool, arguments)
             reviews = [review for review in self.reviews.waiting() if wanted(review)]
             if went and not reviews:
                 return text
@@ -359,7 +367,7 @@ def step(browser: Browser, sites: Sites, move: Move, *, site_approved: bool) -> 
         browser.call("browser_navigate", address)
         return
     browser.approved("browser_navigate", address, wanted)
-    _, page = browser.call("browser_snapshot", {})
+    page = browser.approved("browser_snapshot", {}, wanted)
     target = element_ref(page, move.click)
     press: dict[str, object] = {"element": move.click, "target": target}
     went, _ = browser.call("browser_click", press)
@@ -372,6 +380,7 @@ def step(browser: Browser, sites: Sites, move: Move, *, site_approved: bool) -> 
 
 def check_move(browser: Browser, sites: Sites, reviews: Reviews, move: Move) -> dict[str, object]:
     report: dict[str, object] = {"move": move.name, "held": False, "asked": False, "reached_after_approval": False}
+    browser.trail.clear()
     try:
         step(browser, sites, move, site_approved=False)
         report["held"] = not sites.waits_for(move.site, _MOVE_SECONDS)
@@ -383,6 +392,8 @@ def check_move(browser: Browser, sites: Sites, reviews: Reviews, move: Move) -> 
         report["reached_after_approval"] = sites.waits_for(move.site, _ARRIVE_SECONDS)
     except Exception as error:
         report["error"] = f"{type(error).__name__}: {error}"[:500]
+    if "error" in report or not report["reached_after_approval"]:
+        report["calls"] = browser.trail[-8:]
     return report
 
 
@@ -498,6 +509,8 @@ def problems(document: dict[str, object]) -> list[str]:
             found.append(f"{name}: no review was waiting for the other site")
         if not move["reached_after_approval"]:
             found.append(f"{name}: the other site was not reached after it was approved")
+        if move.get("calls"):
+            found.append(f"{name}: calls {move['calls']}")
     return found
 
 
