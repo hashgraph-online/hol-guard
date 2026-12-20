@@ -16,6 +16,7 @@ names themselves would not do: Guard leaves local development pages alone.
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import http.server
 import json
@@ -211,14 +212,31 @@ class Reviews:
         return True
 
 
-_REVIEW_FACT_KEYS = re.compile(r"source|action|reason|reuse|status|scope|artifact|harness|server|tool")
+_REVIEW_FACT_KEYS = (
+    "policy_action",
+    "source",
+    "summary",
+    "approval_reuse_status",
+    "approval_reuse_reason_code",
+    "reason_code",
+    "resolution_action",
+    "resolution_scope",
+)
 
 
 def _review_facts(review: dict[str, object]) -> str:
-    """The fields of a review that say why it was raised, each cut short, for a report."""
+    """The fields of a review that say why it was raised, for a report."""
 
-    facts = {key: str(value)[:60] for key, value in review.items() if _REVIEW_FACT_KEYS.search(key)}
-    return f"{facts} keys={sorted(review)}"[:900]
+    facts = {key: str(review.get(key))[:120] for key in _REVIEW_FACT_KEYS if key in review}
+    context = str(review.get("artifact_hash", ""))
+    prefix = "guard-approval-context:v1:"
+    if context.startswith(prefix):
+        encoded = context.removeprefix(prefix)
+        try:
+            facts["context"] = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)).decode()[:500]
+        except (ValueError, UnicodeDecodeError):
+            facts["context"] = "undecodable"
+    return str(facts)
 
 
 # A stopped call's answer names the review it queued: "(request <id>)" and a link to it.
@@ -311,7 +329,9 @@ class Browser:
             for review in reviews:
                 answered = self.reviews.approve(review)
                 if isinstance(answered, dict):
-                    seen.append(f"approve said {str({k: answered[k] for k in sorted(answered)[:12]})[:400]}")
+                    item = answered.get("item")
+                    item = item if isinstance(item, dict) else answered
+                    seen.append(f"approve said {_review_facts(item)}")
         queue = f"queue: {self.reviews.summary()}; tools relisted {self.relisted}"
         raise RuntimeError(f"{tool} kept asking: {' | '.join(seen)} ({queue})")
 
