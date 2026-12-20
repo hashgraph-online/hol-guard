@@ -254,7 +254,14 @@ def prepare_workspace_policy(
             status = cast(NativeRuntimeStatus | None, status_reader())
             if status is not None:
                 resident = guard_home, status
-            elif deadline is not None and deadline > now and getattr(publisher, "closed", False) is not True:
+            elif (
+                deadline is not None
+                and deadline > now
+                and getattr(publisher, "closed", False) is not True
+                and callable(getattr(publisher, "nudge_retry", None))
+            ):
+                # Cold planning can resume a sliced wait over the resident.
+                # A publisher without nudging needs its single condition wait.
                 cold_home = guard_home
 
     # The pure planner can help a pending publisher through an existing
