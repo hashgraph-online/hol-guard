@@ -1,20 +1,12 @@
-"""Hook responses the daemon renders itself.
+"""Route hook rendering to Rust and deliver fixed envelopes during an outage.
 
-Rust renders every real hook response. This module keeps only the fixed,
-deny-only payloads used when the resident cannot render one. It never computes
-an allow and never mirrors Rust decision logic. Which envelope each harness and
-event gets is declared once in ``guard/contracts/hook-fail-closed-envelopes.v1.json``,
-and a Rust test holds every envelope there to the deny shape the Rust renderer
-gives the same harness; this module only fills in the reason. When the
-resident already reached a blocking verdict, that deny carries the verdict's
-own reason and reason code, so a render that misses its deadline still tells
-the user why.
+Only Rust interprets a verdict or removes approval links. If both native
+renderers miss the deadline, the deny contains no verdict-derived text.
 """
 
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
@@ -125,92 +117,6 @@ def fail_closed_pre_tool(
     return _envelope("pre_tool", harness, reason=reason, reason_code=reason_code)
 
 
-_ALLOW_FLOORS = ("allow", "warn")
-
-
-def _verdict_text(verdict: Mapping[str, object], key: str) -> str | None:
-    value = verdict.get(key)
-    return value.strip() if isinstance(value, str) and value.strip() else None
-
-
-def _verdict_deny(
-    harness: str,
-    verdict: Mapping[str, object],
-    *,
-    approval_url: str | None = None,
-    guard_home: Path | None = None,
-    deadline: float | None = None,
-) -> dict[str, object]:
-    """Fixed deny for a verdict the resident reached but could not render.
-
-    A blocking verdict keeps its own reason and reason code. An allow keeps the
-    generic unavailable code, because the action is denied here only because
-    its rendered allow never arrived. A verdict counts as an allow only on the
-    terms the renderer uses: an allow decision over an allow or warn floor.
-    """
-
-    rendered = (
-        native_render_fail_closed_verdict(
-            harness,
-            verdict,
-            approval_url=approval_url,
-            guard_home=guard_home,
-            deadline=deadline,
-        )
-        if guard_home is not None
-        else None
-    )
-    if rendered is not None:
-        return rendered
-    if guard_home is not None:
-        rendered = standalone_fail_closed_verdict(harness, verdict, approval_url=approval_url, deadline=deadline)
-        if rendered is not None:
-            return rendered
-    verdict = _without_approval_url(verdict, approval_url)
-    if verdict.get("decision") == "allow" and verdict.get("minimum_action") in _ALLOW_FLOORS:
-        return fail_closed_pre_tool(
-            harness,
-            reason=RENDER_UNAVAILABLE_REASON,
-            guard_home=guard_home,
-            deadline=deadline,
-        )
-    return fail_closed_pre_tool(
-        harness,
-        reason=_verdict_text(verdict, "reason") or RENDER_UNAVAILABLE_REASON,
-        reason_code=_verdict_text(verdict, "reason_code") or RENDER_UNAVAILABLE_REASON_CODE,
-        guard_home=guard_home,
-        deadline=deadline,
-    )
-
-
-def _without_raw_url(reason: str, url: str) -> str:
-    """``reason`` without ``url`` and without the separator that introduced it.
-
-    ``native_review_link::without_raw_url`` in Rust, which the resident uses for
-    the same text: removing the URL from "...approve it here: {url}." would
-    otherwise leave the agent reading "...approve it here: .".
-    """
-
-    joined = re.sub(r":\s*\.(?=\s|$)", ".", reason.replace(url, "").strip()).rstrip()
-    if joined.endswith("."):
-        joined = joined[:-1].rstrip(" \t\r\n:;,") + "."
-    return joined.rstrip(" :;,")
-
-
-def _without_approval_url(verdict: Mapping[str, object], url: str | None) -> Mapping[str, object]:
-    """``verdict`` with a raw approval URL removed from its reason.
-
-    A fixed deny carries no signed link, so a URL the resident never reproduced
-    or signed is not left in the text the agent reads. Only the literal URL is
-    removed; the reason is otherwise the resident's own.
-    """
-
-    reason = _verdict_text(verdict, "reason")
-    if not url or reason is None or url not in reason:
-        return verdict
-    return {**verdict, "reason": _without_raw_url(reason, url) or RENDER_UNAVAILABLE_REASON}
-
-
 def render_review_queue_failure(
     harness: str, verdict: Mapping[str, object], *, guard_home: Path, deadline: float | None
 ) -> dict[str, object]:
@@ -263,13 +169,13 @@ def render_pre_tool_review(
         if rendered is not None:
             return rendered
     approval_url = None if approval is None else approval.get("approval_url")
-    return _verdict_deny(
-        harness,
-        verdict,
-        approval_url=approval_url if isinstance(approval_url, str) else None,
-        guard_home=guard_home,
-        deadline=deadline,
+    url = approval_url if isinstance(approval_url, str) else None
+    rendered = native_render_fail_closed_verdict(
+        harness, verdict, approval_url=url, guard_home=guard_home, deadline=deadline
     )
+    if rendered is None:
+        rendered = standalone_fail_closed_verdict(harness, verdict, approval_url=url, deadline=deadline)
+    return rendered if rendered is not None else fail_closed_pre_tool(harness)
 
 
 def fail_closed_event_kind(event_name: str) -> str:

@@ -21,6 +21,12 @@ def _resident_unavailable(*_args: object, **_kwargs: object) -> dict[str, object
 
 
 @pytest.fixture
+def standalone_review_renderer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
+    monkeypatch.setattr(hook_fail_closed, "native_render_fail_closed_verdict", lambda *_a, **_k: None)
+
+
+@pytest.fixture
 def offline_review_renderers(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
     for name in (
@@ -202,7 +208,7 @@ def test_paused_review_asks_the_resident_with_the_link_fields_only(monkeypatch: 
 
 
 @pytest.mark.parametrize("harness", ["omp", "codex"])
-@pytest.mark.usefixtures("offline_review_renderers")
+@pytest.mark.usefixtures("standalone_review_renderer")
 def test_blocking_verdict_keeps_its_reason_when_render_fails(harness: str) -> None:
     verdict = {
         "decision": "deny",
@@ -216,7 +222,7 @@ def test_blocking_verdict_keeps_its_reason_when_render_fails(harness: str) -> No
     assert "Copying .env needs a fresh approval." in str(rendered)
 
 
-@pytest.mark.usefixtures("offline_review_renderers")
+@pytest.mark.usefixtures("standalone_review_renderer")
 def test_review_render_failure_keeps_the_verdict_reason_code() -> None:
     verdict = {"decision": "deny", "reason": "Needs review.", "reason_code": "native_pre_tool_review"}
     approval = {"approval_url": "http://127.0.0.1/a", "request_id": "r"}
@@ -226,7 +232,7 @@ def test_review_render_failure_keeps_the_verdict_reason_code() -> None:
     assert rendered["reason"] == "Needs review."
 
 
-@pytest.mark.usefixtures("offline_review_renderers")
+@pytest.mark.usefixtures("standalone_review_renderer")
 def test_allow_verdict_that_failed_to_render_keeps_the_unavailable_code() -> None:
     rendered = render_pre_tool_review(
         "omp",
@@ -239,7 +245,7 @@ def test_allow_verdict_that_failed_to_render_keeps_the_unavailable_code() -> Non
     assert rendered["reason"] == "HOL Guard could not complete native review safely."
 
 
-@pytest.mark.usefixtures("offline_review_renderers")
+@pytest.mark.usefixtures("standalone_review_renderer")
 def test_allow_decision_over_a_blocking_floor_keeps_the_verdict_reason() -> None:
     verdict = {
         "decision": "allow",
@@ -251,6 +257,17 @@ def test_allow_decision_over_a_blocking_floor_keeps_the_verdict_reason() -> None
     assert rendered["decision"] == "deny"
     assert rendered["reason_code"] == "native_policy_reapproval_required"
     assert rendered["reason"] == "Copying .env needs a fresh approval."
+
+
+@pytest.mark.usefixtures("offline_review_renderers")
+@pytest.mark.parametrize("decision", ["allow", "deny"])
+def test_no_renderer_returns_only_the_fixed_deny(decision: str) -> None:
+    url = "/approvals/unsigned"
+    verdict = {"decision": decision, "minimum_action": "warn", "reason": url, "reason_code": "unverified"}
+    response = render_pre_tool_review("omp", verdict, approval={"approval_url": url}, guard_home=_HOME)
+    assert response == fail_closed_pre_tool("omp")
+    assert response["decision"] == "deny"
+    assert url not in str(response)
 
 
 def test_a_reason_that_looks_like_a_placeholder_is_sent_verbatim() -> None:
@@ -323,10 +340,10 @@ def test_fail_closed_response_uses_the_native_contract_renderer(monkeypatch: pyt
     }
 
 
-def test_review_render_failure_drops_a_raw_approval_url(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.usefixtures("standalone_review_renderer")
+def test_review_render_failure_drops_a_raw_approval_url() -> None:
     """A fixed deny carries no signed link, so it carries no raw link either."""
 
-    monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
     url = "http://127.0.0.1:8765/approvals/r"
     verdict = {
         "decision": "deny",

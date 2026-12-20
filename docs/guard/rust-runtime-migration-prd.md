@@ -62,6 +62,8 @@ Exercise mixed-version installations through the supported entry points. Cover t
 
 Keep outage rendering read-only across runtime versions. If the selected resident omits the activity flag, obtain it from the verified bundled renderer for the same event and retain the resident's policy-bound response. Deliver activity through the native writer once so an unanswered rendering call can fall back without replaying evidence.
 
+Only Rust may select a paused review's denial reason or redact its approval link. If the resident misses the deadline, use the standalone renderer within the remaining budget. If neither answers, return a fixed denial without copying verdict text, reason codes, or links.
+
 Earlier readiness protocols must share the Rust workspace driver when the installed runtime provides it. The library sends current publisher observations and returns readiness facts in the caller's protocol. The driver confirms current workspace coverage before returning a binding and continues within the original deadline if the publisher withdraws an ACK while preparing its reply. If the driver reply is lost, the library can only reuse independently verified coverage within that same deadline.
 
 The Rust review planner selects the replacement mode when admission rejects a stale binding. A verified bundled planner can supply the mode for an earlier resident within the original review deadline. The worker refreshes only when it receives an explicit, recognized mode.
