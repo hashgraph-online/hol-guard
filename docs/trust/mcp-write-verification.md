@@ -261,6 +261,45 @@ probe. Do not retry the write to recover a failed export. Keep the bytes
 private. Authenticate the observer and check the source and manifest
 independently before relying on this record. A package can fabricate JSON.
 
+### Authenticate a private probe
+
+Run the following from a trusted host installation that includes the
+`scripts` package. Use a dedicated Ed25519 observer key and pin its public
+key independently on the verifier. Never load keys, job parameters or the
+runner from the package being tested. Generate a fresh random challenge
+with `secrets.token_hex(32)` on the verifier and keep it with the job.
+
+```python
+from scripts.scanner_attestation import WriteJob, collect, verify
+
+job = WriteJob(repository, slug, revision, manifest, image_id, challenge)
+bundle = collect(
+    job, scan=scan_copy, launch=launch_copy, commit_body=commit_body,
+    signing_key=observer_key, allow_disposable_write=True,
+)
+if bundle is not None:
+    state = verify(job, bundle, public_key=pinned_key, source=independent_source)
+```
+
+Supply the exact owner/repository pair and listing slug. The host signs
+the canonical report only after cleanup and a fresh readback. It never
+imports a key from the command line or sends a key into the container.
+Verification checks the signature, job, current policy, expiry and a
+separately measured `ReleaseSource`. Consume the challenge once in the
+job store. Rechecking the same bytes cannot detect replay within a job.
+A missing bundle or state means insufficient evidence. On errors, check
+the job before retrying because the write may already have occurred.
+
+Keep all three bundle fields private. `report` and `signature` are bytes.
+The state is `compared` or `review` and never grants permission or points.
+A separate `listing_receipt` contains a canonical payload and hex signature
+for readers that support the narrower `listing-v1` format. Use
+`job.listing() + ".json"` as the file name in a trusted private directory.
+This signature binds the listing, source and manifest. It lacks the job
+challenge, policy and additional observations. Treat repeated deliveries
+as the same event. The host withholds it when inventory or observer
+findings would be lost. Use the full bundle for the complete review.
+
 ### Compare file and network activity for a pinned release
 
 Use `compare_release_effects` from the same release binding module when
