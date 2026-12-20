@@ -3,6 +3,28 @@ import { freeStateSnapshot } from "./fixture-states";
 import { enrollFixture, openNetwork, runtimeId } from "./network-enrollment-fixtures";
 import { PROTECTION_CHECK_IDS } from "../src/protection-health";
 
+test("device selection and removal stay scoped when session discovery is unavailable", async ({ page }) => {
+  const { openTab } = await openNetwork(page);
+  const networks = ["Design", "Research"].map((display_name, i) => ({
+    display_name, network_id: "room" + i, device_enrollment_ref: "device:" + String(i).repeat(64),
+  }));
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 2, local_networks: networks,
+  } }));
+  await page.route("**/v1/swarm", route => route.abort());
+  await page.route("**/v1/agent-network/agents", route => route.fulfill({ json: {
+    recovery_required: false, items: networks.map(n => ({ agent_id: "app-" + n.network_id, network_id: n.network_id,
+      state: "local", provider: "codex", display_name: "This device", fingerprint_prefix: "" })),
+  } }));
+  await page.reload();
+  await openTab("Agents");
+  await page.getByLabel("Cluster for registration").selectOption("room1");
+  await expect(page.getByText("This device · Research", { exact: true })).toBeVisible();
+  for (const n of networks) await expect(page.getByRole("button", {
+    name: "Remove from Cluster · Codex · " + n.display_name, exact: true,
+  })).toBeVisible();
+});
+
 test("add a closed app, reload and remove without Cloud, a project or a task", async ({ page }) => {
   const { calls } = await openNetwork(page);
   const device = "device:" + "a".repeat(64);

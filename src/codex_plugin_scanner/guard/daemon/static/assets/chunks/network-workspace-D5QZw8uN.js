@@ -150,7 +150,7 @@ function NetworkAppChecks({ apps, onCheck, sessions }) {
     }) })
   ] });
 }
-function NetworkAgentRecord({ agent, change }) {
+function NetworkAgentRecord({ agent, change, cluster }) {
   const [fingerprint, setFingerprint] = reactExports.useState("");
   const [busy, setBusy] = reactExports.useState(false);
   const paused = agent.state === "paused";
@@ -176,11 +176,12 @@ function NetworkAgentRecord({ agent, change }) {
     }
   }
   if (agent.state === "local") return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-2 text-sm", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "break-all", children: [
       localName(agent.provider, harnessDisplayName(agent.provider)),
-      " · This device"
+      " · This device · ",
+      /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: cluster ?? agent.network_id })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void update("revoke"), children: "Remove from Cluster" })
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { "aria-label": `Remove from Cluster · ${localName(agent.provider, harnessDisplayName(agent.provider))} · ${cluster ?? agent.network_id}`, variant: "quiet", disabled: busy, onClick: () => void update("revoke"), children: "Remove from Cluster" })
   ] });
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy, className: "min-w-0 space-y-3 rounded-xl border border-slate-200 p-4 text-sm", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("legend", { className: "px-1 font-semibold break-all", children: [
@@ -2436,7 +2437,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
           },
           children: [
             provisioned === false && !saved && !connected && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Cloud registration isn’t active on this build. You can still use local projects and review shared notes." }),
-            provisioned !== false && (sessions || device) && !saved && !locked && !connected && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+            provisioned !== false && (sessions || device || networks.some((n) => n.device_enrollment_ref)) && !saved && !locked && !connected && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
               requireChoice && !agent && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "The task started but isn’t ready to connect. Refresh agents and choose the right session." }),
               device && destination ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-1 rounded-lg bg-slate-50 p-3", children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-medium", children: [
@@ -4505,7 +4506,8 @@ function NetworkWorkspace(props) {
         NetworkAgentRecord,
         {
           agent,
-          change: changeAgent
+          change: changeAgent,
+          cluster: networkLabel(localNetworks.find((n) => n.network_id === agent.network_id) ?? { network_id: agent.network_id, display_name: agent.network_id })
         },
         JSON.stringify([agent.network_id, agent.agent_id, agent.fingerprint_prefix, agent.state])
       )) })

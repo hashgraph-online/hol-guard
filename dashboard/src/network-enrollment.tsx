@@ -417,7 +417,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
     {checking ? <p role="status">Checking this device…</p> : <form className="mt-3 space-y-3 text-sm" aria-busy={busy}
       onSubmit={event => { event.preventDefault(); if (!busy && !locked && !connected && !failed && (saved || (provisioned !== false && validTarget && validEnrollmentName(name.trim())))) void submit(); }}>
       {provisioned === false && !saved && !connected && <p role="status">Cloud registration isn’t active on this build. You can still use local projects and review shared notes.</p>}
-      {provisioned !== false && (sessions || device) && !saved && !locked && !connected && <>
+      {provisioned !== false && (sessions || device || networks.some(n => n.device_enrollment_ref)) && !saved && !locked && !connected && <>
         {requireChoice && !agent && <p role="status">The task started but isn’t ready to connect. Refresh agents and choose the right session.</p>}
         {device && destination ? <div className="space-y-1 rounded-lg bg-slate-50 p-3">
           <p className="font-medium">{selected?.label ?? "Choose an agent"} · {networkLabel(destination)}</p>
