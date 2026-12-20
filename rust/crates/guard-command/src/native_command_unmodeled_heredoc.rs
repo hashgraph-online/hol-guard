@@ -355,11 +355,13 @@ fn reads_as_substitution(prefix: &str) -> bool {
 /// newline is refused too. The shell splits words only on spaces and tabs,
 /// so a character such as a no-break space stays inside a word or delimiter
 /// where Rust's notion of whitespace would end it.
+#[cfg(test)]
 pub(super) fn without_heredoc_bodies(text: &str) -> Option<String> {
     heredocs_removed(text).map(|(shell, _)| shell)
 }
 
-/// [`without_heredoc_bodies`], plus whether every heredoc it removed wrote to
+/// The command text with every heredoc taken out, as described for
+/// `without_heredoc_bodies`, plus whether every heredoc it removed wrote to
 /// standard input: its `<<` names no descriptor, or descriptor 0 in any
 /// spelling such as `00`. `cmd 3<<'EOF'` feeds descriptor 3 instead.
 pub(super) fn heredocs_removed(text: &str) -> Option<(String, bool)> {
