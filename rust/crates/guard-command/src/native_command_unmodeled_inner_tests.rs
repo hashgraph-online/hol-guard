@@ -158,6 +158,13 @@ fn a_heredoc_leaves_the_command_around_it() {
         ),
         ("echo a0<<'E'\nyes\nE", "echo a0"),
         ("true;0<<'E' cat\nyes\nE", "true; cat"),
+        ("cmd 2>&1<<'E'\nyes\nE", "cmd 2>&1"),
+        ("cat >&2<<'E'\nyes\nE", "cat >&2"),
+        ("cmd >|2<<'E'\nyes\nE", "cmd >|2"),
+        (
+            "ssh web-1 uptime # note\ncat <<'E'\nignored\nE",
+            "ssh web-1 uptime # note\ncat",
+        ),
         (
             "printf '%s' x\\ 0<<'E' y\nignored\nE",
             "printf '%s' x\\ 0 y",
@@ -180,6 +187,7 @@ fn a_heredoc_leaves_the_command_around_it() {
         "echo \"x\n<<EOF\n\"\nrm -rf ~\nEOF",
         "nohup ssh web-1 \"a\n<<EOF\nb\"\nEOF\nls",
         "printf '%s' x\\ <<'E' y\nignored\nE",
+        "ls # cat <<'E'\nignored\nE",
     ] {
         assert_eq!(without_heredoc_bodies(text), None, "{text}");
     }

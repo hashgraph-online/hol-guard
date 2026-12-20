@@ -405,20 +405,23 @@ fn without_descriptor(before: &str) -> &str {
     match (rest.next(), rest.next()) {
         (None, _) => kept,
         (Some(ch), escape) if ch.is_whitespace() && escape != Some('\\') => kept,
-        (Some(';' | '|' | '&' | '('), _) => kept,
+        (Some(';' | '('), _) => kept,
+        (Some('|' | '&'), before_it) if !matches!(before_it, Some('>' | '<')) => kept,
         _ => before,
     }
 }
 
 /// Whether `prefix` ends outside every quote, escape and comment, read across
-/// all of its lines. A heredoc marker there is a redirect; anywhere else, such
+/// all of its lines; a comment ends at its newline. A heredoc marker there is a redirect; anywhere else, such
 /// as inside a double quote opened on an earlier line, it is literal text this
 /// reader leaves alone.
 fn plainly_unquoted(prefix: &str) -> bool {
-    let (mut single, mut double, mut escaped) = (false, false, false);
+    let (mut single, mut double, mut escaped, mut comment) = (false, false, false, false);
     let mut previous = '\n';
     for character in prefix.chars() {
-        if single {
+        if comment {
+            comment = character != '\n';
+        } else if single {
             single = character != '\'';
         } else if escaped {
             escaped = false;
@@ -431,14 +434,14 @@ fn plainly_unquoted(prefix: &str) -> bool {
                 '#' if !double
                     && (previous.is_whitespace() || matches!(previous, ';' | '&' | '|' | '(')) =>
                 {
-                    return false;
+                    comment = true;
                 }
                 _ => {}
             }
         }
         previous = character;
     }
-    !single && !double && !escaped
+    !single && !double && !escaped && !comment
 }
 
 #[cfg(test)]
