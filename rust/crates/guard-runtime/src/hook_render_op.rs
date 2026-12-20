@@ -162,17 +162,7 @@ fn render(
             if let Some(outage) =
                 structured_outage::unavailable_event(harness, event, store, workspace)
             {
-                let mut delivery = document
-                    .get("response")
-                    .and_then(Value::as_object)
-                    .ok_or("native_hook_render_invalid")?
-                    .clone();
-                delivery.extend(outage.clone());
-                document.insert(
-                    "structured_outage_response".to_owned(),
-                    Value::Object(delivery),
-                );
-                document.insert("structured_outage".to_owned(), Value::Object(outage));
+                unavailable_event::attach_structured_outage(&mut document, outage)?;
             }
         }
         return Ok(cli_payload(CliOutcome::Document(document)));

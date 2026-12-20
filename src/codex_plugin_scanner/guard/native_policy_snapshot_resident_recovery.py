@@ -37,6 +37,7 @@ from .native_policy_snapshot_constants import (
 if TYPE_CHECKING:
     from .native_policy_snapshot_publisher import NativePolicySnapshotPublisher
     from .native_policy_snapshot_publisher_transport import NativePolicySnapshotRetryError
+    from .native_runtime import NativeRuntimeStatus
 
 # Consecutive resident failures before the publisher asks for a revival.
 RESIDENT_REVIVE_FAILURE_STREAK = 3
@@ -72,6 +73,18 @@ def is_resident_class_error(code: object) -> bool:
     )
 
 
+def _retry_runtime_path(status: NativeRuntimeStatus) -> Path | None:
+    if (
+        status.available
+        and status.compatible
+        and status.identity is not None
+        and status.capabilities is not None
+        and _RETRY_COMMAND_FEATURE in status.capabilities.features
+    ):
+        return status.identity.path
+    return None
+
+
 def _publication_retry_receipt(
     code: str,
     failure_count: int,
@@ -81,21 +94,17 @@ def _publication_retry_receipt(
     *,
     deadline: float,
 ) -> NativePolicySnapshotRetryError | None:
-    """Ask a cached, verified runtime without starting or probing a resident."""
+    """Plan retry timing without starting a resident or changing its selection."""
     from .native_policy_snapshot_publisher_transport import NativePolicySnapshotRetryError
-    from .native_runtime import _run_native_process, native_runtime_status
+    from .native_runtime import _run_native_process, native_bundled_helper_status, native_runtime_status
 
     if stop_event.is_set():
         return None
     try:
-        status = native_runtime_status(cached_only=True, deadline_monotonic=deadline)
-        if (
-            not status.available
-            or not status.compatible
-            or status.identity is None
-            or status.capabilities is None
-            or _RETRY_COMMAND_FEATURE not in status.capabilities.features
-        ):
+        path = _retry_runtime_path(native_runtime_status(cached_only=True, deadline_monotonic=deadline))
+        if path is None and not stop_event.is_set():
+            path = _retry_runtime_path(native_bundled_helper_status(deadline_monotonic=deadline))
+        if path is None or stop_event.is_set():
             return None
         request = _canonical_json_bytes_v3(
             {
@@ -111,7 +120,7 @@ def _publication_retry_receipt(
         if remaining <= 0:
             return None
         output = _run_native_process(
-            status.identity.path,
+            path,
             ("policy-snapshot-publication-retry", "--stdin"),
             input_text=request,
             timeout_seconds=remaining,
@@ -234,6 +243,7 @@ class NativePolicySnapshotResidentRecoveryMixin:
         retry_timing: tuple[int, float, float] | None = None,
         resident_recovery: ResidentRecoveryPlan | None = None,
         worker_failure: bool = False,
+        publish_epoch: int | None = None,
     ) -> None:
         publisher = cast("NativePolicySnapshotPublisher", self)
         safe = error.strip().lower()
@@ -245,10 +255,12 @@ class NativePolicySnapshotResidentRecoveryMixin:
         ):
             safe = "native_policy_snapshot_publish_failed"
         receipt = None
-        publish_epoch = None
-        if worker_failure and retry_timing is None:
+        if worker_failure and (retry_timing is None or resident_recovery is None or safe != error):
             with publisher._condition:
-                publish_epoch = publisher._epoch
+                if publish_epoch is None:
+                    publish_epoch = publisher._epoch
+                if publisher._closed or publisher._epoch != publish_epoch:
+                    return
             receipt = self._plan_worker_retry(safe)
         with publisher._condition:
             if publish_epoch is not None and (publisher._closed or publisher._epoch != publish_epoch):
@@ -261,8 +273,8 @@ class NativePolicySnapshotResidentRecoveryMixin:
             timing = retry_timing if safe == error else None
             recovery = resident_recovery if safe == error else None
             if receipt is not None and receipt.timing[0] == publisher._failure_count:
-                timing = receipt.timing
-                recovery = receipt.recovery
+                timing = timing or receipt.timing
+                recovery = recovery or receipt.recovery
             revive_due = publisher._note_publish_failure_locked(safe, recovery)
             if timing is not None and timing[0] == publisher._failure_count:
                 _, delay, jitter = timing

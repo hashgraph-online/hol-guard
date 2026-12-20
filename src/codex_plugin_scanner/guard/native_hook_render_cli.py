@@ -61,6 +61,7 @@ def native_cli_hook_emit(
         output_limit=2 * 1024 * 1024,
         deadline=probe_deadline if deadline is None else min(probe_deadline, deadline),
         bounded_input=True,
+        allow_bundled_helper=True,
     )
     return answer if canonical is None else canonical
 

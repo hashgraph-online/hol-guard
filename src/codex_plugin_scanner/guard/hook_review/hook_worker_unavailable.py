@@ -129,7 +129,7 @@ def unavailable_event_response(
         native = None
     if native is None:
         try:
-            native = standalone_unavailable_event(payload, harness, deadline=deadline)
+            native = standalone_unavailable_event(payload, harness, deadline=deadline, include_structured_outage=True)
         except (OSError, RuntimeError, TypeError, ValueError):
             native = None
     if native is not None:

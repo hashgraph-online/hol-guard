@@ -242,6 +242,7 @@ def test_previous_resident_document_is_rendered_by_local_rust(monkeypatch: pytes
         assert request["params"]["event_name"] == "Stop"
         assert request["params"]["response_json"] == "{}"
         assert options["bounded_input"] is True
+        assert options["allow_bundled_helper"] is True
         return {"stdout": "", "stderr": "", "exit_code": 0}
 
     monkeypatch.setattr(runtime_request, "runtime_answer", answer)

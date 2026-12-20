@@ -224,6 +224,8 @@ class NativePolicySnapshotPublicationMixin:
                 renew_after_generation = publisher._renewal_after_generation
             publish_epoch = publisher._epoch
         readiness_lease: WorkspaceReadinessLease | None = None
+        failure_timing = None
+        failure_recovery = None
         try:
             # A cold verified read may itself migrate authenticated catalog
             # state and close the mutation barrier. Recapture once before IPC;
@@ -566,15 +568,25 @@ class NativePolicySnapshotPublicationMixin:
                     publisher._commit_workspace_readiness_locked(compiled_workspaces)
                     publisher._condition.notify_all()
         except NativePolicySnapshotRetryError as error:
-            publisher._record_error(str(error), retry_timing=error.timing, resident_recovery=error.recovery)
+            failure = str(error)
+            failure_timing = error.timing
+            failure_recovery = error.recovery
         except NativePolicySnapshotError as error:
-            # A live readiness lease must be closed without another process hop.
-            publisher._record_error(str(error), worker_failure=readiness_lease is None)
+            failure = str(error)
         except (OSError, RuntimeError, TypeError, ValueError, AttributeError, sqlite3.Error) as error:
-            publisher._record_error(type(error).__name__, worker_failure=readiness_lease is None)
+            failure = type(error).__name__
+        else:
+            return
         finally:
             if readiness_lease is not None:
                 readiness_lease.close()
+        publisher._record_error(
+            failure,
+            retry_timing=failure_timing,
+            resident_recovery=failure_recovery,
+            worker_failure=True,
+            publish_epoch=publish_epoch,
+        )
 
     def _publication_context(
         self,

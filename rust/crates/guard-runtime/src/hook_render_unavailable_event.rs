@@ -7,6 +7,8 @@ use crate::claude_hook_bridge_render::py_strip;
 use crate::policy_store::PolicySnapshotStore;
 
 pub(crate) const CLI_FEATURE: &str = "native-hook-unavailable-event-v1";
+pub(crate) const CLI_STRUCTURED_OUTAGE_FEATURE: &str =
+    "native-hook-unavailable-structured-outage-v1";
 pub(crate) const CLI_VERDICT_FEATURE: &str = "native-hook-unavailable-verdict-v1";
 pub(crate) const CLI_AVAILABILITY_FEATURE: &str = "native-hook-availability-response-v1";
 pub(crate) const FAILURE_REASON_FEATURE: &str = "hook-unavailable-failure-reason-v1";
@@ -63,6 +65,8 @@ struct CliRequest {
     prompt_reason: Option<String>,
     #[serde(default)]
     watch_continue: bool,
+    #[serde(default)]
+    include_structured_outage: bool,
 }
 
 pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
@@ -111,9 +115,31 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
     if request.watch_continue {
         params.insert("watch_continue".to_owned(), Value::Bool(true));
     }
-    render(&request.harness, &request.payload, &params, None)
-        .map(Value::Object)
-        .map_err(str::to_owned)
+    let mut document = render(&request.harness, &request.payload, &params, None)?;
+    if request.include_structured_outage {
+        let event = document["event_name"].as_str().ok_or(INVALID)?;
+        let outage = crate::hook_direct::pi::outage_overlay(&request.harness, event, None);
+        attach_structured_outage(&mut document, outage)?;
+    }
+    Ok(Value::Object(document))
+}
+
+pub(super) fn attach_structured_outage(
+    document: &mut Map<String, Value>,
+    outage: Map<String, Value>,
+) -> Result<(), &'static str> {
+    let mut delivery = document
+        .get("response")
+        .and_then(Value::as_object)
+        .ok_or(INVALID)?
+        .clone();
+    delivery.extend(outage.clone());
+    document.insert(
+        "structured_outage_response".to_owned(),
+        Value::Object(delivery),
+    );
+    document.insert("structured_outage".to_owned(), Value::Object(outage));
+    Ok(())
 }
 
 pub(super) fn verdict_response(

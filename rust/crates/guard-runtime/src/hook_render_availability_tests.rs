@@ -184,6 +184,38 @@ fn standalone_unavailable_event_matches_the_resident_without_recording_evidence(
 }
 
 #[test]
+fn standalone_structured_outage_withholds_only_the_affected_destinations() {
+    for (harness, event, withholds) in [
+        ("pi", "post_toolcall", true),
+        ("oh-my-pi", "PostToolUse", true),
+        ("pi", "PostToolUseFailure", false),
+        ("codex", "PostToolUse", false),
+    ] {
+        let input = json!({
+            "harness": harness,
+            "payload": {"hook_event_name": event},
+            "include_structured_outage": true,
+        });
+        let standalone = unavailable_event::cli(&serde_json::to_vec(&input).unwrap()).unwrap();
+        let mut delivery = standalone["response"].as_object().unwrap().clone();
+        if withholds {
+            assert_eq!(
+                standalone["structured_outage"]["structured_content_mediation"]["action"],
+                "withhold"
+            );
+            delivery.extend(standalone["structured_outage"].as_object().unwrap().clone());
+        } else {
+            assert_eq!(standalone["structured_outage"], json!({}));
+        }
+        assert_eq!(
+            standalone["structured_outage_response"],
+            Value::Object(delivery)
+        );
+        assert_eq!(standalone["activity_recorded"], false);
+    }
+}
+
+#[test]
 fn standalone_unavailable_event_preserves_bounded_reason_fields() {
     let input = json!({
         "harness": "codex",

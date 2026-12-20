@@ -176,7 +176,8 @@ def _record_unavailable_native(
             native = standalone_unavailable_event(
                 payload,
                 harness,
-                deadline=deadline,
+                deadline=reason_deadline if include_structured_outage else deadline,
+                include_structured_outage=include_structured_outage,
                 reason_code=reason_code,
                 **reason_fields,
             )

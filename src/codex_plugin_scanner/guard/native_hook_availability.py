@@ -15,6 +15,7 @@ _UNAVAILABLE_REASON = "HOL Guard could not check this action right now. Retry th
 _CLI_AVAILABILITY_FEATURE = "native-hook-availability-v1"
 _CLI_AVAILABILITY_COMMAND = "hook-availability"
 _CLI_UNAVAILABLE_EVENT_FEATURE = "native-hook-unavailable-event-v1"
+_CLI_STRUCTURED_OUTAGE_FEATURE = "native-hook-unavailable-structured-outage-v1"
 _CLI_UNAVAILABLE_VERDICT_FEATURE = "native-hook-unavailable-verdict-v1"
 _CLI_AVAILABILITY_RESPONSE_FEATURE = "native-hook-availability-response-v1"
 _CLI_UNAVAILABLE_EVENT_COMMAND = "hook-unavailable-event"
@@ -164,6 +165,7 @@ def standalone_unavailable_event(
     harness: str,
     *,
     deadline: float | None,
+    include_structured_outage: bool = False,
     reason_code: str | None = None,
     reason: str | None = None,
     prompt_reason: str | None = None,
@@ -184,6 +186,19 @@ def standalone_unavailable_event(
     ):
         if value is not None:
             request[key] = value
+    if include_structured_outage:
+        local_deadline = monotonic() + 1.0
+        deadline = local_deadline if deadline is None else min(deadline, local_deadline)
+        response = runtime_answer(
+            _CLI_STRUCTURED_OUTAGE_FEATURE,
+            _CLI_UNAVAILABLE_EVENT_COMMAND,
+            {**request, "include_structured_outage": True},
+            output_limit=64 * 1024,
+            deadline=deadline,
+            allow_bundled_helper=True,
+        )
+        if response is not None:
+            return response
     return runtime_answer(
         _CLI_UNAVAILABLE_EVENT_FEATURE,
         _CLI_UNAVAILABLE_EVENT_COMMAND,
