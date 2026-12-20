@@ -26,7 +26,7 @@ Deliver the remaining work in one pull request. Group local commits into tested 
 - [x] Replace the unframed delivery queue in `resident_evidence_dispatch.py` with the Rust relay. Move pending journal recovery and replacement staging into one Rust call, with the caller retaining scratch cleanup if the helper exits early.
 - [x] Make pre-tool and post-tool outage rendering read-only for older and current runtimes. Hand off activity through the native writer once, even when the renderer's reply is lost.
 - [x] Request the missing outage activity flag from the verified bundled renderer when an earlier resident answers. Keep the resident's response and skip the handoff if activity was already recorded. The fixed outage fallback remains for cases where Rust cannot classify the event.
-- [ ] Verify evidence ordering and persistence across restart and shutdown using the default runtime selection on the installed upgrade path.
+- [x] Verify evidence ordering and persistence across restart and shutdown using the default runtime selection on the installed upgrade path. Reopen the stores read-only after shutdown and check invocation order, distinct activity IDs and increasing timestamps.
 - [x] Verify the installed removal controller reconstructs the complete receipt chain from the initial request and a compact acknowledgement. A lost reply preserves recovery data. The installed macOS upgrade preserved the user hook and original backup and retired the completed receipts.
 - [ ] Audit generated hook launchers, installation, repair, and removal against the Rust paths. Exercise installed hooks from each supported harness.
 - [x] Require Rust-rendered removal reports at dispatch. Use the verified bundled controller if the selected executable lacks the rendered-report contract. A malformed reply may trigger read-only receipt recovery and cannot trigger another removal.
@@ -63,8 +63,11 @@ helpers, including compatibility modules. Verify worker mixins, callback
 dispatch, and package entry points separately through source and installed tests.
 
 The Apple Silicon wheel at `303e89827a` passed 208 installed tests.
-The previous daemon persisted two separate activities across a library
-restart. With the earlier runtime selected, the bundled planner rendered
+After shutdown, the upgrade store contained exactly three successful
+post-tool activities in order, one each for the previous pair, the previous
+daemon with the updated library, and the updated pair. A separate store
+preserved both invocations in order across a library restart. With the
+earlier runtime selected, the bundled planner rendered
 the expected pending denial for five harnesses. Posture retirement,
 both policy refresh modes, the contained Bash envelope and removal
 receipt cleanup also passed. Repeat these checks after the final changes.
