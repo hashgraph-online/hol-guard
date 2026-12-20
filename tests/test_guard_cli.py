@@ -7086,6 +7086,23 @@ url = http://127.0.0.1:8787/guard-canary
         assert rc == 2
         assert "Pass either a harness or --all, not both." in stderr
 
+    @pytest.mark.parametrize(
+        ("command", "expected_message"),
+        [
+            ("install", "OptiQra has no local launcher or config file for Guard to manage."),
+            ("uninstall", "OptiQra has no local Guard shim to remove;"),
+        ],
+    )
+    def test_guard_optiqra_install_commands_fail_cleanly(self, tmp_path, capsys, command, expected_message):
+        home_dir = tmp_path / "home"
+
+        rc = main(["guard", command, "optiqra", "--home", str(home_dir)])
+        stderr = capsys.readouterr().err
+
+        assert rc == 2
+        assert expected_message in stderr
+        assert "Traceback" not in stderr
+
     def test_guard_login_and_sync_posts_receipts(self, tmp_path, capsys):
         home_dir = tmp_path / "home"
         workspace_dir = tmp_path / "workspace"

@@ -217,6 +217,9 @@ def _run_guard_uninstall_command(
             str(workspace) if workspace else None,
             _now(),
         )
+    except NotImplementedError as error:
+        print(str(error), file=sys.stderr)
+        return 2
     except ValueError as error:
         print(str(error), file=sys.stderr)
         return 2
