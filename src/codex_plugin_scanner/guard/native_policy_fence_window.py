@@ -6,21 +6,16 @@ import math
 import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from contextvars import copy_context
 from pathlib import Path
 from threading import Event, Lock, Thread
 from typing import cast, final
 
 from .mdm.runtime_request import runtime_answer
-from .native_command_control_authority_io import (
-    NativeCommandControlAuthorityUnavailableError,
-    hold_command_control_authority_lock,
-)
 from .native_execution import _resident_request
 from .native_hook_review_binding import native_hook_review_binding
-
-LEASE_WAIT_SECONDS = 0.25
+from .native_hook_review_lease import hold_review_lease
 
 _WRITE_FEATURE = "hook-policy-fence-window-write-v1"
 _WAIT_FEATURE = "hook-policy-fence-window-wait-v1"
@@ -369,23 +364,7 @@ def native_review_fence(
         if native:
             yield fenced
             return
-        # Compatibility transport for an older installation without the new
-        # resident operation. It carries no policy decision and is removed
-        # once the minimum resident version includes review fencing.
-        remaining = 0.0 if deadline is None else max(0.0, deadline - time.monotonic())
-        with ExitStack() as resources:
-            try:
-                resources.enter_context(
-                    hold_command_control_authority_lock(
-                        guard_home, timeout_seconds=min(LEASE_WAIT_SECONDS, remaining), shared=True
-                    )
-                )
-            except NativeCommandControlAuthorityUnavailableError:
-                if deadline is not None and time.monotonic() >= deadline:
-                    raise TimeoutError("native_review_fence_deadline") from None
-                yield None
-                return
+        with hold_review_lease(guard_home, deadline=deadline) as acquired:
             if deadline is not None and time.monotonic() >= deadline:
                 raise TimeoutError("native_review_fence_deadline")
-            yield True
-        return
+            yield acquired

@@ -445,6 +445,12 @@ pub(super) fn run() -> Result<(), String> {
             write_bytes_response(&response)
         }
         [command, flag]
+            if command == crate::hook_policy_fence_window_op::REVIEW_LEASE_COMMAND
+                && flag == "--stdio" =>
+        {
+            crate::hook_policy_fence_window_op::run_review_lease(io::stdin().lock(), io::stdout().lock())
+        }
+        [command, flag]
             if command == crate::hook_policy_fence_window_op::REVIEW_REFRESH_COMMAND
                 && flag == "--stdin" =>
         {

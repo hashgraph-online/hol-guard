@@ -263,8 +263,8 @@ def test_native_review_refusal_does_not_enter_the_compatibility_lock(monkeypatch
     monkeypatch.setattr(fence, "_fence_request", lambda *_args, **_kwargs: {"fenced": None})
     monkeypatch.setattr(
         fence,
-        "hold_command_control_authority_lock",
-        lambda **_kwargs: pytest.fail("native refusal must not use the Python compatibility lock"),
+        "hold_review_lease",
+        lambda *_args, **_kwargs: pytest.fail("native refusal must not start the compatibility helper"),
     )
     with fence.native_review_fence(
         policy_snapshot={"command_extensions_bound": True},
@@ -276,15 +276,15 @@ def test_native_review_refusal_does_not_enter_the_compatibility_lock(monkeypatch
         assert fenced is None
 
 
-def test_missing_resident_review_transport_keeps_the_legacy_lock_fallback(monkeypatch, tmp_path: Path) -> None:
+def test_missing_resident_review_transport_uses_the_bundled_lease(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(fence, "_fence_request", lambda *_args, **_kwargs: None)
     calls = []
 
     def legacy_lock(*_args, **kwargs):
         calls.append(kwargs)
-        return nullcontext()
+        return nullcontext(True)
 
-    monkeypatch.setattr(fence, "hold_command_control_authority_lock", legacy_lock)
+    monkeypatch.setattr(fence, "hold_review_lease", legacy_lock)
     with fence.native_review_fence(
         policy_snapshot={"command_extensions_bound": True},
         event_name="PreToolUse",
@@ -294,7 +294,7 @@ def test_missing_resident_review_transport_keeps_the_legacy_lock_fallback(monkey
     ) as fenced:
         assert fenced is True
 
-    assert calls == [{"timeout_seconds": 0.0, "shared": True}]
+    assert calls == [{"deadline": None}]
 
 
 @pytest.mark.parametrize("failure", ["outage", "exhausted", "late_reply", "oversleep", "mismatched_id"])

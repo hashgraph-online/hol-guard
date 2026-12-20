@@ -395,6 +395,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-continuation-worker-client-v1",
     "native-hook-exit-code-v1",
     crate::hook_policy_fence_window_op::REVIEW_REFRESH_FEATURE,
+    crate::hook_policy_fence_window_op::REVIEW_LEASE_FEATURE,
     "native-codex-hook-paths-v1",
     "native-workspace-skills-scan-v1",
     "native-store-quarantine-forensics-v1",
