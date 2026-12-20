@@ -347,7 +347,7 @@ pub(super) fn map(
     if let Some((title, line)) = rewrite.and_then(|rewrite| rewrite.block(&tests, asked)) {
         // Only the command form; the patch form is applied with apply_patch.
         if title.starts_with(super::ending::WHOLE_RENAME) {
-            super::ending::gave_rename_command();
+            super::ending::gave_rename_command(&title, &line);
         }
         blocks.insert(0, (title, vec![Entry::plain(line)]));
     }

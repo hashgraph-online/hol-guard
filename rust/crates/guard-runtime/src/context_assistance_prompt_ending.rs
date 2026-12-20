@@ -37,16 +37,18 @@ or a diff of your own edits, that nobody asked for costs another turn.";
 pub(super) const WHOLE_RENAME: &str = "One command makes this whole rename";
 
 thread_local! {
-    /// Set by the map when this thread's note gave the one-command rename,
-    /// and taken by `end_note`, which runs after every map on the prompt
-    /// path. The note's text alone cannot say so: a project file it shows
-    /// could hold the title's words.
-    static RENAME_COMMAND: Cell<bool> = const { Cell::new(false) };
+    /// The one-command rename block (title and command) the map built for
+    /// this thread's note, taken by `end_note`, which runs after every map on
+    /// the prompt path. The title alone cannot say the note carries it: a
+    /// project file the note shows could hold its words, and the map's size
+    /// budget can drop the block after it was built.
+    static RENAME_COMMAND: Cell<Option<String>> = const { Cell::new(None) };
 }
 
-/// Records that the note being built gives the one-command rename.
-pub(super) fn gave_rename_command() {
-    RENAME_COMMAND.with(|gave| gave.set(true));
+/// Records the one-command rename block the note being built offers, as the
+/// map renders it: its title, then the command on the next line.
+pub(super) fn gave_rename_command(title: &str, command: &str) {
+    RENAME_COMMAND.with(|gave| gave.set(Some(format!("{title}\n{command}"))));
 }
 /// `ACT_ON_IT` for a Codex note carrying that command. The command runs the
 /// tests only when it names Python test files, so the test is still asked for.
@@ -96,8 +98,8 @@ pub(super) fn end_note(
     let Some(ending) = ending_for(harness) else {
         return;
     };
-    // The title is checked too, in case the command was cut from the note.
-    let rename = gave && harness == "codex" && renames_in_one_command(response);
+    // Only when the block reached the note whole.
+    let rename = harness == "codex" && gave.is_some_and(|block| carries(response, &block));
     let ending = match harness {
         "codex" if documents_only(response) => ACT_ON_DOCUMENTS,
         _ if rename => ACT_ON_IT_RENAME,
@@ -156,13 +158,12 @@ fn documents_only(response: &Value) -> bool {
     seen
 }
 
-/// Whether the note gives the one-command rename: a line opening with its
-/// title. Listed lines start with their path; a fenced file line that
-/// happened to open so would change only the wording of this hint.
-fn renames_in_one_command(response: &Value) -> bool {
+/// Whether the note holds the rename block the map built, title and command
+/// together, so a block the budget or `fit_note` dropped does not count.
+fn carries(response: &Value, block: &str) -> bool {
     (response.pointer("/hookSpecificOutput/additionalContext"))
         .and_then(Value::as_str)
-        .is_some_and(|text| text.lines().any(|line| line.starts_with(WHOLE_RENAME)))
+        .is_some_and(|text| text.contains(block))
 }
 
 /// Whether `end_note` adds the hint: Guard added to this prompt, and the

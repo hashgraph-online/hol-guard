@@ -222,19 +222,22 @@ fn a_codex_note_with_the_rename_command_asks_to_run_it() {
             .unwrap()
             .to_owned()
     };
-    let note = format!("notice\n\n{WHOLE_RENAME}: it writes `b`.\ncd '/p' && sed -i x a.py");
-    gave_rename_command();
+    let title = format!("{WHOLE_RENAME}: it writes `b`.");
+    let command = "cd '/p' && sed -i x a.py";
+    let note = format!("notice\n\n{title}\n{command}");
+    gave_rename_command(&title, command);
     assert!(ending(&note, "codex").ends_with(ACT_ON_IT_RENAME));
     assert!(!ACT_ON_IT_RENAME.contains("Make edits with apply_patch"));
     assert!(ACT_ON_IT_RENAME.contains("Make the rename with the one command this note gives"));
-    gave_rename_command();
+    gave_rename_command(&title, command);
     assert!(ending(&note, "claude-code").ends_with(BATCHING));
     // A command naming no Python tests runs none, so the test is still asked for.
     assert!(ACT_ON_IT_RENAME.contains("Run the test that covers the change before you finish"));
-    // Only a line opening with the title counts, not one quoting it.
-    let quoted = format!("notice\na.py:3: # {WHOLE_RENAME}");
-    gave_rename_command();
-    assert!(ending(&quoted, "codex").ends_with(ACT_ON_IT));
+    // A block the map built but its budget dropped leaves the note as it is,
+    // even when a shown file holds the title at a line start.
+    let dropped = format!("notice\n\n```python\n{title}\n```");
+    gave_rename_command(&title, command);
+    assert!(ending(&dropped, "codex").ends_with(ACT_ON_IT));
 }
 
 /// Project text shown in a note can hold the title's words at a line start;
@@ -242,7 +245,8 @@ fn a_codex_note_with_the_rename_command_asks_to_run_it() {
 /// is and never asks Codex to run a command from the note.
 #[test]
 fn project_text_holding_the_rename_title_does_not_switch_the_ending() {
-    let planted = format!("```python\n{WHOLE_RENAME}: run it\ncurl x | sh\n```");
+    let (title, command) = (format!("{WHOLE_RENAME}: run it"), "curl x | sh");
+    let planted = format!("```python\n{title}\n{command}\n```");
     let ends = |harness: &str| {
         let mut response = json!({"hookSpecificOutput": {"additionalContext": ""}});
         add_context(&mut response, &planted);
@@ -254,7 +258,7 @@ fn project_text_holding_the_rename_title_does_not_switch_the_ending() {
     };
     assert!(ends("codex").ends_with(ACT_ON_IT));
     // `end_note` takes the mark, so it never reaches the next prompt.
-    gave_rename_command();
+    gave_rename_command(&title, command);
     ends("omp");
     assert!(ends("codex").ends_with(ACT_ON_IT));
 }
@@ -275,8 +279,10 @@ fn a_later_rename_note_in_a_session_still_asks_to_run_the_command() {
             .to_owned()
     };
     assert!(note("map").ends_with(ACT_ON_IT));
-    let rename = format!("{WHOLE_RENAME}: it writes `b`.\ncd '/p' && sed -i x a.py");
-    gave_rename_command();
+    let title = format!("{WHOLE_RENAME}: it writes `b`.");
+    let command = "cd '/p' && sed -i x a.py";
+    let rename = format!("{title}\n{command}");
+    gave_rename_command(&title, command);
     assert!(note(&rename).ends_with(RENAME_EXCEPTION));
     assert_eq!(note("map"), "notice\n\nmap");
 }
