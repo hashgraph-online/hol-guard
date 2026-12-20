@@ -80,3 +80,38 @@ fn a_second_pass_reads_rows_at_its_own_write_generation() {
     saved.read_after_own_write(0);
     assert_eq!(saved.integrity_state["generation"], 1);
 }
+
+/// A policy write re-signed the rows at the next generation but has not yet
+/// recorded it: the store's state still equals the published one. The call
+/// waits for the republish instead of reading every row as a rollback and
+/// asking again for the approval the user just gave.
+#[test]
+fn rows_signed_ahead_of_the_published_state_wait_for_the_republish() {
+    let (home, connection) = guard_home("signed-ahead");
+    decide(&connection, "artifact", "allow", None, "approval-gate");
+    let mut state = integrity_state();
+    state.generation = Some(0);
+    sync_state(
+        &connection,
+        "policy_integrity",
+        &serde_json::to_string(&state).unwrap(),
+    );
+    let mut stale = binding();
+    stale.policy_integrity_state = Some(state);
+    let reader = store::open(&home).unwrap().expect("store");
+    let mut saved = store::saved(&reader, &stale, home.to_str().unwrap(), HARNESS)
+        .unwrap()
+        .expect("saved rows");
+    assert_eq!(saved.require_settled_rows(), Err(store::SAVED_REPUBLISHING));
+    // The relay's own remembered allow reads its rows at the generation it
+    // wrote them at.
+    saved.read_after_own_write(1);
+    assert_eq!(saved.require_settled_rows(), Ok(()));
+    // Rows signed at the published generation are settled.
+    let published = serde_json::to_string(&integrity_state()).unwrap();
+    sync_state(&connection, "policy_integrity", &published);
+    let settled = store::saved(&reader, &binding(), home.to_str().unwrap(), HARNESS)
+        .unwrap()
+        .expect("saved rows");
+    assert_eq!(settled.require_settled_rows(), Ok(()));
+}

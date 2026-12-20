@@ -58,6 +58,9 @@ pub(super) fn resolve(
     if let (Some(saved), Some(generation)) = (saved.as_mut(), own_write) {
         saved.read_after_own_write(generation);
     }
+    if let Some(saved) = saved.as_ref() {
+        saved.require_settled_rows()?;
+    }
     let resolved = resolve_saved(
         request,
         admitted,

@@ -101,6 +101,30 @@ impl Saved<'_> {
     pub(super) fn read_after_own_write(&mut self, generation: u64) {
         after_own_write(&mut self.integrity_state, generation);
     }
+    /// Defer while a local row is signed past the generation read with: a
+    /// policy write re-signed the rows and has not yet recorded and published
+    /// its generation. Reading them now would refuse every row as a rollback
+    /// and ask for an approval the user just gave.
+    pub(super) fn require_settled_rows(&self) -> Result<(), &'static str> {
+        let Some(generation) = self
+            .integrity_state
+            .get("generation")
+            .and_then(Value::as_u64)
+        else {
+            return Ok(());
+        };
+        let ahead = format!(
+            "select 1 from policy_decisions where source not in {REMOTE_SOURCES_SQL} \
+             and integrity_generation > {generation}"
+        );
+        let shape = Shape {
+            connection: self.connection,
+        };
+        if shape.any("policy_decisions", &ahead)? {
+            return Err(SAVED_REPUBLISHING);
+        }
+        Ok(())
+    }
 }
 
 /// Raise a published integrity state to the generation the relay's own
