@@ -225,9 +225,9 @@ fn strictness(action: &str) -> u8 {
 }
 
 /// An `env` that is anything other than a list of ordinary names keeps the
-/// failure. `-i` empties the environment the program starts with, `-S`
-/// carries a whole shell line in its own value, `-C` moves the directory, and
-/// a bare `env prog` is the spelling the extension floors key on. Walking the
+/// failure. `-S` carries a whole shell line in its own value, `-C` moves
+/// the directory, and a bare `env prog` is the spelling the extension floors
+/// key on. Walking the
 /// names also does not read past the program they are decided for: an
 /// interpreter or a script file behind them is still one nothing here opened.
 ///
@@ -240,7 +240,6 @@ fn strictness(action: &str) -> u8 {
 fn an_env_that_is_not_a_name_list_keeps_the_failure() {
     let controls = controls(github("enabled", None), false);
     for command in [
-        "exec env -i npm test",
         "exec env -S'sh -c id'",
         "exec env -C /tmp npm test",
         "exec env CI=1 bash -lc 'npm run build'",
@@ -254,6 +253,16 @@ fn an_env_that_is_not_a_name_list_keeps_the_failure() {
     ] {
         assert_eq!(decision(&controls, command).1, FAILED, "{command}");
     }
+}
+
+/// `env -i` only empties the environment, so the program behind it is read
+/// as itself and gets its own review rather than an evaluation failure.
+#[test]
+fn an_env_that_only_clears_the_environment_reaches_its_program() {
+    let controls = controls(github("enabled", None), false);
+    let (action, _) = decision(&controls, "exec env -i npm test");
+    assert_ne!(action, FAILED);
+    assert_eq!(action, "review");
 }
 
 /// A launcher in front of a written loader hook never buys the command what
