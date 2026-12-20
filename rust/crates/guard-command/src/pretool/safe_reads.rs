@@ -108,7 +108,7 @@ pub(super) fn safe_listing_arguments(
         if argument == "-" || argument == "-R" || argument == "--recursive" {
             return false;
         }
-        if argument == "--" {
+        if !options_done && argument == "--" {
             options_done = true;
             return true;
         }

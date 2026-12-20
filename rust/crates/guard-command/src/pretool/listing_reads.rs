@@ -83,7 +83,7 @@ pub(super) fn safe_listing_segment(
         if argument == "-" {
             return false;
         }
-        if argument == "--" {
+        if !options_done && argument == "--" {
             options_done = true;
             continue;
         }
