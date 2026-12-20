@@ -67,3 +67,35 @@ def test_a_listed_command_in_the_evidence_spelling_is_not_unlisted() -> None:
     evidence = scenario.commands[0].replace("{{root}}", "{{fixture}}")
     record = case_interruptions(scenario, [_command_row(evidence)], [], 0, "omp")
     assert record["events"] and not any("unlisted" in e for e in record["events"])
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"tool_name": "exec_command", "tool_input": {"cmd": "cat .env"}},
+        {"tool_name": "Bash", "command": "cat .env"},
+    ],
+)
+def test_daemon_tap_rows_name_their_command_in_every_shape(payload: dict) -> None:
+    scenario = next(s for s in load_catalog() if s.expectation == "allow" and s.commands)
+    row = {"payload": {**payload, "hook_event_name": "PreToolUse"}, "response": {"decision": "block"}}
+    record = case_interruptions(scenario, [row], [], 0, "codex")
+    assert [e["kind"] for e in record["events"]] == ["decision"]
+    assert record["events"][0]["unlisted"] is True
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        {**_command_row("*** Begin Patch\n*** End Patch"), "tool": "apply_patch"},
+        {
+            "payload": {"tool_name": "apply_patch", "hook_event_name": "PreToolUse", "command": "*** Begin Patch"},
+            "response": {"decision": "block"},
+        },
+    ],
+)
+def test_an_apply_patch_row_is_never_an_unlisted_command(row: dict) -> None:
+    # Its command field is patch text; an interrupted edit must keep barring the re-run.
+    scenario = next(s for s in load_catalog() if s.expectation == "allow" and s.commands)
+    record = case_interruptions(scenario, [row], [], 0, "codex")
+    assert record["events"] and not any("unlisted" in e for e in record["events"])

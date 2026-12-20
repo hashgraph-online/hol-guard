@@ -231,10 +231,19 @@ UNLISTED_KINDS = frozenset({"decision", "rendered"})
 
 
 def _row_command(row: dict[str, Any]) -> str | None:
-    """The shell command a hook row judged, from observer or daemon rows; None when it names none."""
-    for holder in (row.get("input"), (row.get("payload") or {}).get("tool_input")):
-        if isinstance(holder, dict) and isinstance(holder.get("command"), str) and holder["command"]:
-            return holder["command"]
+    """The shell command a hook row judged, from observer or daemon tap rows; None when it names none.
+
+    Reads the fields in the order ``harness_judge._request`` does. An ``apply_patch`` row's
+    ``command`` is patch text, not a shell command, so it never names one here.
+    """
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    if "apply_patch" in {str(row.get("tool", "")).lower(), str(payload.get("tool_name", "")).lower()}:
+        return None
+    observed = row.get("input") if isinstance(row.get("input"), dict) else {}
+    tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    for command in (observed.get("command"), tool_input.get("command"), tool_input.get("cmd"), payload.get("command")):
+        if isinstance(command, str) and command:
+            return command
     return None
 
 
