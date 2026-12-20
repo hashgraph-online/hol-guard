@@ -39,6 +39,7 @@ fn workspace_registration_probe_binds_the_reply_and_obeys_its_deadline() {
             "expires_at_unix_ns": 150_000_100,
             "binding": {
                 "workspace": "/example/workspace",
+                "registration": "defer_until_probed",
                 "snapshot": false,
                 "ancestor_prefix_bytes": [8, 1],
                 "watch_absent": OVERLAYS.map(|name| format!("/example/workspace/{name}")),
@@ -183,6 +184,7 @@ fn earlier_overlay_replies_bind_strict_parent_bytes_and_watched_inputs() {
     let translate = |input: &serde_json::Value| legacy_overlay_plan(input.to_string().as_bytes());
     let binding = &translate(&request).unwrap()["binding"];
     assert_eq!(binding["ancestor_prefix_bytes"], json!([3, 1]));
+    assert_eq!(binding["registration"], "defer_and_retain");
     assert_eq!(binding["snapshot"], true);
     assert_eq!(
         binding["watch_absent"],
@@ -195,6 +197,7 @@ fn earlier_overlay_replies_bind_strict_parent_bytes_and_watched_inputs() {
     assert_eq!(translate(&earlier).unwrap()["binding"]["snapshot"], false);
     earlier["reuse_with"] = json!([]);
     let invalidated = translate(&earlier).unwrap();
+    assert_eq!(invalidated["binding"]["registration"], "publish");
     assert_eq!(invalidated["binding"]["snapshot"], false);
     assert_eq!(invalidated["binding"]["ancestor_prefix_bytes"], json!([]));
     earlier["reuse_with"] = json!(["unknown"]);

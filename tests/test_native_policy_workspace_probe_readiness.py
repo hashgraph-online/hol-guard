@@ -33,13 +33,25 @@ def _coverage_hint(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str
         "workspace": str(workspace),
         "observed_at_unix_ns": now,
         "expires_at_unix_ns": now + 150_000_000,
-        "binding": _binding_reply(workspace),
+        "binding": {**_binding_reply(workspace), "registration": "defer_until_probed"},
     }
 
 
 @pytest.mark.parametrize(
     "kind",
-    ["covered", "unproven", "stale", "future", "different_workspace", "malformed", "partial_watch", "overlong", "old"],
+    [
+        "covered",
+        "unproven",
+        "stale",
+        "future",
+        "different_workspace",
+        "malformed",
+        "partial_watch",
+        "overlong",
+        "old",
+        "retain_hint",
+        "publish",
+    ],
 )
 def test_native_registration_probe_is_bounded_and_separate_from_admission(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
@@ -49,6 +61,7 @@ def test_native_registration_probe_is_bounded_and_separate_from_admission(
     workspace.mkdir()
     now = 1_000_000_000
     monkeypatch.setattr(readiness.time, "time_ns", lambda: now)
+    hint = {**_binding_reply(workspace), "registration": "defer_until_probed"}
     registration_probe = {
         "workspace": str(existing if kind == "different_workspace" else workspace),
         "observed_at_unix_ns": {
@@ -57,10 +70,12 @@ def test_native_registration_probe_is_bounded_and_separate_from_admission(
         }.get(kind, now),
         "expires_at_unix_ns": now if kind == "stale" else now + 150_000_000,
         "binding": {
-            "unproven": {**_binding_reply(workspace), "snapshot": False, "ancestor_prefix_bytes": []},
-            "malformed": {**_binding_reply(workspace), "ancestor_prefix_bytes": [0]},
-            "partial_watch": {**_binding_reply(workspace), "watch_absent": [str(workspace / ".hol-guard.toml")]},
-        }.get(kind, _binding_reply(workspace)),
+            "unproven": {**hint, "registration": "publish", "snapshot": False, "ancestor_prefix_bytes": []},
+            "retain_hint": _binding_reply(workspace),
+            "publish": {**hint, "registration": "publish"},
+            "malformed": {**hint, "ancestor_prefix_bytes": [0]},
+            "partial_watch": {**hint, "watch_absent": [str(workspace / ".hol-guard.toml")]},
+        }.get(kind, hint),
     }
     if kind == "overlong":
         registration_probe["expires_at_unix_ns"] = now + 150_000_001
@@ -77,7 +92,7 @@ def test_native_registration_probe_is_bounded_and_separate_from_admission(
     monkeypatch.setattr(readiness, "_workspace_overlay_readiness", probe)
     try:
         assert publisher.register_workspace(workspace, registration_probe=registration_probe)
-        assert observed == ([] if kind in {"covered", "unproven"} else [workspace])
+        assert observed == ([] if kind in {"covered", "unproven", "publish"} else [workspace])
         assert (workspace in publisher._deferred_workspace_paths) is (kind == "covered")
 
         if kind == "covered":
@@ -349,7 +364,8 @@ def test_deferred_subdirectory_whose_probe_misses_its_budget_keeps_its_proven_an
     publisher.start()
     try:
         assert publisher.wait_until_ready(time.monotonic() + 5.0, workspace=existing)
-        publishes = resident.calls
+        publishes = resident.pushes
+        assert publishes > 0
         monkeypatch.setattr(readiness, "_workspace_overlay_readiness", later_probes_miss)
         for _ in range(3):
             started = time.monotonic()
@@ -360,7 +376,7 @@ def test_deferred_subdirectory_whose_probe_misses_its_budget_keeps_its_proven_an
         assert set(calls[1:]) == {None}
         with publisher._condition:
             assert nested in publisher._deferred_workspace_paths
-        assert resident.calls == publishes, "a missed probe must not force a publish"
+        assert resident.pushes == publishes, "a missed probe must not force a publish"
     finally:
         publisher.close()
 

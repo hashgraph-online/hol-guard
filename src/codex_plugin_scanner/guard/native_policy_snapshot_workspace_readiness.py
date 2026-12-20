@@ -22,13 +22,14 @@ if TYPE_CHECKING:
 
 
 _OVERLAY_READINESS_BUDGET_SECONDS = 0.15
-_OVERLAY_BINDING_FEATURE = "native-hook-workspace-overlay-binding-v1"
+_REGISTRATION_FEATURE = "native-hook-workspace-registration-plan-v1"
 _LEGACY_OVERLAY_PLAN_COMMAND = "hook-workspace-overlay-plan"
 _RESULT_SCHEMA = "guard-hook-workspace-overlay-readiness-result.v1"
 
 
 @dataclass(frozen=True, slots=True)
 class _OverlayBinding:
+    registration: str
     snapshot: bool
     ancestor_prefix_bytes: frozenset[int]
     watch_absent: frozenset[str]
@@ -43,7 +44,7 @@ def _input_stats_show_no_overlay(binding: _OverlayBinding, stats: Iterable[tuple
     return binding.watch_absent <= {path for path, metadata in stats if metadata is None}
 
 
-def _decode_binding(candidate: Path, value: object) -> _OverlayBinding | None:
+def _decode_binding(candidate: Path, value: object, *, hint: bool = False) -> _OverlayBinding | None:
     if not isinstance(value, dict) or value.get("workspace") != str(candidate):
         return None
     snapshot = value.get("snapshot")
@@ -67,7 +68,16 @@ def _decode_binding(candidate: Path, value: object) -> _OverlayBinding | None:
         if size != anchor_size and encoded[size] != ord(os.sep):
             return None
         previous = size
-    return _OverlayBinding(snapshot, frozenset(prefixes), frozenset(paths))
+    registration = value.get("registration")
+    if registration not in ("publish", "defer_until_probed", "defer_and_retain"):
+        return None
+    # A registration hint is never a publisher observation, even if a
+    # malformed frame instructs us to retain it for subsequent timeouts.
+    if hint and registration == "defer_and_retain":
+        return None
+    if registration != "publish" and not (snapshot or prefixes):
+        return None
+    return _OverlayBinding(registration, snapshot, frozenset(prefixes), frozenset(paths))
 
 
 def _registration_readiness(candidate: Path, probe: object) -> _OverlayBinding | None:
@@ -82,7 +92,7 @@ def _registration_readiness(candidate: Path, probe: object) -> _OverlayBinding |
         or not observed <= time.time_ns() < expires <= observed + int(_OVERLAY_READINESS_BUDGET_SECONDS * 1e9)
     ):
         return None
-    return _decode_binding(candidate, probe.get("binding"))
+    return _decode_binding(candidate, probe.get("binding"), hint=True)
 
 
 def _workspace_overlay_readiness(
@@ -130,8 +140,18 @@ def _workspace_overlay_readiness(
         return False if received else None
     if result.get("request_id") != request_id:
         return False
-    if "binding" not in result:
+    previous = result.get("binding")
+    if "binding" not in result or (isinstance(previous, dict) and "registration" not in previous):
         result = _legacy_overlay_plan(candidate, result, request_id, probe_deadline)
+        if isinstance(previous, dict):
+            # A planner upgrade must never expand the earlier resident's grant.
+            planned = result.get("binding") if result is not None else None
+            if not isinstance(planned, dict):
+                return False
+            original = _decode_binding(candidate, {**previous, "registration": planned.get("registration")})
+            if original is None or original != _decode_binding(candidate, planned):
+                return False
+            return original
     # An answered but invalid probe must invalidate any cached coverage.
     binding = _decode_binding(candidate, result.get("binding")) if result is not None else None
     return binding if binding is not None else False
@@ -145,7 +165,7 @@ def _legacy_overlay_plan(
         return None
     try:
         result = runtime_answer(
-            _OVERLAY_BINDING_FEATURE,
+            _REGISTRATION_FEATURE,
             _LEGACY_OVERLAY_PLAN_COMMAND,
             {"request_id": request_id, "workspace": str(candidate), key: reply[key]},
             output_limit=256 * 1024,
@@ -254,19 +274,17 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
             can_reuse_snapshot = publisher._acked or bool(
                 publisher._workspace_paths - publisher._pending_workspace_paths
             )
-        registration_readiness = None
         readiness: object = None
         if can_reuse_snapshot:
             if deadline is None or time.monotonic() < deadline:
-                registration_readiness = _registration_readiness(candidate, registration_probe)
-            readiness = registration_readiness
+                readiness = _registration_readiness(candidate, registration_probe)
             if readiness is None:
                 readiness = _workspace_overlay_readiness(publisher, candidate, deadline)
         with publisher._condition:
             readiness = _readiness_or_last_proven(publisher, candidate, readiness)
-            covered = publisher._covered_by_ack_locked(candidate, readiness)
+            registration = publisher._registration_locked(candidate, readiness)
             if candidate in publisher._workspace_paths:
-                if candidate not in publisher._deferred_workspace_paths or covered:
+                if candidate not in publisher._deferred_workspace_paths or registration != "publish":
                     return False
                 # A deferred workspace gained an overlay; it now needs its own ACK.
                 _drop_deferred_locked(publisher, candidate)
@@ -277,14 +295,14 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
                 # Re-read input files including this workspace's overlays.
                 publisher._input_fingerprint = None
                 registered = True
-                if covered:
+                if registration != "publish":
                     # The current ACK already carries this workspace's policy.
                     # A publish now would supersede the generation its hooks
                     # are presenting, so it compiles with the next publish.
                     publisher._deferred_workspace_paths.add(candidate)
                     # The registration hint predates this publisher's overlay
                     # baseline. A fresh admission probe must confirm it first.
-                    if registration_readiness is None:
+                    if registration == "defer_and_retain":
                         publisher._deferred_workspace_readiness[candidate] = readiness
                     return True
             if publisher._closed:
@@ -332,7 +350,7 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
             ):
                 return None
             readiness = _readiness_or_last_proven(publisher, candidate, None)
-            if publisher._covered_by_ack_locked(candidate, readiness):
+            if publisher._registration_locked(candidate, readiness) != "publish":
                 return publisher.current_snapshot_binding(readiness_workspace=proof_workspace)
             if established_only or probe_deadline is None or candidate not in publisher._deferred_workspace_paths:
                 return None
@@ -347,7 +365,7 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
                 if candidate not in publisher._deferred_workspace_paths:
                     return None
                 readiness = _readiness_or_last_proven(publisher, candidate, observed)
-                if not publisher._covered_by_ack_locked(candidate, readiness):
+                if publisher._registration_locked(candidate, readiness) == "publish":
                     if observed is not None:
                         self._queue_deferred_workspace_publish(candidate)
                     return None
@@ -378,14 +396,16 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
         observed = _workspace_overlay_readiness(publisher, candidate, deadline)
         with publisher._condition:
             readiness = _readiness_or_last_proven(publisher, candidate, observed)
-            if candidate in publisher._deferred_workspace_paths and publisher._covered_by_ack_locked(
-                candidate, readiness
+            if (
+                candidate in publisher._deferred_workspace_paths
+                and publisher._registration_locked(candidate, readiness) != "publish"
             ):
                 cached = publisher._deferred_workspace_readiness.get(candidate)
                 # A hinted registration can establish no timeout fallback until
                 # the watcher has sampled both absent overlay paths.
                 if (
                     isinstance(observed, _OverlayBinding)
+                    and observed.registration == "defer_and_retain"
                     and (cached is None or isinstance(cached, _MonitoredReadiness))
                     and fingerprint is not None
                     and fingerprint is publisher._input_fingerprint
@@ -411,16 +431,16 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
             publisher._condition.notify_all()
         publisher._publish_event.set()
 
-    def _covered_by_ack_locked(self, candidate: Path, readiness: object) -> bool:
-        """Apply the returned reuse conditions to the current publisher state."""
+    def _registration_locked(self, candidate: Path, readiness: object) -> str:
+        """Apply the native instruction only while its ACK key remains live."""
 
         publisher = cast("NativePolicySnapshotPublisher", self)
         if not isinstance(readiness, _OverlayBinding):
-            return False
+            return "publish"
         if readiness.snapshot and publisher._acked and publisher._snapshot is not None:
-            return True
+            return readiness.registration
         if not readiness.ancestor_prefix_bytes:
-            return False
+            return "publish"
         # Only compare the exact keys Rust supplied. Expand a prefix lazily
         # so deeply nested candidates never materialize a quadratic path list.
         encoded = str(candidate).encode("utf-8")
@@ -429,8 +449,8 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
                 continue
             size = len(str(path).encode("utf-8"))
             if size in readiness.ancestor_prefix_bytes and path == Path(encoded[:size].decode("utf-8")):
-                return True
-        return False
+                return readiness.registration
+        return "publish"
 
     def _queue_pending_workspace_publish_locked(self) -> None:
         publisher = cast("NativePolicySnapshotPublisher", self)

@@ -30,6 +30,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub(crate) const WORKSPACE_OVERLAY_READINESS_FEATURE: &str = "hook-workspace-overlay-readiness-v1";
 pub(crate) const LEGACY_OVERLAY_PLAN_FEATURE: &str = "native-hook-workspace-overlay-plan-v1";
 pub(crate) const OVERLAY_BINDING_FEATURE: &str = "native-hook-workspace-overlay-binding-v1";
+pub(crate) const REGISTRATION_FEATURE: &str = "native-hook-workspace-registration-plan-v1";
 pub(crate) const LEGACY_OVERLAY_PLAN_COMMAND: &str = "hook-workspace-overlay-plan";
 const REQUEST_SCHEMA: &str = "guard-hook-workspace-overlay-readiness-request.v1";
 const RESULT_SCHEMA: &str = "guard-hook-workspace-overlay-readiness-result.v1";
@@ -60,7 +61,7 @@ enum WorkspaceAckBasis {
 
 /// The publisher matches these keys against its live ACK and watcher under
 /// the publication lock. Prefix lengths keep the response linear in depth.
-fn overlay_binding(workspace: &str, bases: &[WorkspaceAckBasis]) -> serde_json::Value {
+fn overlay_binding(workspace: &str, bases: &[WorkspaceAckBasis], hint: bool) -> serde_json::Value {
     let path = Path::new(workspace);
     let ancestors: Vec<usize> = if bases.contains(&WorkspaceAckBasis::SettledAncestor) {
         path.ancestors()
@@ -72,9 +73,20 @@ fn overlay_binding(workspace: &str, bases: &[WorkspaceAckBasis]) -> serde_json::
     } else {
         Vec::new()
     };
+    // A hint can defer publication but predates the publisher's first sample.
+    // Only the publisher's own observation may serve as timeout evidence.
+    let snapshot = bases.contains(&WorkspaceAckBasis::AcknowledgedSnapshot);
+    let registration = if !snapshot && ancestors.is_empty() {
+        "publish"
+    } else if hint {
+        "defer_until_probed"
+    } else {
+        "defer_and_retain"
+    };
     json!({
         "workspace": workspace,
-        "snapshot": bases.contains(&WorkspaceAckBasis::AcknowledgedSnapshot),
+        "registration": registration,
+        "snapshot": snapshot,
         "ancestor_prefix_bytes": ancestors,
         "watch_absent": WORKSPACE_CONFIG_FILENAMES.map(|name| path.join(name)),
     })
@@ -131,7 +143,7 @@ pub(crate) fn legacy_overlay_plan(input: &[u8]) -> Result<serde_json::Value, Str
                 "schema": RESULT_SCHEMA,
                 "status": "ok",
                 "request_id": request.request_id,
-                "binding": overlay_binding(&request.workspace, &bases),
+                "binding": overlay_binding(&request.workspace, &bases, false),
             }));
         }
     }
@@ -233,7 +245,7 @@ fn registration_probe_from_reply(
                 "expires_at_unix_ns": observed_at_unix_ns.saturating_add(
                     u64::try_from(REGISTRATION_PROBE_WAIT.as_nanos()).unwrap_or(u64::MAX)
                 ),
-                "binding": overlay_binding(&request.workspace, &reuse_with),
+                "binding": overlay_binding(&request.workspace, &reuse_with, true),
                 "reuse_with": reuse_with,
             })
         })
@@ -254,7 +266,7 @@ pub(crate) fn evaluate_workspace_overlay_readiness(
         "status": "ok",
         "request_id": request.request_id,
         "readiness": readiness,
-        "binding": overlay_binding(&request.workspace, readiness.reuse_with()),
+        "binding": overlay_binding(&request.workspace, readiness.reuse_with(), false),
         "reuse_with": readiness.reuse_with(),
     }))
     .map_err(|_| "native_workspace_overlay_readiness_encoding_failed".to_owned())

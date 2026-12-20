@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -23,6 +24,7 @@ pytestmark = pytest.mark.usefixtures("simulated_native_posture_transport")
 def _binding_reply(workspace: Path, *, snapshot: bool = True) -> dict[str, object]:
     return {
         "workspace": str(workspace),
+        "registration": "defer_and_retain",
         "snapshot": snapshot,
         "ancestor_prefix_bytes": [len(str(workspace.parent).encode())],
         "watch_absent": [str(workspace / name) for name in (".ai-plugin-scanner-guard.toml", ".hol-guard.toml")],
@@ -39,15 +41,21 @@ class _Resident:
     """Fake resident that ACKs every push and can hold one push open."""
 
     def __init__(self) -> None:
-        self.calls = 0
+        self.pushes = 0
         self.hold = False
         self.entered = threading.Event()
         self.release = threading.Event()
 
-    def __call__(self, **kwargs: object) -> bytes:
+    def __call__(self, **kwargs: object) -> bytes | None:
         payload = kwargs["payload"]
         assert isinstance(payload, bytes)
-        self.calls += 1
+        operation = json.loads(payload)["operation"]
+        # The worker shares this transport with its background evidence drain.
+        # Its polls must neither count as publications nor trip the push barrier.
+        if operation == "hook_direct_evidence_commit":
+            return None
+        assert operation == "policy_snapshot_push"
+        self.pushes += 1
         if self.hold:
             self.entered.set()
             assert self.release.wait(2.0)

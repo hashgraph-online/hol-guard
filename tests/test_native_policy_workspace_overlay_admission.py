@@ -13,6 +13,31 @@ from codex_plugin_scanner.guard.store import GuardStore
 from .test_native_policy_workspace_pending_readiness import _binding_reply
 
 
+@pytest.mark.parametrize("widen", [True, False])
+def test_earlier_binding_translation_cannot_add_snapshot_coverage(tmp_path, monkeypatch, widen):
+    workspace = tmp_path / "candidate"
+    old = _binding_reply(workspace, snapshot=False)
+    del old["registration"]
+    publisher = NativePolicySnapshotPublisher(store=GuardStore(tmp_path / "guard-home"))
+    monkeypatch.setattr(readiness, "ensure_resident_prerequisite", lambda *_a, **_k: True)
+    monkeypatch.setattr(readiness, "native_runtime_status", lambda **_kwargs: object())
+    monkeypatch.setattr(
+        readiness, "_resident_request", lambda **kw: {"request_id": kw["request"]["request_id"], "binding": old}
+    )
+    monkeypatch.setattr(
+        readiness, "_legacy_overlay_plan", lambda *_a: {"binding": _binding_reply(workspace, snapshot=widen)}
+    )
+    try:
+        observed = readiness._workspace_overlay_readiness(publisher, workspace, None)
+        if widen:
+            assert observed is False
+        else:
+            assert isinstance(observed, readiness._OverlayBinding)
+            assert observed.registration == "defer_and_retain"
+    finally:
+        publisher.close()
+
+
 @pytest.mark.parametrize(
     ("second_reply", "ancestor_becomes_pending", "bound_legacy_answer", "covered"),
     [
@@ -69,7 +94,7 @@ def test_overlay_plan_uses_the_publisher_state_after_each_probe(
     def legacy_overlay_plan(
         feature: str, command: str, request: dict[str, object], **options: object
     ) -> dict[str, object]:
-        assert feature == "native-hook-workspace-overlay-binding-v1"
+        assert feature == "native-hook-workspace-registration-plan-v1"
         assert command == "hook-workspace-overlay-plan"
         assert request["workspace"] == str(workspace)
         assert request.get("reuse_with", request.get("readiness")) == second_reply.get(

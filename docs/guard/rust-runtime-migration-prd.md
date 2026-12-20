@@ -80,6 +80,8 @@ Earlier readiness protocols must share the Rust workspace driver when the instal
 
 Bind overlay reuse to the exact workspace and probe. Rust supplies eligible ancestor prefixes and files that must stay absent. Recheck the live publisher state after the probe. A missing answer can retain previously proven coverage while the watched inputs remain unchanged. A mismatched reply must revoke deferred coverage and queue publication.
 
+Rust decides whether registration triggers publication, defers until the publisher probes the workspace, or retains a publisher observation for timeouts. A registration hint cannot seed the timeout cache. Translating an older binding must preserve the exact snapshot eligibility, ancestor keys and watched paths. Keep native calls outside the publication lock.
+
 The Rust review planner selects the replacement mode when admission rejects a stale binding. A verified bundled planner can supply the mode for an earlier resident within the original review deadline. The worker refreshes only when it receives an explicit, recognized mode.
 
 For older residents that report only overlay readiness, Rust translates the request-bound observation into the current ACK reuse conditions. An explicit malformed plan or a translation that misses the original probe deadline cannot establish reuse.
