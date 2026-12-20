@@ -310,6 +310,11 @@ fn reads_behind_a_prefix(words: &[&str], handover: Handover) -> bool {
     if let Some(next) = transparent_env_program(words) {
         return reads_behind_a_prefix(&words[next..], handover);
     }
+    // An `env` that only writes the environment out runs no program, so the
+    // launcher grammar, which lists no dump options, must not read it.
+    if env_dump(words) {
+        return false;
+    }
     if is_launcher(program) {
         return prefix_reads_a_program_file(words, handover);
     }
@@ -592,13 +597,14 @@ fn program_index(words: &[&str]) -> Option<usize> {
         }
         index += 1;
     }
-    // An assignment ends `env`'s options and is not its program. The names it
+    // An assignment ends `env`'s options and is not its program. `env` takes
+    // any word holding `=` as one, not only a shell name, and the names it
     // sets are not screened here, so the program stays unknown, and so does a
     // program spelled like an option after `--`.
     if grammar.prefix == "env"
         && words
             .get(index)
-            .is_some_and(|word| is_assignment(word) || word.starts_with('-'))
+            .is_some_and(|word| word.contains('=') || word.starts_with('-'))
     {
         return None;
     }

@@ -300,6 +300,7 @@ fn only_an_env_that_clears_or_unsets_is_read_through() {
         "env -i",
         "env -i LD_PRELOAD=./x.so git status",
         "env FOO=1 git status",
+        "env -i A-B=1 LD_PRELOAD=./x.so git status",
         "env -S 'git status'",
         "env -C /tmp git status",
         "env -u 'A B' git status",

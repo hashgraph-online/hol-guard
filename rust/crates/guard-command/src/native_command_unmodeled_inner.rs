@@ -135,7 +135,7 @@ fn env_program(text: &str) -> Option<&str> {
 
 fn plain_program(rest: &str) -> Option<&str> {
     let word = rest.split([' ', '\t']).next()?;
-    (!word.is_empty() && !word.starts_with('-') && !super::is_assignment(word)).then_some(rest)
+    (!word.is_empty() && !word.starts_with('-') && !word.contains('=')).then_some(rest)
 }
 
 fn is_name(word: &str) -> bool {

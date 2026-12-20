@@ -40,6 +40,9 @@ fn an_env_that_changes_more_than_the_environment_keeps_the_failure() {
         // An assignment after an option is not screened like a plain prefix.
         "env -i LD_PRELOAD=./x.so git status",
         "env LD_PRELOAD=./x.so git status",
+        // `env` counts any word holding `=` as an assignment, not only a
+        // shell name, so this one does not stand for the program.
+        "env -i A-B=1 LD_PRELOAD=./x.so git status",
     ] {
         assert_eq!(
             decision(&controls, command),
@@ -140,5 +143,17 @@ fn a_here_string_followed_by_another_line_keeps_the_failure() {
     ] {
         assert!(!input_here_string(command), "{command:?}");
         assert_eq!(decision(&controls, command).1, FAILED, "{command:?}");
+    }
+}
+
+/// A dump behind another prefix still runs no program.
+#[test]
+fn an_env_dump_behind_exec_is_not_an_unread_program() {
+    let controls = controls(serde_json::json!([]), false);
+    for command in ["exec env -0", "exec env"] {
+        let (bare_action, _) = decision(&controls, command.trim_start_matches("exec "));
+        let (action, code) = decision(&controls, command);
+        assert_ne!(code, FAILED, "{command}");
+        assert_eq!(action, bare_action, "{command}");
     }
 }
