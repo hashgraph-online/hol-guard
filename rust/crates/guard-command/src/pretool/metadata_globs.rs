@@ -70,13 +70,33 @@ fn shell_matches(pattern: &str, word: &str) -> bool {
         })
 }
 
+/// Whether `word` matches `pattern`, where `*` matches any run and `?` any
+/// one byte. Only the latest `*` is ever retried, so the work is bounded by
+/// the product of the two lengths however many stars the pattern holds.
 fn wildcard(pattern: &[u8], word: &[u8]) -> bool {
-    match pattern.split_first() {
-        None => word.is_empty(),
-        Some((b'*', rest)) => (0..=word.len()).any(|skip| wildcard(rest, &word[skip..])),
-        Some((b'?', rest)) => !word.is_empty() && wildcard(rest, &word[1..]),
-        Some((byte, rest)) => word.first() == Some(byte) && wildcard(rest, &word[1..]),
+    let (mut at, mut from) = (0, 0);
+    let mut star: Option<(usize, usize)> = None;
+    while from < word.len() {
+        match pattern.get(at) {
+            Some(b'*') => {
+                star = Some((at, from));
+                at += 1;
+            }
+            Some(&byte) if byte == b'?' || byte == word[from] => {
+                at += 1;
+                from += 1;
+            }
+            _ => match star {
+                Some((star_at, star_from)) => {
+                    at = star_at + 1;
+                    from = star_from + 1;
+                    star = Some((star_at, star_from + 1));
+                }
+                None => return false,
+            },
+        }
     }
+    pattern[at..].iter().all(|&byte| byte == b'*')
 }
 
 /// Every match is a name `ls -d` of the same pattern prints: a leaf pattern
@@ -97,4 +117,38 @@ fn hidden_component(operand: &str) -> bool {
     operand
         .split('/')
         .any(|component| component.starts_with('.') && !matches!(component, "." | ".."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wildcard;
+
+    #[test]
+    fn wildcard_matches_like_the_shell_for_one_component() {
+        for (pattern, word, expected) in [
+            ("*.log", "run.log", true),
+            ("*.log", "run.LOG", false),
+            ("run-?.log", "run-1.log", true),
+            ("run-?.log", "run-12.log", false),
+            ("*a*b", "xaxxb", true),
+            ("*a*b", "xaxxbc", false),
+            ("**", "", true),
+            ("a*", "", false),
+        ] {
+            assert_eq!(
+                wildcard(pattern.as_bytes(), word.as_bytes()),
+                expected,
+                "{pattern} {word}"
+            );
+        }
+    }
+
+    #[test]
+    fn many_stars_against_a_near_miss_stay_bounded() {
+        let pattern = format!("{}B.txt", "*a".repeat(15));
+        let word = format!("{}b.txt", "a".repeat(30));
+        let started = std::time::Instant::now();
+        assert!(!wildcard(pattern.as_bytes(), word.as_bytes()));
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    }
 }
