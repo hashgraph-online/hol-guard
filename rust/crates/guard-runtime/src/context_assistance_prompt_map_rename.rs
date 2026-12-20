@@ -317,7 +317,7 @@ fn every_line(
     let title = match counted.filter(|count| *count > listed) {
         _ if whole => format!("Every line naming `{name}`; no other project file holds it:"),
         Some(count) => share::unread::partial_title(&name, listed, count, new.is_some()),
-        None if complete => format!("Lines naming `{name}`; no file but those read holds it:"),
+        None if complete => format!("Lines naming `{name}`; no other project file holds it:"),
         None => format!("Lines naming `{name}` in the files read; other files may hold it too:"),
     };
     // Every holder read and no longer name built, which one rewrite breaks;
