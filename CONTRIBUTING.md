@@ -228,9 +228,9 @@ checks authoring outside the checkout. Include the relevant CI results in the PR
    PR template. Describe the problem, resulting behavior, exact validation commands, and any
    remaining limitations. Wait for the applicable CI checks and maintainer review.
 
-Every pull request author must star this repository before their pull request can merge. The
-trusted `.github/workflows/require-repo-star.yml` workflow publishes the `Repository Star
-Requirement` status on the pull request head. It reads only pull request metadata and GitHub star
+Every pull request author must star this repository before their pull request can merge. The star must be
+visible to GitHub's API. The trusted `.github/workflows/require-repo-star.yml` workflow publishes the
+`Repository Star Requirement` status on the pull request head. It reads only pull request metadata and GitHub star
 state; it does not execute fork code. The status runs on pull request activity, when a repository
 star is created, every 15 minutes, and through manual workflow dispatch. If the status fails, star
 the repository and wait for the automatic refresh. Removing the star returns the status to failure
