@@ -133,12 +133,16 @@ fn dispatch_call(
                 forward(current);
                 return;
             }
-            writer::Outcome::Recover(fatal) => writer.recover(fatal, timeout),
-            writer::Outcome::Complete => {}
+            writer::Outcome::Accepted => {}
+            writer::Outcome::Recover(fatal) => {
+                writer.recover(fatal, timeout);
+                return;
+            }
+            writer::Outcome::Complete => return,
             writer::Outcome::Split(_) => unreachable!("receipt has no activity"),
         }
-        // The receipt may have arrived. Never forward the original pair now.
-        // Native delivery is independent of the library's lifetime.
+        // The bound receipt reply confirmed acceptance. Never forward the pair
+        // again; only its remaining activity can still need delivery.
         current = activity;
         outcome = writer.submit(&current);
     }
@@ -146,7 +150,7 @@ fn dispatch_call(
         writer::Outcome::Forward => {
             forward(current);
         }
-        writer::Outcome::Complete => {}
+        writer::Outcome::Accepted | writer::Outcome::Complete => {}
         writer::Outcome::Recover(fatal) => writer.recover(fatal, timeout),
         writer::Outcome::Split(_) => unreachable!("activity has no receipt"),
     }
