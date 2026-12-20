@@ -30,6 +30,19 @@ calls. Make edits with apply_patch, not with a shell or Python script that write
 test that covers the change before you finish. Once it passes, the change is done: a full test run, \
 or a diff of your own edits, that nobody asked for costs another turn.";
 
+/// How a note's one-command rename starts. Its `sed` writes files, which
+/// `ACT_ON_IT` forbids: told both, Codex patched the lines the note lists by
+/// hand, then ran the command over every file anyway.
+pub(super) const WHOLE_RENAME: &str = "One command makes this whole rename";
+/// `ACT_ON_IT` for a Codex note carrying that command, which runs the tests
+/// itself, so it asks for no separate test call.
+const ACT_ON_IT_RENAME: &str = "The code and diffs in this note are what the files hold now: \
+work from them instead of reading those lines again. Make the rename with the one command this \
+note gives, not by editing the lines it lists: the command also covers lines the list leaves out. \
+Make any other edit with apply_patch, not with a shell or Python script that writes files. Once \
+the tests the command runs pass, the change is done: a full test run, or a diff of your own edits, \
+that nobody asked for costs another turn.";
+
 /// A note that shows only documents and data (copy, notes, price lists,
 /// exports) has no test to run; Codex models otherwise go looking for one.
 const ACT_ON_DOCUMENTS: &str = "The excerpts in this note are what the files hold now: \
@@ -60,10 +73,10 @@ pub(super) fn end_note(
     let Some(ending) = ending_for(harness) else {
         return;
     };
-    let ending = if harness == "codex" && documents_only(response) {
-        ACT_ON_DOCUMENTS
-    } else {
-        ending
+    let ending = match harness {
+        "codex" if documents_only(response) => ACT_ON_DOCUMENTS,
+        "codex" if renames_in_one_command(response) => ACT_ON_IT_RENAME,
+        _ => ending,
     };
     if !adds_hint(response, before, session) {
         return;
@@ -112,6 +125,15 @@ fn documents_only(response: &Value) -> bool {
         }
     }
     seen
+}
+
+/// Whether the note gives the one-command rename: a line opening with its
+/// title. Listed lines start with their path; a fenced file line that
+/// happened to open so would change only the wording of this hint.
+fn renames_in_one_command(response: &Value) -> bool {
+    (response.pointer("/hookSpecificOutput/additionalContext"))
+        .and_then(Value::as_str)
+        .is_some_and(|text| text.lines().any(|line| line.starts_with(WHOLE_RENAME)))
 }
 
 /// Whether `end_note` adds the hint: Guard added to this prompt, and the

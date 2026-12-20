@@ -208,3 +208,26 @@ fn documents_only_notes_get_the_document_ending() {
     assert!(ending(&mixed).ends_with(ACT_ON_IT));
     assert!(ending("notice only").ends_with(ACT_ON_IT));
 }
+
+/// Told to run the note's rename command and also to edit only with
+/// apply_patch, Codex patched the listed lines by hand first, then ran the
+/// command anyway. A note carrying the command asks for it alone.
+#[test]
+fn a_codex_note_with_the_rename_command_asks_to_run_it() {
+    let ending = |context: &str, harness: &str| {
+        let mut response = json!({"hookSpecificOutput": {"additionalContext": context}});
+        end_note(&mut response, harness, 0, None);
+        response["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let note = format!("notice\n\n{WHOLE_RENAME}: it writes `b`.\ncd '/p' && sed -i x a.py");
+    assert!(ending(&note, "codex").ends_with(ACT_ON_IT_RENAME));
+    assert!(!ACT_ON_IT_RENAME.contains("Make edits with apply_patch"));
+    assert!(ACT_ON_IT_RENAME.contains("Make the rename with the one command this note gives"));
+    assert!(ending(&note, "claude-code").ends_with(BATCHING));
+    // Only a line opening with the title counts, not one quoting it.
+    let quoted = format!("notice\na.py:3: # {WHOLE_RENAME}");
+    assert!(ending(&quoted, "codex").ends_with(ACT_ON_IT));
+}
