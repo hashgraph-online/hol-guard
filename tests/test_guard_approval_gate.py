@@ -2095,6 +2095,7 @@ def test_approval_gate_background_sync_applies_signed_remote_policy(
         }
     ]
     policy_bundle = sign_policy_bundle(policy_bundle, workspace_id=workspace_id)
+    response = {"syncedAt": "2026-04-19T00:00:10+00:00", "policyBundle": policy_bundle}
     monkeypatch.setattr(
         guard_runner_module,
         "_guard_device_metadata",
@@ -2111,12 +2112,7 @@ def test_approval_gate_background_sync_applies_signed_remote_policy(
             return False
 
         def read(self) -> bytes:
-            return json.dumps(
-                {
-                    "syncedAt": "2026-04-19T00:00:10+00:00",
-                    "policyBundle": policy_bundle,
-                }
-            ).encode("utf-8")
+            return json.dumps(response).encode("utf-8")
 
     def _urlopen(_request, timeout):
         return _Response()
@@ -2151,6 +2147,18 @@ def test_approval_gate_background_sync_applies_signed_remote_policy(
     assert ("codex:project:cloud-allow", "allow") in {(item["artifact_id"], item["action"]) for item in decisions}
     assert store.list_events(event_name="approval_gate/remote_policy_sync_blocked") == []
     assert not store.get_sync_payload("policy_bundle_last_error")
+
+    if contended:
+        del response["policyBundle"]
+        store.set_sync_payload(
+            "policy_bundle_last_error",
+            {"reason": "policy_bundle_activation_contended"},
+            "2026-04-19T00:00:11+00:00",
+        )
+        cached = guard_runner_module.sync_receipts(store, auth_context=auth_context, persist_sync_summary=False)
+        assert cached["remote_policies_stored"] == 1
+        assert "remote_policy_sync_retryable" not in cached
+        assert not store.get_sync_payload("policy_bundle_last_error")
 
 
 def test_approval_gate_still_guards_review_memory_rows_rebuilt_from_local_state(tmp_path: Path) -> None:
