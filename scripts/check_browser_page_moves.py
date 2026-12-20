@@ -22,6 +22,7 @@ import http.server
 import json
 import re
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -375,6 +376,29 @@ def check_move(browser: Browser, sites: Sites, reviews: Reviews, move: Move) -> 
     return report
 
 
+_REUSE_FIELD = re.compile(r'"(approval_reuse_[a-z_]+|validation_reason)":\s*("[^"]*"|null)')
+
+
+def _navigate_receipts(guard_home: Path) -> list[str]:
+    """What each recorded navigate decision said about reusing an approval, for a report."""
+
+    found: list[str] = []
+    for database in sorted(guard_home.rglob("*.db")):
+        try:
+            with contextlib.closing(sqlite3.connect(f"file:{database}?mode=ro", uri=True)) as connection:
+                rows = connection.execute(
+                    "SELECT policy_decision, approval_source, * FROM runtime_receipts"
+                    " WHERE artifact_id LIKE '%browser_navigate%' ORDER BY timestamp"
+                ).fetchall()
+        except sqlite3.Error:
+            continue
+        for row in rows:
+            text = " ".join(str(value) for value in row)
+            reuse = sorted(set(_REUSE_FIELD.findall(text)))
+            found.append(f"{database.name}: {row[0]} {row[1]} {reuse}"[:400])
+    return found[:12]
+
+
 @contextlib.contextmanager
 def serving() -> Iterator[Sites]:
     sites = Sites()
@@ -404,7 +428,10 @@ def run(python: Path) -> dict[str, object]:
             # Guard names why it decided nothing on its stderr; the failure carries it.
             config = (root / "installed-config.toml").read_text(encoding="utf-8", errors="replace")
             said = notices(stderr)
-            raise RuntimeError(f"{error}; Guard said: {said}; config after install: {config[:400]!r}") from error
+            receipts = _navigate_receipts(root / "guard-home")
+            raise RuntimeError(
+                f"{error}; Guard said: {said}; receipts: {receipts}; config after install: {config[:400]!r}"
+            ) from error
         moves = [check_move(browser, sites, reviews, move) for move in MOVES]
         said = notices(stderr)
     return {"moves": moves, "notices": said, "behind_relay": any(RELAY_ON in line for line in said)}
