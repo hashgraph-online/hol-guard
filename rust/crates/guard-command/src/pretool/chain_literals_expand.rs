@@ -18,6 +18,8 @@
 //!   negative or overflowing result, or any other operator, is left as
 //!   written: a leading `-` could read as an option.
 //!
+//! - `${NAME/PAT/REP}` and its `//`, `/#` and `/%` forms (see `replace`).
+//!
 //! The result must itself be a non-empty literal, or the expansion is left
 //! as written.
 
@@ -71,6 +73,9 @@ fn trimmed(
     let name: String = word[from..from + length].iter().collect();
     let value = bound(bindings, &name)?;
     let operator_at = from + length;
+    if word.get(operator_at) == Some(&'/') {
+        return replace::replaced(word, operator_at, value);
+    }
     let (suffix, longest, pattern_at) = match word.get(operator_at..operator_at + 2)? {
         ['%', '%'] => (true, true, operator_at + 2),
         ['#', '#'] => (false, true, operator_at + 2),
@@ -280,6 +285,9 @@ pub(super) fn shape_end(chars: &[char], index: usize) -> Option<usize> {
         .take_while(|&&c| c == '_' || c.is_ascii_alphanumeric())
         .count();
     let mut at = from + length;
+    if length > 0 && chars.get(at) == Some(&'/') {
+        return replace::shape_end(chars, at);
+    }
     if length == 0 || !matches!(chars.get(at), Some('%' | '#')) {
         return None;
     }
@@ -292,6 +300,9 @@ pub(super) fn shape_end(chars: &[char], index: usize) -> Option<usize> {
 fn pattern_char(c: char) -> bool {
     c == '*' || c == '?' || start::literal(&c.to_string())
 }
+
+#[path = "chain_literals_replace.rs"]
+mod replace;
 
 #[cfg(test)]
 #[path = "chain_literals_expand_tests.rs"]
