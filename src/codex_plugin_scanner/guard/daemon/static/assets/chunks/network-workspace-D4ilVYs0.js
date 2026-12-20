@@ -3769,14 +3769,18 @@ function Connection({ agent, label: label2 }) {
     ] })
   ] });
 }
-function NetworkSwarm({ agents, loading, unavailable, canAdd }) {
+function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd }) {
   const [selected, select] = reactExports.useState("");
   const [list, setList] = reactExports.useState(false);
   const [query, setQuery] = reactExports.useState("");
   if (unavailable) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Agent records unavailable. Check recovery and reconnect." });
   if (loading) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking agents…" });
   const members = agents.filter((agent) => agent.state !== "revoked");
-  if (!members.length) return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", className: "space-y-2 text-brand-dark", children: [
+  if (!members.length) return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", "aria-atomic": "true", className: "space-y-2 text-brand-dark", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "sr-only", children: [
+      clusterName,
+      ". "
+    ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniComputerDesktop, { "aria-hidden": "true", className: "size-10 rounded-xl bg-white p-2 text-blue-700 shadow-sm" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-xl font-semibold", children: "No agents yet" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-700", children: canAdd ? "Choose an app on this device to work with your Cluster." : "Open Agents to check your setup on this device." })
@@ -4303,6 +4307,7 @@ function NetworkWorkspace(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         NetworkSwarm,
         {
+          clusterName: networkLabel(selectedNetwork),
           agents: roster,
           canAdd,
           loading: rosterState === "loading",

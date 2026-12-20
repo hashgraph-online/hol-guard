@@ -42,7 +42,9 @@ def _manifest_name(plugin_dir: Path) -> str | None:
     return name if isinstance(name, str) and name else None
 
 
-def discover_scan_targets(target_dir: str | Path) -> ScanDiscovery:
+def discover_scan_targets(
+    target_dir: str | Path, *, portable_scan_roots: frozenset[Path] = frozenset()
+) -> ScanDiscovery:
     """Detect whether a path is a single plugin or a repo marketplace root."""
 
     resolved = Path(target_dir).resolve()
@@ -111,6 +113,10 @@ def discover_scan_targets(target_dir: str | Path) -> ScanDiscovery:
         plugin_dir = (context.repo_root / source_path).resolve()
         plugin_manifest = plugin_dir / ".codex-plugin" / "plugin.json"
         if not plugin_manifest.exists():
+            # The mixed scanner checks these schema-qualified packages separately.
+            # A file named plugin.json alone is insufficient, as is a sibling package.
+            if plugin_dir in portable_scan_roots:
+                continue
             skipped_targets.append(
                 ScanSkipTarget(
                     name=entry_name,

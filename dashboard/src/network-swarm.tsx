@@ -50,7 +50,8 @@ function Connection({ agent, label }: { agent: AgentNetworkAgent; label: string 
   </div>;
 }
 
-export function NetworkSwarm({ agents, loading, unavailable, canAdd }: {
+export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd }: {
+  clusterName: string;
   agents: AgentNetworkAgent[]; loading: boolean; unavailable: boolean; canAdd?: boolean;
 }) {
   const [selected, select] = useState("");
@@ -59,7 +60,9 @@ export function NetworkSwarm({ agents, loading, unavailable, canAdd }: {
   if (unavailable) return <p role="status">Agent records unavailable. Check recovery and reconnect.</p>;
   if (loading) return <p role="status">Checking agents…</p>;
   const members = agents.filter(agent => agent.state !== "revoked");
-  if (!members.length) return <div role="status" className="space-y-2 text-brand-dark">
+  // The status can interrupt the focused Overview button's announcement.
+  if (!members.length) return <div role="status" aria-atomic="true" className="space-y-2 text-brand-dark">
+    <span className="sr-only">{clusterName}. </span>
     <HiMiniComputerDesktop aria-hidden="true" className="size-10 rounded-xl bg-white p-2 text-blue-700 shadow-sm" />
     <h2 className="text-xl font-semibold">No agents yet</h2>
     <p className="text-sm text-slate-700">{canAdd

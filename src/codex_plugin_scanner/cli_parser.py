@@ -176,6 +176,10 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
     history.add_argument("--previous-bundle", help="Earlier GitHub attestation bundle")
     history.add_argument("--previous-source-ref", help="Earlier stable tag ref")
     history.add_argument("--previous-source-revision", help="Earlier full source commit SHA")
+    history.add_argument("--previous-source-tree", help="Earlier complete Git export for static comparison")
+    history.add_argument("--previous-commit-object", help="Raw earlier Git commit body")
+    history.add_argument("--source-tree", help="Current complete Git export for static comparison")
+    history.add_argument("--commit-object", help="Raw current Git commit body")
 
     submit_parser = subparsers.add_parser("submit", help="Emit artifact after scan+verify+policy pass")
     submit_parser.add_argument("plugin_dir", nargs="?", default=".")
