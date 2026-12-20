@@ -295,6 +295,11 @@ def verify(
         environment_root = python.parent.parent.resolve()
         if not package.is_relative_to(environment_root) or package.is_relative_to(source):
             raise AssertionError("Authoring was imported from source instead of the isolated installed wheel")
+        asset = "listing-metadata.v1.json"
+        canonical = source / "rust/crates/guard-command/src/listing_schemas" / asset
+        installed = package.with_name(asset)
+        if not installed.is_file() or installed.read_bytes() != canonical.read_bytes():
+            raise AssertionError("Installed listing metadata differs from the native compiler's canonical asset")
         if discovery_only or universal_discovery_baseline is not None:
             mode = "bundled" if discovery_only else "universal"
             if (mode == "universal") != wheel.name.endswith("-py3-none-any.whl"):
