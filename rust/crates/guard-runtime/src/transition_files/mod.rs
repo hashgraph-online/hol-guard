@@ -114,6 +114,7 @@ pub(crate) use owned::{recover as recover_publication, with_owned, Owner, Spec a
 pub(crate) use owned_locks::Failure as OwnedFailure;
 pub(crate) use owned_ops::with_registered;
 pub(crate) use publication_repair_binding::bind_repair_verification;
+pub(crate) use publication_repair_publish::plan_repair_inverse;
 pub(crate) use publication_repair_request::rebuild_reviewed_inverse;
 pub(crate) use publication_request::{read_review_artifact, write_review_artifact};
 pub(crate) use publication_short_replies::first_ask_due as short_replies_first_ask_due;

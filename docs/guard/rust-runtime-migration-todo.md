@@ -9,7 +9,7 @@ Deliver the remaining work in one pull request. Group local commits into tested 
 - Validate all remaining changes on one branch and run the required hosted checks on the combined candidate. Keep remediation on that same branch through review and merge. Rebuild generated coverage from the combined catalog and run `tests/test_gauntlet_threat_tags.py` before each push that changes the catalog or its coverage table.
 - [ ] Finish the source and installed-package inventory, including paths selected by an older runtime. Keep the list below current as code is retired.
 - [x] Move POSIX generation and readiness leases, ACK issuance, renewal, and retirement to Rust. Verify descriptor lifetime after the issuer exits, stale retirement against a replacement, and use of the manifest-verified helper while the previous runtime remains selected.
-- [ ] Verify the packaged Windows direct-lane leases and ACK retirement. Rust holds the readiness lease, checks whether an ACK was superseded, prepares the exact bytes for the resident to commit, and settles evidence ACK withdrawal using the recorded receipts. The bundled driver sequences withdrawal through an earlier resident. An unanswered mutation ends the sequence.
+- [x] Verify the packaged Windows direct-lane leases and ACK retirement. Rust holds the readiness lease, checks whether an ACK was superseded, prepares the exact bytes for the resident to commit, and settles evidence ACK withdrawal using the recorded receipts. The bundled driver sequences withdrawal through an earlier resident. An unanswered mutation ends the sequence.
 - [x] Verify that Rust binds the observed policy inputs before publishing a direct lane. Cover invalid or repeated paths, the snapshot-only fallback, and evidence-consumer ownership when the publisher omits an invalid or oversized binding.
 - [ ] Finish moving workspace registration out of the Python publisher. Rust sequences registration, ACK waits, and retries. Its overlay response binds the workspace, eligible ancestor prefixes, snapshot eligibility and watched files. The bundled helper can translate an older resident's observation within the original deadline. The publisher still checks these keys against live state and maintains the deferred cache.
 - [x] Remove the Python readers for persisted hook ACKs, retained snapshot authority, and signed posture overrides. Use the selected Rust reader or the manifest-verified bundled reader within the original deadline. Retain independent fixture decoders under `tests/python_oracles`.
@@ -57,19 +57,27 @@ The remaining production paths to verify and retire in this pull request are:
   that review and execution use the same Rust-normalized payload on upgrade.
 - `codex_hook_repair.py` sequences repair authorization, publication,
   verification, and rollback. `hook_removal_workflow.py` acknowledges a valid
-  report. Rust verifies each receipt before retiring the result data. Verify both through the
-  installed CLI with the previous resident still selected.
+  report. Rust verifies each receipt before retiring the result data. Verify
+  both through the installed CLI with the previous resident still selected.
+  For repair, cover the older resident that spends a grant without preparing
+  the inverse. Verify the installed Rust planner reconstructs the inverse
+  once and refuses changed files without a second publication attempt.
 
 The semantic call-graph gate follows explicit imports into repository hook
 helpers, including compatibility modules. Verify worker mixins, callback
 dispatch, and package entry points separately through source and installed tests.
 
-Both packaged Windows daemon checks at `10360a13c8` verified an owned
-evidence ACK during operation and its removal on shutdown. These checks
-exercise bootstrap, restart and repair. They do not independently prove
-that a second publisher cannot acquire the live readiness lease.
+Both packaged Windows daemon checks at `0760d208c4` passed bootstrap,
+restart and repair. A separate process could not acquire the readiness
+lease while the evidence ACK was live. After shutdown the ACK was gone
+and any remaining lease file was unlocked. Repeat both checks on the
+combined candidate.
 
-The Apple Silicon wheel at `41776a720c` passed 280 installed tests.
+The Apple Silicon wheel at `0491585e66` passed 279 of 280 installed tests
+on the first run. One final-spend test could not acquire the command
+control fence. All three tests in that file passed on an isolated rerun.
+With the earlier runtime selected, the bundled Rust helper projected all
+six deferred handoffs without changing runtime selection.
 All 1,292 Guard Python modules matched the source tree. All 27 contract
 routes used the resident with zero Python decisions or fail-safe answers.
 With the resident renderer unavailable, the installed Rust command denied

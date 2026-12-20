@@ -7,6 +7,7 @@ persisted.
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -18,12 +19,11 @@ from .codex_hook_file_integrity import hook_validation_deadline
 from .codex_hook_integrity import atomic_write_bytes
 from .codex_hook_manifest import CODEX_AUTHORITY_REPAIR_ACTION, PreparedCodexHookRepair
 from .codex_hook_recovery import (
+    AuthenticatedHookAuthorityReceipt,
     _commit_verified_hook_repair_publication,
     assert_owned_hook_repair_publication,
     decode_hook_authority_receipt,
     hook_publication_pending,
-    load_hook_authority_receipt,
-    prepare_hook_publication,
     recover_hook_publication,
 )
 from .native_owned import CodexInstallOwner, require_codex_install_owner
@@ -310,6 +310,50 @@ def _publish_repair_manifest(pending: PendingCodexHookRepair, *, native_apply: b
         )
 
 
+def _prepare_legacy_inverse(
+    authorization: CodexHookRepairAuthorization, publication: float
+) -> AuthenticatedHookAuthorityReceipt:
+    from .codex_hook_authority_record import AuthorityRecordRefusedError, plan_repair_inverse
+    from .native_transition_files import _exception, transition_context
+
+    plan = authorization.plan
+
+    def arguments() -> dict[str, object]:
+        return {
+            **transition_context(),
+            "home": os.path.abspath(plan.guard_home),
+            **plan._fields(),
+            "subject": authorization.approved_subject,
+            "publication": publication,
+        }
+
+    try:
+        answer = plan_repair_inverse(arguments, authorization.deadline_monotonic)
+    except AuthorityRecordRefusedError as exc:
+        raise TransitionError("native_transition_invalid") from exc
+    if answer is not None and "artifact_error" in answer:
+        raise _exception(answer["artifact_error"])
+    fields = answer.get("prepare") if answer else None
+    if not isinstance(fields, dict):
+        require_deadline(authorization.deadline_monotonic)
+        raise TransitionError("native_transition_invalid")
+    receipt = decode_hook_authority_receipt(
+        {
+            "manifest": fields.get("after_manifest"),
+            "config": fields.get("after_config"),
+            "receipt": fields.get("after_receipt"),
+        }
+    )
+    if receipt.manifest_bytes != plan.manifest_change.after:
+        raise TransitionError("generation_changed")
+    authorization.compare_before()
+    owner = _owner_and_pending(plan)
+    if owner.operation_id != authorization.owner_operation_id or owner.pid != authorization.owner_pid:
+        raise TransitionError("authority_repair_owner_mismatch")
+    publication_record("prepare", plan.guard_home, operation_id=owner.operation_id, **fields)
+    return receipt
+
+
 def publish_codex_hook_repair(authorization: CodexHookRepairAuthorization) -> PendingCodexHookRepair:
     """Publish once under the approved owner; retain inverse until native proof."""
     authorization.compare_before()
@@ -332,23 +376,7 @@ def publish_codex_hook_repair(authorization: CodexHookRepairAuthorization) -> Pe
         )
         if result is None:
             # Older residents return explicit null after consuming the claim. Never publish twice.
-            receipt = load_hook_authority_receipt(
-                plan.guard_home, plan.config_path, require_manifest=(plan.manifest_change.after, "generation_changed")
-            )
-            authorization.compare_before()
-            prepare_hook_publication(
-                plan.guard_home,
-                plan.config_path,
-                before_config=receipt.config_bytes,
-                after_config=receipt.config_bytes,
-                before_manifest=None,
-                after_manifest=receipt.manifest_bytes,
-                key_created=False,
-                before_receipt=receipt.receipt_bytes,
-                after_receipt=receipt.receipt_bytes,
-                repair_plan=plan.payload(),
-                repair_publication_monotonic=publication_time,
-            )
+            receipt = _prepare_legacy_inverse(authorization, publication_time)
         else:
             receipt = decode_hook_authority_receipt(result)
             if receipt.manifest_bytes != plan.manifest_change.after:

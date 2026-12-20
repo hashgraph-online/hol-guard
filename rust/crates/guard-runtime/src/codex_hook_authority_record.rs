@@ -216,6 +216,10 @@ fn answer(request: &Request) -> Result<Value, String> {
             let arguments = request.payload.as_ref().ok_or_else(invalid)?;
             crate::transition_files::bind_repair_verification(arguments)?
         }
+        "plan_repair_inverse" => {
+            let arguments = request.payload.as_ref().ok_or_else(invalid)?;
+            crate::transition_files::plan_repair_inverse(arguments)?
+        }
         "receipt_manifest" => receipt_manifest(request)?,
         "manifest_build" => match secret(request)? {
             Ok(held) => crate::codex_hook_manifest_build::answer(

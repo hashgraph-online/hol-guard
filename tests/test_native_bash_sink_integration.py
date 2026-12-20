@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,6 +26,39 @@ from codex_plugin_scanner.guard.native_resident_client import close_native_resid
 from codex_plugin_scanner.guard.runtime import bound_bash_sink
 from codex_plugin_scanner.guard.runtime.bound_bash_sink import run_bound_bash
 from codex_plugin_scanner.guard.store import GuardStore
+
+
+def test_watch_handoff_uses_acknowledged_workspace_generation(tmp_path: Path) -> None:
+    guard = tmp_path / ".hol-guard"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    guard.mkdir(mode=0o700)
+    (guard / "config.toml").write_text('mode = "observe"\n', encoding="utf-8")
+    worker = HookWorker(store=GuardStore(guard), home_dir=tmp_path, workspace=workspace)
+    try:
+        ack = worker.prepare_workspace_policy(workspace, deadline=time.monotonic() + 25)
+        assert ack is not None, worker.policy_snapshot_publisher.last_error
+        assert ack["mode"] == "observe"
+        for command in ("pwd", "echo example"):
+            edge = worker._review_raw_hook_native(
+                payload={"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}},
+                harness="claude-code",
+                event="PreToolUse",
+                guard_home=guard,
+                home_dir=tmp_path,
+                cwd=workspace,
+                source_route_harness="claude-code",
+                observe_mode=True,
+                deadline=time.monotonic() + 8,
+                policy_snapshot=ack,
+                containment_sink=True,
+            )
+            assert edge is not None
+            assert edge["worker_handoff"] == "rendered"
+            assert edge["receipt"]["policy_generation"] == ack["generation"]
+    finally:
+        worker.close()
+        close_native_residents(guard)
 
 
 class _Secrets:
