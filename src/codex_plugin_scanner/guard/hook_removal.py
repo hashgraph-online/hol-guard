@@ -192,13 +192,6 @@ def format_removal_summary(report: dict[str, object]) -> str:
     if isinstance(rows, list):
         display["harnesses"] = [{"harness": row.get("harness")} for row in rows if isinstance(row, dict)]
     try:
-        possible_dir = display.get("possible_backup_dir")
-        if (
-            display.get("outcome_unconfirmed") is True
-            and not display.get("backup_dir")
-            and isinstance(possible_dir, str)
-        ):
-            return removal_summary({**display, "backup_dir": possible_dir})
         return removal_summary(display)
     except (OSError, RuntimeError, ValueError):
         return json.dumps(display, sort_keys=True)

@@ -67,7 +67,11 @@ def removal_control(**control: object) -> dict[str, object]:
 def removal_summary(report: Mapping[str, object]) -> str:
     answer = _runtime(
         {"op": "render-summary", "summary": report},
-        feature="native-hook-removal-summary-v1",
+        feature=(
+            "native-hook-removal-summary-location-v1"
+            if "possible_backup_dir" in report
+            else "native-hook-removal-summary-v1"
+        ),
         timeout_seconds=5.0,
     )
     summary = answer.get("summary")
