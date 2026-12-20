@@ -14,7 +14,8 @@ use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, 
 use serde_json::json;
 
 fn decision(home: &str, cwd: &str, harness: &str, command: &str) -> (bool, String) {
-    decision_with_shell_home(home, home, cwd, harness, command)
+    let (action, reason) = decision_with_shell_home(home, home, cwd, harness, command);
+    (action == "allow", reason)
 }
 
 fn decision_with_shell_home(
@@ -23,7 +24,7 @@ fn decision_with_shell_home(
     cwd: &str,
     harness: &str,
     command: &str,
-) -> (bool, String) {
+) -> (String, String) {
     let environment = guard_contracts::GuardExecutionEnvironmentV1 {
         path: std::env::var("PATH").unwrap(),
         environment_names: vec!["GIT_CONFIG_NOSYSTEM".into()],
@@ -64,7 +65,7 @@ fn decision_with_shell_home(
         context,
         Some(&environment),
     );
-    (result.minimum_action == "allow", result.reason_code)
+    (result.minimum_action, result.reason_code)
 }
 
 /// Make the fixture independent of the process umask without changing it globally.
@@ -177,9 +178,9 @@ fn metadata_lookups_of_globs_outside_the_workspace_take_the_reader_proofs() {
             "stat -c %s ~/work/ck-*/rust/notes.txt",
             "du -sh ~/work/ck-*/rust/target",
         ] {
-            let (allow, reason) =
+            let (action, reason) =
                 decision_with_shell_home(home_text, other.to_str().unwrap(), cwd, harness, command);
-            assert!(!allow, "{harness}: {command} => {reason}");
+            assert_eq!(action, "review", "{harness}: {command} => {reason}");
         }
     }
     let _ = std::fs::remove_dir_all(&root);
