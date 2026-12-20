@@ -22,6 +22,10 @@ fn a_discarded_earlier_stream_leaves_the_print_slot() {
             format!(r#"ls 2>&1 | head -3; echo "n: {V}""#),
         ),
         (
+            r#"ls 2>& 1 | head -3; echo "n: $(cat x)""#,
+            format!(r#"ls 2>& 1 | head -3; echo "n: {V}""#),
+        ),
+        (
             r#"cat a &>/dev/null; echo "n: $(cat x)""#,
             format!(r#"cat a &>/dev/null; echo "n: {V}""#),
         ),
@@ -65,6 +69,7 @@ fn other_redirections_and_read_assignments_still_refuse_the_slot() {
         r#"cat a >|/dev/null; echo "n: $(cat x)""#,
         r#"cat a 2>/dev/nullx; echo "n: $(cat x)""#,
         r#"cat a >&-; echo "n: $(cat x)""#,
+        r#"cat a >& out; echo "n: $(cat x)""#,
         r#"cat a 2>"/dev/null"; echo "n: $(cat x)""#,
         r#"cat a </dev/null; echo "n: $(cat x)""#,
         r#"PATH=/x; echo "n: $(cat x)""#,

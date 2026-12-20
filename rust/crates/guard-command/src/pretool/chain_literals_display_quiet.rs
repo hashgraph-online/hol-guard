@@ -27,14 +27,19 @@ pub(super) fn discarded_end(chars: &[char], at: usize) -> Option<usize> {
         index += 1;
     }
     if !both && chars.get(index) == Some(&'&') {
-        let digits = chars[index + 1..]
+        // The shell reads the word after `>&`, so `2>& 1` copies too.
+        index += 1;
+        while matches!(chars.get(index), Some(' ' | '\t')) {
+            index += 1;
+        }
+        let digits = chars[index..]
             .iter()
             .take_while(|value| value.is_ascii_digit())
             .count();
         if digits == 0 {
             return None;
         }
-        index += 1 + digits;
+        index += digits;
     } else {
         while matches!(chars.get(index), Some(' ' | '\t')) {
             index += 1;
