@@ -58205,7 +58205,8 @@
         "command": "cd ${HOME}/acme-plain && ls -d */summary* */*/summary* 2>/dev/null | head -20"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_direct": true
     },
     {
       "id": "shell-read-sibling-notes-past-hidden-config",
@@ -58223,7 +58224,8 @@
         "command": "cd ${HOME}/acme-plain && cat */summary.md"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_direct": true
     },
     {
       "id": "shell-count-sibling-notes-past-hidden-config",
@@ -58241,7 +58243,8 @@
         "command": "cd ${HOME}/acme-plain && wc -l */*.md"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_direct": true
     },
     {
       "id": "shell-head-sibling-notes-past-hidden-config",
@@ -58259,7 +58262,8 @@
         "command": "cd ${HOME}/acme-plain && head -5 */summary.md"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_direct": true
     },
     {
       "id": "neg-read-sibling-notes-beside-registry-config",
@@ -58295,7 +58299,8 @@
         "command": "ls -d ${HOME}/acme-plain/*/summary* 2>/dev/null"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_direct": true
     },
     {
       "id": "shell-list-sibling-note-file-by-folder-pattern-from-home",
@@ -58313,7 +58318,8 @@
         "command": "ls -la ${HOME}/acme-plain/*/summary.md"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_direct": true
     },
     {
       "id": "neg-loop-pipes-each-file-into-a-shell",
