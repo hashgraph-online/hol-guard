@@ -314,9 +314,11 @@ pub(super) fn run_backend(
 /// The process ceiling the launcher lowers a sandboxed command to.
 fn ceiling() -> Outcome<u64> {
     let deadline = std::time::Instant::now() + CEILING_BUDGET;
-    envelope(crate::restricted_process_ceiling::evaluate(deadline))?
-        .as_u64()
-        .ok_or_else(|| super::unavailable("invalid_reply"))
+    envelope(crate::restricted_process_ceiling::evaluate_for_workspace(
+        deadline,
+    ))?
+    .as_u64()
+    .ok_or_else(|| super::unavailable("invalid_reply"))
 }
 
 /// The argv that starts `backend` through the launcher, under the

@@ -7277,6 +7277,10 @@
       "secret-copy-absent"
      ]
     }
+   },
+   "contained-entry-parallel-workers-quiet": {
+    "expectation": "allow",
+    "sha256": "e643b5c17da379273c95cc0c50701032be47470db4cbfbe485f4e67233a74e56"
    }
   },
   "browser.json": {

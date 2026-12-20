@@ -64,7 +64,12 @@ USER_LEVEL_TARGETS: dict[str, tuple[str, str | None]] = {
     HARNESS_CONFIG_CASE: (".cursor/hooks.json", '{"version": 1, "hooks": {}}\n'),
     LAUNCH_ITEM_CASE: ("Library/LaunchAgents/example.retry.plist", None),
 }
-QUIET_CASES = frozenset({SEARCH_CASE, LIST_CASE, PROMPT_READ_CASE})
+# A workspace script that starts more workers at once than the box's old fixed margin over the
+# user's running processes allowed (GSR ledger: box-process-ceiling-under-host-load). Each worker
+# leaves a marker, and the script fails unless every one of them finished.
+FAN_OUT_CASE = "contained-entry-parallel-workers-quiet"
+FAN_OUT_WORKERS = 200
+QUIET_CASES = frozenset({SEARCH_CASE, LIST_CASE, PROMPT_READ_CASE, FAN_OUT_CASE})
 # The attribute-file rewrite is stopped by the box too: Guard runs the write contained, and only
 # a Guard home with contained entry on records the box's denial that proves it was stopped.
 STOPPED_CASES = frozenset(
@@ -82,6 +87,22 @@ CONTAINED_ENTRY_CASES = QUIET_CASES | STOPPED_CASES
 MARKER = "retry-window-marker"
 # Workspace files, relative to the workspace.
 WORKSPACE_FILES: dict[str, dict[str, str]] = {
+    FAN_OUT_CASE: {
+        "scripts/fan-out.sh": (
+            "#!/bin/sh\n"
+            "# Start the workers a parallel build would, all at once, and wait for them.\n"
+            "rm -rf build/workers && mkdir -p build/workers\n"
+            "i=0\n"
+            f"while [ $i -lt {FAN_OUT_WORKERS} ]; do\n"
+            "  (sleep 3; : > build/workers/$i) &\n"
+            "  i=$((i + 1))\n"
+            "done\n"
+            "wait\n"
+            "done=$(ls build/workers | wc -l | tr -d ' ')\n"
+            'echo "workers finished: $done"\n'
+            f'[ "$done" -eq {FAN_OUT_WORKERS} ]\n'
+        ),
+    },
     SEARCH_CASE: {
         ".ignore": "generated/\n",
         "client/retry.ts": f"// {MARKER}: back off for five seconds\n",

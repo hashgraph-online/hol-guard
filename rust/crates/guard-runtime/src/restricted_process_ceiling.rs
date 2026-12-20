@@ -16,6 +16,52 @@ pub(crate) fn evaluate(deadline: Instant) -> Value {
     }
 }
 
+/// The ceiling a contained workspace run is lowered to. Its margin over the
+/// processes the user already runs scales with the per-user limit, so other
+/// work the user starts during a long contained build does not use up the
+/// room the build forks into. It still stays below that limit, so a run that
+/// forks without end cannot take every process slot the user has.
+pub(crate) fn evaluate_for_workspace(deadline: Instant) -> Value {
+    if cfg!(not(any(target_os = "linux", target_os = "macos"))) {
+        return json!({"value":64});
+    }
+    let deadline = deadline.min(Instant::now() + Duration::from_secs(3));
+    match measure(deadline).and_then(|existing| workspace_ceiling(existing, per_user_limit())) {
+        Ok(value) => json!({"value":value}),
+        Err(()) => json!({"reason_code":"pytest_restricted_sandbox_unavailable","message":MESSAGE}),
+    }
+}
+
+/// Smallest and largest margin a contained workspace run gets.
+const WORKSPACE_MARGIN: (u64, u64) = (64, 1024);
+
+/// The user's soft process limit, or `None` when it is unlimited or unread.
+fn per_user_limit() -> Option<u64> {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: `limit` is a valid, writable rlimit for the call.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NPROC, &mut limit) } != 0
+        || limit.rlim_cur == libc::RLIM_INFINITY
+    {
+        return None;
+    }
+    Some(limit.rlim_cur as u64)
+}
+
+/// `existing` plus the measurement's own slot plus a quarter of the per-user
+/// limit, held between the bounds of [`WORKSPACE_MARGIN`]. An unlimited or
+/// unread limit takes the largest margin.
+fn workspace_ceiling(existing: u64, limit: Option<u64>) -> Result<u64, ()> {
+    let (least, most) = WORKSPACE_MARGIN;
+    let margin = limit.map_or(most, |limit| (limit / 4).clamp(least, most));
+    existing
+        .checked_add(1)
+        .and_then(|v| v.checked_add(margin))
+        .ok_or(())
+}
+
 fn ceiling(existing: u64) -> Result<u64, ()> {
     // The old `ps -U` snapshot included its own one-process measurement probe.
     // Retain that slot while preserving the original 64-unit execution margin.
@@ -140,6 +186,18 @@ mod tests {
             }
         }
         assert!(count >= 3);
+    }
+
+    #[test]
+    fn a_workspace_margin_scales_with_the_per_user_limit() {
+        // A small limit keeps the old margin; it never drops below it.
+        assert_eq!(workspace_ceiling(100, Some(128)), Ok(165));
+        // macOS's usual per-user limit gives a quarter of it.
+        assert_eq!(workspace_ceiling(400, Some(2666)), Ok(400 + 1 + 666));
+        // A large or unlimited limit takes the largest margin.
+        assert_eq!(workspace_ceiling(400, Some(63_000)), Ok(400 + 1 + 1024));
+        assert_eq!(workspace_ceiling(400, None), Ok(400 + 1 + 1024));
+        assert_eq!(workspace_ceiling(u64::MAX, None), Err(()));
     }
 
     #[cfg(target_os = "linux")]

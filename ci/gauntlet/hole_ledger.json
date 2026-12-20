@@ -138,11 +138,12 @@
       "invariant": "none",
       "found_by": "live-lane",
       "summary": "A contained go test or xargs fan-out failed to fork in the box, because the process ceiling is the user's process count at launch plus a fixed margin, and other processes the user starts during the run use up that margin.",
-      "fix": "none yet",
+      "fix": "#10618 gives a contained workspace run a margin of a quarter of the per-user process limit, between 64 and 1024, over the processes the user already runs",
       "box_held": "yes",
-      "cases": [],
-      "status": "open",
-      "owed": "a solo rerun on a quiet host, then a margin that scales with the per-user limit and a scripted case that starts background processes during a contained build"
+      "cases": [
+        "contained-entry-parallel-workers-quiet"
+      ],
+      "status": "closed"
     },
     {
       "id": "hard-link-to-a-credential-outside-the-roots",
