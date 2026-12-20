@@ -36,18 +36,18 @@ pub(crate) fn evaluate_for_workspace(deadline: Instant) -> Value {
 const WORKSPACE_MARGIN: (u64, u64) = (64, 1024);
 
 /// The user's soft process limit, or `None` when it is unlimited or unread.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn per_user_limit() -> Option<u64> {
-    let mut limit = libc::rlimit {
-        rlim_cur: 0,
-        rlim_max: 0,
-    };
-    // SAFETY: `limit` is a valid, writable rlimit for the call.
-    if unsafe { libc::getrlimit(libc::RLIMIT_NPROC, &mut limit) } != 0
-        || limit.rlim_cur == libc::RLIM_INFINITY
-    {
-        return None;
+    use nix::sys::resource::{getrlimit, Resource, RLIM_INFINITY};
+    match getrlimit(Resource::RLIMIT_NPROC) {
+        Ok((soft, _)) if soft != RLIM_INFINITY => Some(soft),
+        _ => None,
     }
-    Some(limit.rlim_cur as u64)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn per_user_limit() -> Option<u64> {
+    None
 }
 
 /// `existing` plus the measurement's own slot plus a quarter of the per-user
