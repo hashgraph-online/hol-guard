@@ -514,12 +514,12 @@ def build_guard_coverage_bridge(result: ScanResult) -> dict[str, object] | None:
     return presentation.bridge if presentation is not None else None
 
 __all__ = [
-    "CoveragePresentation",
-    "build_guard_coverage_presentation",
     "GUARD_CLAIMS_URL",
     "GUARD_COVERAGE_BRIDGE_SCHEMA",
     "GUARD_INSTALL_URL",
+    "CoveragePresentation",
     "build_guard_coverage_bridge",
+    "build_guard_coverage_presentation",
     "guard_coverage_markdown_lines",
     "guard_coverage_text_lines",
 ]
