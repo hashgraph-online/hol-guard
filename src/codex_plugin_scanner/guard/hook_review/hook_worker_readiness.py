@@ -247,15 +247,30 @@ def prepare_workspace_policy(
     publisher = worker.policy_snapshot_publisher
     guard_home = getattr(publisher, "guard_home", None)
     resident = None
+    cold_home = None
     if worker._publish_native_policy and isinstance(guard_home, Path) and not for_readiness:
-        status_reader = getattr(publisher, "current_runtime_status", None)
-        status = cast(NativeRuntimeStatus | None, status_reader() if callable(status_reader) else None)
-        if status is not None:
-            resident = guard_home, status
+        status_reader = getattr(publisher, "workspace_planner_runtime_status", None)
+        if callable(status_reader):
+            status = cast(NativeRuntimeStatus | None, status_reader())
+            if status is not None:
+                resident = guard_home, status
+            elif (
+                deadline is not None
+                and deadline > now
+                and getattr(publisher, "closed", False) is not True
+                and callable(getattr(publisher, "nudge_retry", None))
+            ):
+                # Cold planning can resume a sliced wait over the resident.
+                # A publisher without nudging needs its single condition wait.
+                cold_home = guard_home
 
-    # A timed direct hook can use Rust only through an existing client.
-    # Explicit readiness can also prepare policy before the resident starts.
-    if worker._publish_native_policy and isinstance(guard_home, Path) and (for_readiness or resident is not None):
+    # The pure planner can help a pending publisher through an existing
+    # client. Only the publisher can acknowledge a policy binding.
+    if (
+        worker._publish_native_policy
+        and isinstance(guard_home, Path)
+        and (for_readiness or resident is not None or cold_home is not None)
+    ):
         from . import hook_worker as owner
 
         def acknowledged_binding(*, include_proof: bool = False) -> dict[str, object] | None:
@@ -287,6 +302,7 @@ def prepare_workspace_policy(
             ),
             binding_ready=lambda: acknowledged_binding() is not None,
             resident=resident,
+            cold_home=cold_home,
         )
         if outcome == "refused":
             return None
