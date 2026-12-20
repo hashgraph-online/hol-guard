@@ -85,30 +85,31 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
             None => (None, false),
         },
     };
-    let text = without.as_deref().unwrap_or(source);
-    let text = program_text(text).or(without.as_deref())?;
+    let stripped = without.as_deref().map(without_leading_comments);
+    let text = stripped.unwrap_or_else(|| without_leading_comments(source));
+    let text = program_text(text).or(stripped)?;
     let program = exact_model(command, text)?;
     if feeds_input && program.segments.len() == 1 {
-        if let Some(piped) = fed_from_cat(text).and_then(|piped| exact_model(command, &piped)) {
+        if let Some(piped) = exact_model(command, &format!("cat | {text}")) {
             return Some(piped);
         }
     }
     Some(program)
 }
 
-/// `text` with `cat | ` before its first line that is not blank or a
-/// comment, which holds the one command a single-segment model has.
-fn fed_from_cat(text: &str) -> Option<String> {
+/// `text` from its first line that is not blank or a comment. Those lines
+/// run nothing, but a leading `# note` hid the command after it from the
+/// `nohup`/`env` unwrapping and the `cat |` that models a fed standard input.
+fn without_leading_comments(text: &str) -> &str {
     let mut offset = 0;
     for line in text.split_inclusive('\n') {
         let body = line.trim_start_matches([' ', '\t']);
         if !body.trim().is_empty() && !body.starts_with('#') {
-            let at = offset + (line.len() - body.len());
-            return Some(format!("{}cat | {}", &text[..at], &text[at..]));
+            return &text[offset + (line.len() - body.len())..];
         }
         offset += line.len();
     }
-    None
+    text
 }
 
 fn exact_model(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {

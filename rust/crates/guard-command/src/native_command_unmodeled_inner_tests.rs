@@ -350,6 +350,7 @@ fn a_heredoc_or_here_string_into_a_remote_login_is_stdin_execution() {
         "ssh web-1 00<<'EOF'\nuptime\nEOF",
         "ssh web-1 00<<< uptime",
         "# note\nssh web-1 <<'EOF'\nuptime\nEOF",
+        "# note\n\n  # more\nnohup ssh web-1 <<'E'\nuptime\nE",
         "env -i ssh web-1 <<< uptime",
     ] {
         let (action, rules) = rule_ids(&controls, command);
