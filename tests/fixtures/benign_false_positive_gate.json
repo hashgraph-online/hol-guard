@@ -38684,6 +38684,36 @@
       "expect": "allow"
     },
     {
+      "id": "env-clear-environment-git-status",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "env -i git status"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "here-string-literal-git-status",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git status <<< x"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
       "id": "queue-git-stash-list",
       "fix_area": "queue",
       "harnesses": [
@@ -59187,6 +59217,60 @@
       "tool": "shell",
       "tool_input": {
         "command": "ls -d /tmp/hg-gate-absent-build-output 2>&1 | head; cd src && git log --oneline -1"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shared-temp-long-listing-of-a-pattern",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -d /tmp/hg-gauntlet-shared-*.log 2>/dev/null | head"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shared-temp-directory-listing-of-a-pattern",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -d /tmp/hg-gauntlet-shared-run*.log 2>/dev/null; echo checked"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shared-temp-long-listing-counted",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -la ${SCRATCH}-*.sh 2>/dev/null | wc -l"
       },
       "cwd": "worktree",
       "expect": "allow"

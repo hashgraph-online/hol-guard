@@ -63,7 +63,7 @@ export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd
   // The status can interrupt the focused Overview button's announcement.
   if (!members.length) return <div role="status" aria-atomic="true" className="space-y-2 text-brand-dark">
     <span className="sr-only">{clusterName}. </span>
-    <HiMiniComputerDesktop aria-hidden="true" className="size-10 rounded-xl bg-white p-2 text-blue-700 shadow-sm" />
+    <HiMiniComputerDesktop aria-hidden="true" className="hidden size-10 rounded-xl bg-white p-2 text-blue-700 shadow-sm sm:block" />
     <h2 className="text-xl font-semibold">No agents yet</h2>
     <p className="text-sm text-slate-700">{canAdd
       ? "Choose an app on this device to work with your Cluster."
