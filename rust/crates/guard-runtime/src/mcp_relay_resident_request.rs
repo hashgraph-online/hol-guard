@@ -188,6 +188,14 @@ pub(super) fn decide_request(
         .filter(|name| crate::mcp_relay_servers::sendable_name(name))?;
     let arguments = arguments(params.get("arguments"), order)?;
     let expected = catalog.snapshot();
+    if expected.state != "complete" {
+        // A saved approval is only reused over a whole listing, so a call decided over any other
+        // state asks again; the session's stderr says which state it saw.
+        eprintln!(
+            "hol-guard mcp-relay: tool list {}: saved approvals are not reused",
+            expected.state
+        );
+    }
     let catalog_fingerprint = expected.fingerprint.clone()?;
     let entry = match catalog.definition(name) {
         None => None,
