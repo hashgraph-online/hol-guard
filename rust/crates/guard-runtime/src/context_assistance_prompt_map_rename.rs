@@ -319,13 +319,10 @@ fn every_line(
         .flatten()
         .and_then(|(old, new)| Rewrite::new(old, new, &holders, read));
     // Not told the list was cut short, Codex edited only the lines listed.
-    let cut = rewrite
-        .as_ref()
-        .map_or("", |_| "; the command above renames them all");
     let title = match counted.filter(|count| *count > listed) {
         _ if whole => format!("Every line naming `{name}`; no other project file holds it:"),
         Some(count) => share::unread::partial_title(&name, listed, count, new.is_some()),
-        None if complete => format!("Some lines naming `{name}`; these files name it on more lines, and no other project file holds it{cut}:"),
+        None if complete => format!("Some lines naming `{name}`; these files name it on more lines, and no other project file holds it:"),
         None => format!("Lines naming `{name}` in the files read; other files may hold it too:"),
     };
     let mut blocks = vec![(title, entries)];

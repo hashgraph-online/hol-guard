@@ -145,7 +145,7 @@ fn a_rename_called_from_many_test_files_gets_one_command_over_all_of_them() {
         assert!(
             text.contains(
                 "\n\nSome lines naming `_reset`; these files name it on more lines, \
-and no other project file holds it; the command above renames them all:\n"
+and no other project file holds it:\n"
             ),
             "{harness}: {text}"
         );
