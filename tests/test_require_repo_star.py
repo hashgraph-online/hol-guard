@@ -343,11 +343,12 @@ class RequireRepoStarTests(unittest.TestCase):
         self.assertEqual(workflow["permissions"], {})
         self.assertEqual(workflow["concurrency"]["group"], "repository-star-gate")
         self.assertFalse(workflow["concurrency"]["cancel-in-progress"])
+        self.assertEqual(workflow["concurrency"]["queue"], "max")
 
         job = workflow["jobs"]["publish"]
         self.assertEqual(
             job["permissions"],
-            {"contents": "read", "pull-requests": "read", "statuses": "write"},
+            {"contents": "write", "pull-requests": "read", "statuses": "write"},
         )
         checkout = job["steps"][0]
         self.assertRegex(checkout["uses"], r"^actions/checkout@[0-9a-f]{40}$")
