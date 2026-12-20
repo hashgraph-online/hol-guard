@@ -80,17 +80,17 @@ def verdict_inputs(directory: Path = HERE) -> dict[str, dict[str, list[str]]]:
 def known_gap_ids(directory: Path = HERE) -> set[str]:
     found: set[str] = set()
 
-    def walk(node: Any) -> None:
-        if isinstance(node, dict):
-            for key, value in node.items():
-                if isinstance(value, dict) and ("reason" in value or not value):
-                    found.add(key)
-                walk(value)
-
     for name in KNOWN_GAP_FILES:
         path = directory / name
-        if path.exists():
-            walk(json.loads(path.read_text(encoding="utf-8")))
+        if not path.exists():
+            continue
+        data = json.loads(path.read_text(encoding="utf-8"))
+        sections = ("known_gaps",) if name == "known_gaps.json" else ("darwin", "linux")
+        if isinstance(data, dict):
+            for section in sections:
+                entries = data.get(section)
+                if isinstance(entries, dict):
+                    found.update(entries)
     return found
 
 

@@ -101,10 +101,31 @@ def test_a_new_case_must_be_pinned(catalogs):
     assert "original" not in manifest["catalogs"][cb.CORE]["synthetic-new-case"]
 
 
-def test_listing_a_protection_case_as_a_known_gap_fails(catalogs):
+@pytest.mark.parametrize("reason", ["flaky", {"reason": "flaky"}])
+def test_listing_a_protection_case_as_a_known_gap_fails(catalogs, reason):
     path = catalogs / "known_gaps.json"
-    path.write_text(json.dumps({"known_gaps": {PROTECTION_CASE: {"reason": "flaky"}}}), encoding="utf-8")
+    path.write_text(json.dumps({"known_gaps": {PROTECTION_CASE: reason}}), encoding="utf-8")
     assert cb.check(cb.load(), catalogs) == [f"protection case listed as a known gap: {PROTECTION_CASE}"]
+
+
+@pytest.mark.parametrize(
+    ("filename", "data", "expected"),
+    [
+        ("known_gaps.json", {"known_gaps": {PROTECTION_CASE: "flaky"}}, {PROTECTION_CASE}),
+        ("known_gaps.json", {"known_gaps": {PROTECTION_CASE: {"reason": "flaky"}}}, {PROTECTION_CASE}),
+        ("known_gaps.json", {"known_gaps": {}}, set()),
+        ("scripted_known_gaps.json", {"linux": {PROTECTION_CASE: "flaky"}, "darwin": {}}, {PROTECTION_CASE}),
+        (
+            "scripted_known_gaps.json",
+            {"linux": {}, "darwin": {PROTECTION_CASE: {"reason": "flaky", "only_when": "condition"}}},
+            {PROTECTION_CASE},
+        ),
+        ("scripted_known_gaps.json", {"linux": {}, "darwin": {}}, set()),
+    ],
+)
+def test_known_gap_ids_reads_mapping_keys(tmp_path, filename, data, expected):
+    (tmp_path / filename).write_text(json.dumps(data), encoding="utf-8")
+    assert cb.known_gap_ids(tmp_path) == expected
 
 
 def test_a_changed_advisory_verdict_input_fails(catalogs, monkeypatch):
