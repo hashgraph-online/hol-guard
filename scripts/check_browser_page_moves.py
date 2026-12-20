@@ -480,7 +480,7 @@ def run(python: Path) -> dict[str, object]:
             guard_config=REVIEW,
             server="playwright",
             # Diagnostic: Playwright's own account of each action and protocol message.
-            server_env={"DEBUG": "pw:api,pw:protocol"},
+            server_env={"DEBUG": "pw:api"},
         ) as (
             session,
             stderr,
@@ -504,7 +504,13 @@ def run(python: Path) -> dict[str, object]:
             ) from error
         moves = [check_move(browser, sites, reviews, move) for move in MOVES]
         said = notices(stderr)
-    return {"moves": moves, "notices": said, "behind_relay": any(RELAY_ON in line for line in said)}
+        # Diagnostic: Playwright's and Guard's own lines, in order, for the failed moves.
+        log = [
+            line[:300]
+            for line in stderr.read_text(encoding="utf-8", errors="replace").splitlines()
+            if "pw:api" in line or "hol-guard" in line
+        ][-400:]
+    return {"moves": moves, "notices": said, "behind_relay": any(RELAY_ON in line for line in said), "log": log}
 
 
 def problems(document: dict[str, object]) -> list[str]:
