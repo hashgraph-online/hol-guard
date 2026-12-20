@@ -151,20 +151,21 @@ pub fn records_across_rotation(guard_home: &Path, cap: u64) -> Vec<Map<String, V
     read
 }
 
-/// Which file `path` is, so a replaced file reads as another one. Always the
-/// same where the platform cannot tell.
-fn identity(path: &Path) -> Option<(u64, u64)> {
+/// Which file `path` is, so a replaced file reads as another one: its
+/// creation time everywhere the platform keeps one, and on Unix its device
+/// and inode too.
+fn identity(path: &Path) -> Option<(Option<std::time::SystemTime>, u64, u64)> {
+    let metadata = std::fs::symlink_metadata(path).ok()?;
+    let created = metadata.created().ok();
+    #[allow(unused_mut)]
+    let (mut device, mut inode) = (0u64, 0u64);
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        let metadata = std::fs::symlink_metadata(path).ok()?;
-        Some((metadata.dev(), metadata.ino()))
+        device = metadata.dev();
+        inode = metadata.ino();
     }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-        None
-    }
+    Some((created, device, inode))
 }
 
 /// Check every record the logs under `guard_home` keep. `None` when there
