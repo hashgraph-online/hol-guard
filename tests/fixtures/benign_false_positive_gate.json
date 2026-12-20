@@ -58202,7 +58202,8 @@
         "path": "${HOME}/acme-storefront"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_direct": true
     },
     {
       "id": "glob-project-sources-past-linked-cluster-config",
@@ -58217,7 +58218,8 @@
         "path": "${HOME}/acme-storefront"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_direct": true
     },
     {
       "id": "neg-glob-selects-linked-cluster-config",
@@ -58265,7 +58267,8 @@
         "command": "rg --files -g '*.json' ${HOME}/acme-storefront"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_direct": true
     },
     {
       "id": "shell-rg-list-project-sources-past-linked-cluster-config",
@@ -58283,7 +58286,8 @@
         "command": "rg --files -g '*.ts' ${HOME}/acme-storefront"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_direct": true
     },
     {
       "id": "neg-shell-rg-search-installed-dependency-credentials",
@@ -58337,7 +58341,8 @@
         "command": "cat ${HOME}/acme-storefront/package.json"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_direct": true
     },
     {
       "id": "shell-count-storefront-sources-beside-installed-dependencies",
@@ -58355,7 +58360,8 @@
         "command": "wc -l ${HOME}/acme-storefront/src/*.ts"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_direct": true
     },
     {
       "id": "neg-loop-pipes-each-file-into-a-shell",
