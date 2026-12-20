@@ -764,6 +764,40 @@ def test_the_envelope_can_request_pre_tool_activity_without_a_receipt(
     assert sent.get("record_pre_tool_activity") is (record_receipt or record_pre_tool_activity or None)
 
 
+def test_worker_handoff_is_client_only_and_required_when_negotiated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _advertise(tmp_path, monkeypatch, "native-hook-edge-envelope-v1", "native-hook-edge-handoff-v1")
+    projected = {**_edge_result(), "worker_handoff": "exact_then_outage"}
+
+    def client(**kwargs: object) -> bytes:
+        wire = kwargs["payload"]
+        assert isinstance(wire, bytes)
+        assert wire.startswith(b'{"schema":"guard-hook-edge-client.v1","worker_handoff":true,')
+        return json.dumps(projected).encode()
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_edge.native_resident_client_request", client)
+    assert (
+        review_raw_hook_native(
+            payload={"hook_event_name": "PreToolUse"},
+            harness="claude-code",
+            event="PreToolUse",
+            guard_home=tmp_path,
+            home_dir=tmp_path,
+            cwd=None,
+            source_ref_external_allowed=False,
+            observe_mode=False,
+            deadline=None,
+            policy_snapshot={"generation": 1},
+            containment_sink=True,
+        )
+        == projected
+    )
+    assert _decode_edge(projected) is None
+    assert _decode_edge(_edge_result(), worker_handoff=True) is None
+    assert _decode_edge({**projected, "worker_handoff": "unknown"}, worker_handoff=True) is None
+
+
 def test_current_resident_derives_policy_generation_and_receipt_activity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

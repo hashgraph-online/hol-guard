@@ -41,9 +41,11 @@ The remaining production paths to verify and retire in this pull request are:
 
 - `routes/request_host.py` reaches `hook_review/hook_worker_native_review.py`
   for policy binding refresh and approval claim settlement.
-  `hook_review/hook_worker_native.py` and
-  `hook_review/hook_native_review_approval.py` still sequence deferred
-  rendering, approval delivery, and evidence handoff.
+  Rust selects custom blocks, Watch responses, approval, exact-command
+  review and containment outages in `resident_hook_handoff.rs`. For older
+  launchers the bundled helper reads only the decision stamps. The worker
+  still invokes the selected operation and delivers evidence, and
+  `hook_review/hook_native_review_approval.py` still sequences approval delivery.
 - `workers/host.py` owns publisher and evidence-drain lifetime.
   `native_policy_snapshot_workspace_readiness.py` applies overlay reuse to
   the live ACK and invalidates cached readiness when the input files change.

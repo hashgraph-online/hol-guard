@@ -9,6 +9,37 @@ from pathlib import Path
 from .hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 
 _MAX_REQUEST_BYTES = 6 * 1024 * 1024
+HANDOFF_FEATURE = "native-hook-edge-handoff-v1"
+HANDOFF_ROUTES = ("custom_block", "approval", "exact", "exact_then_outage", "outage", "rendered")
+
+
+def pre_tool_handoff(
+    edge: Mapping[str, object], *, recording: bool, workspace: Path | None, deadline: float | None
+) -> str | None:
+    """Use the bundled projector for an older launcher without replaying the review."""
+    route = edge.get("worker_handoff")
+    if route is None:
+        from .mdm.runtime_request import runtime_answer
+
+        stamps = (
+            "local_cli_rule_blocked",
+            "recording_only_response",
+            "requires_approval",
+            "exact_command_block",
+            "containment_route",
+            "containment_rewrite",
+        )
+        answer = runtime_answer(
+            HANDOFF_FEATURE,
+            "hook-edge-handoff",
+            {"recording": recording, "workspace": workspace is not None, **{k: edge.get(k) for k in stamps}},
+            output_limit=1024,
+            timeout_seconds=1.0,
+            deadline=deadline,
+            allow_bundled_helper=True,
+        )
+        route = answer.get("worker_handoff") if answer else None
+    return route if isinstance(route, str) and route in HANDOFF_ROUTES else None
 
 
 def _encode_hook_envelope(
@@ -36,6 +67,7 @@ def _encode_hook_envelope(
     containment_sink: Sequence[str] | None = None,
     native_sink: bool = False,
     native_envelope: bool = False,
+    worker_handoff: bool = False,
 ) -> bytes | None:
     raw_payload = dict(payload)
     caller_context = raw_payload.pop(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
@@ -46,6 +78,8 @@ def _encode_hook_envelope(
     }
     envelope: dict[str, object] = {
         "schema": "guard-hook-edge-client.v1" if native_envelope else "guard-hook-envelope.v2",
+        # The client removes this prefix before delivering to any resident.
+        **({"worker_handoff": True} if worker_handoff else {}),
         "request_id": request_id,
         "harness": harness,
         "event": event,

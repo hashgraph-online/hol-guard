@@ -37,6 +37,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::guard_store_advisory_cache::CLI_READ_FEATURE,
     crate::resident_hook_edge_envelope::FEATURE,
     crate::resident_hook_edge_envelope::SOURCE_ROUTE_FEATURE,
+    crate::resident_hook_handoff::FEATURE,
     crate::resident_hook_edge_envelope::BASH_FEATURE,
     crate::hook_worker_route::FEATURE,
     crate::hook_protection_admission_op::FEATURE,

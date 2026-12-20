@@ -352,7 +352,7 @@ def _worker_failures(root: Path) -> list[str]:
             ("from ..native_hook_edge import review_raw_hook_native",),
         )
     )
-    failures.extend(required_tokens(native_hook, ("native_pre_tool_unavailable",)))
+    failures.extend(required_tokens(native_hook, ("unavailable_event_code(event_name)", "_record_unavailable_native(")))
     native_review = root / "src/codex_plugin_scanner/guard/hook_review/hook_worker_native_review.py"
     review_chain = (
         (native_hook, "_review_native_edge", "HookWorkerNativeMixin", "review_native_edge"),

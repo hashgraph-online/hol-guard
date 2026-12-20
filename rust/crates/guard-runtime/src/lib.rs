@@ -1441,6 +1441,7 @@ mod resident_endpoint;
 mod resident_health_counters;
 mod resident_health_op;
 mod resident_hook_edge_envelope;
+mod resident_hook_handoff;
 mod resident_inspection_host;
 mod resident_inspection_services;
 mod resident_op_features;

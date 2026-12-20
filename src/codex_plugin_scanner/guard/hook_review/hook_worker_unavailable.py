@@ -106,6 +106,12 @@ def _standalone_outage(payload: dict[str, object], harness: str, deadline: float
         return None
 
 
+def unavailable_event_code(event_name: str) -> str:
+    """Read the Rust outage contract for the event admitted by the worker."""
+    codes = offline_availability()["codes"]
+    return str(codes.get(event_name, codes["*"]))
+
+
 def unavailable_event_response(
     worker: HookWorker,
     *,
@@ -182,11 +188,10 @@ def unavailable_event_response(
     reply = offline_availability()["permission"].get(fallback_event, {}).get(normalized_harness)
     if isinstance(reply, dict):
         return deepcopy(reply)
-    codes = offline_availability()["codes"]
     response = availability_harness_response(
         harness=harness,
         event_name=fallback_event,
-        reason_code=codes.get(fallback_event, codes["*"]),
+        reason_code=unavailable_event_code(fallback_event),
         reason=offline_availability()["reason"],
         guard_home=guard_home,
         deadline=deadline,

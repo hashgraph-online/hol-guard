@@ -102,6 +102,12 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
                 .and_then(|bytes| write_bytes_response(&bytes)),
         );
     }
+    if command == crate::resident_hook_handoff::COMMAND {
+        return Some(
+            read_stdin_bounded()
+                .and_then(|bytes| write_json(&crate::resident_hook_handoff::legacy(&bytes)?)),
+        );
+    }
     if command == crate::resident_hook_edge_envelope::BASH_COMMAND {
         return Some(read_stdin_bounded().and_then(|bytes| {
             write_json(&crate::resident_hook_edge_envelope::bash_envelope(&bytes)?)
