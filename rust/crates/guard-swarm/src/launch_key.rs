@@ -158,7 +158,7 @@ impl Service {
         request: Launch,
         limits: RunLimits,
     ) -> Result<crate::Agent, &'static str> {
-        self.launch_inner(request, Some(limits), false)
+        self.launch_inner(request, Some(limits), false, |_| None)
     }
 
     /// A planning request cannot fall back to a tool-capable turn.
@@ -167,7 +167,18 @@ impl Service {
         request: Launch,
         limits: RunLimits,
     ) -> Result<crate::Agent, &'static str> {
-        self.launch_inner(request, Some(limits), true)
+        self.launch_inner(request, Some(limits), true, |_| None)
+    }
+
+    /// Uses the same native resolver as discovery without relaxing the run limits.
+    pub fn launch_bounded_with_fallback(
+        &self,
+        request: Launch,
+        limits: RunLimits,
+        planning: bool,
+        fallback: impl FnOnce(&str) -> Option<std::path::PathBuf>,
+    ) -> Result<crate::Agent, &'static str> {
+        self.launch_inner(request, Some(limits), planning, fallback)
     }
 
     /// Reconcile an uncertain launch without admitting another run. A missing

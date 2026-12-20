@@ -8,6 +8,7 @@ use std::os::unix::fs::DirBuilderExt;
 use super::overlay::OverlayRoot;
 use super::plan_check::Plan;
 use super::*;
+use guard_command::contained_stage_clock::{self as clock, Stage};
 #[cfg(not(target_os = "linux"))]
 #[path = "contained_workspace_sink_box_marks.rs"]
 mod box_marks;
@@ -101,7 +102,9 @@ impl Launch<'_> {
                 "The workspace sandbox directory is unavailable.",
             )
         })?;
-        link_private_caches(&format!("{private_root}/tmp"), exec_roots)?;
+        clock::time(Stage::CacheSeeding, || {
+            link_private_caches(&format!("{private_root}/tmp"), exec_roots)
+        })?;
         environment.insert("PATH".into(), self.plan.sandbox_path.clone());
         environment.insert("GIT_CONFIG_NOSYSTEM".into(), "1".into());
         environment.insert(
@@ -138,6 +141,7 @@ impl Launch<'_> {
         journal: Option<&super::journal::Keeper>,
     ) -> Outcome<i32> {
         // Every process the box holds ends with the run (GSB-T051).
+        let preparing = clock::start(Stage::Profile);
         let marks = box_marks::Marks::for_run(self.guard_home)?;
         let profile = native(
             "macos_profile",
@@ -172,6 +176,7 @@ impl Launch<'_> {
         let Value::String(profile) = profile else {
             return Err(unavailable("invalid_reply"));
         };
+        drop(preparing);
         let mut backend = vec![
             self.plan.backend_executable.clone(),
             "-p".to_owned(),
@@ -191,7 +196,7 @@ impl Launch<'_> {
                 self.run_id.is_some(),
             );
             // Before the journal closes, so nothing left running writes after.
-            marks.end_all(&self.signals.output);
+            clock::time(Stage::Teardown, || marks.end_all(&self.signals.output));
             code
         })
     }
@@ -213,6 +218,7 @@ impl Launch<'_> {
         exec_roots: &[String],
         journal: Option<&super::journal::Keeper>,
     ) -> Outcome<i32> {
+        let preparing = clock::start(Stage::Profile);
         let workspace = std::fs::canonicalize(self.workspace).map_err(|_| {
             Failure::new(
                 SANDBOX_UNAVAILABLE,
@@ -220,6 +226,10 @@ impl Launch<'_> {
             )
         })?;
         let linked = !self.plan.linked_git.is_null();
+        // Removing the overlay is teardown: declared before the root and
+        // begun by a guard declared after it, so it times the removal on every
+        // exit, a timeout or a refused copy back included.
+        let removing = clock::Deferred::new(Stage::Teardown);
         let overlay = OverlayRoot::create(linked).ok_or_else(|| {
             Failure::new(
                 SANDBOX_UNAVAILABLE,
@@ -230,6 +240,7 @@ impl Launch<'_> {
         // before the command starts exits without dropping it, so the handler
         // is given the same root to remove.
         self.signals.clean_up_overlay(overlay.path.clone());
+        let _removing_on_exit = removing.begin_on_drop();
         let workspace_text = path_text(&workspace)?;
         let upper = path_text(&overlay.upper())?;
         let mut request = json!({
@@ -270,6 +281,7 @@ impl Launch<'_> {
             })
             .collect::<Option<_>>()
             .ok_or_else(|| unavailable("invalid_reply"))?;
+        drop(preparing);
         let ran = process::run_backend(
             &backend,
             environment,
@@ -306,11 +318,13 @@ impl Launch<'_> {
         // Check every layer before keeping its undo record, so a change the
         // copy back refuses leaves no record that would restore over later
         // edits. The apply below checks again and applies.
+        let copying = clock::start(Stage::Teardown);
         native("check_workspace_overlay", applied.clone())
             .map_err(|copy| super::overlay::copy_back_failure(copy, outage))?;
         super::journal::keep_layers(journal, &layers)?;
         native("apply_workspace_overlay", applied)
             .map_err(|copy| super::overlay::copy_back_failure(copy, outage))?;
+        drop(copying);
         // Its writes were kept, so the outage cannot claim it never ran.
         ran.map_err(|failure| match failure.reason.as_str() {
             SANDBOX_UNAVAILABLE => Failure::with_exit(

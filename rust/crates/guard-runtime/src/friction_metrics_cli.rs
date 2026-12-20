@@ -19,6 +19,8 @@ use serde_json::{json, Value};
 mod health;
 #[path = "friction_metrics_query.rs"]
 mod query;
+#[path = "friction_metrics_stages.rs"]
+mod stages;
 
 pub(crate) use health::contained_runs as contained_run_health;
 pub(crate) use health::friction_report;
@@ -334,6 +336,7 @@ fn report(counts: &query::Counts, window: &Window, exclude: &[String]) -> Value 
                     "p95": counts.contained_runs.duration_p95_ms,
                 },
                 "unfinished": counts.contained_runs.unfinished,
+                "stageTimings": stages::to_json(&counts.contained_runs.stages),
                 "denials": {
                     "capturedRuns": counts.contained_runs.captured,
                     "runsWithDenials": counts.contained_runs.with_denials,
@@ -454,6 +457,7 @@ Box-induced failures: {} of {} runs with captured denials (rate {})\n",
         runs["denials"]["capturedRuns"],
         number(&runs["denials"]["boxInducedFailureRate"]),
     ));
+    text.push_str(&stages::render(&runs["stageTimings"]));
     for (label, key) in [("operation", "byOperation"), ("path", "byPath")] {
         let classes = breakdown(&runs["denials"][key]);
         if !classes.is_empty() {

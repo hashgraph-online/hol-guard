@@ -3753,6 +3753,22 @@
    "item": "fn finished -- non-Unix block",
    "cfg": "not(any(unix, windows))",
    "body": "4d0f5762038f"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Windows keeps its existing bounded launcher and planning-only launcher after the same approval, scope and deadline checks. The Unix installer fallback requires POSIX file ownership and is unavailable on Windows. A missing executable still refuses the launch.",
+   "file": "rust/crates/guard-runtime/src/agent_network_local/work/dispatch/host.rs",
+   "item": "fn launch_reviewed -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "294c860b5e83"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Windows uses the existing Swarm executable lookup and launch validation. No user directory search is added because the fallback relies on Unix ownership and mode bits. Missing tools remain unavailable.",
+   "file": "rust/crates/guard-runtime/src/swarm_op.rs",
+   "item": "fn evaluate -- non-Unix block",
+   "cfg": "not(all(unix, feature = \"agent_network_mls\"))",
+   "body": "0041158c751f"
   }
  ]
 }

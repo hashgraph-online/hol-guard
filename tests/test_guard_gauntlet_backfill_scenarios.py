@@ -93,6 +93,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-loops-over-a-folder-pattern-among-other-steps",
     "omp-native-shell-lists-sibling-notes-without-a-file-type-test",
     "omp-native-shell-lists-web-project-past-installed-packages",
+    "omp-native-shell-reads-sibling-notes-one-folder-down",
     "omp-native-shell-labelled-counts-beside-quiet-reads-and-plain-variables",
     "omp-native-shell-glob-over-spaced-and-accented-names",
     "omp-native-shell-grok-memory-note-searches",
