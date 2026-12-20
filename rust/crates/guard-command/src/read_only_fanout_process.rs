@@ -207,10 +207,11 @@ pub(crate) fn prints_one_number(arguments: &[&str]) -> bool {
     while let Some(&word) = words.next() {
         let (flag, value) = match word {
             "-o" | "-p" => (word, words.next().copied()),
-            joined if joined.len() > 2 && matches!(&joined[..2], "-o" | "-p") => {
-                (&joined[..2], Some(&joined[2..]))
-            }
-            _ => return false,
+            joined => match (joined.strip_prefix("-o"), joined.strip_prefix("-p")) {
+                (Some(value), _) if !value.is_empty() => ("-o", Some(value)),
+                (_, Some(value)) if !value.is_empty() => ("-p", Some(value)),
+                _ => return false,
+            },
         };
         match (flag, value) {
             ("-o", Some(value)) if !column => {

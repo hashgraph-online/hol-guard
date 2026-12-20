@@ -32,10 +32,39 @@ pub(super) fn number_arithmetic_close(
     }
     let (close, counts) =
         reading_arithmetic_close(chars, start, &super::arithmetic_value::prints_a_number)?;
+    if reads_a_name(&chars[start + 3..close]) {
+        return None;
+    }
     for count in counts {
         programs.extend(named(&count)?);
     }
     Some(close)
+}
+
+/// Whether an arithmetic body over counts reads a name outside its
+/// substitutions. Bash evaluates the text a name holds, and a subscript in
+/// it runs its own substitutions: with `x='a[$(id)]'` inherited,
+/// `$(( $(nproc) + x ))` runs `id`. The name checks read only arithmetic
+/// the shell closes on its own, so a count's arithmetic refuses any name.
+/// Digits glued to letters, as in `0x1f` or `16#ff`, name nothing.
+fn reads_a_name(body: &[char]) -> bool {
+    let mut index = 0;
+    while let Some(&character) = body.get(index) {
+        if character == '$' && body.get(index + 1) == Some(&'(') {
+            match body[index + 2..].iter().position(|value| *value == ')') {
+                Some(offset) => index += offset + 3,
+                None => return true,
+            }
+            continue;
+        }
+        let glued = index > 0
+            && (body[index - 1].is_ascii_alphanumeric() || matches!(body[index - 1], '_' | '#'));
+        if (character.is_ascii_alphabetic() || character == '_') && !glued {
+            return true;
+        }
+        index += 1;
+    }
+    false
 }
 
 /// The index of the second `)` closing the `$((` at `start` and the text of

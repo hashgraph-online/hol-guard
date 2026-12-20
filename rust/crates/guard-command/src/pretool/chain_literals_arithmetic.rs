@@ -21,7 +21,7 @@ use crate::shell_structure::ShellCommandSubstitution;
 
 /// The number a count is written as. `1` is the line-number stand-in, whose
 /// slot check refuses everything but a `sed` range.
-const COUNT_VALUE: &str = "12";
+pub(super) const COUNT_VALUE: &str = "12";
 
 /// The number `substitution` is written as when it is a count read inside a
 /// `$(( … ))`.
@@ -60,13 +60,46 @@ fn counted_slot(
         return false;
     };
     let from = assigned_from(chars, open, close);
-    (from != open || printed(chars, spans, open)) && !steered(chars, spans, from)
+    let received = if from == open {
+        printed(chars, spans, open)
+    } else {
+        uses_printed(chars, spans, from, close)
+    };
+    received && !steered(chars, spans, from)
+}
+
+/// Whether every later use of the name assigned at `from` is an argument of
+/// `echo`, `printf` or `sleep`, outside any substitution. The stand-in is
+/// written into each place the name expands, so a use by any other program,
+/// `n=$(( $(nproc) )); cat "$n"`, would be judged with a number the shell
+/// does not compute. A use inside arithmetic names the variable without a
+/// `$`, so every word that spells the name counts as a use.
+fn uses_printed(
+    chars: &[char],
+    spans: &[ShellCommandSubstitution],
+    from: usize,
+    close: usize,
+) -> bool {
+    let word = |at: usize| {
+        chars
+            .get(at)
+            .is_some_and(|c| *c == '_' || c.is_ascii_alphanumeric())
+    };
+    let length = (from..chars.len()).take_while(|&at| word(at)).count();
+    let name = &chars[from..from + length];
+    (close + 1..chars.len().saturating_sub(length - 1)).all(|at| {
+        chars[at..at + length] != *name
+            || at.checked_sub(1).is_some_and(word)
+            || word(at + length)
+            || (!spans.iter().any(|span| span.start <= at && at < span.end)
+                && printed(chars, spans, at))
+    })
 }
 
 /// Programs that only print or wait on the number they are given.
 const RECEIVERS: [&str; 3] = ["echo", "printf", "sleep"];
 
-/// Whether the arithmetic at `open` is an argument of `echo`, `printf` or
+/// Whether the word at `open` is an argument of `echo`, `printf` or
 /// `sleep`. Any other program, an extension's among them, could judge the
 /// number itself, and the stand-in is not the number the shell computes.
 fn printed(chars: &[char], spans: &[ShellCommandSubstitution], open: usize) -> bool {

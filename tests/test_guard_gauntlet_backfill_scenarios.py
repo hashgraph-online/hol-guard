@@ -159,6 +159,9 @@ def test_every_listed_command_exits_cleanly(tmp_path: Path, scenario_id: str) ->
         for program in ("pgrep", "ps"):
             if shutil.which(program) is None:
                 pytest.skip(f"needs {program}")
+    # `nproc` is GNU coreutils: macOS ships it only with Homebrew coreutils.
+    if any("nproc" in command for command in scenario.commands) and shutil.which("nproc") is None:
+        pytest.skip("needs nproc")
     # A case that polls GitHub reads the fixture's recording `gh` stand-in, as
     # the live runner's PATH does, and must reach it.
     calls_gh = any("gh " in command for command in scenario.commands)

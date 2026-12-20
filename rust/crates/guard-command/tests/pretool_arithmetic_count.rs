@@ -98,6 +98,10 @@ fn arithmetic_over_other_output_is_not_allowed() {
         "echo $(( $(ps -o ppid= -p $PPID) ))",
         "X=$(( $(nproc) )) gh pr merge 17",
         r#"X="$(( $(date +%s) ))" gh pr merge 17"#,
+        // A name in the arithmetic holds text Bash evaluates, subscripts
+        // and the substitutions in them included.
+        "echo $(( $(nproc) + x ))",
+        "echo $(( $(ls | wc -l) * scale ))",
     ] {
         for harness in HARNESSES {
             let decided = action(&home, &project, harness, command);
