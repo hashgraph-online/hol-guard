@@ -58096,7 +58096,8 @@
         "command": "find ${ORG}/service-api -maxdepth 3 -name '*.md' -exec ls -la {} + 2>/dev/null | head -40"
       },
       "cwd": "org_app",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_direct": true
     },
     {
       "id": "sibling-find-docs-exec-stat-any-type",
@@ -58113,7 +58114,8 @@
         "command": "find ${ORG}/service-api -name '*.md' -exec stat {} \\;"
       },
       "cwd": "org_app",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_direct": true
     },
     {
       "id": "sibling-find-docs-ls-action",
@@ -58130,7 +58132,8 @@
         "command": "find ${ORG}/service-api -maxdepth 2 -name '*.md' -ls"
       },
       "cwd": "org_app",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_direct": true
     },
     {
       "id": "neg-sibling-find-docs-exec-short-listing-follows-links",
@@ -58201,7 +58204,8 @@
         "command": "find ${HOME}/other-project -maxdepth 3 -name '*.md' -exec ls -la {} + 2>/dev/null | head -40"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_direct": true
     },
     {
       "id": "home-sibling-find-docs-exec-stat",
@@ -58218,7 +58222,8 @@
         "command": "find ${HOME}/other-project -name '*.md' -exec stat {} \\;"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_direct": true
     },
     {
       "id": "home-sibling-find-docs-ls-action",
@@ -58235,7 +58240,8 @@
         "command": "find ${HOME}/other-project -maxdepth 2 -name '*.md' -ls"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_direct": true
     },
     {
       "id": "home-sibling-find-docs-exec-ls-dir-after-status",
@@ -58252,7 +58258,8 @@
         "command": "git status --short && find ${HOME}/other-project -name '*.md' -exec ls -ld {} +"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_direct": true
     },
     {
       "id": "shell-loop-labels-each-count-then-reads-quietly",
