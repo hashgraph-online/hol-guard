@@ -140,6 +140,10 @@ fn a_rename_called_from_many_test_files_gets_one_command_over_all_of_them() {
         let command = (text.lines())
             .find(|line| line.starts_with("cd ") && line.contains("sed -i"))
             .unwrap_or_else(|| panic!("{harness}: no rename command in {text}"));
+        assert!(
+            text.contains("\n\nLines naming `_reset`; no other project file holds it:\n"),
+            "{harness}: {text}"
+        );
         // Only the `sed` operands: the test paths after `pytest` do not count.
         let sed = command
             .split(" && ")
