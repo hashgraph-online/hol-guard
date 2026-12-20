@@ -136,8 +136,8 @@ fn without_package_shims(search_path: &str, workspace: &Path, rm_guard: bool) ->
         .split(':')
         .filter(|entry| {
             let entry = Path::new(entry);
-            !is_guard_package_shim(entry, workspace)
-                && !(rm_guard && is_harness_rm_guard(entry, workspace))
+            let rm_stand_in = rm_guard && is_harness_rm_guard(entry, workspace);
+            !(is_guard_package_shim(entry, workspace) || rm_stand_in)
         })
         .collect::<Vec<_>>()
         .join(":")
