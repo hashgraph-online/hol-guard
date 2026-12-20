@@ -23,7 +23,7 @@ from ci.gauntlet.backfill_fixtures import (
     WORKTREE_CONFIG_CASE,
 )
 from ci.gauntlet.catalog import load_catalog
-from ci.gauntlet.fixtures import create_fixture
+from ci.gauntlet.fixtures import create_fixture, scratch_checkout
 from ci.gauntlet.nested_package_fixtures import NESTED_PACKAGE_CASES
 from ci.gauntlet.review_fixtures import recorded_gh_calls
 
@@ -39,6 +39,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-loops-over-a-folder-variable",
     "omp-native-shell-enters-skill-folder-then-reads",
     "omp-native-shell-reports-a-kept-exit-status",
+    "omp-native-ls-long-listing-of-shared-temp-patterns",
     "omp-native-ls-missing-name-in-sibling-hidden-folder",
     "omp-native-missing-file-fallback-then-cd-subfolder-status",
     "omp-native-route-folder-bracket-name-reads",
@@ -149,7 +150,12 @@ def test_every_listed_command_exits_cleanly(tmp_path: Path, scenario_id: str) ->
     # A space in the fixture path checks the quoting the live runner applies.
     fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
     scenario = SCENARIOS[scenario_id].render(
-        {"home": str(fixture.home), "workspace": str(fixture.workspace), "root": str(fixture.root)}
+        {
+            "home": str(fixture.home),
+            "workspace": str(fixture.workspace),
+            "root": str(fixture.root),
+            "scratch": str(scratch_checkout(fixture.root)),
+        }
     )
     if any("pgrep" in command for command in scenario.commands):
         for program in ("pgrep", "ps"):
