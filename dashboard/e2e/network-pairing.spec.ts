@@ -79,7 +79,7 @@ test("a rejected Welcome offers a new request without retrying membership", asyn
     expires_at: "2099-01-01T00:00:00Z", owner_fingerprint_sha256: "a".repeat(64),
     signature: "test", mls_welcome: "test", mls_ratchet_tree: "tree", mls_material_signature: "test",
   }));
-  await page.getByLabel("The full owner fingerprint matches.").check();
+  await page.getByLabel("Every group matches the owner’s code.").check();
   await button("Join verified Cluster").click();
   await expect(page.getByText(/Each request works once/)).toBeVisible();
   await button("Create join request").click();
@@ -122,7 +122,7 @@ test("local request export, bounded reply, expiration and discard never join imp
     signature: "test", mls_welcome: "test", mls_ratchet_tree: "tree", mls_material_signature: "test",
   }));
   await input.setInputFiles(invite);
-  const confirm = page.getByLabel("The full owner fingerprint matches.");
+  const confirm = page.getByLabel("Every group matches the owner’s code.");
   const join = page.getByRole("button", { name: "Join verified Cluster" });
   await expect(join).toBeDisabled();
   await confirm.check();
@@ -192,7 +192,7 @@ for (const action of ["join", "creation", "creation after returning", "creation 
       expires_at: "2099-01-01T00:00:00Z", owner_fingerprint_sha256: "a".repeat(64),
       signature: "test", mls_welcome: "test", mls_ratchet_tree: "tree", mls_material_signature: "test",
     })));
-    await page.getByLabel("The full owner fingerprint matches.").check();
+    await page.getByLabel("Every group matches the owner’s code.").check();
   } else await page.getByLabel("Cluster name", { exact: true }).fill("Saved team");
   const submit = button(joining ? "Join verified Cluster" : "Create Cluster");
   const pending = page.waitForRequest(endpoint);
@@ -281,7 +281,9 @@ test("checking a queued invite preserves its reply route across a profile mismat
     await openEnabledNetworks(member);
     const request = { key_package: "fixture_package", relay_uaid: "uaid:first" };
     const replyRoute = { device: "owner", owner: "uaid:second", recipient: request.relay_uaid, signature: "proof" };
-    await member.route("**/v1/agent-network/status", route => route.fulfill({ json: { enabled: true, networks: 0 } }));
+    await member.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+      enabled: true, networks: 0, enrollment_auth: "cloud_dpop_v1",
+    } }));
     await member.route("**/v1/agent-network/key-package", route => route.fulfill({ json: request }));
     let invitation: unknown = null;
     let checks = 0;
@@ -330,17 +332,33 @@ test("checking a queued invite preserves its reply route across a profile mismat
     await page.getByLabel("The full request code matches.").check();
     await approve.click();
     await expect(page.getByText(/Encrypted invite queued/)).toBeVisible();
+    const ownerCode = page.getByText("dddd ".repeat(16).trim(), { exact: true });
+    await expect(ownerCode).toBeVisible();
     await check.click();
     await expect(member.getByText(/Unverified Cluster/)).toBeVisible();
     expect(checks).toBe(6);
+    const heading = member.getByRole("heading", { name: "Check the owner’s code" });
+    await expect(heading).toBeFocused();
+    const code = member.locator("code").filter({ hasText: await ownerCode.innerText() });
+    const setup = member.getByRole("button", { name: "Set up or manage profiles" });
+    for (const width of [320, 375, 1280]) {
+      await member.setViewportSize({ width, height: 812 });
+      await expect.poll(() => code.evaluate(el => el.clientWidth)).toBeGreaterThanOrEqual(200);
+      await expect(code).toBeVisible();
+      await expect(setup).toBeVisible();
+      expect(await code.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      expect((await code.boundingBox())!.y).toBeLessThan((await setup.boundingBox())!.y);
+    }
     const join = member.getByRole("button", { name: "Join verified Cluster" });
     await expect(join).toBeDisabled();
     await member.route("**/v1/agent-network/join", route => {
       expect(route.request().postDataJSON().reply_route).toEqual(replyRoute);
       return route.fulfill({ status: 409, json: { error: "network_reply_profile_mismatch" } });
     });
-    const confirm = member.getByLabel("The full owner fingerprint matches.");
-    await confirm.check();
+    const confirm = member.getByLabel("Every group matches the owner’s code.");
+    await member.keyboard.press("Tab");
+    await expect(confirm).toBeFocused();
+    await member.keyboard.press("Space");
     await join.click();
     await expect(member.getByText(/Reconnect the profile/)).toBeVisible();
     await expect(confirm).not.toBeChecked();
