@@ -471,6 +471,16 @@ pub(super) fn run() -> Result<(), String> {
             let response = windows_private_state::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        #[cfg(windows)]
+        [command, flag]
+            if command == windows_private_state::resident::LEGACY_ACK_DRIVER_COMMAND
+                && flag == "--stdio" =>
+        {
+            windows_private_state::resident::run_legacy_ack_driver(
+                io::stdin().lock(),
+                io::stdout().lock(),
+            )
+        }
         [command, flag] if onefile_extraction_reclaim::is_command(command) && flag == "--stdin" => {
             let response = onefile_extraction_reclaim::run_command(io::stdin().lock())?;
             write_bytes_response(&response)

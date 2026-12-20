@@ -245,7 +245,7 @@ def test_expired_hook_deadline_skips_overlay_probes(tmp_path: Path, monkeypatch:
     monkeypatch.setattr(readiness, "_resident_request", unexpected_probe)
     try:
         assert worker.prepare_workspace_policy(nested, deadline=time.monotonic() - 1.0) is None
-        assert publisher.workspace_policy_pending(nested)
+        assert not publisher.workspace_policy_pending(nested)
     finally:
         publisher.close()
 

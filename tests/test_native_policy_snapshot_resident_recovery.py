@@ -148,7 +148,7 @@ def test_a_resident_that_never_comes_back_stops_being_revived(tmp_path: Path) ->
             publisher._record_error("native_client_timed_out")
         deadline = time.monotonic() + 2.0
         while len(calls) < RESIDENT_REVIVE_MAX_ATTEMPTS and time.monotonic() < deadline:
-            time.sleep(0.01)
+            time.sleep(max(0, deadline - time.monotonic()))
         time.sleep(0.2)
         assert len(calls) == RESIDENT_REVIVE_MAX_ATTEMPTS
 
@@ -160,7 +160,7 @@ def test_a_resident_that_never_comes_back_stops_being_revived(tmp_path: Path) ->
             publisher._record_error("native_client_timed_out")
         deadline = time.monotonic() + 2.0
         while len(calls) == RESIDENT_REVIVE_MAX_ATTEMPTS and time.monotonic() < deadline:
-            time.sleep(0.01)
+            time.sleep(max(0, deadline - time.monotonic()))
         assert len(calls) == RESIDENT_REVIVE_MAX_ATTEMPTS + 1
     finally:
         publisher.close()
@@ -206,7 +206,7 @@ def test_a_revival_that_fails_or_does_not_help_is_logged(tmp_path: Path, caplog:
             while time.monotonic() < deadline and not (
                 "did not bring the resident back" in caplog.text and "revival failed: OSError" in caplog.text
             ):
-                time.sleep(0.01)
+                time.sleep(max(0, deadline - time.monotonic()))
         assert "did not bring the resident back" in caplog.text
         assert "revival failed: OSError" in caplog.text
     finally:
@@ -317,10 +317,6 @@ def test_publisher_recovers_after_failures_and_clears_the_streak(
 
 
 def test_waiting_hook_does_not_sit_out_the_publisher_backoff(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
-        lambda *_args: True,
-    )
     # Without a nudge the publisher backs off for five seconds after the first
     # failure, longer than the hook is willing to wait.
     publisher, calls = _publisher_with_flaky_resident(tmp_path, monkeypatch, failures=2, poll_interval_seconds=5.0)
@@ -368,7 +364,7 @@ class _StuckPublisher:
 
     def wait_until_ready(self, deadline: float, **_kwargs: object) -> bool:
         self.waits.append(deadline)
-        time.sleep(0.01)
+        time.sleep(max(0, deadline - time.monotonic()))
         return False
 
     def current_snapshot_binding(self) -> None:
@@ -379,8 +375,6 @@ class _StuckPublisher:
 
 
 def test_closed_publisher_does_not_spin_during_hook_readiness() -> None:
-    from codex_plugin_scanner.guard.hook_review.hook_worker_readiness import _wait_nudging_publisher
-
     class Retired:
         closed = True
         last_error = None
@@ -397,19 +391,21 @@ def test_closed_publisher_does_not_spin_during_hook_readiness() -> None:
 
     retired = Retired()
     started = time.monotonic()
-    _wait_nudging_publisher(retired, retired.wait_until_ready, started + 30.0, workspace=None, pending=False)
+    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=retired, store=None)
+    assert prepare_workspace_policy(worker, None, deadline=started + 2.0, now=started) is None
     assert retired.nudges == retired.waits == 0
     assert time.monotonic() - started < 1.0
 
 
 def test_publisher_retired_while_waiting_stops_without_busy_spin() -> None:
-    from codex_plugin_scanner.guard.hook_review.hook_worker_readiness import _wait_nudging_publisher
-
     class Retiring:
         closed = False
         last_error = None
         nudges = 0
         waits = 0
+
+        def start(self) -> None:
+            return None
 
         def nudge_retry(self) -> bool:
             self.nudges += 1
@@ -422,16 +418,13 @@ def test_publisher_retired_while_waiting_stops_without_busy_spin() -> None:
 
     retiring = Retiring()
     started = time.monotonic()
-    _wait_nudging_publisher(retiring, retiring.wait_until_ready, started + 30.0, workspace=None, pending=False)
+    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=retiring, store=None)
+    assert prepare_workspace_policy(worker, None, deadline=started + 2.0, now=started) is None
     assert retiring.nudges == retiring.waits == 1
     assert time.monotonic() - started < 1.0
 
 
 def test_repeated_resident_failures_fail_the_hook_fast(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
-        Mock(side_effect=[False]),
-    )
     publisher = _StuckPublisher(streak=4)
     worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher, store=None)
     started = time.monotonic()
@@ -446,10 +439,6 @@ def test_repeated_resident_failures_fail_the_hook_fast(tmp_path: Path, monkeypat
 def test_first_resident_failures_are_waited_for_within_the_deadline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
-        Mock(side_effect=[True]),
-    )
     publisher = _StuckPublisher(streak=1)
     worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher, store=None)
     started = time.monotonic()
@@ -459,14 +448,9 @@ def test_first_resident_failures_are_waited_for_within_the_deadline(
 
     assert len(publisher.waits) >= 1
     assert max(publisher.waits) <= deadline
-    assert time.monotonic() >= deadline
 
 
 def test_wait_gives_up_when_the_failures_repeat_midway(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
-        Mock(side_effect=[True, False]),
-    )
     publisher = _StuckPublisher(streak=1)
     original_wait = publisher.wait_until_ready
 

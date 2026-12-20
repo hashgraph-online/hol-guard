@@ -94,7 +94,6 @@ def test_v1_readiness_uses_the_native_driver_without_replaying_publication(
     monkeypatch.setattr(readiness, "native_runtime_status", Mock(return_value=status))
     observation = Mock(return_value={**facts, "workspace_convergence": {"remaining_ms": 900}})
     monkeypatch.setattr(readiness, "observe_direct_workspace", observation)
-    monkeypatch.setattr(readiness, "_wait_for_workspace_publication", Mock(side_effect=AssertionError))
 
     def drive(executable, expires, observe, _binding_ready, _initial):
         assert (executable, expires) == (runtime, deadline)
@@ -103,9 +102,7 @@ def test_v1_readiness_uses_the_native_driver_without_replaying_publication(
 
     monkeypatch.setattr(readiness, "run_workspace_driver", drive)
 
-    assert (
-        readiness.workspace_readiness_facts(worker, tmp_path, deadline=deadline, now=now, include_proof=True) == facts
-    )
+    assert readiness.workspace_readiness_facts(worker, tmp_path, deadline=deadline, include_proof=True) == facts
     observation.assert_called_once_with(worker, tmp_path, {"action": "begin"}, deadline=deadline, for_readiness=True)
     assert binding.call_count == (1 if outcome == "ready" else 2)
 
@@ -124,18 +121,24 @@ def test_direct_workspace_reuses_a_settled_binding_without_launching_a_planner(t
     current_binding.assert_called_once_with(tmp_path, include_proof=True, established_only=True)
 
 
-def test_timed_hook_uses_existing_publisher_wait_without_standalone_planner(tmp_path: Path, monkeypatch) -> None:
+def test_missing_driver_never_uses_a_home_ack_for_an_unproven_workspace(tmp_path: Path, monkeypatch) -> None:
     binding = {"generation": 42}
-    publisher = SimpleNamespace(guard_home=tmp_path / "guard-home", current_snapshot_binding=Mock(return_value=binding))
+    publisher = SimpleNamespace(
+        guard_home=tmp_path / "guard-home",
+        current_snapshot_binding=Mock(return_value=binding),
+        wait_until_ready=Mock(side_effect=AssertionError),
+        register_workspace=Mock(side_effect=AssertionError),
+        current_covered_workspace_binding=Mock(return_value=None),
+    )
     worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
-    wait = Mock(return_value=True)
-    monkeypatch.setattr(readiness, "_wait_for_workspace_publication", wait)
-    monkeypatch.setattr(readiness, "converge_direct_workspace", Mock(side_effect=AssertionError))
+    monkeypatch.setattr(convergence, "workspace_driver_path", Mock(return_value=None))
+    monkeypatch.setattr(convergence, "native_runtime_status", Mock(return_value=object()))
+    now = time.monotonic()
 
-    now = readiness.time.monotonic()
-    deadline = now + 1.0
-    assert readiness.prepare_workspace_policy(worker, tmp_path, now=now, deadline=deadline) == binding
-    wait.assert_called_once_with(worker, tmp_path, now=now, deadline=deadline)
+    assert readiness.prepare_workspace_policy(worker, tmp_path, now=now, deadline=now + 1) is None
+    publisher.current_snapshot_binding.assert_not_called()
+    publisher.wait_until_ready.assert_not_called()
+    publisher.register_workspace.assert_not_called()
 
 
 def test_timed_hook_uses_verified_driver_for_existing_publisher(tmp_path: Path, monkeypatch) -> None:
@@ -151,7 +154,6 @@ def test_timed_hook_uses_verified_driver_for_existing_publisher(tmp_path: Path, 
     read_binding = Mock(side_effect=[None, None, binding])
     monkeypatch.setattr(publisher, "current_covered_workspace_binding", read_binding)
     worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
-    monkeypatch.setattr(readiness, "_wait_for_workspace_publication", Mock(side_effect=AssertionError))
     monkeypatch.setattr(convergence, "native_runtime_status", Mock(side_effect=AssertionError))
     step = Mock(return_value={})
     monkeypatch.setattr(readiness, "workspace_readiness_step", step)
@@ -184,7 +186,6 @@ def test_direct_workspace_binding_after_the_driver_finishes(tmp_path: Path, monk
         return outcome
 
     monkeypatch.setattr(readiness, "converge_direct_workspace", converge)
-    monkeypatch.setattr(readiness, "_wait_for_workspace_publication", Mock(side_effect=AssertionError))
 
     now = readiness.time.monotonic()
     deadline = now + 1
@@ -198,224 +199,3 @@ def test_direct_workspace_binding_after_the_driver_finishes(tmp_path: Path, monk
     else:
         assert result is None
         current_binding.assert_called_once_with(tmp_path, include_proof=True, established_only=True)
-
-
-def test_native_admission_posture_is_transported_to_rust(monkeypatch, tmp_path: Path) -> None:
-    publisher = SimpleNamespace(guard_home=tmp_path / "guard-home", current_runtime_status=lambda: object())
-    requests: list[dict[str, object]] = []
-    call_options: dict[str, object] = {}
-
-    def resident_request(**kwargs: object) -> dict[str, object]:
-        call_options.update(kwargs)
-        request = kwargs["request"]
-        assert isinstance(request, dict)
-        requests.append(request)
-        return {
-            "schema": "guard-hook-policy-admission-result.v1",
-            "result": {
-                "request_id": request["request_id"],
-                "wait_for_ack": False,
-            },
-        }
-
-    monkeypatch.setattr(readiness, "_resident_request", resident_request)
-
-    assert (
-        readiness._native_wait_for_ack(publisher, "native_client_timed_out", 4, readiness.time.monotonic() + 1.0)
-        is False
-    )
-    assert requests[0]["schema"] == "guard-hook-policy-admission-request.v1"
-    assert requests[0]["last_error"] == "native_client_timed_out"
-    assert requests[0]["resident_failure_streak"] == 4
-    assert call_options["diagnostic"] is True
-    assert isinstance(call_options["timeout_seconds"], float)
-    assert 0 < call_options["timeout_seconds"] <= 0.1
-
-
-def test_missing_resident_admission_uses_standalone_rust_posture(tmp_path: Path, monkeypatch) -> None:
-    publisher = SimpleNamespace(guard_home=tmp_path / "guard-home", current_runtime_status=lambda: object())
-    monkeypatch.setattr(readiness, "_resident_request", lambda **_kwargs: None)
-    monkeypatch.setattr(
-        readiness,
-        "runtime_answer",
-        lambda _feature, _command, request, **_kwargs: {
-            "result": {"request_id": request["request_id"], "wait_for_ack": False}
-        },
-    )
-
-    assert (
-        readiness._native_wait_for_ack(publisher, "native_client_timed_out", 1, readiness.time.monotonic() + 1.0)
-        is False
-    )
-
-
-def test_expired_resident_probe_still_uses_bounded_standalone_posture(monkeypatch, tmp_path: Path) -> None:
-    publisher = type("Publisher", (), {"guard_home": tmp_path / "guard-home"})()
-    clock = SimpleNamespace(now=0.0)
-    standalone_deadlines: list[float] = []
-
-    def monotonic() -> float:
-        return clock.now
-
-    def status(*, deadline_monotonic: float) -> object:
-        assert deadline_monotonic == 0.05
-        clock.now = 0.06
-        return object()
-
-    def resident_request(**_kwargs: object) -> dict[str, object]:
-        raise AssertionError("resident request exceeded its sub-deadline")
-
-    def runtime_answer(_feature: str, _command: str, request: dict[str, object], **kwargs: object) -> dict[str, object]:
-        assert isinstance(kwargs["deadline"], float)
-        standalone_deadlines.append(kwargs["deadline"])
-        return {"result": {"request_id": request["request_id"], "wait_for_ack": False}}
-
-    monkeypatch.setattr(readiness.time, "monotonic", monotonic)
-    monkeypatch.setattr(readiness, "native_runtime_status", status)
-    monkeypatch.setattr(readiness, "_resident_request", resident_request)
-    monkeypatch.setattr(readiness, "runtime_answer", runtime_answer)
-
-    assert readiness._native_wait_for_ack(publisher, "native_client_timed_out", 1, 0.1) is False
-    assert standalone_deadlines == [0.1]
-
-
-def test_wait_loop_honors_rust_fail_fast_posture_before_first_ack(monkeypatch) -> None:
-    class Publisher:
-        closed = False
-        last_error = "native_policy_snapshot_ack_mismatch"
-
-        def __init__(self) -> None:
-            self.waits = 0
-            self.nudges = 0
-
-        def nudge_retry(self) -> bool:
-            self.nudges += 1
-            return True
-
-        def wait_until_ready(self, _deadline: float) -> bool:
-            self.waits += 1
-            return False
-
-        def resident_failure_streak(self) -> int:
-            return 0
-
-        def current_runtime_status(self) -> None:
-            return None
-
-    publisher = Publisher()
-    calls: list[object] = []
-
-    def native_wait(*args: object) -> bool:
-        calls.append(args)
-        return False
-
-    monkeypatch.setattr(readiness, "_native_wait_for_ack", native_wait)
-
-    readiness._wait_nudging_publisher(
-        publisher,
-        publisher.wait_until_ready,
-        readiness.time.monotonic() + 1.0,
-        workspace=None,
-        pending=False,
-    )
-
-    assert publisher.nudges == 2
-    assert publisher.waits == 1
-    assert len(calls) == 1
-
-
-def test_undecidable_initial_timeout_does_not_recreate_python_wait_policy(monkeypatch) -> None:
-    class Publisher:
-        _publish_native_policy = True
-        last_error = "native_client_timed_out"
-        guard_home = Path("guard-home")
-
-        def __init__(self) -> None:
-            self.waits = 0
-            self.nudges = 0
-
-        def start(self) -> None:
-            return
-
-        def register_workspace(self, *_args: object, **_kwargs: object) -> bool:
-            return False
-
-        def current_snapshot_binding(self) -> None:
-            return None
-
-        def current_snapshot(self) -> None:
-            return None
-
-        def resident_failure_streak(self) -> int:
-            return 0
-
-        def nudge_retry(self) -> bool:
-            self.nudges += 1
-            return True
-
-        def wait_until_ready(self, *_args: object, **_kwargs: object) -> bool:
-            self.waits += 1
-            return False
-
-    publisher = Publisher()
-    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher, store=None)
-    monkeypatch.setattr(convergence, "native_runtime_status", lambda **_: SimpleNamespace(capabilities=None))
-    monkeypatch.setattr(readiness, "_native_wait_for_ack", lambda *_args: None)
-
-    readiness.prepare_workspace_policy(
-        worker,
-        None,
-        deadline=readiness.time.monotonic() + 1.0,
-        now=readiness.time.monotonic(),
-    )
-
-    assert publisher.waits == 0
-    assert publisher.nudges == 1
-
-
-def test_missing_decision_for_transient_publication_never_starts_a_wait(monkeypatch) -> None:
-    publisher = Mock(last_error="native_policy_snapshot_resident_changed", closed=False)
-    publisher.current_snapshot_binding.return_value = None
-    publisher.current_snapshot.return_value = None
-    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher)
-    monkeypatch.setattr(readiness, "runtime_answer", lambda *_args, **_kwargs: None)
-    now = readiness.time.monotonic()
-    assert readiness.prepare_workspace_policy(worker, None, deadline=now + 1, now=now) is None
-    publisher.wait_until_ready.assert_not_called()
-    publisher.nudge_retry.assert_called_once()
-
-
-def test_changed_error_requires_new_decision_even_with_same_streak(monkeypatch) -> None:
-    publisher = Mock(last_error="native_policy_snapshot_expired", closed=False)
-    publisher.resident_failure_streak.return_value = 0
-    admission = Mock(return_value=None)
-    monkeypatch.setattr(readiness, "_native_wait_for_ack", admission)
-
-    def wait(_deadline: float) -> bool:
-        if publisher.nudge_retry.call_count == 2:
-            publisher.last_error = "native_approval_authority_busy"
-        return False
-
-    deadline = readiness.time.monotonic() + 1
-    readiness._wait_nudging_publisher(
-        publisher, wait, deadline, workspace=None, pending=False, authorized=("native_policy_snapshot_expired", 0)
-    )
-    admission.assert_called_once_with(publisher, "native_approval_authority_busy", 0, deadline)
-    assert publisher.nudge_retry.call_count == 3
-
-
-def test_failed_renewal_uses_current_ack_without_probing(monkeypatch) -> None:
-    publisher = Mock(last_error="native_client_timed_out", closed=False)
-    publisher.workspace_admissible_without_overlay.return_value = False
-    publisher.workspace_policy_pending.return_value = False
-    publisher.current_snapshot_binding.return_value = {"generation": 42}
-    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher)
-    admission = Mock(return_value=False)
-    monkeypatch.setattr(readiness, "_native_wait_for_ack", admission)
-    now = readiness.time.monotonic()
-    assert readiness.prepare_workspace_policy(worker, None, deadline=now + 1, now=now) == {"generation": 42}
-    admission.assert_not_called()
-    publisher.workspace_policy_pending.return_value = True
-    assert readiness.prepare_workspace_policy(worker, None, deadline=now + 1, now=now) is None
-    admission.assert_called_once()
-    publisher.wait_until_ready.assert_not_called()

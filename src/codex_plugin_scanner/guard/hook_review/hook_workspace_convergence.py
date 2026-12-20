@@ -21,7 +21,7 @@ def converge_direct_workspace(
     binding_after_loss: Callable[[], bool] | None = None,
     runtime_status: NativeRuntimeStatus | None = None,
     cold_start: bool = False,
-) -> Literal["unsupported", "refused", "acknowledged"]:
+) -> Literal["refused", "acknowledged"]:
     """Carry the driver's outcome back to the publisher."""
 
     # On a cold hook, publication can progress while the runtime is probed.
@@ -33,7 +33,7 @@ def converge_direct_workspace(
     )
     executable = workspace_driver_path(status, deadline=deadline)
     if executable is None:
-        return "unsupported"
+        return "acknowledged" if binding_after_loss is not None and binding_after_loss() else "refused"
     outcome = run_workspace_driver(executable, deadline, observe, binding_ready, initial)
     if outcome in ("acknowledged", "refused"):
         return outcome

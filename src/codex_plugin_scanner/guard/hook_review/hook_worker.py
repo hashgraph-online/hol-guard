@@ -297,9 +297,7 @@ class HookWorker(HookWorkerNativeMixin):
         )
 
     def workspace_readiness_facts(self, workspace: Path, *, deadline: float, include_proof: bool) -> dict[str, object]:
-        return workspace_readiness_facts(
-            self, workspace, deadline=deadline, now=time.monotonic(), include_proof=include_proof
-        )
+        return workspace_readiness_facts(self, workspace, deadline=deadline, include_proof=include_proof)
 
     def _native_policy_snapshot(
         self,

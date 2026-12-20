@@ -374,10 +374,14 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::windows_hook_readiness_lease::FEATURE,
     #[cfg(windows)]
     crate::windows_private_state::PREPARE_ACK_FEATURE,
+    #[cfg(windows)]
+    crate::windows_private_state::LEGACY_ACK_RETIREMENT_FEATURE,
     "native-windows-private-directory-v1",
     crate::windows_private_state::resident::FEATURE,
     #[cfg(windows)]
     crate::windows_private_state::resident::ACK_RETIREMENT_FEATURE,
+    #[cfg(windows)]
+    crate::windows_private_state::resident::LEGACY_ACK_DRIVER_FEATURE,
     "native-device-key-metadata-v1",
     "native-cloud-actions-connect-v1",
     crate::cloud_actions_connect::offline::FEATURE,

@@ -103,10 +103,9 @@ class WindowsAckPublication:
         deadline_monotonic: float | None = None,
     ) -> None:
         if publication is not None:
-            from .native_policy_snapshot_constants import NativePolicySnapshotError
             from .native_policy_snapshot_windows_atomic import retire_windows_evidence_ack
 
-            if retire_windows_evidence_ack(
+            retire_windows_evidence_ack(
                 guard_home,
                 path,
                 publication,
@@ -114,18 +113,13 @@ class WindowsAckPublication:
                 attempted=self._attempted,
                 written=self._written,
                 deadline_monotonic=deadline_monotonic,
-            ):
-                return
-            try:
-                self._withdraw_evidence(guard_home, path, publication, deadline_monotonic=deadline_monotonic)
-            except NativePolicySnapshotError as error:
-                if previous_publication is None or str(error) != "direct_hook_evidence_consumer_stale":
-                    raise
-                self._withdraw_evidence(guard_home, path, previous_publication, deadline_monotonic=deadline_monotonic)
+            )
             return
         if self._attempted is None and self._written is None:
             if target is not None:
-                unlink_windows_ack(guard_home, path, target=target, deadline_monotonic=deadline_monotonic)
+                from .native_policy_snapshot_windows_atomic import retire_legacy_windows_ack
+
+                retire_legacy_windows_ack(guard_home, path, target, deadline_monotonic=deadline_monotonic)
             return
         try:
             if self._attempted is not None:
@@ -133,29 +127,6 @@ class WindowsAckPublication:
         finally:
             if self._written is not None:
                 unlink_windows_ack(guard_home, path, expected=self._written[0], deadline_monotonic=deadline_monotonic)
-
-    def _withdraw_evidence(
-        self, guard_home: Path, path: Path, publication: str, *, deadline_monotonic: float | None
-    ) -> None:
-        from .native_policy_snapshot_constants import NativePolicySnapshotError
-        from .native_policy_snapshot_windows_atomic import withdraw_windows_evidence_ack
-
-        for entry in (self._attempted, self._written):
-            if entry is None:
-                continue
-            expected, owner = entry
-            if owner != publication:
-                unlink_windows_ack(
-                    guard_home, path, expected=expected, resident_only=True, deadline_monotonic=deadline_monotonic
-                )
-            elif withdraw_windows_evidence_ack(
-                guard_home, path, publication, expected, deadline_monotonic=deadline_monotonic
-            ):
-                return
-        if not withdraw_windows_evidence_ack(
-            guard_home, path, publication, None, deadline_monotonic=deadline_monotonic
-        ):
-            raise NativePolicySnapshotError("native_windows_evidence_ack_not_withdrawn")
 
 
 def write_windows_ack(guard_home: Path, path: Path, body: bytes, *, resident_only: bool = False) -> None:
@@ -177,8 +148,7 @@ def unlink_windows_ack(
     guard_home: Path,
     path: Path,
     *,
-    expected: bytes | None = None,
-    target: tuple[int, str] | None = None,
+    expected: bytes,
     resident_only: bool = False,
     deadline_monotonic: float | None = None,
 ) -> None:
@@ -188,11 +158,8 @@ def unlink_windows_ack(
     the runtime deletes through the held parent and verified file handles.
     """
 
-    from .native_policy_snapshot_direct_lane_owner import names_target
     from .native_policy_snapshot_windows_atomic import _windows_delete_private_child
 
-    if expected is None and target is not None and not names_target(path, target):
-        return
     _windows_delete_private_child(
         directory=path.parent,
         name=path.name,

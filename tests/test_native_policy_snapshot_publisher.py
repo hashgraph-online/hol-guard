@@ -467,11 +467,6 @@ def test_prepare_workspace_policy_waits_for_transient_resident_restart_lock(
 
     wait_deadlines: list[float] = []
 
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
-        lambda *_args: True,
-    )
-
     class _Publisher:
         last_error = "native_resident_restart_budget_busy"
         ready = False
@@ -504,7 +499,7 @@ def test_prepare_workspace_policy_waits_for_transient_resident_restart_lock(
     monkeypatch.setattr(hook_worker_module, "get_native_policy_snapshot_publisher", lambda _store: _Publisher())
 
     worker = hook_worker_module.HookWorker(store=GuardStore(tmp_path / "guard-home"))
-    binding = worker.prepare_workspace_policy(tmp_path / "workspace")
+    binding = worker.prepare_workspace_policy()
 
     assert binding is not None and binding["generation"] == 2
     assert len(wait_deadlines) == 2

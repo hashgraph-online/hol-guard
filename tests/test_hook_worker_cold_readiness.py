@@ -24,8 +24,6 @@ def test_cold_hook_starts_publication_before_probing_driver(
     monkeypatch.setattr(publisher, "current_covered_workspace_binding", read_binding)
     monkeypatch.setattr(publisher, "current_snapshot_binding", Mock(return_value=binding))
     worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
-    legacy_wait = Mock(return_value=True)
-    monkeypatch.setattr(readiness, "_wait_for_workspace_publication", legacy_wait)
     now = time.monotonic()
     deadline = now + owner._NATIVE_POLICY_READY_TIMEOUT_SECONDS
     requested_deadline = deadline if caller_deadline else None
@@ -61,12 +59,12 @@ def test_cold_hook_starts_publication_before_probing_driver(
     monkeypatch.setattr(convergence, "native_runtime_status", runtime_status)
     monkeypatch.setattr(convergence, "run_workspace_driver", driver)
 
+    if outcome == "unsupported":
+        monkeypatch.setattr(convergence, "workspace_driver_path", lambda *_args, **_kwargs: None)
     result = readiness.prepare_workspace_policy(worker, tmp_path, now=now, deadline=requested_deadline)
-    assert result == (None if outcome == "unavailable" else binding)
+    assert result == (binding if outcome == "acknowledged" else None)
     if outcome == "unsupported":
         driver.assert_not_called()
-        legacy_wait.assert_called_once_with(worker, tmp_path, now=now, deadline=requested_deadline)
     else:
         driver.assert_called_once()
         assert steps == [{"action": "begin"}, {"action": "wait", "wait_ms": 10}]
-        legacy_wait.assert_not_called()

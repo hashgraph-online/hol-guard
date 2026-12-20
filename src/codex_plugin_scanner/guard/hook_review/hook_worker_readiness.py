@@ -5,11 +5,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
-from uuid import uuid4
 
-from ..mdm.runtime_request import runtime_answer
-from ..native_execution import _resident_request
-from ..native_policy_snapshot_resident_recovery import RESIDENT_NUDGE_MIN_INTERVAL_SECONDS
 from ..native_runtime import NativeRuntimeStatus, native_runtime_status
 from .hook_workspace_convergence import converge_direct_workspace
 from .hook_workspace_driver import run_workspace_driver, workspace_driver_path
@@ -22,181 +18,6 @@ def _resident_streak(publisher: Any) -> int:
     reader = getattr(publisher, "resident_failure_streak", None)
     streak = reader() if callable(reader) else 0
     return streak if isinstance(streak, int) else 0
-
-
-def _native_wait_for_ack(
-    publisher: Any,
-    last_error: object,
-    resident_failure_streak: int,
-    deadline: float,
-) -> bool | None:
-    """A publication error needs an affirmative Rust decision before another wait."""
-
-    if last_error is not None and not isinstance(last_error, str):
-        return None
-    guard_home = getattr(publisher, "guard_home", None)
-    probe_started = time.monotonic()
-    if probe_started >= deadline:
-        return None
-    probe_deadline = min(deadline, probe_started + RESIDENT_NUDGE_MIN_INTERVAL_SECONDS)
-    resident_deadline = min(probe_deadline, probe_started + 0.05)
-    request_id = f"hook-policy-admission-{uuid4().hex}"
-    request: dict[str, object] = {
-        "schema": "guard-hook-policy-admission-request.v1",
-        "request_id": request_id,
-        "resident_failure_streak": resident_failure_streak,
-    }
-    if isinstance(last_error, str):
-        request["last_error"] = last_error
-    if isinstance(guard_home, Path):
-        try:
-            status_reader = getattr(publisher, "current_runtime_status", None)
-            status = cast(NativeRuntimeStatus | None, status_reader() if callable(status_reader) else None)
-            if status is None:
-                status = native_runtime_status(deadline_monotonic=resident_deadline)
-            timeout_seconds = resident_deadline - time.monotonic()
-            if timeout_seconds > 0:
-                response = _resident_request(
-                    operation="hook_policy_admission",
-                    request=request,
-                    guard_home=guard_home,
-                    timeout_seconds=timeout_seconds,
-                    required_feature="hook-policy-admission-v1",
-                    response_schema="guard-hook-policy-admission-result.v1",
-                    record_resilience=False,
-                    diagnostic=True,
-                    status=status,
-                )
-                result = response.get("result") if response is not None else None
-                if isinstance(result, dict) and result.get("request_id") == request_id:
-                    wait_for_ack = result.get("wait_for_ack")
-                    if isinstance(wait_for_ack, bool):
-                        return wait_for_ack
-        except (OSError, RuntimeError, TypeError, ValueError):
-            pass
-    try:
-        response = runtime_answer(
-            "hook-policy-admission-v1",
-            "hook-policy-admission",
-            request,
-            output_limit=64 * 1024,
-            deadline=probe_deadline,
-        )
-        result = response.get("result") if isinstance(response, dict) else None
-        if isinstance(result, dict) and result.get("request_id") == request_id:
-            wait_for_ack = result.get("wait_for_ack")
-            if isinstance(wait_for_ack, bool):
-                return wait_for_ack
-    except (OSError, RuntimeError, TypeError, ValueError):
-        pass
-    return None
-
-
-def _wait_nudging_publisher(
-    publisher: Any,
-    wait_until_ready: Any,
-    deadline: float,
-    *,
-    workspace: Path | None,
-    pending: bool,
-    authorized: tuple[object, int] | None = None,
-) -> None:
-    """Wait for the ACK while pulling the publisher's next attempt forward.
-
-    The publisher backs off between failed attempts for up to five seconds,
-    longer than a hook can wait, so a bare wait would sit out the whole budget
-    on a resident that has already come back. Waiting in short slices and
-    nudging between them lets the first attempt after recovery decide the hook.
-    The wait ends once the failures repeat: a resident that stays down answers
-    the next hook fast with advice rather than costing it the whole deadline.
-    """
-
-    nudge = publisher.nudge_retry
-    while time.monotonic() < deadline:
-        # A retired publisher returns immediately from wait_until_ready. Do
-        # not spin on its closed state for the remainder of the hook budget.
-        if getattr(publisher, "closed", False) is True:
-            return
-        _ = nudge()
-        slice_deadline = min(deadline, time.monotonic() + RESIDENT_NUDGE_MIN_INTERVAL_SECONDS)
-        ready = wait_until_ready(slice_deadline, workspace=workspace) if pending else wait_until_ready(slice_deadline)
-        if ready or time.monotonic() >= deadline:
-            return
-        if getattr(publisher, "closed", False) is True:
-            return
-        last_error = getattr(publisher, "last_error", None)
-        # The native decision is a pure function of these two observations.
-        # Reuse it only within this wait, until either observation changes.
-        state = (last_error, _resident_streak(publisher))
-        if state != authorized:
-            if last_error is not None and _native_wait_for_ack(publisher, *state, deadline) is not True:
-                if getattr(publisher, "closed", False) is not True:
-                    _ = nudge()
-                return
-            authorized = state
-
-
-def _wait_for_workspace_publication(
-    worker: HookWorker,
-    workspace: Path | None,
-    *,
-    deadline: float | None,
-    now: float,
-) -> bool:
-    """Wait on the publisher's condition and report current ACK coverage."""
-
-    from . import hook_worker as owner
-
-    workspace_pending = getattr(worker.policy_snapshot_publisher, "workspace_policy_pending", None)
-    admissible_without_overlay = getattr(worker.policy_snapshot_publisher, "workspace_admissible_without_overlay", None)
-    covered = False
-    if worker._publish_native_policy:
-        readiness_deadline = now + owner._NATIVE_POLICY_READY_TIMEOUT_SECONDS
-        if deadline is not None:
-            readiness_deadline = min(readiness_deadline, deadline)
-        register_workspace = getattr(worker.policy_snapshot_publisher, "register_workspace", None)
-        if callable(register_workspace):
-            _ = register_workspace(workspace, deadline=readiness_deadline)
-        worker.policy_snapshot_publisher.start()
-        wait_until_ready = getattr(worker.policy_snapshot_publisher, "wait_until_ready", None)
-        # A file-less directory adds no overlay, so the current ACK already
-        # carries its policy unless an unsettled ancestor overlay is about to
-        # join it. Hooks right after `cd` into it need not wait for a publish.
-        covered = bool(
-            callable(admissible_without_overlay) and admissible_without_overlay(workspace, deadline=readiness_deadline)
-        )
-        pending = not covered and callable(workspace_pending) and bool(workspace_pending(workspace))
-        last_error = getattr(worker.policy_snapshot_publisher, "last_error", None)
-        # A failed renewal can leave a usable ACK. Never spend the remaining
-        # budget probing the resident in that case. Callers re-read the binding.
-        if last_error is not None and not pending:
-            current = getattr(worker.policy_snapshot_publisher, "current_snapshot_binding", None)
-            if callable(current) and isinstance(current(), dict):
-                return covered
-        state = (last_error, _resident_streak(worker.policy_snapshot_publisher))
-        should_wait = (
-            last_error is None
-            or _native_wait_for_ack(worker.policy_snapshot_publisher, *state, readiness_deadline) is True
-        )
-        if callable(wait_until_ready) and should_wait and time.monotonic() < readiness_deadline:
-            if callable(getattr(worker.policy_snapshot_publisher, "nudge_retry", None)):
-                _wait_nudging_publisher(
-                    worker.policy_snapshot_publisher,
-                    wait_until_ready,
-                    readiness_deadline,
-                    workspace=workspace,
-                    pending=pending,
-                    authorized=state,
-                )
-            elif pending:
-                _ = wait_until_ready(readiness_deadline, workspace=workspace)
-            else:
-                _ = wait_until_ready(readiness_deadline)
-        elif callable(getattr(worker.policy_snapshot_publisher, "nudge_retry", None)):
-            # Failing fast: still ask for one more attempt, so the next hook
-            # finds the resident back if it recovered in the meantime.
-            _ = worker.policy_snapshot_publisher.nudge_retry()
-    return covered
 
 
 def _overlay_pending(worker: HookWorker, workspace: Path | None) -> bool:
@@ -246,83 +67,63 @@ def prepare_workspace_policy(
     """Prepare an ACKed workspace policy for direct Python callers."""
 
     publisher = worker.policy_snapshot_publisher
-    guard_home = getattr(publisher, "guard_home", None)
-    runtime_status = None
-    cold_start = False
-    if worker._publish_native_policy and isinstance(guard_home, Path) and not for_readiness:
-        status_reader = getattr(publisher, "workspace_planner_runtime_status", None)
-        if callable(status_reader):
-            runtime_status = cast(NativeRuntimeStatus | None, status_reader())
-            cold_start = (
-                runtime_status is None
-                and (deadline is None or deadline > now)
-                and getattr(publisher, "closed", False) is not True
-                and callable(getattr(publisher, "nudge_retry", None))
-            )
+    if not worker._publish_native_policy:
+        return _publication_binding(worker, workspace, for_readiness=for_readiness)
 
-    # The pure planner can help a pending publisher through an existing
-    # client. Only the publisher can acknowledge a policy binding.
-    if (
-        worker._publish_native_policy
-        and isinstance(guard_home, Path)
-        and (for_readiness or runtime_status is not None or cold_start)
-    ):
-        from . import hook_worker as owner
+    from . import hook_worker as owner
 
-        def acknowledged_binding(*, include_proof: bool = False) -> dict[str, object] | None:
-            # A timed hook must probe a pending workspace even if the watcher
-            # previously found it overlay-free.
-            return observed_workspace_policy_binding(
-                publisher,
-                workspace,
-                include_proof=include_proof,
-                established_only=for_readiness,
-                settled_only=not for_readiness,
-            )
-
-        established_binding = acknowledged_binding(include_proof=for_readiness)
-        if established_binding is not None:
-            return established_binding
-        readiness_deadline = now + owner._NATIVE_POLICY_READY_TIMEOUT_SECONDS
-        if deadline is not None:
-            readiness_deadline = min(readiness_deadline, deadline)
-        confirmed_binding: dict[str, object] | None = None
-
-        def confirm_binding() -> bool:
-            nonlocal confirmed_binding
-            confirmed_binding = observed_workspace_policy_binding(
-                publisher,
-                workspace,
-                include_proof=for_readiness,
-                probe_deadline=readiness_deadline,
-            )
-            return confirmed_binding is not None
-
-        def recover_observed_binding() -> bool:
-            nonlocal confirmed_binding
-            if time.monotonic() >= readiness_deadline:
-                return False
-            confirmed_binding = acknowledged_binding(include_proof=for_readiness)
-            return confirmed_binding is not None
-
-        outcome = converge_direct_workspace(
-            readiness_deadline,
-            lambda step: observe_direct_workspace(
-                worker, workspace, step, deadline=readiness_deadline, for_readiness=for_readiness
-            ),
-            binding_ready=confirm_binding,
-            binding_after_loss=recover_observed_binding,
-            runtime_status=runtime_status,
-            cold_start=cold_start,
+    def acknowledged_binding() -> dict[str, object] | None:
+        # A timed hook must probe a pending workspace even if the watcher
+        # previously found it overlay-free.
+        return observed_workspace_policy_binding(
+            publisher,
+            workspace,
+            include_proof=for_readiness,
+            established_only=for_readiness,
+            settled_only=not for_readiness,
         )
-        if outcome == "refused":
-            return None
-        if outcome == "acknowledged":
-            return confirmed_binding
-    covered = _wait_for_workspace_publication(worker, workspace, deadline=deadline, now=now)
-    if not covered and _overlay_pending(worker, workspace):
+
+    binding = acknowledged_binding()
+    if binding is not None:
+        return binding
+    readiness_deadline = now + owner._NATIVE_POLICY_READY_TIMEOUT_SECONDS
+    if deadline is not None:
+        readiness_deadline = min(readiness_deadline, deadline)
+    if time.monotonic() >= readiness_deadline or getattr(publisher, "closed", False) is True:
         return None
-    return _publication_binding(worker, workspace, for_readiness=for_readiness)
+
+    status_reader = getattr(publisher, "workspace_planner_runtime_status", None)
+    runtime_status = cast(NativeRuntimeStatus | None, status_reader() if callable(status_reader) else None)
+    confirmed_binding: dict[str, object] | None = None
+
+    def confirm_binding() -> bool:
+        nonlocal confirmed_binding
+        confirmed_binding = observed_workspace_policy_binding(
+            publisher,
+            workspace,
+            include_proof=for_readiness,
+            probe_deadline=readiness_deadline,
+        )
+        return confirmed_binding is not None
+
+    def recover_observed_binding() -> bool:
+        nonlocal confirmed_binding
+        if time.monotonic() >= readiness_deadline:
+            return False
+        confirmed_binding = acknowledged_binding()
+        return confirmed_binding is not None
+
+    outcome = converge_direct_workspace(
+        readiness_deadline,
+        lambda step: observe_direct_workspace(
+            worker, workspace, step, deadline=readiness_deadline, for_readiness=for_readiness
+        ),
+        binding_ready=confirm_binding,
+        binding_after_loss=recover_observed_binding,
+        runtime_status=runtime_status,
+        cold_start=(not for_readiness and runtime_status is None and callable(getattr(publisher, "nudge_retry", None))),
+    )
+    return confirmed_binding if outcome == "acknowledged" else None
 
 
 def workspace_readiness_facts(
@@ -330,7 +131,6 @@ def workspace_readiness_facts(
     workspace: Path,
     *,
     deadline: float,
-    now: float,
     include_proof: bool,
 ) -> dict[str, object]:
     """Return publisher observations for the native daemon's readiness decision."""
@@ -373,8 +173,7 @@ def workspace_readiness_facts(
                 worker, workspace, covered=False, include_proof=include_proof, observed_only=True
             )
 
-    covered = _wait_for_workspace_publication(worker, workspace, deadline=deadline, now=now)
-    return _readiness_observation(worker, workspace, covered=covered, include_proof=include_proof)
+    return _readiness_observation(worker, workspace, covered=False, include_proof=include_proof, observed_only=True)
 
 
 def observe_direct_workspace(

@@ -122,6 +122,7 @@ def run_workspace_driver(
             with suppress(OSError, subprocess.TimeoutExpired):
                 process.kill()
                 process.wait(timeout=0.1)
-        process.stdin.close()
+        with suppress(OSError):
+            process.stdin.close()
         process.stdout.close()
     return "unavailable"

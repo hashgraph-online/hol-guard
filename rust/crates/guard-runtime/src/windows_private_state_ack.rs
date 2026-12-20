@@ -1,7 +1,7 @@
 //! Retire the Windows direct-lane ACK of a stopped publisher.
 
 use crate::policy_store::policy_store_direct_lane::{
-    windows_ack_owner, DIRECT_LANE_ACK_FILE_NAME, DIRECT_LANE_ACK_MAX_BYTES,
+    windows_ack_owner, DIRECT_LANE_ACK_FILE_NAME, DIRECT_LANE_ACK_MAX_BYTES, DIRECT_LANE_ACK_SCHEMA,
 };
 
 #[cfg(windows)]
@@ -11,14 +11,64 @@ use super::PrivateStore;
 #[cfg(windows)]
 use super::SystemStore;
 
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct LegacyAckTarget {
+    generation: u64,
+    policy_digest: String,
+}
+
+impl LegacyAckTarget {
+    pub(super) fn valid(&self) -> bool {
+        self.policy_digest.len() == 64
+            && self
+                .policy_digest
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
+    }
+}
+
+pub(super) fn retire_legacy_direct_lane_ack(
+    store: &impl PrivateStore,
+    directory: &str,
+    private_root: &str,
+    target: &LegacyAckTarget,
+) -> Result<bool, String> {
+    let Some(body) = store.read(
+        directory,
+        DIRECT_LANE_ACK_FILE_NAME,
+        DIRECT_LANE_ACK_MAX_BYTES,
+        None,
+    )?
+    else {
+        return Ok(false);
+    };
+    let Ok(ack) = serde_json::from_slice::<serde_json::Value>(&body) else {
+        return Ok(false);
+    };
+    if ack["schema"].as_str() != Some(DIRECT_LANE_ACK_SCHEMA)
+        || ack["generation"].as_u64() != Some(target.generation)
+        || ack["policy_digest"].as_str() != Some(&target.policy_digest)
+        || !ack["evidence_consumer"].is_null()
+        || !ack["windows_publication"].is_null()
+        || !ack["windows_owner"].is_null()
+    {
+        return Ok(false);
+    }
+    store.delete(
+        directory,
+        DIRECT_LANE_ACK_FILE_NAME,
+        private_root,
+        Some(&body),
+    )
+}
+
 #[cfg(windows)]
 pub(crate) const PREPARE_ACK_FEATURE: &str = "native-windows-prepare-direct-lane-ack-v1";
 
 #[cfg(windows)]
 pub(crate) fn prepare_direct_lane_ack(bytes: &[u8]) -> Result<serde_json::Value, String> {
-    use crate::policy_store::{
-        policy_snapshot_materialize::now_ms, policy_store_direct_lane::DIRECT_LANE_ACK_SCHEMA,
-    };
+    use crate::policy_store::policy_snapshot_materialize::now_ms;
     use base64::Engine;
     use serde_json::{json, Value};
     use std::path::{Component, PathBuf};

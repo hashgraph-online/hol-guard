@@ -9,9 +9,9 @@ Deliver the remaining work in one pull request. Use the draft for early hosted c
 - Validate all remaining changes on one branch and run the required hosted checks on the combined candidate. Keep remediation on that same branch through review and merge.
 - [ ] Inventory every reachable Python hook implementation, including compatibility paths selected by an older runtime.
 - [x] Move POSIX generation and readiness leases, ACK issuance, renewal, and retirement to Rust. Verify descriptor lifetime after the issuer exits, stale retirement against a replacement, and use of the manifest-verified helper while the previous runtime remains selected.
-- [ ] Move Windows direct-lane leases to Rust. Rust holds the readiness lease, checks whether an ACK was superseded, prepares the exact bytes for the resident to commit, and settles evidence ACK withdrawal using the recorded receipts. Older selected runtimes use the version-matched helper for ACK preparation. Move the remaining retirement paths into Rust and verify the packaged Windows path.
+- [ ] Verify the packaged Windows direct-lane leases and ACK retirement. Rust holds the readiness lease, checks whether an ACK was superseded, prepares the exact bytes for the resident to commit, and settles evidence ACK withdrawal using the recorded receipts. The bundled driver sequences withdrawal through an earlier resident. An unanswered mutation ends the sequence.
 - [x] Verify that Rust binds the observed policy inputs before publishing a direct lane. Cover invalid or repeated paths, the snapshot-only fallback, and evidence-consumer ownership when the publisher omits an invalid or oversized binding.
-- [ ] Move workspace registration, ACK waits, and recovery orchestration out of `hook_review/hook_worker_readiness.py` and `hook_review/hook_workspace_convergence.py`. Verify the Rust driver re-registers an invalidated workspace receipt before waiting on a replacement publisher.
+- [ ] Move the remaining workspace-registration policy out of the Python publisher. The Rust driver now sequences registration, ACK waits, and retries. Local tests cover policy changes, replaced publishers, and reuse of an ACK for a fileless workspace. A missing Rust driver can only return an already verified binding.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. Verify local Rust can render a settled answer delivered by an older resident, including silent passive events and fail-closed bridge responses.
 - [x] Replace the unframed delivery queue in `resident_evidence_dispatch.py` with the Rust relay. Move pending journal recovery and replacement staging into one Rust call, with the caller retaining scratch cleanup if the helper exits early.
 - [ ] Verify evidence ordering and persistence across restart and shutdown using the default runtime selection on the installed upgrade path.
@@ -39,8 +39,9 @@ renew, or withdraw POSIX leases while the previous runtime stays selected.
 Direct convergence now uses the Rust driver for registration retries and ACK
 waits. The driver requests a current workspace binding before reporting
 readiness and continues waiting within the original deadline if publication
-withdrew the observed ACK. The older-runtime compatibility wait remains when
-no driver is available.
+withdrew the observed ACK. The verified bundled driver handles the
+earlier-runtime path. When neither runtime offers the driver, the worker can
+reuse an independently verified ACK within the original deadline.
 
 On one retained Guard home with default runtime selection, the previous stable
 pair, previous daemon with the current library, and current pair each reached
@@ -52,9 +53,8 @@ Crash recovery, evidence ordering at shutdown, and approval compatibility
 remain acceptance gates for the final build.
 
 The fallback for a confirmed pending approval reads a fixed projection checked
-against the Rust planner. Reachable Python code still includes Windows
-direct-lane lease handling, the older-runtime readiness wait, and final
-approval and receipt delivery ordering. Verify those paths against the previous
+against the Rust planner. Reachable Python code still includes final approval
+and receipt delivery ordering. Verify those paths against the previous
 supported package before removing them.
 
 ## Foundation

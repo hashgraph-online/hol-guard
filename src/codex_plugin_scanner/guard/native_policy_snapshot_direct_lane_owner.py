@@ -21,46 +21,12 @@ ACK's generation and digest against its own binding before any direct use.
 from __future__ import annotations
 
 import contextlib
-import json
 import os
 import time
 from collections.abc import Callable
 from pathlib import Path
 
-_MAX_ACK_BYTES = 4096
 AckTarget = tuple[int, str] | tuple[int, str, str]
-
-
-def names_target(ack_path: Path, target: AckTarget) -> bool:
-    """Whether the ACK on disk is the one written for `target`.
-
-    A missing or malformed file names nothing. A read failure for a consumer
-    ACK leaves its ownership pending. Legacy ACKs retain their existing fallback.
-    """
-
-    try:
-        descriptor = os.open(ack_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-        with os.fdopen(descriptor, "rb") as handle:
-            text = handle.read(_MAX_ACK_BYTES + 1)
-    except FileNotFoundError:
-        return False
-    except OSError:
-        if len(target) == 3:
-            raise
-        return True
-    try:
-        ack = json.loads(text) if len(text) <= _MAX_ACK_BYTES else None
-    except ValueError:
-        return False
-    if not isinstance(ack, dict):
-        return False
-    generation = ack.get("generation")
-    if isinstance(generation, bool) or not isinstance(generation, int):
-        return False
-    consumer = ack.get("evidence_consumer")
-    if consumer is not None or len(target) == 3:
-        return (generation, ack.get("policy_digest"), consumer) == target
-    return (generation, ack.get("policy_digest")) == target
 
 
 WORKSPACE_READINESS_LEASE_FEATURE = "hook-workspace-publication-lease-v1"

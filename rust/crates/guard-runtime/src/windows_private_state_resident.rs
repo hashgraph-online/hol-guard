@@ -19,6 +19,10 @@ use super::{answer, is_absolute, is_within, Request, SystemStore};
 pub(crate) const FEATURE: &str = "native-windows-private-state-resident-v1";
 #[cfg(windows)]
 pub(crate) const ACK_RETIREMENT_FEATURE: &str = "native-windows-evidence-ack-retirement-v1";
+#[cfg(windows)]
+pub(crate) const LEGACY_ACK_DRIVER_FEATURE: &str = "native-windows-evidence-ack-legacy-driver-v1";
+#[cfg(windows)]
+pub(crate) const LEGACY_ACK_DRIVER_COMMAND: &str = "windows-evidence-ack-retirement";
 const SCHEMA: &str = "windows-private-state-resident.v1";
 
 #[derive(Debug, Deserialize)]
@@ -33,6 +37,9 @@ pub(crate) fn evaluate(
     _policy_store: &crate::policy_store::PolicySnapshotStore,
 ) -> Result<Vec<u8>, String> {
     evaluate_with(request, |state| {
+        if state.op == "retire_legacy_direct_lane_ack" || state.legacy_ack_target.is_some() {
+            return Err(super::invalid());
+        }
         if state.op == "prune_stopped_direct_lane_ack" {
             // A live worker can need this resident to withdraw its own ACK.
             // Only the one-shot command may wait for that worker.
@@ -70,7 +77,7 @@ fn evaluate_with(
         .map_err(|_| "windows_private_state_response_encode_failed".to_owned())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 fn is_ack_mutation(home: &str, state: &Request) -> bool {
     use crate::policy_store::policy_store_direct_lane::{
         DIRECT_LANE_ACK_DIRECTORY, DIRECT_LANE_ACK_FILE_NAME,
@@ -99,6 +106,18 @@ fn retire_ack(
     state: &Request,
     store: &crate::policy_store::PolicySnapshotStore,
 ) -> Result<Value, String> {
+    retire_ack_with(home, state, |request| mutate_ack(home, request, store))
+}
+
+/// Settle the same publication on both resident protocol versions. A
+/// transport error aborts the sequence. Only a confirmed stale binding can
+/// select the previous publication.
+#[cfg(any(windows, test))]
+fn retire_ack_with(
+    home: &str,
+    state: &Request,
+    mut request_resident: impl FnMut(&Request) -> Result<Value, String>,
+) -> Result<Value, String> {
     use crate::policy_store::policy_store_direct_lane::DIRECT_LANE_ACK_MAX_BYTES;
     use base64::Engine;
     use guard_policy_snapshot::WorkspaceReadinessLease;
@@ -122,10 +141,15 @@ fn retire_ack(
     let invalid = super::invalid;
     let codec = base64::engine::general_purpose::STANDARD;
     let valid_publication = WorkspaceReadinessLease::valid_publication;
-    if state.schema != super::SCHEMA
+    if state.op != "retire_direct_lane_ack"
+        || !is_absolute(home)
+        || !is_absolute(&state.directory)
+        || !is_ack_mutation(home, state)
+        || state.schema != super::SCHEMA
         || state.private_root.as_deref().map(super::fold) != Some(super::fold(home))
         || state.evidence_publication.is_some()
         || state.maximum_bytes.is_some()
+        || state.legacy_ack_target.is_some()
     {
         return Err(invalid());
     }
@@ -162,7 +186,7 @@ fn retire_ack(
         })
         .collect::<Result<Vec<_>, String>>()?;
 
-    let apply = |entry: Option<&(Receipt, u64)>, publication: Option<&str>| {
+    let mut apply = |entry: Option<&(Receipt, u64)>, publication: Option<&str>| {
         let mut request = state.clone();
         request.op = if publication.is_some() {
             "withdraw_direct_lane_ack"
@@ -173,14 +197,16 @@ fn retire_ack(
         request.evidence_publication = publication.map(str::to_owned);
         request.content_b64 = entry.map(|(receipt, _)| receipt.content_b64.clone());
         request.maximum_bytes = entry.map(|(_, length)| *length);
-        let answer = mutate_ack(home, &request, store)?;
+        let answer = request_resident(&request)?;
         // Some file failures are encoded under "error" rather than returned.
         if let Some(error) = answer["error"].as_str() {
             return Err(error.to_owned());
         }
-        Ok(answer["deleted"].as_bool().unwrap_or(false))
+        answer["deleted"]
+            .as_bool()
+            .ok_or_else(|| "native_windows_private_state_unavailable".to_owned())
     };
-    let retire = |publication: &str| {
+    let mut retire = |publication: &str| {
         for entry in &entries {
             if entry.0.publication.as_deref() != Some(publication) {
                 apply(Some(entry), None)?;
@@ -200,6 +226,43 @@ fn retire_ack(
             .map_or(Err(error), retire),
         outcome => outcome,
     }
+}
+
+#[cfg(any(windows, test))]
+pub(crate) fn run_legacy_ack_driver(
+    mut input: impl std::io::BufRead,
+    mut output: impl std::io::Write,
+) -> Result<(), String> {
+    use std::io::{BufRead, Read, Write};
+
+    fn read_frame<T: serde::de::DeserializeOwned>(
+        input: &mut impl BufRead,
+        limit: u64,
+    ) -> Result<T, String> {
+        let mut frame = Vec::new();
+        input
+            .take(limit + 1)
+            .read_until(b'\n', &mut frame)
+            .map_err(|_| super::invalid())?;
+        if frame.len() as u64 > limit || frame.last() != Some(&b'\n') {
+            return Err(super::invalid());
+        }
+        serde_json::from_slice(&frame).map_err(|_| super::invalid())
+    }
+
+    fn write_frame(output: &mut impl Write, message: &Value) -> Result<(), String> {
+        writeln!(output, "{message}")
+            .and_then(|()| output.flush())
+            .map_err(|_| super::invalid())
+    }
+
+    let request: ResidentRequest = read_frame(&mut input, 512 * 1024)?;
+    let answer = retire_ack_with(&request.guard_home, &request.state, |state| {
+        write_frame(&mut output, &json!({"request": state}))?;
+        read_frame(&mut input, 4096)
+    })
+    .unwrap_or_else(|error| json!({"error": error}));
+    write_frame(&mut output, &json!({"answer": answer}))
 }
 
 #[cfg(windows)]
@@ -257,6 +320,49 @@ mod tests {
     use super::*;
     use crate::windows_private_state::PrivateStore;
     use std::cell::RefCell;
+
+    #[test]
+    fn legacy_ack_driver_retries_only_a_confirmed_stale_consumer() {
+        use base64::Engine;
+
+        let home = r"C:\Users\guard\.hol-guard";
+        let first = "a".repeat(32);
+        let previous = "b".repeat(32);
+        let plan = json!({"publication": first, "previous_publication": previous});
+        let request = json!({
+            "guard_home": home,
+            "state": {
+                "schema": super::super::SCHEMA, "op": "retire_direct_lane_ack",
+                "directory": format!(r"{home}\native-runtime\direct-lane"),
+                "name": "ack.json", "private_root": home,
+                "content_b64": base64::engine::general_purpose::STANDARD.encode(plan.to_string()),
+            }
+        });
+        let run = |answers: &str| {
+            let input = format!("{request}\n{answers}");
+            let mut output = Vec::new();
+            run_legacy_ack_driver(input.as_bytes(), &mut output).unwrap();
+            output
+                .split(|byte| *byte == b'\n')
+                .filter(|line| !line.is_empty())
+                .map(|line| serde_json::from_slice::<Value>(line).unwrap())
+                .collect::<Vec<_>>()
+        };
+
+        let stale = json!({"error": "direct_hook_evidence_consumer_stale"});
+        let succeeded = json!({"deleted": true});
+        let output = run(&format!("{stale}\n{succeeded}\n"));
+        assert_eq!(output.len(), 3);
+        assert_eq!(output[0]["request"]["op"], "withdraw_direct_lane_ack");
+        assert_eq!(output[0]["request"]["evidence_publication"], first);
+        assert_eq!(output[1]["request"]["evidence_publication"], previous);
+        assert_eq!(output[2]["answer"], succeeded);
+
+        let output = run("");
+        assert_eq!(output.len(), 2);
+        assert_eq!(output[0]["request"]["evidence_publication"], first);
+        assert!(output[1]["answer"]["error"].is_string());
+    }
 
     #[cfg(windows)]
     #[test]

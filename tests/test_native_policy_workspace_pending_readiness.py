@@ -12,6 +12,7 @@ import pytest
 from codex_plugin_scanner.guard import native_policy_snapshot_workspace_readiness as readiness
 from codex_plugin_scanner.guard.hook_review import hook_worker as worker_module
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
+from codex_plugin_scanner.guard.native_runtime import native_runtime_status
 from codex_plugin_scanner.guard.store import GuardStore
 
 from .native_policy_snapshot_test_fixtures import _ack, _status
@@ -46,6 +47,7 @@ def _published(
     publisher = NativePolicySnapshotPublisher(
         store=store, status_provider=_status, client_request=resident, poll_interval_seconds=0.05
     )
+    monkeypatch.setattr(publisher, "workspace_planner_runtime_status", native_runtime_status)
     existing = tmp_path / "existing"
     existing.mkdir()
     assert publisher.register_workspace(existing)

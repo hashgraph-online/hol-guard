@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import os
 import time
@@ -16,6 +17,7 @@ from codex_plugin_scanner.guard import native_policy_snapshot_windows_atomic as 
 from codex_plugin_scanner.guard import native_policy_snapshot_windows_resident as resident
 from codex_plugin_scanner.guard import native_resident_client, native_runtime
 from codex_plugin_scanner.guard import native_resident_client_pool as pool_module
+from codex_plugin_scanner.guard import native_windows_evidence_ack_driver as retirement_driver
 from codex_plugin_scanner.guard.mdm import runtime_request
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane_windows import (
@@ -293,24 +295,64 @@ def test_a_resident_that_cannot_answer_falls_back_to_the_command(
     assert process_starts == ["write"]
 
 
-def test_windows_evidence_withdrawal_retries_the_previous_publication_after_a_stale_reply(
+def test_earlier_windows_resident_gets_the_bundled_retirement_driver(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     previous, attempted = "a" * 32, "b" * 32
-    calls: list[str] = []
+    calls: list[dict[str, object]] = []
 
-    def withdraw(_self, _home, _path, publication, *, deadline_monotonic):
-        calls.append(publication)
-        if publication == attempted:
-            raise NativePolicySnapshotError("direct_hook_evidence_consumer_stale")
+    def relay(request: dict[str, object], *, deadline: float) -> dict[str, object]:
+        assert time.monotonic() < deadline
+        calls.append(request)
+        return {"deleted": True}
 
     monkeypatch.setattr(runtime_request, "runtime_offers", lambda *_args, **_options: False)
-    monkeypatch.setattr(WindowsAckPublication, "_withdraw_evidence", withdraw)
+    monkeypatch.setattr(retirement_driver, "relay_ack_retirement", relay)
     WindowsAckPublication().withdraw(
         tmp_path, tmp_path / "ack.json", None, publication=attempted, previous_publication=previous
     )
 
-    assert calls == [attempted, previous]
+    [request] = calls
+    state = request["state"]
+    assert isinstance(state, dict)
+    plan = json.loads(base64.b64decode(state["content_b64"]))
+    assert (plan["publication"], plan["previous_publication"]) == (attempted, previous)
+
+
+def test_ack_driver_abandons_the_sequence_when_the_resident_does_not_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    command = {"op": "withdraw_direct_lane_ack", "evidence_publication": "a" * 32}
+    frames = [
+        {"request": command},
+        {"request": {**command, "evidence_publication": "b" * 32}},
+    ]
+    replies: list[dict[str, object]] = []
+    stopped: list[bool] = []
+    process = SimpleNamespace(
+        stdin=io.BytesIO(),
+        stdout=io.BytesIO("".join(json.dumps(frame) + "\n" for frame in frames).encode()),
+        poll=lambda: None,
+        kill=lambda: stopped.append(True),
+        wait=lambda **_kwargs: 0,
+    )
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=tmp_path / "hol-guard-runtime"),
+        capabilities=SimpleNamespace(features=(retirement_driver._FEATURE,)),
+    )
+
+    def no_reply(request: dict[str, object], **_kwargs: object) -> None:
+        replies.append(request)
+
+    monkeypatch.setattr(retirement_driver, "native_bundled_helper_status", lambda **_kwargs: status)
+    monkeypatch.setattr(retirement_driver.subprocess, "Popen", lambda *_args, **_kwargs: process)
+    monkeypatch.setattr(retirement_driver, "resident_private_state_answer", no_reply)
+
+    assert retirement_driver.relay_ack_retirement({}, deadline=time.monotonic() + 1) is None
+    assert replies == [command]
+    assert stopped == [True]
 
 
 def test_evidence_ack_mutations_never_fall_back_to_the_command(
@@ -322,8 +364,11 @@ def test_evidence_ack_mutations_never_fall_back_to_the_command(
 
     with pytest.raises(NativePolicySnapshotError, match="native_windows_private_state_unavailable"):
         write_windows_ack(home, ack, b"{}", resident_only=True)
+    monkeypatch.setattr(runtime_request, "runtime_offers", lambda *_args, **_options: True)
     with pytest.raises(NativePolicySnapshotError, match="native_windows_private_state_unavailable"):
-        private_state.withdraw_windows_evidence_ack(home, ack, "a" * 32, b"{}", deadline_monotonic=deadline)
+        private_state.retire_windows_evidence_ack(
+            home, ack, "a" * 32, None, attempted=None, written=None, deadline_monotonic=deadline
+        )
 
     assert process_starts == []
 
