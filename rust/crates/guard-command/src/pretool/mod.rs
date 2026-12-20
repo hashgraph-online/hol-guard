@@ -170,6 +170,7 @@ mod compound_reason;
 mod control_flow_chain;
 mod control_flow_flatten;
 mod environment_names;
+mod fanout_metadata;
 mod fanout_reads;
 mod filter_pattern_text;
 mod find_reads;

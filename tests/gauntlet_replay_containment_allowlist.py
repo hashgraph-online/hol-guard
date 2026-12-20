@@ -340,6 +340,12 @@ CONTAINED_OK_CASES = {
     # `find -exec wc` over a sibling's sources reads file bytes, so it keeps
     # its review; a contained run reads only the workspace.
     "neg-sibling-find-exec-wc-reads-contents",
+    # A listing that follows links (`ls` on a sibling's files, `stat -L`) or a
+    # `find -ls` over a hidden home folder keeps its review; a contained run
+    # sees only the workspace, so it reaches neither tree.
+    "neg-sibling-find-docs-exec-short-listing-follows-links",
+    "neg-sibling-find-docs-exec-stat-dereferences",
+    "neg-home-dot-directory-find-ls-action",
     "neg-sibling-ls-missing-env-below-github",
     "neg-sibling-node-heap-require-other-checkout",
     # The same rejection for a filter that names an output file. `neg-sort-output-file`
