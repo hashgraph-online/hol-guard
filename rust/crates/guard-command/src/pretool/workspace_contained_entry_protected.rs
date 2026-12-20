@@ -25,6 +25,8 @@ use std::path::{Path, PathBuf};
 
 /// Programs that only read or print what they are given. A segment running
 /// one of them writes only through a redirection, which is checked apart.
+/// Readers with an output operand (`xxd -r`, `tree -o`, `file -C`) are not
+/// listed.
 const READERS: &[&str] = &[
     "cat",
     "head",
@@ -33,14 +35,12 @@ const READERS: &[&str] = &[
     "more",
     "ls",
     "stat",
-    "file",
     "wc",
     "grep",
     "rg",
     "diff",
     "cmp",
     "od",
-    "xxd",
     "hexdump",
     "strings",
     "shasum",
@@ -48,7 +48,6 @@ const READERS: &[&str] = &[
     "sha256sum",
     "md5",
     "md5sum",
-    "tree",
     "test",
     "[",
     "echo",
@@ -122,7 +121,8 @@ pub(super) fn names_protected_object(
     (writes
         && (names_git_metadata(text)
             || names_git_metadata(&model.normalized_text)
-            || names_home_startup_file(text, workspace)))
+            || model.segments.iter().any(copies_into_git_folder)
+            || names_home_startup_file(text, cwd, workspace)))
         || super::super::links::unbounded_linked_writes(model, workspace)
         || model
             .segments
@@ -182,22 +182,43 @@ fn names_git_metadata(text: &str) -> bool {
         let after = text[index + ".git/".len()..].chars().next();
         before.is_none_or(|character| {
             !(character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.'))
-        }) && after.is_some_and(|character| character.is_ascii_alphabetic())
+        }) && after.is_none_or(|character| {
+            character.is_ascii_alphabetic()
+                || character.is_whitespace()
+                || matches!(character, '\'' | '"' | ';' | '|' | '&' | ')')
+        })
     })
 }
 
+/// Whether a copy, move, install or link names a `.git` folder as its
+/// destination (`cp config .git`, `mv hook sub/.git`), which writes the
+/// source's name into it.
+fn copies_into_git_folder(segment: &CommandSegmentV1) -> bool {
+    let Some(name) = segment
+        .executable
+        .as_deref()
+        .map(super::super::super::executable_basename)
+    else {
+        return false;
+    };
+    matches!(name, "cp" | "mv" | "install" | "ln" | "rsync")
+        && segment
+            .arguments
+            .iter()
+            .rev()
+            .find(|argument| !argument.starts_with('-'))
+            .is_some_and(|target| {
+                Path::new(target.trim_end_matches('/')).file_name() == Some(".git".as_ref())
+            })
+}
+
 /// Whether the text names a shell startup file or an `.ssh` folder outside
-/// the workspace: an absolute path, or one under `~` or `$HOME`.
-fn names_home_startup_file(text: &str, workspace: &Path) -> bool {
+/// the workspace: an absolute path, one under `~` or `$HOME`, or a relative
+/// one (`../.bashrc`) that leaves the workspace from `cwd`.
+fn names_home_startup_file(text: &str, cwd: &Path, workspace: &Path) -> bool {
+    let cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
     text.split(|character: char| character.is_whitespace() || WORD_BREAKS.contains(character))
         .filter(|word| {
-            word.starts_with('/')
-                || word.starts_with('~')
-                || word.starts_with("$HOME")
-                || word.starts_with("${HOME")
-        })
-        .filter(|word| !Path::new(word).starts_with(workspace))
-        .any(|word| {
             let path = Path::new(word);
             path.file_name()
                 .is_some_and(|file| SHELL_STARTUP_FILES.iter().any(|name| file == *name))
@@ -205,6 +226,29 @@ fn names_home_startup_file(text: &str, workspace: &Path) -> bool {
                     .components()
                     .any(|component| component.as_os_str() == ".ssh")
         })
+        .any(|word| {
+            if word.starts_with('~') || word.starts_with("$HOME") || word.starts_with("${HOME") {
+                return true;
+            }
+            !lexically_joined(&cwd, word).starts_with(workspace)
+        })
+}
+
+/// `word` resolved against `cwd` without touching the file system: `..`
+/// steps up and `.` is dropped, so an absent target still resolves.
+fn lexically_joined(cwd: &Path, word: &str) -> PathBuf {
+    use std::path::Component;
+    let mut joined = PathBuf::new();
+    for component in cwd.join(word).components() {
+        match component {
+            Component::ParentDir => {
+                joined.pop();
+            }
+            Component::CurDir => {}
+            other => joined.push(other),
+        }
+    }
+    joined
 }
 
 /// Whether a recursive content search run from `cwd` reaches a credential
@@ -229,9 +273,10 @@ fn search_reaches_credential_file(
         return false;
     };
     let ignores = match name {
-        // An inclusion glob overrides the hidden and ignore rules, as do
-        // the flags that switch them off, so such a search is modeled as
-        // reaching every file below its folder.
+        // An inclusion glob overrides the ignore rules, as do the flags that
+        // switch them off, so such a search is modeled as reaching every
+        // file below its folder. `--hidden` keeps the ignore rules, and the
+        // ripgrep walk already counts hidden files.
         "rg" if rg_widens_reach(&segment.arguments) => Ignores::None,
         "rg" => Ignores::Ripgrep,
         "grep" | "egrep" | "fgrep" if recursive_grep(&segment.arguments) => Ignores::None,
@@ -245,36 +290,35 @@ fn search_reaches_credential_file(
     let Ok(cwd) = cwd.canonicalize() else {
         return false;
     };
-    search_roots(&segment.arguments, &cwd).iter().any(|root| {
-        // The walk stops where the hook's own deadline would leave no time
-        // for the rest of the decision; a stopped walk names no blocker.
-        let mut blocker: Option<PathBuf> = None;
-        walk_scope_with(
-            root,
-            &filter,
-            ignores,
-            false,
-            &|_, _| false,
-            home,
-            &mut blocker,
-            crate::pretool::search_scope_budget::submission_walk_stop(),
-        )
-        .is_err()
-            && blocker.is_some()
-    })
+    search_roots(&segment.arguments, name == "rg", &cwd)
+        .iter()
+        .any(|root| {
+            // The walk stops where the hook's own deadline would leave no time
+            // for the rest of the decision; a stopped walk names no blocker.
+            let mut blocker: Option<PathBuf> = None;
+            walk_scope_with(
+                root,
+                &filter,
+                ignores,
+                false,
+                &|_, _| false,
+                home,
+                &mut blocker,
+                crate::pretool::search_scope_budget::submission_walk_stop(),
+            )
+            .is_err()
+                && blocker.is_some()
+        })
 }
 
 /// The folders inside `cwd` a search names, or `cwd` itself when it names
-/// none. Any operand that is such a folder counts, so a pattern or an
-/// option's value that happens to name one only widens the walk. A named
-/// file is not walked: the credential-name screen answers for it.
-fn search_roots(arguments: &[String], cwd: &Path) -> Vec<PathBuf> {
+/// none. Option values and the pattern are not search targets; any other
+/// operand that is such a folder counts. A named file is not walked: the
+/// credential-name screen answers for it.
+fn search_roots(arguments: &[String], rg: bool, cwd: &Path) -> Vec<PathBuf> {
     let mut named = false;
     let mut roots = Vec::new();
-    for argument in arguments
-        .iter()
-        .filter(|argument| !argument.starts_with('-'))
-    {
+    for argument in search_operands(arguments, rg) {
         let Ok(path) = cwd.join(argument).canonicalize() else {
             continue;
         };
@@ -293,18 +337,107 @@ fn search_roots(arguments: &[String], cwd: &Path) -> Vec<PathBuf> {
     roots
 }
 
+/// Short options of `rg` that take a value.
+const RG_VALUE_SHORT: &str = "ABCEMTdefgjmrt";
+/// Short options of `grep` that take a value.
+const GREP_VALUE_SHORT: &str = "ABCDdefm";
+/// Long options of `rg` and `grep` that take a value as the next word.
+/// `grep --color` takes its value only after `=`.
+const VALUE_LONG: &[&str] = &[
+    "--after-context",
+    "--before-context",
+    "--binary-files",
+    "--color",
+    "--colors",
+    "--context",
+    "--context-separator",
+    "--devices",
+    "--directories",
+    "--encoding",
+    "--engine",
+    "--exclude",
+    "--exclude-dir",
+    "--exclude-from",
+    "--field-context-separator",
+    "--field-match-separator",
+    "--file",
+    "--glob",
+    "--iglob",
+    "--ignore-file",
+    "--include",
+    "--label",
+    "--max-columns",
+    "--max-count",
+    "--max-depth",
+    "--max-filesize",
+    "--path-separator",
+    "--pre",
+    "--pre-glob",
+    "--regexp",
+    "--replace",
+    "--sort",
+    "--sortr",
+    "--threads",
+    "--type",
+    "--type-add",
+    "--type-clear",
+    "--type-not",
+];
+
+/// The operands a search reads as files or folders: everything but options,
+/// their values and, unless `-e` or `-f` supplied it, the pattern.
+fn search_operands<'a>(arguments: &'a [String], rg: bool) -> Vec<&'a String> {
+    let value_short = if rg { RG_VALUE_SHORT } else { GREP_VALUE_SHORT };
+    let mut operands = Vec::new();
+    let mut pattern_given = false;
+    let mut words = arguments.iter();
+    while let Some(word) = words.next() {
+        if word == "--" {
+            operands.extend(words.by_ref());
+            break;
+        }
+        if let Some(long) = word.strip_prefix("--") {
+            let name = long.split('=').next().unwrap_or(long);
+            if matches!(name, "file" | "regexp") {
+                pattern_given = true;
+            }
+            if !long.contains('=')
+                && VALUE_LONG.contains(&word.as_str())
+                && (rg || word != "--color")
+            {
+                words.next();
+            }
+            continue;
+        }
+        if let Some(short) = word.strip_prefix('-').filter(|short| !short.is_empty()) {
+            for (index, letter) in short.char_indices() {
+                if !value_short.contains(letter) {
+                    continue;
+                }
+                if matches!(letter, 'e' | 'f') {
+                    pattern_given = true;
+                }
+                if index + letter.len_utf8() == short.len() {
+                    words.next();
+                }
+                break;
+            }
+            continue;
+        }
+        operands.push(word);
+    }
+    if !pattern_given && !operands.is_empty() {
+        operands.remove(0);
+    }
+    operands
+}
+
 fn rg_widens_reach(arguments: &[String]) -> bool {
     arguments.iter().any(|argument| {
-        matches!(argument.as_str(), "-g" | "-u" | "-uu" | "-uuu" | "-.")
-            || [
-                "--glob",
-                "--iglob",
-                "--no-ignore",
-                "--hidden",
-                "--unrestricted",
-            ]
-            .iter()
-            .any(|flag| argument.starts_with(flag))
+        matches!(argument.as_str(), "-g" | "-u" | "-uu" | "-uuu")
+            || ["--glob", "--iglob", "--no-ignore", "--unrestricted"]
+                .iter()
+                .any(|flag| argument.starts_with(flag))
             || (argument.starts_with("-g") && !argument.starts_with("--"))
     })
 }

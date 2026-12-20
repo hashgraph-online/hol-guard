@@ -1,10 +1,21 @@
 use super::{
-    git_reads, names_git_metadata, names_home_startup_file, rg_widens_reach, search_roots,
+    copies_into_git_folder, git_reads, names_git_metadata, names_home_startup_file, only_reads,
+    rg_widens_reach, search_roots,
 };
 use crate::contained_entry::{write, Gate};
 use crate::pretool::workspace_contained_tests::{controls, host, workspace, CONTAINED};
 use guard_contracts::PreToolResultV1;
 use std::path::{Path, PathBuf};
+
+fn model(command: &str) -> crate::CanonicalCommandV1 {
+    crate::parse_command(&crate::CommandModelRequestV1 {
+        command: command.to_owned(),
+        dialect: "posix".to_owned(),
+        transport: "shell_string".to_owned(),
+        extraction_provenance: "guard-shell".to_owned(),
+    })
+    .unwrap()
+}
 
 fn guard_home(name: &str, harnesses: &[&str]) -> PathBuf {
     let root = std::env::temp_dir().join(format!(
@@ -126,12 +137,42 @@ fn a_search_walks_the_folders_it_names_or_else_its_own_folder() {
     std::fs::write(ws.join("notes.txt"), "x\n").unwrap();
     let words = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
     assert_eq!(
-        search_roots(&words("-n KEY client"), &ws),
+        search_roots(&words("-n KEY client"), true, &ws),
         vec![ws.join("client")]
     );
-    assert_eq!(search_roots(&words("-n KEY"), &ws), vec![ws.clone()]);
-    assert!(search_roots(&words("-n KEY notes.txt"), &ws).is_empty());
-    assert_eq!(search_roots(&words("-n KEY .."), &ws), vec![ws.clone()]);
+    assert_eq!(search_roots(&words("-n KEY"), true, &ws), vec![ws.clone()]);
+    assert!(search_roots(&words("-n KEY notes.txt"), true, &ws).is_empty());
+    assert_eq!(
+        search_roots(&words("-n KEY .."), true, &ws),
+        vec![ws.clone()]
+    );
+    // A pattern file, a pattern that names a file, or an option's value is
+    // not a search target: the search still walks its own folder.
+    for arguments in [
+        "--hidden -f notes.txt",
+        "-f notes.txt",
+        "--file notes.txt",
+        "-e KEY",
+        "notes.txt",
+        "-m 3 KEY",
+        "--type-add notes.txt KEY",
+    ] {
+        assert_eq!(
+            search_roots(&words(arguments), true, &ws),
+            vec![ws.clone()],
+            "{arguments}"
+        );
+    }
+    assert_eq!(
+        search_roots(&words("-f notes.txt client"), true, &ws),
+        vec![ws.join("client")]
+    );
+    // `grep -r` takes no value, so the pattern and the folder stay apart.
+    assert_eq!(
+        search_roots(&words("-rn KEY client"), false, &ws),
+        vec![ws.join("client")]
+    );
+    assert!(search_roots(&words("-r KEY notes.txt"), false, &ws).is_empty());
 }
 
 #[test]
@@ -141,6 +182,8 @@ fn git_metadata_is_a_path_into_a_git_folder() {
         "tee sub/.git/info/exclude",
         "Path('.git/hooks/pre-commit')",
         "--git-dir=.git/worktrees/x",
+        "cp config .git/",
+        "cp config '.git/'",
     ] {
         assert!(names_git_metadata(text), "{text}");
     }
@@ -149,7 +192,6 @@ fn git_metadata_is_a_path_into_a_git_folder() {
         "cp a ../mirror.git/drop",
         "rg -g '!.git/*' TODO",
         "cp a .github/workflows/ci.yml",
-        "cp a .git/",
     ] {
         assert!(!names_git_metadata(text), "{text}");
     }
@@ -168,18 +210,54 @@ fn only_git_read_verbs_count_as_reads() {
 #[test]
 fn a_startup_file_outside_the_workspace_is_a_home_file() {
     let ws = Path::new("/work/project");
-    assert!(names_home_startup_file("echo x >> /root/.bashrc", ws));
-    assert!(names_home_startup_file("tee -a ~/.zshrc", ws));
+    let named = |text: &str| names_home_startup_file(text, ws, ws);
+    assert!(named("echo x >> /root/.bashrc"));
+    assert!(named("tee -a ~/.zshrc"));
+    assert!(named("cp k $HOME/.ssh/authorized_keys"));
+    assert!(named("printf x >> ../.bashrc"));
+    assert!(named("cp k ../../.ssh/authorized_keys"));
+    assert!(!named("echo x >> /work/project/.bashrc"));
+    assert!(!named("echo x >> notes/.bashrc"));
+    assert!(!named("echo x >> notes/../.bashrc"));
+    assert!(!named("cp a ~/drop/bashrc.txt"));
     assert!(names_home_startup_file(
-        "cp k $HOME/.ssh/authorized_keys",
+        "printf x >> ../.bashrc",
+        &ws.join("notes/.."),
         ws
     ));
-    assert!(!names_home_startup_file(
-        "echo x >> /work/project/.bashrc",
-        ws
-    ));
-    assert!(!names_home_startup_file("echo x >> notes/.bashrc", ws));
-    assert!(!names_home_startup_file("cp a ~/drop/bashrc.txt", ws));
+}
+
+#[test]
+fn a_copy_onto_a_git_folder_writes_into_it() {
+    for text in [
+        "cp config .git",
+        "mv hook sub/.git/",
+        "install -m 755 hook .git",
+    ] {
+        assert!(
+            model(text).segments.iter().any(copies_into_git_folder),
+            "{text}"
+        );
+    }
+    for text in ["cp -r .git ../backup", "cp a .github", "ls .git"] {
+        assert!(
+            !model(text).segments.iter().any(copies_into_git_folder),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_reader_with_an_output_operand_is_not_a_reader() {
+    assert!(only_reads(&model("cat .git/HEAD")));
+    assert!(only_reads(&model("ls .git/hooks")));
+    for text in [
+        "xxd -r data .git/config",
+        "tree -o .git/config",
+        "file -C -m .git/config",
+    ] {
+        assert!(!only_reads(&model(text)), "{text}");
+    }
 }
 
 #[test]
@@ -192,9 +270,12 @@ fn an_inclusion_glob_or_disabled_ignores_widen_an_rg_search() {
         "--iglob=*.TS KEY",
         "--no-ignore KEY",
         "-uu KEY",
-        "--hidden KEY",
     ] {
         assert!(rg_widens_reach(&words(arguments)), "{arguments}");
     }
-    assert!(!rg_widens_reach(&words("-n KEY src")));
+    // `--hidden` keeps the ignore rules; the ripgrep walk counts hidden
+    // files already.
+    for arguments in ["-n KEY src", "--hidden KEY src", "-. KEY"] {
+        assert!(!rg_widens_reach(&words(arguments)), "{arguments}");
+    }
 }
