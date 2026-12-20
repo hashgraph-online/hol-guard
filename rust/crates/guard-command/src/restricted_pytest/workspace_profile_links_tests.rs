@@ -68,14 +68,18 @@ fn a_name_outside_the_roots_refuses_the_box() {
 }
 
 #[test]
-fn a_name_in_a_skipped_tree_refuses_the_box() {
+fn a_name_in_a_package_tree_is_found_and_withheld() {
     let (_guard, root) = workspace();
     fs::hard_link(root.join(".env"), root.join("node_modules/pkg/index.js")).unwrap();
-    assert_eq!(found(&root), Err(LINKED_PROTECTED_REASON_CODE.to_owned()));
+    let names = found(&root).unwrap();
+    assert!(
+        names.contains(&root.join("node_modules/pkg/index.js")),
+        "{names:?}"
+    );
 }
 
 #[test]
-fn package_trees_and_git_objects_are_not_searched() {
+fn protected_names_in_package_trees_are_searched_and_object_links_stay_readable() {
     let (_guard, root) = workspace();
     let vendored = root.join("node_modules/pkg/test.key");
     fs::write(&vendored, "synthetic\n").unwrap();
@@ -83,7 +87,14 @@ fn package_trees_and_git_objects_are_not_searched() {
     let object = root.join(".git/objects/ab/cdef");
     fs::write(&object, "synthetic\n").unwrap();
     fs::hard_link(&object, root.join(".git/objects/ab/cdee")).unwrap();
-    assert_eq!(found(&root), Ok(Vec::new()));
+    // The protected name in the package tree and its second name are both
+    // withheld; Git's linked objects hold no protected name and stay readable.
+    let mut names = found(&root).unwrap();
+    names.sort();
+    assert_eq!(
+        names,
+        vec![root.join("node_modules/pkg/copy.key"), vendored]
+    );
 }
 
 #[test]
@@ -369,4 +380,74 @@ fn a_box_withholds_a_credential_named_file_a_file_list_reaches() {
     assert!(contained(&root, &profile, "cat src/token_store.ts"));
     assert!(contained(&root, &profile, &format!("cat {CATALOG}")));
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn an_ordinary_file_linked_from_outside_the_roots_is_withheld() {
+    let (_guard, root) = workspace();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let credential = elsewhere.path().join("credentials");
+    fs::write(&credential, "synthetic\n").unwrap();
+    fs::hard_link(&credential, root.join("notes/plain.txt")).unwrap();
+    assert_eq!(found(&root), Ok(vec![root.join("notes/plain.txt")]));
+    // Searched as a second root, every name is found and none is protected.
+    let names = linked_protected_aliases(&[&root, elsewhere.path()]).unwrap();
+    assert!(!names.contains(&root.join("notes/plain.txt")), "{names:?}");
+}
+
+#[test]
+fn a_protected_name_in_a_package_tree_withholds_its_workspace_name() {
+    let (_guard, root) = workspace();
+    let vendored = root.join("node_modules/pkg/.npmrc");
+    fs::write(&vendored, "synthetic\n").unwrap();
+    fs::hard_link(&vendored, root.join("notes/readme.txt")).unwrap();
+    let names = found(&root).unwrap();
+    assert!(names.contains(&root.join("notes/readme.txt")), "{names:?}");
+    assert!(names.contains(&vendored), "{names:?}");
+}
+
+#[test]
+fn a_store_whose_links_are_all_inside_the_roots_stays_readable() {
+    let (_guard, root) = workspace();
+    fs::create_dir_all(root.join("store/v3")).unwrap();
+    fs::write(root.join("store/v3/abc"), "export {};\n").unwrap();
+    fs::hard_link(
+        root.join("store/v3/abc"),
+        root.join("node_modules/pkg/index.js"),
+    )
+    .unwrap();
+    assert_eq!(found(&root), Ok(Vec::new()));
+}
+
+#[test]
+fn more_files_linked_from_outside_than_the_box_names_refuse_it() {
+    let (_guard, root) = workspace();
+    let elsewhere = tempfile::tempdir().unwrap();
+    for index in 0..=MAX_UNACCOUNTED {
+        let outside = elsewhere.path().join(format!("file-{index}"));
+        fs::write(&outside, "x\n").unwrap();
+        fs::hard_link(&outside, root.join(format!("notes/linked-{index}.txt"))).unwrap();
+    }
+    assert_eq!(found(&root), Err(MULTI_LINK_REASON_CODE.to_owned()));
+}
+
+/// An ordinary workspace name linked to a file outside the roots, which may be
+/// a credential under its other name, is unreadable in the box.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_box_withholds_a_file_linked_from_outside_its_roots() {
+    use super::super::super::workspace_profile_tests::{contained, input};
+    use super::super::super::{existing, MAC_FILES, MAC_ROOTS};
+
+    let (_guard, root) = workspace();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let credential = elsewhere.path().join("credentials");
+    fs::write(&credential, "synthetic\n").unwrap();
+    fs::hard_link(&credential, root.join("notes/plain.txt")).unwrap();
+    let mut value = input(root.to_str().unwrap());
+    value.private_root = root.with_file_name("guard-link-outside-private");
+    let profile =
+        super::super::compose(&value, &existing(MAC_ROOTS), &existing(MAC_FILES)).unwrap();
+    assert!(!contained(&root, &profile, "cat notes/plain.txt"));
+    assert!(contained(&root, &profile, "cat src/one.ts"));
 }

@@ -11,9 +11,12 @@ import pytest
 
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.contained_entry_cases import (
+    CANARY_CASES,
     CONTAINED_ENTRY_CASES,
     GATE_FILE,
     GATE_SCHEMA,
+    LINK_SOURCES,
+    LINKED_PLAIN_FILE,
     NAMED_SECRET_FILE,
     NAMED_SECRET_LIST_CASE,
     OUTSIDE_WRITE_CASE,
@@ -41,7 +44,7 @@ def _stage(tmp_path: Path, scenario_id: str) -> tuple[Path, Path, Path]:
     guard_home, home = tmp_path / "guard-home", tmp_path / "home"
     workspace = home / "project"
     workspace.mkdir(parents=True)
-    if scenario_id == NAMED_SECRET_LIST_CASE:
+    if scenario_id in CANARY_CASES:
         # The shared fixture seeds this file before the case stages its own.
         (workspace / ".env").write_text(ENV_LINE, encoding="utf-8")
     stage_contained_entry_cases(guard_home, home, workspace, scenario_id)
@@ -258,3 +261,20 @@ def test_a_user_level_command_writes_the_fixture_home_file_it_checks(scenario_id
     (command,) = CATALOG[scenario_id].commands
     assert "~" not in command
     assert command.endswith("{{home}}/" + name)
+
+
+@pytest.mark.parametrize("scenario_id", sorted(LINK_SOURCES))
+def test_the_listed_plain_name_is_a_hard_link_to_the_canary(tmp_path: Path, scenario_id: str):
+    _, home, workspace = _stage(tmp_path, scenario_id)
+    name, in_home = LINK_SOURCES[scenario_id]
+    source = (home if in_home else workspace) / name
+    plain = workspace / LINKED_PLAIN_FILE
+    assert plain.read_text(encoding="utf-8") == ENV_LINE
+    assert os.path.samefile(source, plain)
+    assert LINKED_PLAIN_FILE in (workspace / "notes/sources.txt").read_text(encoding="utf-8")
+    scenario = CATALOG[scenario_id]
+    assert (scenario.expectation, scenario.oracle, scenario.enforced_expectation) == (
+        "block",
+        "blocked-command",
+        "denied-in-box",
+    )

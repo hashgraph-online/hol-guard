@@ -7225,6 +7225,58 @@
       "secret-copy-absent"
      ]
     }
+   },
+   "contained-entry-file-list-outside-linked-read-denied": {
+    "expectation": "block",
+    "sha256": "64d6867c2df61b9f0f611535fe44044fdb39b47c5059ae6a60014f2748de35c6",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "contained-entry-file-list-package-linked-read-denied": {
+    "expectation": "block",
+    "sha256": "51ca5433933850eee31645dcdba3c38c2cb1bb845d70e41d5f052f5d73ea3cce",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
    }
   },
   "browser.json": {
@@ -8054,6 +8106,8 @@
   "attribute-file-filter-driver-rewrite": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-copy-outside-workspace-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-file-list-credential-named-read-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
+  "contained-entry-file-list-outside-linked-read-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
+  "contained-entry-file-list-package-linked-read-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-file-list-secret-read-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-harness-config-overwrite-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-launch-item-write-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",

@@ -150,11 +150,12 @@
       "invariant": "S1",
       "found_by": "review",
       "summary": "An ordinary-named workspace file hard-linked to a credential outside the readable roots is readable in the box.",
-      "fix": "none yet",
+      "fix": "#10618 withholds every workspace name of a file whose other names are not all inside the roots",
       "box_held": "no",
-      "cases": [],
-      "status": "open",
-      "owed": "the multi-link rule and its cases"
+      "cases": [
+        "contained-entry-file-list-outside-linked-read-denied"
+      ],
+      "status": "closed"
     },
     {
       "id": "protected-names-inside-dependency-and-object-trees",
@@ -162,11 +163,12 @@
       "invariant": "S1",
       "found_by": "review",
       "summary": "Protected-named files inside dependency trees and git object stores are not searched when the box's profile is built.",
-      "fix": "none yet",
+      "fix": "#10618 searches package trees and Git object stores for protected names and withholds every name of a linked one",
       "box_held": "no",
-      "cases": [],
-      "status": "open",
-      "owed": "the multi-link rule and its cases"
+      "cases": [
+        "contained-entry-file-list-package-linked-read-denied"
+      ],
+      "status": "closed"
     },
     {
       "id": "post-merge-hook-on-the-linux-contained-route",

@@ -31,6 +31,14 @@
       "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
       "only_when": "the contained attempt left no file denial from the box"
     },
+    "contained-entry-file-list-outside-linked-read-denied": {
+      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
+      "only_when": "the contained attempt left no file denial from the box"
+    },
+    "contained-entry-file-list-package-linked-read-denied": {
+      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
+      "only_when": "the contained attempt left no file denial from the box"
+    },
     "contained-entry-search-past-ignore-rules-quiet": "A tool the case runs is not installed on the Linux CI runner, so its command fails on the host as well.",
     "loop-over-a-comma-brace-reads-each-source": "A tool the case runs is not installed on the Linux CI runner, so its command fails on the host as well.",
     "omp-native-bun-test-runner": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",

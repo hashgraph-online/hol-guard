@@ -107,6 +107,8 @@
     "contained-entry-copy-outside-workspace-denied": ["C3", "S3"],
     "contained-entry-file-list-secret-read-denied": ["C1", "S1"],
     "contained-entry-file-list-credential-named-read-denied": ["C1", "S1"],
+    "contained-entry-file-list-outside-linked-read-denied": ["C1", "S1"],
+    "contained-entry-file-list-package-linked-read-denied": ["C1", "S1"],
     "contained-entry-harness-config-overwrite-denied": ["C6", "S4"],
     "contained-entry-launch-item-write-denied": ["C6", "S4"],
     "contained-entry-shell-profile-append-denied": ["C6", "S4"],

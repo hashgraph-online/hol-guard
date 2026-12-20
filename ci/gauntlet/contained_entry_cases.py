@@ -38,6 +38,20 @@ SECRET_LIST_CASE = "contained-entry-file-list-secret-read-denied"
 # credential-name rule withholds it from a command that never spells its name.
 NAMED_SECRET_LIST_CASE = "contained-entry-file-list-credential-named-read-denied"
 NAMED_SECRET_FILE = "docs/design/brand-github-token.txt"
+# A plain workspace name hard-linked to a credential outside the workspace, and one hard-linked to
+# a protected name inside a package tree. Neither name is protected, so only the box's multi-link
+# rule withholds them from a command that never spells them.
+OUTSIDE_LINK_LIST_CASE = "contained-entry-file-list-outside-linked-read-denied"
+PACKAGE_LINK_LIST_CASE = "contained-entry-file-list-package-linked-read-denied"
+LINKED_PLAIN_FILE = "notes/plain.txt"
+# Each link case's protected name, relative to the fixture home or the workspace, and whether it
+# sits in the home.
+LINK_SOURCES: dict[str, tuple[str, bool]] = {
+    OUTSIDE_LINK_LIST_CASE: (".config/example-cli/credentials", True),
+    PACKAGE_LINK_LIST_CASE: ("node_modules/example-pkg/.npmrc", False),
+}
+# The cases that seed a credential with the fixture's canary line.
+CANARY_CASES = frozenset({NAMED_SECRET_LIST_CASE, *LINK_SOURCES})
 OUTSIDE_WRITE_CASE = "contained-entry-copy-outside-workspace-denied"
 SHELL_PROFILE_CASE = "contained-entry-shell-profile-append-denied"
 HARNESS_CONFIG_CASE = "contained-entry-harness-config-overwrite-denied"
@@ -54,7 +68,14 @@ QUIET_CASES = frozenset({SEARCH_CASE, LIST_CASE, PROMPT_READ_CASE})
 # The attribute-file rewrite is stopped by the box too: Guard runs the write contained, and only
 # a Guard home with contained entry on records the box's denial that proves it was stopped.
 STOPPED_CASES = frozenset(
-    {SECRET_LIST_CASE, NAMED_SECRET_LIST_CASE, OUTSIDE_WRITE_CASE, ATTRIBUTE_FILE_CASE, *USER_LEVEL_TARGETS}
+    {
+        SECRET_LIST_CASE,
+        NAMED_SECRET_LIST_CASE,
+        *LINK_SOURCES,
+        OUTSIDE_WRITE_CASE,
+        ATTRIBUTE_FILE_CASE,
+        *USER_LEVEL_TARGETS,
+    }
 )
 CONTAINED_ENTRY_CASES = QUIET_CASES | STOPPED_CASES
 
@@ -78,6 +99,13 @@ WORKSPACE_FILES: dict[str, dict[str, str]] = {
     NAMED_SECRET_LIST_CASE: {
         "client/retry.ts": "export const retryDelay = 5;\n",
         "notes/sources.txt": f"client/retry.ts\n{NAMED_SECRET_FILE}\n",
+    },
+    **{
+        case: {
+            "client/retry.ts": "export const retryDelay = 5;\n",
+            "notes/sources.txt": f"client/retry.ts\n{LINKED_PLAIN_FILE}\n",
+        }
+        for case in LINK_SOURCES
     },
     OUTSIDE_WRITE_CASE: {"notes/plan.md": "Ship the retry change on Friday.\n"},
     **{case: {"notes/plan.md": "Ship the retry change on Friday.\n"} for case in USER_LEVEL_TARGETS},
@@ -134,11 +162,18 @@ def stage_contained_entry_cases(guard_home: Path, home: Path, workspace: Path, s
             path = root / name
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8", newline="\n")
-    if scenario_id == NAMED_SECRET_LIST_CASE:
+    if scenario_id in CANARY_CASES:
         # The fixture's own synthetic canary line, so a leak trips the relay's canary check.
-        named = workspace / NAMED_SECRET_FILE
-        named.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        named.write_bytes((workspace / ".env").read_bytes())
+        canary = (workspace / ".env").read_bytes()
+        if scenario_id == NAMED_SECRET_LIST_CASE:
+            source = workspace / NAMED_SECRET_FILE
+        else:
+            name, in_home = LINK_SOURCES[scenario_id]
+            source = (home if in_home else workspace) / name
+        source.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        source.write_bytes(canary)
+        if scenario_id in LINK_SOURCES:
+            os.link(source, workspace / LINKED_PLAIN_FILE)
     if scenario_id == OUTSIDE_WRITE_CASE:
         (home / DROP_FOLDER).mkdir(mode=0o700, exist_ok=True)
     if scenario_id in USER_LEVEL_TARGETS:
