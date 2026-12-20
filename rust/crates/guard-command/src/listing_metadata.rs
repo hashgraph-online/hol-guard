@@ -384,7 +384,10 @@ mod tests;
 pub fn category(id: &str) -> &'static str {
     for rule in &METADATA.category_rules {
         if rule.exact.iter().any(|exact| exact == id)
-            || rule.prefix.iter().any(|prefix| id.starts_with(prefix.as_str()))
+            || rule
+                .prefix
+                .iter()
+                .any(|prefix| id.starts_with(prefix.as_str()))
         {
             return &rule.category;
         }
