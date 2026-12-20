@@ -77,6 +77,19 @@ fn a_body_without_an_operator_is_left_to_the_reference_reader() {
 }
 
 #[test]
+fn oversized_parameter_body_keeps_its_review_before_expansion() {
+    let large = format!(
+        " echo ${{f%.txt}} {}; done",
+        "x".repeat(super::super::MAX_BODY_BYTES)
+    );
+    assert_eq!(bodies(&large, &["notes.txt", "readme.txt"]), None);
+    assert_eq!(
+        one(" echo ${f%.txt}; done", "notes.txt").as_deref(),
+        Some(" echo notes; done")
+    );
+}
+
+#[test]
 fn an_expansion_this_does_not_evaluate_keeps_its_review() {
     for (rest, word) in [
         (" echo ${f:1:2}; done", "abcd"),
@@ -112,6 +125,15 @@ fn an_expansion_this_does_not_evaluate_keeps_its_review() {
 fn a_value_that_would_expand_when_written_out_keeps_its_review() {
     assert_eq!(bodies(" echo ${f#HEAD}; done", &["HEAD~1"]), None);
     assert_eq!(bodies(" echo ${f#a}; done", &["a=ls"]), None);
+}
+
+#[test]
+fn an_empty_value_does_not_expose_a_new_expansion() {
+    assert_eq!(bodies(" echo ${f:+}~/notes.txt; done", &["x"]), None);
+    assert_eq!(
+        one(" echo ${f:+}; done", "x").as_deref(),
+        Some(" echo ; done")
+    );
 }
 
 /// A quoted value before a redirection stays one argument, as written.

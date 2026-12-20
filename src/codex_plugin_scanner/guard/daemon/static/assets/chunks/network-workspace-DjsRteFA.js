@@ -3410,18 +3410,18 @@ function InviteShortcut() {
     "Join steps copied. Send them privately. You’ll review the request before anyone joins.",
     "Copy the steps below and send them privately."
   );
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 text-sm", children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: copy, children: "Invite someone" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => {
       document.querySelector("#cluster-requests")?.setAttribute("open", "");
       document.getElementById("network-invite-title")?.focus();
     }, children: "Review a request" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: status }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "w-full text-sm empty:sr-only", role: "status", children: status }),
     manual && /* @__PURE__ */ jsxRuntimeExports.jsx(
       "textarea",
       {
         "aria-label": "Steps to share",
-        className: "w-full rounded-lg border p-2",
+        className: "w-full rounded-lg border p-2 text-sm",
         rows: 8,
         readOnly: true,
         value: joinInstructions,
@@ -3664,7 +3664,9 @@ function ClusterSecurity({ network, onRekey }) {
         onRekey
       }
     ),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-4", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-4", onToggle: (event) => {
+      if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: "center" });
+    }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer font-medium", children: "Open the join screen on another device" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-3 inline-block rounded-lg bg-white p-3", children: /* @__PURE__ */ jsxRuntimeExports.jsx(QRCode, { value: clusterJoinLink, size: 128, "aria-label": "Open the Guard Desktop join screen" }) })
     ] })
@@ -3781,7 +3783,7 @@ function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd }) {
       clusterName,
       ". "
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniComputerDesktop, { "aria-hidden": "true", className: "size-10 rounded-xl bg-white p-2 text-blue-700 shadow-sm" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniComputerDesktop, { "aria-hidden": "true", className: "hidden size-10 rounded-xl bg-white p-2 text-blue-700 shadow-sm sm:block" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-xl font-semibold", children: "No agents yet" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-700", children: canAdd ? "Choose an app on this device to work with your Cluster." : "Open Agents to check your setup on this device." })
   ] });
@@ -4268,7 +4270,7 @@ function NetworkWorkspace(props) {
   if (setup) return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ref: workspace, className: "py-4 pb-12", children: membership });
   const showMembershipFirst = !firstUse && !routeNetworkId && activeTab === "activity";
   const profiles = status?.enabled && !status.recovery_required && status.enrollment_auth === "cloud_dpop_v1" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { cloudProfile: props.cloudProfile }, enrollmentScope) });
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: workspace, className: "space-y-8 pb-12", children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: workspace, className: routeNetworkId ? "space-y-3 pb-12 sm:space-y-8" : "space-y-8 pb-12", children: [
     firstUse ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkStart, { navigate: props.onNavigate }),
       message && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: message })
@@ -4303,7 +4305,7 @@ function NetworkWorkspace(props) {
     showMembershipFirst && membership,
     savedNetwork && activeTab === "agents" && profiles,
     routeNetworkId && !selectedNetwork && !statusUnavailable && !status?.recovery_required && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: status ? "This Cluster is no longer on this device." : "Checking membership…" }),
-    activeTab === "swarm" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-4 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-5 sm:p-8", "aria-label": "Cluster overview", children: [
+    activeTab === "swarm" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-4 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-3 sm:p-8", "aria-label": "Cluster overview", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         NetworkSwarm,
         {

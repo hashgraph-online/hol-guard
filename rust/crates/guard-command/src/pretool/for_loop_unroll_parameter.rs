@@ -32,9 +32,10 @@ pub(super) fn evaluated_bodies(
     if !rest.contains(&opening) {
         return super::arithmetic::evaluated_bodies(rest, name, words);
     }
+    // Check the existing body limit before writing out each parameter pass.
     // A here-document keeps its text when its delimiter is quoted, so the
     // expansion this would write out may never happen there.
-    if rest.contains("<<") || words.len() > super::MAX_WORDS {
+    if rest.len() > super::MAX_BODY_BYTES || rest.contains("<<") || words.len() > super::MAX_WORDS {
         return None;
     }
     let bodies = words
@@ -91,9 +92,15 @@ fn evaluated(text: &str, name: &str, word: &str) -> Option<String> {
                 if !(value.is_empty() || (safe_value(&value) && plain_result(&value))) {
                     return None;
                 }
+                let tail = &inner[end + 1..];
                 // Written bare before `<` or `>`, digits become the
                 // redirection's descriptor instead of an argument.
-                if !double && inner[end + 1..].starts_with(['<', '>']) {
+                if !double && tail.starts_with(['<', '>']) {
+                    return None;
+                }
+                // Removing an unquoted empty value can move a literal tilde
+                // to the start of a projected word, where it expands.
+                if !double && value.is_empty() && tail.starts_with('~') {
                     return None;
                 }
                 out.push_str(&value);
