@@ -242,13 +242,13 @@ def try_native_hook_authority(
             worker_route=worker_route if isinstance(worker_route, str) else None,
         )
     except Exception as error:
+        event_name = event_name or canonical_hook_event_name(payload, guard_home=guard_home, deadline=deadline)
         _record_native_hook_exception(
             guard_home,
             harness=harness,
-            event_name=event_name or canonical_hook_event_name(payload, guard_home=guard_home, deadline=deadline),
+            event_name=event_name,
         )
         _log_worker_exception(error, harness=harness)
-        event_name = event_name or canonical_hook_event_name(payload, guard_home=guard_home, deadline=deadline)
         response = _unavailable_cli_response(
             harness,
             event_name,
@@ -267,6 +267,7 @@ def try_native_hook_authority(
             event_name=event_name,
             guard_home=guard_home,
             workspace=workspace,
+            deadline=deadline,
         )
     finally:
         if worker is not None:

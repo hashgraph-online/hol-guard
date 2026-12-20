@@ -313,6 +313,8 @@ def test_supported_cli_pretool_worker_exception_is_fail_safe(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    deadlines: list[object] = []
+
     class BrokenWorker:
         def __init__(self, *, store: object, **_kwargs: object) -> None:
             del store
@@ -324,10 +326,14 @@ def test_supported_cli_pretool_worker_exception_is_fail_safe(
         def _apply_structured_unavailable_overlay(
             self, response: dict[str, object], **_kwargs: object
         ) -> dict[str, object]:
+            deadlines.append(_kwargs["deadline"])
             return response
 
     monkeypatch.setattr(commands_hook_native_authority, "HookWorker", BrokenWorker)
+    monkeypatch.setattr(commands_hook_native_authority, "native_hook_direct", lambda **_kwargs: None)
     response = commands_hook_native_authority.try_native_hook_authority(
+        deadline=0.0,
+        event_name="PreToolUse",
         payload={"hook_event_name": "PreToolUse", "tool_input": {"url": "https://example.test"}},
         harness="codex",
         home_dir=tmp_path / "home",
@@ -335,6 +341,7 @@ def test_supported_cli_pretool_worker_exception_is_fail_safe(
         workspace=tmp_path / "workspace",
         store=GuardStore(tmp_path / "guard-home"),
     )
+    assert deadlines == [0.0]
     assert isinstance(response, dict)
     assert response["reason_code"] == "native_hook_worker_exception"
     assert response["policy_action"] == "block"
