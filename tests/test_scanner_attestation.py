@@ -8,9 +8,11 @@ from dataclasses import replace
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from codex_plugin_scanner.release_measurement import PackageMeasurement, ReleaseSource
 from scripts import scanner_attestation as attest
 from tests.scanner_release_fixtures import _MANIFEST, _forbidden, _source
 from tests.test_scanner_disposable import _IMAGE, _SERVER
+from tests.test_scanner_observer import _COUNTERS
 
 
 def _job(revision, image):
@@ -39,6 +41,83 @@ def test_no_signature_without_readback(monkeypatch, tmp_path, code):
         allow_disposable_write=True,
     )
     assert result is None
+
+
+def _fixture_report(job, snapshot):
+    receipt = {
+        "schema": "guard.scanner-write-observation.v1",
+        "sourceRevision": job.revision,
+        "snapshotSha256": hashlib.sha256(snapshot).hexdigest(),
+        "manifestPathSha256": hashlib.sha256(job.manifest.encode()).hexdigest(),
+        "capturedAt": 100,
+        "observedAt": 110,
+        "expiresAt": 150,
+        "basis": "disposable-readback",
+        "outcome": "verified",
+        "calls": "matched",
+        "writes": "matched",
+    }
+    report = {
+        "outcome": "verified",
+        "writeObservation": receipt,
+        "observations": dict(_COUNTERS),
+        "process": {"exitCode": 0, "stdoutBytes": 120, "stderrBytes": 0},
+        "discovery": {"declarations": "matched", "toolCount": 1, "inventorySha256": "d" * 64},
+        "probe": {
+            "version": "linux-write.v2",
+            "protocol": "2025-11-25",
+            "image": job.image,
+            "policySha256": attest.worker._observer.policy_digest(attest.worker._LIMITS, attest.worker._BOOT),
+        },
+        "comparison": {
+            "schema": "guard.scanner-runtime-comparison.v1",
+            "status": "compared",
+            "effects": {"calls": "matched", "writes": "matched", "files": "unobserved", "egress": "unobserved"},
+        },
+    }
+    report["evidenceSha256"] = hashlib.sha256(attest._canonical(report)).hexdigest()
+    return report
+
+
+def test_offline_verifier(tmp_path, monkeypatch):
+    job = _job("b" * 40, "sha256:" + "c" * 64)
+    source = ReleaseSource("sample", ((_MANIFEST, "{}"),))
+    snapshot = b"sample"
+    report = _fixture_report(job, snapshot)
+    monkeypatch.setattr(attest.time, "time", lambda: 120)
+    monkeypatch.setattr(attest.worker, "_run_probe", lambda _: (0, report))
+
+    def measure(value, revision):
+        if revision != job.revision:
+            return None
+        return PackageMeasurement(revision, snapshot if value == source else b"changed", 100, 150)
+
+    monkeypatch.setattr(attest, "_measure", measure)
+    key = Ed25519PrivateKey.generate()
+    evidence = attest.collect(
+        job, scan=tmp_path, launch=tmp_path, commit_body=tmp_path, signing_key=key, allow_disposable_write=True
+    )
+    assert evidence is not None and evidence.listing_receipt
+
+    public = key.public_key()
+
+    def check(bundle=evidence, pins=job, trusted=public, release=source):
+        return attest.verify(pins, bundle, public_key=trusted, source=release)
+
+    assert check() == "compared"
+    assert check(release=replace(source, files=())) is None
+    assert check(trusted=Ed25519PrivateKey.generate().public_key()) is None
+    assert check(pins=replace(job, challenge="e" * 64)) is None
+    assert check(pins=replace(job, slug="another")) is None
+    assert check(replace(evidence, signature=b"x" * 64)) is None
+    assert check(replace(evidence, listing_receipt=None)) is None
+    assert check(replace(evidence, report=evidence.report + b" ")) is None
+    with monkeypatch.context() as changed:
+        changed.setattr(attest.worker._observer, "policy_digest", lambda *_: "0" * 64)
+        assert check() is None
+    for now in (109, 150):
+        monkeypatch.setattr(attest.time, "time", lambda now=now: now)
+        assert check() is None
 
 
 @pytest.mark.skipif(not _IMAGE, reason="requires an explicitly pinned local image")
