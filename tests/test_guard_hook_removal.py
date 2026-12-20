@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import time
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -228,8 +229,14 @@ def test_remove_all_without_a_native_plan_edits_nothing(tmp_path: Path, monkeypa
         (2, "approval_gate_confirmation_declined"),
     ],
 )
+@pytest.mark.parametrize("earlier_selected_runtime", [False, True])
 def test_native_presence_uses_the_bundled_launcher_and_inherits_the_terminal(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int, expected: str | None, oversized: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    returncode: int,
+    expected: str | None,
+    oversized: bool,
+    earlier_selected_runtime: bool,
 ) -> None:
     executable = tmp_path / "hol-guard-runtime"
     plan: dict[str, object] = {"home": str(tmp_path), "workspace": None, "harnesses": ["codex"], "active": []}
@@ -243,7 +250,18 @@ def test_native_presence_uses_the_bundled_launcher_and_inherits_the_terminal(
         identity=SimpleNamespace(path=executable),
         capabilities=SimpleNamespace(features=features),
     )
-    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: runtime)
+    selected = (
+        SimpleNamespace(**{**vars(runtime), "manifest": None, "identity": SimpleNamespace(path=tmp_path / "earlier")})
+        if earlier_selected_runtime
+        else runtime
+    )
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: selected)
+
+    def bundled(*, deadline_monotonic: float):
+        assert earlier_selected_runtime and deadline_monotonic > time.monotonic()
+        return runtime
+
+    monkeypatch.setattr(native_runtime, "native_bundled_helper_status", bundled)
 
     def read_scope(path: Path, args: tuple[str, ...], **kwargs: object) -> str:
         assert oversized
@@ -305,6 +323,7 @@ def test_unqualified_runtime_cannot_confirm_in_python(
     )
     setattr(runtime, field, value)
     monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: runtime)
+    monkeypatch.setattr(native_runtime, "native_bundled_helper_status", lambda **_kwargs: runtime)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
 
     def unexpected_child(*_args: object, **_kwargs: object) -> None:
