@@ -16,7 +16,30 @@ from tests.test_scanner_observer import _COUNTERS
 
 
 def _job(revision, image):
-    return attest.WriteJob("fixture/demo", "demo", revision, _MANIFEST, image, "a" * 64)
+    return attest.WriteJob("fixture/demo", "org.example/demo", revision, _MANIFEST, image, "a" * 64)
+
+
+def test_attempt_identity():
+    uid = "12345678-1234-4abc-8123-123456789012"
+    challenge = attest.attempt_challenge(uid, 123)
+    assert challenge == hashlib.sha256(f'["guard.write.attempt.v1","{uid}",123]'.encode()).hexdigest()
+    assert challenge != attest.attempt_challenge(uid, 124)
+    assert challenge != attest.attempt_challenge(uid[:-1] + "3", 123)
+    for invalid in (uid.upper(), uid.replace("4abc", "1abc"), ""):
+        with pytest.raises(ValueError):
+            attest.attempt_challenge(invalid, 123)
+    for invalid_time in (0, True, 2**53):
+        with pytest.raises(ValueError):
+            attest.attempt_challenge(uid, invalid_time)
+
+
+def test_listing_path_components():
+    job = _job("b" * 40, "sha256:" + "c" * 64)
+    assert job.listing() != replace(job, slug="demo").listing()
+    assert replace(job, slug="a" * 255 + "/" + "b" * 256).listing()
+    for slug in ("", "/demo", "demo/", "a//demo", "a/../demo", "a/./demo", "a/" + "b" * 257, "b/" * 256 + "a"):
+        with pytest.raises(ValueError):
+            replace(job, slug=slug).listing()
 
 
 def test_consent_and_policy_before_launch(monkeypatch, tmp_path):
@@ -105,6 +128,26 @@ def test_offline_verifier(tmp_path, monkeypatch):
         return attest.verify(pins, bundle, public_key=trusted, source=release)
 
     assert check() == "compared"
+    raw = evidence.encode()
+
+    def read(data, pins=job):
+        return attest.verify_bundle(pins, data, public_key=public, source=source)
+
+    assert read(raw) == "compared"
+    assert read(raw, replace(job, challenge="e" * 64)) is None
+    assert read(raw, replace(job, slug="other/demo")) is None
+    for invalid in (b"", b"[]", b"{" * 2000, b"x" * 32769, b"\\xff", raw + b" ", b'{"extra":1,' + raw[1:]):
+        assert read(invalid) is None
+    for field, value in (
+        ("signature", "0" * 128),
+        ("signature", []),
+        ("schema", "other"),
+        ("report", "x" * 16385),
+        ("listingReceipt", None),
+        ("listingReceipt", {}),
+        ("listingReceipt", "x" * 4097),
+    ):
+        assert read(attest._canonical({**json.loads(raw), field: value})) is None
     assert check(release=replace(source, files=())) is None
     assert check(trusted=Ed25519PrivateKey.generate().public_key()) is None
     assert check(pins=replace(job, challenge="e" * 64)) is None
@@ -155,6 +198,7 @@ def test_signed_readback(tmp_path, declared, action, expected, narrow, monkeypat
         return
     assert evidence is not None
     assert (evidence.listing_receipt is not None) is narrow
+    assert attest.verify_bundle(job, evidence.encode(), public_key=key.public_key(), source=source) == expected
     assert all(marker not in evidence.report for marker in (b"private", b"fixture/demo", b"probe.txt", b"server.py"))
     public = key.public_key()
 
@@ -183,7 +227,7 @@ def test_signed_readback(tmp_path, declared, action, expected, narrow, monkeypat
     if narrow:
         listing = json.loads(evidence.listing_receipt)
         digest = hashlib.sha256(
-            json.dumps(["fixture/demo", "demo", revision, _MANIFEST], separators=(",", ":")).encode()
+            json.dumps(["fixture/demo", "org.example/demo", revision, _MANIFEST], separators=(",", ":")).encode()
         ).hexdigest()
         assert job.listing() == digest
         assert json.loads(listing["payload"]) == receipt

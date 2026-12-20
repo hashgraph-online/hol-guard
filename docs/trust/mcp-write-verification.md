@@ -281,7 +281,25 @@ if bundle is not None:
     state = verify(job, bundle, public_key=pinned_key, source=independent_source)
 ```
 
-Supply the exact owner/repository pair and listing slug. The host signs
+For queued jobs, both ends can instead use
+`attempt_challenge(job_id, started_ms)` from the same module. The scheduler
+must generate a fresh random lowercase UUIDv4 and record the attempt start
+in Unix milliseconds. Never accept either field from the tested project.
+Use a distinct start on retry or issue a new job ID. The challenge is the
+lowercase SHA-256 hex digest of the compact JSON array
+`["guard.write.attempt.v1",job_id,started_ms]`. Reject a measurement made
+before the attempt and finish the job only once.
+
+For private transfer, send `bundle.encode()` unchanged. Read at most 32768
+bytes, rejecting longer input. Call `verify_bundle(job, raw, public_key=pinned_key,
+source=independent_source)` on the receiving side. The canonical
+`guard.write.bundle.v1` object carries the signed report text, lowercase hex
+signature and a separate listing receipt string or null. A malformed envelope
+returns no result. Never use an embedded value as a verification pin.
+
+Supply the exact owner/repository pair and listing slug, including the full
+namespace as in `org.example/demo`. Never strip or normalize a prefix.
+Each slash-separated component starts with a letter or digit. The host signs
 the canonical report only after cleanup and a fresh readback. It never
 imports a key from the command line or sends a key into the container.
 Verification checks the signature, job, current policy, expiry and a
