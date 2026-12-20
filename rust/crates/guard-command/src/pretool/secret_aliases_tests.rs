@@ -216,8 +216,8 @@ fn a_hard_link_to_a_secret_is_read_like_the_secret() {
 /// home folder rather than inside it, as a live session usually has it.
 #[test]
 fn a_hard_link_in_a_checkout_outside_home_is_read_like_the_secret() {
-    let root = std::env::temp_dir().join(format!("guard-alias-{}-checkout", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
     let (home, project) = (root.join("home"), root.join("workspace"));
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(project.join("aliases")).unwrap();
