@@ -4,7 +4,7 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 ## Hook migration completion
 
-Deliver the remaining work in one pull request. Combine the implementation and verification before publishing.
+Deliver the remaining work in one pull request. Use the draft for early hosted checks, then verify the final candidate before merging.
 
 - Validate all remaining changes on one branch and run the required hosted checks on the combined candidate. Keep remediation on that same branch through review and merge.
 - [ ] Inventory every reachable Python hook implementation, including compatibility paths selected by an older runtime.
@@ -12,7 +12,8 @@ Deliver the remaining work in one pull request. Combine the implementation and v
 - [x] Verify that Rust binds the observed policy inputs before publishing a direct lane. Cover invalid or repeated paths, the snapshot-only fallback, and evidence-consumer ownership when the publisher omits an invalid or oversized binding.
 - [ ] Move workspace registration, ACK waits, and recovery orchestration out of `hook_review/hook_worker_readiness.py` and `hook_review/hook_workspace_convergence.py`. Verify the Rust driver re-registers an invalidated workspace receipt before waiting on a replacement publisher.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. Verify local Rust can render a settled answer delivered by an older resident, including silent passive events and fail-closed bridge responses.
-- [ ] Replace the unframed delivery queue in `resident_evidence_dispatch.py` and the library's forwarded evidence recovery. Preserve ordering and exactly-once persistence across restart and shutdown. Verify Rust resumes the storage journal and stages its replacement within one call, with the caller retaining scratch cleanup if the helper exits early.
+- [x] Replace the unframed delivery queue in `resident_evidence_dispatch.py` with the Rust relay. Move pending journal recovery and replacement staging into one Rust call, with the caller retaining scratch cleanup if the helper exits early.
+- [ ] Verify evidence ordering and persistence across restart and shutdown using the default runtime selection on the installed upgrade path.
 - [ ] Audit generated hook launchers, installation, repair, and removal against the Rust paths. Exercise installed hooks from each supported harness.
 - [ ] Retire Python hook implementations only after the native path preserves supported upgrades. Prove both new installations and mixed-version upgrades through the normal entry points.
 - [ ] Verify the combined candidate with focused parity tests, installed-runtime and platform checks, and a source and package audit for remaining Python hook implementations.
@@ -27,11 +28,22 @@ With the current runtime explicitly selected, the previous stable daemon used
 the Rust relay and persisted two distinct activities across a library restart.
 The combined branch removes the Python dispatch worker. A stopped consumer
 cannot hold the relay's reply-state lock during shutdown. After a lost Rust
-readiness reply, the caller only reuses an independently verified ACK. In a
-retained-home trial using default runtime selection, workspace readiness
-succeeded but the first PostToolUse returned `native_post_tool_unavailable`.
-Default mixed-version behavior, evidence ordering at shutdown, and review
-pause and saved approval compatibility remain acceptance gates.
+readiness reply, the caller only reuses an independently verified ACK.
+
+On one retained Guard home with default runtime selection, the previous stable
+pair, previous daemon with the current library, and current pair each reached
+readiness, returned the expected PostToolUse verdict, and persisted exactly one
+activity. Each stage waited for the previous library and resident to retire.
+Earlier trials that advanced while the previous library was still exiting
+encountered a policy-source mutation refusal or timed out waiting for readiness.
+Crash recovery, evidence ordering at shutdown, and approval compatibility
+remain acceptance gates for the final build.
+
+The fallback for a confirmed pending approval reads a fixed projection checked
+against the Rust planner. Reachable Python code still includes the older
+publisher's direct-lane lease and readiness waits and the final approval and
+receipt delivery ordering. Verify those paths against the previous supported
+package before removing them.
 
 ## Foundation
 

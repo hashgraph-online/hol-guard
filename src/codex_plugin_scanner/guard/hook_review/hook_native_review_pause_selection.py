@@ -18,6 +18,7 @@ from ..native_hook_review_pause import (
     terminal_review_selection,
 )
 from ..native_review_payload_facts import ReviewPayloadFacts
+from .hook_fail_closed import CONFIRMED_PENDING_REVIEW_ACTIONS
 
 _PENDING_RETRY_PLAN_SECONDS = 0.05
 
@@ -144,13 +145,10 @@ def select_review_pause(
                     cached_runtime_only=True,
                 )
             except NativeHookReviewPauseError:
-                # Preserve an already-bound response or keep the confirmed
-                # retry pending when the older peer cannot reach the planner.
-                if saved:
-                    return PauseSelection("saved_decision")
-                if custom:
-                    return PauseSelection("custom_response")
-                return PauseSelection("reuse", "pending")
+                # The packaged Rust projection applies only after the store
+                # independently confirmed an existing pending retry.
+                action = CONFIRMED_PENDING_REVIEW_ACTIONS[2 * int(saved) + int(custom)]
+                plan = PausePlan(action)
         if plan.action not in {"saved_decision", "custom_response", "reuse"}:
             raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
         return PauseSelection(plan.action, "pending" if plan.action == "reuse" else None)

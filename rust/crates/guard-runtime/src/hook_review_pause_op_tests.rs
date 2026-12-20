@@ -1,4 +1,4 @@
-use super::{evaluate, render_response, Request};
+use super::{cli, evaluate, render_response, Request};
 use crate::guard_store_native_review_consume_tests::{call, settle_home};
 use guard_command::hook_responses::Object;
 use rusqlite::Connection;
@@ -24,6 +24,35 @@ fn base_request() -> Request {
 fn action(request: Request) -> String {
     let value: Value = serde_json::from_slice(&evaluate(&request).unwrap()).unwrap();
     value["result"]["action"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn confirmed_pending_outage_projection_matches_the_standalone_planner() {
+    let contract: Value =
+        serde_json::from_str(crate::hook_fail_closed_envelopes::ENVELOPES).unwrap();
+    let mut actions = Vec::new();
+    for saved in [false, true] {
+        for custom in [false, true] {
+            let request = json!({
+                "schema": "guard-hook-review-pause-request.v1",
+                "request_id": "pending-retry",
+                "custom_blocked": false,
+                "policy_binding_valid": true,
+                "exact_command_blocked": false,
+                "saved_decision": saved,
+                "custom_response": custom,
+                "reuse": "pending",
+                "containment_receipt_only": false,
+                "package_response": false,
+                "retry_peek": true,
+            });
+            let output: Value =
+                serde_json::from_slice(&cli(request.to_string().as_bytes()).unwrap()).unwrap();
+            assert_eq!(output["result"]["request_id"], "pending-retry");
+            actions.push(output["result"]["action"].clone());
+        }
+    }
+    assert_eq!(contract["confirmed_pending_review_actions"], json!(actions));
 }
 
 #[test]

@@ -57,6 +57,7 @@ def _load_contract() -> dict[str, Any]:
 
 _CONTRACT: Final = _load_contract()
 OFFLINE_AVAILABILITY: Final[dict[str, Any]] = _CONTRACT["offline_availability"]
+CONFIRMED_PENDING_REVIEW_ACTIONS: Final[tuple[str, ...]] = tuple(_CONTRACT["confirmed_pending_review_actions"])
 CURSOR_FROZEN: Final[dict[str, tuple[str, int]]] = {
     name: (output, code) for name, (output, code) in _CONTRACT["cursor_frozen"].items()
 }
