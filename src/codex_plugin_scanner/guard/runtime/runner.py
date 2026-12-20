@@ -194,6 +194,7 @@ def _guard_sync_auth_lock(store: GuardStore):
 
 
 _LOGGER = logging.getLogger(__name__)
+_RETRYABLE_ACTIVATION_ERRORS = ("policy_bundle_activation_contended", NATIVE_UNAVAILABLE_REJECTION)
 _GUARD_SYNC_USER_AGENT = f"hol-guard/{__version__}"
 _SYNC_HTTP_TIMEOUT_SECONDS = 20
 _SYNC_HTTP_RETRY_TIMEOUT_SECONDS = 120
@@ -500,6 +501,7 @@ def sync_receipts(
     effective_policy_bundle: dict[str, object] | None = None
     retain_existing_policy_authority = False
     activation_last_error: dict[str, object] = {}
+    previous_activation_error: dict[str, object] = {}
     # The bundle Cloud is told failed when authority is cleared below.
     failed_policy_bundle: object = None
     failed_policy_bundle_reason: str | None = None
@@ -624,7 +626,8 @@ def sync_receipts(
         if not activation_last_error:
             stored_last_error = trust_rows.policy_bundle_last_error
             if isinstance(stored_last_error, dict):
-                activation_last_error = stored_last_error
+                # A stored diagnostic is not the outcome of this refresh.
+                previous_activation_error = stored_last_error
     cloud_exception_items: list[dict[str, object]] = []
     remote_policies_stored = 0
     remote_policy_sync_blocked = False
@@ -694,7 +697,8 @@ def sync_receipts(
                     store.record_policy_bundle_rejection(activation_last_error, now=now)
                     effective_policy_bundle = None
                     retain_existing_policy_authority = True
-    if effective_policy_bundle is None and activation_last_error.get("reason") == NATIVE_UNAVAILABLE_REJECTION:
+    diagnostic = activation_last_error or previous_activation_error
+    if effective_policy_bundle is None and diagnostic.get("reason") == NATIVE_UNAVAILABLE_REJECTION:
         # The resident could not decide. Do not activate anything new, but a
         # transient outage must not also erase the previously verified policy.
         retain_existing_policy_authority = True
@@ -703,13 +707,13 @@ def sync_receipts(
             _clear_policy_bundle_authority_reporting_failure(
                 store,
                 now,
-                policy_bundle_last_error=activation_last_error,
+                policy_bundle_last_error=diagnostic,
                 managed_controls_publish=managed_controls_publish,
                 runtime_device_id=delivery_device_id,
                 device_id=device_id,
                 device_name=device_name,
                 policy_bundle=failed_policy_bundle,
-                reason=failed_policy_bundle_reason or _optional_string(activation_last_error.get("reason")),
+                reason=failed_policy_bundle_reason or _optional_string(diagnostic.get("reason")),
             )
             _reset_cloud_receipt_redaction_authority(store, synced_at=now)
     else:
@@ -777,6 +781,10 @@ def sync_receipts(
                     negotiated_capabilities=effective_managed_capabilities,
                     now=now,
                 )
+                # A verified cached activation recovers a transient error.
+                # Keep permanent diagnostics and any fresh candidate rejection.
+                if previous_activation_error.get("reason") in _RETRYABLE_ACTIVATION_ERRORS:
+                    previous_activation_error = {}
                 activated, activation_rejection_reason = activate_with_reason(
                     store.apply_policy_bundle_authority,
                     list(remote_decisions),
@@ -790,7 +798,7 @@ def sync_receipts(
                     policy_bundle_ack=policy_bundle_ack,
                     policy_bundle_checkpoint=_policy_bundle_acceptance_checkpoint(effective_policy_bundle),
                     update_last_good=update_last_good,
-                    policy_bundle_last_error=activation_last_error,
+                    policy_bundle_last_error=activation_last_error or previous_activation_error,
                     managed_controls_policy=effective_managed_controls,
                     managed_controls_negotiated_capabilities=effective_managed_capabilities,
                     managed_controls_delivery=validated_policy_bundle_delivery,
@@ -886,6 +894,8 @@ def sync_receipts(
         _LOGGER.warning("Guard sync skipped %d receipt(s) too large to upload.", upload_answer.receipts_skipped)
     if remote_policy_sync_blocked:
         summary["remote_policy_sync_blocked"] = True
+    if activation_last_error.get("reason") in _RETRYABLE_ACTIVATION_ERRORS:
+        summary["remote_policy_sync_retryable"] = True
     if review_verification_keys_rejection is not None:
         summary["review_verification_keys_rejected"] = review_verification_keys_rejection
     summary["guard_events_v1"] = sync_guard_events(store, auth_context=resolved_auth_context)
