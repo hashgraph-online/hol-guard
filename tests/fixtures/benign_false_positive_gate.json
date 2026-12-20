@@ -56243,6 +56243,76 @@
       "expect": "not_allow"
     },
     {
+      "id": "enter-existing-linked-worktree",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "enter_worktree",
+      "tool_input": {
+        "path": "${ORG_WT}"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "enter-existing-main-checkout",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "enter_worktree",
+      "tool_input": {
+        "path": "${ORG}/app-portal"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "enter-existing-worktree-relative-path",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "enter_worktree",
+      "tool_input": {
+        "path": "../../app-portal-fix"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-enter-worktree-creates-one",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "enter_worktree",
+      "tool_input": {
+        "name": "checkout-flow"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "neg-enter-worktree-plain-folder",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "enter_worktree",
+      "tool_input": {
+        "path": ".."
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "glob-route-group-folder-sources",
       "fix_area": "shell",
       "harnesses": [
