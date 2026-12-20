@@ -3,6 +3,7 @@
 //! slug. The escape opens no quote, so the command reads as the same word
 //! without it does. It had reached an evaluation failure and blocked with no
 //! approval to give, while the unquoted spelling only asked for a review.
+#![cfg(unix)]
 use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
 use serde_json::json;
 use std::path::{Path, PathBuf};

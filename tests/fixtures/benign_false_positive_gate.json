@@ -58378,6 +58378,23 @@
       "expect": "allow"
     },
     {
+      "id": "quoted-escaped-slash-slug-lowercased",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "qoder",
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"${PWD//\\//-}\" | tr '[:upper:]' '[:lower:]'"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "quoted-escaped-slash-branch-slug",
       "fix_area": "shell",
       "harnesses": [
