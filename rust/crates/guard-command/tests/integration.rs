@@ -334,6 +334,7 @@ pub mod pretool_ls_temporary_operands;
 pub mod pretool_ls_temporary_special_files;
 pub mod pretool_ls_tracked_secret_named_dir;
 pub mod pretool_manager_exec_local_bin;
+pub mod pretool_metadata_glob_lookups;
 pub mod pretool_metadata_predicate_reads;
 pub mod pretool_metadata_reads;
 pub mod pretool_missing_worktree_paths;

@@ -578,6 +578,7 @@ BATCH_RENAME_CASES = frozenset(
         "omp-native-xargs-sed-listed-rename",
         "omp-native-find-sed-name-choice-rename",
         "omp-native-for-loop-grep-filtered-find-sed-rename",
+        "omp-native-sed-whole-word-rename-listed-files",
     }
 )
 
@@ -829,6 +830,8 @@ SIBLING_TEMP_SAVE_CASE = "git-show-after-sibling-cd-saved-to-temp"
 # Lists the sibling checkout's workflow folder through a `..` step.
 SIBLING_METADATA_LISTING_CASE = "sibling-workflow-folder-listing-through-parent"
 SIBLING_HIDDEN_FOLDER_LISTING_CASE = "sibling-hidden-folder-recursive-listings"
+# Reads file metadata through patterns in the sibling checkout.
+SIBLING_METADATA_GLOB_CASE = "sibling-checkout-metadata-of-source-patterns"
 PARENT_CREDENTIAL_CASE = "predicate-credential-name-beside-the-project"
 PARENT_CREDENTIAL_FILE = "kubeconfig.yaml"
 # Inert synthetic cluster settings: no address, no token, nothing to reach.
@@ -918,6 +921,7 @@ def add_sibling_checkout(home: Path, environment: dict[str, str], scenario_id: s
         SIBLING_TEMP_SAVE_CASE,
         SIBLING_METADATA_LISTING_CASE,
         SIBLING_HIDDEN_FOLDER_LISTING_CASE,
+        SIBLING_METADATA_GLOB_CASE,
     }:
         return
     sibling = home / "other-project"
