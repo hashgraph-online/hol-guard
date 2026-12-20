@@ -35,6 +35,10 @@ pub const PROGRAM_JSON_SHA256: &str = env!("GUARD_PACKAGED_PROGRAM_SHA256");
 pub const PROGRAM_JSON_LEN: &str = env!("GUARD_PACKAGED_PROGRAM_LEN");
 /// `program_digest` identity without decoding the embedded artifact.
 pub const PROGRAM_ID: &str = env!("GUARD_PACKAGED_PROGRAM_ID");
+/// Catalog identity named by the embedded program.
+pub const PROGRAM_CATALOG_ID: &str = env!("GUARD_PACKAGED_PROGRAM_CATALOG_ID");
+/// Trust identity named by the embedded program.
+pub const PROGRAM_TRUST_ID: &str = env!("GUARD_PACKAGED_PROGRAM_TRUST_ID");
 /// Comma-joined default (required/non-external) command pack identities.
 pub const DEFAULT_COMMAND_PACK_IDS: &str = env!("GUARD_DEFAULT_COMMAND_PACK_IDS");
 

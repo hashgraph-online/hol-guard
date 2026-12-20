@@ -29,6 +29,7 @@ from ci.gauntlet.review_fixtures import recorded_gh_calls
 
 SCENARIOS = {scenario.id: scenario for scenario in load_catalog()}
 BACKFILLED_CASES = (
+    "omp-native-print-release-archive-members",
     "omp-native-jq-long-fallback-chains",
     "omp-native-jq-parameter-definitions",
     "omp-native-shell-report-looked-up-process",

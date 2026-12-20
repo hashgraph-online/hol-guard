@@ -36,7 +36,7 @@ function keyState(network: NonNullable<Input["network"]>) {
 export function keyStatus(network: NonNullable<Input["network"]>) {
   switch (keyState(network)) {
     case "refresh_required": return "Keys need an update.";
-    case "epoch_present": return `Local key epoch ${network.mls_epoch}.`;
+    case "epoch_present": return null;
     default: return "Key status unavailable.";
   }
 }

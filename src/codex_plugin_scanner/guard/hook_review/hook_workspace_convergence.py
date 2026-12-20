@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
 from ..mdm.runtime_request import runtime_answer
+from ..native_execution import _resident_request
 from ..native_runtime import native_runtime_status
+from ..native_runtime_values import NativeRuntimeStatus
 
 _FEATURE = "hook-workspace-direct-convergence-v1"
 _RESULT_SCHEMA = "guard-hook-policy-admission-result.v1"
 _PROBE_BUDGET = 0.15
+_RESIDENT_PROBE_BUDGET = 0.05
 _PLANNER_RETRY_PAUSE = 0.05
 
 
@@ -21,11 +25,16 @@ def converge_direct_workspace(
     observe: Callable[[dict[str, object]], dict[str, object]],
     *,
     binding_ready: Callable[[], bool] | None = None,
+    resident: tuple[Path, NativeRuntimeStatus] | None = None,
 ) -> Literal["unsupported", "unavailable", "refused", "ready", "acknowledged"]:
     """Carry the planner's outcome back to the publisher."""
 
-    status = native_runtime_status(
-        deadline_monotonic=min(deadline, time.monotonic() + _PROBE_BUDGET), backoff_on_probe_failure=False
+    status = (
+        resident[1]
+        if resident is not None
+        else native_runtime_status(
+            deadline_monotonic=min(deadline, time.monotonic() + _PROBE_BUDGET), backoff_on_probe_failure=False
+        )
     )
     if status.capabilities is None or _FEATURE not in status.capabilities.features:
         return "unsupported"
@@ -37,7 +46,9 @@ def converge_direct_workspace(
         if binding_ready is not None and binding_ready():
             return "acknowledged"
         after_begin = step["action"] == "begin"
-        response, request_id = _plan_step(observation, deadline, after_begin=after_begin, binding_ready=binding_ready)
+        response, request_id = _plan_step(
+            observation, deadline, after_begin=after_begin, binding_ready=binding_ready, resident=resident
+        )
         if isinstance(response, str):
             return response
         if response is None:
@@ -59,8 +70,13 @@ def converge_direct_workspace(
             or set(plan) != {"action", "wait_ms"}
             or type(wait_ms) is not int
             or not 0 < wait_ms <= 25_000
-            or time.monotonic() >= deadline
         ):
+            return "refused"
+        # An authenticated wait can describe an ACK that arrived during the
+        # resident round trip. Reuse the current covered binding in that case.
+        if resident is not None and binding_ready is not None and binding_ready():
+            return "acknowledged"
+        if time.monotonic() >= deadline:
             return "refused"
         step = plan
 
@@ -71,6 +87,7 @@ def _plan_step(
     *,
     after_begin: bool,
     binding_ready: Callable[[], bool] | None,
+    resident: tuple[Path, NativeRuntimeStatus] | None,
 ) -> tuple[dict[str, object] | Literal["acknowledged"] | None, str]:
     request_id = uuid4().hex
     while True:
@@ -78,7 +95,7 @@ def _plan_step(
         if started >= deadline:
             # The caller can still read an acknowledged binding without another process.
             return None, request_id
-        request = {
+        request: dict[str, object] = {
             "schema": "guard-hook-policy-admission-request.v1",
             "request_id": request_id,
             "direct_workspace_step": {
@@ -88,6 +105,21 @@ def _plan_step(
                 "after_begin": after_begin,
             },
         }
+        if resident is not None:
+            guard_home, status = resident
+            probe_timeout = min(deadline - started, _RESIDENT_PROBE_BUDGET)
+            return _resident_request(
+                operation="hook_policy_admission",
+                request=request,
+                guard_home=guard_home,
+                timeout_seconds=probe_timeout,
+                required_feature=_FEATURE,
+                response_schema=_RESULT_SCHEMA,
+                record_resilience=False,
+                idle_only=True,
+                deadline_monotonic=started + probe_timeout,
+                status=status,
+            ), request_id
         # Publication may be waiting for a busy resident. This pure planning
         # command runs independently of the resident stream and its backoff.
         response = runtime_answer(

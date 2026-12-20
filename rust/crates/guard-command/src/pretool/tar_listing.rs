@@ -1,7 +1,11 @@
-//! Listing a tar archive: `tar -t`.
+//! Listing a tar archive, `tar -t`, or printing named members, `tar -xO`.
 //!
-//! `-t` prints member names and extracts nothing, and both GNU tar and
-//! bsdtar refuse a command that names a second mode beside it. What is left
+//! `-t` prints member names and extracts nothing, and `-x` with `-O`
+//! (`--to-stdout`) writes each member it extracts to standard output instead
+//! of a file. Both GNU tar and bsdtar refuse a command that names a second
+//! mode beside either. An extraction names its members, each a plain name
+//! that names no credential file, so that it prints only what the command
+//! shows. What is left
 //! to prove is that no other option starts a program or names a further file,
 //! so the options are a fixed list. `-I`, `--use-compress-program`,
 //! `--to-command`, `--checkpoint-action`, `-F`, `-T`, `-X`, `-C` and
@@ -36,11 +40,15 @@ pub(crate) const STEERING_VARIABLES: [&str; 8] = [
 /// Names `tar` is installed under.
 pub(crate) const NAMES: &[&str] = &["tar", "gtar", "bsdtar"];
 
-/// Short options that choose the listing, its detail or the compression.
-const LISTING_FLAGS: &str = "tvzjJZ";
+/// Short options that choose the listing or the extraction to standard
+/// output, its detail or the compression.
+const LISTING_FLAGS: &str = "tvzjJZxO";
 
 const LISTING_LONG: &[&str] = &[
     "list",
+    "extract",
+    "get",
+    "to-stdout",
     "verbose",
     "gzip",
     "gunzip",
@@ -67,6 +75,8 @@ const MAX_MEMBERS: usize = 16;
 #[derive(Default)]
 struct Listing<'a> {
     lists: bool,
+    extracts: bool,
+    to_stdout: bool,
     force_local: bool,
     /// The archive, and whether it is a word of its own, which is the only
     /// place a wildcard in it expands to plain file names.
@@ -82,8 +92,24 @@ pub(crate) fn only_lists(model: &crate::CanonicalCommandV1) -> bool {
             .executable
             .as_deref()
             .is_some_and(|name| NAMES.contains(&name))
-            || parse(&segment.arguments).is_some_and(|listing| listing.lists)
+            || parse(&segment.arguments).is_some_and(|listing| listing.prints())
     })
+}
+
+impl Listing<'_> {
+    /// Whether tar only prints: it lists, or it extracts to standard output
+    /// the members it names, none of them a pattern or a credential file.
+    fn prints(&self) -> bool {
+        (self.lists && !self.extracts)
+            || (self.extracts
+                && !self.lists
+                && self.to_stdout
+                && !self.members.is_empty()
+                && self.members.iter().all(|member| {
+                    !member.contains(WILDCARDS)
+                        && !crate::pretool::sensitive_read_path_argument(member)
+                }))
+    }
 }
 
 pub(super) fn safe_tar_arguments(
@@ -103,7 +129,7 @@ pub(super) fn safe_tar_arguments(
     let Some(listing) = parse(&segment.arguments) else {
         return false;
     };
-    listing.lists
+    listing.prints()
         && listing.members.len() <= MAX_MEMBERS
         && listing.members.iter().all(|member| plain_member(member))
         && match listing.archive {
@@ -112,7 +138,40 @@ pub(super) fn safe_tar_arguments(
                 archive_readable(archive, own_word, listing.force_local, context)
             }
         }
+        && (!listing.extracts || members_are_files(&listing, context))
 }
+
+/// Whether the archive an extraction reads stores each named member only as
+/// regular files of that name. tar also prints everything stored below a
+/// member, which a name cannot rule out, so the archive's own headers are
+/// read. An archive from standard input or a pattern cannot be read here.
+fn members_are_files(listing: &Listing<'_>, context: PathContext<'_>) -> bool {
+    let Some((archive, own_word)) = listing.archive else {
+        return false;
+    };
+    if archive == "-" || archive.contains(WILDCARDS) {
+        return false;
+    }
+    let path = match archive.strip_prefix('~') {
+        Some(rest) if own_word && (rest.is_empty() || rest.starts_with('/')) => {
+            match context.home_dir {
+                Some(home) => std::path::Path::new(home).join(rest.trim_start_matches('/')),
+                None => return false,
+            }
+        }
+        Some(_) if own_word => return false,
+        _ if std::path::Path::new(archive).is_absolute() => std::path::PathBuf::from(archive),
+        _ => match context.cwd {
+            Some(cwd) => std::path::Path::new(cwd).join(archive),
+            None => return false,
+        },
+    };
+    !listing.members.iter().any(|member| member.contains('\\'))
+        && members::only_files(&path, &listing.members)
+}
+
+#[path = "tar_members.rs"]
+mod members;
 
 fn parse(arguments: &[String]) -> Option<Listing<'_>> {
     let mut listing = Listing::default();
@@ -137,6 +196,8 @@ fn parse(arguments: &[String]) -> Option<Listing<'_>> {
                 _ => return None,
             };
             listing.lists |= long == "list";
+            listing.extracts |= matches!(long, "extract" | "get");
+            listing.to_stdout |= long == "to-stdout";
             listing.force_local |= long == "force-local";
             set_archive(&mut listing, archive)?;
             continue;
@@ -167,6 +228,8 @@ fn parse(arguments: &[String]) -> Option<Listing<'_>> {
                 takes_next = true;
             } else if LISTING_FLAGS.contains(flag) {
                 listing.lists |= flag == 't';
+                listing.extracts |= flag == 'x';
+                listing.to_stdout |= flag == 'O';
             } else {
                 return None;
             }
