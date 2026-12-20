@@ -1217,6 +1217,7 @@
       "src/restricted_pytest/startup_modules.rs",
       "src/restricted_pytest/system_tools.rs",
       "src/restricted_pytest/system_tools_tests.rs",
+      "src/restricted_pytest/hosted_tools.rs",
       "src/restricted_pytest/toolchains.rs",
       "src/restricted_pytest/user_site.rs",
       "src/restricted_pytest/user_tools.rs",
