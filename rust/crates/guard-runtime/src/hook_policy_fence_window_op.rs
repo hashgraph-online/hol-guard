@@ -174,9 +174,13 @@ pub(crate) fn run_review_lease(
         return Err(INVALID.to_owned());
     }
     let request: Request = serde_json::from_slice(&frame).map_err(|_| INVALID.to_owned())?;
-    if !Path::new(&request.guard_home).is_absolute() {
+    let guard_home = Path::new(&request.guard_home);
+    if !guard_home.is_absolute() {
         return Err(INVALID.to_owned());
     }
+    #[cfg(windows)]
+    let _directory =
+        crate::resident_state::bind_windows_existing_directory(guard_home, guard_home)?;
     let Some(lease) = review_lease(&request.guard_home, request.wait_ms)? else {
         return Ok(());
     };
