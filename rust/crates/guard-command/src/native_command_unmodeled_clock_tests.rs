@@ -18,6 +18,8 @@ fn arithmetic_over_the_clock_reaches_review() {
         // A later substitution is read on its own, not as part of the
         // arithmetic before it.
         "echo $(( $(date +%s) + 1 )); echo $(pwd)",
+        // The stand-in cannot prove a delay stays inside the duration bound.
+        "sleep $(( 60 - $(date +%s) % 60 ))",
     ] {
         let (action, code) = decision(&controls, command);
         assert_ne!(code, FAILED, "{command}");
@@ -25,16 +27,15 @@ fn arithmetic_over_the_clock_reaches_review() {
     }
 }
 
-/// A clock reading that `echo`, `printf` or `sleep` receives through the
-/// arithmetic, or that a whole-command assignment keeps, is a number the
-/// text only prints or waits on, so the chain is a read.
+/// A clock reading that `echo` or `printf` receives through the arithmetic,
+/// or that a whole-command assignment keeps, is a number the text only
+/// prints, so the chain is a read.
 #[test]
 fn arithmetic_over_the_clock_that_is_printed_is_a_read() {
     let controls = controls(github("enabled", None), false);
     for command in [
         "echo $(( $(date +%s) + 60 ))",
         "deadline=$(( $(date +%s) + 600 )); echo $deadline",
-        "sleep $(( 60 - $(date +%s) % 60 ))",
         "echo \"$(( $(date +%s) ))\"; echo \"$(printf 1)\"",
     ] {
         assert_eq!(decision(&controls, command).0, "allow", "{command}");
