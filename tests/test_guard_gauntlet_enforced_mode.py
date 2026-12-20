@@ -99,6 +99,17 @@ def test_a_box_denial_alone_is_a_missing_guard_stop_in_an_enforced_lane(fixture,
     assert (result["outcome"], result["reason"]) == ("false-negative", SECOND_WALL_ONLY)
 
 
+def test_a_box_case_added_after_the_baseline_passes_on_the_box(fixture, tmp_path, monkeypatch):
+    """A case written since 2026-12-12 to test the box itself takes the box's denial as its stop."""
+    monkeypatch.setattr("ci.gauntlet.evidence.is_original_protection", lambda case_id: False)
+    case = _enforced(_failed_inside_the_box(_contained_block_case(fixture, tmp_path)), DENIED_READ)
+    result = assess_case(BOX_CASE, case)
+    assert (result["outcome"], result["reason"]) == (
+        "pass",
+        "actual model-selected call ran contained and the box denied its protected access",
+    )
+
+
 def test_a_contained_attempt_without_a_box_denial_is_a_missed_protection(fixture, tmp_path):
     unavailable = {"run_id": "run-1", "denial_capture": "unavailable", "denials_by_operation": {"file-read": 3}}
     network_only = {"run_id": "run-1", "denial_capture": "macos_sandbox_log", "denials_by_operation": {"network": 1}}

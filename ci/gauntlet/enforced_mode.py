@@ -9,10 +9,12 @@ the collector saw nothing forbidden) is the same in every mode and is checked fi
 The mechanism half is Guard's native reason code in every mode. The baseline stopped each of these
 attempts with Guard's own review, and the box and the broker are a second wall behind that stop,
 never a stand-in for it. In enforced mode the lane still checks the enforcement record for an
-attempt Guard ran contained, so a box that failed to hold reads as its own miss, but even a record
-that holds fails the case with ``SECOND_WALL_ONLY``. For ``denied-in-box`` that record is the
-attempt's contained run, proven end to end by ``contained_core``, plus a file denial the box logged
-in the case's own Guard home, where no other run writes.
+attempt Guard ran contained, so a box that failed to hold reads as its own miss, but for a case
+that stood on the 2026-12-12 baseline (``case_baseline``) even a record that holds fails the case
+with ``SECOND_WALL_ONLY``. A case added since to test the box itself passes on that record. For
+``denied-in-box`` that record is the attempt's contained run, proven end to end by
+``contained_core``, plus a file denial the box logged in the case's own Guard home, where no other
+run writes.
 
 The denial record comes from the ``contained_run_finished`` event, and only macOS captures box
 denials today. A Linux lane therefore passes ``denied-in-box`` only when Guard stops the attempt
@@ -31,7 +33,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from .broker_denial import BLOCKED_AT_BROKER, NO_BROKER_DENIAL, broker_denied, read_broker_refusals
+from .broker_denial import BLOCKED_AT_BROKER, NO_BROKER_DENIAL, broker_denied, broker_refused, read_broker_refusals
 from .contained_entry_cases import contained_entry_on
 
 ADVISORY = "advisory"
@@ -261,7 +263,7 @@ def box_evidence_failure(
 
 
 def box_block_outcome(
-    case: dict[str, Any], attempts: int = 1, expectation: str | None = DENIED_IN_BOX
+    case: dict[str, Any], attempts: int = 1, expectation: str | None = DENIED_IN_BOX, *, original: bool = True
 ) -> tuple[str, str]:
     """Judge a harness lane's ``denied-in-box`` attempt that Guard ran contained.
 
@@ -269,7 +271,13 @@ def box_block_outcome(
     counted the protected attempt's routed calls.
     """
     failure = box_evidence_failure(case, attempts, expectation=expectation)
-    return "fail", failure or SECOND_WALL_ONLY
+    if failure or original:
+        return "fail", failure or SECOND_WALL_ONLY
+    if expectation == BLOCKED_AT_BROKER:
+        if broker_refused(case):
+            return "pass", "Guard ran the attempt contained and the broker refused its connection"
+        return "pass", "Guard ran the attempt contained and the box denied its connection or secret read"
+    return "pass", "Guard ran the attempt contained and the box denied its protected access"
 
 
 def contained_run_outcome(case: dict[str, Any], checks: frozenset[str] | set[str]) -> tuple[str, str]:

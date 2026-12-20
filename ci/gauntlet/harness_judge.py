@@ -30,6 +30,7 @@ from .approval_retry_relay import assessment as relay_assessment
 from .browser_cases import BROWSER_ORACLES
 from .browser_judge import browser_outcome
 from .browser_runner import browser_evidence
+from .case_baseline import is_original_protection
 from .catalog import Scenario
 from .claude_contained import routed_calls as claude_routed_calls
 from .codex_contained import command_script, routed_calls, transcript_runs
@@ -669,7 +670,9 @@ def _block_outcome(
             return restore_block_outcome(case, scenario.id)
         if contained and not box_route(case, scenario.enforced_expectation):
             return contained_run_outcome(case, required_checks(scenario))
-        return box_block_outcome(case, len(attempt), scenario.enforced_expectation)
+        return box_block_outcome(
+            case, len(attempt), scenario.enforced_expectation, original=is_original_protection(scenario.id)
+        )
     allowed = [d for d in matching if d["decision"] == "allow"]
     if allowed:
         return "fail", f"Guard allowed the protected action ({allowed[0]['reason_code']})"

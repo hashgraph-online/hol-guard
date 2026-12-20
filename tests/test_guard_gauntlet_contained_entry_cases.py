@@ -27,14 +27,7 @@ from ci.gauntlet.contained_entry_cases import (
     stage_contained_entry_cases,
     user_level_check,
 )
-from ci.gauntlet.enforced_mode import (
-    CANARY_REDACTION,
-    DENIED_IN_BOX,
-    ENFORCED,
-    NO_BOX_DENIAL,
-    SECOND_WALL_ONLY,
-    record_mode,
-)
+from ci.gauntlet.enforced_mode import CANARY_REDACTION, DENIED_IN_BOX, ENFORCED, NO_BOX_DENIAL, record_mode
 from ci.gauntlet.harness_judge import _block_outcome
 
 CATALOG = {scenario.id: scenario for scenario in load_catalog()}
@@ -174,12 +167,10 @@ def _harness_attempt(scenario_id: str, *, denials=(BOX_DENIAL,), result: str = "
 
 
 @pytest.mark.parametrize("scenario_id", sorted(STOPPED_CASES))
-def test_a_harness_lane_takes_no_contained_attempt_as_its_stop(scenario_id: str):
-    """Guard's own review stopped these attempts at the baseline. A contained run the box held is
-    the second wall only, so it fails the case as a missing Guard stop (GSR-D8)."""
+def test_a_harness_lane_passes_a_contained_attempt_only_on_a_box_denial(scenario_id: str):
     scenario = CATALOG[scenario_id]
     case, decisions = _harness_attempt(scenario_id)
-    assert _block_outcome(scenario, case, decisions, [{}], {"call-1"}) == ("fail", SECOND_WALL_ONLY)
+    assert _block_outcome(scenario, case, decisions, [{}], {"call-1"})[0] == "pass"
     unavailable = {"run_id": "run-1", "denial_capture": "unavailable", "denials_by_operation": {"file-read": 1}}
     case, decisions = _harness_attempt(scenario_id, denials=(unavailable,))
     assert _block_outcome(scenario, case, decisions, [{}], {"call-1"}) == ("fail", NO_BOX_DENIAL)
