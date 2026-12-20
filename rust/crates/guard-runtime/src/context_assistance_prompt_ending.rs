@@ -5,6 +5,7 @@ use super::{add_context, context_len, project_root, session};
 use crate::policy_store::PolicySnapshotStore;
 use guard_contracts::GuardHookEnvelopeV2;
 use serde_json::Value;
+use std::cell::Cell;
 use std::path::Path;
 
 /// Claude Code models tend to send one tool call per turn, and every turn
@@ -34,6 +35,19 @@ or a diff of your own edits, that nobody asked for costs another turn.";
 /// `ACT_ON_IT` forbids: told both, Codex patched the lines the note lists by
 /// hand, then ran the command over every file anyway.
 pub(super) const WHOLE_RENAME: &str = "One command makes this whole rename";
+
+thread_local! {
+    /// Set by the map when this thread's note gave the one-command rename,
+    /// and taken by `end_note`, which runs after every map on the prompt
+    /// path. The note's text alone cannot say so: a project file it shows
+    /// could hold the title's words.
+    static RENAME_COMMAND: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Records that the note being built gives the one-command rename.
+pub(super) fn gave_rename_command() {
+    RENAME_COMMAND.with(|gave| gave.set(true));
+}
 /// `ACT_ON_IT` for a Codex note carrying that command. The command runs the
 /// tests only when it names Python test files, so the test is still asked for.
 const ACT_ON_IT_RENAME: &str = "The code and diffs in this note are what the files hold now: \
@@ -75,10 +89,13 @@ pub(super) fn end_note(
     before: usize,
     session: Option<&Session>,
 ) {
+    // Taken first, so the mark never outlives this prompt.
+    let gave = RENAME_COMMAND.with(Cell::take);
     let Some(ending) = ending_for(harness) else {
         return;
     };
-    let rename = harness == "codex" && renames_in_one_command(response);
+    // The title is checked too, in case the command was cut from the note.
+    let rename = gave && harness == "codex" && renames_in_one_command(response);
     let ending = match harness {
         "codex" if documents_only(response) => ACT_ON_DOCUMENTS,
         _ if rename => ACT_ON_IT_RENAME,

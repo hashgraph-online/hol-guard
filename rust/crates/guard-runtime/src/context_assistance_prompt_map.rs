@@ -346,6 +346,7 @@ pub(super) fn map(
     // First, so the agent reads it before opening any file to edit.
     if let Some((title, line)) = rewrite.and_then(|rewrite| rewrite.block(&tests, asked)) {
         blocks.insert(0, (title, vec![Entry::plain(line)]));
+        super::ending::gave_rename_command();
     }
     let tests = rename::check::with(tests, &files, &chosen, asked);
     blocks.push(("Tests:".to_owned(), tests));
