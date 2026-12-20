@@ -378,14 +378,14 @@ test(`a completed join refreshes All Clusters after ${viaDevice ? "a visit to Th
     owner_fingerprint_sha256: "a".repeat(64), signature: "fixture",
     mls_welcome: "welcome", mls_ratchet_tree: "tree", mls_material_signature: "test",
   }));
-  await page.getByLabel("The full owner fingerprint matches.").check();
+  await page.getByLabel("Every group matches the owner’s code.").check();
   if (!viaDevice) {
     await page.route("**/v1/agent-network/status", route => route.abort(), { times: 1 });
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(page.getByText("Guard could not refresh local Clusters.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Join verified Cluster", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Retry", exact: true }).click();
-    await expect(page.getByLabel("The full owner fingerprint matches.")).toBeChecked();
+    await expect(page.getByLabel("Every group matches the owner’s code.")).toBeChecked();
   }
   const pending = page.waitForRequest("**/v1/agent-network/join");
   await page.getByRole("button", { name: "Join verified Cluster", exact: true }).click();
