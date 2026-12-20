@@ -6,6 +6,7 @@ import pytest
 
 from codex_plugin_scanner.guard.hook_review import hook_worker_readiness as readiness
 from codex_plugin_scanner.guard.hook_review import hook_workspace_convergence as convergence
+from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePolicySnapshotPublisher
 
 
 def test_direct_workspace_reuses_a_settled_binding_without_launching_a_planner(tmp_path: Path, monkeypatch) -> None:
@@ -34,6 +35,71 @@ def test_timed_hook_uses_existing_publisher_wait_without_standalone_planner(tmp_
     deadline = now + 1.0
     assert readiness.prepare_workspace_policy(worker, tmp_path, now=now, deadline=deadline) == binding
     wait.assert_called_once_with(worker, tmp_path, now=now, deadline=deadline)
+
+
+@pytest.mark.parametrize("action", ["wait", "refuse", None])
+def test_timed_hook_borrows_the_resident_planner(tmp_path: Path, monkeypatch, action: str | None) -> None:
+    binding = {"generation": 42}
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=object(),
+        capabilities=SimpleNamespace(features=(convergence._FEATURE,)),
+    )
+    current_binding = Mock(return_value=None)
+    publisher = NativePolicySnapshotPublisher(store=SimpleNamespace(guard_home=tmp_path / "guard-home"))
+    publisher._last_runtime_status = status
+    assert publisher.current_runtime_status() is None
+    monkeypatch.setattr(publisher, "current_covered_workspace_binding", current_binding)
+    monkeypatch.setattr(publisher, "current_snapshot_binding", Mock(return_value=binding))
+    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    legacy_wait = Mock(return_value=True)
+    monkeypatch.setattr(readiness, "_wait_for_workspace_publication", legacy_wait)
+    monkeypatch.setattr(convergence, "runtime_answer", Mock(side_effect=AssertionError))
+    monkeypatch.setattr(convergence, "native_runtime_status", Mock(side_effect=AssertionError))
+
+    def observe(_worker, _workspace, step, **_kwargs):
+        if step == {"action": "wait", "wait_ms": 10}:
+            current_binding.return_value = binding
+        return {}
+
+    def resident_plan(**options):
+        assert options["idle_only"] is True
+        assert options["status"] is status
+        assert 0 < options["timeout_seconds"] <= convergence._RESIDENT_PROBE_BUDGET
+        assert options["deadline_monotonic"] <= deadline
+        if action is not None:
+            workspace_step: dict[str, object] = {"action": action}
+            if action == "wait":
+                workspace_step["wait_ms"] = 10
+            return {
+                "schema": convergence._RESULT_SCHEMA,
+                "result": {
+                    "request_id": options["request"]["request_id"],
+                    "workspace_step": workspace_step,
+                },
+            }
+        return None
+
+    planner = Mock(side_effect=resident_plan)
+    step = Mock(side_effect=observe)
+    monkeypatch.setattr(convergence, "_resident_request", planner)
+    monkeypatch.setattr(readiness, "workspace_readiness_step", step)
+
+    now = readiness.time.monotonic()
+    deadline = now + 1.0
+    expected = None if action == "refuse" else binding
+    assert readiness.prepare_workspace_policy(worker, tmp_path, now=now, deadline=deadline) == expected
+    planner.assert_called_once()
+    assert step.call_args_list[0].args[2] == {"action": "begin"}
+    if action == "wait":
+        assert step.call_args_list[1].args[2] == {"action": "wait", "wait_ms": 10}
+    else:
+        step.assert_called_once()
+    if action is None:
+        legacy_wait.assert_called_once_with(worker, tmp_path, now=now, deadline=deadline)
+    else:
+        legacy_wait.assert_not_called()
 
 
 def test_direct_workspace_planner_shares_the_hook_deadline(monkeypatch) -> None:
@@ -134,6 +200,31 @@ def test_direct_workspace_reads_ack_during_an_unanswered_plan(monkeypatch) -> No
     observe.assert_called_once_with({"action": "begin"})
     planner.assert_called_once()
     retry_pause.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("plan", "expected"),
+    [({"action": "wait", "wait_ms": 10}, "acknowledged"), ({"action": "refuse"}, "refused")],
+)
+def test_resident_workspace_plan_racing_with_ack(tmp_path: Path, monkeypatch, plan, expected) -> None:
+    status = SimpleNamespace(capabilities=SimpleNamespace(features=(convergence._FEATURE,)))
+    observe = Mock(return_value={})
+    binding_ready = Mock(side_effect=[False, True])
+
+    def resident_plan(**kwargs):
+        return {
+            "schema": convergence._RESULT_SCHEMA,
+            "result": {"request_id": kwargs["request"]["request_id"], "workspace_step": plan},
+        }
+
+    monkeypatch.setattr(convergence, "_resident_request", resident_plan)
+
+    result = convergence.converge_direct_workspace(
+        convergence.time.monotonic() + 1, observe, binding_ready=binding_ready, resident=(tmp_path, status)
+    )
+
+    assert result == expected
+    observe.assert_called_once_with({"action": "begin"})
 
 
 def test_direct_workspace_rechecks_the_covered_binding_after_native_readiness(tmp_path: Path, monkeypatch) -> None:

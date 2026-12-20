@@ -253,6 +253,7 @@ def test_unavailable_event_response_is_decoded_from_native_projection(monkeypatc
             "event_name": "PostToolUse",
             "response": {"decision": "allow"},
             "activity_recorded": True,
+            "post_tool_activity_pending": False,
         }
 
     monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_render.native_render_cli", render)
@@ -267,6 +268,7 @@ def test_unavailable_event_response_is_decoded_from_native_projection(monkeypatc
         "event_name": "PostToolUse",
         "response": {"decision": "allow"},
         "activity_recorded": True,
+        "post_tool_activity_pending": False,
     }
     assert calls == [
         {

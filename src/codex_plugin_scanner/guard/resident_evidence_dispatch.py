@@ -11,10 +11,11 @@ lives in the resident, so each submission is a round trip, and three of them
 per hook sat in front of the response the harness was waiting for. This moves
 them behind it.
 
-The dispatch is one thread with a bounded queue, so a hook's receipt is always
-submitted before the activity that links to it and one hook's evidence is
-always submitted before the next hook's. Its calls are labelled as the
-background traffic they are, the same way the daemon's own evidence drain is.
+The Rust daemon dispatches framed evidence. For older callers, the unframed
+compatibility dispatch uses one thread with a bounded queue. It submits a hook's
+receipt before the activity that links to it and submits one hook's evidence
+before the next's. Its calls are labelled as background traffic, the same way
+the daemon's own evidence drain is.
 
 Nothing here decides anything or holds a record that the writer would
 otherwise keep: the resident still owns the queue, the journal and the store.
@@ -23,9 +24,9 @@ to is read as a contradiction rather than as a gap: a post event that reaches
 the writer before its own pre event is stored as explicitly unpaired, and the
 pre event that follows it stays `allowed_unconfirmed` for good. So a caller
 that finds the queue full waits briefly for a slot and then drops the record,
-which is what the resident's own writer does when its queue overflows. Only a
-host with no dispatch at all runs the work inline, where there is no queued
-record for it to overtake.
+which is what the resident's own writer does when its queue overflows. A
+host without a dispatch, or whose dispatch has stopped, can run evidence
+inline because there is no queued record to overtake.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ import queue
 import threading
 import time
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Final
 
@@ -52,8 +54,7 @@ if TYPE_CHECKING:
 BACKGROUND_LABEL: Final = "hook_evidence_writer_drain"
 
 # Three submissions per hook, so this holds the evidence of a few hundred
-# hooks. A queue this deep is already a resident that has stopped answering,
-# and the next caller runs its own work rather than growing the backlog.
+# hooks. This cap keeps a stalled writer from growing the backlog.
 _MAX_PENDING: Final = 1024
 
 # How long a caller waits for a slot before its record is dropped. A queue
@@ -77,13 +78,13 @@ def frame_edge_facts(edge: str, fields: Mapping[str, object]) -> bool:
 
 
 class ResidentEvidenceDispatch:
-    """A single ordered worker for evidence a finished hook left behind."""
+    """An ordered worker started only for evidence the Rust daemon cannot take."""
 
     def __init__(self, *, max_pending: int = _MAX_PENDING) -> None:
         self._queue: queue.Queue[Callable[[], object] | None] = queue.Queue(maxsize=max(1, max_pending))
+        self._lifecycle_lock = threading.Lock()
         self._stopping = threading.Event()
         self._thread = threading.Thread(target=self._run, name="hol-guard-hook-evidence-dispatch", daemon=True)
-        self._thread.start()
 
     def run(self, work: Callable[[], object]) -> None:
         """Take `work` for the dispatch thread, in the order it arrived.
@@ -94,12 +95,28 @@ class ResidentEvidenceDispatch:
         the wait drops its record instead.
         """
 
-        if not self._stopping.is_set() and self._thread.is_alive():
-            try:
-                self._queue.put(work, timeout=_ENQUEUE_WAIT_SECONDS)
-            except queue.Full:
-                _LOGGER.debug("Hook evidence dispatch is full; the record was dropped to keep order.")
+        deadline = time.monotonic() + _ENQUEUE_WAIT_SECONDS
+        if not self._lifecycle_lock.acquire(timeout=_ENQUEUE_WAIT_SECONDS):
+            _LOGGER.debug("Hook evidence dispatch is busy; the record was dropped to keep order.")
             return
+        try:
+            if not self._stopping.is_set() and self._thread.ident is None:
+                try:
+                    self._thread.start()
+                except RuntimeError:
+                    _LOGGER.debug("Hook evidence dispatch could not start; the record was dropped.", exc_info=True)
+                    return
+            if self._thread.is_alive():
+                if self._stopping.is_set():
+                    _LOGGER.debug("Hook evidence dispatch is draining; the record was dropped to keep order.")
+                    return
+                try:
+                    self._queue.put(work, timeout=max(0.0, deadline - time.monotonic()))
+                except queue.Full:
+                    _LOGGER.debug("Hook evidence dispatch is full; the record was dropped to keep order.")
+                return
+        finally:
+            self._lifecycle_lock.release()
         _run_quietly(work)
 
     def flush(self, timeout_seconds: float = 1.0) -> bool:
@@ -122,22 +139,20 @@ class ResidentEvidenceDispatch:
         """
 
         deadline = time.monotonic() + max(0.0, timeout_seconds)
-        if not self._stopping.is_set():
+        if not self._lifecycle_lock.acquire(timeout=max(0.0, deadline - time.monotonic())):
+            return False
+        try:
+            first_stop = not self._stopping.is_set()
             self._stopping.set()
-            # The sentinel goes through the same queue as the work, so the
-            # thread leaves only after it has submitted everything taken
-            # before the stop. A full queue is one the worker is draining, so
-            # the sentinel waits for a slot inside the budget rather than
-            # being dropped, which would park the thread on an empty queue
-            # that nothing will ever close.
-            try:
-                self._queue.put(None, timeout=max(0.0, deadline - time.monotonic()))
-            except queue.Full:
-                # Nothing drained the queue in the budget that was left. The
-                # records in it are evidence of hooks that have already
-                # answered, the thread is a daemon, and the resident keeps its
-                # own journal of what it accepted.
-                _LOGGER.debug("Hook evidence dispatch stopped with a full queue.")
+            if self._thread.ident is None:
+                return True
+            if first_stop:
+                # Wake an idle worker. A full queue already guarantees that
+                # the worker will see shutdown after running its last record.
+                with suppress(queue.Full):
+                    self._queue.put_nowait(None)
+        finally:
+            self._lifecycle_lock.release()
         self._thread.join(max(0.0, deadline - time.monotonic()))
         return not self._thread.is_alive()
 
@@ -148,6 +163,9 @@ class ResidentEvidenceDispatch:
                 if work is None:
                     return
                 _run_quietly(work)
+                # Shutdown excludes new submissions before setting this flag.
+                if self._stopping.is_set() and self._queue.empty():
+                    return
 
 
 def _run_quietly(work: Callable[[], object]) -> None:

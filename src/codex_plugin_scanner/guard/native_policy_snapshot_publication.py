@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import secrets
 import sqlite3
@@ -13,11 +12,8 @@ from .catalog_delivery import lifecycle
 from .native_command_control_authority_io import hold_command_control_authority_lock
 from .native_policy_snapshot_codec import _strict_json_loads_v3
 from .native_policy_snapshot_constants import (
-    _PUBLISH_RETRY_MAX_SECONDS,
     _REQUIRED_PUBLISH_FEATURES,
-    _TRANSIENT_PUBLISH_RETRY_MAX_SECONDS,
     POSTURE_RETIREMENT_FEATURE,
-    TRANSIENT_PUBLICATION_ERRORS,
     NativePolicySnapshotError,
 )
 from .native_policy_snapshot_direct_lane import (
@@ -38,11 +34,16 @@ from .native_policy_snapshot_direct_lane_structured import bound_structured_outp
 from .native_policy_snapshot_harness_postures import (
     HARNESS_POSTURES_BINDING_KEY,
     POSTURE_COMMIT_FEATURE,
+    POSTURE_RESIDENT_CONFIRMATION_FEATURE,
     commit_native_harness_postures,
     sidecar_generation_to_retire,
     signed_watch_ends,
     valid_harness_postures,
     write_harness_postures_sidecar,
+)
+from .native_policy_snapshot_publisher_transport import (
+    NativePolicySnapshotRetryError,
+    publication_resident_observation,
 )
 from .native_policy_snapshot_reconcile import reconcile_policy_inputs
 from .native_process_stop_scope import native_process_stop_scope
@@ -203,39 +204,6 @@ class NativePolicySnapshotPublicationMixin:
             publisher._failure_count = 0
         publisher._publish_event.set()
 
-    def _record_error(self, error: str) -> None:
-        publisher = cast("NativePolicySnapshotPublisher", self)
-        safe = error.strip().lower()
-        if not safe or len(safe) > 128 or not all(character.isalnum() or character in "_-=,:?" for character in safe):
-            safe = "native_policy_snapshot_publish_failed"
-        with publisher._condition:
-            publisher._last_error = safe
-            expires = publisher._snapshot.get("expires_at_ms") if publisher._snapshot else None
-            if not (publisher._acked and isinstance(expires, int) and expires > int(publisher._wall_clock() * 1_000)):
-                publisher._acked = False
-            publisher._failure_count += 1
-            revive_due = publisher._note_publish_failure_locked(safe)
-            delay = min(
-                _TRANSIENT_PUBLISH_RETRY_MAX_SECONDS
-                if safe in TRANSIENT_PUBLICATION_ERRORS
-                else _PUBLISH_RETRY_MAX_SECONDS,
-                publisher._poll_interval_seconds * (2 ** min(publisher._failure_count - 1, 5)),
-            )
-            retry_seed = hashlib.sha256(f"{publisher._failure_count}:{safe}".encode("ascii")).digest()
-            retry_fraction = int.from_bytes(retry_seed[:2], "big") / float(1 << 16)
-            publisher._retry_not_before_monotonic = (
-                publisher._monotonic_clock()
-                + delay
-                + min(
-                    0.1,
-                    publisher._poll_interval_seconds * 0.25,
-                )
-                * retry_fraction
-            )
-            publisher._condition.notify_all()
-        if revive_due:
-            publisher._start_resident_revival()
-
     # Every authenticated read in one attempt shares a single verified runtime
     # instead of verifying and copying it again for each read.
     @lifecycle.one_runtime
@@ -383,11 +351,17 @@ class NativePolicySnapshotPublicationMixin:
             elif readiness_lease is not None and os.name != "nt":
                 consumer_receipt = readiness_lease.confirm_consumer
             resident_fingerprint_before = publisher._current_input_fingerprint()[1]
+            resident_observation: list[object] = []
             renewal_due_at_ms: int | None = None
 
             def record_renewal_due(due_at_ms: int) -> None:
                 nonlocal renewal_due_at_ms
                 renewal_due_at_ms = due_at_ms
+
+            def record_consumer_attempt(publication: str | None, resident_generation: int | None) -> None:
+                if publication is not None and resident_generation is None:
+                    resident_generation = publisher._live_resident_generation()
+                publisher._record_direct_evidence_consumer_attempt(publication, resident_generation=resident_generation)
 
             try:
                 business_source = publisher._compiled_business_source()
@@ -400,6 +374,9 @@ class NativePolicySnapshotPublicationMixin:
                     and not publisher.native_evidence_consumer_enabled(features)
                 ):
                     return
+                with publisher._condition:
+                    retry_timing = publisher._failure_count + 1, publisher._poll_interval_seconds
+                    resident_recovery = publisher._resident_failure_streak, publisher._resident_revive_attempts
                 snapshot, resident_generation = _publisher_api()._publish_snapshot_v3(
                     publisher=publisher,
                     identity=identity,
@@ -412,12 +389,12 @@ class NativePolicySnapshotPublicationMixin:
                     posture_authority=posture_authority,
                     direct_lane=direct_lane,
                     readiness_receipt=readiness_lease.confirm if readiness_lease is not None else None,
-                    consumer_attempt=lambda publication: publisher._record_direct_evidence_consumer_attempt(
-                        publication,
-                        resident_generation=publisher._live_resident_generation() if publication is not None else None,
-                    ),
+                    consumer_attempt=record_consumer_attempt,
                     consumer_receipt=consumer_receipt,
                     renewal_receipt=record_renewal_due,
+                    observation_receipt=resident_observation.append,
+                    retry_timing=retry_timing,
+                    resident_recovery=resident_recovery,
                     business_policy=(
                         cast(Mapping[str, object], _strict_json_loads_v3(business_source.binding_bytes))
                         if business_source is not None
@@ -436,8 +413,9 @@ class NativePolicySnapshotPublicationMixin:
                 # The master is only an ephemeral input to derivation/signing;
                 # never retain it in publisher state or an exception context.
                 master_key = None
-            resident_fingerprint = publisher._current_input_fingerprint()[1]
-            resident_directory_fingerprint = publisher._resident_directory_fingerprint()
+            resident_fingerprint, resident_directory_fingerprint = publication_resident_observation(
+                publisher, resident_observation
+            )
             # A separate process may commit authority while the resident is
             # acknowledging this candidate. Re-read verified authority outside
             # the hook barrier and reject an ACK for the earlier controls.
@@ -469,26 +447,30 @@ class NativePolicySnapshotPublicationMixin:
                         raise NativePolicySnapshotError("native_business_source_binding_changed")
                     # Bind the ACK to the resident observed before publication,
                     # after publication, and at the barrier commit point.
-                    resident_fingerprint_confirmed = publisher._confirm_resident_fingerprint(
-                        resident_fingerprint_before,
-                        resident_fingerprint,
-                        resident_generation,
-                        resident_directory_fingerprint,
-                    )
-                    if (
-                        resident_fingerprint_confirmed is None
-                        and snapshot.get("mode") == "observe"
-                        and _publisher_api()._same_resident_paths(resident_fingerprint_before, resident_fingerprint)
-                        and publisher._resident_fingerprint_matches_generation(
-                            resident_fingerprint, resident_generation
+                    resident_confirmation: dict[str, object] | None = None
+                    if POSTURE_COMMIT_FEATURE in features and POSTURE_RESIDENT_CONFIRMATION_FEATURE in features:
+                        resident_confirmation = {
+                            "before": resident_fingerprint_before,
+                            "observed": resident_fingerprint,
+                            "directory": resident_directory_fingerprint,
+                            "resident_generation": resident_generation,
+                        }
+                    else:
+                        confirmed = publisher._confirm_resident_fingerprint(
+                            resident_fingerprint_before,
+                            resident_fingerprint,
+                            resident_generation,
+                            resident_directory_fingerprint,
                         )
-                    ):
-                        # Hook reviews touch resident generation files in flight; Watch
-                        # still matches the resident that ACKed, so do not drop it.
-                        resident_fingerprint_confirmed = resident_fingerprint
-                    if resident_fingerprint_confirmed is None:
-                        publisher._acked = False
-                        raise NativePolicySnapshotError("native_policy_snapshot_resident_changed")
+                        if confirmed is None and not (
+                            snapshot.get("mode") == "observe"
+                            and _publisher_api()._same_resident_paths(resident_fingerprint_before, resident_fingerprint)
+                            and publisher._resident_fingerprint_matches_generation(
+                                resident_fingerprint, resident_generation
+                            )
+                        ):
+                            publisher._acked = False
+                            raise NativePolicySnapshotError("native_policy_snapshot_resident_changed")
                     generation = cast(int, snapshot["generation"])
                     policy_digest = cast(str, snapshot["policy_digest"])
                     if POSTURE_COMMIT_FEATURE in features:
@@ -500,10 +482,12 @@ class NativePolicySnapshotPublicationMixin:
                                 policy_digest=policy_digest,
                                 postures=bound_postures,
                                 watch_ends=bound_watch_ends,
+                                resident_confirmation=resident_confirmation,
                             )
-                        except NativePolicySnapshotError:
+                        except NativePolicySnapshotError as error:
                             publisher._acked = False
-                            publisher._close_direct_lane_ack()
+                            if str(error) != "native_policy_snapshot_resident_changed":
+                                publisher._close_direct_lane_ack()
                             raise
                     else:
                         persisted_postures = write_harness_postures_sidecar(
@@ -521,7 +505,7 @@ class NativePolicySnapshotPublicationMixin:
                     # before publication so a config change observed during the
                     # request still forces a republish on the next poll.
                     if publisher._input_fingerprint is not None:
-                        publisher._input_fingerprint = (publisher._input_fingerprint[0], resident_fingerprint_confirmed)
+                        publisher._input_fingerprint = (publisher._input_fingerprint[0], resident_fingerprint)
                     publisher._snapshot = snapshot
                     publisher._resident_startup_required = False
                     publisher._published_config_digest = cast(str, snapshot["config_digest"])
@@ -569,10 +553,13 @@ class NativePolicySnapshotPublicationMixin:
                     publisher._schedule_renewal_locked(snapshot, renewal_due_at_ms=renewal_due_at_ms)
                     publisher._commit_workspace_readiness_locked(compiled_workspaces)
                     publisher._condition.notify_all()
+        except NativePolicySnapshotRetryError as error:
+            publisher._record_error(str(error), retry_timing=error.timing, resident_recovery=error.recovery)
         except NativePolicySnapshotError as error:
-            publisher._record_error(str(error))
+            # A live readiness lease must be closed without another process hop.
+            publisher._record_error(str(error), worker_failure=readiness_lease is None)
         except (OSError, RuntimeError, TypeError, ValueError, AttributeError, sqlite3.Error) as error:
-            publisher._record_error(type(error).__name__)
+            publisher._record_error(type(error).__name__, worker_failure=readiness_lease is None)
         finally:
             if readiness_lease is not None:
                 readiness_lease.close()
@@ -608,7 +595,7 @@ class NativePolicySnapshotPublicationMixin:
             return None
         material_getter = getattr(publisher.store, "_policy_integrity_secret_material", None)
         if not callable(material_getter):
-            publisher._record_error("native_policy_snapshot_integrity_key_unavailable")
+            publisher._record_error("native_policy_snapshot_integrity_key_unavailable", worker_failure=True)
             return None
         material: object = None
         try:
@@ -619,7 +606,7 @@ class NativePolicySnapshotPublicationMixin:
                 or not isinstance(material[0], bytes)
                 or not isinstance(material[1], str)
             ):
-                publisher._record_error("native_policy_snapshot_integrity_key_unavailable")
+                publisher._record_error("native_policy_snapshot_integrity_key_unavailable", worker_failure=True)
                 return None
             config, _ = publisher._compiled_effective_policy(workspaces=workspaces)
             command_extensions = publisher._compiled_command_extensions()

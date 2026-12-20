@@ -259,6 +259,10 @@ class NativeLunaRoute:
             return None
         return f"the Luna adapter exited with code {process.returncode} during the run" + self._stderr_tail()
 
+    def stderr_tail(self) -> str:
+        """The adapter's last stderr lines, so a failed exchange names the provider's reason."""
+        return self._stderr_tail()
+
     def _stderr_tail(self) -> str:
         """The adapter's last stderr lines, redacted, for a startup failure message."""
         # Give the drain a moment to read what a just-exited adapter wrote.
