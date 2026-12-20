@@ -3,6 +3,48 @@ import { freeStateSnapshot } from "./fixture-states";
 import { enrollFixture, openNetwork, runtimeId } from "./network-enrollment-fixtures";
 import { PROTECTION_CHECK_IDS } from "../src/protection-health";
 
+test("add a closed app, reload and remove without Cloud, a project or a task", async ({ page }) => {
+  const { calls } = await openNetwork(page);
+  const device = "device:" + "a".repeat(64);
+  const item = { network_id: "alpha", agent_id: "local-test", state: "local", provider: "codex",
+    display_name: "This device", fingerprint_prefix: "" };
+  let added = false;
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 1,
+    local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: true, mls_epoch: 1, device_enrollment_ref: device }],
+  } }));
+  await page.route("**/v1/swarm", route => route.fulfill({ json: {
+    schema: "guard-swarm-snapshot.v1", epoch: "one", observed_at_ms: 1, agents: [],
+    adapters: [{ id: "codex", label: "Codex", installed: true, launch_supported: true, detail: "" }],
+    discovery: { state: "ready", limited: false, detail: "" },
+  } }));
+  await page.route("**/v1/agent-network/agents", route => {
+    if (route.request().method() === "POST") {
+      expect(route.request().postDataJSON()).toEqual({ network_id: "alpha", device_ref: device, local_app: "codex" });
+      added = true;
+      return route.fulfill({ status: 201, json: item });
+    }
+    return route.fulfill({ json: { items: added ? [item] : [], recovery_required: false } });
+  });
+  await page.route("**/v1/agent-network/agents/local-test/revoke", route => {
+    added = false;
+    return route.fulfill({ json: { agent_id: item.agent_id, state: "revoked" } });
+  });
+  await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
+  const open = page.getByRole("button", { name: "Add an agent" });
+  await open.click();
+  const add = page.getByRole("button", { name: "Add Codex", exact: true });
+  await add.click();
+  await expect(page.getByText("Added here", { exact: true })).toBeVisible();
+  await page.reload();
+  await open.click();
+  await expect(page.getByRole("button", { name: "Set up a project for Codex" })).toBeVisible();
+  await page.getByRole("button", { name: "Remove from Cluster" }).click();
+  await expect(add).toBeEnabled();
+  expect(added).toBe(false);
+  expect(calls).toEqual([]);
+});
+
 for (const save of [true, false]) test(`device ${save ? "setup" : "draft"} before starting an app`, async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   const { calls, openTab } = await openNetwork(page);
@@ -13,9 +55,9 @@ for (const save of [true, false]) test(`device ${save ? "setup" : "draft"} befor
   await page.route("**/v1/swarm", empty);
   await openTab("Agents");
   const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
-  await expect(panel.getByRole("button", { name: "Open Swarm" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Open Swarm" })).toHaveCount(0);
   await expect(panel.getByLabel("Managed agent")).toHaveCount(0);
-  await expect(panel.getByText(/No local agent is ready to link/i)).toBeVisible();
+  await expect(panel.getByText(/Set up a device profile/i)).toBeVisible();
   await expect(page.getByRole("button", { name: "Set up or manage profiles" })).toBeVisible();
   await page.getByRole("button", { name: "Labs", exact: true }).click();
   await openTab("Agents");
@@ -67,7 +109,7 @@ test("session guidance only suggests tools Swarm can start here", async ({ page 
   } }));
   await openTab("Agents");
   const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
-  await expect(panel).toContainText("Swarm couldn’t find an app it can start");
+  await expect(panel).toContainText("Set up a device profile");
   await expect(panel).not.toContainText("start a session");
   adapters[1].installed = true;
   await panel.getByRole("button", { name: "Refresh agents" }).click();
@@ -89,7 +131,7 @@ test("returning to Guard drops a stopped session without losing the registration
     discovery: { state: "ready", limited: false, detail: "" },
   } }), { times: 1 });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(panel.getByText(/No local agent is ready to link/i)).toBeVisible();
+  await expect(panel.getByText(/Set up a device profile/i)).toBeVisible();
   await expect(picker).toHaveCount(0);
   await panel.getByRole("button", { name: "Refresh agents" }).click();
   await expect(panel.getByLabel("Agent name", { exact: true })).toHaveValue("River");

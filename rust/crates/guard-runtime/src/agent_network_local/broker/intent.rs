@@ -33,7 +33,18 @@ fn stale() -> Failure {
     (409, json!({"error":"network_selection_changed"}))
 }
 
-fn target(home: &Path, reference: &str) -> Result<Option<String>, Failure> {
+fn target(home: &Path, network: &str, reference: &str) -> Result<Option<String>, Failure> {
+    if reference.starts_with("device:") {
+        gate(home)?;
+        let _lock = NETWORK_STATE_LOCK.lock().map_err(|_| stale())?;
+        let state = core::load(home);
+        if network_status::device_reference(&state, network).as_deref() != Some(reference)
+            || mls_lifecycle::restore_group(&state, network).is_err()
+        {
+            return Err(stale());
+        }
+        return Ok(Some(reference.to_owned()));
+    }
     if reference.len() != 71 || !reference.starts_with("sha256:") {
         return Err(stale());
     }
@@ -89,7 +100,7 @@ impl Intent {
     pub(super) fn select(home: &Path, body: &Value, owner: &Owner) -> Result<Self, Failure> {
         let network_id = bounded_ascii(body.get("network_id"), 128).ok_or_else(stale)?;
         let agent_ref = bounded_ascii(body.get("agent_ref"), 71).ok_or_else(stale)?;
-        let agent = target(home, &agent_ref)?.ok_or_else(stale)?;
+        let agent = target(home, &network_id, &agent_ref)?.ok_or_else(stale)?;
         {
             let _lock = NETWORK_STATE_LOCK.lock().map_err(|_| stale())?;
             if !core::load(home)
@@ -246,7 +257,7 @@ impl Intent {
     }
 
     pub(super) fn live(&self, home: &Path) -> Result<(), Failure> {
-        if target(home, &self.agent_ref)?.as_ref() != Some(&self.agent) {
+        if target(home, &self.network_id, &self.agent_ref)?.as_ref() != Some(&self.agent) {
             return Err(stale());
         }
         let _lock = NETWORK_STATE_LOCK.lock().map_err(|_| stale())?;
@@ -275,18 +286,21 @@ impl Intent {
     ) -> Result<(), Failure> {
         self.check_runtime(id)?;
         if body.get("agent_ref").is_none() {
-            if target(home, &self.agent_ref)?.as_ref() != Some(&self.agent) {
+            if target(home, &self.network_id, &self.agent_ref)?.as_ref() != Some(&self.agent) {
                 return Err((409, json!({"error":"network_run_ended"})));
             }
             return self.live(home);
         }
         // A replacement is explicit and cannot move an existing relay credential.
         let reference = bounded_ascii(body.get("agent_ref"), 71).ok_or_else(stale)?;
-        let replacement = target(home, &reference)?.ok_or_else(stale)?;
+        if reference.starts_with("device:") != self.agent_ref.starts_with("device:") {
+            return Err(stale());
+        }
+        let replacement = target(home, &self.network_id, &reference)?.ok_or_else(stale)?;
         if reference == self.agent_ref && replacement == self.agent {
             return self.live(home);
         }
-        if target(home, &self.agent_ref)?.as_ref() == Some(&self.agent) {
+        if target(home, &self.network_id, &self.agent_ref)?.as_ref() == Some(&self.agent) {
             return Err(stale());
         }
         let updated = journal(home, Some(&self.network_id), |items, active| {
