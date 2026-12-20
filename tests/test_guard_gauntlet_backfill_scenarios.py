@@ -187,6 +187,7 @@ def test_every_listed_command_exits_cleanly(tmp_path: Path, scenario_id: str) ->
         assert completed.returncode == 0, (command, completed.stderr)
         if strict:
             assert ".md" in completed.stdout, (command, completed.stdout)
+            assert not completed.stderr, (command, completed.stderr)
         if expected_outputs is not None:
             assert not completed.stderr, (command, completed.stderr)
             assert completed.stdout.splitlines() == [expected_outputs[index]], (command, completed.stdout)
