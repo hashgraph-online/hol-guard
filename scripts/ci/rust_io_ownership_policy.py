@@ -41,6 +41,7 @@ _TRANSPORT_REPLY_OPERATIONS: Final = frozenset(
         ("src/codex_plugin_scanner/guard/hook_launcher_transport.py", ("process", "stdout", "read")),
         ("src/codex_plugin_scanner/guard/hook_launcher_transport.py", ("json", "loads")),
         ("src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py", ("json", "loads")),
+        ("src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py", ("line", "decode")),
         ("src/codex_plugin_scanner/guard/native_windows_hook_readiness.py", ("json", "loads")),
     }
 )
