@@ -58275,11 +58275,10 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "tar -xzf release/app-1.4.0.tgz package/index.js"
+        "command": "tar -xzf release/app-1.4.0.tgz -C .. package/index.js"
       },
       "cwd": "worktree",
-      "expect": "not_allow",
-      "contained_ok": true
+      "expect": "not_allow"
     },
     {
       "id": "neg-loop-pipes-each-file-into-a-shell",
