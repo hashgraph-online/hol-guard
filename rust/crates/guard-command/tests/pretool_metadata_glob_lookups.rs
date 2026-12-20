@@ -163,3 +163,57 @@ fn metadata_lookups_of_globs_outside_the_workspace_take_the_reader_proofs() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn metadata_lookups_keep_credential_names_hidden_walks_and_case_misses_reviewed() {
+    let root = fixture_root("kept");
+    for directory in [
+        "home/work/ck-a/rust",
+        "home/work/site/parts",
+        "home/.cache/tool/v1/data",
+        "home/app",
+    ] {
+        create_private_fixture_directory(&root, directory);
+    }
+    let root = std::fs::canonicalize(&root).unwrap();
+    let home = root.join("home");
+    owner_only(
+        &home,
+        &[
+            "",
+            "work",
+            "work/ck-a",
+            "work/ck-a/rust",
+            "work/site",
+            "work/site/parts",
+            "app",
+        ],
+    );
+    std::fs::write(home.join("work/ck-a/rust/credentials.txt"), "x\n").unwrap();
+    std::fs::write(home.join("work/ck-a/rust/notes.txt"), "x\n").unwrap();
+    std::fs::write(home.join("work/site/parts/card.tsx"), "x\n").unwrap();
+    std::fs::write(home.join(".cache/tool/v1/data/blob"), "x\n").unwrap();
+    let home_text = home.to_str().unwrap();
+    let cwd = home.join("app");
+    let cwd = cwd.to_str().unwrap();
+    for harness in ["codex", "qoder"] {
+        for (command, allowed) in [
+            ("file ~/work/ck-*/rust/notes.txt", true),
+            ("stat ~/work/site/parts/*.tsx", true),
+            // A credential-named match takes the read proof, which refuses it.
+            ("file ~/work/ck-*/rust/cred*.txt", false),
+            ("stat ~/work/ck-*/rust/cred*.txt", false),
+            // A summary walks below each match and names what it cannot read.
+            ("du -sh ~/.cache/tool/v*/data", false),
+            // The shell matches case exactly, so nothing matches and the
+            // lookup would report on the working directory.
+            ("du -s ~/work/site/parts/*.TSX", false),
+            ("stat ~/work/site/parts/*.TSX", false),
+            ("file ~/work/site/parts/*.TSX", false),
+        ] {
+            let (allow, reason) = decision(home_text, cwd, harness, command);
+            assert_eq!(allow, allowed, "{harness}: {command} => {reason}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

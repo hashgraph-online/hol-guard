@@ -75,6 +75,7 @@ pub(in crate::pretool) fn safe_stat_arguments(
                         context,
                         index >= options_end,
                         follows_links,
+                        false,
                     )
                     || search::safe_literal_bracket_metadata_target(operand, context, true)
                     || crate::pretool::home_program_metadata::home_program_metadata(operand, context)
@@ -158,6 +159,7 @@ pub(in crate::pretool) fn safe_file_arguments(
                         context,
                         index >= options_end,
                         true,
+                        false,
                     )
                     || search::safe_literal_bracket_metadata_target(operand, context, true)
                     || crate::pretool::home_program_metadata::home_program_metadata(operand, context)

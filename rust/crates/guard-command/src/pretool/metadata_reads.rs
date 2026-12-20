@@ -158,6 +158,7 @@ pub(super) fn safe_du_arguments(arguments: &[String], context: super::PathContex
                     context,
                     index >= options_end,
                     dereference_arguments,
+                    true,
                 );
             }
             if operand.contains(['*', '?', '[']) {
