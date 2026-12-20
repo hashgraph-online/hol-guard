@@ -381,19 +381,21 @@ def test_deferred_subdirectory_that_gains_an_overlay_queues_its_publish(
 def test_deferred_subdirectory_that_gains_an_overlay_while_probes_miss_triggers_a_publish(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Every probe after the first misses its budget, so the hook keeps the
+    # Every probe after monitored admission misses its budget, so the hook keeps the
     # last proven answer. The overlay file written meanwhile is still an
     # input change: it withdraws the ACK and queues the publish that
     # compiles it, so the stricter policy is not bypassed.
     publisher, _resident, existing = _published(tmp_path, monkeypatch)
     nested = existing / "src"
     nested.mkdir()
-    answers = iter([_covered(nested)])
+    answers = iter([_covered(nested), _covered(nested)])
     monkeypatch.setattr(readiness, "_workspace_overlay_readiness", lambda *_a, **_k: next(answers, None))
     try:
         assert publisher.register_workspace(nested)
         with publisher._condition:
             assert nested in publisher._deferred_workspace_paths
+        publisher._input_fingerprint = publisher._current_input_fingerprint()
+        assert publisher.workspace_admissible_without_overlay(nested)
         assert publisher.workspace_admissible_without_overlay(nested, deadline=time.monotonic() + 1.0)
 
         overlay = nested / ".hol-guard.toml"

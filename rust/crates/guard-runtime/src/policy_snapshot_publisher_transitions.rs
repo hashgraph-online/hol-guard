@@ -39,7 +39,7 @@ fn registration([snapshot_allowed, acknowledged, settled_ancestor]: [bool; 3]) -
 }
 
 fn cache([monitored, sampled, absent]: [bool; 3]) -> &'static str {
-    if !monitored || (sampled && absent) {
+    if monitored && sampled && absent {
         "retain"
     } else {
         "invalidate"
@@ -120,7 +120,8 @@ mod tests {
         assert_eq!(registration([true, false, false]), "publish");
         assert_eq!(registration([false, false, true]), "reuse");
         assert_eq!(registration([true, true, false]), "reuse");
-        assert_eq!(cache([false, false, false]), "retain");
+        assert_eq!(cache([false, false, false]), "invalidate");
+        assert_eq!(cache([false, true, true]), "invalidate");
         assert_eq!(cache([true, false, true]), "invalidate");
         assert_eq!(cache([true, true, false]), "invalidate");
         assert_eq!(cache([true, true, true]), "retain");

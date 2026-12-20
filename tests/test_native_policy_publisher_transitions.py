@@ -23,6 +23,7 @@ def test_native_plan_is_shared_without_caching_observations(monkeypatch: pytest.
     assert plan.registration[False, True, False] == "publish"
     assert plan.registration[False, True, True] == "reuse"
     assert plan.cache[True, True, False] == "invalidate"
+    assert plan.cache[False, True, True] == "invalidate"
     assert plan.monitor[True, True, False, True] == "skip"
 
 

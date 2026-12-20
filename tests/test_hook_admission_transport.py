@@ -9,6 +9,7 @@ import pytest
 
 from codex_plugin_scanner.guard.native_policy_publisher_transitions import publisher_transitions
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePolicySnapshotPublisher
+from codex_plugin_scanner.guard.native_policy_snapshot_workspace_readiness import _MonitoredReadiness
 from codex_plugin_scanner.guard.routes import hook_calls
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -232,7 +233,8 @@ def test_hook_prepare_reads_existing_workspace_coverage_in_grace(monkeypatch, tm
         publisher._workspace_paths.update({settled, deferred, pending})
         publisher._pending_workspace_paths.update({deferred, pending})
         publisher._deferred_workspace_paths.add(deferred)
-        publisher._deferred_workspace_readiness[deferred] = _covered(deferred)
+        publisher._deferred_workspace_readiness[deferred] = _MonitoredReadiness(_covered(deferred))
+        publisher._input_fingerprint = publisher._current_input_fingerprint()
     args = {"remaining_seconds": 0, "workspace_preparation_version": 2, "workspace_convergence": {"action": "begin"}}
     cases = ((None, True), (settled, True), (deferred, True), (pending, False), (unknown, False))
     try:

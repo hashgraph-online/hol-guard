@@ -13,7 +13,7 @@ from .native_policy_snapshot_codec import _digest_v3
 _SCHEMA = "guard-policy-publisher-transitions.v1"
 # The complete v1 program is invariant across installations. Reject even a
 # well-shaped reply that changes a single transition before sharing it.
-_PROGRAM_DIGEST = "25cc2f526f3e32a1e47cc0d11bc8acc9bbaa8e1fb2056a7e382eec507c083522"
+_PROGRAM_DIGEST = "bd604bbfbd2bc8f8660c0eaef4e921d5e9b91e241b770c02ad2d3bad22ee85d9"
 _Table = Mapping[tuple[bool, ...], str]
 
 

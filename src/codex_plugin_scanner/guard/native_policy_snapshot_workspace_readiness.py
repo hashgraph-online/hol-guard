@@ -190,7 +190,7 @@ def _readiness_or_last_proven(publisher: NativePolicySnapshotPublisher, candidat
     """``readiness``, or the deferred workspace's last proven answer when the probe gave none.
 
     A probe that gets no answer in its budget, as on a loaded host, proves
-    nothing about the directory. A deferred workspace already proved it had
+    nothing about the directory. A monitored workspace already proved it had
     no overlay, and the publisher's input fingerprint watches its overlay
     files like any registered workspace's, so a file added since triggers a
     publish. Treating the missing answer as an overlay instead sent every such
@@ -203,7 +203,7 @@ def _readiness_or_last_proven(publisher: NativePolicySnapshotPublisher, candidat
         return readiness
     cached = publisher._deferred_workspace_readiness.get(candidate)
     plan = loaded_transitions()
-    if plan is None:
+    if plan is None or cached is None:
         return None
     monitored = isinstance(cached, _MonitoredReadiness)
     fingerprint = publisher._input_fingerprint
@@ -211,7 +211,7 @@ def _readiness_or_last_proven(publisher: NativePolicySnapshotPublisher, candidat
     if plan.cache[monitored, fingerprint is not None, absent] == "invalidate":
         publisher._deferred_workspace_readiness.pop(candidate, None)
         return None
-    return cached.binding if monitored else cached
+    return cached.binding if monitored else None
 
 
 def _drop_deferred_locked(publisher: NativePolicySnapshotPublisher, candidate: Path) -> None:
@@ -304,10 +304,8 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
                     # A publish now would supersede the generation its hooks
                     # are presenting, so it compiles with the next publish.
                     publisher._deferred_workspace_paths.add(candidate)
-                    # The registration hint predates this publisher's overlay
-                    # baseline. A fresh admission probe must confirm it first.
-                    if registration == "defer_and_retain":
-                        publisher._deferred_workspace_readiness[candidate] = readiness
+                    # Even a resident probe predates the first watcher sample.
+                    # Only admission can seed monitored timeout coverage.
                     return True
             if publisher._closed:
                 return registered
