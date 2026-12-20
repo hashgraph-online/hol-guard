@@ -36,7 +36,9 @@ for (const count of [0, 1, 8, 100]) {
     const swarm = page.getByRole("region", { name: "Cluster overview" });
     const agent = swarm.getByLabel("Inspect agent");
     if (!count) {
-      await expect(swarm.getByRole("status").filter({ hasText: "No agents yet" })).toBeVisible();
+      await expect(swarm.getByRole("heading", { name: "No agents yet" })).toBeVisible();
+      await expect(swarm.getByRole("status").filter({ hasText: "No agents yet" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Overview · Team", exact: true })).toBeFocused();
       await expect(agent).toHaveCount(0);
     } else {
       await expect(agent.locator("option")).toHaveCount(count);
