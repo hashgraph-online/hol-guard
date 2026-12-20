@@ -22,9 +22,10 @@
 //! - a redirection operator stands ahead of it in the same command, so the
 //!   value could name the file a redirection opens;
 //! - anything earlier in the chain could change what the inner command
-//!   reads (`cd`, an assignment the shell or a program reads, `alias`, a
-//!   function definition), since the inner command is judged where the chain
-//!   starts. A lowercase shell variable reaches neither (`quiet`);
+//!   reads (`cd`, an assignment to a name the shell or a program reads,
+//!   `alias`, a function definition), since the inner command is judged
+//!   where the chain starts. A plain lowercase scalar such as `n=1` reaches
+//!   neither, so it steers nothing (`unread_scalar`);
 //! - the inner command expands a variable or a substitution of its own,
 //!   which judging it alone would not resolve as the shell does. A `$`
 //!   inside single quotes is a plain character the program reads, as in
@@ -221,8 +222,8 @@ fn unquoted_words(
 }
 
 /// Whether the text ahead of `end` could change what the inner command reads
-/// once it runs: a directory change, an assignment, a function definition or
-/// a builtin that rebinds names. The inner command is judged where the chain
+/// once it runs: a directory change, an assignment other than a plain
+/// lowercase scalar, a function definition or a builtin that rebinds names. The inner command is judged where the chain
 /// starts, so any of these leaves that judgement about a different command.
 /// The `cd` the chain opens with is the exception: the inner command is
 /// judged behind it (see [`entered`]).
@@ -270,7 +271,10 @@ fn steered(chars: &[char], spans: &[ShellCommandSubstitution], end: usize) -> bo
             }
             c => word.push(c),
         }
-        if !quoted && character == '=' && assignment_head(&word) && !quiet::inert_assignment(&word)
+        if !quoted
+            && character == '='
+            && assignment_head(&word)
+            && !unread_scalar(&word, chars.get(at + 1).copied())
         {
             return true;
         }
@@ -327,6 +331,33 @@ fn loop_name(name: &str) -> bool {
         && characters.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
         && !TIED_NAMES.split_ascii_whitespace().any(|tied| tied == name)
 }
+
+/// Whether `word`, an assignment head such as `n=`, sets a plain scalar that
+/// neither the shell nor a program reads for itself: a lowercase name a loop
+/// may bind, none of the lowercase parameters zsh or bash treat as their own
+/// state, no proxy setting a child reads once the name is exported, and no
+/// array. `next` is the character after the `=`. The substitution body never
+/// expands a name (`body::expands`), so such a value cannot reach it.
+fn unread_scalar(word: &str, next: Option<char>) -> bool {
+    let Some(name) = word.strip_suffix('=') else {
+        return false;
+    };
+    loop_name(name)
+        && next != Some('(')
+        && !name.ends_with("_proxy")
+        && !SPECIAL_NAMES
+            .split_ascii_whitespace()
+            .any(|special| special == name)
+}
+
+/// Lowercase parameters zsh or bash read as their own state, or that define
+/// functions, aliases, options, files or positional parameters when set.
+const SPECIAL_NAMES: &str = "aliases argv auto_resume builtins commands dis_aliases \
+    dis_builtins dis_functions dis_galiases dis_patchars dis_reswords dis_saliases \
+    funcfiletrace funcsourcetrace funcstack functions functrace galiases histchars history \
+    historywords jobdirs jobstates jobtexts keymaps mapfile modules nameddirs options parameters \
+    patchars pipestatus prompt reswords saliases signals status sysparams userdirs watch \
+    widgets zle_bracketed_paste zle_highlight zsh_eval_context zsh_scheduled_events";
 
 /// zsh's lowercase arrays tied to the variables it reads for itself.
 const TIED_NAMES: &str = "cdpath fignore fpath mailpath manpath module_path path psvar";
@@ -450,3 +481,7 @@ pub(super) mod compared;
 
 #[path = "chain_literals_gh_endpoint.rs"]
 pub(super) mod gh_endpoint;
+
+#[cfg(test)]
+#[path = "chain_literals_display_scalar_tests.rs"]
+mod scalar_tests;

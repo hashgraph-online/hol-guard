@@ -306,13 +306,12 @@ def test_failures_never_send_release(tmp_path, monkeypatch, capsys, fault):
             return b"a" * 64
         if args[0] == "container":
             assert args[-1] == "a" * 64
-            if fault == "mount":
-                return b'none false true private 1 ""'
-            if fault == "network":
-                return b'bridge false true private 0 ""'
-            if fault == "pid":
-                return b'none false true private 0 "host"'
-            return b'none false true private 0 ""'
+            config = {
+                "mount": b'none false true private 1 ""',
+                "network": b'bridge false true private 0 ""',
+                "pid": b'none false true private 0 "host"',
+            }.get(fault, b'none false true private 0 ""')
+            return config + b" none none sha256:" + b"f" * 64
         if args[0] == "exec" and fault != "validator":
             raise RuntimeError("private error")
         if args[0] == "rm":
