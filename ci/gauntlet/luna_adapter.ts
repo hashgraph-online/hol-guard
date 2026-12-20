@@ -333,7 +333,11 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 255,
               // agent receives the untouched selection and owns execution.
               agent.abort();
             }
-          } catch {
+          } catch (error: any) {
+            // The relay only sees a reset stream, so name the provider's own failure
+            // (an exhausted quota, an expired login) where the lane check reports it.
+            const detail = event.type === 'message_end' ? String(event.message.errorMessage ?? '') : '';
+            console.error(`native round failed: ${String(error?.message ?? error)}${detail ? `: ${detail.slice(0, 300)}` : ''}`);
             finished = true;
             stopDeadline();
             stopKeepalive();
