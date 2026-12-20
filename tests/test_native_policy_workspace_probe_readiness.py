@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from codex_plugin_scanner.guard import native_execution
 from codex_plugin_scanner.guard import native_policy_snapshot_workspace_readiness as readiness
 from codex_plugin_scanner.guard.hook_review import hook_worker as worker_module
 from codex_plugin_scanner.guard.hook_review import hook_worker_readiness as hook_readiness
@@ -119,6 +121,57 @@ def test_registration_hints_require_an_admission_probe_before_timeout_reuse(
             assert workspace not in publisher._deferred_workspace_paths
             assert publisher.workspace_policy_pending(workspace)
             assert publisher._publish_event.is_set()
+    finally:
+        publisher.close()
+
+
+@pytest.mark.parametrize("bad_frame", [False, True], ids=["timeout", "wrong_schema"])
+def test_overlay_transport_distinguishes_bad_response_from_no_response(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bad_frame: bool
+) -> None:
+    publisher, _resident, existing = _published(tmp_path, monkeypatch)
+    workspace = existing / "candidate"
+    workspace.mkdir()
+    registration_probe = _coverage_hint(workspace, monkeypatch)
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=tmp_path / "unused"),
+        capabilities=SimpleNamespace(features=("resident-protocol-v2", "hook-workspace-overlay-readiness-v1")),
+    )
+    monkeypatch.setattr(readiness, "ensure_resident_prerequisite", lambda *_a, **_k: True)
+    monkeypatch.setattr(readiness, "native_runtime_status", lambda **_kwargs: status)
+    calls = 0
+
+    def transport(*, payload: bytes, **_kwargs: object) -> bytes | None:
+        nonlocal calls
+        calls += 1
+        frame = json.loads(payload)
+        assert frame["operation"] == "hook_workspace_overlay_readiness"
+        assert frame["request"]["workspace"] == str(workspace)
+        if calls == 2 and not bad_frame:
+            return None
+        return json.dumps(
+            {
+                "schema": "guard-unexpected-result.v1" if calls == 2 else readiness._RESULT_SCHEMA,
+                "status": "ok",
+                "request_id": frame["request"]["request_id"],
+                "binding": _binding_reply(workspace),
+            }
+        ).encode("utf-8")
+
+    monkeypatch.setattr(native_execution, "native_resident_client_request", transport)
+    try:
+        assert publisher.register_workspace(workspace, registration_probe=registration_probe)
+        publisher._input_fingerprint = publisher._current_input_fingerprint()
+        assert publisher.workspace_admissible_without_overlay(workspace)
+        assert isinstance(publisher._deferred_workspace_readiness[workspace], readiness._MonitoredReadiness)
+        publisher._publish_event.clear()
+        assert publisher.workspace_admissible_without_overlay(workspace) is not bad_frame
+        assert calls == 2
+        assert (workspace in publisher._deferred_workspace_paths) is not bad_frame
+        assert publisher.workspace_policy_pending(workspace)
+        assert publisher._publish_event.is_set() is bad_frame
     finally:
         publisher.close()
 

@@ -343,6 +343,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::policy_store::policy_store_direct_lane::subdirectory::OVERLAY_BINDING_FEATURE,
     crate::daemon_edge::legacy_library_evidence::FEATURE,
     crate::hook_cli_emit::CLI_FEATURE,
+    crate::hook_cli_emit::DELIVERY_FAILED_FEATURE,
     crate::hook_render_op::CONTAINMENT_CLI_FEATURE,
     crate::policy_snapshot_publish::renewal::RETRY_TIMING_FEATURE,
     crate::policy_snapshot_publish::renewal::RESIDENT_RECOVERY_FEATURE,
