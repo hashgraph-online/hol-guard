@@ -3,10 +3,10 @@
 use super::project_tests::{app_map, project, ON};
 
 /// The `sed` edit a rename command opens with, spelled out apart from the
-/// code making it: macOS `sed` needs an empty backup suffix.
+/// code making it: the macOS system `sed` needs an empty backup suffix.
 pub(super) fn sed(old: &str, new: &str) -> String {
     let in_place = if cfg!(target_os = "macos") {
-        "sed -i ''"
+        "/usr/bin/sed -i ''"
     } else {
         "sed -i"
     };
