@@ -5,7 +5,7 @@
 //! a secret is actually kept in keep their review.
 
 use crate::git_helper_fixture::shell_word;
-use crate::pretool_home_layout_reads::{assert_decision, layout};
+use crate::pretool_home_layout_reads::{assert_decision, decide_with_shell_home, layout};
 
 #[test]
 fn a_metadata_predicate_answers_for_a_credential_named_file() {
@@ -148,4 +148,32 @@ fn a_predicate_on_a_guarded_hidden_directory_keeps_its_review() {
     ] {
         assert_decision(&cwd, home, command, false);
     }
+}
+
+/// The shell expands `~` with its own `HOME`. When that is not the home
+/// Guard resolved, a `~` spelling keeps its review; a relative hidden
+/// directory still answers.
+#[test]
+fn a_tilde_predicate_keeps_its_review_when_the_shell_home_differs() {
+    let layout = layout("predicate-hidden-shell-home");
+    let (home, org) = (&layout.home, &layout.org);
+    let cwd = org.join("app-portal");
+    std::fs::create_dir_all(cwd.join(".venv/bin")).unwrap();
+    std::fs::create_dir_all(home.join(".cargo/bin")).unwrap();
+    for command in ["test -s ~/.cargo", "[ -d ~/.cargo ] && echo cargo"] {
+        let result = decide_with_shell_home(&cwd, home, command, false);
+        assert_ne!(
+            result.decision, "allow",
+            "{command}: {}",
+            result.reason_code
+        );
+        let result = decide_with_shell_home(&cwd, home, command, true);
+        assert_eq!(
+            result.decision, "allow",
+            "{command}: {}",
+            result.reason_code
+        );
+    }
+    let result = decide_with_shell_home(&cwd, home, "test -d .venv", false);
+    assert_eq!(result.decision, "allow", "{}", result.reason_code);
 }
