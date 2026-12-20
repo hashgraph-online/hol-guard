@@ -567,6 +567,7 @@
       "src/pretool/generic_blank_command.rs",
       "src/pretool/generic_claude_host_tools.rs",
       "src/pretool/generic_cline_view.rs",
+      "src/pretool/generic_enter_worktree.rs",
       "src/pretool/generic_command_rewrite.rs",
       "src/pretool/generic_content_reviews.rs",
       "src/pretool/generic_cursor_compaction_writes.rs",
