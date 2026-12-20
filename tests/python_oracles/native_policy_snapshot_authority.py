@@ -1,4 +1,4 @@
-"""Read a native combined authority record without relaxing its retained floor."""
+"""Test oracle for the native combined authority record and its retained floor."""
 
 from __future__ import annotations
 
@@ -6,13 +6,14 @@ import hmac
 from collections.abc import Mapping
 from typing import cast
 
-from .native_business_policy_floor import (
+from codex_plugin_scanner.guard import native_policy_snapshot as api
+from codex_plugin_scanner.guard.native_business_policy_floor import (
     business_binding_matches_floor,
     native_policy_authority_fields,
     native_policy_authority_floor_mac,
 )
-from .native_policy_snapshot_codec import _canonical_json_bytes_v3, _valid_digest_v3
-from .native_policy_snapshot_constants import _MAX_GENERATION, NativePolicySnapshotError
+from codex_plugin_scanner.guard.native_policy_snapshot_codec import _canonical_json_bytes_v3, _valid_digest_v3
+from codex_plugin_scanner.guard.native_policy_snapshot_constants import _MAX_GENERATION, NativePolicySnapshotError
 
 
 def _authority_snapshot_v3(
@@ -22,9 +23,6 @@ def _authority_snapshot_v3(
 ) -> dict[str, object]:
     """Return the nested snapshot from a rust-accepted authority record."""
 
-    from .native_policy_snapshot_storage import _snapshot_api
-
-    api = _snapshot_api()
     generation_floor = value.get("generation_floor")
     policy_digest = value.get("policy_digest")
     floor_mac = value.get("floor_mac")
