@@ -25,11 +25,13 @@ platforms still require packaged verification.
 
 With the current runtime explicitly selected, the previous stable daemon used
 the Rust relay and persisted two distinct activities across a library restart.
-The combined branch removes the Python dispatch worker. In a retained-home
-trial using default runtime selection, workspace readiness succeeded but the
-first PostToolUse returned `native_post_tool_unavailable`. Default mixed-version
-behavior, evidence ordering at shutdown, and review pause and saved approval
-compatibility remain acceptance gates.
+The combined branch removes the Python dispatch worker. A stopped consumer
+cannot hold the relay's reply-state lock during shutdown. After a lost Rust
+readiness reply, the caller only reuses an independently verified ACK. In a
+retained-home trial using default runtime selection, workspace readiness
+succeeded but the first PostToolUse returned `native_post_tool_unavailable`.
+Default mixed-version behavior, evidence ordering at shutdown, and review
+pause and saved approval compatibility remain acceptance gates.
 
 ## Foundation
 

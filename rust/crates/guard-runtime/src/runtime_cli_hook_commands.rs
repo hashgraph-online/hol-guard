@@ -71,6 +71,13 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
                 .and_then(|bytes| write_json(&hook_policy_admission_op::cli(&bytes)?)),
         );
     }
+    if command == crate::hook_review_pause_op::CLI_COMMAND {
+        return Some(
+            read_stdin_bounded()
+                .and_then(|bytes| crate::hook_review_pause_op::cli(&bytes))
+                .and_then(|bytes| write_bytes_response(&bytes)),
+        );
+    }
     if command == crate::continuation_claim_wait::COMMAND {
         return Some(
             read_stdin_bounded()

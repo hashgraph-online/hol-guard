@@ -17,6 +17,8 @@ use crate::guard_store_native_review_consume;
 
 pub(crate) const FEATURE: &str = "hook-review-pause-v1";
 pub(crate) const REUSE_FALLBACK_FEATURE: &str = "hook-review-pause-reuse-fallback-v1";
+pub(crate) const CLI_COMMAND: &str = "hook-review-pause";
+pub(crate) const CLI_FEATURE: &str = "native-hook-review-pause-standalone-v1";
 const REQUEST_SCHEMA: &str = "guard-hook-review-pause-request.v1";
 const RESULT_SCHEMA: &str = "guard-hook-review-pause-result.v1";
 
@@ -147,6 +149,15 @@ pub(crate) fn evaluate(request: &Request) -> Result<Vec<u8>, String> {
         "schema": RESULT_SCHEMA,
         "result": result,
     }))
+}
+
+pub(crate) fn cli(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    if bytes.len() > 64 * 1024 {
+        return Err("hook_review_pause_payload_invalid".into());
+    }
+    let request = serde_json::from_slice(bytes)
+        .map_err(|_| "hook_review_pause_payload_invalid".to_owned())?;
+    evaluate(&request)
 }
 
 fn disposition(request: &Request, has_reuse: bool) -> &'static str {

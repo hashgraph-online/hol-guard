@@ -10,6 +10,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import NamedTuple
 
+from .mdm.runtime_request import runtime_answer
 from .native_execution import _resident_request
 from .native_guard_store import GUARD_STORE_MAX_REQUEST_BYTES
 from .native_hook_adapter import NativeHookAdapterError, _request_bytes
@@ -20,6 +21,7 @@ from .sqlite_tuning import sqlite_operation_deadline
 
 FEATURE = "hook-review-pause-v1"
 _REUSE_FALLBACK_FEATURE = "hook-review-pause-reuse-fallback-v1"
+_CLI_FEATURE = "native-hook-review-pause-standalone-v1"
 REQUEST_SCHEMA = "guard-hook-review-pause-request.v1"
 RESULT_SCHEMA = "guard-hook-review-pause-result.v1"
 _ACTIONS = frozenset(
@@ -315,6 +317,24 @@ def native_hook_review_pause(
         status=status,
         deadline_monotonic=transport_deadline,
     )
+    from_resident = response is not None
+    if (
+        response is None
+        and cached_runtime_only
+        and request.get("reuse") == "pending"
+        and status.capabilities is not None
+        and _CLI_FEATURE in status.capabilities.features
+    ):
+        # The old store has already confirmed a pending retry. The local
+        # Rust planner can choose its continuation without touching that row.
+        response = runtime_answer(
+            _CLI_FEATURE,
+            "hook-review-pause",
+            request,
+            deadline=transport_deadline,
+            output_limit=4096,
+            bounded_input=True,
+        )
     result = response.get("result") if isinstance(response, Mapping) else None
     action = result.get("action") if isinstance(result, Mapping) else None
     fallback = result.get("without_reuse") if isinstance(result, Mapping) else None
@@ -331,14 +351,15 @@ def native_hook_review_pause(
         or action not in _ACTIONS
         or ("without_reuse" in expected_keys and fallback not in ("containment", "package_response", "queue"))
     ):
-        if response is not None:
+        if from_resident:
             native_record_resident_failure(
                 status.identity.sha256,
                 guard_home,
                 reason="native_hook_review_pause_malformed",
             )
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
-    native_record_resident_success(status.identity.sha256, guard_home)
+    if from_resident:
+        native_record_resident_success(status.identity.sha256, guard_home)
     return PausePlan(action, fallback if isinstance(fallback, str) else None)
 
 

@@ -15,17 +15,24 @@ const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 struct Replies {
-    pending: Mutex<HashMap<u64, Instant>>,
+    state: Mutex<ReplyState>,
     changed: Condvar,
+}
+
+#[derive(Default)]
+struct ReplyState {
+    pending: HashMap<u64, Instant>,
+    writing: bool,
 }
 
 impl Replies {
     fn expect(&self, id: u64, deadline: Instant) -> bool {
-        let mut pending = self
-            .pending
+        let mut state = self
+            .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let now = Instant::now();
+        let pending = &mut state.pending;
         pending.retain(|_, expires| *expires > now);
         if pending.len() >= MAX_IN_FLIGHT || pending.contains_key(&id) {
             return false;
@@ -34,39 +41,46 @@ impl Replies {
         true
     }
 
-    fn answer(&self, id: u64, line: &[u8]) -> bool {
+    fn answer(&self, id: u64, write: impl FnOnce() -> bool) -> bool {
         if id >= INTERNAL_ID {
             return true;
         }
-        let mut pending = self
-            .pending
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if pending.remove(&id).is_none() {
-            return true;
+        {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if state.pending.remove(&id).is_none() {
+                return true;
+            }
+            state.writing = true;
         }
+        // Only the library reader forwards replies. Avoid holding the state
+        // lock if the older daemon stops consuming its response pipe.
+        let written = write();
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .writing = false;
         self.changed.notify_one();
-        let mut out = io::stdout().lock();
-        out.write_all(line).and_then(|()| out.flush()).is_ok()
+        written
     }
 
     fn drain(&self, deadline: Instant) {
-        let mut pending = self
-            .pending
+        let mut state = self
+            .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         loop {
             let now = Instant::now();
-            pending.retain(|_, expires| *expires > now);
-            let Some(next) = pending.values().copied().min() else {
-                break;
-            };
-            if now >= deadline {
+            state.pending.retain(|_, expires| *expires > now);
+            if now >= deadline || (state.pending.is_empty() && !state.writing) {
                 break;
             }
-            (pending, _) = self
+            let next = state.pending.values().copied().min().unwrap_or(deadline);
+            (state, _) = self
                 .changed
-                .wait_timeout(pending, next.min(deadline).saturating_duration_since(now))
+                .wait_timeout(state, next.min(deadline).saturating_duration_since(now))
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
     }
@@ -90,7 +104,12 @@ pub(crate) fn run(guard_home: &str, argv: &[String]) -> Result<(), String> {
         dispatch.clone(),
         evidence::DISPATCH_TIMEOUT,
         INTERNAL_ID,
-        move |id, line| output.answer(id, line),
+        move |id, line| {
+            output.answer(id, || {
+                let mut out = io::stdout().lock();
+                out.write_all(line).and_then(|()| out.flush()).is_ok()
+            })
+        },
         move || {
             let _ = reader_exit.send(Err("library_relay_child_closed".to_owned()));
         },
@@ -193,5 +212,27 @@ mod tests {
             "\"accept_hook_evidence\":true,\"accept_edge_facts\":\"fields-v1\",\"call\":",
         );
         assert_eq!(parse_request(framed.as_bytes()).unwrap().call, call.call);
+    }
+
+    #[test]
+    fn a_stalled_reply_preserves_request_admission_and_bounded_shutdown() {
+        let replies = Arc::new(Replies::default());
+        assert!(replies.expect(1, Instant::now() + Duration::from_secs(5)));
+        let output = Arc::clone(&replies);
+        let (started, writing) = mpsc::channel();
+        let (release, blocked) = mpsc::channel::<()>();
+        let writer = thread::spawn(move || {
+            output.answer(1, || {
+                started.send(()).unwrap();
+                blocked.recv_timeout(Duration::from_secs(3)).is_ok()
+            })
+        });
+        writing.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(replies.expect(2, Instant::now() + Duration::from_secs(5)));
+        let deadline = Instant::now() + Duration::from_millis(20);
+        replies.drain(deadline);
+        assert!(Instant::now() >= deadline);
+        release.send(()).unwrap();
+        assert!(writer.join().unwrap());
     }
 }

@@ -53,6 +53,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::hook_direct_evidence::WINDOWS_EVIDENCE_CONSUMER_FEATURE,
     crate::context_assistance_op::FEATURE,
     crate::hook_review_pause_op::FEATURE,
+    crate::hook_review_pause_op::CLI_FEATURE,
     crate::hook_review_pause_op::REUSE_FALLBACK_FEATURE,
     crate::hook_review_pause_effect_op::FEATURE,
     crate::swarm_op::FEATURE,

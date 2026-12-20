@@ -45,6 +45,26 @@ def test_native_driver_observes_an_ack_after_one_wait() -> None:
     ]
 
 
+@pytest.mark.parametrize("acknowledged", [True, False])
+def test_lost_driver_reply_does_not_restart_publication(tmp_path: Path, monkeypatch, acknowledged: bool) -> None:
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=tmp_path / "hol-guard-runtime"),
+        capabilities=SimpleNamespace(features=(convergence._FEATURE, FEATURE)),
+    )
+    monkeypatch.setattr(convergence, "run_workspace_driver", Mock(return_value="unavailable"))
+    observation = Mock(side_effect=AssertionError("unexpected compatibility publication"))
+    outcome = convergence.converge_direct_workspace(
+        time.monotonic() + 1,
+        observation,
+        binding_ready=lambda: acknowledged,
+        resident=(tmp_path, status),
+    )
+    assert outcome == ("acknowledged" if acknowledged else "refused")
+    observation.assert_not_called()
+
+
 def test_direct_workspace_reuses_a_settled_binding_without_launching_a_planner(tmp_path: Path, monkeypatch) -> None:
     binding = {"generation": 42}
     current_binding = Mock(return_value=binding)

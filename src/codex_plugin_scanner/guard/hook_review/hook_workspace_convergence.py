@@ -51,7 +51,12 @@ def converge_direct_workspace(
     if status.capabilities is None or _FEATURE not in status.capabilities.features:
         return "unsupported"
     if DRIVER_FEATURE in status.capabilities.features and status.available and status.compatible and status.identity:
-        return run_workspace_driver(status.identity.path, deadline, observe, binding_ready, initial)
+        outcome = run_workspace_driver(status.identity.path, deadline, observe, binding_ready, initial)
+        if outcome != "unavailable":
+            return outcome
+        # The driver may already have registered the workspace or waited on
+        # the publisher. Only reuse an observed ACK after losing its reply.
+        return "acknowledged" if binding_ready is not None and binding_ready() else "refused"
     if cold_home is not None:
         resident = cold_home, status
     while True:

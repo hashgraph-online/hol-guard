@@ -45,12 +45,13 @@ def native_runtime_fd(
     process = None
     try:
         with receiver, sender:
+            sender_fd = sender.fileno()
             process = subprocess.Popen(
                 (str(executable), command, "--stdio-socket"),
                 cwd=executable.parent,
                 env=_isolated_environment_with(()),
-                stdin=sender,
-                stdout=sender,
+                stdin=sender_fd,
+                stdout=sender_fd,
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
             )

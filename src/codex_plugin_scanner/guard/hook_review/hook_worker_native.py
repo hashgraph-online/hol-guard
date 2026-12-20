@@ -83,9 +83,6 @@ class _HookWorkerNativeHost(Protocol):
     def activity_writer(self) -> object | None: ...
 
     @property
-    def evidence_dispatch(self) -> object | None: ...
-
-    @property
     def policy_snapshot_publisher(self) -> object: ...
 
     _native_policy_snapshot: Callable[..., dict[str, object] | None]
