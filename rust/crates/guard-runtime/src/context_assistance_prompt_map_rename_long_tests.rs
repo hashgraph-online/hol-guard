@@ -141,6 +141,10 @@ fn a_rename_called_from_many_test_files_gets_one_command_over_all_of_them() {
             .find(|line| line.starts_with("cd ") && line.contains("sed -i"))
             .unwrap_or_else(|| panic!("{harness}: no rename command in {text}"));
         // Only the `sed` operands: the test paths after `pytest` do not count.
+        assert!(
+            !text.contains("other files may hold it too"),
+            "{harness}: {text}"
+        );
         let sed = command
             .split(" && ")
             .find(|part| part.starts_with("sed "))
