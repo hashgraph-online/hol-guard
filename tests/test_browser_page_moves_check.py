@@ -212,3 +212,28 @@ def test_a_call_stopped_before_the_runtime_decided_is_tried_again(monkeypatch: p
     browser = check.Browser(session, _UnlistedReviews())  # type: ignore[arg-type]
     assert browser.approved("browser_navigate", {"url": "x"}, lambda _: True) == "opened"
     assert session.calls == 3
+
+
+class _ChangingTools:
+    """A server that says its tool list changed while the first call was answered."""
+
+    def __init__(self) -> None:
+        self.tools_changed = 0
+        self.methods: list[object] = []
+
+    def request(self, message: dict[str, object]) -> tuple[float, dict[str, object]]:
+        self.methods.append(message["method"])
+        if message["method"] == "tools/call" and self.tools_changed == 0:
+            self.tools_changed = 1
+        result: dict[str, object] = {"tools": []} if message["method"] == "tools/list" else {"content": []}
+        return 0.0, {"jsonrpc": "2.0", "id": message["id"], "result": result}
+
+
+def test_the_tools_are_listed_again_once_the_server_says_they_changed() -> None:
+    session = _ChangingTools()
+    browser = check.Browser(session, reviews=None)  # type: ignore[arg-type]
+    browser.call("browser_navigate", {"url": "x"})
+    browser.call("browser_navigate", {"url": "x"})
+    browser.call("browser_navigate", {"url": "x"})
+    assert session.methods == ["tools/call", "tools/list", "tools/call", "tools/call"]
+    assert browser.relisted == 1

@@ -246,10 +246,18 @@ class Browser:
     def __init__(self, session: object, reviews: Reviews) -> None:
         self._session, self._next = session, 10
         self.reviews = reviews
+        self._listed = 0
+        self.relisted = 0
 
     def call(self, tool: str, arguments: dict[str, object]) -> tuple[bool, str]:
         """Whether the call went through, and its text."""
 
+        changed = getattr(self._session, "tools_changed", 0)
+        if changed != self._listed:
+            # The server said its tools changed: list them again, as an agent's client does, so
+            # Guard decides the call against the list the server now serves.
+            self._listed, self.relisted, self._next = changed, self.relisted + 1, self._next + 1
+            send(self._session, self._next, "tools/list", {})  # type: ignore[arg-type]
         self._next += 1
         request = {"jsonrpc": "2.0", "id": self._next, "method": "tools/call"}
         _, answer = self._session.request({**request, "params": {"name": tool, "arguments": arguments}})  # type: ignore[attr-defined]
@@ -292,7 +300,8 @@ class Browser:
             seen.append(f"{text[:160]!r} -> approved {[str(r.get('reason', ''))[:80] for r in reviews]}")
             for review in reviews:
                 self.reviews.approve(review)
-        raise RuntimeError(f"{tool} kept asking: {' | '.join(seen)} (queue: {self.reviews.summary()})")
+        queue = f"queue: {self.reviews.summary()}; tools relisted {self.relisted}"
+        raise RuntimeError(f"{tool} kept asking: {' | '.join(seen)} ({queue})")
 
 
 def step(browser: Browser, sites: Sites, move: Move, *, site_approved: bool) -> None:

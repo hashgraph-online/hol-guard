@@ -355,6 +355,8 @@ class _ProxySession:
         )
         self._lines: queue.Queue[bytes] = queue.Queue()
         self.server_requests = 0
+        # How many times the server said its tool list changed; a client lists the tools again.
+        self.tools_changed = 0
         self._stderr_path = stderr_path
         threading.Thread(target=self._pump, daemon=True).start()
 
@@ -396,6 +398,8 @@ class _ProxySession:
                     }
                 )
                 self.server_requests += 1
+            elif isinstance(decoded, dict) and decoded.get("method") == "notifications/tools/list_changed":
+                self.tools_changed += 1
 
     def close(self) -> None:
         try:
