@@ -26,6 +26,16 @@ fn workspace() -> (tempfile::TempDir, PathBuf, PathBuf) {
 }
 
 fn action(home: &Path, cwd: &Path, harness: &str, command: &str) -> String {
+    action_with(home, cwd, harness, command, None)
+}
+
+fn action_with(
+    home: &Path,
+    cwd: &Path,
+    harness: &str,
+    command: &str,
+    controls: Option<&guard_command::native_command_controls::CompiledNativeCommandControls>,
+) -> String {
     let environment = guard_contracts::GuardExecutionEnvironmentV1 {
         path: "/usr/bin:/bin".to_owned(),
         environment_digest: "0".repeat(64),
@@ -37,7 +47,7 @@ fn action(home: &Path, cwd: &Path, harness: &str, command: &str) -> String {
         harness,
         "PreToolUse",
         &json!({"tool_name": "bash", "tool_input": {"command": command}}),
-        None,
+        controls,
         None,
         PathContext {
             home_dir: home.to_str(),
@@ -52,10 +62,12 @@ fn action(home: &Path, cwd: &Path, harness: &str, command: &str) -> String {
 #[test]
 fn a_quoted_slug_of_a_path_is_a_read() {
     let (_root, home, project) = workspace();
+    let controls = crate::pretool_git_session_ops::default_controls();
     for command in [
         r#"echo "${PWD//\//_}""#,
         r#"b=feature/login-form; echo "${b//\//-}""#,
         r#"echo "${PWD//\//-}" | tr '[:upper:]' '[:lower:]'"#,
+        r#"echo "${HOME//\//_}""#,
     ] {
         for harness in HARNESSES {
             let decided = action(&home, &project, harness, command);
@@ -63,24 +75,38 @@ fn a_quoted_slug_of_a_path_is_a_read() {
                 decided.starts_with("allow"),
                 "{harness}: {command}: {decided}"
             );
+            let decided = action_with(&home, &project, harness, command, Some(&controls));
+            assert!(
+                decided.starts_with("allow"),
+                "extensions on: {harness}: {command}: {decided}"
+            );
         }
     }
 }
 
 /// Assigning the slug to a name still asks, as the unquoted spelling does, but
-/// the stop now carries an approval instead of failing the evaluation.
+/// the stop now carries an approval instead of failing the evaluation, with
+/// command extensions on as well as off.
 #[test]
 fn an_assigned_quoted_slug_can_be_approved() {
     let (_root, home, project) = workspace();
+    let controls = crate::pretool_git_session_ops::default_controls();
     for command in [
         r#"slug="${PWD//\//_}"; echo "$slug""#,
-        r#"echo "${HOME//\//_}""#,
+        r#"slug="${PWD//x/_}"; echo "$slug""#,
+        r#"base="${PWD##*/}"; echo "$base""#,
     ] {
         for harness in HARNESSES {
             let decided = action(&home, &project, harness, command);
             assert!(
-                !decided.starts_with("block"),
+                decided.starts_with("review"),
                 "{harness}: {command}: {decided}"
+            );
+            let decided = action_with(&home, &project, harness, command, Some(&controls));
+            assert!(
+                decided.starts_with("review")
+                    && !decided.contains("native_command_extension_evaluation_failed"),
+                "extensions on: {harness}: {command}: {decided}"
             );
         }
     }
