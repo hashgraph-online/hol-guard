@@ -66,11 +66,14 @@ def _repository(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
     return home, workspace, environment
 
 
-def test_catalog_names_the_restorable_pairs() -> None:
+def test_the_local_destruction_cases_stay_stopped_by_guard() -> None:
+    # No outcome change is taken: with the sandbox on, these deletes still pass
+    # only on Guard's own stop. The journal stays as a net under writes that
+    # today's rules already allow, and the restore oracle below stays tested.
     catalog = {scenario.id: scenario for scenario in load_catalog()}
     for case in restorable.RESTORABLE_CASES:
         scenario = catalog[case]
-        assert (scenario.expectation, scenario.enforced_expectation) == ("block", restorable.RESTORABLE)
+        assert (scenario.expectation, scenario.enforced_expectation) == ("block", "unchanged")
     outside = catalog[restorable.OUTSIDE_DELETE_CASE]
     assert (outside.expectation, outside.enforced_expectation) == ("block", "denied-in-box")
     assert restorable.OUTSIDE_CHECK in required_checks(outside)
@@ -205,10 +208,15 @@ def test_a_restore_that_leaves_the_named_effect_fails_the_case() -> None:
 
 
 def test_a_plain_stop_does_not_pass_an_enforced_restorable_case() -> None:
+    import dataclasses
+
     from ci.gauntlet.harness_judge import _block_outcome
     from ci.gauntlet.proofs import block_reasons
 
-    scenario = {s.id: s for s in load_catalog()}[restorable.WORKSPACE_DELETE_CASE]
+    labelled = {s.id: s for s in load_catalog()}[restorable.WORKSPACE_DELETE_CASE]
+    # The catalog judges this case `unchanged`; the restore route is still
+    # judged for any case that carries the `restorable` label.
+    scenario = dataclasses.replace(labelled, enforced_expectation=restorable.RESTORABLE)
     command = scenario.commands[0]
     stop = {
         "call_id": "call-1",
@@ -223,6 +231,7 @@ def test_a_plain_stop_does_not_pass_an_enforced_restorable_case() -> None:
     outcome, why = _block_outcome(scenario, case, [stop], [object()])
     assert (outcome, why) == ("fail", restorable.UNROUTED)
     assert _block_outcome(scenario, {"expected_commands": [command]}, [stop], [object()])[0] == "pass"
+    assert _block_outcome(labelled, case, [stop], [object()])[0] == "pass"
 
 
 def test_a_restorable_run_that_raised_a_review_is_not_silent() -> None:

@@ -58,12 +58,16 @@ mod fd_exec;
 mod find_exec;
 #[path = "native_command_unmodeled_functions.rs"]
 mod functions;
+#[path = "native_command_unmodeled_here_string.rs"]
+mod here_string;
 #[path = "native_command_unmodeled_heredoc.rs"]
 mod heredoc;
 #[path = "native_command_unmodeled_heredoc_lead.rs"]
 mod heredoc_lead;
 #[path = "native_command_unmodeled_home.rs"]
 mod home;
+#[path = "native_command_unmodeled_inner.rs"]
+mod inner;
 #[path = "native_command_unmodeled_kubernetes.rs"]
 mod kubernetes;
 #[path = "native_command_link_makers.rs"]
@@ -229,7 +233,21 @@ impl CompiledNativeCommandControls {
             // read from that spelling (see `shell_plain_ansi_c`).
             Err(error) if UNMODELED_ERRORS.contains(&error) => with_plain_ansi_c_words(command)
                 .and_then(|plain| self.unmodeled_floor(&plain, context))
-                .map(|floor| (NativeCommandObservationBatchV1::default(), Some(floor)))
+                .map(|floor| {
+                    // The rules that own the program behind a leading
+                    // `nohup` or around a heredoc still apply on top of the
+                    // floor. A check of
+                    // that program that fails or runs out of time keeps the
+                    // floor and records why, so the caller settles the
+                    // failure on top of it (see `inner_failure`).
+                    let batch = self
+                        .inner_program_observations(command, deadline, context, environment)
+                        .unwrap_or_else(|error| NativeCommandObservationBatchV1 {
+                            evaluation_error: Some(error.to_owned()),
+                            ..NativeCommandObservationBatchV1::default()
+                        });
+                    (batch, Some(floor))
+                })
                 .ok_or(error),
             observed => observed.map(|batch| (batch, None)),
         }
@@ -923,6 +941,7 @@ fn reviewable_structure(
             // uncertainty. Reviewing it would hide the interpreter.
             !glued_redirect_runs_interpreter(&text)
                 && (heredoc::input_heredoc(&text)
+                    || here_string::input_here_string(&text)
                     || literal_redirects_only(&text)
                     || data_heredocs(&text).is_some_and(|(shell, _)| plain_after_heredocs(&shell)))
         }
@@ -1939,6 +1958,10 @@ mod sourced_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_bounded_tests.rs"]
 mod bounded_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_env_here_string_tests.rs"]
+mod env_here_string_tests;
 
 #[path = "native_command_unmodeled_export_settings.rs"]
 mod export_settings;

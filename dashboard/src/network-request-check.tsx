@@ -1,7 +1,36 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import type { AgentNetworkJoinRequest } from "./guard-api";
 import { sha256 } from "./network-digest";
+
+export function OwnerCode({ fingerprint }: { fingerprint: string }) {
+  return <code className="my-3 block rounded-lg bg-white p-3 text-sm leading-6 text-slate-900">
+    <span className="block max-w-[20ch]">{fingerprint.match(/.{4}/g)?.join(" ")}</span>
+  </code>;
+}
+
+export function OwnerCheck({ received, name, expiresAt, fingerprint, confirmed, disabled, onConfirm }: {
+  received: boolean; name: string; expiresAt: number; fingerprint: string;
+  confirmed: boolean; disabled: boolean; onConfirm: (checked: boolean) => void;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    // The check button disappears on delivery. Leave manual entry focus alone.
+    if (received) heading.current?.focus();
+  }, [received]);
+  return <div className="rounded-lg bg-surface-2 p-4 text-sm text-slate-700">
+    <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold text-brand-dark">Check the owner’s code</h3>
+    <p className="mt-1">Unverified Cluster · <bdi className="break-all font-semibold">{name}</bdi></p>
+    <p>Expires {new Date(expiresAt).toLocaleString()}</p>
+    <p className="mt-3">Call the owner on a number you trust. Ask them to read their code aloud. If any group differs, stop and discard the invite.</p>
+    <OwnerCode fingerprint={fingerprint} />
+    <label className="flex min-h-11 items-center gap-3 font-medium text-brand-dark">
+      <input type="checkbox" checked={confirmed} disabled={disabled}
+        onChange={event => onConfirm(event.target.checked)} />
+      Every group matches the owner’s code.
+    </label>
+  </div>;
+}
 
 export function InviteCheck({ checking, waiting, disabled, onCheck }: {
   checking: boolean;

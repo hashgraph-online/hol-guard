@@ -46,6 +46,9 @@ test_renewal_materializes_higher_generation_before_expiry = (
 test_renewal_retry_reuses_candidate_with_bounded_backoff = (
     _persistence_tests.test_renewal_retry_reuses_candidate_with_bounded_backoff
 )
+test_native_retry_timing_matches_the_recorded_failure_count = (
+    _persistence_tests.test_native_retry_timing_matches_the_recorded_failure_count
+)
 test_auto_hook_uses_barrier_without_loading_config_per_request = (
     _publisher_tests.test_auto_hook_uses_barrier_without_loading_config_per_request
 )
@@ -107,6 +110,7 @@ __all__ = [
     "test_floor_only_ack_materializes_strictly_new_generation",
     "test_floor_recovery_requires_exact_typed_ack",
     "test_lost_ack_retries_identical_payload",
+    "test_native_retry_timing_matches_the_recorded_failure_count",
     "test_prepare_workspace_policy_skips_wait_after_publisher_error",
     "test_prepare_workspace_policy_uses_bounded_first_workspace_handshake",
     "test_prepare_workspace_policy_waits_for_transient_resident_restart_lock",

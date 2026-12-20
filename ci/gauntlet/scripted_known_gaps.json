@@ -42,7 +42,6 @@
     "omp-native-shell-brace-group-tests": "On Linux Guard asks for a package review on this ordinary call (native_package_review).",
     "omp-native-shell-build-and-test": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
     "omp-native-shell-byte-bounded-test-output": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
-    "omp-native-shell-cd-then-clean-output-then-build": "The contained route on Linux does not run the case's own sink.",
     "omp-native-shell-clear-pytest-cache-then-tests": "On Linux the UserPromptSubmit hook adds a destructive-prompt warning to the case's ordinary prompt.",
     "omp-native-shell-fail-fast-inline-tests": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
     "omp-native-shell-find-delete-pytest-cache-then-tests": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",

@@ -7,6 +7,7 @@ import pytest
 
 from codex_plugin_scanner.guard.runtime import cloud_policy_watch as watch
 from codex_plugin_scanner.guard.runtime.cloud_policy_revision import (
+    observe_cloud_policy_revision,
     register_cloud_policy_wake,
     reset_cloud_policy_revisions,
 )
@@ -52,7 +53,7 @@ def run(monkeypatch, tmp_path: Path):
 
 def test_publication_and_undo_without_generic_commands(run):
     _, requests, wakes = run(*({"policyRevision": r} for r in [None, "v2@2", "v2@2", "v1@3", None]))
-    assert wakes == [2, 4, 5]
+    assert wakes == [1, 2, 4, 5]
     assert requests[0] == {
         "method": "POST",
         "base_path": "/api/guard/policy/sync",
@@ -77,6 +78,23 @@ def test_first_live_revision_covers_startup_race(run):
     assert wakes == [1]
 
 
+def test_unleased_hint_does_not_consume_next_lease_revision(run, tmp_path):
+    key = str(tmp_path.resolve())
+    assert not observe_cloud_policy_revision(key, {"policyRevision": "v1"})
+    # The fake unleased watcher only emits wake hints; no receipt refresh
+    # completes while the lease channel is inactive.
+    _, _, wakes = run({"policyRevision": "v2"}, {"policyRevision": "v2"})
+    assert wakes == [1]
+    resumed_wakes = []
+    unregister = register_cloud_policy_wake(key, lambda: resumed_wakes.append(True))
+    try:
+        assert observe_cloud_policy_revision(key, {"policyRevision": "v2"})
+        assert not observe_cloud_policy_revision(key, {"policyRevision": "v2"})
+        assert resumed_wakes == [True]
+    finally:
+        unregister()
+
+
 def test_offline_and_invalid_responses_keep_cursor(run):
     errors = []
     delays, requests, wakes = run(
@@ -93,7 +111,7 @@ def test_offline_and_invalid_responses_keep_cursor(run):
     assert errors == ["policy_watch_failed"]
     assert delays == [3, 2, 5, 10, 20, 40, 60, 60, 2]
     assert requests[-1]["payload"]["previous"] is None
-    assert wakes == [8]
+    assert wakes == [1, 8]
 
 
 def test_recovery_rearms_redacted_warning(run):
@@ -123,4 +141,4 @@ def test_changed_pairing_discards_response_and_cursor(run, monkeypatch):
     monkeypatch.setattr(watch, "command_queue_oauth_target", lambda _: next(targets))
     _, requests, wakes = run({"policyRevision": None}, {"policyRevision": "v1"}, {"policyRevision": None})
     assert requests[-1]["payload"] == {"workspaceId": "two", "deviceId": "b"}
-    assert not wakes
+    assert wakes == [1, 3]

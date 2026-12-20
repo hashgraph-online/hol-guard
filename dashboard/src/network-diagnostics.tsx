@@ -19,7 +19,10 @@ export function ClusterSecurity({ network, onRekey }: {
     <summary className="cursor-pointer font-medium">Security and devices</summary>
     <NetworkMembershipUpdateHistory networkId={network.network_id}
       rekeyEpoch={network.mls_epoch} rekeyRequired={network.mls_epoch_update_required} onRekey={onRekey} />
-    <details className="mt-4">
+    <details className="mt-4" onToggle={event => {
+      // Keep the whole code clear of fixed navigation without moving keyboard focus.
+      if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: "center" });
+    }}>
       <summary className="cursor-pointer font-medium">Open the join screen on another device</summary>
       <div className="mt-3 inline-block rounded-lg bg-white p-3">
         <QRCode value={clusterJoinLink} size={128} aria-label="Open the Guard Desktop join screen" />
@@ -36,7 +39,7 @@ function keyState(network: NonNullable<Input["network"]>) {
 export function keyStatus(network: NonNullable<Input["network"]>) {
   switch (keyState(network)) {
     case "refresh_required": return "Keys need an update.";
-    case "epoch_present": return `Local key epoch ${network.mls_epoch}.`;
+    case "epoch_present": return null;
     default: return "Key status unavailable.";
   }
 }

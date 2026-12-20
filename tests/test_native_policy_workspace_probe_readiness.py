@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from codex_plugin_scanner.guard import native_policy_snapshot_workspace_readiness as readiness
 from codex_plugin_scanner.guard.hook_review import hook_worker as worker_module
+from codex_plugin_scanner.guard.hook_review import hook_worker_readiness as hook_readiness
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
 
 from .test_native_policy_workspace_pending_readiness import _overlay, _published, _subdirectory_worker
@@ -95,6 +97,51 @@ def test_registration_hints_require_an_admission_probe_before_timeout_reuse(
             assert workspace not in publisher._deferred_workspace_paths
             assert publisher.workspace_policy_pending(workspace)
             assert publisher._publish_event.is_set()
+    finally:
+        publisher.close()
+
+
+def test_timed_hook_rechecks_a_monitored_workspace_before_reusing_its_ack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publisher, _resident, existing = _published(tmp_path, monkeypatch)
+    workspace = existing / "candidate"
+    workspace.mkdir()
+    registration_probe = _coverage_hint(workspace, monkeypatch)
+
+    def probe(_publisher, candidate, _deadline):
+        return frozenset() if (candidate / ".hol-guard.toml").exists() else _COVERAGE_BASES
+
+    def converge(_deadline, observe, *, binding_ready, resident, cold_home):
+        assert resident is not None
+        assert cold_home is None
+        assert not binding_ready()
+        observed = observe({"action": "begin"})
+        assert observed["workspace_preparation"]["overlay_pending"] is True
+        assert not binding_ready()
+        publisher._publish_once()
+        assert binding_ready()
+        return "acknowledged"
+
+    monkeypatch.setattr(readiness, "_workspace_overlay_readiness", probe)
+    monkeypatch.setattr(hook_readiness, "converge_direct_workspace", converge)
+    monkeypatch.setattr(publisher, "start", lambda: None)
+    try:
+        assert publisher.register_workspace(workspace, registration_probe=registration_probe)
+        publisher._input_fingerprint = publisher._current_input_fingerprint()
+        assert publisher.workspace_admissible_without_overlay(workspace)
+        stale_binding = publisher.current_covered_workspace_binding(workspace, established_only=True)
+        assert stale_binding is not None
+        _overlay(workspace)
+        assert publisher.current_covered_workspace_binding(workspace, established_only=True) == stale_binding
+
+        worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+        now = time.monotonic()
+        binding = hook_readiness.prepare_workspace_policy(worker, workspace, now=now, deadline=now + 2.0)
+
+        assert binding is not None
+        assert binding["generation"] > stale_binding["generation"]
+        assert not publisher.workspace_policy_pending(workspace)
     finally:
         publisher.close()
 

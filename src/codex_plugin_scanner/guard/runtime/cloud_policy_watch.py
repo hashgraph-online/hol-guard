@@ -7,7 +7,6 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from ..cli.oauth_client import guard_api_base_path
-from .cloud_policy_revision import cloud_policy_store_key, observe_cloud_policy_revision
 from .command_queue import command_queue_should_poll
 from .command_queue_authority import command_queue_oauth_target
 from .command_queue_http import request_json
@@ -57,9 +56,9 @@ def watch_unleased_policy(
                 cursor.clear()
                 delay = 3
                 continue
-            moved = observe_cloud_policy_revision(cloud_policy_store_key(store), response)
-            if not cursor and revision is not None and not moved:
-                # Cover activation between startup sync and the baseline response.
+            # The unleased cursor is independent of the lease channel. A
+            # failed refresh must not consume the next lease revision hint.
+            if "previous" not in cursor or revision != cursor["previous"]:
                 wake.set()
             cursor["previous"] = revision
             reported = False

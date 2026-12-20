@@ -10,24 +10,31 @@
 //! sends the settings line and the materialize request line. Each push is
 //! written as `{"push": <envelope text>, "timeout_ms": n}`; the caller relays
 //! the envelope and answers `{"output": <resident text> | null, "failure":
-//! <code> | null}`. The last line is `{"published": {"snapshot": ...,
+//! <code> | null}`. Evidence-consumer pushes can also carry the observed
+//! `resident_generation_before_push`. The last line is `{"published": {"snapshot": ...,
 //! "resident_generation": n}}` or `{"error": <code>}`.
 #![forbid(unsafe_code)]
 
-use crate::hook_watch_posture::PublicationPostures;
+use crate::hook_watch_posture::{
+    resident_confirmation::{live_generation, ResidentObservation},
+    PublicationPostures,
+};
 use crate::policy_store::policy_snapshot_materialize::{
     materialize, now_ms, parse_request, runtime_directory,
 };
+use guard_contracts::NativeCommandControlBindingV1;
 use guard_policy_snapshot::{
     canonical_json_bytes, WorkspaceReadinessLease, POLICY_SNAPSHOT_ACK_REQUIRES_NEW_GENERATION,
     POLICY_SNAPSHOT_MAX_BYTES, POLICY_SNAPSHOT_PUSH_SCHEMA,
 };
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 use std::io::{BufRead, Write};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
+
+#[path = "policy_snapshot_publish_renewal.rs"]
+pub(crate) mod renewal;
 
 const SCHEMA: &str = "guard-native-policy-publish.v1";
 const ERROR: &str = "native_policy_snapshot_build_invalid";
@@ -42,8 +49,11 @@ const MAX_PUSH_BUDGET_MS: u64 = 9_000;
 const LOCK_WAIT_PERMILLE: u128 = 800;
 const MAX_LOCK_WAIT_MS: u64 = 60_000;
 
-#[cfg(not(windows))]
 pub(crate) const POSTURE_RETIREMENT_FEATURE: &str = "native-policy-snapshot-posture-retirement-v1";
+pub(crate) const PACKAGED_PROGRAM_BINDING_FEATURE: &str =
+    "native-policy-snapshot-packaged-program-v1";
+pub(crate) const RESIDENT_OBSERVATION_FEATURE: &str =
+    "native-policy-snapshot-resident-observation-v1";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -56,10 +66,13 @@ struct Settings {
     publish_timeout_ms: u64,
     /// The window a renewal gets, since a renewal may restart the resident.
     startup_timeout_ms: u64,
-    #[serde(default)]
     direct_lane: Option<Value>,
-    #[serde(default)]
     posture_authority: Option<PostureAuthority>,
+    #[serde(default)]
+    bind_packaged_program: bool,
+    #[serde(default)]
+    observe_resident: bool,
+    retry_timing: Option<renewal::RetryTiming>,
 }
 
 #[derive(Deserialize)]
@@ -86,6 +99,8 @@ struct Ack {
     windows_evidence_publication: Option<String>,
 }
 
+type Publication = (Value, Ack, Option<ResidentObservation>);
+
 pub(crate) fn is_command(command: &str) -> bool {
     command == "policy-snapshot-publish"
 }
@@ -104,13 +119,13 @@ pub(crate) fn run(mut input: impl BufRead, mut output: impl Write) -> Result<(),
     }
     let request = read_line(&mut input)?;
     let answer = match publish(&settings, &request, started, &mut input, &mut output) {
-        Ok((snapshot, ack)) => {
+        Ok((snapshot, ack, observation)) => {
             let renewal_due = snapshot
                 .get("expires_at_ms")
                 .and_then(Value::as_u64)
                 .zip(now_ms().ok())
                 .map(|(expires, now)| {
-                    renewal_due_ms(expires, now, ack.generation, &ack.policy_digest)
+                    renewal::due_ms(expires, now, ack.generation, &ack.policy_digest)
                 });
             let mut published = json!({
                 "snapshot": snapshot,
@@ -125,22 +140,28 @@ pub(crate) fn run(mut input: impl BufRead, mut output: impl Write) -> Result<(),
             if let Some(publication) = ack.windows_evidence_publication {
                 published["windows_evidence_publication"] = publication.into();
             }
+            if let Some(observation) = observation.and_then(ResidentObservation::wire_value) {
+                published["resident_observation"] = observation;
+            }
             json!({"published": published})
         }
-        Err(code) => json!({"error": code}),
+        Err(code) => renewal::failure_response(code, settings.retry_timing),
     };
     write_line(&mut output, &answer)
 }
 
-fn renewal_due_ms(expires: u64, now: u64, generation: u64, digest: &str) -> u64 {
-    let remaining = expires.saturating_sub(now) as f64;
-    let lead = (remaining * 0.1).clamp(1_000.0, 300_000.0);
-    let seed = Sha256::digest(format!("{generation}:{digest}").as_bytes());
-    let fraction = f64::from(u32::from_be_bytes([seed[0], seed[1], seed[2], seed[3]]))
-        / (f64::from(u32::MAX) + 1.0);
-    let jitter = (remaining * 0.05).min(30_000.0) * fraction;
-    now.min(expires)
-        .saturating_add((remaining - lead - jitter).max(0.0) as u64)
+fn bind_packaged_program(binding: &mut NativeCommandControlBindingV1) {
+    let Some((program, catalog, trust)) =
+        guard_command::native_command_program::packaged_program_binding_digests()
+    else {
+        return;
+    };
+    if binding.catalog_digest == catalog
+        && binding.trust_digest == trust
+        && binding.program_digest != program
+    {
+        binding.program_digest = program.to_owned();
+    }
 }
 
 fn publish(
@@ -149,10 +170,17 @@ fn publish(
     started: Instant,
     input: &mut impl BufRead,
     output: &mut impl Write,
-) -> Result<(Value, Ack), String> {
+) -> Result<Publication, String> {
     let mut renewal: Option<u64> = None;
     loop {
         let mut request = parse_request(request_bytes)?;
+        if let Some(binding) = request
+            .command_extensions
+            .as_mut()
+            .filter(|_| settings.bind_packaged_program)
+        {
+            bind_packaged_program(binding);
+        }
         let retirement = settings.posture_authority.as_ref().and_then(|authority| {
             authority
                 .postures
@@ -209,10 +237,21 @@ fn publish(
         let budget_ms = push_timeout_ms.min(MAX_PUSH_BUDGET_MS);
         let envelope = push_bytes(snapshot.clone(), budget_ms, settings.direct_lane.as_ref())?;
         let envelope = String::from_utf8(envelope).map_err(|_| ERROR.to_owned())?;
-        write_line(
-            output,
-            &json!({"push": envelope, "timeout_ms": push_timeout_ms}),
-        )?;
+        let mut push = json!({"push": envelope, "timeout_ms": push_timeout_ms});
+        if let Some(generation) = snapshot["runtime_identity"]
+            .as_str()
+            .filter(|_| {
+                settings.observe_resident
+                    && settings
+                        .direct_lane
+                        .as_ref()
+                        .is_some_and(|lane| lane["evidence_consumer"].is_string())
+            })
+            .and_then(|identity| live_generation(&state_base, identity))
+        {
+            push["resident_generation_before_push"] = generation.into();
+        }
+        write_line(output, &push)?;
         let relay: Relay =
             serde_json::from_slice(&read_line(input)?).map_err(|_| ERROR.to_owned())?;
         let ack = match relay.output {
@@ -262,7 +301,12 @@ fn publish(
         {
             return Err(ACK_MISMATCH.into());
         }
-        return Ok((snapshot, ack));
+        let observation = snapshot
+            .get("runtime_identity")
+            .and_then(Value::as_str)
+            .filter(|_| settings.observe_resident && snapshot["mode"] != "observe")
+            .and_then(|identity| ResidentObservation::capture(&state_base, identity));
+        return Ok((snapshot, ack, observation));
     }
 }
 

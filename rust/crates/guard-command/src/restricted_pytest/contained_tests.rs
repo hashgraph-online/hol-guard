@@ -159,6 +159,15 @@ fn recorded_original_contained_execution_outcomes() {
         }
         let operation = case["operation"].as_str().unwrap();
         let mut expected = expand(&case["expected"], fixture.0.to_str().unwrap());
+        // Preparation returns the resolved executable. Some distributions
+        // install the recorded stand-in as a symlink to another system binary.
+        if matches!(operation, "prepare_node" | "prepare_vitest")
+            && input["backend_executable"] == "/usr/bin/true"
+            && expected["value"]["backend_executable"] == "/usr/bin/true"
+        {
+            let backend = fs::canonicalize("/usr/bin/true").expect("resolve fixture backend");
+            expected["value"]["backend_executable"] = json!(backend);
+        }
         let actual = if let Some(grants) = case.get("system_grants") {
             super::profiles::replay_profile(&input, &expand(grants, fixture.0.to_str().unwrap()))
         } else {

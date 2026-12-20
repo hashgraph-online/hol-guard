@@ -73,6 +73,7 @@ _PYTHON_REUSABLE_GLOBS = (re.compile(r"^(src|tests)/.+\.py$"),)
 _PYTHON_PLATFORM_REQUIRED_GLOBS = (
     re.compile(r"^src/codex_plugin_scanner/guard/(cli|native|policy|runtime|store)([_./]|$)"),
     re.compile(r"^tests/test_native_[^/]+\.py$"),
+    re.compile(r"^tests/test_codex_install_transaction\.py$"),
     re.compile(r"^tests/test_guard_(benign_false_positive_gate|cli_hook_rpc_budget|gauntlet_replay_gate|shell_command_wrappers)\.py$"),
     re.compile(r"^tests/test_guard_package_intent_typescript\.py$"),
     re.compile(r"^tests/test_guard_(github_command|local_cli|protection|restricted_node|workflow)_capabilities\.py$"),

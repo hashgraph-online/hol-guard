@@ -122,6 +122,14 @@ _FIXED_TOOLS = {
     "task_update": "TaskUpdate",
     "task_list": "TaskList",
     "task_get": "TaskGet",
+    # Qoder's own session goal tools and its MCP discovery tools. `mcp_call` runs
+    # an MCP tool; negatives name it to show it keeps the MCP review.
+    "qoder_get_goal": "GetGoal",
+    "qoder_create_goal": "CreateGoal",
+    "qoder_update_goal": "UpdateGoal",
+    "qoder_mcp_list": "mcp_list",
+    "qoder_mcp_get": "mcp_get",
+    "qoder_mcp_call": "mcp_call",
     # Claude Code's and Qoder's Monitor runs a shell command and streams its output.
     "monitor": "Monitor",
     # Grok's keyword search over its configured integration (MCP) tools.
@@ -269,7 +277,20 @@ def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple
         upper = name.upper()
         if (
             upper.startswith(("GIT_", "LD_", "DYLD_", "NPM_CONFIG_", "NODE_", "PIP_", "CARGO_", "OPENSSL_"))
-            or upper == "RIPGREP_CONFIG_PATH"
+            or upper
+            in {
+                "RIPGREP_CONFIG_PATH",
+                "TAR_OPTIONS",
+                "TAR_READER_OPTIONS",
+                "TAPE",
+                "GZIP",
+                "BZIP",
+                "BZIP2",
+                "XZ_OPT",
+                "XZ_DEFAULTS",
+                "UNZIP",
+                "UNZIPOPT",
+            }
         ):
             patch.delenv(name)
     patch.setenv("XDG_CONFIG_HOME", str(fixture.home / ".config"))

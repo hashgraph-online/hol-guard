@@ -352,6 +352,10 @@ pub struct PsqlEnvironment {
     pub routing_unset: bool,
     /// No variable adds options to `tar` or names the archive it reads.
     pub tar_options_unset: bool,
+    /// No variable adds options to gzip, bzip2 or xz.
+    pub decompressor_options_unset: bool,
+    /// No variable adds options to unzip.
+    pub unzip_options_unset: bool,
 }
 
 /// Variables that change which startup files psql reads; `-X` skips them.

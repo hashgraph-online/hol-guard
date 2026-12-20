@@ -24,6 +24,8 @@ use std::time::Instant;
 mod beside;
 #[path = "context_assistance_prompt_map_docstring.rs"]
 mod docstring;
+#[path = "context_assistance_prompt_map_holders.rs"]
+mod holders;
 #[path = "context_assistance_prompt_map_imports.rs"]
 mod imports;
 #[path = "context_assistance_prompt_map_more.rs"]
@@ -214,6 +216,7 @@ pub(super) fn mapped(
         return None;
     }
     let files: Vec<String> = walk.files.iter().chain(&walk.tests).cloned().collect();
+    let files = holders::with_holders(walk, prompt, more::asks_everywhere(prompt), files);
     let texts = screened_texts(home, root, app, &files, files.len(), until);
     // A file kept out for what it holds still places what the prompt names.
     let kept_out = withheld_texts(home, root, app, &files, &texts, until);
@@ -472,6 +475,9 @@ mod project_tests;
 #[cfg(test)]
 #[path = "context_assistance_prompt_map_rename_count_tests.rs"]
 mod rename_count_tests;
+#[cfg(test)]
+#[path = "context_assistance_prompt_map_rename_long_tests.rs"]
+mod rename_long_tests;
 #[cfg(test)]
 #[path = "context_assistance_prompt_map_rename_tests.rs"]
 mod rename_tests;

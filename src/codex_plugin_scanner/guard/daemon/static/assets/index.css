@@ -1707,6 +1707,10 @@
     max-width: 17ch;
   }
 
+  .max-w-\[20ch\] {
+    max-width: 20ch;
+  }
+
   .max-w-\[25rem\] {
     max-width: 25rem;
   }
@@ -5583,6 +5587,10 @@
     word-break: break-all;
   }
 
+  .whitespace-normal {
+    white-space: normal;
+  }
+
   .whitespace-nowrap {
     white-space: nowrap;
   }
@@ -6941,6 +6949,18 @@
 
   .checked\:bg-brand-blue:checked {
     background-color: var(--brand-blue);
+  }
+
+  .empty\:sr-only:empty {
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border-width: 0;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    position: absolute;
+    overflow: hidden;
   }
 
   .focus-within\:border-brand-blue:focus-within, .focus-within\:border-brand-blue\/40:focus-within {
@@ -8528,6 +8548,12 @@
 
     .sm\:gap-6 {
       gap: calc(var(--spacing) * 6);
+    }
+
+    :where(.sm\:space-y-8 > :not(:last-child)) {
+      --tw-space-y-reverse: 0;
+      margin-block-start: calc(calc(var(--spacing) * 8) * var(--tw-space-y-reverse));
+      margin-block-end: calc(calc(var(--spacing) * 8) * calc(1 - var(--tw-space-y-reverse)));
     }
 
     .sm\:gap-x-8 {

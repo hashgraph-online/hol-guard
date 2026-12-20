@@ -7,6 +7,11 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
+#[path = "hook_watch_posture_resident_confirmation_tests.rs"]
+mod resident_confirmation;
+#[path = "hook_watch_posture_vault_tests.rs"]
+mod vault;
+
 const KEY: [u8; 32] = [7; 32];
 
 fn private_file(path: &Path, bytes: &[u8]) {
@@ -84,7 +89,7 @@ fn snapshot_in_mode(home: &Path, mode: &str) -> PolicySnapshotV3 {
 /// posture sidecar beside it.
 fn guard_home(label: &str, snapshot: &PolicySnapshotV3, sidecar: Option<&[u8]>) -> PathBuf {
     let home = test_root(&format!("watch-{label}"));
-    write_posture_state(&home, snapshot, sidecar);
+    write_posture_state(&home, snapshot, &KEY, sidecar);
     home
 }
 
@@ -98,20 +103,25 @@ pub(crate) fn sign_postures(home: &Path, mode: &str, postures: &[(&str, &str)]) 
         &snapshot.policy_digest,
         postures,
     ));
-    write_posture_state(home, &snapshot, Some(&signed));
+    write_posture_state(home, &snapshot, &KEY, Some(&signed));
 }
 
-fn write_posture_state(home: &Path, snapshot: &PolicySnapshotV3, sidecar: Option<&[u8]>) {
+fn write_posture_state(
+    home: &Path,
+    snapshot: &PolicySnapshotV3,
+    key: &[u8; 32],
+    sidecar: Option<&[u8]>,
+) {
     let state = home.join(STATE_DIRECTORY);
     fixture_directory(&state);
     #[cfg(unix)]
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
-    private_file(&state.join("policy-verifier.key"), &KEY);
+    private_file(&state.join("policy-verifier.key"), key);
     let record = json!({
         "schema": AUTHORITY_SCHEMA,
         "generation_floor": snapshot.generation,
         "policy_digest": snapshot.policy_digest,
-        "floor_mac": generation_floor_mac(snapshot.generation, &snapshot.policy_digest, &KEY),
+        "floor_mac": generation_floor_mac(snapshot.generation, &snapshot.policy_digest, key),
         "snapshot": snapshot,
     });
     private_file(
@@ -121,6 +131,71 @@ fn write_posture_state(home: &Path, snapshot: &PolicySnapshotV3, sidecar: Option
     if let Some(bytes) = sidecar {
         private_file(&state.join(SIDECAR_FILE_NAME), bytes);
     }
+}
+
+#[test]
+fn commits_postures_only_for_the_persisted_ack() {
+    let home = test_root("commit-postures");
+    let snapshot = snapshot_in_mode(&home, OBSERVE_MODE);
+    write_posture_state(&home, &snapshot, &KEY, None);
+    let state_base = home.join(STATE_DIRECTORY);
+    // Old publishers leave a sidecar with the directory's inherited ACL on Windows.
+    fs::write(state_base.join(SIDECAR_FILE_NAME), b"{}").unwrap();
+    let mut request = json!({
+        "guard_home": home,
+        "generation": snapshot.generation,
+        "policy_digest": snapshot.policy_digest,
+        "postures": {
+            "harness_postures": {"claude-code": "protected"},
+            "harness_watch_ends_at_us": {},
+            "watch_ends_at_us": null,
+        },
+    });
+    let response = commit_posture_command(&serde_json::to_vec(&request).unwrap()).unwrap();
+    assert_eq!(
+        response,
+        json!({"harness_postures": {"claude-code": "protected"}})
+    );
+    let sidecar = read_sidecar(&home, &state_base).unwrap();
+    assert!(sidecar_authentic(&sidecar, &snapshot, &KEY));
+    assert!(!harness_in_watch(&home, "claude-code"));
+    assert!(harness_in_watch(&home, "cursor"));
+
+    request["postures"]["harness_postures"] = json!({});
+    assert_eq!(
+        commit_posture_command(&serde_json::to_vec(&request).unwrap()).unwrap_err(),
+        "native_policy_snapshot_posture_requires_new_generation"
+    );
+    request["generation"] = json!(snapshot.generation - 1);
+    assert_eq!(
+        commit_posture_command(&serde_json::to_vec(&request).unwrap()).unwrap_err(),
+        "native_policy_snapshot_posture_ack_changed"
+    );
+    assert!(!harness_in_watch(&home, "claude-code"));
+}
+
+#[cfg(windows)]
+#[test]
+fn reads_the_signed_postures_from_an_inherited_windows_sidecar() {
+    let home = test_root("legacy-posture-acl");
+    let snapshot = snapshot_in_mode(&home, OBSERVE_MODE);
+    write_posture_state(&home, &snapshot, &KEY, None);
+    let path = home.join(STATE_DIRECTORY).join(SIDECAR_FILE_NAME);
+    let bytes = sidecar_json(&sidecar(
+        snapshot.generation,
+        &snapshot.policy_digest,
+        &[("claude-code", "protected")],
+    ));
+    fs::write(&path, &bytes).unwrap();
+    assert!(read_private_file(&path, SIDECAR_MAX_BYTES, "harness_postures", &home).is_err());
+    assert_eq!(
+        acked_binding(&home, &KEY).unwrap()["harness_postures"],
+        json!({"claude-code": "protected"})
+    );
+    assert_eq!(
+        read_private_file(&path, SIDECAR_MAX_BYTES, "harness_postures", &home).unwrap(),
+        Some(bytes)
+    );
 }
 
 #[test]

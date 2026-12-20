@@ -206,8 +206,17 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag] if policy_snapshot_publish::is_command(command) && flag == "--stdin" => {
             policy_snapshot_publish::run(io::stdin().lock(), io::stdout().lock())
         }
+        [command, flag] if command == policy_snapshot_publish::renewal::RETRY_COMMAND && flag == "--stdin" => {
+            write_json(&policy_snapshot_publish::renewal::plan_retry(io::stdin().lock())?)
+        }
         [command, flag] if command == crate::hook_watch_posture::ACKED_BINDING_COMMAND && flag == "--stdin" => {
             write_json(&crate::hook_watch_posture::acked_binding_command(read_stdin_bounded()?)?)
+        }
+        [command, flag] if command == crate::hook_watch_posture::VAULT_ACKED_BINDING_COMMAND && flag == "--stdin" => {
+            write_json(&crate::hook_watch_posture::vault_acked_binding_command(&read_stdin_bounded()?)?)
+        }
+        [command, flag] if command == crate::hook_watch_posture::POSTURE_COMMIT_COMMAND && flag == "--stdin" => {
+            write_json(&crate::hook_watch_posture::commit_posture_command(&read_stdin_bounded()?)?)
         }
         [command, flag] if policy_snapshot_build::is_command(command) && flag == "--stdin" => {
             let response = policy_snapshot_build::run_command(command, io::stdin().lock())?;
@@ -922,6 +931,14 @@ pub(super) fn run() -> Result<(), String> {
         {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::plugin_stats_report_request::run_request(&bytes))
+        }
+        [command, flag] if command == crate::scanner_release_scans::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_release_scans::project(&bytes)?)
+        }
+        [command, flag] if command == crate::scanner_release_history::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_release_history::project(&bytes)?)
         }
         [command, flag] if command == crate::scanner_release_binding::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;

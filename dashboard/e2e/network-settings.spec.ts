@@ -43,6 +43,10 @@ test("Cluster sections reflow at double text size on narrow screens", async ({ p
     ],
   } }));
   await page.getByText("Browse Clusters", { exact: true }).click();
+  const list = page.getByRole("list", { name: "Local Clusters" });
+  await expect(list.getByRole("button", { name: "Design", exact: true })).toBeVisible();
+  await expect(list).not.toContainText(/alpha|epoch/i);
+  await expect(list).toContainText("Member");
   await page.addStyleTag({ content: 'nav[aria-label="Cluster sections"] button { font-size: 28px !important; }' });
   const tabs = page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button");
   for (const count of [6, 4]) {
@@ -180,7 +184,7 @@ test("a focus read cannot restore a revoked agent or report a failed read as emp
   await submitted;
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect.poll(() => reads).toBe(3);
-  await expect(page.getByText("Loading registered runtimes…")).toBeVisible();
+  await expect(page.getByText("Loading agents…")).toBeVisible();
   releaseWrite();
   await expect(page.getByText("revoked", { exact: true })).toBeVisible();
   await expect(updateError).toHaveCount(0);
@@ -191,7 +195,7 @@ test("a focus read cannot restore a revoked agent or report a failed read as emp
   await page.route("**/v1/agent-network/agents", route => route.abort());
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(page.getByText("Guard could not read the live agent roster.")).toBeVisible();
-  await expect(page.getByText("No runtimes are registered on this device.")).toHaveCount(0);
+  await expect(page.getByText("No agents on this device yet.")).toHaveCount(0);
 });
 
 for (const rotate of [true, false]) test(`work offers ${rotate ? "reject an old epoch" : "queue after a matching preview"} without launching`, async ({ page }) => {
@@ -295,7 +299,9 @@ test("Cluster overview isolates memberships and clears unavailable peers", async
   const choose = (id: string) => page.getByRole("list", { name: "Local Clusters" }).getByRole("listitem")
     .filter({ hasText: id }).getByRole("button", { name: "Design" }).click();
   const groups = page.getByRole("list", { name: "Local Clusters" });
-  await expect(groups.getByRole("listitem").filter({ hasText: "alpha" })).toContainText("Local key epoch 3");
+  await expect(groups.getByRole("button", { name: "Design · alpha" })).toBeVisible();
+  await expect(groups.getByRole("button", { name: "Design · beta" })).toBeVisible();
+  await expect(groups).not.toContainText("Local key epoch");
   await expect(page.getByRole("heading", { name: "Who do you want to work with?" })).toHaveCount(0);
   await expect(groups.getByRole("listitem").filter({ hasText: "beta" })).toContainText("Keys need an update");
   membership = "offline";
@@ -372,14 +378,14 @@ test(`a completed join refreshes All Clusters after ${viaDevice ? "a visit to Th
     owner_fingerprint_sha256: "a".repeat(64), signature: "fixture",
     mls_welcome: "welcome", mls_ratchet_tree: "tree", mls_material_signature: "test",
   }));
-  await page.getByLabel("The full owner fingerprint matches.").check();
+  await page.getByLabel("Every group matches the owner’s code.").check();
   if (!viaDevice) {
     await page.route("**/v1/agent-network/status", route => route.abort(), { times: 1 });
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(page.getByText("Guard could not refresh local Clusters.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Join verified Cluster", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Retry", exact: true }).click();
-    await expect(page.getByLabel("The full owner fingerprint matches.")).toBeChecked();
+    await expect(page.getByLabel("Every group matches the owner’s code.")).toBeChecked();
   }
   const pending = page.waitForRequest("**/v1/agent-network/join");
   await page.getByRole("button", { name: "Join verified Cluster", exact: true }).click();

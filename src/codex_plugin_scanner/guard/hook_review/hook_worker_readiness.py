@@ -244,18 +244,47 @@ def prepare_workspace_policy(
 ) -> dict[str, object] | None:
     """Prepare an ACKed workspace policy for direct Python callers."""
 
-    # The daemon already drives convergence for timed hooks. Explicit readiness
-    # calls can use the standalone planner to prepare policy before hooks start.
+    publisher = worker.policy_snapshot_publisher
+    guard_home = getattr(publisher, "guard_home", None)
+    resident = None
+    cold_home = None
+    if worker._publish_native_policy and isinstance(guard_home, Path) and not for_readiness:
+        status_reader = getattr(publisher, "workspace_planner_runtime_status", None)
+        if callable(status_reader):
+            status = cast(NativeRuntimeStatus | None, status_reader())
+            if status is not None:
+                resident = guard_home, status
+            elif (
+                deadline is not None
+                and deadline > now
+                and getattr(publisher, "closed", False) is not True
+                and callable(getattr(publisher, "nudge_retry", None))
+            ):
+                # Cold planning can resume a sliced wait over the resident.
+                # A publisher without nudging needs its single condition wait.
+                cold_home = guard_home
+
+    # The pure planner can help a pending publisher through an existing
+    # client. Only the publisher can acknowledge a policy binding.
     if (
-        for_readiness
-        and worker._publish_native_policy
-        and isinstance(getattr(worker.policy_snapshot_publisher, "guard_home", None), Path)
+        worker._publish_native_policy
+        and isinstance(guard_home, Path)
+        and (for_readiness or resident is not None or cold_home is not None)
     ):
         from . import hook_worker as owner
 
-        established_binding = observed_workspace_policy_binding(
-            worker.policy_snapshot_publisher, workspace, include_proof=True, established_only=True
-        )
+        def acknowledged_binding(*, include_proof: bool = False) -> dict[str, object] | None:
+            # A timed hook must probe a pending workspace even if the watcher
+            # previously found it overlay-free.
+            return observed_workspace_policy_binding(
+                publisher,
+                workspace,
+                include_proof=include_proof,
+                established_only=for_readiness,
+                settled_only=not for_readiness,
+            )
+
+        established_binding = acknowledged_binding(include_proof=for_readiness)
         if established_binding is not None:
             return established_binding
         readiness_deadline = now + owner._NATIVE_POLICY_READY_TIMEOUT_SECONDS
@@ -264,26 +293,35 @@ def prepare_workspace_policy(
         outcome = converge_direct_workspace(
             readiness_deadline,
             lambda step: workspace_readiness_step(
-                worker, workspace, step, deadline=readiness_deadline, include_proof=True, allow_late_ready=True
+                worker,
+                workspace,
+                step,
+                deadline=readiness_deadline,
+                include_proof=for_readiness,
+                allow_late_ready=for_readiness,
             ),
-            binding_ready=lambda: (
-                observed_workspace_policy_binding(worker.policy_snapshot_publisher, workspace, established_only=True)
-                is not None
-            ),
+            binding_ready=lambda: acknowledged_binding() is not None,
+            resident=resident,
+            cold_home=cold_home,
         )
         if outcome == "refused":
             return None
-        if outcome in ("acknowledged", "ready", "unavailable"):
+        if outcome == "acknowledged":
+            return acknowledged_binding(include_proof=for_readiness)
+        if outcome == "ready" or (for_readiness and outcome == "unavailable"):
             # An ACK already established under this publisher remains usable
             # if the planner misses its deadline. Only a ready plan permits a
             # fresh coverage probe for a workspace without established coverage.
             return observed_workspace_policy_binding(
-                worker.policy_snapshot_publisher,
+                publisher,
                 workspace,
-                include_proof=True,
+                include_proof=for_readiness,
                 probe_deadline=readiness_deadline if outcome == "ready" else None,
-                established_only=outcome == "acknowledged",
             )
+        if outcome == "unavailable":
+            established_binding = acknowledged_binding()
+            if established_binding is not None:
+                return established_binding
 
     covered = _wait_for_workspace_publication(worker, workspace, deadline=deadline, now=now)
     if not covered and _overlay_pending(worker, workspace):
@@ -406,6 +444,7 @@ def observed_workspace_policy_binding(
     include_proof: bool = False,
     probe_deadline: float | None = None,
     established_only: bool = False,
+    settled_only: bool = False,
 ) -> dict[str, object] | None:
     """Re-read current ACK coverage without registering or waiting for publication."""
 
@@ -421,6 +460,8 @@ def observed_workspace_policy_binding(
             kwargs["probe_deadline"] = probe_deadline
         if established_only:
             kwargs["established_only"] = True
+        if settled_only:
+            kwargs["settled_only"] = True
         binding = current_binding(workspace, **kwargs) if callable(current_binding) else None
     return binding if isinstance(binding, dict) else None
 

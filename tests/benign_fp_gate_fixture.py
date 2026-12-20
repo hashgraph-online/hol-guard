@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from ci.gauntlet.backfill_fixtures import TYPED_PARAMETER_CASE, scenario_files
+from ci.gauntlet.backfill_fixtures import TYPED_PARAMETER_CASE, release_archive, scenario_files
 from ci.gauntlet.docstring_module_fixture import (
     CACHED_MODULE,
     CACHED_MODULE_PATH,
@@ -220,8 +220,10 @@ def build_fixture(root: Path) -> BenignFixture:
     # ignore rule outside it names the folder.
     _write(worktree / ".pytest_cache" / ".gitignore", "# Created by pytest automatically.\n*\n")
     _write(worktree / ".pytest_cache" / "v" / "cache" / "lastfailed", "{}\n")
-    # The archive the tar listing cases name in full and through a glob.
-    _write(worktree / "release" / "app-1.4.0.tgz", "archive bytes\n")
+    # The archive the tar listing cases name in full and through a glob. The
+    # cases that print a member read its headers, so it is a real archive.
+    (worktree / "release").mkdir(parents=True, exist_ok=True)
+    (worktree / "release" / "app-1.4.0.tgz").write_bytes(release_archive())
     # The Go build cache `go test` leaves when GOCACHE points into the project.
     _write(worktree / ".gocache" / "README", GO_CACHE_README)
     _write(worktree / ".gocache" / "trim.txt", "1765790000")
@@ -471,6 +473,7 @@ def build_fixture(root: Path) -> BenignFixture:
         linked_worktree,
         user_tmp_worktree,
     )
+    _write(fixture.scratch_script, "# Synthetic fixture\n")
     _write(fixture.scratch_copy, "export const reportWindow = 'report-window-marker';\n")
     _write(
         fixture.scratch_patch,

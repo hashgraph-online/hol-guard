@@ -22,8 +22,10 @@
 //! - a redirection operator stands ahead of it in the same command, so the
 //!   value could name the file a redirection opens;
 //! - anything earlier in the chain could change what the inner command
-//!   reads (`cd`, an assignment, `alias`, a function definition), since the
-//!   inner command is judged where the chain starts;
+//!   reads (`cd`, an assignment to a name the shell or a program reads,
+//!   `alias`, a function definition), since the inner command is judged
+//!   where the chain starts. A plain lowercase scalar such as `n=1` reaches
+//!   neither, so it steers nothing (`unread_scalar`);
 //! - the inner command expands a variable or a substitution of its own,
 //!   which judging it alone would not resolve as the shell does. A `$`
 //!   inside single quotes is a plain character the program reads, as in
@@ -33,7 +35,9 @@
 //!   cannot be trusted;
 //! - grouping, a subshell, a process substitution or a redirection stands
 //!   ahead of the slot (`(`, `)`, `{`, `}`, `<`, `>`), where the word
-//!   boundaries are not the ones this scan reads;
+//!   boundaries are not the ones this scan reads. An earlier command's
+//!   stream sent to the null device or copied to another descriptor is read
+//!   whole and passed (`quiet`);
 //! - a loop keyword opens a body that runs again, in which case steering
 //!   written after the slot still runs before it on the next pass, so the
 //!   whole command is read for steering rather than the text ahead;
@@ -88,13 +92,20 @@ pub(super) fn display_slot(
     }
     let (mut single, mut double, mut escaped) = (false, false, false);
     let mut begins = 0usize;
+    let mut discarded = 0usize;
     for (at, &character) in chars.iter().enumerate().take(substitution.start) {
-        if spans.iter().any(|span| span.start <= at && at < span.end) {
+        if at < discarded || spans.iter().any(|span| span.start <= at && at < span.end) {
             continue;
         }
         if escaped {
             escaped = false;
             continue;
+        }
+        if !single && !double {
+            if let Some(end) = quiet::discarded_end(chars, at) {
+                discarded = end;
+                continue;
+            }
         }
         match character {
             '\\' if !single => escaped = true,
@@ -211,8 +222,8 @@ fn unquoted_words(
 }
 
 /// Whether the text ahead of `end` could change what the inner command reads
-/// once it runs: a directory change, an assignment, a function definition or
-/// a builtin that rebinds names. The inner command is judged where the chain
+/// once it runs: a directory change, an assignment other than a plain
+/// lowercase scalar, a function definition or a builtin that rebinds names. The inner command is judged where the chain
 /// starts, so any of these leaves that judgement about a different command.
 /// The `cd` the chain opens with is the exception: the inner command is
 /// judged behind it (see [`entered`]).
@@ -260,7 +271,11 @@ fn steered(chars: &[char], spans: &[ShellCommandSubstitution], end: usize) -> bo
             }
             c => word.push(c),
         }
-        if !quoted && character == '=' && assignment_head(&word) {
+        if !quoted
+            && character == '='
+            && assignment_head(&word)
+            && !unread_scalar(&word, chars.get(at + 1).copied())
+        {
             return true;
         }
         if !character.is_ascii_whitespace() {
@@ -315,6 +330,18 @@ fn loop_name(name: &str) -> bool {
         .is_some_and(|first| first.is_ascii_lowercase() || first == '_')
         && characters.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
         && !TIED_NAMES.split_ascii_whitespace().any(|tied| tied == name)
+}
+
+/// Whether `word`, an assignment head such as `n=`, sets a plain scalar that
+/// neither the shell nor a program reads for itself: a lowercase name a loop
+/// may bind that [`super::super::ordinary_shell_variable`] accepts, and no array.
+/// `next` is the character after the `=`. The substitution body never
+/// expands a name (`body::expands`), so such a value cannot reach it.
+fn unread_scalar(word: &str, next: Option<char>) -> bool {
+    let Some(name) = word.strip_suffix('=') else {
+        return false;
+    };
+    loop_name(name) && next != Some('(') && super::super::ordinary_shell_variable(name)
 }
 
 /// zsh's lowercase arrays tied to the variables it reads for itself.
@@ -416,6 +443,13 @@ fn looped(chars: &[char], spans: &[ShellCommandSubstitution]) -> bool {
     })
 }
 
+#[path = "chain_literals_display_quiet.rs"]
+mod quiet;
+
+#[cfg(test)]
+#[path = "chain_literals_display_quiet_tests.rs"]
+mod quiet_tests;
+
 #[path = "chain_literals_display_label.rs"]
 mod label;
 
@@ -432,3 +466,7 @@ pub(super) mod compared;
 
 #[path = "chain_literals_gh_endpoint.rs"]
 pub(super) mod gh_endpoint;
+
+#[cfg(test)]
+#[path = "chain_literals_display_scalar_tests.rs"]
+mod scalar_tests;
