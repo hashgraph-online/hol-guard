@@ -112,8 +112,9 @@ def test_timed_hook_rechecks_a_monitored_workspace_before_reusing_its_ack(
     def probe(_publisher, candidate, _deadline):
         return frozenset() if (candidate / ".hol-guard.toml").exists() else _COVERAGE_BASES
 
-    def converge(_deadline, observe, *, binding_ready, resident):
+    def converge(_deadline, observe, *, binding_ready, resident, cold_start):
         assert resident is not None
+        assert not cold_start
         assert not binding_ready()
         observed = observe({"action": "begin"})
         assert observed["workspace_preparation"]["overlay_pending"] is True

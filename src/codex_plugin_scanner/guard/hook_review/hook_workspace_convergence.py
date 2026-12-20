@@ -26,9 +26,16 @@ def converge_direct_workspace(
     *,
     binding_ready: Callable[[], bool] | None = None,
     resident: tuple[Path, NativeRuntimeStatus] | None = None,
+    cold_start: bool = False,
 ) -> Literal["unsupported", "unavailable", "refused", "ready", "acknowledged"]:
     """Carry the planner's outcome back to the publisher."""
 
+    step: dict[str, object] = {"action": "begin"}
+    # Start publication before probing the executable so a cold timed hook
+    # spends that probe budget in parallel with the first publication.
+    initial = observe(step) if cold_start else None
+    if initial is not None and binding_ready is not None and binding_ready():
+        return "acknowledged"
     status = (
         resident[1]
         if resident is not None
@@ -38,16 +45,21 @@ def converge_direct_workspace(
     )
     if status.capabilities is None or _FEATURE not in status.capabilities.features:
         return "unsupported"
-    step: dict[str, object] = {"action": "begin"}
     while True:
-        observation = observe(step)
+        observation = observe(step) if initial is None else initial
+        initial = None
         # A current ACK needs no decision about how long to wait for one.
         # This also covers a publication completed during the condition wait.
         if binding_ready is not None and binding_ready():
             return "acknowledged"
         after_begin = step["action"] == "begin"
         response, request_id = _plan_step(
-            observation, deadline, after_begin=after_begin, binding_ready=binding_ready, resident=resident
+            observation,
+            deadline,
+            after_begin=after_begin,
+            binding_ready=binding_ready,
+            resident=resident,
+            retry_unanswered=not cold_start,
         )
         if isinstance(response, str):
             return response
@@ -88,6 +100,7 @@ def _plan_step(
     after_begin: bool,
     binding_ready: Callable[[], bool] | None,
     resident: tuple[Path, NativeRuntimeStatus] | None,
+    retry_unanswered: bool,
 ) -> tuple[dict[str, object] | Literal["acknowledged"] | None, str]:
     request_id = uuid4().hex
     while True:
@@ -135,6 +148,8 @@ def _plan_step(
         # Preserve the remaining time for review once the current ACK covers it.
         if binding_ready is not None and binding_ready():
             return "acknowledged", request_id
+        if not retry_unanswered:
+            return None, request_id
         # The pure planner can be retried without replaying the registration
         # or condition wait that produced this observation.
         remaining = deadline - time.monotonic()
