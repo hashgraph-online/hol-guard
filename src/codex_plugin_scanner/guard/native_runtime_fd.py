@@ -11,6 +11,8 @@ import subprocess
 import time
 from collections.abc import Mapping
 
+from .native_process_stop_scope import native_process_stop_requested
+
 _OUTPUT_LIMIT = 256
 _INPUT_LIMIT = 16_384
 
@@ -20,7 +22,6 @@ def native_runtime_fd(
 ) -> tuple[int, dict[str, object]] | None:
     """Return the received descriptor, or None when this runtime lacks the command."""
 
-    from .native_process_stop_scope import native_process_stop_requested
     from .native_runtime import _isolated_environment_with, native_bundled_helper_status, native_runtime_status
 
     if native_process_stop_requested():
@@ -68,7 +69,13 @@ def native_runtime_fd(
             receiver.sendall(payload)
             receiver.shutdown(socket.SHUT_WR)
             answer = _receive_descriptor(receiver, descriptors, deadline)
-            if process.wait(timeout=max(0.0, deadline - time.monotonic())) or len(descriptors) != 1:
+            while True:
+                try:
+                    status_code = process.wait(timeout=_poll_timeout(deadline))
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+            if status_code or len(descriptors) != 1 or native_process_stop_requested():
                 raise OSError("native descriptor command did not confirm ownership")
             return descriptors.pop(), answer
     except (ValueError, subprocess.TimeoutExpired) as error:
@@ -83,15 +90,25 @@ def native_runtime_fd(
                 process.wait(timeout=0.1)
 
 
+def _poll_timeout(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0 or native_process_stop_requested():
+        raise OSError("native descriptor request was cancelled or expired")
+    return min(0.05, remaining)
+
+
 def _receive_descriptor(receiver: socket.socket, descriptors: array.array[int], deadline: float) -> dict[str, object]:
     answer = bytearray()
     while len(answer) <= _OUTPUT_LIMIT and time.monotonic() < deadline:
-        receiver.settimeout(max(0.0, deadline - time.monotonic()))
-        data, control, flags, _ = receiver.recvmsg(
-            _OUTPUT_LIMIT + 1 - len(answer),
-            socket.CMSG_SPACE(descriptors.itemsize),
-            getattr(socket, "MSG_CMSG_CLOEXEC", 0),
-        )
+        receiver.settimeout(_poll_timeout(deadline))
+        try:
+            data, control, flags, _ = receiver.recvmsg(
+                _OUTPUT_LIMIT + 1 - len(answer),
+                socket.CMSG_SPACE(descriptors.itemsize),
+                getattr(socket, "MSG_CMSG_CLOEXEC", 0),
+            )
+        except TimeoutError:
+            continue
         for level, kind, message in control:
             if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
                 first = len(descriptors)

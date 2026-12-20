@@ -764,6 +764,19 @@ def test_the_envelope_can_request_pre_tool_activity_without_a_receipt(
     assert sent.get("record_pre_tool_activity") is (record_receipt or record_pre_tool_activity or None)
 
 
+def test_completed_watch_handoff_has_a_separate_projection_budget(monkeypatch) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+    from codex_plugin_scanner.guard.native_hook_edge_envelope import pre_tool_handoff
+
+    def project(_feature, _command, payload, **options):
+        assert payload["recording_only_response"] is True
+        assert 0 < options["deadline"] - time.monotonic() <= 1
+        return {"worker_handoff": "rendered"}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", project)
+    assert pre_tool_handoff({"recording_only_response": True}, recording=True, workspace=None) == "rendered"
+
+
 def test_worker_handoff_is_client_only_and_required_when_negotiated(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -184,6 +184,23 @@ def test_edge_facts_require_negotiation_and_are_scoped_to_the_call(monkeypatch, 
     assert not host.mock_calls
 
 
+def test_older_daemon_receives_reply_before_linked_evidence(monkeypatch, tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard import library_calls
+    from codex_plugin_scanner.guard.resident_evidence_dispatch import dispatch_hook_evidence
+
+    order: list[str] = []
+
+    def review(_store, _args):
+        for event in ("receipt", "activity"):
+            dispatch_hook_evidence("submit_post_tool_activity", {"event": event}, lambda **k: order.append(k["event"]))
+        return "settled"
+
+    monkeypatch.setitem(library_calls.REGISTRY, "hook.review", review)
+    lines = iter([_line(1).replace(b"test.call", b"hook.review"), b""])
+    desktop_library_call.serve_lines(tmp_path, lambda: next(lines), lambda line: order.append(json.loads(line)["ok"]))
+    assert order == ["settled", "receipt", "activity"]
+
+
 def test_evidence_is_framed_only_for_a_daemon_that_accepts_it(monkeypatch, tmp_path: Path) -> None:
     from types import SimpleNamespace
 

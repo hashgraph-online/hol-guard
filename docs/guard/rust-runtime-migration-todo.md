@@ -6,6 +6,8 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 Deliver the remaining work in one pull request. Group local commits into tested batches on the draft branch to reduce hosted check runs, then verify the final candidate before merging.
 
+- [ ] Recheck the combined package after review fixes. Cover long workspace receipts, cold Windows directories, older Watch responses after review expiry, evidence ordering after reply, descriptor cancellation and bounded ACK retirement with and without a consumer. Keep earlier results as historical evidence until this passes.
+
 - Validate all remaining changes on one branch and run the required hosted checks on the combined candidate. Keep remediation on that same branch through review and merge. Rebuild generated coverage from the combined catalog and run `tests/test_gauntlet_threat_tags.py` before each push that changes the catalog or its coverage table.
 - [ ] Finish the source and installed-package inventory, including paths selected by an older runtime. Keep the list below current as code is retired.
 - [x] Move POSIX generation and readiness leases, ACK issuance, renewal, and retirement to Rust. Verify descriptor lifetime after the issuer exits, stale retirement against a replacement, and use of the manifest-verified helper while the previous runtime remains selected.

@@ -76,6 +76,23 @@ def test_evidence_consumer_cannot_renew_or_withdraw_same_generation_replacement(
     assert not second._direct_lane_ack_path().exists()
 
 
+def test_plain_ack_retains_ownership_until_native_retirement(
+    tmp_path: Path, clock: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publisher = _Publisher(tmp_path, 3)
+    descriptor = publisher._direct_lane_liveness_fd
+    assert descriptor is not None
+    with monkeypatch.context() as patch:
+        patch.setattr(direct_lane, "retire_posix_ack_natively", lambda *args, **kwargs: False)
+        publisher._close_direct_lane_ack()
+    assert publisher._direct_lane_written_target == (3, "3" * 64)
+    assert publisher._direct_lane_liveness_fd == descriptor
+    assert publisher._direct_lane_ack_path().exists()
+    publisher._close_direct_lane_ack()
+    assert publisher._direct_lane_liveness_fd is None
+    assert not publisher._direct_lane_ack_path().exists()
+
+
 def test_consumer_withdrawal_can_retry_after_unconfirmed_retire(
     tmp_path: Path, clock: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:

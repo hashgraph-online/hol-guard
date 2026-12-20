@@ -17,7 +17,7 @@ def test_native_driver_rechecks_binding_when_a_publication_is_withdrawn() -> Non
     if status.capabilities is None or FEATURE not in status.capabilities.features:
         pytest.skip("runtime lacks the workspace convergence driver")
     assert status.identity is not None
-    registration = {"receipt": {"publisher": "a" * 32, "workspace": "/example"}}
+    registration = {"receipt": {"publisher": "a" * 32, "workspace": "/" + "界" * 800 + "a" * 1680}}
     pending = {
         "workspace_preparation": {"acknowledged": False, "covered_by_ack": False, "overlay_pending": True},
         "workspace_convergence": {

@@ -25,7 +25,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from ..library_call_deadline import LIBRARY_CALL_DEADLINE
+from ..library_call_deadline import AFTER_LIBRARY_REPLY, LIBRARY_CALL_DEADLINE
 
 # The native daemon sends at most this much: a request body plus its routing.
 _REQUEST_LIMIT_BYTES = 2_200_000
@@ -46,6 +46,12 @@ _EXPIRES_IN = re.compile(rb'"expires_in_ms":(\d{1,9})[,}]')
 _EVIDENCE_CALLS = ("hook.review", "hook.codex_live_decision", "hook.codex_live_prepared")
 
 
+def _deliver_pending(pending: list[Callable[[], None]]) -> None:
+    for submit in pending:
+        submit()
+    pending.clear()
+
+
 def run_library_call(guard_home: Path) -> int:
     """Answer the call on stdin; 2 when there is none to answer."""
 
@@ -58,7 +64,12 @@ def run_library_call(guard_home: Path) -> int:
     # The call opens a store, whose first native call needs the runtime status
     # this process started resolving beside its imports.
     wait_for_early_runtime_status()
-    result = run(guard_home, request)
+    pending: list[Callable[[], None]] = []
+    reply_context = AFTER_LIBRARY_REPLY.set(pending)
+    try:
+        result = run(guard_home, request)
+    finally:
+        AFTER_LIBRARY_REPLY.reset(reply_context)
     out = sys.stdout.buffer
     out.write(json.dumps(result, separators=(",", ":"), default=str).encode("utf-8"))
     out.flush()
@@ -67,6 +78,7 @@ def run_library_call(guard_home: Path) -> int:
     devnull = os.open(os.devnull, os.O_WRONLY)
     os.dup2(devnull, sys.stdout.fileno())
     os.close(devnull)
+    _deliver_pending(pending)
     from ..routes.request_host import wait_for_background_work
 
     wait_for_background_work()
@@ -182,6 +194,8 @@ def serve_lines(guard_home: Path, read_line: Callable[[], bytes], write: Callabl
             _taken(len(request))
             if expires_at is not None and time.monotonic() >= expires_at:
                 continue
+            pending: list[Callable[[], None]] = []
+            reply_context = AFTER_LIBRARY_REPLY.set(pending)
             token = LIBRARY_CALL_DEADLINE.set(expires_at)
             try:
                 line = answer_line(guard_home, request)
@@ -203,6 +217,8 @@ def serve_lines(guard_home: Path, read_line: Callable[[], bytes], write: Callabl
                     pass
             finally:
                 LIBRARY_CALL_DEADLINE.reset(token)
+                AFTER_LIBRARY_REPLY.reset(reply_context)
+                _deliver_pending(pending)
 
     def _taken(size: int) -> None:
         nonlocal queued_bytes

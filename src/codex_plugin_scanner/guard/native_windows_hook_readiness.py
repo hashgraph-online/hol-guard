@@ -33,7 +33,7 @@ def _executable(status: NativeRuntimeStatus) -> Path | None:
 
 def open_windows_hook_readiness(
     guard_home: Path, *, deadline: float
-) -> tuple[dict[str, object], Callable[[], None]] | None:
+) -> tuple[dict[str, object], Callable[[float | None], None]] | None:
     executable = _executable(native_runtime_status(deadline_monotonic=deadline)) or _executable(
         native_bundled_helper_status(deadline_monotonic=deadline)
     )
@@ -59,16 +59,19 @@ def open_windows_hook_readiness(
         except (OSError, ValueError):
             response.put_nowait(b"")
 
-    def close() -> None:
+    def close(until: float | None = None) -> None:
+        def remaining(limit: float) -> float:
+            return limit if until is None else min(limit, max(0.0, until - time.monotonic()))
+
         assert process.stdin is not None
         with suppress(OSError):
             process.stdin.close()
         try:
-            process.wait(timeout=0.2)
+            process.wait(timeout=remaining(0.2))
         except subprocess.TimeoutExpired:
             with suppress(OSError, subprocess.TimeoutExpired):
                 process.kill()
-                process.wait(timeout=0.1)
+                process.wait(timeout=remaining(0.1))
 
     try:
         threading.Thread(target=receive, name="hol-guard-windows-hook-readiness", daemon=True).start()

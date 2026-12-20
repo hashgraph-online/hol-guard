@@ -16,7 +16,7 @@ from ..native_runtime import _isolated_environment_with, native_bundled_helper_s
 from ..native_runtime_values import NativeRuntimeStatus
 
 FEATURE = "native-hook-workspace-convergence-driver-v2"
-_MAX_FRAME = 4096
+_MAX_FRAME = 256 * 1024
 
 
 def workspace_driver_path(status: NativeRuntimeStatus, *, deadline: float) -> Path | None:
@@ -71,7 +71,7 @@ def run_workspace_driver(
             done.wait(min(0.05, remaining))
 
     def send(message: dict[str, object]) -> None:
-        frame = json.dumps(message, separators=(",", ":")).encode() + b"\n"
+        frame = json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
         if len(frame) > _MAX_FRAME:
             raise ValueError("workspace publisher observation exceeds the wire limit")
         assert process.stdin is not None

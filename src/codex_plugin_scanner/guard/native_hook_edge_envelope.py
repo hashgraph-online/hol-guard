@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -13,9 +14,7 @@ HANDOFF_FEATURE = "native-hook-edge-handoff-v1"
 HANDOFF_ROUTES = ("custom_block", "approval", "exact", "exact_then_outage", "outage", "rendered")
 
 
-def pre_tool_handoff(
-    edge: Mapping[str, object], *, recording: bool, workspace: Path | None, deadline: float | None
-) -> str | None:
+def pre_tool_handoff(edge: Mapping[str, object], *, recording: bool, workspace: Path | None) -> str | None:
     """Use the bundled projector for an older launcher without replaying the review."""
     route = edge.get("worker_handoff")
     if route is None:
@@ -35,7 +34,7 @@ def pre_tool_handoff(
             {"recording": recording, "workspace": workspace is not None, **{k: edge.get(k) for k in stamps}},
             output_limit=1024,
             timeout_seconds=1.0,
-            deadline=deadline,
+            deadline=time.monotonic() + 1.0,
             allow_bundled_helper=True,
         )
         route = answer.get("worker_handoff") if answer else None

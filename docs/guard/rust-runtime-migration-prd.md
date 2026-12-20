@@ -56,6 +56,8 @@ The cutover is complete when Rust owns every production hook path, including ins
 
 Deliver the remaining hook cutover in one pull request. Keep the Rust implementation, compatibility cutover, Python deletions, parity tests, and completion evidence on the same branch. Batch locally verified changes before triggering hosted checks. Complete local tests, required hosted checks, installed-runtime verification, and review on the final candidate before merging.
 
+Treat the combined branch as the release candidate. Keep review fixes with the migration they cover. A newer candidate supersedes earlier installation results. Verify cold Windows readiness, long UTF-8 workspace receipts, cancellation during descriptor transfer, and ordered evidence delivery to older daemons. Publisher shutdown must share one deadline across readiness release, ACK retirement and thread exit. Retain ownership for a retry when retirement is unconfirmed.
+
 Rust may settle a stateless permission prompt while classifying its event. A prompt that can settle an outstanding question still goes through the store. Verify both paths on the combined candidate.
 
 When the CLI cannot encode a completed answer or fit it within the transport limit, send the renderer a delivery failure marker without the answer. Rust must preserve each harness's failure status and never treat the missing answer as an empty success.

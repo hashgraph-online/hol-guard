@@ -36,10 +36,10 @@ WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE = "hook-workspace-publication-lease-wi
 class WorkspaceReadinessLease:
     """The private open file owned by one exact publication attempt."""
 
-    def __init__(self, publication: str, binding: dict[str, object], close: Callable[[], None]) -> None:
+    def __init__(self, publication: str, binding: dict[str, object], close: Callable[[float | None], None]) -> None:
         self.publication = publication
         self.binding = binding
-        self._close: Callable[[], None] | None = close
+        self._close: Callable[[float | None], None] | None = close
         self.confirmed = False
         self.consumer_confirmed = False
 
@@ -49,10 +49,10 @@ class WorkspaceReadinessLease:
     def confirm_consumer(self, receipt: object) -> None:
         self.consumer_confirmed = receipt == self.publication
 
-    def close(self) -> None:
+    def close(self, deadline: float | None = None) -> None:
         close, self._close = self._close, None
         if close is not None:
-            close()
+            close(deadline)
 
 
 def stage_workspace_readiness(ack_path: Path) -> WorkspaceReadinessLease | None:
@@ -91,7 +91,7 @@ def _native_workspace_readiness(
         raise OSError("native workspace lease is missing its publication identifier")
     owner = os.getpid()
 
-    def close() -> None:
+    def close(deadline: float | None) -> None:
         import fcntl
 
         try:
@@ -99,7 +99,7 @@ def _native_workspace_readiness(
                 with contextlib.suppress(OSError):
                     fcntl.flock(descriptor, fcntl.LOCK_UN)
                 with contextlib.suppress(OSError, RuntimeError):
-                    _posix_ack_request(guard_home, "release_readiness", None, readiness=binding)
+                    _posix_ack_request(guard_home, "release_readiness", None, readiness=binding, deadline=deadline)
         finally:
             with contextlib.suppress(OSError):
                 os.close(descriptor)

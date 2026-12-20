@@ -377,6 +377,15 @@ class NativePolicySnapshotDirectLaneAck:
                 self._direct_lane_lease_expires_at_ms = 0
                 self._unlink_direct_lane_ack()
 
+    def _retire_publisher_ack(self, deadline: float) -> bool:
+        if not _ACK_LOCK.acquire(timeout=max(0.0, deadline - time.monotonic())):
+            return False
+        try:
+            self._acked_value = False
+            return self._close_direct_lane_ack_locked(deadline_monotonic=deadline)
+        finally:
+            _ACK_LOCK.release()
+
     def _publish_direct_lane_ack(
         self,
         snapshot: Mapping[str, object],
@@ -421,11 +430,11 @@ class NativePolicySnapshotDirectLaneAck:
     def _new_workspace_readiness_lease(self) -> WorkspaceReadinessLease | None:
         return stage_workspace_readiness(self._direct_lane_ack_path())
 
-    def _release_workspace_readiness_lease(self) -> None:
+    def _release_workspace_readiness_lease(self, deadline: float | None = None) -> None:
         lease = self._workspace_readiness_lease
         self._workspace_readiness_lease = None
         if lease is not None:
-            lease.close()
+            lease.close(deadline)
 
     def _workspace_readiness_publication(self, target: tuple[object, object]) -> str | None:
         with _ACK_LOCK:
@@ -620,7 +629,7 @@ class NativePolicySnapshotDirectLaneAck:
                 windows_publication = accepted[1]
         self._direct_lane_written_target = None
         self._windows_ack = None
-        self._release_workspace_readiness_lease()
+        self._release_workspace_readiness_lease(deadline_monotonic)
         if owned is None and windows_ack is None and windows_publication is None:
             self._release_direct_lane_liveness()
             return True
@@ -651,7 +660,7 @@ class NativePolicySnapshotDirectLaneAck:
             # A failed Windows binding or delete raises NativePolicySnapshotError.
             # The lease still bounds how long the resident can trust it.
             self._direct_lane_lease_expires_at_ms = 0
-            if owned is not None and len(owned) == 3 and os.name != "nt":
+            if owned is not None and os.name != "nt":
                 # Keep the ownership proof until a retry can verify the file
                 # is gone or belongs to a peer.
                 self._direct_lane_written_target = owned

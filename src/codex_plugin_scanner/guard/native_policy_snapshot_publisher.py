@@ -237,10 +237,12 @@ class NativePolicySnapshotPublisher(
         if not self._condition.acquire(timeout=remaining()):
             return False
         try:
-            self._acked = False
+            retired = self._retire_publisher_ack(time.monotonic() + remaining())
             self._condition.notify_all()
         finally:
             self._condition.release()
+        if not retired:
+            return False
         thread = self._thread
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=remaining())

@@ -352,7 +352,7 @@ class HookWorkerNativeMixin:
                     )
                 return response, True
 
-            route = pre_tool_handoff(edge, recording=recording_only, workspace=workspace, deadline=deadline)
+            route = pre_tool_handoff(edge, recording=recording_only, workspace=workspace)
             if route is None:
                 submit_receipt()
                 return (

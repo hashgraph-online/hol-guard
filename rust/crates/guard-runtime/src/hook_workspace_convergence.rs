@@ -11,7 +11,7 @@ pub(crate) const MAX_PUBLICATION_WAIT: Duration = Duration::from_secs(25);
 pub(crate) const DRIVER_FEATURE: &str = "native-hook-workspace-convergence-driver-v2";
 pub(crate) const DRIVER_COMMAND: &str = "hook-workspace-convergence";
 const DRIVER_INVALID: &str = "hook_workspace_convergence_driver_invalid";
-const MAX_FRAME: u64 = 4096;
+const MAX_FRAME: u64 = 256 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

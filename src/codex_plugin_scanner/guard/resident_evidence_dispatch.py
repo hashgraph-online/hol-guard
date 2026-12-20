@@ -8,6 +8,7 @@ from contextvars import ContextVar
 from typing import TYPE_CHECKING, Final
 
 from .hook_server_registry import SERVERS, SERVERS_LOCK
+from .library_call_deadline import AFTER_LIBRARY_REPLY
 from .native_resident_client_pool import background_resident_lane, background_resident_requests
 
 if TYPE_CHECKING:
@@ -41,10 +42,13 @@ def _submit_quietly(submit: Callable[..., object], fields: Mapping[str, object])
 def dispatch_hook_evidence(method: str, fields: Mapping[str, object], submit: Callable[..., object]) -> None:
     """Frame evidence for the daemon or send it directly to the native writer."""
     effects = HOOK_EVIDENCE_EFFECTS.get()
-    if effects is None:
-        _submit_quietly(submit, fields)
-    else:
+    if effects is not None:
         effects[0].append({"method": method, "fields": dict(fields)})
+    elif (pending := AFTER_LIBRARY_REPLY.get()) is not None:
+        snapshot = dict(fields)
+        pending.append(lambda: _submit_quietly(submit, snapshot))
+    else:
+        _submit_quietly(submit, fields)
 
 
 def submit_dispatched_evidence(guard_home: Path, args: Mapping[str, object]) -> None:
