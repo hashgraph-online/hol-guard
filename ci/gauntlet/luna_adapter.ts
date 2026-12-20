@@ -95,8 +95,10 @@ export function requireTransportSelection(body: any, thinking: string) {
 
 /** One stderr line naming why a native round failed, including the provider's own message. */
 export function roundFailure(error: unknown, event: any): string {
-  const reason = error instanceof Error ? error.message : String(error);
-  const detail = event?.type === 'message_end' ? String(event.message?.errorMessage ?? '') : '';
+  const reason = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ');
+  // One line: the stderr drain keeps a bounded number of lines, so a multi-line
+  // provider message must not push its own first line out of the tail.
+  const detail = event?.type === 'message_end' ? String(event.message?.errorMessage ?? '').replace(/\s+/g, ' ').trim() : '';
   return `native round failed: ${reason}${detail ? `: ${detail.slice(0, 300)}` : ''}`;
 }
 

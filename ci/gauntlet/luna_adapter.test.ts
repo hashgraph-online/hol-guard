@@ -281,6 +281,9 @@ test('a failed round names the provider message, bounded, and nothing else when 
   const line = roundFailure(new Error('Native inference incomplete'), quota);
   expect(line.startsWith('native round failed: Native inference incomplete: 402 monthly included API usage is used up')).toBe(true);
   expect(line.length).toBe('native round failed: Native inference incomplete: '.length + 300);
+  const multiline = { type: 'message_end', message: { errorMessage: '402 quota used up\n' + 'line\n'.repeat(25) } };
+  expect(roundFailure(new Error('Native inference incomplete'), multiline)).not.toContain('\n');
+  expect(roundFailure(new Error('Native inference incomplete'), multiline)).toContain('402 quota used up line');
   expect(roundFailure(new Error('Backend identity changed'), { type: 'message_update' }))
     .toBe('native round failed: Backend identity changed');
 });
