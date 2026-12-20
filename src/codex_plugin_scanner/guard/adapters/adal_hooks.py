@@ -92,10 +92,9 @@ def prepare_adal_hook_payload(payload: Mapping[str, object]) -> dict[str, object
     if session_id is None and isinstance(normalized.get("sessionId"), str):
         normalized["session_id"] = normalized["sessionId"]
 
-    workspace_root = normalized.get("workspace_root")
-    if workspace_root is None and isinstance(normalized.get("workspaceRoot"), str):
+    if normalized.get("workspace_root") is None and isinstance(normalized.get("workspaceRoot"), str):
         normalized["workspace_root"] = normalized["workspaceRoot"]
-    if workspace_root is None and isinstance(normalized.get("cwd"), str):
+    if normalized.get("workspace_root") is None and isinstance(normalized.get("cwd"), str):
         normalized["workspace_root"] = normalized["cwd"]
     return normalized
 

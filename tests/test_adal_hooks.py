@@ -34,6 +34,18 @@ class TestAdaLHookPayload:
         assert normalized["tool_name"] == "Bash"
         assert normalized["workspace_root"] == "/workspace"
 
+    def test_prepare_payload_prefers_workspace_root_alias_over_cwd(self) -> None:
+        normalized = prepare_adal_hook_payload(
+            {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "bash",
+                "workspaceRoot": "/workspace-root",
+                "cwd": "/current-directory",
+            }
+        )
+
+        assert normalized["workspace_root"] == "/workspace-root"
+
     def test_prepare_payload_maps_all_adal_file_tools(self) -> None:
         expected = {
             "read_file": "Read",
