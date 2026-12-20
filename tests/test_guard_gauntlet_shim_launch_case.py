@@ -31,7 +31,7 @@ _HELD_BOX = (
 
 
 def _fake_shims(context, managers):
-    assert managers == ("npm",)
+    assert managers == ("npx",)
     directory = context.guard_home / "package-shims" / "bin"
     directory.mkdir(parents=True)
     (directory / "npx").write_text("#!/bin/sh\n", encoding="utf-8")
