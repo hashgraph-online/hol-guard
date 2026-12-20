@@ -93,8 +93,32 @@ pub(super) fn safe_file_predicate_arguments(
 /// screens could not follow. A listing answers that question too, with the
 /// bounds it needs: every missing component visible, and the nearest
 /// existing ancestor a directory this context may name.
+///
+/// A hidden directory `ls -d` may already name, such as a repository's
+/// `.git`, `.venv` or `.github`, or a tool home like `~/.cargo`, answers the
+/// same one bit: whether it is there and of which kind.
+///
+/// The shell expands `~` with its own `HOME`, so a `~` spelling takes the
+/// hidden-directory proof only when that is the home this context resolves.
+/// `~name` is another account's home, which the proof never resolves, and an
+/// operand with surrounding blanks names a different entry than the trimmed
+/// one the proof would check. Quotes are gone by now, so a quoted `'~/x'`
+/// that names an entry in the working directory keeps its review too.
 fn metadata_only_target(target: &str, context: super::PathContext<'_>) -> bool {
-    super::tool_bin_listing::credential_file_metadata_operand(target, context)
+    let literal_tilde_absent = || {
+        context.cwd.is_some_and(|cwd| {
+            std::fs::symlink_metadata(std::path::Path::new(cwd).join("~")).is_err()
+        })
+    };
+    let hidden_home_known = !target.starts_with('~')
+        || (context.shell_home_matches
+            && (target == "~" || target.starts_with("~/"))
+            && literal_tilde_absent());
+    (hidden_home_known
+        && target == target.trim()
+        && (super::read_paths::repository_hidden_directory(target, context.home_dir, context.cwd)
+            || super::read_paths::home_hidden_directory(target, context.home_dir, context.cwd)))
+        || super::tool_bin_listing::credential_file_metadata_operand(target, context)
         || super::listing_reads::absent_listing_operand(target, context)
         || super::tool_bin_listing::venv_interpreter_operand(target, context)
 }

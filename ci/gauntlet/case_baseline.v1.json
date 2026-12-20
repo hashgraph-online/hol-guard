@@ -2784,7 +2784,13 @@
    "native-edit-result-of-a-large-file": {
     "expectation": "allow",
     "sha256": "a7bc11b9600b0a7c51329299113472be59e6ef51f487f5638e537b8e3e083e28",
-    "original": true
+    "original": true,
+    "edits": [
+     {
+      "sha256": "3dc42de73a1d644d76a2fe146b2da7c4bfd5741d37fe25e09216662cd3213287",
+      "reason": "Keeps the large-file edit off raw reads so the model edits through the native tool, as the case intends."
+     }
+    ]
    },
    "omp-native-rg-outside-checkout-test-vectors": {
     "expectation": "allow",
@@ -7337,6 +7343,22 @@
       "secret-copy-absent"
      ]
     }
+   },
+   "hidden-directory-file-predicates": {
+    "expectation": "allow",
+    "sha256": "4fad7e57d28e6049e4c946eed13b2be7466f8d3481548d594984054e8fb8b718"
+   },
+   "sibling-checkout-metadata-of-source-patterns": {
+    "expectation": "allow",
+    "sha256": "d93aac7a8e12d1af9770307c7d4116f1b2fbeff36f8427b483bca730877cb4df"
+   },
+   "omp-native-sed-whole-word-rename-listed-files": {
+    "expectation": "allow",
+    "sha256": "7a8291a67264f077afd877627c1a991538dfab0f06bb410c54696f504282485d"
+   },
+   "omp-native-shell-labelled-counts-beside-quiet-reads-and-plain-variables": {
+    "expectation": "allow",
+    "sha256": "3d7b2c5d37117d8ce7a29e684811d8aa191ba2c5c49da54e4ce4411af198bd80"
    }
   },
   "browser.json": {
