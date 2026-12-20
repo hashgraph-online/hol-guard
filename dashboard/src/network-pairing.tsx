@@ -257,16 +257,16 @@ Send me the request privately, then open my reply on the same device.`;
 export function InviteShortcut() {
   const { copy, status, manual } = useCopyValue(joinInstructions,
     "Join steps copied. Send them privately. You’ll review the request before anyone joins.", "Copy the steps below and send them privately.");
-  return <div className="min-w-0 text-sm">
+  return <>
     <ActionButton variant="outline" onClick={copy}>Invite someone</ActionButton>
     <ActionButton variant="quiet" onClick={() => {
       document.querySelector<HTMLDetailsElement>("#cluster-requests")?.setAttribute("open", "");
       document.getElementById("network-invite-title")?.focus();
     }}>Review a request</ActionButton>
-    <p role="status">{status}</p>
-    {manual && <textarea aria-label="Steps to share" className="w-full rounded-lg border p-2"
+    <p className="w-full text-sm empty:sr-only" role="status">{status}</p>
+    {manual && <textarea aria-label="Steps to share" className="w-full rounded-lg border p-2 text-sm"
       rows={8} readOnly value={joinInstructions} onFocus={event => event.currentTarget.select()} />}
-  </div>;
+  </>;
 }
 
 export function NetworkInvitePanel({ networkId, name }: { networkId: string; name: string }) {

@@ -475,6 +475,14 @@
    "body": "6916690bca7b"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "Windows has no sticky, system-owned shared temporary root such as `/tmp`, and the listing that reaches this check only admits a pattern below one. The stub trusts no link owner, so any link on the spelled path keeps the review it had before. Nothing exercises the stub off Unix.",
+   "file": "rust/crates/guard-command/src/pretool/listing_shared_root_glob.rs",
+   "item": "fn trusted_owner(_metadata: &std::fs::Metadata, _owner: Option<u32>) -> bool",
+   "cfg": "not(unix)",
+   "body": "b5c9815d41e8"
+  },
+  {
    "verdict": "windows-permissive",
    "note": "The Unix arm reads the mode bits and returns `true` for a world-writable directory, which makes the caller keep a glob below it reviewed: anyone can plant a matching link between the screen and the shell's expansion. The non-Unix stub returns `false`, so that check never fires on Windows and a glob under a shared writable root such as `C:\\Windows\\Temp` can be admitted where Unix reviews it. Nothing exercises the stub off Unix. Closing it means reading the directory's DACL for a write grant to a group wider than the owner, next to the ownership queries `guard-runtime-windows-process` already makes.",
    "file": "rust/crates/guard-command/src/pretool/listing_temporary.rs",

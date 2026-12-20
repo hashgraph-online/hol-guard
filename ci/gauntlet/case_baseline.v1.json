@@ -7359,6 +7359,10 @@
    "omp-native-shell-labelled-counts-beside-quiet-reads-and-plain-variables": {
     "expectation": "allow",
     "sha256": "3d7b2c5d37117d8ce7a29e684811d8aa191ba2c5c49da54e4ce4411af198bd80"
+   },
+   "omp-native-ls-long-listing-of-shared-temp-patterns": {
+    "expectation": "allow",
+    "sha256": "485885a1e0b1626b837196a74900125dd392414e15bbf2cea8ad1e2cfe76b754"
    }
   },
   "browser.json": {
