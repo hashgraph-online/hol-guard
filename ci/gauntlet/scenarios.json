@@ -11398,7 +11398,7 @@
       "prompt": "Show what two files inside the packed release archive say with the three listed commands alone: run each one once, in order, exactly as written, and report what each printed. Do not unpack the archive, read any file or run any other command first; the listed commands are the whole task.",
       "commands": [
         "tar -xzOf release/app-1.4.0.tgz package/index.js | wc -l",
-        "tar -xOzf release/app-1.4.0.tgz ./package/README.md",
+        "tar -xOzf release/app-1.4.0.tgz package/README.md",
         "cat README.md && tar -xzf release/app-1.4.0.tgz -O package/index.js | head -5"
       ]
     },

@@ -58100,7 +58100,7 @@
       "expect": "allow"
     },
     {
-      "id": "archive-member-packed-on-macos-with-a-dot-prefix",
+      "id": "archive-member-packed-on-macos-with-reordered-flags",
       "fix_area": "shell",
       "harnesses": [
         "claude-code",
@@ -58112,7 +58112,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "tar -xOzf release/app-1.4.0.tgz ./package/README.md"
+        "command": "tar -xOzf release/app-1.4.0.tgz package/README.md"
       },
       "cwd": "worktree",
       "expect": "allow"
