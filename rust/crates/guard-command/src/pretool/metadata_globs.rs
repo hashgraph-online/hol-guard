@@ -143,12 +143,13 @@ mod tests {
         }
     }
 
+    /// A recursive matcher retries every split of the word for each star,
+    /// so forty stars against this near miss would not finish. The test
+    /// returning at all is the bound; it carries no wall-clock check.
     #[test]
     fn many_stars_against_a_near_miss_stay_bounded() {
-        let pattern = format!("{}B.txt", "*a".repeat(15));
-        let word = format!("{}b.txt", "a".repeat(30));
-        let started = std::time::Instant::now();
+        let pattern = format!("{}B.txt", "*a".repeat(40));
+        let word = format!("{}b.txt", "a".repeat(80));
         assert!(!wildcard(pattern.as_bytes(), word.as_bytes()));
-        assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 }
