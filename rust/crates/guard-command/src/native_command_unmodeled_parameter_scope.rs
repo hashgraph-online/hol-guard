@@ -5,7 +5,9 @@
 //! with `&`, may run in a subshell too: `printf x | read f` leaves `f` unset
 //! in Bash, so its binding counts only inside that part. A `case` pattern's
 //! `)` closes no group, and `while`, `for`, `if`, `case` and `{ … }` run in
-//! the current shell, so a binding inside them persists.
+//! the current shell, so a binding inside them persists. A substitution in a
+//! `case` subject or pattern is a subshell all the same, and `&` sends the
+//! whole `&&`/`||` list before it to the background, not only its last part.
 
 /// The spans that end a binding written inside them.
 pub(super) struct Scopes {
@@ -47,6 +49,8 @@ struct Frame {
     open: usize,
     /// Where the current pipeline part starts.
     start: usize,
+    /// Where the current `&&`/`||` list starts.
+    list: usize,
     piped: bool,
 }
 
@@ -59,6 +63,7 @@ pub(super) fn scopes(text: &str) -> Option<Scopes> {
         kind: Kind::Keyword,
         open: 0,
         start: 0,
+        list: 0,
         piped: false,
     }];
     let mut index = 0;
@@ -68,11 +73,14 @@ pub(super) fn scopes(text: &str) -> Option<Scopes> {
         let value = bytes[index];
         let next = bytes.get(index + 1).copied();
         let previous = index.checked_sub(1).map(|at| bytes[at]);
+        // `$(`, `<(` and `>(` open a subshell wherever they stand.
+        let substitution = value == b'(' && matches!(previous, Some(b'$' | b'<' | b'>'));
         if let Kind::Case(state) = frame.kind {
-            if state != Case::Body {
+            if state != Case::Body && !substitution {
                 if state == Case::Pattern && value == b')' {
                     frame.kind = Kind::Case(Case::Body);
                     frame.start = index + 1;
+                    frame.list = index + 1;
                     frame.piped = false;
                 } else if let Some(word) = word_at(text, index) {
                     match (state, word) {
@@ -91,6 +99,7 @@ pub(super) fn scopes(text: &str) -> Option<Scopes> {
             if value == b';' && matches!(next, Some(b';' | b'&')) {
                 close_part(frame, index, &mut spans);
                 frame.kind = Kind::Case(Case::Pattern);
+                frame.list = index;
                 index += if bytes.get(index + 2) == Some(&b'&') {
                     3
                 } else {
@@ -104,6 +113,7 @@ pub(super) fn scopes(text: &str) -> Option<Scopes> {
                 kind: Kind::Paren,
                 open: index,
                 start: index + 1,
+                list: index + 1,
                 piped: false,
             }),
             b')' => {
@@ -139,13 +149,15 @@ pub(super) fn scopes(text: &str) -> Option<Scopes> {
             // `2>&1`, `<&0` and `&>` are redirects; a lone `&` backgrounds
             // the command before it in a subshell.
             b'&' if !matches!(previous, Some(b'>' | b'<')) && next != Some(b'>') => {
-                spans.push((frame.start, index));
-                frame.piped = false;
+                close_part(frame, index, &mut spans);
+                spans.push((frame.list, index));
                 frame.start = index + 1;
+                frame.list = index + 1;
             }
             b';' | b'\n' => {
                 close_part(frame, index, &mut spans);
                 frame.start = index + 1;
+                frame.list = index + 1;
             }
             _ => {
                 if let Some(word) = word_at(text, index) {
@@ -156,6 +168,7 @@ pub(super) fn scopes(text: &str) -> Option<Scopes> {
                                     kind: Kind::Keyword,
                                     open: index,
                                     start: index + word.len(),
+                                    list: index + word.len(),
                                     piped: false,
                                 });
                             }
@@ -163,11 +176,13 @@ pub(super) fn scopes(text: &str) -> Option<Scopes> {
                                 kind: Kind::Case(Case::Head),
                                 open: index,
                                 start: index + word.len(),
+                                list: index + word.len(),
                                 piped: false,
                             }),
                             "do" | "then" | "else" | "elif" => {
                                 close_part(frame, index, &mut spans);
                                 frame.start = index + word.len();
+                                frame.list = index + word.len();
                             }
                             "done" | "fi" | "}" | "esac" => {
                                 let closes = match word {

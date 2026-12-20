@@ -301,9 +301,10 @@ fn bound_names(text: &str, scopes: &scope::Scopes) -> BTreeMap<String, Vec<(usiz
         [
             Regex::new(r"(?:^|[\s;&|(])(for[ \t]+([A-Za-z_][A-Za-z0-9_]*))[ \t]+in\s")
                 .expect("for header"),
-            // A newline ends the command, so the names stop there.
+            // A newline ends the command, so the names stop there. The names
+            // may all sit in the options, as the array of `read -af`.
             Regex::new(
-                r"(?:^|[\s;&|(])(read((?:[ \t]+-[A-Za-z]+)*(?:[ \t]+[A-Za-z_][A-Za-z0-9_]*)+))",
+                r"(?:^|[\s;&|(])(read((?:[ \t]+-[A-Za-z]+)*(?:[ \t]+[A-Za-z_][A-Za-z0-9_]*)*))",
             )
             .expect("read names"),
             Regex::new(r"(?:^|[\s;&|(])(([A-Za-z_][A-Za-z0-9_]*)=)").expect("assignment"),

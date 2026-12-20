@@ -177,6 +177,11 @@ fn a_pipeline_part_or_background_binding_ends_with_its_part() {
         r#"read -ar f; wc -l < "$f""#,
         // `$[` still compares inside double quotes.
         r#"f=0; echo "$[1<$f]""#,
+        // A substitution in a case subject runs in a subshell.
+        r#"case $(f=local; printf x) in x) :;; esac; wc -l < "$f""#,
+        // `&` backgrounds the whole `&&`/`||` list before it.
+        r#"f=local && true & wc -l < "$f""#,
+        r#"f=local || true & wc -l < "$f""#,
     ] {
         assert_eq!(unread(text), None, "{text}");
     }
@@ -203,6 +208,12 @@ fn a_pipeline_part_or_background_binding_ends_with_its_part() {
         // `-a` names the array read sets.
         (r#"read -a f; wc -l < "$f""#, r#"read -a f; wc -l "#),
         (r#"read -ra f; wc -l < "$f""#, r#"read -ra f; wc -l "#),
+        (r#"read -af; wc -l < "$f""#, r#"read -af; wc -l "#),
+        // A list that runs in the foreground keeps its binding.
+        (
+            r#"f=a && true; true & wc -l < "$f""#,
+            r#"f=a && true; true & wc -l "#,
+        ),
         // Quoted text compares nothing.
         (
             r#"for f in a; do grep -F '$[' < "$f"; done"#,
