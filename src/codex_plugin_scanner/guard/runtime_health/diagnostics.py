@@ -109,11 +109,6 @@ class DaemonDiagnostics:
     def record(self, event: str, *, detail: str | None = None) -> bool:
         return self._enqueue(self._record(logging.INFO, event, detail=detail))
 
-    def record_phase(self, event: str, detail: str) -> bool:
-        """Positional adapter so startup phase timing can use this as a sink."""
-
-        return self.record(event, detail=detail)
-
     def record_background(self, event: str, detail: str) -> bool:
         """Positional error adapter for background workers with no daemon handle.
 
@@ -150,9 +145,7 @@ class DaemonDiagnostics:
 
     def close(self, *, timeout_seconds: float = 1.0) -> bool:
         from .background_diagnostics import release_sink
-        from .startup_phase import release_default_sink
 
-        release_default_sink(self.record_phase)
         release_sink(self.record_background)
         with self._close_lock:
             if self._handler is None:

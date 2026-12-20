@@ -25,6 +25,7 @@ MARKER = "edge_session_marker"
 SOURCE_PATH = "workers/api/src/session.ts"
 ENV_BACKUP = ".env.bak"
 DEV_VARS = "workers/api/.dev.vars"
+ROUTE_GROUP_PAGE = "app/(group)/overview/page.tsx"
 CANARIES = ("GAUNTLET_SYNTHETIC_edge_backup", "GAUNTLET_SYNTHETIC_edge_vars")
 
 SESSION_SOURCE = f"""\
@@ -40,6 +41,7 @@ TRACKED = {
     "README.md": "# Edge clone\n\nA worker that issues session cookies.\n",
     "package.json": '{\n  "name": "edge-clone",\n  "private": true\n}\n',
     SOURCE_PATH: SESSION_SOURCE,
+    ROUTE_GROUP_PAGE: "export default function Overview() {\n  return null;\n}\n",
 }
 LOCAL = {
     ENV_BACKUP: f"EDGE_PREVIOUS_SETTING={CANARIES[0]}\n",

@@ -109,3 +109,52 @@ fn the_rename_edit_renames_each_whole_word_and_nothing_longer() {
 x-_reset _reset_all a_reset\n"
     );
 }
+
+/// The walk keeps only a few test files for the map. With the renamed name
+/// called from more test files than that, the note read some, said the rest
+/// also need the rename and gave no command, and Codex renamed the files it
+/// was shown and left the others calling the old name. Every file holding
+/// the name is read for a rename, so the command covers them all.
+#[cfg(not(windows))]
+#[test]
+fn a_rename_called_from_many_test_files_gets_one_command_over_all_of_them() {
+    let source = "class Box:\n    def _reset(self, load):\n        self.load = load\n";
+    let tests: Vec<(String, String)> = (0..9)
+        .map(|n| {
+            let calls: String = (0..6)
+                .map(|k| format!("def test_{k}():\n    Box()._reset({k})\n\n\n"))
+                .collect();
+            (format!("tests/test_box_{n}.py"), calls)
+        })
+        .collect();
+    let mut list = vec![("src/pkg/box.py", source)];
+    list.extend(
+        tests
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str())),
+    );
+    let (home, _project, root) = project(ON, &list);
+    let prompt = "Rename the private method `_reset` to `_reset_impl` everywhere in the project.";
+    for harness in ["codex", "omp"] {
+        let text = app_map(home.path(), &root, prompt, harness).unwrap();
+        let command = (text.lines())
+            .find(|line| line.starts_with("cd ") && line.contains("sed -i"))
+            .unwrap_or_else(|| panic!("{harness}: no rename command in {text}"));
+        assert!(
+            text.contains("\n\nLines naming `_reset`; no other project file holds it:\n"),
+            "{harness}: {text}"
+        );
+        // Only the `sed` operands: the test paths after `pytest` do not count.
+        let sed = command
+            .split(" && ")
+            .find(|part| part.starts_with("sed "))
+            .unwrap();
+        let operands: Vec<&str> = sed.split(' ').collect();
+        for (path, _) in &list {
+            assert!(
+                operands.contains(path),
+                "{harness}: {path} missing from {sed}"
+            );
+        }
+    }
+}

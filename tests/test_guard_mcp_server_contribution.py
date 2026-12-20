@@ -651,7 +651,7 @@ def test_taskcarry_receipt_requires_local_enablement() -> None:
 
 
 def test_devscriptor_review_defaults_require_local_admin_enable() -> None:
-    """Apply the six authored review defaults only with local enablement."""
+    """Apply authored review defaults only with local enablement."""
     catalog_id = "command.mcp-devscriptor"
     identity = build_mcp_server_identity(
         config_path=".mcp.json", command="devscriptor", args=("mcp",), transport="stdio"
@@ -674,10 +674,17 @@ def test_devscriptor_review_defaults_require_local_admin_enable() -> None:
             server_identity=identity,
         )
 
-    for authority in inactive:
-        assert apply_contributed_mcp_decision(authority, tool_artifact("rename_symbol"), "allow") is None
-
     for tool_name in (
+        "scan_codebase",
+        "start_analysis",
+        "cleanup_old_jobs",
+        "cancel_analysis",
+        "add_context_note",
+        "start_watching",
+        "stop_watching",
+        "start_server",
+        "stop_server",
+        "restart_server",
         "format_document",
         "get_range_format",
         "rename_symbol",
@@ -686,12 +693,14 @@ def test_devscriptor_review_defaults_require_local_admin_enable() -> None:
         "generate_embeddings",
     ):
         artifact = tool_artifact(tool_name)
+        for authority in inactive:
+            assert apply_contributed_mcp_decision(authority, artifact, "allow") is None
         decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
         assert decision is not None
         assert decision[:2] == ("review", "catalog-mcp-extension")
         assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
 
-    for tool_name in ("semantic_search", "get_hover", "start_watching", "future_tool"):
+    for tool_name in ("semantic_search", "get_hover", "get_watch_status", "future_tool"):
         assert apply_contributed_mcp_decision(enabled, tool_artifact(tool_name), "allow") is None
 
 

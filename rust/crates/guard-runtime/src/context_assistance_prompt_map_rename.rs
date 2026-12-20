@@ -312,11 +312,12 @@ fn every_line(
         None => longer_fit && item.spelled == Some(holding),
     };
     whole &= complete;
-    // Told only that other files "may" hold the name, an agent renamed the
-    // listed lines and left the tests calling the old name as an alias.
+    // Told other files "may" hold the name, an agent left tests calling it,
+    // and beside a command over every holder, Codex distrusted the command.
     let title = match counted.filter(|count| *count > listed) {
         _ if whole => format!("Every line naming `{name}`; no other project file holds it:"),
         Some(count) => share::unread::partial_title(&name, listed, count, new.is_some()),
+        None if complete => format!("Lines naming `{name}`; no other project file holds it:"),
         None => format!("Lines naming `{name}` in the files read; other files may hold it too:"),
     };
     // Every holder read and no longer name built, which one rewrite breaks;

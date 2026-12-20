@@ -3,7 +3,7 @@
   "id": "mcp.devscriptor",
   "version": "1.0.0",
   "name": "Devscriptor",
-  "description": "Devscriptor is a local code-intelligence server: a knowledge graph of the code, keyword and semantic search, language-server navigation and context notes. Reviews the tools that rewrite source files, delete context notes, install language servers, or download and run the embedding model over a whole project; queries, navigation and index upkeep keep inherited policy. Off until you turn it on.",
+  "description": "Devscriptor is a local code-intelligence server for code graphs, search, language-server navigation and context notes. Requires review for file changes, context and index maintenance, background jobs, watcher and server changes, language-server installation and whole-project embedding. Queries and navigation inherit host policy. Off until locally enabled.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -34,7 +34,7 @@
   "tools": [
     {
       "name": "scan_codebase",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "analyze_code",
@@ -42,7 +42,7 @@
     },
     {
       "name": "start_analysis",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "get_analysis_progress",
@@ -54,11 +54,11 @@
     },
     {
       "name": "cleanup_old_jobs",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "cancel_analysis",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "get_statistics",
@@ -114,7 +114,7 @@
     },
     {
       "name": "add_context_note",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "search_context",
@@ -154,11 +154,11 @@
     },
     {
       "name": "start_watching",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "stop_watching",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "get_watch_status",
@@ -306,15 +306,15 @@
     },
     {
       "name": "start_server",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "stop_server",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "restart_server",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "lsp_arch_detect",
