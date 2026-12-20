@@ -351,6 +351,7 @@ fn a_heredoc_or_here_string_into_a_remote_login_is_stdin_execution() {
         "ssh web-1 00<<< uptime",
         "# note\nssh web-1 <<'EOF'\nuptime\nEOF",
         "# note\n\n  # more\nnohup ssh web-1 <<'E'\nuptime\nE",
+        "# note\nssh web-1 <<< 'uptime'",
         // An input redirect before the heredoc or here-string is replaced by it.
         "ssh web-1 </dev/null <<'EOF'\nuptime\nEOF",
         "ssh web-1 0< /dev/null <<< uptime",

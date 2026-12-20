@@ -73,7 +73,9 @@ impl CompiledNativeCommandControls {
 /// remote shell fed from standard input never matched it, while
 /// `cat script | ssh web-1` and `ssh web-1 < script` matched.
 pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
-    let source = &command.normalized_text;
+    // The here-string reader refuses a second line, so leading comments go
+    // before either input is looked for.
+    let source = without_leading_comments(&command.normalized_text);
     let (without, feeds_input) = match super::heredoc::heredocs_removed(source) {
         Some((text, feeds)) => (Some(text), feeds),
         None => match super::here_string::without_here_string(source) {
