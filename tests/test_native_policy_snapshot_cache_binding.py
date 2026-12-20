@@ -26,8 +26,8 @@ from codex_plugin_scanner.guard.native_policy_snapshot_constants import (
     POLICY_SNAPSHOT_AUTHORITY_MAX_BYTES,
     POLICY_SNAPSHOT_AUTHORITY_SCHEMA,
 )
-from codex_plugin_scanner.guard.native_policy_snapshot_harness_postures import write_harness_postures_sidecar
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.python_oracles.native_harness_postures import write_harness_postures_sidecar
 
 from .native_policy_snapshot_test_fixtures import _config
 

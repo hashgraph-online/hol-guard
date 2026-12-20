@@ -28,13 +28,14 @@ from codex_plugin_scanner.guard.harness_posture import (
     protection_settings_payload,
 )
 from codex_plugin_scanner.guard.mdm.contracts import ManagedPolicy, ManagedPolicyState
+from codex_plugin_scanner.guard.native_policy_snapshot_codec import derive_native_policy_verifier_key
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.native_policy_snapshot_harness_postures import (
     sidecar_generation_to_retire,
     signed_watch_ends,
-    write_harness_postures_sidecar,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.python_oracles.native_harness_postures import write_harness_postures_sidecar
 
 
 def test_native_posture_commit_requires_the_persisted_override_receipt(tmp_path, monkeypatch):
@@ -286,8 +287,6 @@ def test_sidecar_writer_signs_the_generation_and_digest(tmp_path: Path) -> None:
 
 
 def test_sidecar_without_postures_signs_an_empty_override_map(tmp_path: Path) -> None:
-    import codex_plugin_scanner.guard.native_policy_snapshot_harness_postures as sidecar_module
-
     store = GuardStore(tmp_path / "guard-home")
     store._policy_integrity_secret_material(create=True)
     digest = "d" * 64
@@ -299,8 +298,9 @@ def test_sidecar_without_postures_signs_an_empty_override_map(tmp_path: Path) ->
     )
     assert document["generation"] == 2
     assert document["harness_postures"] == {}
-    verifier_key = sidecar_module._verifier_key_for_store(store)
-    assert verifier_key is not None
+    master_key, _ = store._policy_integrity_secret_material(create=False)
+    assert master_key is not None
+    verifier_key = derive_native_policy_verifier_key(master_key)
     assert (
         document["mac"]
         == hmac.new(
@@ -397,22 +397,22 @@ def test_extra_careful_override_floors_app_risk_actions(tmp_path: Path) -> None:
     assert resolve_risk_action(config, "network_egress", harness="codex") == "require-reapproval"
 
 
-def test_failed_sidecar_write_binds_no_overrides(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    import codex_plugin_scanner.guard.native_policy_snapshot_harness_postures as sidecar_module
-
-    store = GuardStore(tmp_path / "guard-home")
-    store._policy_integrity_secret_material(create=True)
-    digest = "d" * 64
-    assert write_harness_postures_sidecar(store, generation=1, policy_digest=digest, postures={"codex": "watch"}) == {
-        "codex": "watch"
-    }
-
-    def _fail(*_args: object, **_kwargs: object) -> None:
-        raise OSError("disk full")
-
-    monkeypatch.setattr(sidecar_module, "_write_private_file", _fail)
-    assert write_harness_postures_sidecar(store, generation=2, policy_digest=digest, postures={"codex": "watch"}) == {}
-    assert not (store.guard_home / "native-runtime" / "harness-postures-v1.json").exists()
+def test_legacy_posture_commit_requires_a_verified_bundled_runtime(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runtime = tmp_path / "bundled-runtime"
+    features = (posture_sidecar.POSTURE_COMMIT_FEATURE, posture_sidecar.POSTURE_RESIDENT_CONFIRMATION_FEATURE)
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=runtime),
+        capabilities=SimpleNamespace(features=features),
+    )
+    monkeypatch.setattr(posture_sidecar, "native_bundled_helper_status", lambda **_kw: status)
+    assert posture_sidecar.posture_commit_runtime(tmp_path / "previous-runtime", ()) == (runtime, True)
+    status.compatible = False
+    with pytest.raises(NativePolicySnapshotError, match="native_policy_snapshot_runtime_unavailable"):
+        posture_sidecar.posture_commit_runtime(tmp_path / "previous-runtime", ())
 
 
 def test_an_unoverridden_harness_does_not_ask_the_runtime(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

@@ -35,13 +35,11 @@ from .native_policy_snapshot_direct_lane_saved import refresh_integrity_state, w
 from .native_policy_snapshot_direct_lane_structured import bound_structured_output_view, with_structured_output_view
 from .native_policy_snapshot_harness_postures import (
     HARNESS_POSTURES_BINDING_KEY,
-    POSTURE_COMMIT_FEATURE,
-    POSTURE_RESIDENT_CONFIRMATION_FEATURE,
     commit_native_harness_postures,
+    posture_commit_runtime,
     sidecar_generation_to_retire,
     signed_watch_ends,
     valid_harness_postures,
-    write_harness_postures_sidecar,
 )
 from .native_policy_snapshot_publisher_transport import (
     NativePolicySnapshotRetryError,
@@ -278,6 +276,7 @@ class NativePolicySnapshotPublicationMixin:
             evidence_owned = publisher.direct_evidence_bound() and EVIDENCE_BATCH_FEATURE in features
             bound_postures = valid_harness_postures(config.get(HARNESS_POSTURES_BINDING_KEY))
             bound_watch_ends = signed_watch_ends(bound_postures, publisher._compiled_watch_ends)
+            posture_runtime, native_resident_confirmation = posture_commit_runtime(identity.path, features)
             # A posture-only change keeps the materialized generation. Move
             # past the sidecar's, so a publish that stops before the new
             # sidecar is written leaves the old one bound to nothing.
@@ -462,7 +461,7 @@ class NativePolicySnapshotPublicationMixin:
                     # Bind the ACK to the resident observed before publication,
                     # after publication, and at the barrier commit point.
                     resident_confirmation: dict[str, object] | None = None
-                    if POSTURE_COMMIT_FEATURE in features and POSTURE_RESIDENT_CONFIRMATION_FEATURE in features:
+                    if native_resident_confirmation:
                         resident_confirmation = {
                             "before": resident_fingerprint_before,
                             "observed": resident_fingerprint,
@@ -487,30 +486,21 @@ class NativePolicySnapshotPublicationMixin:
                             raise NativePolicySnapshotError("native_policy_snapshot_resident_changed")
                     generation = cast(int, snapshot["generation"])
                     policy_digest = cast(str, snapshot["policy_digest"])
-                    if POSTURE_COMMIT_FEATURE in features:
-                        try:
-                            persisted_postures = commit_native_harness_postures(
-                                identity.path,
-                                publisher.guard_home,
-                                generation=generation,
-                                policy_digest=policy_digest,
-                                postures=bound_postures,
-                                watch_ends=bound_watch_ends,
-                                resident_confirmation=resident_confirmation,
-                            )
-                        except NativePolicySnapshotError as error:
-                            publisher._acked = False
-                            if str(error) != "native_policy_snapshot_resident_changed":
-                                publisher._close_direct_lane_ack()
-                            raise
-                    else:
-                        persisted_postures = write_harness_postures_sidecar(
-                            publisher.store,
+                    try:
+                        persisted_postures = commit_native_harness_postures(
+                            posture_runtime,
+                            publisher.guard_home,
                             generation=generation,
                             policy_digest=policy_digest,
                             postures=bound_postures,
                             watch_ends=bound_watch_ends,
+                            resident_confirmation=resident_confirmation,
                         )
+                    except NativePolicySnapshotError as error:
+                        publisher._acked = False
+                        if str(error) != "native_policy_snapshot_resident_changed":
+                            publisher._close_direct_lane_ack()
+                        raise
                     # The first client request may create the resident generation
                     # state files. Treat those files as the state of this ACK,
                     # otherwise the observer loop immediately mistakes its own

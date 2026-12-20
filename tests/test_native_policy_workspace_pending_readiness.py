@@ -17,6 +17,8 @@ from codex_plugin_scanner.guard.store import GuardStore
 
 from .native_policy_snapshot_test_fixtures import _ack, _status
 
+pytestmark = pytest.mark.usefixtures("simulated_native_posture_transport")
+
 
 class _Resident:
     """Fake resident that ACKs every push and can hold one push open."""

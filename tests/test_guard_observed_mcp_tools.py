@@ -55,6 +55,7 @@ def test_observed_connector_enrollment_uses_stored_catalog_and_requires_trust(
 
 @pytest.mark.parametrize("state", ["allowed", "blocked", "unset"])
 @pytest.mark.parametrize("rollback", [False, True])
+@pytest.mark.usefixtures("simulated_native_posture_transport")
 def test_permission_mutation_retires_native_readiness_before_writing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

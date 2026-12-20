@@ -707,6 +707,16 @@ class _FakeSystemKeyringModule:
 
 
 @pytest.fixture
+def simulated_native_posture_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Model the posture receipts in tests whose synthetic resident only returns in-memory ACKs."""
+    from codex_plugin_scanner.guard import native_policy_snapshot_publication as publication
+
+    monkeypatch.setattr(publication, "posture_commit_runtime", lambda path, _features: (path, False))
+    monkeypatch.setattr(publication, "sidecar_generation_to_retire", lambda *_a, **_kw: None)
+    monkeypatch.setattr(publication, "commit_native_harness_postures", lambda *_a, postures, **_kw: postures)
+
+
+@pytest.fixture
 def install_fake_system_keyring(monkeypatch: pytest.MonkeyPatch) -> Callable[[], _FakeSystemKeyringModule]:
     from codex_plugin_scanner.guard.store import SystemKeyringSecretStore
 

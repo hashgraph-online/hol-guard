@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.local_cli_trust import utc_now
 from codex_plugin_scanner.guard.local_clis.local_cli_api import LocalCliApiService
@@ -134,6 +136,7 @@ def test_ten_thousand_tools_keep_per_connection_choices(tmp_path: Path) -> None:
             assert decision.source == "local-mcp-extension"
 
 
+@pytest.mark.usefixtures("simulated_native_posture_transport")
 def test_large_observed_catalog_publishes_choices_and_reports_capacity_without_losing_grants(tmp_path: Path) -> None:
     store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
     store._policy_integrity_secret_material = lambda *, create: (b"m" * 32, "fixture")

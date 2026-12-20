@@ -302,6 +302,7 @@ def _publisher_with_flaky_resident(
     return publisher, calls
 
 
+@pytest.mark.usefixtures("simulated_native_posture_transport")
 def test_publisher_recovers_after_failures_and_clears_the_streak(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -321,6 +322,7 @@ def test_publisher_recovers_after_failures_and_clears_the_streak(
         publisher.close()
 
 
+@pytest.mark.usefixtures("simulated_native_posture_transport")
 def test_waiting_hook_does_not_sit_out_the_publisher_backoff(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Without a nudge the publisher backs off for five seconds after the first
     # failure, longer than the hook is willing to wait.
