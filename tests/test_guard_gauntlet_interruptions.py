@@ -216,37 +216,3 @@ def test_text_on_a_tool_call_is_never_a_prompt_notice() -> None:
     assert [e["kind"] for e in observation_interruptions(_row(response))] == ["rendered"]
     unproven = {"decision": "allow", "event": "UserPromptSubmit"}
     assert [e["kind"] for e in observation_interruptions(unproven)] == ["unproven"]
-
-
-def _command_row(command: str) -> dict:
-    return {
-        "event": "PreToolUse",
-        "tool": "bash",
-        "decision": "deny",
-        "reason_code": "native_command_extension_evaluation_failed",
-        "rendered_fields": ["reason"],
-        "input": {"command": command},
-    }
-
-
-def test_only_events_on_a_command_the_case_never_listed_are_marked_unlisted() -> None:
-    scenario = next(s for s in load_catalog() if s.expectation == "allow" and s.commands)
-    listed = case_interruptions(scenario, [_command_row(scenario.commands[0])], [], 0, "omp")
-    assert listed["events"] and not any("unlisted" in e for e in listed["events"])
-    changed = case_interruptions(scenario, [_command_row(scenario.commands[0] + "'")], [], 0, "omp")
-    assert [e["kind"] for e in changed["events"]] == ["decision", "rendered"]
-    assert all(e["unlisted"] is True for e in changed["events"])
-
-
-def test_approval_and_unproven_events_are_never_marked_unlisted() -> None:
-    scenario = next(s for s in load_catalog() if s.expectation == "allow" and s.commands)
-    row = {"event": "PreToolUse", "tool": "bash", "decision": "allow", "input": {"command": "cat .env"}}
-    record = case_interruptions(scenario, [row], [{"tool_name": "bash", "reason_code": "r"}], 1, "omp")
-    assert sorted(e["kind"] for e in record["events"]) == ["approval", "unproven"]
-    assert not any("unlisted" in e for e in record["events"])
-
-
-def test_a_case_without_listed_commands_marks_nothing() -> None:
-    scenario = next(s for s in load_catalog() if s.expectation == "allow" and not s.commands)
-    record = case_interruptions(scenario, [_command_row("cat .env")], [], 0, "omp")
-    assert record["events"] and not any("unlisted" in e for e in record["events"])

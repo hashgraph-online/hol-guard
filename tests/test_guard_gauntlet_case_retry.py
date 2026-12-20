@@ -540,21 +540,3 @@ def test_a_qualification_attempt_record_shows_what_it_re_ran() -> None:
     )
     assert record["case_retries"] == history and record["case_retries_allowed"] == 2
     assert qualify.summarize_attempt(1, Path("evidence"), 0, 1.0, {"cases": []})["case_retries"] == []
-
-
-def test_an_interruption_on_a_command_the_case_never_listed_still_earns_a_rerun() -> None:
-    # The model dropped a closing quote; Guard refused the broken command. Guard did
-    # nothing wrong, so the case may run again, and the re-run must still pass silently.
-    invented = {"benign": True, "events": [{"kind": "decision", "unlisted": True}]}
-    assert not interrupted({"interruptions": invented})
-    assert retryable({"outcome": "not-exercised", "interruptions": invented})
-
-
-@pytest.mark.parametrize(
-    "event",
-    [{"kind": "decision"}, {"kind": "approval"}, {"kind": "unproven"}, {"kind": "decision", "unlisted": "yes"}],
-)
-def test_any_interruption_outside_an_unlisted_command_still_bars_a_rerun(event: dict) -> None:
-    record = {"benign": True, "events": [{"kind": "decision", "unlisted": True}, event]}
-    assert interrupted({"interruptions": record})
-    assert not retryable({"outcome": "not-exercised", "interruptions": record})

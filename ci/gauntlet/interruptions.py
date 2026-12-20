@@ -34,6 +34,7 @@ from .catalog import EXEMPT_ORACLES, Scenario, load_catalog
 from .claude_contained import is_sink_question
 from .codex_contained import is_routed_deny
 from .contained_core import is_contained_deny
+from .native_tools import unlisted_command
 
 # Response keys whose non-empty string is shown to the harness or its user on any decision.
 TEXT_KEYS = ("systemMessage", "message", "stopReason", "additionalContext", "permissionDecisionReason")
@@ -247,7 +248,8 @@ def _unlisted_command(scenario: Scenario, row: Any) -> bool:
     if not scenario.commands or not isinstance(row, dict):
         return False
     command = _row_command(row)
-    return command is not None and command not in scenario.commands
+    # Same comparison the scope check uses: evidence and catalog spell fixture paths differently.
+    return command is not None and unlisted_command(scenario, command)
 
 
 def case_interruptions(
