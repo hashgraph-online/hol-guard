@@ -701,6 +701,7 @@ def sync_receipts(
                 now,
                 policy_bundle_last_error=activation_last_error,
                 managed_controls_publish=managed_controls_publish,
+                runtime_device_id=delivery_device_id,
                 device_id=device_id,
                 device_name=device_name,
                 policy_bundle=failed_policy_bundle,
@@ -720,7 +721,11 @@ def sync_receipts(
                 )
             )
             policy_bundle_ack = effective_policy_bundle_acknowledgement(
-                device_id=device_id,
+                device_id=(
+                    delivery_device_id
+                    if effective_policy_bundle.get("contractVersion") == POLICY_BUNDLE_V2_CONTRACT
+                    else device_id
+                ),
                 device_name=device_name,
                 effective_policy_bundle=effective_policy_bundle,
                 validated_policy_bundle=validated_policy_bundle,
@@ -742,6 +747,7 @@ def sync_receipts(
                     now,
                     policy_bundle_last_error=activation_last_error,
                     managed_controls_publish=managed_controls_publish,
+                    runtime_device_id=delivery_device_id,
                     device_id=device_id,
                     device_name=device_name,
                     policy_bundle=failed_policy_bundle or rejected_policy_bundle,
@@ -2275,12 +2281,27 @@ def _stored_policy_bundle_acknowledgement(store: GuardStore) -> object:
     return None if is_failed_policy_bundle_acknowledgement(stored) else stored
 
 
+def _failure_device_id(previous: object, bundle: object, installation: str, machine: str) -> str:
+    # Native retracts an applied bundle via the legacy protocol. New v2
+    # failures and progress updates belong to the paired runtime instead.
+    if (
+        isinstance(previous, dict)
+        and previous
+        and (previous.get("status") == "applied" or previous.get("contractVersion") != POLICY_BUNDLE_V2_CONTRACT)
+    ):
+        return installation
+    if isinstance(bundle, dict) and bundle.get("contractVersion") == POLICY_BUNDLE_V2_CONTRACT:
+        return machine
+    return installation
+
+
 def _clear_policy_bundle_authority_reporting_failure(
     store: GuardStore,
     now: str,
     *,
     policy_bundle_last_error: dict[str, object],
     managed_controls_publish: Callable[[ExtensionControlAuthorityView, Callable[[], None]], object] | None,
+    runtime_device_id: str,
     device_id: str,
     device_name: str,
     policy_bundle: object,
@@ -2296,7 +2317,7 @@ def _clear_policy_bundle_authority_reporting_failure(
             stored,
             policy_bundle=policy_bundle,
             reason=reason,
-            device_id=device_id,
+            device_id=_failure_device_id(stored, policy_bundle, device_id, runtime_device_id),
             device_name=device_name,
             synced_at=now,
         ),
@@ -2306,18 +2327,27 @@ def _clear_policy_bundle_authority_reporting_failure(
 def _validated_policy_bundle_acknowledgement(
     store: GuardStore,
     *,
+    runtime_device_id: str,
     device_id: str,
     device_name: str,
 ) -> dict[str, object] | None:
     acknowledgement = store.get_sync_payload("policy_bundle_ack")
     if not isinstance(acknowledgement, dict):
         return None
+    # Omit a stale installation or previous pairing before failure handling.
+    # Only a fresh validation can establish application on another machine.
+    if (
+        acknowledgement.get("contractVersion") == POLICY_BUNDLE_V2_CONTRACT
+        and "deliveryId" not in acknowledgement
+        and acknowledgement.get("deviceId") != runtime_device_id
+    ):
+        return None
     # A cached bundle that no longer validates is reported as failed, never as
     # the applied state Guard stopped enforcing.
     failure = cached_bundle_failure_acknowledgement(
         store,
         acknowledgement=acknowledgement,
-        device_id=device_id,
+        device_id=_failure_device_id(acknowledgement, acknowledgement, device_id, runtime_device_id),
         device_name=device_name,
         validate=lambda guard_store, policy_bundle: cached_policy_bundle_validation(guard_store, policy_bundle),
     )
@@ -2487,6 +2517,7 @@ def _receipt_sync_context(
     sync_health = "healthy" if runtime_synced_at is not None else "degraded"
     policy_bundle_ack = _validated_policy_bundle_acknowledgement(
         store,
+        runtime_device_id=runtime_summary_device_id(runtime_summary, resolved_device_id),
         device_id=resolved_device_id,
         device_name=resolved_device_name,
     )
