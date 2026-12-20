@@ -37,7 +37,6 @@ from ..store_policy_integrity_handoff import policy_integrity_material
 from .hook_fail_closed import (
     canonical_harness,
     fail_closed_pre_tool,
-    render_pre_tool,
     render_pre_tool_review,
     render_review_queue_failure,
 )
@@ -214,15 +213,12 @@ def pause_native_pre_tool_for_approval(
     ):
         return _policy_binding_failed(harness, guard_home)
     if disposition == "containment":
-        resident_response = native_render_containment_review(
+        response = native_render_containment_review(
             harness, native_result, guard_home=guard_home, deadline=deadline
         )
-        if resident_response is not None:
-            return resident_response
-        rendered = render_pre_tool(harness, native_result, guard_home=guard_home, deadline=deadline)
-        if native_result.get("policy_action") == "review" and rendered.get("decision") != "allow":
-            return {**rendered, "policy_action": "review"}
-        return rendered
+        if response is not None:
+            return response
+        return fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
     package_review = (
         native_package_review_response(
             store,

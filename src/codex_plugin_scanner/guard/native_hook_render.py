@@ -19,7 +19,8 @@ from typing import TYPE_CHECKING, cast
 from uuid import uuid4
 
 from . import native_hook_availability as _native_hook_availability
-from .native_context import _resolve_digest_home, ensure_resident_prerequisite
+from .mdm.runtime_request import runtime_answer
+from .native_context import _canonical_request_sha256, _resolve_digest_home, ensure_resident_prerequisite
 from .native_execution import _resident_request
 from .native_hook_exact_command import (
     NativeExactCommandBlockResult,
@@ -49,6 +50,7 @@ _CURSOR_ROUTE_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _DAEMON_REPLY_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _EXACT_COMMAND_BLOCK_MAX_REQUEST_BYTES = 6 * 1024 * 1024 - 64 * 1024
 _FAIL_CLOSED_RENDER_TIMEOUT_SECONDS = 0.25
+_CONTAINMENT_CLI_FEATURE = "native-hook-render-containment-v1"
 _LOGGER = logging.getLogger(__name__)
 availability_harness_response = _native_hook_availability.availability_harness_response
 canonical_hook_event_name = _native_hook_availability.canonical_hook_event_name
@@ -423,7 +425,35 @@ def native_render_pre_tool(
 def native_render_containment_review(
     harness: str, verdict: Mapping[str, object], *, guard_home: Path, deadline: float | None
 ) -> dict[str, object] | None:
-    return _render({"kind": "containment_review", "harness": harness, "verdict": dict(verdict)}, guard_home, deadline)
+    request = {"kind": "containment_review", "harness": harness, "verdict": dict(verdict)}
+    rendered = _render(request, guard_home, deadline)
+    if rendered is not None:
+        return rendered
+    # This projection touches no policy or approval state and can run from
+    # the verified wheel while an earlier resident remains selected.
+    wire = {"schema": _REQUEST_SCHEMA, "request_id": f"hook-render-{uuid4().hex}", **request}
+    local_deadline = time.monotonic() + _FAIL_CLOSED_RENDER_TIMEOUT_SECONDS
+    answer = runtime_answer(
+        _CONTAINMENT_CLI_FEATURE,
+        "hook-render-containment",
+        wire,
+        deadline=local_deadline if deadline is None else min(deadline, local_deadline),
+        output_limit=_MAX_REQUEST_BYTES,
+        bounded_input=True,
+        allow_bundled_helper=True,
+    )
+    if (
+        answer is None
+        or answer.get("schema") != _RESULT_SCHEMA
+        or answer.get("request_id") != wire["request_id"]
+        or answer.get("request_sha256") != "sha256:" + _canonical_request_sha256(wire)
+        or answer.get("status") != "ok"
+        or answer.get("code") != "ok"
+    ):
+        return None
+    payload = answer.get("payload")
+    response = payload.get("response") if isinstance(payload, dict) else None
+    return dict(response) if isinstance(response, dict) else None
 
 
 def native_render_recording_only_pre_tool(

@@ -108,7 +108,6 @@ def _pause(
         "native_review_approval_center_url": lambda _store: _CENTER,
         "queue_native_pre_tool_review": queue,
         # Rendering is native; the harness shape is tested with the renderers.
-        "render_pre_tool": lambda _harness, verdict, **_k: dict(verdict),
         "render_pre_tool_review": lambda _harness, verdict, *, approval, **_k: {
             "reason": f"{verdict['reason']} {approval['approval_url']}"
         },

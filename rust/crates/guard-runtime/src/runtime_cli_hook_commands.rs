@@ -94,6 +94,13 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
                 .and_then(|bytes| write_bytes_response(&bytes)),
         );
     }
+    if command == crate::hook_render_op::CONTAINMENT_CLI_COMMAND {
+        return Some(
+            read_stdin_bounded()
+                .and_then(|bytes| crate::hook_render_op::containment_cli(&bytes))
+                .and_then(|bytes| write_bytes_response(&bytes)),
+        );
+    }
     if command == crate::continuation_claim_wait::COMMAND {
         return Some(
             read_stdin_bounded()

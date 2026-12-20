@@ -338,6 +338,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::hook_workspace_convergence::DRIVER_FEATURE,
     crate::daemon_edge::legacy_library_evidence::FEATURE,
     crate::hook_cli_emit::CLI_FEATURE,
+    crate::hook_render_op::CONTAINMENT_CLI_FEATURE,
     crate::policy_snapshot_publish::renewal::RETRY_TIMING_FEATURE,
     crate::policy_snapshot_publish::renewal::RESIDENT_RECOVERY_FEATURE,
     crate::policy_snapshot_publish::renewal::RETRY_COMMAND_FEATURE,

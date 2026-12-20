@@ -20,17 +20,32 @@ use guard_command::hook_responses::{
 use guard_contracts::{
     artifact_id_from_event, cursor_after_shell_observed, cursor_observer_event_for_payload,
     evaluation_has_terminal_policy_action, hook_render_max_bytes, HookRenderRequestV1,
-    HookRenderResultV1, HOOK_RENDER_RESULT_SCHEMA,
+    HookRenderResultV1, HOOK_RENDER_REQUEST_SCHEMA, HOOK_RENDER_RESULT_SCHEMA,
 };
 use serde_json::{json, Value};
 
 use crate::package_authority_op::request_digest_with_limit;
+
+pub(crate) const CONTAINMENT_CLI_COMMAND: &str = "hook-render-containment";
+pub(crate) const CONTAINMENT_CLI_FEATURE: &str = "native-hook-render-containment-v1";
 
 #[path = "hook_render_structured_outage.rs"]
 mod structured_outage;
 
 #[path = "hook_render_saved_approval.rs"]
 mod saved_approval;
+
+pub(crate) fn containment_cli(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let invalid = || "native_hook_render_invalid".to_owned();
+    if bytes.len() > hook_render_max_bytes("containment_review") {
+        return Err(invalid());
+    }
+    let request: HookRenderRequestV1 = serde_json::from_slice(bytes).map_err(|_| invalid())?;
+    if request.schema != HOOK_RENDER_REQUEST_SCHEMA || request.kind != "containment_review" {
+        return Err(invalid());
+    }
+    evaluate_with_store(&request, None)
+}
 
 #[path = "hook_render_unavailable_event.rs"]
 pub(crate) mod unavailable_event;
