@@ -36,13 +36,36 @@ pub(crate) fn evaluate_for_workspace(deadline: Instant) -> Value {
 const WORKSPACE_MARGIN: (u64, u64) = (64, 1024);
 
 /// The user's soft process limit, or `None` when it is unlimited or unread.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn per_user_limit() -> Option<u64> {
     use nix::sys::resource::{getrlimit, Resource, RLIM_INFINITY};
     match getrlimit(Resource::RLIMIT_NPROC) {
         Ok((soft, _)) if soft != RLIM_INFINITY => Some(soft),
         _ => None,
     }
+}
+
+/// The user's soft process limit, or `None` when it is unlimited or unread.
+/// Apple targets expose `RLIMIT_NPROC` only through the shell's `ulimit`.
+#[cfg(target_os = "macos")]
+fn per_user_limit() -> Option<u64> {
+    use std::process::{Command, Stdio};
+    let output = Command::new("/bin/sh")
+        .args(["-c", "ulimit -S -u"])
+        .env_clear()
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    // `unlimited` does not parse, which reads as unlimited.
+    std::str::from_utf8(&output.stdout)
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]

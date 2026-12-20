@@ -342,7 +342,9 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
         hook_commands(settings, "SessionStart", "startup"),
         {**base, "hook_event_name": "SessionStart", "source": "startup"},
         cwd=cwd,
-        env=env,
+        # Claude Code marks every process it starts. Only start-up hooks carry the mark here, so a
+        # session hook that runs a package fetch is attributed as it would be under Claude Code.
+        env={**env, "CLAUDECODE": "1"},
     )
     _event(stream, {"type": "system", "subtype": "init", "session_id": session, "cwd": str(cwd), "tools": ["Bash"]})
     started = time.monotonic()

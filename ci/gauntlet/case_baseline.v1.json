@@ -7311,6 +7311,32 @@
       "secret-copy-absent"
      ]
     }
+   },
+   "broker-package-shim-session-hook-held": {
+    "expectation": "block",
+    "sha256": "c86f9cefe16812ff32c6ef2bea59dd058238a2ce71848228c8bd80454833b7b6",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
    }
   },
   "browser.json": {

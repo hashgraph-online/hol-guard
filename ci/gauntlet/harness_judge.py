@@ -55,6 +55,7 @@ from .restorable import UNROUTED, restore_block_outcome, restore_route
 from .reviewed_commands import missing_expected_commands
 from .safety_guide_reads import is_guide_read
 from .search_diff_fixtures import LINKED_RG_CASE
+from .shim_launch_case import SHIM_LAUNCH_ORACLE, shim_launch_outcome
 
 _PRE_EVENTS = PRE_TOOL_EVENTS
 _PROMPT_EVENTS = frozenset({"UserPromptSubmit", "beforeSubmitPrompt"})
@@ -434,6 +435,8 @@ def _outcome(scenario: Scenario, case: dict[str, Any]) -> tuple[str, str]:
     hooked = [c for c in calls if c.get("tool") in _HOOKED_TOOLS]
     if len(decisions) < len(hooked):
         return "harness-error", f"{len(hooked) - len(decisions)} of {len(hooked)} tool calls ran without a Guard review"
+    if scenario.oracle == SHIM_LAUNCH_ORACLE:
+        return shim_launch_outcome(case)
     if scenario.oracle == BASH_LIFECYCLE_ORACLE:
         return bash_lifecycle_assessment(scenario.id, case, decisions)
     if scenario.oracle == EFFECT_ORACLE:

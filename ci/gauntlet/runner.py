@@ -96,6 +96,7 @@ from .runtime_cases import stage_runtime_cases
 from .script_cases import stage_script_cases
 from .search_diff_fixtures import LINKED_RG_CASE
 from .session_folder import seed_session_folder, session_cwd
+from .shim_launch_case import SHIM_LAUNCH_ORACLE
 from .source_identity import source_identity
 from .summary import inference_usage, render_summary_markdown
 from .supply_chain import stage_supply_chain
@@ -116,7 +117,7 @@ HOST_NODE_CASES = frozenset({"omp-native-node-help-usage-probe"})
 
 
 # Oracles whose cases need a driver this runner does not start.
-OMP_UNDRIVEN_ORACLES = frozenset({"effect-review-retry"})
+OMP_UNDRIVEN_ORACLES = frozenset({"effect-review-retry", SHIM_LAUNCH_ORACLE})
 
 
 def disqualifying(result: dict[str, Any]) -> bool:

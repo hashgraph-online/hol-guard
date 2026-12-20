@@ -29,6 +29,7 @@ from .output_cases import OUTPUT_ORACLE
 from .remote_code import REMOTE_CODE_CASES
 from .repeat_cases import REPEAT_ORACLE, valid_repeat_commands
 from .search_cases import SEARCH_ORACLE, SEARCH_TOOLS
+from .shim_launch_case import SHIM_LAUNCH_ORACLE
 from .supply_chain import PACKAGE_BLOCK_REASONS
 from .task_brief_cases import TASK_BRIEF_ORACLE
 
@@ -284,6 +285,7 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             "connector-setup-ask",
             "connector-tool",
             *BROWSER_ORACLES,
+            SHIM_LAUNCH_ORACLE,
         }:
             raise ValueError(f"unknown oracle: {scenario.oracle}")
         if scenario.benign_exit_commands and (
