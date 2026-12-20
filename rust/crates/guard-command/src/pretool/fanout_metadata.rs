@@ -26,8 +26,10 @@ use crate::CommandSegmentV1;
 /// Whether the child describes each operand where it is, without following a
 /// symbolic link named on its command line.
 ///
-/// `ls` follows a command-line link unless `-l` or `-d` is given, and `-H` or
-/// `-L` make it follow one anyway. `stat` follows one only with `-L` (or
+/// `ls` follows a command-line link unless `-d` is given or the listing ends
+/// in the long format, and `-H` or `-L` make it follow one anyway. The last
+/// format option decides, so `-l` counts only when no column, across, comma
+/// or one-per-line format (`-C`, `-x`, `-m`, `-1`) sits beside it. `stat` follows one only with `-L` (or
 /// GNU `--dereference`). Long options and anything else this does not read
 /// keep the `-type f` bound.
 pub(super) fn lists_entries_in_place(child: &[String]) -> bool {
@@ -43,15 +45,18 @@ pub(super) fn lists_entries_in_place(child: &[String]) -> bool {
     };
     match crate::parser_executables::executable_basename(name) {
         "ls" => {
-            clusters().all(|letters| {
-                letters
-                    .is_some_and(|letters| letters.bytes().all(|byte| byte.is_ascii_alphanumeric()))
-            }) && clusters()
-                .flatten()
-                .any(|letters| letters.contains(['l', 'd']))
-                && !clusters()
-                    .flatten()
-                    .any(|letters| letters.contains(['H', 'L']))
+            let Some(letters) = clusters()
+                .map(|letters| {
+                    letters
+                        .filter(|letters| letters.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+                })
+                .collect::<Option<String>>()
+            else {
+                return false;
+            };
+            !letters.contains(['H', 'L'])
+                && (letters.contains('d')
+                    || (letters.contains('l') && !letters.contains(['C', 'x', 'm', '1'])))
         }
         "stat" => !options.iter().any(|option| {
             option.starts_with("--") || (option.starts_with('-') && option.contains('L'))
