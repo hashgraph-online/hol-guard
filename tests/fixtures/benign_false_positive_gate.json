@@ -58848,7 +58848,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "ls -la /tmp/hg-gate-shared-build-*.sh 2>/dev/null | wc -l"
+        "command": "ls -la ${SCRATCH}-*.sh 2>/dev/null | wc -l"
       },
       "cwd": "worktree",
       "expect": "allow"
