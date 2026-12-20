@@ -20,6 +20,14 @@ Deliver the remaining work in one pull request. Use the draft for early hosted c
 - [ ] Verify the combined candidate with focused parity tests, installed-runtime and platform checks, and a source and package audit for remaining Python hook implementations.
 - [ ] Complete the review loop on the combined candidate and verify the merged result.
 
+Audit the production callers of `HookWorker` through the same pull request.
+`routes/request_host.py` handles daemon requests, `workers/host.py` owns
+policy publication and evidence drain lifetime, and
+`cli/commands_hook_native_authority.py` handles deferred CLI reviews.
+`runtime/bound_bash_sink.py` prepares the acknowledged policy binding for
+contained shell execution. Verify these paths through the installed wheel
+before retiring the worker.
+
 An Apple Silicon draft wheel exercised all 27 contract routes through
 the Rust resident, with no fail-safe responses or Python decisions. It also
 verified the legacy `off` and `shadow` settings resolve to `auto`. Other

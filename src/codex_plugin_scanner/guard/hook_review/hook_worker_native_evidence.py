@@ -8,13 +8,15 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING
 
-from ..native_hook_availability import standalone_unavailable_event, unavailable_reason_fields
+from ..native_hook_availability import offline_availability, standalone_unavailable_event, unavailable_reason_fields
 from ..native_hook_render import (
     native_render_recording_only_pre_tool,
     native_unavailable_event_response,
 )
 from ..native_resident_client import native_resident_client_failure_code
+from ..native_resident_revival import native_unavailable_reason
 from ..resident_evidence_dispatch import dispatch_hook_evidence, frame_edge_facts
+from .hook_fail_closed import fail_closed_response
 from .hook_worker_unavailable import current_outage_response
 
 if TYPE_CHECKING:
@@ -169,7 +171,7 @@ def _record_unavailable_native(
     except (OSError, RuntimeError, TypeError, ValueError):
         native = None
     native_response = native.get("response") if isinstance(native, dict) else None
-    if native_response is None:
+    if not isinstance(native_response, Mapping):
         try:
             native = standalone_unavailable_event(
                 payload,
@@ -181,11 +183,26 @@ def _record_unavailable_native(
         except (OSError, RuntimeError, TypeError, ValueError):
             native = None
         native_response = native.get("response") if isinstance(native, dict) else None
-    if not isinstance(native_response, Mapping):
-        raise RuntimeError("native_hook_unavailable_event_render_failed")
-    response = dict(native_response)
+    if isinstance(native_response, Mapping):
+        response = dict(native_response)
+    else:
+        # A spent review deadline may leave neither renderer reachable. Use
+        # the fixed Rust-checked envelope without starting another review.
+        response = fail_closed_response(
+            harness,
+            event_name,
+            reason=reason_fields.get("reason")
+            or native_unavailable_reason(failure_code, offline_availability()["reason"]),
+            reason_code=reason_code,
+            prompt_reason=reason_fields.get("prompt_reason"),
+        )
     rust_watch_continue = native.get("watch_continue") is True if isinstance(native, dict) else False
-    if watch_continue and event_name == "PreToolUse" and not rust_watch_continue:
+    if (
+        watch_continue
+        and event_name == "PreToolUse"
+        and isinstance(native_response, Mapping)
+        and not rust_watch_continue
+    ):
         # Only a superseded Watch snapshot (resident reachable) keeps recording,
         # through the resident-rendered continue; any render failure keeps the
         # fixed deny above. Real outages never take this path.

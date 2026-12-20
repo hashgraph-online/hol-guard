@@ -450,6 +450,33 @@ def test_superseded_watch_snapshot_without_fresh_ack_keeps_recording(
     native.assert_called_once()
 
 
+def test_superseded_watch_snapshot_blocks_if_both_renderers_miss(
+    worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(worker, "_native_policy_snapshot", Mock(return_value=None))
+    monkeypatch.setattr(review, "native_review_retry_decision", Mock(return_value=None))
+    monkeypatch.setattr(
+        worker,
+        "_review_native_edge_with_snapshot",
+        Mock(
+            side_effect=review.NativePolicyBindingRefreshError(
+                review.SNAPSHOT_NOT_CURRENT_ERROR, 3, recording_only=True
+            )
+        ),
+    )
+    monkeypatch.setattr(evidence, "native_unavailable_event_response", Mock(return_value=None))
+    monkeypatch.setattr(evidence, "standalone_unavailable_event", Mock(return_value=None))
+    recording_only = Mock()
+    monkeypatch.setattr(evidence, "native_render_recording_only_pre_tool", recording_only)
+
+    response = _pre_tool_call(worker, tmp_path, {"generation": 3, "mode": "observe"})
+
+    assert response["decision"] == "deny"
+    assert response["policy_action"] == "block"
+    assert response["native_failure_code"] == review.SNAPSHOT_NOT_CURRENT_ERROR
+    recording_only.assert_not_called()
+
+
 @pytest.mark.parametrize("code", sorted(review.CONTROL_BINDING_REFRESH_ERRORS))
 def test_control_binding_failure_without_fresh_ack_stays_blocked(
     worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: str
