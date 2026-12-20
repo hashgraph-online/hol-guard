@@ -30,9 +30,12 @@ use crate::CommandSegmentV1;
 /// in the long format, and `-H` or `-L` make it follow one anyway. The last
 /// format option decides, so `-l` counts only when no column, across, comma
 /// or one-per-line format (`-C`, `-x`, `-m`, `-1`) sits beside it, and no
-/// `-f`, which GNU `ls` reads as turning the long format off. `stat` follows
-/// one only with `-L` (or GNU `--dereference`). Long options and anything
-/// else this does not read keep the `-type f` bound.
+/// `-f`, which GNU `ls` reads as turning the long format off. An option that
+/// takes a value (`-I`, `-w`, `-T`, BSD `-D`) could swallow the next word, so
+/// `ls -I -d` is plain `ls` and keeps the bound. `stat` follows one with `-L`
+/// (or GNU `--dereference`), and GNU `stat -f` reports the file system a link
+/// points into, so either keeps the bound. Long options and anything else
+/// this does not read keep the `-type f` bound too.
 pub(super) fn lists_entries_in_place(child: &[String]) -> bool {
     let Some((name, options)) = child.split_first() else {
         return false;
@@ -55,12 +58,12 @@ pub(super) fn lists_entries_in_place(child: &[String]) -> bool {
             else {
                 return false;
             };
-            !letters.contains(['H', 'L'])
+            !letters.contains(['H', 'L', 'I', 'w', 'T', 'D'])
                 && (letters.contains('d')
                     || (letters.contains('l') && !letters.contains(['C', 'x', 'm', '1', 'f'])))
         }
         "stat" => !options.iter().any(|option| {
-            option.starts_with("--") || (option.starts_with('-') && option.contains('L'))
+            option.starts_with("--") || (option.starts_with('-') && option.contains(['L', 'f']))
         }),
         _ => false,
     }
@@ -225,5 +228,41 @@ mod shell_home_tests {
         assert!(!metadata_roots(&roots, producer, context(false)));
 
         std::fs::remove_dir_all(&home).ok();
+    }
+}
+
+#[cfg(test)]
+mod in_place_tests {
+    use super::lists_entries_in_place;
+
+    /// The child words find runs, without the `{}` placeholder.
+    fn child(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| (*word).to_owned()).collect()
+    }
+
+    /// A value-taking `ls` option or GNU `stat -f` keeps the `-type f` bound,
+    /// in a cluster as well as on its own.
+    #[test]
+    fn value_options_and_file_system_status_keep_the_bound() {
+        for words in [
+            &["ls", "-I", "-d"][..],
+            &["ls", "-dIx"],
+            &["ls", "-w", "-l"],
+            &["ls", "-T", "-d"],
+            &["ls", "-D", "-l"],
+            &["stat", "-f"],
+            &["stat", "-fc", "%n"],
+            &["stat", "-Lc", "%n"],
+        ] {
+            assert!(!lists_entries_in_place(&child(words)), "{words:?}");
+        }
+        for words in [
+            &["ls", "-d"][..],
+            &["ls", "-la"],
+            &["stat"],
+            &["stat", "-c", "%n"],
+        ] {
+            assert!(lists_entries_in_place(&child(words)), "{words:?}");
+        }
     }
 }

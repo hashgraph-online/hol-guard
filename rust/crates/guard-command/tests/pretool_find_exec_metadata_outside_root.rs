@@ -281,6 +281,36 @@ fn a_child_that_keeps_links_in_place_needs_no_regular_file_bound() {
             format!("find {sib} -name '*.md' -exec stat --dereference {{}} +"),
             false,
         ),
+        // A value-taking option can swallow the `-d` or `-l` beside it.
+        (
+            format!("find {sib} -name '*.md' -exec ls -I -d {{}} +"),
+            false,
+        ),
+        (
+            format!("find {sib} -name '*.md' -exec ls -I -l {{}} +"),
+            false,
+        ),
+        (
+            format!("find {sib} -name '*.md' -exec ls -w -l {{}} +"),
+            false,
+        ),
+        (
+            format!("find {sib} -name '*.md' -exec ls -T -d {{}} +"),
+            false,
+        ),
+        (
+            format!("find {sib} -name '*.md' -exec ls -D -l {{}} +"),
+            false,
+        ),
+        // GNU `stat -f` reports the file system a link points into.
+        (
+            format!("find {sib} -name '*.md' -exec stat -f {{}} +"),
+            false,
+        ),
+        (
+            format!("find {sib} -name '*.md' -exec stat -fc %n {{}} +"),
+            false,
+        ),
         (format!("find -L {sib} -name '*.md' -ls"), false),
         (format!("find {sib} -follow -name '*.md' -ls"), false),
         // A reader still needs `-type f` and the working directory.
