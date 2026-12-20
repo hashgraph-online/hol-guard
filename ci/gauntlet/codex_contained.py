@@ -33,6 +33,7 @@ from typing import Any
 
 from .contained_core import CONTAINMENT_PROFILES, NATIVE_SINK, declared_own_exit
 from .enforced_mode import CONTAINED_WORK_FAILED
+from .quiet_pytest import quiet_pytest
 
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 # The hook starts Guard's own Python with a fixed bootstrap and passes the package root as the
@@ -107,7 +108,8 @@ def request_proofs(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
 
     Read from the unredacted tap rows on the host that ran the case: the snapshot names the
     resolved workspace, so it can be rebuilt only where that directory exists. It mirrors the
-    hook's serialization byte for byte; a hook that changed it leaves every route unproven.
+    hook's serialization byte for byte, including the quieter pytest command the hook writes; a
+    hook that changed either leaves every route unproven.
     """
     proofs = []
     for row in rows:
@@ -129,6 +131,8 @@ def request_digest(row: dict[str, Any], *, serde: bool = False) -> str | None:
         workspace = str(Path(cwd).expanduser().resolve(strict=True))
     except (OSError, RuntimeError, ValueError):
         return None
+    # The hook writes the quieted pytest command into the snapshot it hashes.
+    tool_input = quiet_pytest(tool_input) or tool_input
     snapshot = {
         "schema": _REQUEST_SCHEMA,
         "workspace": workspace,

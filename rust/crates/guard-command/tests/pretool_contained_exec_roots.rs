@@ -221,3 +221,29 @@ fn only_claude_codes_rm_stand_in_is_looked_past() {
         }
     }
 }
+
+#[test]
+fn a_shim_retry_keeps_a_program_in_the_rm_stand_in_folder() {
+    // Past Guard's package shim, the session's next `lanectl` is the one in
+    // the stand-in's folder, which the sandbox cannot run. Only a lookup of
+    // `rm` steps past that folder, so the bundled `lanectl` behind it never
+    // answers for this run.
+    let root = fixture();
+    let shims = root.join(".hol-guard/package-shims/bin");
+    std::fs::create_dir_all(&shims).unwrap();
+    tool(&shims.join("lanectl"), "#!/bin/sh\nexit 0\n");
+    let guard = claude_rm_guard(&root, "0123456789abcdef0123456789abcdef", "lanectl");
+    let bundled = root.join(".codex/packages/standalone/releases/0.1.0-synthetic/codex-path");
+    std::fs::create_dir_all(&bundled).unwrap();
+    tool(&bundled.join("lanectl"), "#!/bin/sh\necho up\n");
+    let search_path = format!(
+        "{}:{}:{}:/usr/bin:/bin",
+        shims.display(),
+        guard.display(),
+        bundled.display()
+    );
+
+    let result = decide(&root, &search_path, "lanectl status");
+
+    assert_ne!(result.minimum_action, "sandbox-required", "{result:?}");
+}

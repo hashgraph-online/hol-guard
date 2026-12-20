@@ -50,13 +50,25 @@ pub(crate) fn launches_outside_exec_roots<'a>(
         workspace,
     ));
     let reaches = |path: &Path| path_is_within_any(path, &executable);
-    let shimless = without_package_shims(search_path, workspace);
+    // The `rm-guard` folder is stepped past only when resolving `rm`, its one
+    // stand-in. Another program found there, or behind it, keeps the PATH
+    // order the session has.
+    let shimless = without_package_shims(search_path, workspace, false);
+    let shimless_for_rm = without_package_shims(search_path, workspace, true);
     launches.into_iter().any(|(program, places)| {
         places.iter().any(|place| {
             unreachable_from(
                 program,
                 place.as_deref(),
-                (search_path, shimless.as_str(), sandbox_path.as_str()),
+                (
+                    search_path,
+                    if program == "rm" {
+                        shimless_for_rm.as_str()
+                    } else {
+                        shimless.as_str()
+                    },
+                    sandbox_path.as_str(),
+                ),
                 workspace,
                 &reaches,
             )
@@ -117,13 +129,15 @@ fn is_harness_rm_guard(entry: &Path, workspace: &Path) -> bool {
 /// Resolving past them asks the question the sandbox actually faces: which
 /// program the run reaches once the shim layer is gone. A `package-shims/bin`
 /// inside the workspace is left in place: that is a project path, not the
-/// shim layer.
-fn without_package_shims(search_path: &str, workspace: &Path) -> String {
+/// shim layer. With `rm_guard`, Claude Code's `rm` stand-in folder is left
+/// out as well; only a lookup of `rm` itself passes it.
+fn without_package_shims(search_path: &str, workspace: &Path, rm_guard: bool) -> String {
     search_path
         .split(':')
         .filter(|entry| {
             let entry = Path::new(entry);
-            !is_guard_package_shim(entry, workspace) && !is_harness_rm_guard(entry, workspace)
+            !is_guard_package_shim(entry, workspace)
+                && !(rm_guard && is_harness_rm_guard(entry, workspace))
         })
         .collect::<Vec<_>>()
         .join(":")
