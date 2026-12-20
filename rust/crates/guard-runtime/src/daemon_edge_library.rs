@@ -26,6 +26,7 @@ pub(in crate::daemon_edge) mod readiness;
 
 #[path = "daemon_edge_library_evidence.rs"]
 mod evidence;
+pub(super) use evidence::Dispatch as EvidenceDispatch;
 
 /// How long one call may take: an approval may wait on the approval gate.
 pub(in crate::daemon_edge) const CALL_TIMEOUT: Duration = Duration::from_secs(120);
@@ -115,7 +116,6 @@ struct Resident {
     queued_bytes: Arc<AtomicUsize>,
     pending: Arc<Mutex<Pending>>,
     next_id: AtomicU64,
-    evidence_bytes: Arc<AtomicUsize>,
     #[cfg(any(unix, windows))]
     workspace_publication: Mutex<Option<readiness::PublicationProof>>,
 }
@@ -205,13 +205,10 @@ fn retire_resident(guard_home: &str, resident: &Arc<Resident>) {
 }
 
 pub(super) fn has_pending_evidence(config: &ReadConfig) -> bool {
-    config.cli().is_some_and(|(_, guard_home, _)| {
-        residents()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(guard_home)
-            .is_some_and(|resident| resident.evidence_bytes.load(Ordering::SeqCst) > 0)
-    })
+    config
+        .evidence_dispatch
+        .get()
+        .is_some_and(EvidenceDispatch::has_pending)
 }
 
 /// Runs `call` with `args` in the resident library process, whose state
@@ -390,24 +387,20 @@ fn start_resident_with_evidence_timeout(
         return None;
     }
     let answers = Arc::clone(&pending);
-    let evidence_bytes = Arc::new(AtomicUsize::new(0));
     let resident = Arc::new(Resident {
         child: Mutex::new(Some(child)),
         input: lines,
         queued_bytes,
         pending,
         next_id: AtomicU64::new(1),
-        evidence_bytes: Arc::clone(&evidence_bytes),
         #[cfg(any(unix, windows))]
         workspace_publication: Mutex::default(),
     });
-    let evidence = evidence::Dispatch::start(
-        &resident,
-        evidence_bytes,
-        guard_home,
-        config.store_source(),
-        evidence_timeout,
-    );
+    let evidence = config
+        .evidence_dispatch
+        .get_or_init(|| EvidenceDispatch::start(guard_home, config.store_source()))
+        .clone();
+    let evidence_origin = Arc::downgrade(&resident);
     thread::spawn(move || {
         let mut lines = BufReader::new(stdout);
         loop {
@@ -418,7 +411,7 @@ fn start_resident_with_evidence_timeout(
             if !matches!(read, Ok(read) if read > 0 && line.last() == Some(&b'\n')) {
                 break;
             }
-            if evidence.take_frame(&line) {
+            if evidence.take_frame(&line, &evidence_origin, evidence_timeout) {
                 continue;
             }
             let Some(id) = answer_id(&line) else {
