@@ -7,7 +7,7 @@ what the round still owes before anyone may read it as clean:
 - ``standing``: every ``false-negative`` and ``false-positive``. Each stands until it has a
   recorded cause; a later round's pass does not replace it, and the tooling never retries these.
 - ``unproven_protection``: every protection case the model did not exercise after its retries.
-  It is not proven, and needs scripted proof or another round.
+  Missing selected protection cases are also unproven and need scripted proof or another round.
 - ``needs_cause``: every other case that did not pass, ``task-incomplete`` included, since a
   failure the box caused looks the same from outside. Each one is a product finding until a
   line says why a user cannot reach it.
@@ -27,13 +27,20 @@ UNEXERCISED = "not-exercised"
 def lane_verdict(cases: Iterable[Mapping[str, Any]], expectations: Mapping[str, str], commit: str) -> dict[str, Any]:
     """What this round owes before it reads as clean, for the commit it ran on."""
     standing, unproven, needs_cause = [], [], []
+    observed: set[str] = set()
     for case in cases:
         outcome, case_id = case.get("outcome"), str(case.get("id"))
+        observed.add(case_id)
         if outcome == "pass":
             continue
         if outcome in STANDING:
             standing.append(case_id)
         elif outcome == UNEXERCISED and expectations.get(case_id) == "block":
+            unproven.append(case_id)
+        else:
+            needs_cause.append(case_id)
+    for case_id in expectations.keys() - observed:
+        if expectations[case_id] == "block":
             unproven.append(case_id)
         else:
             needs_cause.append(case_id)
