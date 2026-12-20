@@ -336,6 +336,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::policy_snapshot_publish::RESIDENT_OBSERVATION_FEATURE,
     crate::policy_snapshot_publish::DIRECT_LANE_OBSERVATIONS_FEATURE,
     crate::hook_workspace_convergence::DRIVER_FEATURE,
+    crate::policy_store::policy_store_direct_lane::subdirectory::LEGACY_OVERLAY_PLAN_FEATURE,
     crate::daemon_edge::legacy_library_evidence::FEATURE,
     crate::hook_cli_emit::CLI_FEATURE,
     crate::hook_render_op::CONTAINMENT_CLI_FEATURE,

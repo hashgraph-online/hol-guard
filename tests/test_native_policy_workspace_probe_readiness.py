@@ -267,7 +267,7 @@ def test_deferred_subdirectory_whose_probe_misses_its_budget_keeps_its_proven_an
     def later_probes_miss(*_args: object, **_kwargs: object) -> object:
         # Fixed results keep the deferred state independent of how fast the
         # resident answers on this host.
-        result = "directory_and_ancestors" if not calls else None
+        result = frozenset({"settled_ancestor", "acknowledged_snapshot"}) if not calls else None
         calls.append(result)
         return result
 
@@ -281,7 +281,7 @@ def test_deferred_subdirectory_whose_probe_misses_its_budget_keeps_its_proven_an
             snapshot = worker.prepare_workspace_policy(nested, deadline=time.monotonic() + 3.0)
             assert snapshot is not None, "the hook keeps the ACK that already covers its workspace"
             assert time.monotonic() - started < 1.0, "a missed probe must not wait for a publish"
-        assert calls[0] == "directory_and_ancestors"
+        assert calls[0] == frozenset({"settled_ancestor", "acknowledged_snapshot"})
         assert set(calls[1:]) == {None}
         with publisher._condition:
             assert nested in publisher._deferred_workspace_paths
@@ -300,8 +300,8 @@ def test_deferred_subdirectory_that_gains_an_overlay_after_a_missed_probe_waits_
     monkeypatch.setattr(worker_module, "get_native_policy_snapshot_publisher", lambda store: publisher)
     nested = existing / "src"
     nested.mkdir()
-    answers = iter(["directory_and_ancestors", None, "unproven"])
-    monkeypatch.setattr(readiness, "_workspace_overlay_readiness", lambda *_a, **_k: next(answers, "unproven"))
+    answers = iter([frozenset({"settled_ancestor", "acknowledged_snapshot"}), None, frozenset()])
+    monkeypatch.setattr(readiness, "_workspace_overlay_readiness", lambda *_a, **_k: next(answers, frozenset()))
 
     assert publisher.register_workspace(nested)
     with publisher._condition:

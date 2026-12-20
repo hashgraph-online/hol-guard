@@ -62,6 +62,8 @@ Keep outage rendering read-only across runtime versions. Deliver activity throug
 
 Earlier readiness protocols must share the Rust workspace driver when the installed runtime provides it. The library sends current publisher observations and returns readiness facts in the caller's protocol. The driver confirms current workspace coverage before returning a binding and continues within the original deadline if the publisher withdraws an ACK while preparing its reply. If the driver reply is lost, the library can only reuse independently verified coverage within that same deadline.
 
+For older residents that report only overlay readiness, Rust translates the request-bound observation into the current ACK reuse conditions. An explicit malformed plan or a translation that misses the original probe deadline cannot establish reuse.
+
 The same Rust publication planner handles retries and renewals from the resident and from a verified standalone runtime. Retry receipts apply only to the current publication attempt. During a resident outage, the standalone renderer returns the final harness response and withholds structured destinations that lack a trusted policy binding.
 
 Rust renders containment review receipts through the selected resident or the manifest-verified bundled helper. Both preserve the review marker on a refused action so the contained sink can re-ask with the issued call. If both renderers fail, the current call remains denied and no approval is queued.

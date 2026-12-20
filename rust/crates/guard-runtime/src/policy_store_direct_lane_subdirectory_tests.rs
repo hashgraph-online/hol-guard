@@ -2,7 +2,7 @@ use super::super::tests::{binding, fixture, push, write_current_ack, Fixture};
 use super::super::{DirectLaneDefer, DIRECT_LANE_ACK_DIRECTORY, DIRECT_LANE_ACK_FILE_NAME};
 use super::WorkspaceOverlayReadiness::{DirectoryAndAncestors, DirectoryOnly, Unproven};
 use super::{
-    evaluate_workspace_overlay_readiness, registration_probe_from_reply,
+    evaluate_workspace_overlay_readiness, legacy_overlay_plan, registration_probe_from_reply,
     workspace_overlay_readiness, WorkspaceOverlayReadinessRequest, REQUEST_SCHEMA, RESULT_SCHEMA,
 };
 use serde_json::json;
@@ -43,8 +43,16 @@ fn workspace_registration_probe_binds_the_reply_and_obeys_its_deadline() {
     reply["request_id"] = json!("another-request");
     assert!(convert(&reply, deadline).is_none());
     reply["request_id"] = json!(request.request_id);
+    reply["readiness"] = json!("directory_and_ancestors");
     reply["reuse_with"] = json!(["unknown-basis"]);
     assert!(convert(&reply, deadline).is_none());
+    reply["reuse_with"] = serde_json::Value::Null;
+    assert!(convert(&reply, deadline).is_none());
+    reply.as_object_mut().unwrap().remove("reuse_with");
+    assert_eq!(
+        convert(&reply, deadline).unwrap()["reuse_with"],
+        json!(["settled_ancestor", "acknowledged_snapshot"])
+    );
 }
 
 /// A bound lane whose settled workspaces are `bound`, each a directory under
@@ -156,6 +164,25 @@ fn publisher_overlay_response_names_the_eligible_ack_bases() {
     let result = response();
     assert_eq!(result["reuse_with"], json!([]));
     assert_eq!(result["readiness"], json!("unproven"));
+}
+
+#[test]
+fn legacy_overlay_plan_preserves_each_resident_observation_and_request_id() {
+    for (readiness, expected) in [
+        ("directory_only", json!(["settled_ancestor"])),
+        (
+            "directory_and_ancestors",
+            json!(["settled_ancestor", "acknowledged_snapshot"]),
+        ),
+        ("unproven", json!([])),
+    ] {
+        let request = json!({"request_id": "old-probe", "readiness": readiness});
+        let answer = legacy_overlay_plan(request.to_string().as_bytes()).unwrap();
+        assert_eq!(answer["reuse_with"], expected);
+        assert_eq!(answer["schema"], RESULT_SCHEMA);
+        assert_eq!(answer["request_id"], "old-probe");
+    }
+    assert!(legacy_overlay_plan(br#"{"request_id":"old-probe","readiness":"unknown"}"#).is_err());
 }
 
 #[test]

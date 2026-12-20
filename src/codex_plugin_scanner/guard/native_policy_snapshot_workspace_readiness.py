@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from .mdm.runtime_request import runtime_answer
 from .native_context import ensure_resident_prerequisite
 from .native_execution import _resident_request
 from .native_runtime import native_runtime_status
@@ -21,11 +22,10 @@ if TYPE_CHECKING:
 _OVERLAY_READINESS_BUDGET_SECONDS = 0.15
 _SETTLED_ANCESTOR = "settled_ancestor"
 _ACKNOWLEDGED_SNAPSHOT = "acknowledged_snapshot"
-_LEGACY_REUSE_BASES = {
-    "directory_only": frozenset({_SETTLED_ANCESTOR}),
-    "directory_and_ancestors": frozenset({_SETTLED_ANCESTOR, _ACKNOWLEDGED_SNAPSHOT}),
-}
-_REUSE_BASES = _LEGACY_REUSE_BASES["directory_and_ancestors"]
+_REUSE_BASES = frozenset({_SETTLED_ANCESTOR, _ACKNOWLEDGED_SNAPSHOT})
+_LEGACY_OVERLAY_PLAN_FEATURE = "native-hook-workspace-overlay-plan-v1"
+_LEGACY_OVERLAY_PLAN_COMMAND = "hook-workspace-overlay-plan"
+_RESULT_SCHEMA = "guard-hook-workspace-overlay-readiness-result.v1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,7 +86,7 @@ def _workspace_overlay_readiness(
             guard_home=guard_home,
             timeout_seconds=timeout_seconds,
             required_feature="hook-workspace-overlay-readiness-v1",
-            response_schema="guard-hook-workspace-overlay-readiness-result.v1",
+            response_schema=_RESULT_SCHEMA,
             record_resilience=False,
             status=status,
         )
@@ -95,9 +95,36 @@ def _workspace_overlay_readiness(
     if not result or result.get("request_id") != request_id:
         return None
     if "reuse_with" not in result:
-        return result.get("readiness") or frozenset()
+        result = _legacy_overlay_plan(result.get("readiness"), request_id, probe_deadline)
+        if result is None:
+            return frozenset()
     # An answered probe with a malformed plan clears previously proved coverage.
-    return _decode_reuse_bases(result["reuse_with"]) or frozenset()
+    return _decode_reuse_bases(result.get("reuse_with")) or frozenset()
+
+
+def _legacy_overlay_plan(readiness: object, request_id: str, deadline: float) -> dict[str, object] | None:
+    if not isinstance(readiness, str) or len(readiness) > 32 or time.monotonic() >= deadline:
+        return None
+    try:
+        result = runtime_answer(
+            _LEGACY_OVERLAY_PLAN_FEATURE,
+            _LEGACY_OVERLAY_PLAN_COMMAND,
+            {"request_id": request_id, "readiness": readiness},
+            output_limit=512,
+            deadline=deadline,
+            allow_bundled_helper=True,
+        )
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return None
+    if (
+        result is None
+        or result.get("schema") != _RESULT_SCHEMA
+        or result.get("status") != "ok"
+        or result.get("request_id") != request_id
+        or time.monotonic() >= deadline
+    ):
+        return None
+    return result
 
 
 def _readiness_or_last_proven(publisher: NativePolicySnapshotPublisher, candidate: Path, readiness: object) -> object:
@@ -348,8 +375,6 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
         """Apply the returned reuse conditions to the current publisher state."""
 
         publisher = cast("NativePolicySnapshotPublisher", self)
-        if isinstance(readiness, str):
-            readiness = _LEGACY_REUSE_BASES.get(readiness)
         if not isinstance(readiness, frozenset):
             return False
         return (_ACKNOWLEDGED_SNAPSHOT in readiness and publisher._acked and publisher._snapshot is not None) or (

@@ -363,7 +363,7 @@ def test_deferred_subdirectory_that_gains_an_overlay_while_probes_miss_triggers_
     publisher, _resident, existing = _published(tmp_path, monkeypatch)
     nested = existing / "src"
     nested.mkdir()
-    answers = iter(["directory_and_ancestors"])
+    answers = iter([frozenset({"settled_ancestor", "acknowledged_snapshot"})])
     monkeypatch.setattr(readiness, "_workspace_overlay_readiness", lambda *_a, **_k: next(answers, None))
     try:
         assert publisher.register_workspace(nested)

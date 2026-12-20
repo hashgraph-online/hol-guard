@@ -28,6 +28,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub(crate) const WORKSPACE_OVERLAY_READINESS_FEATURE: &str = "hook-workspace-overlay-readiness-v1";
+pub(crate) const LEGACY_OVERLAY_PLAN_FEATURE: &str = "native-hook-workspace-overlay-plan-v1";
+pub(crate) const LEGACY_OVERLAY_PLAN_COMMAND: &str = "hook-workspace-overlay-plan";
 const REQUEST_SCHEMA: &str = "guard-hook-workspace-overlay-readiness-request.v1";
 const RESULT_SCHEMA: &str = "guard-hook-workspace-overlay-readiness-result.v1";
 const REGISTRATION_PROBE_WAIT: Duration = Duration::from_millis(150);
@@ -40,7 +42,7 @@ pub(crate) struct WorkspaceOverlayReadinessRequest {
     workspace: String,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum WorkspaceOverlayReadiness {
     Unproven,
@@ -48,7 +50,7 @@ enum WorkspaceOverlayReadiness {
     DirectoryAndAncestors,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum WorkspaceAckBasis {
     SettledAncestor,
@@ -69,11 +71,46 @@ impl WorkspaceOverlayReadiness {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LegacyOverlayPlanRequest {
+    request_id: String,
+    readiness: WorkspaceOverlayReadiness,
+}
+
+/// Translate the selected resident's observation without probing the filesystem again.
+pub(crate) fn legacy_overlay_plan(input: &[u8]) -> Result<serde_json::Value, String> {
+    let invalid = || "native_workspace_overlay_readiness_invalid".to_owned();
+    if input.len() > 512 {
+        return Err(invalid());
+    }
+    let request: LegacyOverlayPlanRequest = serde_json::from_slice(input).map_err(|_| invalid())?;
+    if request.request_id.is_empty() || request.request_id.len() > 128 {
+        return Err(invalid());
+    }
+    Ok(json!({
+        "schema": RESULT_SCHEMA,
+        "status": "ok",
+        "request_id": request.request_id,
+        "reuse_with": request.readiness.reuse_with(),
+    }))
+}
+
+#[derive(Deserialize)]
 struct RegistrationProbeReply {
     schema: String,
     status: String,
     request_id: String,
-    reuse_with: Vec<WorkspaceAckBasis>,
+    #[serde(default, deserialize_with = "present_reuse_with")]
+    reuse_with: Option<Vec<WorkspaceAckBasis>>,
+    #[serde(default)]
+    readiness: serde_json::Value,
+}
+
+fn present_reuse_with<'de, D>(deserializer: D) -> Result<Option<Vec<WorkspaceAckBasis>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Vec::deserialize(deserializer).map(Some)
 }
 
 /// Read the publisher's overlay evidence through an already running resident.
@@ -123,6 +160,13 @@ fn registration_probe_from_reply(
     deadline: Instant,
 ) -> Option<serde_json::Value> {
     let reply: RegistrationProbeReply = serde_json::from_slice(reply).ok()?;
+    let reuse_with = match reply.reuse_with {
+        Some(bases) => bases,
+        None => serde_json::from_value::<WorkspaceOverlayReadiness>(reply.readiness)
+            .ok()?
+            .reuse_with()
+            .to_vec(),
+    };
     (Instant::now() < deadline
         && reply.schema == RESULT_SCHEMA
         && reply.status == "ok"
@@ -131,7 +175,7 @@ fn registration_probe_from_reply(
             json!({
                 "workspace": request.workspace,
                 "observed_at_unix_ns": observed_at_unix_ns,
-                "reuse_with": reply.reuse_with,
+                "reuse_with": reuse_with,
             })
         })
 }

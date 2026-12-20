@@ -11,6 +11,7 @@ use crate::{
 
 pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
     use crate::daemon_edge::legacy_library_evidence as relay;
+    use crate::policy_store::policy_store_direct_lane::subdirectory as workspace_overlay;
     if let [command, flag, guard_home, separator, argv @ ..] = args {
         if command == relay::COMMAND && flag == "--guard-home" && separator == "--" {
             return Some(relay::run(guard_home, argv));
@@ -99,6 +100,12 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
             read_stdin_bounded()
                 .and_then(|bytes| crate::hook_render_op::containment_cli(&bytes))
                 .and_then(|bytes| write_bytes_response(&bytes)),
+        );
+    }
+    if command == workspace_overlay::LEGACY_OVERLAY_PLAN_COMMAND {
+        return Some(
+            read_stdin_bounded()
+                .and_then(|bytes| write_json(&workspace_overlay::legacy_overlay_plan(&bytes)?)),
         );
     }
     if command == crate::continuation_claim_wait::COMMAND {
