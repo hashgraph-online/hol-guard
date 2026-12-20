@@ -11,6 +11,7 @@ use crate::{
 
 pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
     use crate::daemon_edge::legacy_library_evidence as relay;
+    use crate::hook_watch_posture::resident_confirmation;
     use crate::policy_store::policy_store_direct_lane::subdirectory as workspace_overlay;
     if let [command, flag, guard_home, separator, argv @ ..] = args {
         if command == relay::COMMAND && flag == "--guard-home" && separator == "--" {
@@ -100,6 +101,12 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
             read_stdin_bounded()
                 .and_then(|bytes| crate::hook_render_op::containment_cli(&bytes))
                 .and_then(|bytes| write_bytes_response(&bytes)),
+        );
+    }
+    if command == resident_confirmation::PROBE_COMMAND {
+        return Some(
+            read_stdin_bounded()
+                .and_then(|bytes| write_json(&resident_confirmation::probe(&bytes)?)),
         );
     }
     if command == crate::resident_hook_handoff::COMMAND {

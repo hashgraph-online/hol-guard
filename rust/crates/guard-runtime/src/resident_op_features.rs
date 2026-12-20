@@ -354,6 +354,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::hook_watch_posture::POSTURE_COMMIT_FEATURE,
     crate::hook_watch_posture::POSTURE_RETIREMENT_PLAN_FEATURE,
     crate::hook_watch_posture::POSTURE_RESIDENT_CONFIRMATION_FEATURE,
+    crate::hook_watch_posture::resident_confirmation::PROBE_FEATURE,
     "native-business-policy-retained-floor-v1",
     "native-business-policy-document-compile-v1",
     "native-removal-evidence-v1",

@@ -50,6 +50,7 @@ def test_native_posture_commit_requires_the_persisted_override_receipt(tmp_path,
         assert json.loads(input_text) == {
             "guard_home": str(tmp_path),
             "generation": 11,
+            "resident_confirmation": {"resident_generation": 7},
             "policy_digest": "b" * 64,
             "postures": {
                 "harness_postures": postures,
@@ -63,7 +64,13 @@ def test_native_posture_commit_requires_the_persisted_override_receipt(tmp_path,
         return response
 
     monkeypatch.setattr(posture_sidecar, "_run_native_process", native_process)
-    options = dict(generation=11, policy_digest="b" * 64, postures=postures, watch_ends=watch_ends)
+    options = dict(
+        generation=11,
+        policy_digest="b" * 64,
+        postures=postures,
+        watch_ends=watch_ends,
+        resident_confirmation={"resident_generation": 7},
+    )
     assert posture_sidecar.commit_native_harness_postures(runtime, tmp_path, **options) == postures
     response = '{"harness_postures":{}}'
     with pytest.raises(NativePolicySnapshotError, match="native_policy_snapshot_posture_commit_failed"):
@@ -409,7 +416,14 @@ def test_legacy_posture_commit_requires_a_verified_bundled_runtime(
         capabilities=SimpleNamespace(features=features),
     )
     monkeypatch.setattr(posture_sidecar, "native_bundled_helper_status", lambda **_kw: status)
-    assert posture_sidecar.posture_commit_runtime(tmp_path / "previous-runtime", ()) == (runtime, True)
+    previous = tmp_path / "previous-runtime"
+    assert posture_sidecar.posture_commit_runtime(previous, features) == previous
+    assert posture_sidecar.posture_commit_runtime(previous, ()) == runtime
+    assert posture_sidecar.posture_commit_runtime(previous, features[:1]) == runtime
+    status.capabilities.features = features[:1]
+    with pytest.raises(NativePolicySnapshotError, match="native_policy_snapshot_runtime_unavailable"):
+        posture_sidecar.posture_commit_runtime(previous, features[:1])
+    status.capabilities.features = features
     status.compatible = False
     with pytest.raises(NativePolicySnapshotError, match="native_policy_snapshot_runtime_unavailable"):
         posture_sidecar.posture_commit_runtime(tmp_path / "previous-runtime", ())

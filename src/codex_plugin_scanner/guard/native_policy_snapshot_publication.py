@@ -276,7 +276,7 @@ class NativePolicySnapshotPublicationMixin:
             evidence_owned = publisher.direct_evidence_bound() and EVIDENCE_BATCH_FEATURE in features
             bound_postures = valid_harness_postures(config.get(HARNESS_POSTURES_BINDING_KEY))
             bound_watch_ends = signed_watch_ends(bound_postures, publisher._compiled_watch_ends)
-            posture_runtime, native_resident_confirmation = posture_commit_runtime(identity.path, features)
+            posture_runtime = posture_commit_runtime(identity.path, features)
             # A posture-only change keeps the materialized generation. Move
             # past the sidecar's, so a publish that stops before the new
             # sidecar is written leaves the old one bound to nothing.
@@ -460,30 +460,12 @@ class NativePolicySnapshotPublicationMixin:
                         raise NativePolicySnapshotError("native_business_source_binding_changed")
                     # Bind the ACK to the resident observed before publication,
                     # after publication, and at the barrier commit point.
-                    resident_confirmation: dict[str, object] | None = None
-                    if native_resident_confirmation:
-                        resident_confirmation = {
-                            "before": resident_fingerprint_before,
-                            "observed": resident_fingerprint,
-                            "directory": resident_directory_fingerprint,
-                            "resident_generation": resident_generation,
-                        }
-                    else:
-                        confirmed = publisher._confirm_resident_fingerprint(
-                            resident_fingerprint_before,
-                            resident_fingerprint,
-                            resident_generation,
-                            resident_directory_fingerprint,
-                        )
-                        if confirmed is None and not (
-                            snapshot.get("mode") == "observe"
-                            and _publisher_api()._same_resident_paths(resident_fingerprint_before, resident_fingerprint)
-                            and publisher._resident_fingerprint_matches_generation(
-                                resident_fingerprint, resident_generation
-                            )
-                        ):
-                            publisher._acked = False
-                            raise NativePolicySnapshotError("native_policy_snapshot_resident_changed")
+                    resident_confirmation: dict[str, object] = {
+                        "before": resident_fingerprint_before,
+                        "observed": resident_fingerprint,
+                        "directory": resident_directory_fingerprint,
+                        "resident_generation": resident_generation,
+                    }
                     generation = cast(int, snapshot["generation"])
                     policy_digest = cast(str, snapshot["policy_digest"])
                     try:

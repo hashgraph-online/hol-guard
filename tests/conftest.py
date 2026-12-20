@@ -711,9 +711,17 @@ def simulated_native_posture_transport(monkeypatch: pytest.MonkeyPatch) -> None:
     """Model the posture receipts in tests whose synthetic resident only returns in-memory ACKs."""
     from codex_plugin_scanner.guard import native_policy_snapshot_publication as publication
 
-    monkeypatch.setattr(publication, "posture_commit_runtime", lambda path, _features: (path, False))
+    from .native_resident_confirmation_support import resident_confirmed
+
+    def commit(_path, home, *, postures, resident_confirmation, **_kwargs):
+        samples = resident_confirmation["before"] or resident_confirmation["observed"]
+        if samples and not resident_confirmed(home, **resident_confirmation):
+            raise publication.NativePolicySnapshotError("native_policy_snapshot_resident_changed")
+        return postures
+
+    monkeypatch.setattr(publication, "posture_commit_runtime", lambda path, _features: path)
     monkeypatch.setattr(publication, "sidecar_generation_to_retire", lambda *_a, **_kw: None)
-    monkeypatch.setattr(publication, "commit_native_harness_postures", lambda *_a, postures, **_kw: postures)
+    monkeypatch.setattr(publication, "commit_native_harness_postures", commit)
 
 
 @pytest.fixture

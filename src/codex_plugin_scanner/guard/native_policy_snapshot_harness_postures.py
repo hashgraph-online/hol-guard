@@ -40,20 +40,21 @@ POSTURE_RESIDENT_CONFIRMATION_FEATURE = "native-policy-snapshot-resident-confirm
 _MAX_SIDECAR_BYTES = 16 * 1024
 
 
-def posture_commit_runtime(runtime_path: Path, features: Collection[str]) -> tuple[Path, bool]:
+def posture_commit_runtime(runtime_path: Path, features: Collection[str]) -> Path:
     """Resolve sidecar publication without changing the selected resident."""
-    if POSTURE_COMMIT_FEATURE in features:
-        return runtime_path, POSTURE_RESIDENT_CONFIRMATION_FEATURE in features
+    required = {POSTURE_COMMIT_FEATURE, POSTURE_RESIDENT_CONFIRMATION_FEATURE}
+    if required.issubset(features):
+        return runtime_path
     status = native_bundled_helper_status(deadline_monotonic=time.monotonic() + _PUBLISH_TIMEOUT_SECONDS)
     if (
         not status.available
         or not status.compatible
         or status.identity is None
         or status.capabilities is None
-        or POSTURE_COMMIT_FEATURE not in status.capabilities.features
+        or not required.issubset(status.capabilities.features)
     ):
         raise NativePolicySnapshotError("native_policy_snapshot_runtime_unavailable")
-    return status.identity.path, POSTURE_RESIDENT_CONFIRMATION_FEATURE in status.capabilities.features
+    return status.identity.path
 
 
 def valid_harness_postures(value: object) -> dict[str, str]:
@@ -137,9 +138,9 @@ def commit_native_harness_postures(
     policy_digest: str,
     postures: dict[str, str],
     watch_ends: WatchEnds,
-    resident_confirmation: dict[str, object] | None = None,
+    resident_confirmation: dict[str, object],
 ) -> dict[str, str]:
-    """Commit the postures after the publisher has rechecked its ACK."""
+    """Have Rust confirm the resident and commit the postures under one lock."""
     deadline = time.monotonic() + _PUBLISH_TIMEOUT_SECONDS
     fields: dict[str, object] = {
         "guard_home": str(guard_home.absolute()),
@@ -151,8 +152,7 @@ def commit_native_harness_postures(
             "watch_ends_at_us": watch_ends[0],
         },
     }
-    if resident_confirmation is not None:
-        fields["resident_confirmation"] = resident_confirmation
+    fields["resident_confirmation"] = resident_confirmation
     output = _run_native_process(
         runtime_path,
         ("policy-snapshot-commit-postures", "--stdin"),

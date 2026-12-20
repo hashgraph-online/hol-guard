@@ -48,7 +48,7 @@ def test_resident_fingerprint_mismatch_enters_bounded_retry_backoff(
     monkeypatch.setattr(
         publisher_module,
         "_publish_snapshot_v3",
-        lambda **_kwargs: ({}, 2),
+        lambda **_kwargs: ({"generation": 2, "policy_digest": "a" * 64}, 2),
     )
     monkeypatch.setattr(publisher, "_compiled_command_extensions", lambda: {})
     try:
@@ -90,7 +90,9 @@ def test_run_loop_backs_off_after_resident_mismatch_at_expired_deadline(
         lambda **_: (_status().identity, None, b"key", {}, {}, lambda **_kwargs: b"unused"),
     )
     monkeypatch.setattr(publisher, "_compiled_command_extensions", lambda: {})
-    monkeypatch.setattr(publisher_module, "_publish_snapshot_v3", lambda **_kwargs: ({}, 2))
+    monkeypatch.setattr(
+        publisher_module, "_publish_snapshot_v3", lambda **_kwargs: ({"generation": 2, "policy_digest": "a" * 64}, 2)
+    )
 
     class StopAfterResidentRetry:
         def __init__(self) -> None:

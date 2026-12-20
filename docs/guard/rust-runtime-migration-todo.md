@@ -14,6 +14,8 @@ Deliver the remaining work in one pull request. Group local commits into tested 
 - [ ] Finish moving workspace registration out of the Python publisher. Rust sequences registration, ACK waits, and retries. Its overlay response binds the workspace, eligible ancestor prefixes, snapshot eligibility and watched files. The bundled helper can translate an older resident's observation within the original deadline. The publisher still checks these keys against live state and maintains the deferred cache.
 - [x] Remove the Python readers for persisted hook ACKs, retained snapshot authority, and signed posture overrides. Use the selected Rust reader or the manifest-verified bundled reader within the original deadline. Retain independent fixture decoders under `tests/python_oracles`.
 - [x] Retire the Python posture sidecar reader and writer. Rust plans retirement and commits postures for earlier selected runtimes. The installed bundled writer reproduced the sidecar for an ACK from the previous stable runtime, including its Watch deadline.
+- [x] Require Rust resident confirmation inside the posture commit and use a scoped Rust generation probe for lost consumer replies. Python still watches for changes that schedule another publication.
+- [x] Use Rust workspace composition for older publishers and store schemas. Pass observed choices to the verified composer without loading workspace files in Python. Keep the original Pi vectors as fixed parity evidence after retiring the obsolete recorder.
 - [ ] Verify posture retirement and publication on the final mixed-version package. A posture change must retire the old Watch generation even if the new sidecar is never written.
 - [x] Move publication retry and resident revival planning into Rust. The installed Rust helper handles recovery and renewal when an earlier runtime is selected. The publisher releases the failed attempt's readiness lease before requesting a plan and discards results invalidated by a newer attempt. Without a plan it schedules a short poll and leaves the resident alone.
 - [x] Require a Rust plan to provide the mode for a replacement policy binding. If an earlier resident omits the mode, the verified Rust planner can answer within the original deadline. A missing or unknown mode cannot authorize a refresh.
@@ -73,9 +75,7 @@ lease while the evidence ACK was live. After shutdown the ACK was gone
 and any remaining lease file was unlocked. Repeat both checks on the
 combined candidate.
 
-The Apple Silicon wheel at `0491585e66` passed 279 of 280 installed tests
-on the first run. One final-spend test could not acquire the command
-control fence. All three tests in that file passed on an isolated rerun.
+The Apple Silicon wheel at `2894d8c85a` passed all 361 installed tests.
 With the earlier runtime selected, the bundled Rust helper projected all
 six deferred handoffs without changing runtime selection.
 All 1,292 Guard Python modules matched the source tree. All 27 contract
