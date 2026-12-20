@@ -2,6 +2,8 @@ import { useState } from "react";
 import { HiMiniCommandLine, HiMiniComputerDesktop } from "react-icons/hi2";
 import type { AgentNetworkAgent } from "./guard-api";
 import { ambiguousLabels } from "./network-choice-labels";
+import { harnessDisplayName } from "./approval-center-utils";
+import { localName } from "./network-app-checks";
 
 const providerLabels = new Map([
   ["api", "API"], ["muse", "Muse"], ["grok", "Grok"], ["openclaw", "OpenClaw"], ["dot", "Dot"],
@@ -10,7 +12,7 @@ const providerLabels = new Map([
 function rosterLabels(members: AgentNetworkAgent[]) {
   const labels = new Map<string, string>();
   for (const agent of members) {
-    const provider = providerLabels.get(agent.provider) ?? agent.provider;
+    const provider = agent.state === "local" ? localName(agent.provider, harnessDisplayName(agent.provider)) : providerLabels.get(agent.provider) ?? agent.provider;
     const label = agent.display_name + " · " + provider;
     labels.set(agent.agent_id, label);
   }
@@ -23,6 +25,7 @@ function rosterLabels(members: AgentNetworkAgent[]) {
 }
 
 function pairingLabel(agent: AgentNetworkAgent) {
+  if (agent.state === "local") return "Added on this device";
   if (agent.state === "paused") return "Paused";
   if (agent.state === "paired") return "Key paired";
   return "Verification pending";
@@ -109,7 +112,7 @@ export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd
       </li>)}
       </ul>
     </> : <Connection agent={current} label={label} />}
-    <details key={current.agent_id + ":" + current.fingerprint_prefix} className="text-sm text-brand-dark">
+    {current.state === "local" ? <p className="text-sm">Open Agents to review shared notes for this app. Each project needs your permission.</p> : <details key={current.agent_id + ":" + current.fingerprint_prefix} className="text-sm text-brand-dark">
       <summary className="cursor-pointer break-all font-semibold">Pairing details for <bdi>{label}</bdi></summary>
       <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 break-all">
         <dt>Agent ID</dt><dd>{current.agent_id}</dd>
@@ -117,6 +120,6 @@ export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd
         <dt>Key prefix</dt><dd>{current.fingerprint_prefix}</dd>
       </dl>
       <p className="mt-3 text-slate-700">Capabilities not checked. Pairing confirms the key only. Names and providers are labels.</p>
-    </details>
+    </details>}
   </>;
 }

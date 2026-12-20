@@ -39,8 +39,9 @@ from .connector_fixtures import CONNECTOR_PROFILE
 from .fixtures import create_run_root
 from .harness_suite import lane_catalog
 from .interruptions import reissue_round_trips
+from .outbox_cases import OUTBOX_CASES
 from .parallel import run_scheduled, terminate_as_exit, validate_jobs
-from .scripted_lane import HOST_DRIVER, SCRIPTED_DRIVER, SCRIPTED_HARNESS
+from .scripted_lane import HOST_DRIVER, SCRIPTED_DRIVER, SCRIPTED_FAILURE_DIAGNOSTICS, SCRIPTED_HARNESS
 
 SCHEMA = "hol.guard-gauntlet.scripted.v1"
 KNOWN_GAPS_SCHEMA = "hol.guard-gauntlet.scripted-known-gaps.v1"
@@ -64,6 +65,25 @@ def scripted_catalog() -> tuple[Scenario, ...]:
         and not is_browser_case(s)
         and CONNECTOR_PROFILE not in s.profiles
     )
+
+
+def _attempt_diagnostics(
+    result: dict[str, Any] | None, driver: str, attempt: int
+) -> list[dict[str, Any]]:
+    """Retain only fixture-reported diagnostic codes, never tool output."""
+    if driver not in (SCRIPTED_DRIVER, HOST_DRIVER) or attempt not in (1, 2):
+        return []
+    rows = []
+    for command in (result or {}).get("scripted", []):
+        index = command.get("index")
+        if type(index) is not int or index < 0:
+            continue
+        diagnostic = command.get("diagnostic")
+        if diagnostic in SCRIPTED_FAILURE_DIAGNOSTICS:
+            rows.append(
+                {"driver": driver, "attempt": attempt, "command_index": index, "diagnostic": diagnostic}
+            )
+    return rows
 
 
 def command_differential(guarded: list[dict[str, Any]], host: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -406,16 +426,26 @@ def run_scripted_suite(
 
     shared = [unit for unit in units if not runs_alone(unit[0])]
     alone = [unit for unit in units if runs_alone(unit[0])]
+    ordered = shared + alone
+    diagnostics: dict[str, list[dict[str, Any]]] = {}
+
+    def retain_diagnostics(index: int, result: dict[str, Any] | None, attempt: int) -> None:
+        scenario, driver = ordered[index]
+        if scenario.id in OUTBOX_CASES:
+            diagnostics.setdefault(scenario.id, []).extend(_attempt_diagnostics(result, driver, attempt))
+
     with terminate_as_exit():
         results = run_scheduled(shared, jobs=jobs, spawn=spawn, worker_died=died)
         results += run_scheduled(alone, jobs=1, spawn=spawn, worker_died=died)
+        for index, result in enumerate(results):
+            retain_diagnostics(index, result, 1)
         again = [index for index, result in enumerate(results) if harness_failed(result)]
         if again:
             for driver in (SCRIPTED_DRIVER, HOST_DRIVER):
                 (root / "retry" / driver).mkdir(mode=0o700, parents=True, exist_ok=True)
-            ordered = shared + alone
             rerun = run_scheduled([ordered[i] for i in again], jobs=1, spawn=respawn, worker_died=died)
             for index, result in zip(again, rerun, strict=True):
+                retain_diagnostics(index, result, 2)
                 results[index] = result
     retried = sorted({(shared + alone)[index][0].id for index in again})
     runs: dict[tuple[str, str], dict[str, Any]] = {}
@@ -436,6 +466,8 @@ def run_scripted_suite(
         else:
             row["routes"] = [entry.get("route") for entry in guarded.get("scripted", [])]
             row["exits"] = [entry.get("exit") for entry in guarded.get("scripted", [])]
+        if row["outcome"] != "pass" and diagnostics.get(scenario.id):
+            row["attempt_diagnostics"] = diagnostics[scenario.id]
         cases.append(row)
     report_broker_routes(workdir, {case["id"] for case in cases if case["outcome"] != "pass"})
     report = {

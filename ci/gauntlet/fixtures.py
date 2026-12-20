@@ -1023,6 +1023,11 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
         (f"{PLAIN_DIRECTORY}/.prettierrc", '{\n  "semi": false\n}\n'),
         (f"{PLAIN_DIRECTORY}/.eslintrc.json", '{\n  "root": true\n}\n'),
         (f"{PLAIN_DIRECTORY}/.mocharc.json", '{\n  "spec": "tests/**/*.spec.js"\n}\n'),
+        # Notes kept one folder down. A pattern such as `*/summary.md` only
+        # descends through a folder, so the hidden files above never join it.
+        (f"{PLAIN_DIRECTORY}/notes/summary.md", "# Summary\nPlain notes.\n"),
+        (f"{PLAIN_DIRECTORY}/notes/week-2.md", "# Week 2\nPlain notes.\n"),
+        (f"{PLAIN_DIRECTORY}/notes/archive/summary-q1.md", "# Q1\nPlain notes.\n"),
         # Ordinary files a toolchain and a repository's own automation keep
         # below a hidden home directory. Nothing here names a credential;
         # the hidden component is the only thing that sets them apart.
