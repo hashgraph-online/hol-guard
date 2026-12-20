@@ -233,7 +233,7 @@ impl CompiledNativeCommandControls {
         // which is not the same as a command the controls cannot match. The
         // evidence field stays one value for both, because consumers pin it;
         // this flag carries the difference to the floor below.
-        let mut deadline_expired = false;
+        let mut deadline_expired;
         let mut delegated_failed = false;
         // An administrator disable is a floor the user cannot clear. A check
         // that ran out of time keeps the block when a disabled extension
