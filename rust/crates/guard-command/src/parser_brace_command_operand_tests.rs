@@ -37,6 +37,15 @@ fn an_operand_with_quotes_of_its_own_refuses_the_command() {
 }
 
 #[test]
+fn an_isolated_escaped_quote_in_a_quoted_operand_is_refused() {
+    let command = r#"echo "${x//\"/y}""#;
+    assert_eq!(
+        split_execution_segments(command, false).err(),
+        Some("parameter_expansion_not_yet_supported")
+    );
+}
+
+#[test]
 fn a_plain_double_quoted_parameter_still_splits() {
     for command in [
         r#"echo "${HOME}/x" && ls"#,
