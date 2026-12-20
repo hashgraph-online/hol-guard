@@ -330,4 +330,9 @@ fn a_here_string_descriptor_is_not_an_argument() {
         assert_eq!(without_here_string(text).as_deref(), Some(inner), "{text}");
     }
     assert_eq!(without_here_string("echo x\\ 0<<< y"), None);
+    // U+00A0 joins the digit to the remote; bash does not split there.
+    assert_eq!(
+        without_here_string("git push --force origin\u{a0}1<<< x main"),
+        None
+    );
 }

@@ -415,7 +415,7 @@ pub(super) fn without_descriptor(before: &str) -> &str {
     let mut rest = kept.chars().rev();
     match (rest.next(), rest.next()) {
         (None, _) => kept,
-        (Some(ch), _) if ch.is_whitespace() => kept,
+        (Some(' ' | '\t' | '\n'), _) => kept,
         (Some(';' | '('), _) => kept,
         (Some('|' | '&'), before_it) if !matches!(before_it, Some('>' | '<')) => kept,
         _ => before,

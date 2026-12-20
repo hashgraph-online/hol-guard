@@ -45,7 +45,13 @@ pub(super) fn without_here_string(text: &str) -> Option<String> {
 
 /// Where the only literal here-string starts and where its word ends.
 fn here_string_span(text: &str) -> Option<(usize, usize)> {
-    if text.contains(['\n', '\r']) {
+    // Only the command the here-string belongs to is read, so a second line
+    // is refused. Bash splits words only at blanks, so any other space, such
+    // as U+00A0, is refused too rather than read as a word break.
+    if text
+        .chars()
+        .any(|current| current.is_whitespace() && !matches!(current, ' ' | '\t'))
+    {
         return None;
     }
     let at = unquoted_here_string(text)?;
