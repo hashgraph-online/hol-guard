@@ -16,6 +16,20 @@ from codex_plugin_scanner.guard.native_hook_decision import NativeHookDecisionEr
 _HOME = Path("unused-guard-home")
 
 
+def test_scalar_pending_uses_the_original_deadline_and_rejects_a_changed_deny(monkeypatch):
+    calls = []
+
+    def render(harness, event, **kwargs):
+        calls.append((harness, event, kwargs["guard_home"], kwargs["deadline"]))
+        return {"decision": "allow"}
+
+    monkeypatch.setattr(hook_fail_closed, "native_render_fail_closed_response", render)
+    expected = hook_fail_closed.kept_for_retry("pi")
+    assert not calls
+    assert hook_fail_closed.kept_for_retry("pi", guard_home=_HOME, deadline=9) == expected
+    assert calls == [("pi", "PreToolUse", _HOME, 9)]
+
+
 def _resident_unavailable(*_args: object, **_kwargs: object) -> dict[str, object]:
     raise NativeHookDecisionError("resident unavailable")
 

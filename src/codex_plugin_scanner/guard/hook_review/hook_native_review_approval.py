@@ -179,7 +179,7 @@ def pause_native_pre_tool_for_approval(
     if disposition == "custom_response":
         return _policy_binding_failed(harness, guard_home)
     if reuse == "pending":
-        return kept_for_retry(harness)
+        return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
     if reuse is not None:
         rendered = native_render_cli(
             "review_reuse",

@@ -87,9 +87,20 @@ def _envelope(kind: str, harness: str, **values: str) -> dict[str, object]:
     return filled
 
 
-def kept_for_retry(harness: str) -> dict[str, object]:
-    """Fixed deny for earlier residents and validation of pending replies."""
-    return _envelope("pre_tool", harness, **_CONTRACT["kept_for_retry"])
+def kept_for_retry(harness: str, *, guard_home: Path | None = None, deadline: float | None = None) -> dict[str, object]:
+    """Render a scalar pending result without repeating the store operation.
+
+    Validation callers omit the home so they never re-enter the resident.
+    """
+    retry = _CONTRACT["kept_for_retry"]
+    expected = _envelope("pre_tool", harness, **retry)
+    if guard_home is not None:
+        rendered = native_render_fail_closed_response(
+            harness, "PreToolUse", **retry, guard_home=guard_home, deadline=deadline
+        )
+        if rendered is not None and rendered == expected:
+            return rendered
+    return expected
 
 
 def fail_closed_pre_tool(

@@ -413,7 +413,7 @@ def _review_native_edge_once(
                 if spent == "pending":
                     from .hook_fail_closed import kept_for_retry
 
-                    return kept_for_retry(harness)
+                    return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
                 if spent not in ("allowed", "unchanged"):
                     if not separate_receipt:
                         submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
