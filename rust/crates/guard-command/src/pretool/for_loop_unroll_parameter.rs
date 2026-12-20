@@ -33,7 +33,16 @@ pub(super) fn evaluated_bodies(
     words: &[String],
 ) -> Option<Option<Vec<String>>> {
     let opening = format!("${{{name}");
-    if !rest.contains(&opening) {
+    // Ordinary braced references use the existing reference reader, including
+    // references inside substitutions. Only possible operator expansions need
+    // the stricter projection below.
+    let has_operator = rest.match_indices(opening.as_str()).any(|(index, _)| {
+        rest[index + opening.len()..]
+            .chars()
+            .next()
+            .is_some_and(|c| c != '}' && !c.is_ascii_alphanumeric() && c != '_')
+    });
+    if !has_operator {
         return super::arithmetic::evaluated_bodies(rest, name, words);
     }
     // Check the existing body limit before writing out each parameter pass.

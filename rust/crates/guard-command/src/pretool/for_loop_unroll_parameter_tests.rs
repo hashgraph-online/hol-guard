@@ -148,7 +148,10 @@ fn wildcard_trim_work_is_shared_across_passes() {
         Some("")
     );
     assert_eq!(trim_work, 0);
-    assert_eq!(super::trim_suffix(word, pattern, true, &mut trim_work), None);
+    assert_eq!(
+        super::trim_suffix(word, pattern, true, &mut trim_work),
+        None
+    );
     assert_eq!(
         super::trim_suffix(word, ".txt", false, &mut trim_work),
         Some("a")
