@@ -9,6 +9,7 @@ from pathlib import Path
 from time import monotonic
 
 _STANDALONE_FEATURE = "native-hook-cli-emit-standalone-v1"
+_DELIVERY_FAILED_FEATURE = "native-hook-cli-emit-delivery-failed-v1"
 
 
 def native_cli_hook_emit(
@@ -76,6 +77,7 @@ def native_cli_hook_emit(
         deadline=probe_deadline if deadline is None else min(probe_deadline, deadline),
         bounded_input=True,
         allow_bundled_helper=True,
+        extra_features=(_DELIVERY_FAILED_FEATURE,) if params.get("delivery_failed") is True else (),
     )
     return answer if canonical is None else canonical
 

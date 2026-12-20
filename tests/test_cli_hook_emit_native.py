@@ -6,6 +6,7 @@ import io
 import json
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -380,3 +381,70 @@ def test_native_delivery_refuses_an_unrenderable_reply_without_another_call(
     assert code == expected_code
     assert stream.getvalue() == ""
     assert capsys.readouterr().err == expected_stderr
+
+
+@pytest.mark.parametrize("mode", ["ordinary", "cycle", "oversize", "missing", "expired"])
+def test_cli_delivery_selects_a_capable_verified_standalone_helper(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: str
+) -> None:
+    from codex_plugin_scanner.guard import native_hook_render as render
+    from codex_plugin_scanner.guard import native_runtime
+
+    v1 = "native-hook-cli-emit-standalone-v1"
+    marker_feature = "native-hook-cli-emit-delivery-failed-v1"
+    previous, bundled = tmp_path / "previous", tmp_path / "bundled"
+    selected: list[str] = []
+    calls: list[tuple[Path, dict[str, object]]] = []
+
+    def status(path, features, available=True):
+        return SimpleNamespace(
+            available=available,
+            compatible=available,
+            identity=SimpleNamespace(path=path) if available else None,
+            capabilities=SimpleNamespace(features=features) if available else None,
+        )
+
+    def previous_status(**_kwargs):
+        selected.append("previous")
+        return status(previous, (v1,))
+
+    def bundled_status(**_kwargs):
+        selected.append("bundled")
+        return status(bundled, (v1, marker_feature), available=mode != "missing")
+
+    def run(path, args, *, input_text, timeout_seconds, **_kwargs):
+        assert args == ("hook-cli-emit", "--stdin")
+        assert 0 < timeout_seconds <= 0.25
+        params = json.loads(input_text)["params"]
+        calls.append((path, params))
+        failed = params.get("delivery_failed") is True
+        if failed:
+            assert path == bundled
+        return json.dumps({"stdout": "", "stderr": "fixed denial" if failed else "", "exit_code": 2 if failed else 0})
+
+    monkeypatch.setattr(render, "native_render_cli", lambda *_a, **_kw: None)
+    monkeypatch.setattr(render, "_CLI_HOOK_EMIT_MAX_REQUEST_BYTES", 512)
+    monkeypatch.setattr(native_runtime, "native_runtime_status", previous_status)
+    monkeypatch.setattr(native_runtime, "native_bundled_helper_status", bundled_status)
+    monkeypatch.setattr(native_runtime, "_run_native_process", run)
+    response: dict[str, object] = {"policy_action": "allow"}
+    if mode in {"cycle", "missing", "expired"}:
+        response["cycle"] = response
+    elif mode == "oversize":
+        response["text"] = "x" * 1024
+    deadline = time.monotonic() - 1 if mode == "expired" else time.monotonic() + 1
+    result = render.native_cli_hook_emit(
+        "cursor", response, event_name="PreToolUse", deadline=deadline, document=True, deliver_failure=True
+    )
+    if mode in {"missing", "expired"}:
+        assert result is None and not calls
+    elif mode == "ordinary":
+        assert selected == ["previous"]
+        assert calls[0][0] == previous
+        assert "response_json" in calls[0][1] and "delivery_failed" not in calls[0][1]
+        assert result is not None and result["exit_code"] == 0
+    else:
+        assert selected == ["previous", "bundled"]
+        assert calls[0][0] == bundled and len(calls) == 1
+        assert calls[0][1]["delivery_failed"] is True and "response_json" not in calls[0][1]
+        assert result is not None and result["exit_code"] == 2

@@ -102,6 +102,12 @@ def _workspace_overlay_readiness(
     if timeout_seconds <= 0:
         return None
     request_id = uuid.uuid4().hex
+    received = False
+
+    def mark_response() -> None:
+        nonlocal received
+        received = True
+
     try:
         result = _resident_request(
             operation="hook_workspace_overlay_readiness",
@@ -116,11 +122,12 @@ def _workspace_overlay_readiness(
             response_schema=_RESULT_SCHEMA,
             record_resilience=False,
             status=status,
+            on_response=mark_response,
         )
     except (OSError, RuntimeError, TypeError, ValueError):
-        return None
+        return False if received else None
     if result is None:
-        return None
+        return False if received else None
     if result.get("request_id") != request_id:
         return False
     if "binding" not in result:

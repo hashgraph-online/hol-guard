@@ -34,6 +34,7 @@ use crate::pyjson::{self, PyVal};
 const CLI_EMIT_DOCUMENT_BUDGET_BYTES: usize = MAX_NATIVE_RESPONSE_BYTES - 128 * 1024;
 pub(crate) const CLI_COMMAND: &str = "hook-cli-emit";
 pub(crate) const CLI_FEATURE: &str = "native-hook-cli-emit-standalone-v1";
+pub(crate) const DELIVERY_FAILED_FEATURE: &str = "native-hook-cli-emit-delivery-failed-v1";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
