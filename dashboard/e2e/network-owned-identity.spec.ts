@@ -103,6 +103,16 @@ for (const denied of [false, true]) test(`an owner can share steps from the rost
   expect(steps).not.toMatch(/Labs|alpha|uaid|key_package/i);
   if (denied) await expect(page.getByLabel("Steps to share")).toHaveValue(steps);
   else await expect(page.locator("body")).toHaveAttribute("data-copied", steps);
+  await page.getByText("Security and devices", { exact: true }).click();
+  const toggle = page.getByText("Open the join screen on another device", { exact: true });
+  await toggle.scrollIntoViewIfNeeded();
+  await toggle.press("Enter");
+  const code = page.getByLabel("Open the Guard Desktop join screen").locator("..");
+  await expect.poll(() => code.evaluate(box => {
+    const { top, bottom, left, width } = box.getBoundingClientRect();
+    return [top + 2, bottom - 2].every(y => box.contains(document.elementFromPoint(left + width / 2, y)));
+  })).toBe(true);
+  await expect(toggle).toBeFocused();
   await page.getByRole("button", { name: "Review a request" }).click();
   await expect(page.getByRole("heading", { name: "Invite a member" })).toBeFocused();
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {

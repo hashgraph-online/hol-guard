@@ -16,92 +16,24 @@ pub(crate) fn evaluate(deadline: Instant) -> Value {
     }
 }
 
-/// The ceiling a contained workspace run is lowered to. Its margin over the
-/// processes the user already runs scales with the per-user limit, so other
-/// work the user starts during a long contained build does not use up the
-/// room the build forks into. It still stays below that limit, so a run that
-/// forks without end cannot take every process slot the user has.
-pub(crate) fn evaluate_for_workspace(deadline: Instant) -> Value {
-    if cfg!(not(any(target_os = "linux", target_os = "macos"))) {
-        return json!({"value":64});
-    }
-    let deadline = deadline.min(Instant::now() + Duration::from_secs(3));
-    match measure(deadline).and_then(|existing| workspace_ceiling(existing, per_user_limit())) {
-        Ok(value) => json!({"value":value}),
-        Err(()) => json!({"reason_code":"pytest_restricted_sandbox_unavailable","message":MESSAGE}),
-    }
-}
-
-/// Smallest and largest margin a contained workspace run gets.
-const WORKSPACE_MARGIN: (u64, u64) = (64, 1024);
-
-/// The user's soft process limit, or `None` when it is unlimited or unread.
-#[cfg(target_os = "linux")]
-fn per_user_limit() -> Option<u64> {
-    use nix::sys::resource::{getrlimit, Resource, RLIM_INFINITY};
-    match getrlimit(Resource::RLIMIT_NPROC) {
-        Ok((soft, _)) if soft != RLIM_INFINITY => Some(soft),
-        _ => None,
-    }
-}
-
-/// The user's soft process limit, or `None` when it is unlimited or unread.
-/// Apple targets expose `RLIMIT_NPROC` only through the shell's `ulimit`.
-#[cfg(target_os = "macos")]
-fn per_user_limit() -> Option<u64> {
-    use std::process::{Command, Stdio};
-    let output = Command::new("/bin/sh")
-        .args(["-c", "ulimit -S -u"])
-        .env_clear()
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    // `unlimited` does not parse, which reads as unlimited.
-    std::str::from_utf8(&output.stdout)
-        .ok()?
-        .trim()
-        .parse()
-        .ok()
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn per_user_limit() -> Option<u64> {
-    None
-}
-
-/// `existing` plus the measurement's own slot plus a quarter of the per-user
-/// limit, held between the bounds of [`WORKSPACE_MARGIN`]. An unlimited or
-/// unread limit takes the largest margin.
+/// Processes (threads on Linux) a sandboxed command may add on top of what
+/// the user already runs.
 ///
-/// With a known limit the ceiling also leaves an eighth of it, at least 64
-/// slots, free for the user's other work. When the user already runs so many
-/// processes that this cap falls below the ceiling an ordinary contained run
-/// gets ([`ceiling`]), the run keeps that ordinary ceiling: a workspace run
-/// never has less room than it had before the margin was widened.
-fn workspace_ceiling(existing: u64, limit: Option<u64>) -> Result<u64, ()> {
-    let (least, most) = WORKSPACE_MARGIN;
-    let margin = limit.map_or(most, |limit| (limit / 4).clamp(least, most));
-    let widened = existing
-        .checked_add(1)
-        .and_then(|v| v.checked_add(margin))
-        .ok_or(())?;
-    let Some(limit) = limit else {
-        return Ok(widened);
-    };
-    let reserved = limit.saturating_sub((limit / 8).max(least));
-    Ok(widened.min(reserved).max(ceiling(existing)?))
-}
+/// `RLIMIT_NPROC` counts every process the user owns, not just the sandboxed
+/// command's, so this margin is shared with everything else the user starts
+/// while the command runs. At 64, a build in another terminal, or a
+/// `cargo test` or `go test` fanning out compilers inside the sandbox, used
+/// it up and the sandboxed command failed with `fork: Resource temporarily
+/// unavailable`. 512 still stops a fork bomb well short of the host's own
+/// per-user limit, which the launcher never raises.
+const EXECUTION_MARGIN: u64 = 512;
 
 fn ceiling(existing: u64) -> Result<u64, ()> {
     // The old `ps -U` snapshot included its own one-process measurement probe.
-    // Retain that slot while preserving the original 64-unit execution margin.
+    // Retain that slot.
     existing
         .checked_add(1)
-        .and_then(|v| v.checked_add(64))
+        .and_then(|v| v.checked_add(EXECUTION_MARGIN))
         .ok_or(())
 }
 
@@ -204,7 +136,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn original_process_snapshot_headroom() {
+    fn process_snapshot_headroom() {
         let vectors: Value = serde_json::from_str(include_str!(
             "../../guard-command/tests/fixtures/contained_execution_parity.json"
         ))
@@ -223,19 +155,11 @@ mod tests {
     }
 
     #[test]
-    fn a_workspace_margin_scales_with_the_per_user_limit() {
-        // A small limit keeps the old margin; it never drops below it.
-        assert_eq!(workspace_ceiling(100, Some(128)), Ok(165));
-        // macOS's usual per-user limit gives a quarter of it.
-        assert_eq!(workspace_ceiling(400, Some(2666)), Ok(400 + 1 + 666));
-        // A large or unlimited limit takes the largest margin.
-        assert_eq!(workspace_ceiling(400, Some(63_000)), Ok(400 + 1 + 1024));
-        assert_eq!(workspace_ceiling(400, None), Ok(400 + 1 + 1024));
-        assert_eq!(workspace_ceiling(u64::MAX, None), Err(()));
-        // A busy user keeps an eighth of the limit free.
-        assert_eq!(workspace_ceiling(2200, Some(2666)), Ok(2666 - 333));
-        // Past that cap the run keeps the ordinary ceiling.
-        assert_eq!(workspace_ceiling(2600, Some(2666)), Ok(2600 + 1 + 64));
+    fn margin_leaves_room_for_a_parallel_build_and_overflow_fails_closed() {
+        // A build beside the sandboxed command must not exhaust the shared count.
+        assert_eq!(ceiling(900), Ok(900 + 1 + EXECUTION_MARGIN));
+        assert!(ceiling(900).unwrap() - 900 > 256);
+        assert_eq!(ceiling(u64::MAX - EXECUTION_MARGIN), Err(()));
     }
 
     #[cfg(target_os = "linux")]
