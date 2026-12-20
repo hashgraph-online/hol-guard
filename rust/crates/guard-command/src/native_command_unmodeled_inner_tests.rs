@@ -336,3 +336,45 @@ fn a_here_string_descriptor_is_not_an_argument() {
         None
     );
 }
+
+#[test]
+fn a_heredoc_or_here_string_into_a_remote_login_is_stdin_execution() {
+    let controls = controls(serde_json::json!([]), false);
+    for command in [
+        "ssh web-1 <<'EOF'\nuptime\nEOF",
+        "ssh web-1 <<EOF\nuptime\nEOF",
+        "ssh web-1 0<<'EOF'\nuptime\nEOF",
+        "nohup ssh web-1 <<'EOF'\nuptime\nEOF",
+        "ssh web-1 <<< uptime",
+        "ssh web-1 0<<< 'sudo reboot'",
+        "env -i ssh web-1 <<< uptime",
+    ] {
+        let (action, rules) = rule_ids(&controls, command);
+        assert_ne!(action, "allow", "{command}");
+        assert!(
+            rules
+                .iter()
+                .any(|id| id == "command.remote.ssh.stdin-execution"),
+            "{command}: {rules:?}"
+        );
+    }
+}
+
+#[test]
+fn input_on_another_descriptor_or_a_closed_stdin_is_not_stdin_execution() {
+    let controls = controls(serde_json::json!([]), false);
+    for command in [
+        "ssh web-1 3<<'EOF'\nuptime\nEOF",
+        "ssh web-1 3<<< uptime",
+        "ssh -n web-1 <<< uptime",
+        "cat > notes.md <<'EOF'\nssh web-1\nEOF",
+    ] {
+        let (_, rules) = rule_ids(&controls, command);
+        assert!(
+            !rules
+                .iter()
+                .any(|id| id == "command.remote.ssh.stdin-execution"),
+            "{command}: {rules:?}"
+        );
+    }
+}
