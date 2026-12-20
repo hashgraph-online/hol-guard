@@ -97,6 +97,14 @@ pub(super) fn project(
     raw: &str,
     context: super::super::PathContext<'_>,
 ) -> Option<RedirectProjection> {
+    // A command that spells out a live-looking key keeps the review of the
+    // text as sent. The projection would stand a no-op in for `cat > f
+    // <<'EOF'`, and the join reads the raw command's literal-secret review as
+    // the generic "unparsed command" floor it may drop, so the key would land
+    // in the file with no review.
+    if crate::pretool::literal_secrets::holds_literal_secret(raw) {
+        return None;
+    }
     looped_reads(raw, context).or_else(|| project_text(raw, context))
 }
 
