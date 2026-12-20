@@ -49,7 +49,7 @@ def pair(tmp_path, monkeypatch):
 
 def _api(gh, path, select):
     assert gh == "gh"
-    assert path.startswith("repos/example-org/example-server")
+    assert path.split("/")[:2] == ["repositories", "12"]
     if "/releases/tags/" in path:
         digit = path[-1]
         return {
@@ -73,7 +73,7 @@ def _api(gh, path, select):
     if "/compare/" in path:
         assert path.endswith("1" * 40 + "..." + "2" * 40 + "?per_page=1")
         return {"base": "1" * 40, "ancestor": "1" * 40, "status": "ahead", "ahead": 2, "behind": 0}
-    return {"id": 12, "full_name": "example-org/example-server"}
+    return {"id": 12, "full_name": "Example-Org/Example-Server"}
 
 
 def _verified(args, gh, artifact, bundle):
@@ -139,8 +139,10 @@ def test_incomplete_history_never_verifies(pair, monkeypatch, capsys, mode):
         reads += 1
         if mode == "timeout":
             raise subprocess.TimeoutExpired("private", 15)
-        if mode == "renamed" or (mode == "transfer" and reads > 6):
-            return {"id": 13, "full_name": "example-org/other"}
+        if mode == "renamed":
+            return {"id": 12, "full_name": "example-org/other"}
+        if mode == "transfer" and reads > 6:
+            return {"id": 13, "full_name": "example-org/example-server"}
         return _api(*args)
 
     monkeypatch.setattr(history, "_get", get)
@@ -150,6 +152,8 @@ def test_incomplete_history_never_verifies(pair, monkeypatch, capsys, mode):
     result = json.loads(capsys.readouterr().out)
     assert result["status"] != "verified"
     assert result["history"] is None
+    if mode in ("renamed", "transfer"):
+        assert result["reason"] == "repository_changed"
 
 
 def test_partial_pair_rejected_before_network(pair, monkeypatch):

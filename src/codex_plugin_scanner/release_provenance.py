@@ -217,7 +217,7 @@ def _build(gh: str, args: _ReleaseArguments) -> tuple[str, str, str]:
 
 def _publication(gh: str, args: _ReleaseArguments, digest: str) -> dict[str, object]:
     tag = args.source_ref.removeprefix("refs/tags/")
-    repo = f"repos/{args.repository}"
+    repo = f"repositories/{args.repository_id}"
     release = _get(gh, f"{repo}/releases/tags/{tag}", _PUBLICATION)
     commit = _get(gh, f"{repo}/commits/{quote(args.source_ref, safe='')}", "{sha}")
     return {
@@ -227,6 +227,16 @@ def _publication(gh: str, args: _ReleaseArguments, digest: str) -> dict[str, obj
         "sha256": digest,
         "release": release,
     }
+
+
+def _same_repository(identity: dict[str, object], expected: _ReleaseArguments) -> bool:
+    name = identity.get("full_name")
+    return (
+        isinstance(name, str)
+        and name.isascii()
+        and name.lower() == expected.repository.lower()
+        and str(identity.get("id")) == expected.repository_id
+    )
 
 
 def _compare(
@@ -241,12 +251,12 @@ def _compare(
             return new_status, "current_" + reason, None
     except (OSError, ValueError):
         return "unavailable", "release_input_unreadable", None
-    repo = f"repos/{current.repository}"
+    repo = f"repositories/{current.repository_id}"
     before = prior.source_revision.lower()
     after = current.source_revision.lower()
     try:
         identity = _get(gh, repo, "{id,full_name}")
-        if identity.get("full_name") != current.repository or str(identity.get("id")) != current.repository_id:
+        if not _same_repository(identity, current):
             return "unverified", "repository_changed", None
         request = {
             "schema": _SCHEMA,
@@ -256,7 +266,7 @@ def _compare(
             "current": _publication(gh, current, new_digest),
             "comparison": _get(gh, f"{repo}/compare/{before}...{after}?per_page=1", _LINK),
         }
-        if identity != _get(gh, repo, "{id,full_name}"):
+        if not _same_repository(_get(gh, repo, "{id,full_name}"), current):
             return "unverified", "repository_changed", None
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return "unavailable", "release_metadata_unavailable", None
