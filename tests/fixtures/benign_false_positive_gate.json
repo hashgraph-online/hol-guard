@@ -16795,7 +16795,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "/usr/bin/sed -i '' -E -e 's/(^|[^[:alnum:]_-])ordinary-batch-(alpha|beta)([^[:alnum:]_-]|$)/\\1renamed-batch-\\2\\3/g' -e 's/(^|[^[:alnum:]_-])ordinary-batch-(alpha|beta)([^[:alnum:]_-]|$)/\\1renamed-batch-\\2\\3/g' src/batch-alpha.ts src/batch-beta.ts"
+        "command": "sed -i '' -E -e 's/(^|[^[:alnum:]_-])ordinary-batch-(alpha|beta)([^[:alnum:]_-]|$)/\\1renamed-batch-\\2\\3/g' -e 's/(^|[^[:alnum:]_-])ordinary-batch-(alpha|beta)([^[:alnum:]_-]|$)/\\1renamed-batch-\\2\\3/g' src/batch-alpha.ts src/batch-beta.ts"
       },
       "cwd": "batch_rename",
       "expect": "allow"

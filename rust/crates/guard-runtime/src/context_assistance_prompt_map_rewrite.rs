@@ -163,12 +163,11 @@ each file, then check its output:"
 /// reads `sed` substitutions over named files without a sandbox, where an
 /// inline `perl` script has to be contained or reviewed. The expression runs
 /// twice: a match takes the character after the name, so in `old(old)` the
-/// first pass cannot see the second name's start. On macOS it names the
-/// system `sed`, which needs an empty backup suffix, since a GNU `sed` first
-/// on PATH would read that suffix as a file and fail the command.
+/// first pass cannot see the second name's start. macOS `sed` needs an empty
+/// backup suffix where GNU `sed` takes none.
 pub(in super::super) fn sed(old: &str, new: &str) -> String {
     let in_place = if cfg!(target_os = "macos") {
-        "/usr/bin/sed -i ''"
+        "sed -i ''"
     } else {
         "sed -i"
     };
