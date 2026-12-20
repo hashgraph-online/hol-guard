@@ -183,6 +183,36 @@ identity to the release it expected. A submitted JSON result can be fabricated, 
 is distinct from a scan's file-tree digest. Release verification is separate from the scan's score and
 safety decisions.
 
+### Compare two published builds
+
+Add all four options below to the same command to check an earlier release.
+The repository ID and workflow apply to both artifacts. Supply independent
+pins for each tag and revision. This comparison makes online GitHub API
+requests after both build attestations pass.
+
+```text
+--previous-artifact ./previous.mcpb --previous-bundle ./previous.intoto.jsonl \
+  --previous-source-ref refs/tags/v1.1.0 --previous-source-revision "$PREVIOUS_REVISION"
+```
+
+Use stable three-part versions with an optional v prefix. The comparator
+requires two distinct immutable releases. Each tag must resolve to its
+pinned commit and each archive digest must match exactly one uploaded
+asset. Choose the same asset name on both releases, or names that differ
+only by a delimited release version. The later release must advance the
+version, publication time and commit history. Its bytes must also change.
+
+The JSON format for this mode is `guard.scanner-release-history.v1`.
+On success, `history` contains both commit IDs, both archive digests,
+publication times, commit distance, check time and expiry in Unix seconds.
+Refresh the comparison after 24 hours. An unsupported pair returns
+`unverified` and unavailable verification returns `unavailable`. Both omit
+evidence by setting `history` to null and exit with status 1.
+
+This proves ordering for the selected builds. It does not establish
+that they were consecutive, that a finding was fixed or that the code
+was tested. No maintenance points are awarded from publication alone.
+
 ### Track scanner appeal outcomes
 
 During triage, apply `scanner-appeal` to reports about the scanner CLI, GitHub Action, or a marketplace scanner result. Record the public revision or package digest and the disputed rule or score dimension where available. Apply one outcome label after review.
