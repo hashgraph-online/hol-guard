@@ -1563,15 +1563,6 @@ jobs:
           npm install --global pnpm@9.15.9
           rg --version | head -n 1
           pnpm --version
-      - name: Show where the toolchains resolve
-        continue-on-error: true
-        run: |
-          for tool in node npm npx pnpm go bun rg; do
-            path="$(command -v "$tool" || true)"
-            echo "$tool -> ${path:-missing} -> $(readlink -f "${path:-/nonexistent}" || true)"
-            [ -n "$path" ] && stat -c '%U:%G %a %n' "$(dirname "$path")" "$(dirname "$(readlink -f "$path")")"
-          done
-          echo "$PATH" | tr ':' '\n'
       - name: Scripted Gauntlet gate and box compatibility corpus
         env:
           SHARD: ${{ matrix.shard-index }}/6

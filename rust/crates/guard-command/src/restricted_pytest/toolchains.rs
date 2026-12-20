@@ -98,7 +98,9 @@ fn accept_entry(entry: &Path, home: Option<&Path>, workspace: &Path) -> Option<V
                 user_tools::package_tree_root(&canonical, &homes, workspace).map(|root| vec![root])
             })
     };
-    if forbidden(&canonical, home) || !owned_and_sealed(&canonical) {
+    if forbidden(&canonical, home)
+        || !(owned_and_sealed(&canonical) || hosted_tools::open_system_directory_sealed(&canonical))
+    {
         return user_tool();
     }
     if let Some(prefix) = TRUSTED_EXECUTABLE_ROOTS
@@ -120,6 +122,17 @@ fn accept_entry(entry: &Path, home: Option<&Path>, workspace: &Path) -> Option<V
                         roots.push(resolved);
                     }
                 }
+            }
+        }
+        // The hosted image links `go` into a system directory from its tool
+        // cache; the install it points into is granted as the cache's own are.
+        for install in hosted_tools::linked_installs(
+            &canonical,
+            Path::new(hosted_tools::HOSTED_TOOL_CACHE),
+            owned_and_sealed,
+        ) {
+            if !roots.contains(&install) {
+                roots.push(install);
             }
         }
         return Some(roots);
