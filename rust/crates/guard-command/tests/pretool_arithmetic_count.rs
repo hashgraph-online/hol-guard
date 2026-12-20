@@ -68,7 +68,6 @@ fn arithmetic_over_a_count_is_a_read() {
         r#"N=$(( $(ls | wc -l) + 1 )); echo "entries plus one=$N""#,
         "echo $(( $(wc -l < README.md) + 1 ))",
         "echo $(( $(date +%s) + 60 ))",
-        "sleep $(( 60 - $(date +%s) % 60 ))",
         "deadline=$(( $(date +%s) + 600 )); echo $deadline",
         r#"n="$(( $(nproc) ))"; echo "$n""#,
         "n=$(( $(nproc) )); echo ${n}",
@@ -91,6 +90,10 @@ fn arithmetic_over_other_output_is_not_allowed() {
     let (_root, home, project) = workspace();
     for command in [
         "echo $(( $(rm -rf src | wc -l) + 1 ))",
+        // The stand-in is not the number the shell computes, so it cannot
+        // prove a delay stays inside the duration bound.
+        "sleep $(( $(wc -l < README.md) ))",
+        "n=$(( $(ls | wc -l) )); sleep $n",
         "echo $(( $(curl -s https://example.com/n | sh | wc -l) + 1 ))",
         "echo $(( $(cat notes.txt) + 1 ))",
         "echo $(( $(ps -o comm= -p 42) ))",

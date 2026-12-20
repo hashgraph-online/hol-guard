@@ -69,7 +69,7 @@ fn counted_slot(
 }
 
 /// Whether every later use of the name assigned at `from` is an argument of
-/// `echo`, `printf` or `sleep`, outside any substitution. The stand-in is
+/// `echo` or `printf`, outside any substitution. The stand-in is
 /// written into each place the name expands, so a use by any other program,
 /// `n=$(( $(nproc) )); cat "$n"`, would be judged with a number the shell
 /// does not compute. A use inside arithmetic names the variable without a
@@ -96,12 +96,14 @@ fn uses_printed(
     })
 }
 
-/// Programs that only print or wait on the number they are given.
-const RECEIVERS: [&str; 3] = ["echo", "printf", "sleep"];
+/// Programs that only print the number they are given. `sleep` is not one:
+/// the stand-in would pass its duration bound while the shell waits for the
+/// real count, however large.
+const RECEIVERS: [&str; 2] = ["echo", "printf"];
 
-/// Whether the word at `open` is an argument of `echo`, `printf` or
-/// `sleep`. Any other program, an extension's among them, could judge the
-/// number itself, and the stand-in is not the number the shell computes.
+/// Whether the word at `open` is an argument of `echo` or `printf`. Any
+/// other program, an extension's among them, could judge the number itself,
+/// and the stand-in is not the number the shell computes.
 /// The braces of a plain parameter expansion, `echo ${n}`, delimit the name
 /// and are not a group or a brace expansion. Any other `${…}` can hold an
 /// operator and a word, `${x:-; echo }`, so it refuses.
