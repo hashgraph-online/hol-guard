@@ -16,12 +16,24 @@ pub(crate) fn evaluate(deadline: Instant) -> Value {
     }
 }
 
+/// Processes (threads on Linux) a sandboxed command may add on top of what
+/// the user already runs.
+///
+/// `RLIMIT_NPROC` counts every process the user owns, not just the sandboxed
+/// command's, so this margin is shared with everything else the user starts
+/// while the command runs. At 64, a build in another terminal, or a
+/// `cargo test` or `go test` fanning out compilers inside the sandbox, used
+/// it up and the sandboxed command failed with `fork: Resource temporarily
+/// unavailable`. 512 still stops a fork bomb well short of the host's own
+/// per-user limit, which the launcher never raises.
+const EXECUTION_MARGIN: u64 = 512;
+
 fn ceiling(existing: u64) -> Result<u64, ()> {
     // The old `ps -U` snapshot included its own one-process measurement probe.
-    // Retain that slot while preserving the original 64-unit execution margin.
+    // Retain that slot.
     existing
         .checked_add(1)
-        .and_then(|v| v.checked_add(64))
+        .and_then(|v| v.checked_add(EXECUTION_MARGIN))
         .ok_or(())
 }
 
@@ -124,7 +136,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn original_process_snapshot_headroom() {
+    fn process_snapshot_headroom() {
         let vectors: Value = serde_json::from_str(include_str!(
             "../../guard-command/tests/fixtures/contained_execution_parity.json"
         ))
@@ -140,6 +152,14 @@ mod tests {
             }
         }
         assert!(count >= 3);
+    }
+
+    #[test]
+    fn margin_leaves_room_for_a_parallel_build_and_overflow_fails_closed() {
+        // A build beside the sandboxed command must not exhaust the shared count.
+        assert_eq!(ceiling(900), Ok(900 + 1 + EXECUTION_MARGIN));
+        assert!(ceiling(900).unwrap() - 900 > 256);
+        assert_eq!(ceiling(u64::MAX - EXECUTION_MARGIN), Err(()));
     }
 
     #[cfg(target_os = "linux")]
