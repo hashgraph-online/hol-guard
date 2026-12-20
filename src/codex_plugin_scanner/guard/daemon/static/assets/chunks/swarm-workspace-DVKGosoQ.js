@@ -1,7 +1,7 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/agent-map-CAlpLdx_.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/composer-DyBvVt-l.js","assets/chunks/api-COkswn56.js","assets/chunks/inspector-CesH4UGZ.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/agent-map-CAlpLdx_.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/composer-femxdyKo.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/inspector-BODaNYH1.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, f as fetchContextAssistance, l as listContextWorkspaces, j as jsxRuntimeExports, H as HiMiniPlus, a as HiMiniCommandLine, b as HiMiniFolder, c as HiMiniCircleStack, d as HiMiniSquares2X2, e as HiMiniComputerDesktop, g as HiMiniMagnifyingGlass, h as HiMiniListBullet, i as HiMiniArrowPath, k as loadWorkspaceModule, m as browserSessionStorage, _ as __vitePreload } from "../guard-dashboard.js";
 import { w as withAcceptedAgents, p as projectsFor, f as filterAgents, i as isLive, U as UNKNOWN_PROJECT } from "./swarm-Ca_1fpkG.js";
-import { r as readSwarm, e as enrollmentRef } from "./api-COkswn56.js";
+import { r as readSwarm, e as enrollmentRef } from "./api-Cg5mW65z.js";
 import "./swarm-handoff-BIqKreGh.js";
 function useSwarm() {
   const [snapshot, setSnapshot] = reactExports.useState(null);
@@ -91,10 +91,28 @@ function useSwarm() {
 }
 const load = (id, loader) => loadWorkspaceModule(loader, { moduleId: id, storage: browserSessionStorage() });
 const AgentMap = reactExports.lazy(() => load("swarm-agent-map", () => __vitePreload(() => import("./agent-map-CAlpLdx_.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6]) : void 0)).then((module) => ({ default: module.AgentMap })));
-const AgentComposer = reactExports.lazy(() => load("swarm-composer", () => __vitePreload(() => import("./composer-DyBvVt-l.js"), true ? __vite__mapDeps([7,1,2,8,3,4,5,6]) : void 0)).then((module) => ({ default: module.AgentComposer })));
-const AgentInspector = reactExports.lazy(() => load("swarm-inspector", () => __vitePreload(() => import("./inspector-CesH4UGZ.js"), true ? __vite__mapDeps([9,1,2,4,8,3,5]) : void 0)).then((module) => ({ default: module.AgentInspector })));
+const AgentComposer = reactExports.lazy(() => load("swarm-composer", () => __vitePreload(() => import("./composer-femxdyKo.js"), true ? __vite__mapDeps([7,1,2,8,3,4,5,6]) : void 0)).then((module) => ({ default: module.AgentComposer })));
+const AgentInspector = reactExports.lazy(() => load("swarm-inspector", () => __vitePreload(() => import("./inspector-BODaNYH1.js"), true ? __vite__mapDeps([9,1,2,4,8,3,5]) : void 0)).then((module) => ({ default: module.AgentInspector })));
 function LocalTask({ onNavigate, close, started }) {
-  const { snapshot, stale, error } = useSwarm();
+  const { snapshot, stale, error, refresh } = useSwarm();
+  const [pending, setPending] = reactExports.useState();
+  const complete = reactExports.useRef(started);
+  reactExports.useEffect(() => {
+    complete.current = started;
+  }, [started]);
+  reactExports.useEffect(() => {
+    if (!pending) return;
+    const timeout = setTimeout(() => complete.current(), 5e3);
+    return () => clearTimeout(timeout);
+  }, [pending]);
+  reactExports.useEffect(() => {
+    if (!pending || !snapshot || stale) return;
+    if (pending.epoch !== snapshot.epoch) return started();
+    const match = snapshot.agents.find((a) => a.id === pending.id && a.harness === pending.harness && a.started_at_ms === pending.start);
+    const ref = match && enrollmentRef(match);
+    if (ref) started(ref);
+  }, [pending, snapshot, stale, started]);
+  if (pending) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Task started. Waiting for the app to connect…" });
   if (!snapshot) return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
     error ?? "Checking local apps…",
     " ",
@@ -108,7 +126,11 @@ function LocalTask({ onNavigate, close, started }) {
       initialProject: "",
       onNavigate,
       onClose: close,
-      onLaunched: (agent) => started(enrollmentRef(agent))
+      onLaunched: (agent) => {
+        if (agent.state !== "starting" || agent.origin !== "managed") return started(enrollmentRef(agent));
+        setPending({ epoch: snapshot.epoch, id: agent.id, harness: agent.harness, start: agent.started_at_ms });
+        refresh();
+      }
     }
   );
 }
