@@ -312,22 +312,22 @@ fn every_line(
         None => longer_fit && item.spelled == Some(holding),
     };
     whole &= complete;
-    // Told other files "may" hold the name, an agent left tests calling it,
-    // and beside a command over every holder, Codex distrusted the command.
+    // Every holder read and no longer name built, which one rewrite breaks;
+    // lines need not fit, as a list cut short left 200 calls unrenamed.
+    let rewrite = (complete && building.is_empty()).then_some(exact.zip(new));
+    let rewrite = rewrite
+        .flatten()
+        .and_then(|(old, new)| Rewrite::new(old, new, &holders, read));
+    // Not told the list was cut short, Codex edited only the lines listed.
+    let cut = rewrite
+        .as_ref()
+        .map_or("", |_| "; the command above renames them all");
     let title = match counted.filter(|count| *count > listed) {
         _ if whole => format!("Every line naming `{name}`; no other project file holds it:"),
         Some(count) => share::unread::partial_title(&name, listed, count, new.is_some()),
-        None if complete => format!("Lines naming `{name}`; no other project file holds it:"),
+        None if complete => format!("Some lines naming `{name}`; these files name it on more lines, and no other project file holds it{cut}:"),
         None => format!("Lines naming `{name}` in the files read; other files may hold it too:"),
     };
-    // Every holder read and no longer name built, which one rewrite breaks;
-    // lines need not fit, as a list cut short left 200 calls unrenamed.
-    let rewrite = if complete && building.is_empty() {
-        exact.zip(new)
-    } else {
-        None
-    };
-    let rewrite = rewrite.and_then(|(old, new)| Rewrite::new(old, new, &holders, read));
     let mut blocks = vec![(title, entries)];
     // `f"_get_default_module{choose_async('_async')}"` also calls
     // `_get_default_module_async`, which renaming only the first breaks.
