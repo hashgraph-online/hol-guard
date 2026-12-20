@@ -228,6 +228,32 @@ def test_the_document_request_names_this_home(monkeypatch: pytest.MonkeyPatch, t
     assert sent[2]["document"] is True and "home_dir" not in sent[2]
 
 
+@pytest.mark.parametrize("cause", ["cycle", "oversized", "escaped"])
+def test_lost_answer_reaches_rust_without_the_payload(monkeypatch: pytest.MonkeyPatch, cause: str) -> None:
+    from codex_plugin_scanner.guard import native_hook_render as render
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    response: dict[str, object] = {"policy_action": "allow"}
+    response["reason"] = response if cause == "cycle" else ("x" * 600 if cause == "oversized" else '"' * 150)
+    monkeypatch.setattr(render, "_CLI_HOOK_EMIT_MAX_REQUEST_BYTES", 512)
+    monkeypatch.setattr(render, "native_render_cli", lambda *_args, **_kwargs: None)
+    denial = {"stdout": "denied", "stderr": "", "exit_code": 2}
+
+    def answer(feature, command, request, **options):
+        assert command == "hook-cli-emit"
+        params = request["params"]
+        assert params["delivery_failed"] and params["deliver_failure"] and params["document"]
+        assert "response_json" not in params
+        assert params["event_name"] == "PreToolUse"
+        return denial
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    assert (
+        render.native_cli_hook_emit("cursor", response, event_name="PreToolUse", document=True, deliver_failure=True)
+        == denial
+    )
+
+
 def test_previous_resident_document_is_rendered_by_local_rust(monkeypatch: pytest.MonkeyPatch) -> None:
     from codex_plugin_scanner.guard import native_hook_render as render
     from codex_plugin_scanner.guard.mdm import runtime_request

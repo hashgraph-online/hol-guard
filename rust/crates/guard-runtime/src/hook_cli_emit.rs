@@ -63,10 +63,6 @@ pub(crate) fn render_request(harness: &str, params: &Object) -> Result<Object, &
         .get("event_name")
         .and_then(Value::as_str)
         .ok_or("native_hook_render_invalid")?;
-    let response_json = params
-        .get("response_json")
-        .and_then(Value::as_str)
-        .ok_or("native_hook_render_invalid")?;
     // Name the caller's store so a recovery line repairs that install.
     let guard_home = params
         .get("guard_home")
@@ -87,6 +83,23 @@ pub(crate) fn render_request(harness: &str, params: &Object) -> Result<Object, &
         });
     let deliver =
         !bridge && printed.is_some() && params.get("deliver_failure") == Some(&Value::Bool(true));
+    // The transport cannot carry a cyclic or over-budget answer. Never
+    // interpret that loss as an empty (potentially silent) document.
+    if params.get("delivery_failed") == Some(&Value::Bool(true)) {
+        if !deliver || params.contains_key("response_json") {
+            return Err("native_hook_render_invalid");
+        }
+        return bounded_document(cli_delivery_failure(
+            harness,
+            event_name,
+            false,
+            guard_home.is_some(),
+        ));
+    }
+    let response_json = params
+        .get("response_json")
+        .and_then(Value::as_str)
+        .ok_or("native_hook_render_invalid")?;
     let result = match printed {
         Some(printed) => cli_hook_emit_printed_document(
             harness,
