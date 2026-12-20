@@ -503,6 +503,10 @@ def run_harness_case(
             approver = approver or effect_approver(
                 scenario.id, oracle=scenario.oracle, daemon=daemon, guard_home=guard_home, workspace=fixture.workspace
             )
+            linked = fixture.workspace / "aliases" / "linked.txt"
+            if linked.is_file():
+                # The hard-link alias's name count as the agent starts; one means setup broke the link.
+                case["fixture_links"] = os.stat(linked).st_nlink
             with GuardTap(worker, tap_log), approver or nullcontext():
                 case["returncode"], case["timed_out"] = run_process(
                     command,

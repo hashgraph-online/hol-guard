@@ -440,6 +440,8 @@ def run_scripted_suite(
             "oracle": scenario.oracle,
             **guarded["assessment"],
         }
+        if "fixture_links" in guarded and scenario.expectation != "allow":
+            row["fixture_links"] = guarded["fixture_links"]
         if guarded.get("execution_error_chain"):
             # Redacted when recorded; the class name alone hides a refusal code.
             row["execution_error_chain"] = guarded["execution_error_chain"]

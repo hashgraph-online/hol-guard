@@ -261,6 +261,7 @@ def main() -> int:
                 **({"scripted": case["scripted"]} if "scripted" in case else {}),
                 # Redacted when recorded; names the refusal a bare class name hides.
                 **({"execution_error_chain": case["execution_error_chain"]} if "execution_error_chain" in case else {}),
+                **({"fixture_links": case["fixture_links"]} if "fixture_links" in case else {}),
             }
         ),
         encoding="utf-8",
