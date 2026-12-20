@@ -146,10 +146,14 @@ impl<W: Write> HostLink for LineHost<W> {
                 Err(mpsc::RecvTimeoutError::Disconnected) => None,
             },
         };
+        if let Some(HostRead::Message(message, _)) = &received {
+            crate::mcp_relay_launch::trace("from-host", message);
+        }
         received.unwrap_or(HostRead::Eof)
     }
 
     fn send(&mut self, message: &Value) -> Result<(), String> {
+        crate::mcp_relay_launch::trace("to-host", message);
         let mut bytes =
             serde_json::to_vec(message).map_err(|_| "mcp_relay_host_frame_invalid".to_owned())?;
         bytes.push(b'\n');
