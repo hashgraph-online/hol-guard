@@ -26,7 +26,6 @@ from ..native_hook_render import (
     native_render_cli,
     native_render_fail_closed_response,
     native_render_fail_closed_verdict,
-    native_render_pre_tool,
 )
 
 ENVELOPES_CONTRACT_PATH: Final = (
@@ -207,10 +206,6 @@ def _without_approval_url(verdict: Mapping[str, object], url: str | None) -> Map
     return {**verdict, "reason": _without_raw_url(reason, url) or RENDER_UNAVAILABLE_REASON}
 
 
-def _deadline_kwargs(deadline: float | None) -> dict[str, float]:
-    return {} if deadline is None else {"deadline": deadline}
-
-
 def render_review_queue_failure(
     harness: str, verdict: Mapping[str, object], *, guard_home: Path, deadline: float | None
 ) -> dict[str, object]:
@@ -230,15 +225,6 @@ def render_review_queue_failure(
         reason_code="native_review_queue_failed",
         reason="HOL Guard could not record this review for approval.",
     )
-
-
-def render_pre_tool(
-    harness: str, verdict: Mapping[str, object], *, guard_home: Path | None = None, deadline: float | None = None
-) -> dict[str, object]:
-    """Resident-rendered PreToolUse response, or a fixed deny when it cannot render."""
-
-    rendered = native_render_pre_tool(harness, verdict, guard_home=guard_home, **_deadline_kwargs(deadline))
-    return rendered or _verdict_deny(harness, verdict, guard_home=guard_home, deadline=deadline)
 
 
 def render_pre_tool_review(

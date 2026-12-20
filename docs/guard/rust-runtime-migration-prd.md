@@ -66,7 +66,7 @@ For older residents that report only overlay readiness, Rust translates the requ
 
 Read persisted hook bindings and posture overrides through Rust. When the selected runtime lacks the ACK reader, use the manifest-verified bundled reader with the same deadline and leave resident selection intact. A missing reader or unverifiable ACK cannot establish a binding.
 
-Use the same Rust retirement rule and sidecar writer for current and earlier publishers. If a posture or its Watch deadline changes, renew beyond the old sidecar generation before committing the new sidecar. An unavailable planner or writer must stop an earlier publisher before it sends an ACK request. The bundled writer authenticates the retained ACK and confirms the resident identity before it commits the sidecar.
+Use the same Rust retirement rule and sidecar writer for current and earlier publishers. If a posture or its Watch deadline changes, renew beyond the old sidecar generation before committing the new sidecar. Resolve the writer and confirm any required retirement plan before requesting an ACK. The bundled writer authenticates the retained ACK and confirms the resident identity before it commits the sidecar. A failed writer leaves the publisher unacknowledged.
 
 The same Rust publication planner handles retries and renewals from the resident and from a verified standalone runtime. Retry receipts apply only to the current publication attempt. During a resident outage, the standalone renderer returns the final harness response and withholds structured destinations that lack a trusted policy binding.
 

@@ -12,6 +12,26 @@ from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.store import GuardStore
 
 
+def test_removal_launch_requires_runtime_that_renders_reports(monkeypatch: pytest.MonkeyPatch) -> None:
+    request = '{"op":"run-workflow"}'
+
+    def on_dispatch() -> None:
+        pass
+
+    def answer(feature: str, command: str, payload: str, **options: object) -> dict[str, object]:
+        assert feature == "native-hook-removal-recovery-report-v1"
+        assert command == "hook-removal-sweep"
+        assert payload == request
+        assert options["allow_bundled_helper"] is True
+        assert options["on_dispatch"] is on_dispatch
+        return {"report": {"status": "removed"}}
+
+    monkeypatch.setattr(hook_removal_sweep, "runtime_answer", answer)
+    assert hook_removal_sweep.run_removal_controller(request, target_count=1, on_dispatch=on_dispatch) == {
+        "report": {"status": "removed"}
+    }
+
+
 def test_removal_recovery_can_use_bundled_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
     controller = {"receipt_id": "a" * 32}
 
@@ -26,7 +46,7 @@ def test_removal_recovery_can_use_bundled_runtime(monkeypatch: pytest.MonkeyPatc
     assert hook_removal_sweep.recover_removal_controller(controller) == {"report": {"status": "partial"}}
 
 
-@pytest.mark.parametrize("outcome", ["refused", "native", "recovered", "raw", "lost"])
+@pytest.mark.parametrize("outcome", ["refused", "native", "recovered", "raw", "unrendered", "lost"])
 def test_lost_controller_reply_reads_receipts_without_replaying_removal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
@@ -43,6 +63,14 @@ def test_lost_controller_reply_reads_receipts_without_replaying_removal(
         if outcome == "refused":
             raise RuntimeError("untrusted native detail")
         on_dispatch()
+        if outcome == "unrendered":
+            return {
+                "report": {
+                    "status": "removed",
+                    "harnesses": [{"harness": "codex", "adapter_failure": {"kind": "runtime", "message": "fixture"}}],
+                },
+                "completed_workflow": {},
+            }
         raise TimeoutError("controller reply lost")
 
     def recover(controller: dict[str, object]) -> dict[str, object]:

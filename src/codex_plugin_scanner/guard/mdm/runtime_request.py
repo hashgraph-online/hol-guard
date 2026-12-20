@@ -127,17 +127,25 @@ def runtime_offers(
     *,
     status_timeout_seconds: float = _STATUS_TIMEOUT_SECONDS,
     runtime_version: str | None = None,
+    allow_bundled_helper: bool = False,
 ) -> bool:
     """Whether a compatible runtime offers `feature`, without asking it anything."""
 
-    from ..native_runtime import native_runtime_status
+    from ..native_runtime import native_bundled_helper_status, native_runtime_status
 
-    status = native_runtime_status(deadline_monotonic=time.monotonic() + status_timeout_seconds)
-    return bool(
-        status.available
-        and status.compatible
-        and status.identity is not None
-        and status.capabilities is not None
-        and (runtime_version is None or status.capabilities.runtime_version == runtime_version)
-        and feature in status.capabilities.features
+    deadline = time.monotonic() + status_timeout_seconds
+    providers = (
+        (native_runtime_status, native_bundled_helper_status) if allow_bundled_helper else (native_runtime_status,)
     )
+    for provider in providers:
+        status = provider(deadline_monotonic=deadline)
+        if (
+            status.available
+            and status.compatible
+            and status.identity is not None
+            and status.capabilities is not None
+            and (runtime_version is None or status.capabilities.runtime_version == runtime_version)
+            and feature in status.capabilities.features
+        ):
+            return True
+    return False

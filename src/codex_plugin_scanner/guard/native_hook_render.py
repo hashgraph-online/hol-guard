@@ -414,14 +414,6 @@ def _saved_approval_response(
     return dict(value) if isinstance(value, dict) else None
 
 
-def native_render_pre_tool(
-    harness: str, verdict: Mapping[str, object], *, guard_home: Path | None = None, deadline: float | None = None
-) -> dict[str, object] | None:
-    """Render a PreToolUse verdict the daemon adjusted after the edge decision."""
-
-    return _render({"kind": "pre_tool", "harness": harness, "verdict": dict(verdict)}, guard_home, deadline)
-
-
 def native_render_containment_review(
     harness: str, verdict: Mapping[str, object], *, guard_home: Path, deadline: float | None
 ) -> dict[str, object] | None:
@@ -500,6 +492,5 @@ __all__ = [
     "native_render_cli",
     "native_render_fail_closed_response",
     "native_render_fail_closed_verdict",
-    "native_render_pre_tool",
     "native_render_recording_only_pre_tool",
 ]

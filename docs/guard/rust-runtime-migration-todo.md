@@ -17,11 +17,13 @@ Deliver the remaining work in one pull request. Use the draft for early hosted c
 - [ ] Verify posture retirement and publication on the final mixed-version package. A posture change must retire the old Watch generation even if the new sidecar is never written.
 - [x] Move publication retry and resident revival planning into Rust. The installed Rust helper handles recovery and renewal when an earlier runtime is selected. The publisher releases the failed attempt's readiness lease before requesting a plan and discards results invalidated by a newer attempt. Without a plan it schedules a short poll and leaves the resident alone.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
+- [x] Remove the unused Python wrapper for rendering settled pre-tool verdicts. The rendering contract tests call the Rust protocol directly.
 - [x] Use the Rust renderer for containment review receipts. A verified bundled runtime supplies the same review marker when the selected resident cannot render it. If neither runtime answers, refuse the attempt without queueing approval.
 - [x] Replace the unframed delivery queue in `resident_evidence_dispatch.py` with the Rust relay. Move pending journal recovery and replacement staging into one Rust call, with the caller retaining scratch cleanup if the helper exits early.
 - [x] Make pre-tool and post-tool outage rendering read-only for older and current runtimes. Hand off activity through the native writer once, even when the renderer's reply is lost.
 - [ ] Verify evidence ordering and persistence across restart and shutdown using the default runtime selection on the installed upgrade path.
 - [ ] Audit generated hook launchers, installation, repair, and removal against the Rust paths. Removal receipt recovery uses the selected native runtime or the manifest-verified bundled helper. Exercise installed hooks from each supported harness.
+- [x] Require Rust-rendered removal reports at dispatch. Use the verified bundled controller if the selected executable lacks the rendered-report contract. A malformed reply may trigger read-only receipt recovery and cannot trigger another removal.
 - [x] Remove Python fallbacks for creating and opening private Codex repair requests, binding verifier dependencies, and reconstructing reviewed inverse plans. An earlier selected runtime uses the manifest-verified Rust helper if it lacks an operation.
 - [ ] Retire Python hook implementations only after the native path preserves supported upgrades. Prove both new installations and mixed-version upgrades through the normal entry points.
 - [ ] Verify the combined candidate with focused parity tests, installed-runtime and platform checks, and a source and package audit for remaining Python hook implementations.
@@ -62,6 +64,12 @@ The four business-policy probes accepted matching source-bound ACKs.
 Repeat these checks on the final candidate.
 The installed macOS wheel with the Rust ACK reader also passed 14 removal,
 lost-reply, and repair checks.
+The installed draft with the Rust sidecar writer verified the interrupted
+posture update on an earlier runtime. Its bundled planner required a new
+generation, the earlier publisher acknowledged it without replacing the
+sidecar, and the Rust reader ignored stale Watch. The bundled writer then
+committed the new sidecar against that ACK while the earlier runtime stayed
+selected.
 The combined branch removes the Python dispatch worker. A stopped consumer
 cannot hold the relay's reply-state lock during shutdown. After a lost Rust
 readiness reply, the caller only reuses an independently verified ACK. The

@@ -6,7 +6,7 @@ from contextlib import suppress
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from .hook_removal import _error_text, _native_target_facts
+from .hook_removal import _native_target_facts
 from .hook_removal_preflight import unavailable_report
 from .hook_removal_sweep import (
     SweepUnavailableError,
@@ -17,7 +17,6 @@ from .hook_removal_sweep import (
     run_removal_controller,
     supports_removal_controller,
 )
-from .native_failure import failure_from_answer
 from .native_harness_client import wire_context
 
 if TYPE_CHECKING:
@@ -106,9 +105,14 @@ def _recover_unconfirmed(
 
 def _controller_report(answer: dict[str, object]) -> dict[str, object]:
     report = answer.get("report")
-    if not isinstance(report, dict):
+    if not isinstance(report, dict) or report.get("status") not in ("removed", "partial"):
         raise SweepUnavailableError("native removal controller report malformed")
-    return _display_report(report)
+    rows = report.get("harnesses")
+    if not isinstance(rows, list) or any(
+        not isinstance(row, dict) or not isinstance(row.get("harness"), str) or "adapter_failure" in row for row in rows
+    ):
+        raise SweepUnavailableError("native removal controller report malformed")
+    return report
 
 
 def run_native_workflow(
@@ -123,23 +127,3 @@ def run_native_workflow(
             reason="native_hook_removal_controller_unavailable",
         )
     return _run_controller(context, plans, workflow, uuid4().hex)
-
-
-def _display_report(report: dict[str, object]) -> dict[str, object]:
-    results = report.get("harnesses")
-    if report.get("status") not in ("removed", "partial") or not isinstance(results, list):
-        raise SweepUnavailableError("native hook removal report malformed")
-    report["harnesses"] = _display_results(results)
-    return report
-
-
-def _display_results(value: object) -> list[dict[str, object]]:
-    results: list[dict[str, object]] = []
-    for item in value if isinstance(value, list) else []:
-        if not isinstance(item, dict) or not isinstance(item.get("harness"), str):
-            continue
-        row = dict(item)
-        if "adapter_failure" in row:
-            row["adapter_error"] = _error_text(failure_from_answer({"failure": row.pop("adapter_failure")}))
-        results.append(row)
-    return results

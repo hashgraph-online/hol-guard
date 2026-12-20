@@ -25,6 +25,7 @@ _PLAN_FEATURE = "native-hook-removal-plan-v1"
 _PREFLIGHT_FEATURE = "native-hook-removal-preflight-v1"
 _PROGRESS_RECEIPT_FEATURE = "native-hook-removal-progress-receipt-v1"
 _CONTROLLER_FEATURE = "native-hook-removal-controller-v1"
+_RENDERED_CONTROLLER_FEATURE = "native-hook-removal-recovery-report-v1"
 _COMMAND = "hook-removal-sweep"
 _SCHEMA = "hook-removal-sweep.v1"
 _OUTPUT_LIMIT = 4 * 1024 * 1024
@@ -121,7 +122,10 @@ def supports_removal_controller() -> bool:
 
     # The launcher and resident can be from different installs during an update.
     try:
-        return runtime_offers(_CONTROLLER_FEATURE) and describe().get("hook_removal_workflow_receipts") is True
+        return (
+            runtime_offers(_RENDERED_CONTROLLER_FEATURE, allow_bundled_helper=True)
+            and describe().get("hook_removal_workflow_receipts") is True
+        )
     except (OSError, RuntimeError, ValueError):
         return False
 
@@ -147,7 +151,7 @@ def encode_removal_controller(controller: Mapping[str, object], transport: Mappi
 
 def run_removal_controller(request: str, *, target_count: int, on_dispatch: Callable[[], None]) -> dict[str, object]:
     answer = runtime_answer(
-        _CONTROLLER_FEATURE,
+        _RENDERED_CONTROLLER_FEATURE,
         _COMMAND,
         request,
         output_limit=_OUTPUT_LIMIT,
@@ -155,6 +159,7 @@ def run_removal_controller(request: str, *, target_count: int, on_dispatch: Call
         bounded_input=True,
         on_dispatch=on_dispatch,
         allow_windows_breakaway=True,
+        allow_bundled_helper=True,
     )
     if answer is None:
         raise SweepUnavailableError("native removal controller unavailable")
@@ -165,7 +170,7 @@ def recover_removal_controller(controller: Mapping[str, object]) -> dict[str, ob
     request = {"schema": _SCHEMA, "op": "recover-workflow", "controller": controller}
     deadline = time.monotonic() + _ABANDONED_REPORT_TIMEOUT_SECONDS
     answer = runtime_answer(
-        "native-hook-removal-recovery-report-v1",
+        _RENDERED_CONTROLLER_FEATURE,
         _COMMAND,
         request,
         output_limit=_OUTPUT_LIMIT,
