@@ -101,10 +101,8 @@ impl Saved<'_> {
     pub(super) fn read_after_own_write(&mut self, generation: u64) {
         after_own_write(&mut self.integrity_state, generation);
     }
-    /// Defer while a local row is signed past the generation read with: a
-    /// policy write re-signed the rows and has not yet recorded and published
-    /// its generation. Reading them now would refuse every row as a rollback
-    /// and ask for an approval the user just gave.
+    /// Defer while a policy write's rows are signed past the generation read
+    /// with: read now, each would be a rollback and the approval re-asked.
     pub(super) fn require_settled_rows(&self) -> Result<(), &'static str> {
         let Some(generation) = self
             .integrity_state
@@ -120,6 +118,12 @@ impl Saved<'_> {
         let shape = Shape {
             connection: self.connection,
         };
+        // A store whose rows carry no generation has none signed ahead.
+        let signed = "select 1 from pragma_table_info('policy_decisions') \
+                      where name = 'integrity_generation'";
+        if !shape.any("policy_decisions", signed)? {
+            return Ok(());
+        }
         if shape.any("policy_decisions", &ahead)? {
             return Err(SAVED_REPUBLISHING);
         }
