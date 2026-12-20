@@ -54,7 +54,7 @@ def _published(
     existing.mkdir()
     assert publisher.register_workspace(existing)
     publisher._publish_once()
-    assert publisher.current_snapshot_binding() is not None
+    assert publisher.current_snapshot_binding() is not None, publisher.last_error
     return publisher, resident, existing
 
 

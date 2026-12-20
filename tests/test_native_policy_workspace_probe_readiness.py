@@ -15,6 +15,8 @@ from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapsh
 
 from .test_native_policy_workspace_pending_readiness import _overlay, _published, _subdirectory_worker
 
+pytestmark = pytest.mark.usefixtures("simulated_native_posture_transport")
+
 _COVERAGE_BASES = frozenset({"settled_ancestor", "acknowledged_snapshot"})
 
 
