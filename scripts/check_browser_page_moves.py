@@ -400,6 +400,8 @@ def _integrity_notes(connection: sqlite3.Connection, tables: list[str]) -> list[
 
     notes: list[str] = []
     for table in tables:
+        if table == "policy_decisions":
+            continue
         for row in connection.execute(f'SELECT * FROM "{table}"'):
             text = " ".join(str(value) for value in row)
             if "integrity" not in text:
@@ -440,11 +442,10 @@ def _navigate_receipts(guard_home: Path) -> list[str]:
                                 if key in _SAVED_COLUMNS or (key.startswith("integrity_") and "signature" not in key)
                             }
                             found.append(f"saved row {saved}"[:600])
-                for text in _integrity_notes(connection, tables):
-                    found.append(text)
+                found[:0] = _integrity_notes(connection, tables)
         except sqlite3.Error:
             continue
-    return found[:45]
+    return found[:60]
 
 
 @contextlib.contextmanager
