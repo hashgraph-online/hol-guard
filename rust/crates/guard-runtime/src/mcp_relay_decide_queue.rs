@@ -22,7 +22,7 @@
 //! either way.
 
 use super::{inline, Routed, ROUTE_UNSUPPORTED};
-use crate::mcp_proxy_actions::{norm_opt, TOOL_CATALOG_INCOMPLETE};
+use crate::mcp_proxy_actions::TOOL_CATALOG_INCOMPLETE;
 use crate::mcp_tool_policy_decision::Decision;
 use guard_command::effect_decision::GuardAction;
 use serde_json::{json, Value};
@@ -76,7 +76,17 @@ pub(super) fn apply_gate(proxy: &mut Value, decision: &mut Decision) -> Result<(
     let (Some(source), Some(summary)) = (text("source"), text("summary")) else {
         return Err(ROUTE_GATE_DISABLED);
     };
-    decision.action = norm_opt(text("action"), GuardAction::Review);
+    decision.action = [
+        GuardAction::Allow,
+        GuardAction::Warn,
+        GuardAction::Review,
+        GuardAction::RequireReapproval,
+        GuardAction::SandboxRequired,
+        GuardAction::Block,
+    ]
+    .into_iter()
+    .find(|action| Some(action.as_str()) == text("action"))
+    .ok_or(ROUTE_GATE_DISABLED)?;
     decision.source = source.to_owned();
     decision.summary = summary.to_owned();
     decision.approval_reuse_status = Some("rejected");
