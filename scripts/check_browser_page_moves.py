@@ -229,6 +229,7 @@ def _review_facts(review: dict[str, object]) -> str:
     """The fields of a review that say why it was raised, for a report."""
 
     facts = {key: str(review.get(key))[:120] for key in _REVIEW_FACT_KEYS if key in review}
+    facts["keys"] = ",".join(sorted(review))[:300]
     context = str(review.get("artifact_hash", ""))
     prefix = "guard-approval-context:v1:"
     if context.startswith(prefix):
@@ -380,23 +381,28 @@ _REUSE_FIELD = re.compile(r'"(approval_reuse_[a-z_]+|validation_reason)":\s*("[^
 
 
 def _navigate_receipts(guard_home: Path) -> list[str]:
-    """What each recorded navigate decision said about reusing an approval, for a report."""
+    """What each stored navigate decision said about reusing an approval, for a report.
+
+    Reads every table of every store in the check's own Guard home, so the report names the reuse
+    reason wherever this release keeps it.
+    """
 
     found: list[str] = []
     for database in sorted(guard_home.rglob("*.db")):
         try:
             with contextlib.closing(sqlite3.connect(f"file:{database}?mode=ro", uri=True)) as connection:
-                rows = connection.execute(
-                    "SELECT policy_decision, approval_source, * FROM runtime_receipts"
-                    " WHERE artifact_id LIKE '%browser_navigate%' ORDER BY timestamp"
-                ).fetchall()
+                tables = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+                for table in tables:
+                    for row in connection.execute(f'SELECT * FROM "{table}"'):
+                        text = " ".join(str(value) for value in row)
+                        if "browser_navigate" not in text:
+                            continue
+                        reuse = sorted(set(_REUSE_FIELD.findall(text.replace('\\"', '"'))))
+                        action = re.search(r"\b(allow|review|require-reapproval|block)\b", text)
+                        found.append(f"{database.name}/{table}: {action.group(1) if action else '?'} {reuse}"[:400])
         except sqlite3.Error:
             continue
-        for row in rows:
-            text = " ".join(str(value) for value in row)
-            reuse = sorted(set(_REUSE_FIELD.findall(text)))
-            found.append(f"{database.name}: {row[0]} {row[1]} {reuse}"[:400])
-    return found[:12]
+    return found[:24]
 
 
 @contextlib.contextmanager
