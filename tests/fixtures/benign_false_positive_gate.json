@@ -58361,6 +58361,73 @@
       "expect": "not_allow"
     },
     {
+      "id": "shell-print-a-job-count-from-arithmetic",
+      "fix_area": "shell-arithmetic-count",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "qoder",
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"jobs=$(( $(nproc) / 2 ))\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-assign-entry-count-plus-one-in-arithmetic",
+      "fix_area": "shell-arithmetic-count",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "qoder",
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "N=$(( $(ls | wc -l) + 1 )); echo \"entries plus one=$N\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-halve-the-processor-count-in-arithmetic",
+      "fix_area": "shell-arithmetic-count",
+      "harnesses": ["qoder", "codex", "claude-code", "omp", "grok"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo $(( $(nproc) / 2 ))"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-assign-commit-count-minus-one-in-arithmetic",
+      "fix_area": "shell-arithmetic-count",
+      "harnesses": ["qoder", "codex", "claude-code", "omp", "grok"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "N=$(( $(git rev-list --count HEAD) - 1 )); echo \"commits=$N\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-arithmetic-over-a-file-body",
+      "fix_area": "shell-arithmetic-count",
+      "harnesses": ["qoder", "codex", "claude-code", "omp", "grok"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo $(( $(cat notes.txt) + 1 ))"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-loop-pipes-each-file-into-a-shell",
       "fix_area": "shell",
       "harnesses": [
