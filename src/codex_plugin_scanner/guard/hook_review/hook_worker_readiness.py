@@ -12,6 +12,7 @@ from ..native_execution import _resident_request
 from ..native_policy_snapshot_resident_recovery import RESIDENT_NUDGE_MIN_INTERVAL_SECONDS
 from ..native_runtime import NativeRuntimeStatus, native_runtime_status
 from .hook_workspace_convergence import converge_direct_workspace
+from .hook_workspace_driver import run_workspace_driver, workspace_driver_path
 
 if TYPE_CHECKING:
     from .hook_worker import HookWorker
@@ -246,30 +247,26 @@ def prepare_workspace_policy(
 
     publisher = worker.policy_snapshot_publisher
     guard_home = getattr(publisher, "guard_home", None)
-    resident = None
-    cold_home = None
+    runtime_status = None
+    cold_start = False
     if worker._publish_native_policy and isinstance(guard_home, Path) and not for_readiness:
         status_reader = getattr(publisher, "workspace_planner_runtime_status", None)
         if callable(status_reader):
-            status = cast(NativeRuntimeStatus | None, status_reader())
-            if status is not None:
-                resident = guard_home, status
-            elif (
-                deadline is not None
+            runtime_status = cast(NativeRuntimeStatus | None, status_reader())
+            cold_start = (
+                runtime_status is None
+                and deadline is not None
                 and deadline > now
                 and getattr(publisher, "closed", False) is not True
                 and callable(getattr(publisher, "nudge_retry", None))
-            ):
-                # Cold planning can resume a sliced wait over the resident.
-                # A publisher without nudging needs its single condition wait.
-                cold_home = guard_home
+            )
 
     # The pure planner can help a pending publisher through an existing
     # client. Only the publisher can acknowledge a policy binding.
     if (
         worker._publish_native_policy
         and isinstance(guard_home, Path)
-        and (for_readiness or resident is not None or cold_home is not None)
+        and (for_readiness or runtime_status is not None or cold_start)
     ):
         from . import hook_worker as owner
 
@@ -296,27 +293,20 @@ def prepare_workspace_policy(
                 worker, workspace, step, deadline=readiness_deadline, for_readiness=for_readiness
             ),
             binding_ready=lambda: acknowledged_binding() is not None,
-            resident=resident,
-            cold_home=cold_home,
+            runtime_status=runtime_status,
+            cold_start=cold_start,
         )
         if outcome == "refused":
             return None
         if outcome == "acknowledged":
             return acknowledged_binding(include_proof=for_readiness)
-        if outcome == "ready" or (for_readiness and outcome == "unavailable"):
-            # An ACK already established under this publisher remains usable
-            # if the planner misses its deadline. Only a ready plan permits a
-            # fresh coverage probe for a workspace without established coverage.
+        if outcome == "ready":
             return observed_workspace_policy_binding(
                 publisher,
                 workspace,
                 include_proof=for_readiness,
-                probe_deadline=readiness_deadline if outcome == "ready" else None,
+                probe_deadline=readiness_deadline,
             )
-        if outcome == "unavailable":
-            established_binding = acknowledged_binding()
-            if established_binding is not None:
-                return established_binding
 
     covered = _wait_for_workspace_publication(worker, workspace, deadline=deadline, now=now)
     if not covered and _overlay_pending(worker, workspace):
@@ -333,6 +323,44 @@ def workspace_readiness_facts(
     include_proof: bool,
 ) -> dict[str, object]:
     """Return publisher observations for the native daemon's readiness decision."""
+
+    publisher = worker.policy_snapshot_publisher
+    if worker._publish_native_policy and isinstance(getattr(publisher, "guard_home", None), Path):
+        binding = observed_workspace_policy_binding(
+            publisher, workspace, include_proof=include_proof, established_only=True
+        )
+        if binding is not None:
+            facts: dict[str, object] = {
+                "workspace_preparation": {"acknowledged": True, "covered_by_ack": True, "overlay_pending": False}
+            }
+            if include_proof and "direct_lane_proof" in binding:
+                facts["direct_lane_proof"] = binding["direct_lane_proof"]
+            return facts
+        if time.monotonic() >= deadline:
+            return _readiness_observation(
+                worker, workspace, covered=False, include_proof=include_proof, observed_only=True
+            )
+        status = native_runtime_status(deadline_monotonic=min(deadline, time.monotonic() + 0.05))
+        executable = workspace_driver_path(status, deadline=deadline)
+        if executable is not None:
+            facts = {}
+
+            def observe(step: dict[str, object]) -> dict[str, object]:
+                observation = observe_direct_workspace(
+                    worker, workspace, step, deadline=deadline, for_readiness=include_proof
+                )
+                facts.clear()
+                facts.update(observation)
+                return observation
+
+            outcome = run_workspace_driver(executable, deadline, observe, None, None)
+            if outcome == "ready":
+                return {key: facts[key] for key in ("workspace_preparation", "direct_lane_proof") if key in facts}
+            # A lost driver reply may follow registration or a wait. A
+            # verified workspace binding can still answer without repeating either.
+            return _readiness_observation(
+                worker, workspace, covered=False, include_proof=include_proof, observed_only=True
+            )
 
     covered = _wait_for_workspace_publication(worker, workspace, deadline=deadline, now=now)
     return _readiness_observation(worker, workspace, covered=covered, include_proof=include_proof)
@@ -495,7 +523,9 @@ def _readiness_observation(
     if observed_only and workspace is not None and worker._publish_native_policy:
         # During reply grace, a named workspace needs an ACK from the current
         # publisher. An unknown or unsettled workspace cannot start more work.
-        binding = observed_workspace_policy_binding(worker.policy_snapshot_publisher, workspace)
+        binding = observed_workspace_policy_binding(
+            worker.policy_snapshot_publisher, workspace, include_proof=include_proof
+        )
         overlay_pending = binding is None
         covered = binding is not None
     else:

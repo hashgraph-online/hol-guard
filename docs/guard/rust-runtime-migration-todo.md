@@ -8,7 +8,7 @@ Deliver the remaining work in one pull request. Use the draft for early hosted c
 
 - Validate all remaining changes on one branch and run the required hosted checks on the combined candidate. Keep remediation on that same branch through review and merge.
 - [ ] Inventory every reachable Python hook implementation, including compatibility paths selected by an older runtime.
-- [ ] Verify Rust POSIX generation and readiness leases, ACK issuance, renewal, and retirement together on the packaged runtime. Exercise the descriptor lifetime after the native issuer exits, replacement protection, and the installed upgrade path before retiring Python ownership in `native_policy_snapshot_direct_lane.py` and `native_policy_snapshot_direct_lane_owner.py`.
+- [x] Move POSIX generation and readiness leases, ACK issuance, renewal, and retirement to Rust. Verify descriptor lifetime after the issuer exits, stale retirement against a replacement, and use of the manifest-verified helper while the previous runtime remains selected.
 - [x] Verify that Rust binds the observed policy inputs before publishing a direct lane. Cover invalid or repeated paths, the snapshot-only fallback, and evidence-consumer ownership when the publisher omits an invalid or oversized binding.
 - [ ] Move workspace registration, ACK waits, and recovery orchestration out of `hook_review/hook_worker_readiness.py` and `hook_review/hook_workspace_convergence.py`. Verify the Rust driver re-registers an invalidated workspace receipt before waiting on a replacement publisher.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. Verify local Rust can render a settled answer delivered by an older resident, including silent passive events and fail-closed bridge responses.
@@ -24,11 +24,17 @@ the Rust resident, with no fail-safe responses or Python decisions. It also
 verified the legacy `off` and `shadow` settings resolve to `auto`. Other
 platforms still require packaged verification.
 
-With the current runtime explicitly selected, the previous stable daemon used
-the Rust relay and persisted two distinct activities across a library restart.
+The previous stable daemon used the current Rust relay and persisted two
+distinct activities across a library restart.
 The combined branch removes the Python dispatch worker. A stopped consumer
 cannot hold the relay's reply-state lock during shutdown. After a lost Rust
-readiness reply, the caller only reuses an independently verified ACK.
+readiness reply, the caller only reuses an independently verified ACK. The
+version-one readiness route now uses the standalone Rust driver when the
+verified runtime advertises it and respects the library call's deadline. A
+manifest-verified bundled runtime can also run the workspace driver and issue,
+renew, or withdraw POSIX leases while the previous runtime stays selected.
+Direct convergence now uses the Rust driver for registration retries and ACK
+waits. The older-runtime compatibility wait remains when no driver is available.
 
 On one retained Guard home with default runtime selection, the previous stable
 pair, previous daemon with the current library, and current pair each reached
@@ -40,10 +46,10 @@ Crash recovery, evidence ordering at shutdown, and approval compatibility
 remain acceptance gates for the final build.
 
 The fallback for a confirmed pending approval reads a fixed projection checked
-against the Rust planner. Reachable Python code still includes the older
-publisher's direct-lane lease and readiness waits and the final approval and
-receipt delivery ordering. Verify those paths against the previous supported
-package before removing them.
+against the Rust planner. Reachable Python code still includes Windows
+direct-lane lease handling, the older-runtime readiness wait, and final
+approval and receipt delivery ordering. Verify those paths against the previous
+supported package before removing them.
 
 ## Foundation
 

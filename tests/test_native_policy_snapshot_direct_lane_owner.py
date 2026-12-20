@@ -37,12 +37,18 @@ class _Publisher(NativePolicySnapshotDirectLaneAck):
 
 
 @pytest.fixture
-def clock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[int]:
+def clock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_hook_force: Path) -> list[int]:
     (tmp_path / "native-runtime").mkdir(mode=0o700)
     now = [1_000_000]
     monkeypatch.setattr(direct_lane, "_now_ms", lambda: now[0])
-    # Rust's lease clock is independent of the Python test clock.
-    monkeypatch.setattr(direct_lane, "write_posix_ack_natively", lambda *args, **kwargs: None)
+
+    def write(*args, **kwargs):
+        answer = write_posix_ack_natively(*args, **kwargs)
+        if answer and answer.get("outcome") == "written":
+            now[0] = int(answer["lease_expires_at_ms"]) - DIRECT_LANE_ACK_LEASE_MS
+        return answer
+
+    monkeypatch.setattr(direct_lane, "write_posix_ack_natively", write)
     return now
 
 
@@ -70,25 +76,17 @@ def test_evidence_consumer_cannot_renew_or_withdraw_same_generation_replacement(
     assert not second._direct_lane_ack_path().exists()
 
 
-def test_consumer_withdrawal_can_retry_after_ownership_read_fails(
+def test_consumer_withdrawal_can_retry_after_unconfirmed_retire(
     tmp_path: Path, clock: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(direct_lane, "retire_posix_ack_natively", lambda *args, **kwargs: None)
     publisher = _Publisher(tmp_path, 3)
     snapshot = {"generation": 3, "policy_digest": "3" * 64}
     consumer = (17, "a" * 32)
     publisher.enable_direct_evidence_drain(True, native_consumer=True)
     publisher._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=consumer)
     path = publisher._direct_lane_ack_path()
-    real_open = os.open
-
-    def fail_ack_read(filename, flags, *args, **kwargs):
-        if Path(filename) == path and flags & os.O_ACCMODE == os.O_RDONLY:
-            raise OSError("fixture temporarily cannot read ACK")
-        return real_open(filename, flags, *args, **kwargs)
-
     with monkeypatch.context() as patch:
-        patch.setattr(os, "open", fail_ack_read)
+        patch.setattr(direct_lane, "retire_posix_ack_natively", lambda *args, **kwargs: False)
         publisher.enable_direct_evidence_drain(False)
     assert path.exists()
     assert publisher._direct_lane_written_target == (3, snapshot["policy_digest"], consumer[1])
@@ -98,7 +96,7 @@ def test_consumer_withdrawal_can_retry_after_ownership_read_fails(
     assert publisher._direct_lane_written_target is None
 
 
-def test_shutdown_drains_the_consumer_accepted_during_a_publication(tmp_path: Path) -> None:
+def test_shutdown_drains_the_consumer_accepted_during_a_publication(tmp_path: Path, native_hook_force: Path) -> None:
     publisher = NativePolicySnapshotPublisher(store=GuardStore(tmp_path / "guard-home"))
     publisher._acked = True
     publisher.enable_direct_evidence_drain(True, native_consumer=True)
@@ -462,18 +460,10 @@ def test_readiness_lease_requires_its_own_receipt_and_revokes_if_the_file_remain
         ack_path = first._direct_lane_ack_path()
         stale_path = ack_path.parent / f".workspace-readiness-{first_lease.publication}.live"
         live_path = ack_path.parent / f".workspace-readiness-{second_lease.publication}.live"
-        unlink = os.unlink
-
-        def refuse_first_unlink(path, *args, **kwargs):
-            if Path(path).name in {ack_path.name, stale_path.name}:
-                raise PermissionError("fixture preserves stale files")
-            return unlink(path, *args, **kwargs)
-
         with monkeypatch.context() as patch:
             from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane_owner
 
-            patch.setattr(os, "unlink", refuse_first_unlink)
-            patch.setattr(direct_lane, "retire_posix_ack_natively", lambda *args, **kwargs: None)
+            patch.setattr(direct_lane, "retire_posix_ack_natively", lambda *args, **kwargs: False)
             patch.setattr(native_policy_snapshot_direct_lane_owner, "_posix_ack_request", lambda *args, **kwargs: None)
             first._close_direct_lane_ack()
         assert first._workspace_readiness_publication(target) is None
@@ -577,7 +567,9 @@ def test_restoring_a_removed_ack_never_replaces_one_a_newer_publisher_wrote(tmp_
     assert _ack(stale)["generation"] == 5
 
 
-def test_a_new_publisher_withdraws_an_ack_only_once_its_writer_process_exits(tmp_path: Path) -> None:
+def test_a_new_publisher_withdraws_an_ack_only_once_its_writer_process_exits(
+    tmp_path: Path, native_hook_force: Path
+) -> None:
     # The kernel releases the writer's liveness lock when its process ends.
     import subprocess
     import sys
@@ -647,7 +639,7 @@ def test_a_live_writer_keeps_its_ack_after_moving_to_a_new_generation(tmp_path: 
     )
 
 
-def test_abandoned_ack_prune_uses_python_only_before_native_dispatch(
+def test_abandoned_ack_prune_requires_native_authority(
     tmp_path: Path, clock: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     gone = _Publisher(tmp_path, 5)
@@ -663,11 +655,14 @@ def test_abandoned_ack_prune_uses_python_only_before_native_dispatch(
             on_dispatch()
         return None
 
-    monkeypatch.setattr(runtime_request, "runtime_answer", request)
-    gone._withdraw_abandoned_direct_lane_ack()
-    assert ack.exists()
+    with monkeypatch.context() as patch:
+        patch.setattr(runtime_request, "runtime_answer", request)
+        gone._withdraw_abandoned_direct_lane_ack()
+        assert ack.exists()
 
-    dispatched = False
+        dispatched = False
+        gone._withdraw_abandoned_direct_lane_ack()
+        assert ack.exists()
     gone._withdraw_abandoned_direct_lane_ack()
     assert not ack.exists()
 
@@ -752,7 +747,7 @@ def test_native_ack_publication_holds_generation_before_dispatch(
     assert not publisher._direct_lane_ack_path().exists()
 
 
-def test_cancelled_readiness_does_not_issue_a_legacy_lease(tmp_path: Path) -> None:
+def test_cancelled_readiness_does_not_issue_a_lease(tmp_path: Path, native_hook_force: Path) -> None:
     from codex_plugin_scanner.guard.native_process_stop_scope import native_process_stop_scope
 
     cancelled = threading.Event()
@@ -763,13 +758,12 @@ def test_cancelled_readiness_does_not_issue_a_legacy_lease(tmp_path: Path) -> No
     assert not (tmp_path / "native-runtime").exists()
 
 
-def test_native_leases_survive_the_issuing_process(tmp_path: Path) -> None:
+def test_native_leases_survive_the_issuing_process(tmp_path: Path, native_hook_force: Path) -> None:
     import fcntl
 
     (tmp_path / "native-runtime").mkdir(mode=0o700)
     descriptor = hold_native_liveness(tmp_path, 9)
-    if descriptor is None:
-        pytest.skip("runtime lacks native POSIX lease issuance")
+    assert descriptor is not None
     root = tmp_path / "native-runtime" / direct_lane.DIRECT_LANE_ACK_DIRECTORY
     try:
         with (root / ".ack.json.9.live").open("rb") as generation:

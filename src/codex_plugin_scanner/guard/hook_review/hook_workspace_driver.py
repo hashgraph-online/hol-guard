@@ -12,10 +12,28 @@ from pathlib import Path
 from typing import Literal
 
 from ..native_process_stop_scope import scoped_native_stop_event
-from ..native_runtime import _isolated_environment_with
+from ..native_runtime import _isolated_environment_with, native_bundled_helper_status
+from ..native_runtime_values import NativeRuntimeStatus
 
 FEATURE = "native-hook-workspace-convergence-driver-v1"
 _MAX_FRAME = 4096
+
+
+def workspace_driver_path(status: NativeRuntimeStatus, *, deadline: float) -> Path | None:
+    def offered(candidate: NativeRuntimeStatus) -> Path | None:
+        if (
+            candidate.capabilities is not None
+            and FEATURE in candidate.capabilities.features
+            and candidate.available
+            and candidate.compatible
+            and candidate.identity is not None
+        ):
+            return candidate.identity.path
+        return None
+
+    return offered(status) or offered(
+        native_bundled_helper_status(deadline_monotonic=min(deadline, time.monotonic() + 0.05))
+    )
 
 
 def run_workspace_driver(

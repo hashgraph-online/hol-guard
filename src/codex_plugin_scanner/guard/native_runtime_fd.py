@@ -21,11 +21,19 @@ def native_runtime_fd(
     """Return the received descriptor, or None when this runtime lacks the command."""
 
     from .native_process_stop_scope import native_process_stop_requested
-    from .native_runtime import _isolated_environment_with, native_runtime_status
+    from .native_runtime import _isolated_environment_with, native_bundled_helper_status, native_runtime_status
 
     if native_process_stop_requested():
         raise OSError("native descriptor request was cancelled")
     status = native_runtime_status(deadline_monotonic=deadline)
+    if (
+        not status.available
+        or not status.compatible
+        or status.identity is None
+        or status.capabilities is None
+        or feature not in status.capabilities.features
+    ):
+        status = native_bundled_helper_status(deadline_monotonic=deadline)
     if native_process_stop_requested() or time.monotonic() >= deadline:
         raise OSError("native descriptor request was cancelled or expired")
     if (

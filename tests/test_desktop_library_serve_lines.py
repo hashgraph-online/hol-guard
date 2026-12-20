@@ -195,7 +195,7 @@ def test_evidence_is_framed_only_for_a_daemon_that_accepts_it(monkeypatch, tmp_p
 
     def review(_store, _args):
         dispatch_hook_evidence(
-            object(), "submit_post_tool_activity", {"event": "PostToolUse"}, lambda **fields: submitted.append(fields)
+            "submit_post_tool_activity", {"event": "PostToolUse"}, lambda **fields: submitted.append(fields)
         )
         return {"answer": {"continue": True}}
 
@@ -235,7 +235,7 @@ def test_evidence_bridge_forwards_a_large_pair_to_the_writer(monkeypatch, tmp_pa
     fields = {"receipt": part, "payload": part, "harness": "codex"}
 
     def review(_store, _args):
-        dispatch_hook_evidence(object(), "submit_post_tool_edge_evidence", fields, lambda **_: None)
+        dispatch_hook_evidence("submit_post_tool_edge_evidence", fields, lambda **_: None)
         return {"answer": {"continue": True}}
 
     monkeypatch.setitem(library_calls.REGISTRY, "hook.review", review)
