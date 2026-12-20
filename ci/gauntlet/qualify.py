@@ -27,6 +27,7 @@ from typing import Any
 
 from . import qualify_roots, qualify_setup
 from .case_retry import MAX_CASE_RETRIES
+from .case_retry import interrupted as case_interrupted
 from .extension_adapters import RELEASE_ASSETS_ENV
 from .fixtures import create_numbered_dir
 from .lane_coverage import lane_coverage
@@ -150,9 +151,8 @@ def attempt_work_root(parent: Path) -> Path:
 
 
 def _interrupted(case: dict[str, Any]) -> bool:
-    """Ordinary work that raised any interruption event; protection denies are expected and do not count."""
-    record = case.get("interruptions")
-    return isinstance(record, dict) and record.get("benign") is True and bool(record.get("events"))
+    """The rule ``case_retry.interrupted`` applies, so attempts and case re-runs agree."""
+    return case_interrupted(case)
 
 
 def summarize_attempt(

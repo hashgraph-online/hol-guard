@@ -424,7 +424,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     <div hidden={statusUnavailable} inert={statusUnavailable}>
       <NetworkProfiles key={enrollmentScope} cloudProfile={props.cloudProfile} />
     </div>;
-  return <div ref={workspace} className="space-y-8 pb-12">
+  return <div ref={workspace} className={routeNetworkId ? "space-y-3 pb-12 sm:space-y-8" : "space-y-8 pb-12"}>
     {firstUse ? <>
       <NetworkStart navigate={props.onNavigate} />
       {message && <p role="status">{message}</p>}
@@ -442,7 +442,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       {status ? "This Cluster is no longer on this device." : "Checking membership…"}
     </p>}
     {activeTab === 'swarm' && selectedNetwork && (
-      <section className="space-y-4 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-5 sm:p-8" aria-label="Cluster overview">
+      <section className="space-y-4 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-3 sm:p-8" aria-label="Cluster overview">
         <NetworkSwarm key={selectedNetwork.network_id} clusterName={networkLabel(selectedNetwork)} agents={roster}
           canAdd={canAdd}
           loading={rosterState === 'loading'} unavailable={rosterState === 'failed' || !!status?.recovery_required} />
