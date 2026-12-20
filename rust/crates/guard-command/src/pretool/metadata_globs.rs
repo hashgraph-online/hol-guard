@@ -104,12 +104,13 @@ fn wildcard(pattern: &[u8], word: &[u8]) -> bool {
 /// Both need a match now, since under `nullglob` an empty pattern vanishes
 /// and `du` then sizes the working directory instead. A summary does not
 /// take the wildcard-directory form below a hidden folder (see
-/// [`metadata_glob_operand`]).
+/// [`metadata_glob_operand`]). A `~` spelling takes either form only when the
+/// shell expands it to the home both proofs screen.
 fn listed_glob(operand: &str, context: super::PathContext<'_>, sums: bool) -> bool {
-    listing_reads::matched_leaf_glob_operand(operand, context)
-        || ((!operand.starts_with('~') || context.shell_home_matches)
-            && !(sums && hidden_component(operand))
-            && listing_reads::lists_like_its_matches(operand, &["-d".to_owned()], context))
+    (!operand.starts_with('~') || context.shell_home_matches)
+        && (listing_reads::matched_leaf_glob_operand(operand, context)
+            || (!(sums && hidden_component(operand))
+                && listing_reads::lists_like_its_matches(operand, &["-d".to_owned()], context)))
 }
 
 /// Whether a component of `operand` names a hidden entry, or could match one.

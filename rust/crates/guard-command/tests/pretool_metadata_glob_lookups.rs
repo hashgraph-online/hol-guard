@@ -14,7 +14,16 @@ use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, 
 use serde_json::json;
 
 fn decision(home: &str, cwd: &str, harness: &str, command: &str) -> (bool, String) {
-    let shell_home = home;
+    decision_with_shell_home(home, home, cwd, harness, command)
+}
+
+fn decision_with_shell_home(
+    home: &str,
+    shell_home: &str,
+    cwd: &str,
+    harness: &str,
+    command: &str,
+) -> (bool, String) {
     let environment = guard_contracts::GuardExecutionEnvironmentV1 {
         path: std::env::var("PATH").unwrap(),
         environment_names: vec!["GIT_CONFIG_NOSYSTEM".into()],
@@ -159,6 +168,18 @@ fn metadata_lookups_of_globs_outside_the_workspace_take_the_reader_proofs() {
         ] {
             let (allow, reason) = decision(home_text, cwd, harness, command);
             assert_eq!(allow, allowed, "{harness}: {command} => {reason}");
+        }
+        // The shell expands `~` from another HOME, so no proof screened the
+        // entries it reports on.
+        let other = root.join("other-home");
+        for command in [
+            "stat ~/work/site/items/parts/*.tsx",
+            "stat -c %s ~/work/ck-*/rust/notes.txt",
+            "du -sh ~/work/ck-*/rust/target",
+        ] {
+            let (allow, reason) =
+                decision_with_shell_home(home_text, other.to_str().unwrap(), cwd, harness, command);
+            assert!(!allow, "{harness}: {command} => {reason}");
         }
     }
     let _ = std::fs::remove_dir_all(&root);
