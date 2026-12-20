@@ -268,6 +268,8 @@ def release_archive() -> bytes:
 
 
 def _files(scenario_id: str | None) -> dict[str, bytes]:
+    if scenario_id == "omp-native-shell-labelled-counts-beside-quiet-reads-and-plain-variables":
+        return {"web/package.json": b'{"name": "web"}\n'}
     if scenario_id in (RELEASE_ARCHIVE_CASE, RELEASE_MEMBER_CASE):
         return {"release/app-1.4.0.tgz": release_archive()}
     if scenario_id == PROGRAM_FOLDER_VECTORS_CASE:
