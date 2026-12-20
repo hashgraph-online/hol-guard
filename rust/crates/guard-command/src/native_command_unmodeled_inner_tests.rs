@@ -405,6 +405,10 @@ fn only_a_real_input_redirect_after_the_input_replaces_it() {
         " 0>/dev/null",
         " 0>>file",
         " 00>|out",
+        // An escaped or quoted `#` does not start a comment.
+        " key\\ #part </dev/null",
+        " \\;#x </dev/null",
+        " '#' </dev/null",
     ] {
         assert!(redirects_standard_input(tail), "{tail:?}");
     }
@@ -422,6 +426,10 @@ fn only_a_real_input_redirect_after_the_input_replaces_it() {
         " \"0< y\"",
         " <(true)",
         " a#b",
+        // An operator ends the word before it, so `#` after one is a comment.
+        " ;#x </dev/null",
+        " |#x 0<&-",
+        "#x <in",
     ] {
         assert!(!redirects_standard_input(tail), "{tail:?}");
     }

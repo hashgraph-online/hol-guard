@@ -424,14 +424,25 @@ pub(super) fn standard_input_redirects(text: &str) -> Option<Vec<(usize, usize)>
     let mut spans = Vec::new();
     let mut quote = None;
     let mut escaped = false;
+    // Whether the next byte starts a shell word: true after an unquoted,
+    // unescaped blank or operator, false after an escaped or quoted byte, so
+    // `key\ #part` stays one word while `;#x` starts a comment.
+    let mut word_start = true;
     let mut index = 0;
     while index < bytes.len() {
         let current = bytes[index];
         index += 1;
+        let starts_word = word_start;
         if escaped {
             escaped = false;
+            word_start = false;
             continue;
         }
+        word_start = quote.is_none()
+            && matches!(
+                current,
+                b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'(' | b')' | b'<' | b'>'
+            );
         match (quote, current) {
             (Some(open), _) if current == open => quote = None,
             (Some(b'"'), b'\\') => escaped = true,
@@ -440,7 +451,7 @@ pub(super) fn standard_input_redirects(text: &str) -> Option<Vec<(usize, usize)>
             (None, b'\'' | b'"') => quote = Some(current),
             // A `#` that starts a word comments out the rest of the line, so
             // `ssh web-1 <<'E' # not </dev/null` still reads the heredoc.
-            (None, b'#') if index == 1 || matches!(bytes[index - 2], b' ' | b'\t' | b'\n') => {
+            (None, b'#') if starts_word => {
                 while bytes.get(index).is_some_and(|&byte| byte != b'\n') {
                     index += 1;
                 }
