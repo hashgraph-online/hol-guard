@@ -69,6 +69,11 @@ fn use_width(rest: &[char]) -> Option<usize> {
 /// Whether the `"` state at `at` is open, counted outside single quotes and
 /// escapes.
 fn in_double(chars: &[char], at: usize) -> bool {
+    open_quotes(chars, at).1
+}
+
+/// Whether a `'` and a `"` are open at `at`, counted outside escapes.
+fn open_quotes(chars: &[char], at: usize) -> (bool, bool) {
     let (mut single, mut double, mut escaped) = (false, false, false);
     for &character in &chars[..at] {
         if escaped {
@@ -82,7 +87,7 @@ fn in_double(chars: &[char], at: usize) -> bool {
             _ => {}
         }
     }
-    double
+    (single, double)
 }
 
 /// Whether the use at `start`, `width` long, is a whole word right after the
@@ -92,6 +97,12 @@ fn in_slot(chars: &[char], start: usize, width: usize) -> bool {
         return false;
     };
     let quoted = before.ends_with('"');
+    // The word starts outside every quote: before its own `"` when quoted,
+    // so `"x -p $PPID "` is one larger argument, not a whole word.
+    let opening = start - usize::from(quoted);
+    if open_quotes(chars, opening) != (false, false) {
+        return false;
+    }
     let end = start + width;
     if quoted && chars.get(end) != Some(&'"') {
         return false;

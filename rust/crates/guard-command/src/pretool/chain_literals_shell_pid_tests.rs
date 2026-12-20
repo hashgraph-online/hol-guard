@@ -23,6 +23,10 @@ fn a_shell_process_id_fills_the_process_option_of_ps() {
             "ps -p ID -o comm=; ps -o command= -p ID",
         ),
         ("echo $$ && ps -p $PPID", "echo $$ && ps -p ID"),
+        (
+            "echo \"self\" && ps -p \"$PPID\"",
+            "echo \"self\" && ps -p \"ID\"",
+        ),
     ] {
         assert_eq!(
             project(command),
@@ -47,6 +51,8 @@ fn a_shell_process_id_anywhere_else_stays_as_written() {
         "ps -p '$PPID'",
         "ps -p \\$PPID",
         "ps -p \"$PPID -e\"",
+        "ps -p \"x -p $PPID \"",
+        "ps -p 'x -p \"$PPID\"'",
         "/tmp/ps -p $PPID",
         "sh -c 'ps -p $PPID'",
         "cat <<EOF\nps -p $PPID\nEOF",
