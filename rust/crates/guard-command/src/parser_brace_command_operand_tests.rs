@@ -21,6 +21,12 @@ fn an_operand_with_quotes_of_its_own_refuses_the_command() {
         r#"echo "${x:-$'a}" '}"; touch f #'"#,
         r#"echo "${x:+$'a}" '}"; rm -rf src #'"#,
         r#"echo "${x:-$'a'}" && rm -rf src"#,
+        r#"echo "${x//\"/y}"; rm -rf src; echo ""#,
+        r#"echo "${x//\'/y}"; rm -rf src; echo "'"#,
+        r#"echo "${x//\\/y}"; rm -rf src"#,
+        r#"echo "${x//\$/y}"; rm -rf src"#,
+        r#"echo "${x//\{/y}"; rm -rf src"#,
+        r#"echo "${x//a/\`}"; rm -rf src"#,
     ] {
         assert_eq!(
             split_execution_segments(command, false).err(),
@@ -41,6 +47,24 @@ fn a_plain_double_quoted_parameter_still_splits() {
         r#"echo "${x:-${y:-z}}/w" && ls"#,
         r#"echo "${x:-$((1+2))}" && ls"#,
         r#"echo "${x:-$((n * (2 + 1)))}" && ls"#,
+    ] {
+        assert!(
+            split_execution_segments(command, false).is_ok(),
+            "{command}"
+        );
+    }
+}
+
+/// An escaped ordinary character inside a quoted pattern opens nothing, so
+/// the quoted word reads as it does without the escape.
+#[test]
+fn an_escaped_ordinary_character_in_a_quoted_operand_still_splits() {
+    for command in [
+        r#"echo "${PWD//\//_}" && ls"#,
+        r#"echo "${b//\//-}""#,
+        r#"echo "${f%\.md}.txt" && ls"#,
+        r#"echo "${x//\ /_}" && ls"#,
+        r#"echo "${x#\-}" && ls"#,
     ] {
         assert!(
             split_execution_segments(command, false).is_ok(),

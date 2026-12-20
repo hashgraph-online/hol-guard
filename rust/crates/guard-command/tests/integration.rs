@@ -417,6 +417,7 @@ pub mod pretool_python_heredoc_programs;
 pub mod pretool_python_heredoc_workspace_path;
 pub mod pretool_python_json_filters;
 pub mod pretool_quoted_backtick_floor;
+pub mod pretool_quoted_escaped_expansion;
 pub mod pretool_quoted_route_group_search;
 pub mod pretool_quoted_route_reads;
 pub mod pretool_quoted_separator_floor;
