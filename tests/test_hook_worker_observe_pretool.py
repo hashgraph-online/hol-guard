@@ -265,3 +265,36 @@ def test_hook_worker_watch_posttool_native_unavailable_continues(
     )
     assert result["policy_action"] == "allow"
     assert result["reason_code"] == "native_post_tool_unavailable"
+
+
+@pytest.mark.parametrize("pending", [True, False, None])
+def test_unavailable_post_tool_uses_native_evidence_instruction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pending: bool | None
+) -> None:
+    from codex_plugin_scanner.guard.hook_review import hook_worker_unavailable as unavailable
+
+    worker = HookWorker(store=GuardStore(tmp_path))
+    submissions: list[dict[str, object]] = []
+    monkeypatch.setattr(worker, "_record_post_tool_activity", lambda **fields: submissions.append(fields))
+    monkeypatch.setattr(worker, "_apply_structured_unavailable_overlay", lambda response, **_kwargs: response)
+    monkeypatch.setattr(
+        unavailable,
+        "native_runtime_status",
+        lambda **_kwargs: NativeRuntimeStatus("auto", False, False, "unavailable"),
+    )
+    response = {"decision": "allow"}
+    reply: dict[str, object] = {"event_name": "PostToolUse", "response": response, "activity_recorded": False}
+    if pending is not None:
+        reply["post_tool_activity_pending"] = pending
+    monkeypatch.setattr(unavailable, "native_unavailable_event_response", lambda *_args, **_kwargs: reply)
+
+    payload: dict[str, object] = {"hook_event_name": "PostToolUse"}
+    assert (
+        unavailable.unavailable_event_response(
+            worker, payload=payload, harness="codex", guard_home=tmp_path, workspace=None, deadline=None
+        )
+        == response
+    )
+    assert submissions == (
+        [] if pending is False else [{"harness": "codex", "event": "PostToolUse", "payload": payload}]
+    )
