@@ -219,9 +219,20 @@ def test_evidence_consumer_requires_selected_compiler_capability_and_publication
     monkeypatch.setattr(transport, "native_policy_snapshot_publish_request_v3", lambda **_kwargs: {})
 
     def publish(
-        make_head, relay, *, business, readiness_receipt, windows_evidence_receipt, renewal_receipt, observation_receipt
+        make_head,
+        relay,
+        *,
+        business,
+        readiness_receipt,
+        windows_evidence_receipt,
+        renewal_receipt,
+        observation_receipt,
+        request_retry_timing,
+        request_resident_recovery,
     ):
         assert not business
+        assert not request_retry_timing
+        assert not request_resident_recovery
         head, _ = make_head(features)
         binding = json.loads(head.splitlines()[0])["direct_lane"]
         assert ("workspace_readiness_lease" in binding) is readiness
@@ -285,9 +296,20 @@ def test_windows_consumer_uses_its_own_receipt(
     monkeypatch.setattr(transport, "native_policy_snapshot_publish_request_v3", lambda **_kwargs: {})
 
     def publish(
-        make_head, relay, *, business, readiness_receipt, windows_evidence_receipt, renewal_receipt, observation_receipt
+        make_head,
+        relay,
+        *,
+        business,
+        readiness_receipt,
+        windows_evidence_receipt,
+        renewal_receipt,
+        observation_receipt,
+        request_retry_timing,
+        request_resident_recovery,
     ):
         assert not business
+        assert not request_retry_timing
+        assert not request_resident_recovery
         head, _ = make_head(features)
         binding = json.loads(head.splitlines()[0])["direct_lane"]
         assert "workspace_readiness_lease" not in binding

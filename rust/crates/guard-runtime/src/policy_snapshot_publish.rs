@@ -34,7 +34,7 @@ use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 #[path = "policy_snapshot_publish_renewal.rs"]
-mod renewal;
+pub(crate) mod renewal;
 
 const SCHEMA: &str = "guard-native-policy-publish.v1";
 const ERROR: &str = "native_policy_snapshot_build_invalid";
@@ -66,14 +66,13 @@ struct Settings {
     publish_timeout_ms: u64,
     /// The window a renewal gets, since a renewal may restart the resident.
     startup_timeout_ms: u64,
-    #[serde(default)]
     direct_lane: Option<Value>,
-    #[serde(default)]
     posture_authority: Option<PostureAuthority>,
     #[serde(default)]
     bind_packaged_program: bool,
     #[serde(default)]
     observe_resident: bool,
+    retry_timing: Option<renewal::RetryTiming>,
 }
 
 #[derive(Deserialize)]
@@ -146,7 +145,7 @@ pub(crate) fn run(mut input: impl BufRead, mut output: impl Write) -> Result<(),
             }
             json!({"published": published})
         }
-        Err(code) => json!({"error": code}),
+        Err(code) => renewal::failure_response(code, settings.retry_timing),
     };
     write_line(&mut output, &answer)
 }
