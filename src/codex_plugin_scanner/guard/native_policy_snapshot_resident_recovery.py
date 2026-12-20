@@ -146,6 +146,7 @@ class NativePolicySnapshotResidentRecoveryMixin:
     _last_revive_monotonic: float | None = None
     _resident_revive_attempts: int = 0
     _resident_reviver: Callable[[Path], bool] | None = None
+    _retry_probe: threading.Thread | None = None
 
     def _init_resident_recovery(self, reviver: Callable[[Path], bool] | None = None) -> None:
         self._resident_failure_streak = 0
@@ -153,7 +154,7 @@ class NativePolicySnapshotResidentRecoveryMixin:
         self._last_revive_monotonic = None
         self._resident_revive_attempts = 0
         self._resident_reviver = reviver
-        self._retry_probe: threading.Thread | None = None
+        self._retry_probe = None
 
     def resident_failure_streak(self) -> int:
         """Consecutive resident failures since the last acknowledgement."""
