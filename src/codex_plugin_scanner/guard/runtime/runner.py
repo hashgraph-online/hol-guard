@@ -54,7 +54,6 @@ from ..policy_bundle_decisions import build_policy_bundle_decisions as _material
 from ..policy_bundle_delivery import (
     effective_policy_bundle_acknowledgement,
     is_failed_policy_bundle_acknowledgement,
-    reportable_policy_bundle_acknowledgement,
 )
 from ..policy_bundle_parser import (
     policy_bundle_acceptance_checkpoint,
@@ -125,7 +124,12 @@ from .managed_controls_sync import (
 from .managed_controls_sync import (
     managed_controls_runtime_sync_posture as _managed_controls_runtime_sync_posture,
 )
-from .policy_bundle_failure_ack import cached_bundle_failure_acknowledgement, failed_acknowledgement
+from .policy_receipt_identity import (
+    clear_policy_bundle_authority_reporting_failure as _clear_policy_bundle_authority_reporting_failure,
+)
+from .policy_receipt_identity import (
+    validated_policy_bundle_acknowledgement as _validated_policy_bundle_acknowledgement,
+)
 from .runner_package_coverage import cloud_package_manager_coverage as _cloud_package_manager_coverage
 from .sync_retry_delay import parse_retry_after_value
 from .workspace_assessment_sync import (
@@ -701,6 +705,7 @@ def sync_receipts(
                 now,
                 policy_bundle_last_error=activation_last_error,
                 managed_controls_publish=managed_controls_publish,
+                runtime_device_id=delivery_device_id,
                 device_id=device_id,
                 device_name=device_name,
                 policy_bundle=failed_policy_bundle,
@@ -720,7 +725,11 @@ def sync_receipts(
                 )
             )
             policy_bundle_ack = effective_policy_bundle_acknowledgement(
-                device_id=device_id,
+                device_id=(
+                    delivery_device_id
+                    if effective_policy_bundle.get("contractVersion") == POLICY_BUNDLE_V2_CONTRACT
+                    else device_id
+                ),
                 device_name=device_name,
                 effective_policy_bundle=effective_policy_bundle,
                 validated_policy_bundle=validated_policy_bundle,
@@ -742,6 +751,7 @@ def sync_receipts(
                     now,
                     policy_bundle_last_error=activation_last_error,
                     managed_controls_publish=managed_controls_publish,
+                    runtime_device_id=delivery_device_id,
                     device_id=device_id,
                     device_name=device_name,
                     policy_bundle=failed_policy_bundle or rejected_policy_bundle,
@@ -2275,62 +2285,6 @@ def _stored_policy_bundle_acknowledgement(store: GuardStore) -> object:
     return None if is_failed_policy_bundle_acknowledgement(stored) else stored
 
 
-def _clear_policy_bundle_authority_reporting_failure(
-    store: GuardStore,
-    now: str,
-    *,
-    policy_bundle_last_error: dict[str, object],
-    managed_controls_publish: Callable[[ExtensionControlAuthorityView, Callable[[], None]], object] | None,
-    device_id: str,
-    device_name: str,
-    policy_bundle: object,
-    reason: str | None,
-) -> None:
-    """Clear remote authority and leave a ``failed`` acknowledgement for Cloud."""
-
-    store.clear_policy_bundle_authority(
-        now,
-        policy_bundle_last_error=policy_bundle_last_error,
-        managed_controls_publish=managed_controls_publish,
-        policy_bundle_ack=lambda stored: failed_acknowledgement(
-            stored,
-            policy_bundle=policy_bundle,
-            reason=reason,
-            device_id=device_id,
-            device_name=device_name,
-            synced_at=now,
-        ),
-    )
-
-
-def _validated_policy_bundle_acknowledgement(
-    store: GuardStore,
-    *,
-    device_id: str,
-    device_name: str,
-) -> dict[str, object] | None:
-    acknowledgement = store.get_sync_payload("policy_bundle_ack")
-    if not isinstance(acknowledgement, dict):
-        return None
-    # A cached bundle that no longer validates is reported as failed, never as
-    # the applied state Guard stopped enforcing.
-    failure = cached_bundle_failure_acknowledgement(
-        store,
-        acknowledgement=acknowledgement,
-        device_id=device_id,
-        device_name=device_name,
-        validate=lambda guard_store, policy_bundle: cached_policy_bundle_validation(guard_store, policy_bundle),
-    )
-    if failure is not None:
-        return failure or None
-    return reportable_policy_bundle_acknowledgement(
-        acknowledgement,
-        device_id=device_id,
-        device_name=device_name,
-        validated_bundle=lambda: validated_synced_policy_bundle(store),
-    )
-
-
 def _sync_context_acknowledgement(sync_context: dict[str, object]) -> dict[str, object] | None:
     for key in ("policyBundleAcknowledgementV2", "policyBundleAcknowledgement"):
         value = sync_context.get(key)
@@ -2487,6 +2441,9 @@ def _receipt_sync_context(
     sync_health = "healthy" if runtime_synced_at is not None else "degraded"
     policy_bundle_ack = _validated_policy_bundle_acknowledgement(
         store,
+        validate=lambda guard_store, policy_bundle: cached_policy_bundle_validation(guard_store, policy_bundle),
+        validated_bundle=lambda: validated_synced_policy_bundle(store),
+        runtime_device_id=runtime_summary_device_id(runtime_summary, resolved_device_id),
         device_id=resolved_device_id,
         device_name=resolved_device_name,
     )
