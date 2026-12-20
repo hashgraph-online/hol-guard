@@ -63,8 +63,15 @@ test("creating a Cluster leads straight to one scoped choice without registering
   await expect(page.getByRole("heading", { name: "No agents yet" })).toBeVisible();
   const add = page.getByRole("button", { name: "Add an agent", exact: true });
   for (const width of [320, 375, 1280]) {
-    await page.setViewportSize({ width, height: 812 });
-    await expect(add).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width, height: width < 640 ? 667 : 812 });
+    for (const action of [add, page.getByRole("button", { name: "Invite someone", exact: true })]) {
+      await expect(action).toBeInViewport({ ratio: 1 });
+      // Intersection alone misses the fixed bottom navigation.
+      await expect.poll(() => action.evaluate(button => {
+        const { left, right, bottom } = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint((left + right) / 2, bottom - 2));
+      })).toBe(true);
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
   expect(await page.locator("body").innerText()).not.toMatch(/private-id|epoch|relay|membership record|public key/i);
@@ -96,6 +103,16 @@ for (const denied of [false, true]) test(`an owner can share steps from the rost
   expect(steps).not.toMatch(/Labs|alpha|uaid|key_package/i);
   if (denied) await expect(page.getByLabel("Steps to share")).toHaveValue(steps);
   else await expect(page.locator("body")).toHaveAttribute("data-copied", steps);
+  await page.getByText("Security and devices", { exact: true }).click();
+  const toggle = page.getByText("Open the join screen on another device", { exact: true });
+  await toggle.scrollIntoViewIfNeeded();
+  await toggle.press("Enter");
+  const code = page.getByLabel("Open the Guard Desktop join screen").locator("..");
+  await expect.poll(() => code.evaluate(box => {
+    const { top, bottom, left, width } = box.getBoundingClientRect();
+    return [top + 2, bottom - 2].every(y => box.contains(document.elementFromPoint(left + width / 2, y)));
+  })).toBe(true);
+  await expect(toggle).toBeFocused();
   await page.getByRole("button", { name: "Review a request" }).click();
   await expect(page.getByRole("heading", { name: "Invite a member" })).toBeFocused();
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {

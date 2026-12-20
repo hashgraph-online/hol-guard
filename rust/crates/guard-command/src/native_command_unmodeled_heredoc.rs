@@ -58,7 +58,7 @@ fn delimiter_word(after: &str) -> Option<(&str, bool, &str)> {
 
 /// Whether the word ends here: at the end of the line, at whitespace, or at an
 /// operator that starts the next piece of the command.
-fn ends_the_word(trailing: &str) -> bool {
+pub(super) fn ends_the_word(trailing: &str) -> bool {
     trailing.chars().next().is_none_or(|current| {
         current.is_whitespace() || matches!(current, ';' | '|' | '&' | '<' | '>' | '(' | ')')
     })
@@ -68,7 +68,7 @@ fn ends_the_word(trailing: &str) -> bool {
 /// leaves such a word exactly as written, so the characters on the line are
 /// the delimiter. A quote, a backslash or an expansion makes it something
 /// else, so none of them belongs here.
-fn plain_delimiter_char(current: char) -> bool {
+pub(super) fn plain_delimiter_char(current: char) -> bool {
     current.is_ascii_alphanumeric()
         || matches!(current, '_' | '-' | '.' | '+' | ':' | '@' | '%' | ',' | '/')
 }
@@ -407,7 +407,7 @@ pub(super) fn without_heredoc_bodies(text: &str) -> Option<String> {
 /// `before` never holds a backslash outside single quotes here, because
 /// [`plainly_unquoted`] refuses one, so every character this reads is
 /// unescaped.
-fn without_descriptor(before: &str) -> &str {
+pub(super) fn without_descriptor(before: &str) -> &str {
     let kept = before.trim_end_matches(|ch: char| ch.is_ascii_digit());
     if kept.len() == before.len() {
         return before;
@@ -415,7 +415,7 @@ fn without_descriptor(before: &str) -> &str {
     let mut rest = kept.chars().rev();
     match (rest.next(), rest.next()) {
         (None, _) => kept,
-        (Some(ch), _) if ch.is_whitespace() => kept,
+        (Some(' ' | '\t' | '\n'), _) => kept,
         (Some(';' | '('), _) => kept,
         (Some('|' | '&'), before_it) if !matches!(before_it, Some('>' | '<')) => kept,
         _ => before,
