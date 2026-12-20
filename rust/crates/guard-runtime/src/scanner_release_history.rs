@@ -79,13 +79,26 @@ fn version(tag: &str) -> Option<[u64; 3]> {
     parts.next().is_none().then_some(values)
 }
 
-struct Checked {
+struct Checked<'a> {
     published: i64,
     version: [u64; 3],
-    family: String,
+    name: &'a str,
 }
 
-fn checked(row: &Release, now: i64) -> Option<Checked> {
+fn family<'a>(name: &'a str, tag: &str) -> Option<(&'a str, &'a str)> {
+    let number = tag.strip_prefix('v').unwrap_or(tag);
+    let (prefix, suffix) = name.split_once(number)?;
+    let prefix = prefix.strip_suffix('v').unwrap_or(prefix);
+    if (!prefix.is_empty() && !prefix.ends_with(['-', '_', '.']))
+        || (!suffix.is_empty() && !suffix.starts_with(['-', '_', '.']))
+        || suffix.contains(number)
+    {
+        return None;
+    }
+    Some((prefix, suffix))
+}
+
+fn checked(row: &Release, now: i64) -> Option<Checked<'_>> {
     let item = &row.release;
     if !item.immutable
         || item.draft
@@ -121,24 +134,10 @@ fn checked(row: &Release, now: i64) -> Option<Checked> {
     {
         return None;
     }
-    let version = version(&row.tag)?;
-    let number = row.tag.strip_prefix('v').unwrap_or(&row.tag);
-    let family = if let Some((prefix, suffix)) = asset.name.split_once(number) {
-        if !prefix.ends_with(['-', '_', '.']) && !prefix.ends_with("-v") && !prefix.ends_with("_v")
-        {
-            return None;
-        }
-        if !suffix.starts_with(['-', '_', '.']) || suffix.contains(number) {
-            return None;
-        }
-        format!("{prefix}#{suffix}")
-    } else {
-        asset.name.clone()
-    };
     Some(Checked {
         published,
-        version,
-        family,
+        version: version(&row.tag)?,
+        name: &asset.name,
     })
 }
 
@@ -162,7 +161,11 @@ fn compare(data: Request, now: i64) -> Option<Value> {
     }
     let old = checked(prior, now)?;
     let new = checked(current, now)?;
-    if old.published >= new.published || old.version >= new.version || old.family != new.family {
+    if old.published >= new.published
+        || old.version >= new.version
+        || (old.name != new.name
+            && family(old.name, &prior.tag)? != family(new.name, &current.tag)?)
+    {
         return None;
     }
     Some(json!({
@@ -250,6 +253,25 @@ mod tests {
             let mut value = fixture();
             *value.pointer_mut(path).unwrap() = replacement;
             assert!(check(value).is_none(), "{path}");
+        }
+    }
+
+    #[test]
+    fn matches_exact_names_or_one_complete_release_token() {
+        for (old, new, matched) in [
+            ("tool.v1.0.1.zip", "tool.v1.0.2.zip", true),
+            ("tool-v1.0.1.zip", "tool-v1.0.1.zip", true),
+            ("v1.0.1.zip", "v1.0.2.zip", true),
+            ("tool_1.0.1", "tool_1.0.2", true),
+            ("tool-11.0.1.zip", "tool-11.0.2.zip", false),
+            ("tool-v1.0.10.zip", "tool-v1.0.20.zip", false),
+            ("toolv1.0.1.zip", "toolv1.0.2.zip", false),
+            ("tool.v1.0.1.arm", "tool.v1.0.2.x86", false),
+        ] {
+            let mut value = fixture();
+            value["prior"]["release"]["assets"][0]["name"] = json!(old);
+            value["current"]["release"]["assets"][0]["name"] = json!(new);
+            assert_eq!(check(value).is_some(), matched, "{old} {new}");
         }
     }
 
