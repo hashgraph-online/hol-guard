@@ -59259,6 +59259,60 @@
       "expect": "allow"
     },
     {
+      "id": "shared-temp-long-listing-of-a-pattern",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -d /tmp/hg-gauntlet-shared-*.log 2>/dev/null | head"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shared-temp-directory-listing-of-a-pattern",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -d /tmp/hg-gauntlet-shared-run*.log 2>/dev/null; echo checked"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shared-temp-long-listing-counted",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -la ${SCRATCH}-*.sh 2>/dev/null | wc -l"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "absent-temporary-read-then-hop-git-diff",
       "fix_area": "shell",
       "harnesses": [
