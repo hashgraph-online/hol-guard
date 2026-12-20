@@ -438,6 +438,13 @@ pub(super) fn standard_input_redirects(text: &str) -> Option<Vec<(usize, usize)>
             (Some(_), _) => {}
             (None, b'\\') => escaped = true,
             (None, b'\'' | b'"') => quote = Some(current),
+            // A `#` that starts a word comments out the rest of the line, so
+            // `ssh web-1 <<'E' # not </dev/null` still reads the heredoc.
+            (None, b'#') if index == 1 || matches!(bytes[index - 2], b' ' | b'\t' | b'\n') => {
+                while bytes.get(index).is_some_and(|&byte| byte != b'\n') {
+                    index += 1;
+                }
+            }
             (None, b'<') => {
                 let at = index - 1;
                 match bytes.get(index) {
