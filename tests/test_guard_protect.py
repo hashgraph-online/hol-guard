@@ -581,6 +581,25 @@ class TestGuardProtect:
         assert "harness" not in sent[0]
         assert sent[1]["harness"] == "codex"
 
+    def test_shim_harness_prefers_the_signed_parent_then_the_harness_markers(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from codex_plugin_scanner.guard.native_runner_authority import NativeRunnerAuthorityError
+        from codex_plugin_scanner.guard.runtime import harness_attribution, package_protect_projection
+
+        monkeypatch.setattr(package_protect_projection, "signed_package_harness", lambda: "codex")
+        monkeypatch.setattr(harness_attribution, "resolve_environment_harness", lambda: "claude-code")
+        assert protect._shim_harness() == "codex"
+
+        monkeypatch.setattr(package_protect_projection, "signed_package_harness", lambda: None)
+        assert protect._shim_harness() == "claude-code"
+
+        def unavailable() -> str | None:
+            raise NativeRunnerAuthorityError("no runtime")
+
+        monkeypatch.setattr(harness_attribution, "resolve_environment_harness", unavailable)
+        assert protect._shim_harness() is None
+
     def test_guard_protect_excludes_npm_prefix_destination_from_targets(self, tmp_path: Path) -> None:
         install_dir = tmp_path / "agent" / "npm"
 

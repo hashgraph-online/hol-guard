@@ -396,11 +396,22 @@ def evaluate_protect_request(
 
 
 def _shim_harness() -> str | None:
-    """The harness the package shim verified, whose egress broker holds apply."""
+    """The harness whose broker holds a shim fetch takes: the signed parent, else its markers.
 
+    A hold only raises the shim's answer, so a marker any process can set can
+    add a review but never remove one.
+    """
+    from .native_runner_authority import NativeRunnerAuthorityError
+    from .runtime.harness_attribution import resolve_environment_harness
     from .runtime.package_protect_projection import signed_package_harness
 
-    return signed_package_harness()
+    signed = signed_package_harness()
+    if signed is not None:
+        return signed
+    try:
+        return resolve_environment_harness()
+    except NativeRunnerAuthorityError:
+        return None
 
 
 def _native_protect(
