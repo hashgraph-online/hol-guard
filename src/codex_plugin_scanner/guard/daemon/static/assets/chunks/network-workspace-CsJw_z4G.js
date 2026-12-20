@@ -89,7 +89,13 @@ function profileLabels(profiles = []) {
 }
 function networkLabels(networks) {
   const ambiguous = ambiguousLabels(networks.map((n) => n.display_name));
-  return (n) => ambiguous(n.display_name) ? n.display_name + " · " + n.network_id : n.display_name;
+  const code2 = (id) => /^network-[a-f0-9]{32}$/.test(id) ? id.slice(-6) : id;
+  const sharedCode = ambiguousLabels(networks.map((n) => code2(n.network_id)));
+  return ({ display_name, network_id }) => {
+    if (!ambiguous(display_name)) return display_name;
+    const short = code2(network_id);
+    return display_name + " · " + (sharedCode(short) ? network_id : short);
+  };
 }
 function NetworkAgentRecord({ agent, change }) {
   const [fingerprint, setFingerprint] = reactExports.useState("");

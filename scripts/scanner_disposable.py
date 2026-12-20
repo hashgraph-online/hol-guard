@@ -340,10 +340,11 @@ async def _run_container(script: bytes, root: Path, image: str, status: ProbeDia
             "inspect",
             "--format",
             "{{.HostConfig.NetworkMode}} {{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} "
-            "{{.HostConfig.CgroupnsMode}} {{len .Mounts}} {{json .HostConfig.PidMode}}",
+            "{{.HostConfig.CgroupnsMode}} {{len .Mounts}} {{json .HostConfig.PidMode}} "
+            "{{.HostConfig.IpcMode}} {{.HostConfig.LogConfig.Type}} {{.Image}}",
             container,
         )
-        if isolation.strip() not in {b'none false true private 0 ""', b'none false true private 0 "private"'}:
+        if not _observer.matches_isolation(isolation, image):
             raise RuntimeError("disposable isolation unavailable")
         status.stage = "start"
         await _docker("start", container)
@@ -397,7 +398,12 @@ def main(argv=None) -> int:
     parser.add_argument("--manifest", required=True)
     parser.add_argument("--image", required=True)
     parser.add_argument("--allow-disposable-write", action="store_true", required=True)
-    args = parser.parse_args(argv)
+    code, report = _run_probe(parser.parse_args(argv))
+    print(json.dumps(report, sort_keys=True))
+    return code
+
+
+def _run_probe(args: argparse.Namespace) -> tuple[int, dict[str, object]]:
     diagnostics = ProbeDiagnostics()
     receipts: list[bytes] = []
     try:
@@ -425,10 +431,18 @@ def main(argv=None) -> int:
         report["observations"] = diagnostics.observations
         if len(receipts) == 1:
             report["writeObservation"] = json.loads(receipts[0])
-            report["probe"] = {"version": "linux-write.v1", "image": args.image, "protocol": "2025-11-25"}
+            report["probe"] = {
+                "version": "linux-write.v2",
+                "image": args.image,
+                "protocol": "2025-11-25",
+                "policySha256": _observer.policy_digest(_LIMITS, _BOOT),
+            }
             canonical = json.dumps(report, sort_keys=True, separators=(",", ":")).encode("ascii")
             report["evidenceSha256"] = hashlib.sha256(canonical).hexdigest()
-    print(json.dumps(report, sort_keys=True))
+    return _exit_code(outcome, comparison, diagnostics, receipts), report
+
+
+def _exit_code(outcome, comparison, diagnostics, receipts):
     if outcome in {"false-success", "tool-error", "unexpected-write"}:
         return 1
     if outcome != "verified" or not comparison or diagnostics.observations is None:

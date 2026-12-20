@@ -310,6 +310,7 @@ def test_native_behavior_python_change_keeps_platform_validation(repo: Path) -> 
     "path",
     [
         "src/codex_plugin_scanner/guard/native_runtime.py",
+        "tests/test_codex_install_transaction.py",
         "src/codex_plugin_scanner/guard/store_policy.py",
     ],
 )
