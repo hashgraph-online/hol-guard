@@ -213,9 +213,7 @@ def pause_native_pre_tool_for_approval(
     ):
         return _policy_binding_failed(harness, guard_home)
     if disposition == "containment":
-        response = native_render_containment_review(
-            harness, native_result, guard_home=guard_home, deadline=deadline
-        )
+        response = native_render_containment_review(harness, native_result, guard_home=guard_home, deadline=deadline)
         if response is not None:
             return response
         return fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
