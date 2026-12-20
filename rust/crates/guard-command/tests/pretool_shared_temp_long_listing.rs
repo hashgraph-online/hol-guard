@@ -82,6 +82,7 @@ fn a_long_or_directory_listing_of_a_shared_temporary_pattern_proceeds() {
     let (_root, home) = home();
     let scratch = scratch();
     let p = &scratch.0;
+    assert!(PathBuf::from(format!("{p}-run")).is_dir());
     for harness in HARNESSES {
         for command in [
             format!("ls -la {p}*.sh"),
