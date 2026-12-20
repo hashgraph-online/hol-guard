@@ -58,6 +58,8 @@ mod fd_exec;
 mod find_exec;
 #[path = "native_command_unmodeled_functions.rs"]
 mod functions;
+#[path = "native_command_unmodeled_here_string.rs"]
+mod here_string;
 #[path = "native_command_unmodeled_heredoc.rs"]
 mod heredoc;
 #[path = "native_command_unmodeled_heredoc_lead.rs"]
@@ -939,6 +941,7 @@ fn reviewable_structure(
             // uncertainty. Reviewing it would hide the interpreter.
             !glued_redirect_runs_interpreter(&text)
                 && (heredoc::input_heredoc(&text)
+                    || here_string::input_here_string(&text)
                     || literal_redirects_only(&text)
                     || data_heredocs(&text).is_some_and(|(shell, _)| plain_after_heredocs(&shell)))
         }
@@ -1955,6 +1958,10 @@ mod sourced_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_bounded_tests.rs"]
 mod bounded_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_env_here_string_tests.rs"]
+mod env_here_string_tests;
 
 #[path = "native_command_unmodeled_export_settings.rs"]
 mod export_settings;
