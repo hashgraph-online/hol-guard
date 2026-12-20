@@ -119,4 +119,10 @@ unpinned package.
   that names both fills it.
 - Showing the publisher on the review card, which waits on that feed.
 - Judging downloads from a host the broker lends a git or other non-registry credential for.
-- The `PATH` shim route still answers a runner from its own rules.
+- A scripted Gauntlet case for the `PATH` shim route. The shim now takes the broker's decision for an
+  `npx`, `bunx` or `bun x` registry fetch when the harness it verified by its signed executable has
+  the broker in force with package verdicts on: a refused package is blocked and a package the broker
+  would hold is sent for review, before the fetch. Only macOS verifies that signature, so elsewhere,
+  and from the person's own terminal, the shim keeps its own rules. The scripted lane runs a
+  harness's commands through the hook route, which sends these fetches into the sandbox, so it does
+  not reach the shim yet.

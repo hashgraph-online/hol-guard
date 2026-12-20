@@ -203,11 +203,11 @@
       "invariant": "S2",
       "found_by": "review",
       "summary": "The PATH shim route does not take broker holds.",
-      "fix": "none yet",
+      "fix": "the shim takes the broker's name and version decision for a registry runner fetch when the harness it verified on macOS has package verdicts on",
       "box_held": "no",
       "cases": [],
       "status": "open",
-      "owed": "broker holds on the shim route and a scripted held case"
+      "owed": "a scripted held case: the scripted lane does not reach the shim route yet"
     }
   ]
 }
