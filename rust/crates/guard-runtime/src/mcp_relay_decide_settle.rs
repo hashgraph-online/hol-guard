@@ -156,6 +156,14 @@ pub(super) fn settle(
                 message
             };
             let mut data = data;
+            // Why a saved approval was not reused, so a client and its logs
+            // can tell a changed context from a missing approval.
+            if let Some(reason) = &resolved.decision.approval_reuse_reason_code {
+                data["guardApprovalReuse"] = json!({
+                    "status": resolved.decision.approval_reuse_status,
+                    "reasonCode": reason,
+                });
+            }
             if resolved.connector_setup.is_some() {
                 data["guardReasonCode"] =
                     Value::String("runtime_tool_call_connector_setup_required".to_owned());

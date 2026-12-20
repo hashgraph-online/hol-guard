@@ -302,7 +302,8 @@ class Browser:
         error = answer.get("error")
         if isinstance(error, dict) and error.get("code") == _GUARD_STOPPED:
             # Guard answers a call it holds with this error; the review it queued says why.
-            return False, str(error.get("message", ""))
+            reuse = error.get("data", {}).get("guardApprovalReuse") if isinstance(error.get("data"), dict) else None
+            return False, str(error.get("message", "")) + (f" [reuse: {reuse}]" if reuse else "")
         result = answer.get("result")
         if not isinstance(result, dict):
             message = error.get("message") if isinstance(error, dict) else "no result"
