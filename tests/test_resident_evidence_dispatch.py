@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 from codex_plugin_scanner.guard.resident_evidence_dispatch import (
     HOOK_EVIDENCE_EFFECTS,
@@ -11,6 +12,9 @@ from codex_plugin_scanner.guard.resident_evidence_dispatch import (
     dispatch_hook_evidence,
     run_resident_evidence,
 )
+
+if TYPE_CHECKING:
+    from pytest import MonkeyPatch
 
 
 def test_framed_evidence_leaves_the_compatibility_worker_stopped() -> None:
@@ -54,6 +58,28 @@ def test_work_runs_off_the_calling_thread() -> None:
     finally:
         assert dispatch.stop(timeout_seconds=5.0)
     assert threads and threads[0] != threading.get_ident()
+
+
+def test_worker_start_failure_drops_the_record_and_allows_retry(monkeypatch: MonkeyPatch) -> None:
+    dispatch = ResidentEvidenceDispatch()
+    host = SimpleNamespace(evidence_dispatch=dispatch)
+    recorded: list[int] = []
+
+    def fail_start() -> None:
+        raise RuntimeError("can't start new thread")
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(dispatch._thread, "start", fail_start)
+            run_resident_evidence(host, lambda: recorded.append(threading.get_ident()))
+            assert recorded == []
+            assert dispatch._thread.ident is None
+
+        run_resident_evidence(host, lambda: recorded.append(threading.get_ident()))
+        assert dispatch.flush(timeout_seconds=5.0)
+        assert recorded == [dispatch._thread.ident]
+    finally:
+        assert dispatch.stop(timeout_seconds=5.0)
 
 
 def test_a_full_dispatch_drops_the_record_rather_than_overtaking_the_queue() -> None:

@@ -96,7 +96,11 @@ class ResidentEvidenceDispatch:
 
         with self._lifecycle_lock:
             if not self._stopping and self._thread.ident is None:
-                self._thread.start()
+                try:
+                    self._thread.start()
+                except RuntimeError:
+                    _LOGGER.debug("Hook evidence dispatch could not start; the record was dropped.", exc_info=True)
+                    return
             active = not self._stopping and self._thread.is_alive()
         if active:
             try:
