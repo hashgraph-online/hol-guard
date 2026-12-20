@@ -247,22 +247,22 @@ def prepare_workspace_policy(
     publisher = worker.policy_snapshot_publisher
     guard_home = getattr(publisher, "guard_home", None)
     resident = None
-    cold_start = False
+    cold_home = None
     if worker._publish_native_policy and isinstance(guard_home, Path) and not for_readiness:
         status_reader = getattr(publisher, "workspace_planner_runtime_status", None)
         if callable(status_reader):
             status = cast(NativeRuntimeStatus | None, status_reader())
             if status is not None:
                 resident = guard_home, status
-            else:
-                cold_start = deadline is not None and deadline > now and getattr(publisher, "closed", False) is not True
+            elif deadline is not None and deadline > now and getattr(publisher, "closed", False) is not True:
+                cold_home = guard_home
 
     # The pure planner can help a pending publisher through an existing
     # client. Only the publisher can acknowledge a policy binding.
     if (
         worker._publish_native_policy
         and isinstance(guard_home, Path)
-        and (for_readiness or resident is not None or cold_start)
+        and (for_readiness or resident is not None or cold_home is not None)
     ):
         from . import hook_worker as owner
 
@@ -295,7 +295,7 @@ def prepare_workspace_policy(
             ),
             binding_ready=lambda: acknowledged_binding() is not None,
             resident=resident,
-            cold_start=cold_start,
+            cold_home=cold_home,
         )
         if outcome == "refused":
             return None

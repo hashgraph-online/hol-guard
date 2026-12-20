@@ -26,14 +26,14 @@ def converge_direct_workspace(
     *,
     binding_ready: Callable[[], bool] | None = None,
     resident: tuple[Path, NativeRuntimeStatus] | None = None,
-    cold_start: bool = False,
+    cold_home: Path | None = None,
 ) -> Literal["unsupported", "unavailable", "refused", "ready", "acknowledged"]:
     """Carry the planner's outcome back to the publisher."""
 
     step: dict[str, object] = {"action": "begin"}
     # Start publication before probing the executable so a cold timed hook
     # spends that probe budget in parallel with the first publication.
-    initial = observe(step) if cold_start else None
+    initial = observe(step) if cold_home is not None else None
     if initial is not None and binding_ready is not None and binding_ready():
         return "acknowledged"
     status = (
@@ -45,6 +45,8 @@ def converge_direct_workspace(
     )
     if status.capabilities is None or _FEATURE not in status.capabilities.features:
         return "unsupported"
+    if cold_home is not None:
+        resident = cold_home, status
     while True:
         observation = observe(step) if initial is None else initial
         initial = None
@@ -59,7 +61,7 @@ def converge_direct_workspace(
             after_begin=after_begin,
             binding_ready=binding_ready,
             resident=resident,
-            retry_unanswered=not cold_start,
+            cold_start=cold_home is not None,
         )
         if isinstance(response, str):
             return response
@@ -100,7 +102,7 @@ def _plan_step(
     after_begin: bool,
     binding_ready: Callable[[], bool] | None,
     resident: tuple[Path, NativeRuntimeStatus] | None,
-    retry_unanswered: bool,
+    cold_start: bool,
 ) -> tuple[dict[str, object] | Literal["acknowledged"] | None, str]:
     request_id = uuid4().hex
     while True:
@@ -108,20 +110,21 @@ def _plan_step(
         if started >= deadline:
             # The caller can still read an acknowledged binding without another process.
             return None, request_id
+        step_facts: dict[str, object] = {
+            "workspace_preparation": observation.get("workspace_preparation"),
+            "workspace_convergence": observation.get("workspace_convergence"),
+            "remaining_ms": max(0, int((deadline - started) * 1_000)),
+            "after_begin": after_begin,
+        }
         request: dict[str, object] = {
             "schema": "guard-hook-policy-admission-request.v1",
             "request_id": request_id,
-            "direct_workspace_step": {
-                "workspace_preparation": observation.get("workspace_preparation"),
-                "workspace_convergence": observation.get("workspace_convergence"),
-                "remaining_ms": max(0, int((deadline - started) * 1_000)),
-                "after_begin": after_begin,
-            },
+            "direct_workspace_step": step_facts,
         }
         if resident is not None:
             guard_home, status = resident
             probe_timeout = min(deadline - started, _RESIDENT_PROBE_BUDGET)
-            return _resident_request(
+            response = _resident_request(
                 operation="hook_policy_admission",
                 request=request,
                 guard_home=guard_home,
@@ -132,7 +135,16 @@ def _plan_step(
                 idle_only=True,
                 deadline_monotonic=started + probe_timeout,
                 status=status,
-            ), request_id
+            )
+            if response is not None or not (cold_start and after_begin):
+                return response, request_id
+            # Registration can leave an idle stream even before the first
+            # publication. A cold caller can bootstrap with one standalone
+            # plan. Subsequent steps use the idle stream when it is available.
+            started = time.monotonic()
+            if started >= deadline:
+                return None, request_id
+            step_facts["remaining_ms"] = max(0, int((deadline - started) * 1_000))
         # Publication may be waiting for a busy resident. This pure planning
         # command runs independently of the resident stream and its backoff.
         response = runtime_answer(
@@ -148,7 +160,7 @@ def _plan_step(
         # Preserve the remaining time for review once the current ACK covers it.
         if binding_ready is not None and binding_ready():
             return "acknowledged", request_id
-        if not retry_unanswered:
+        if cold_start:
             return None, request_id
         # The pure planner can be retried without replaying the registration
         # or condition wait that produced this observation.
