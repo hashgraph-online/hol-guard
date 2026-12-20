@@ -27,7 +27,7 @@ const MAX_DIRECTORIES: usize = 8;
 /// oldest moves are dropped, never the starting directory or the place every
 /// `cd` so far reached. An unbounded set doubled with each `cd`, and a chain
 /// of forty of them never finished.
-pub(super) fn names_secret_alias(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
+pub(crate) fn names_secret_alias(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
     let home = context.home_dir.map(Path::new);
     let mut directories: Vec<Option<PathBuf>> = vec![context.cwd.map(PathBuf::from)];
     for segment in &model.segments {

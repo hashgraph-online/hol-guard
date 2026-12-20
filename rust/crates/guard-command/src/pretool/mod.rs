@@ -376,7 +376,7 @@ mod credential_keyword_scan_list_tests;
 mod mid_chain_cd;
 mod search_scope_walk;
 mod search_scope_walk_git;
-mod secret_aliases;
+pub(crate) mod secret_aliases;
 pub(crate) mod sed_edits;
 mod segment_proof;
 mod shell_arithmetic;
