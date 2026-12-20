@@ -157,7 +157,7 @@ pub fn records_across_rotation(guard_home: &Path, cap: u64) -> Vec<Map<String, V
 fn identity(path: &Path) -> Option<(Option<std::time::SystemTime>, u64, u64)> {
     let metadata = std::fs::symlink_metadata(path).ok()?;
     let created = metadata.created().ok();
-    #[allow(unused_mut)]
+    #[allow(unused_mut, unused_assignments)]
     let (mut device, mut inode) = (0u64, 0u64);
     #[cfg(unix)]
     {
