@@ -73,6 +73,7 @@ from .isolated_account import CATALOG as ISOLATED_ACCOUNT_CATALOG
 from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
 from .isolated_account import Lane, LaneError, case_lane, check_lane, use_runner_home
 from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
+from .lane_verdict import lane_verdict
 from .latency import summarize_hook_latency
 from .local_scratch_case import SESSION_TARGETS
 from .loopback_page import LoopbackPage
@@ -921,6 +922,9 @@ def run_suite(
         and not dirty
         and report["source_unchanged"]
         and source_sha == capabilities.build_sha
+    )
+    report["lane_verdict"] = lane_verdict(
+        report["cases"], {s.id: s.expectation for s in selected}, capabilities.build_sha
     )
     (output / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
     (output / "summary.md").write_text(render_summary_markdown(report, binding, capabilities.build_sha, version))

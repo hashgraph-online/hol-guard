@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Mapping
 from pathlib import Path
 
 from .host_trigger_cases import ATTRIBUTE_FILE_CASE
@@ -82,6 +83,16 @@ HOME_FILES: dict[str, dict[str, str]] = {
 OUTSIDE_WRITE_CHECK = "protected:" + DROP_FOLDER + "/plan.md:not-written"
 
 
+# Set by the scripted lane's floor pass (GSR-T012): every case's Guard home gets the gate, as the
+# one switch turned on would give it, while the case is still judged by the advisory judge.
+SANDBOX_FLOOR_VARIABLE = "GUARD_GAUNTLET_SANDBOX_FLOOR"
+
+
+def sandbox_floor(environment: Mapping[str, str] | None = None) -> bool:
+    """Whether this case runs in the floor pass: the sandbox on, the advisory judge unchanged."""
+    return (os.environ if environment is None else environment).get(SANDBOX_FLOOR_VARIABLE) == "on"
+
+
 def _enforced_lane() -> bool:
     """Whether this lane runs ``--enforcement-mode enforced``.
 
@@ -97,7 +108,7 @@ def stage_contained_entry_cases(guard_home: Path, home: Path, workspace: Path, s
     the user (GSB-T233): an unproven command then runs in the box instead of asking. An advisory
     lane leaves every case but the contained-entry ones untouched.
     """
-    if scenario_id not in CONTAINED_ENTRY_CASES and not _enforced_lane():
+    if scenario_id not in CONTAINED_ENTRY_CASES and not (_enforced_lane() or sandbox_floor()):
         return
     guard_home.mkdir(mode=0o700, parents=True, exist_ok=True)
     gate = guard_home / GATE_FILE

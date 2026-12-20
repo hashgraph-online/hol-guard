@@ -212,7 +212,13 @@ def main() -> int:
     else:
         scenario = next(s for s in load_catalog() if s.id == spec["scenario_id"])
     if spec.get("harness", "omp") != "omp":
+        from .contained_entry_cases import SANDBOX_FLOOR_VARIABLE
         from .harness_case import run_harness_case
+
+        # Only the scripted lane's floor pass sets this; an inherited value never turns it on.
+        os.environ.pop(SANDBOX_FLOOR_VARIABLE, None)
+        if spec.get("sandbox_floor"):
+            os.environ[SANDBOX_FLOOR_VARIABLE] = "on"
 
         case = run_harness_case(
             scenario,

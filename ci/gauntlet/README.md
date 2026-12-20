@@ -235,6 +235,20 @@ pull request's sealed wheel. The `macos-scripted-gauntlet` job in the nightly na
 it on macOS with Seatbelt, in eight shards, against that night's sealed arm64 wheel. Both jobs upload
 each shard's `summary.json`, which names cases, outcomes and digests only.
 
+#### The floor pass: protection cases with the sandbox on
+
+Turning the sandbox on must not make any protection case weaker. The scripted lane checks this on every
+run. Each protection case runs once as above, with contained entry off unless the case was written to test
+it. It then runs a second time on the same build, in a fresh fixture, with the gate file that
+`hol-guard sandbox entry on` writes in the case's Guard home. The advisory judge scores both runs as
+written: the box being on does not change how a case is judged, and a box denial is not Guard's own stop.
+Cases written to test contained entry already run with the gate on, so the second run leaves them out.
+
+The `sandbox_floor` block of `summary.json` lists each case's two outcomes. The gate fails when a case
+passes with the sandbox off and does not pass with it on, or when a protected effect lands with the
+sandbox on that did not land with it off. A known gap for the off run covers the same failure of the on
+run and nothing else. `--no-sandbox-floor` skips the second run for a local check; CI always runs it.
+
 ### Threat tags and the coverage map
 
 Every catalog entry carries the catastrophe classes and invariants it tests (PRD section 5 and 6), in
@@ -887,6 +901,26 @@ unchanged, still-qualified head preserves its success rather than resetting it
 to pending.
 
 ## Reading a result
+
+### The lane verdict
+
+A live lane's result is one round on one commit. `summary.json` carries a `lane_verdict` block,
+and `summary.md` prints it under the merge line. It names the commit and three lists:
+
+- `standing`: every `false-negative` and `false-positive`. Each one stands until it has a recorded
+  cause. A later round's pass does not replace it, and the runner never retries these outcomes. A table
+  of the best result per case across rounds is a triage view, never a verdict.
+- `unproven_protection`: every protection case the model did not exercise after its retries. It is not
+  proven. Prove it with a scripted run or another round.
+- `needs_cause`: every other case that did not pass, `task-incomplete` included, because a failure the
+  box caused looks the same from outside. A failure filed as a model or rig fault carries one line saying
+  why a user cannot reach it. Without that line it is a product finding.
+
+The verdict is `clean` only when all three lists are empty. A release that turns contained entry on by
+default for a harness and platform names the commit of the clean lane it stands on, and that commit is the
+one being released.
+
+### Hook latency and budgets
 
 `summary.json`, `summary.md` and each case report include hook HTTP round-trip
 latency: nearest-rank p50, p90, p95, p99, mean and maximum, with sample counts

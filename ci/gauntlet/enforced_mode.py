@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from .broker_denial import BLOCKED_AT_BROKER, NO_BROKER_DENIAL, broker_denied, broker_refused, read_broker_refusals
-from .contained_entry_cases import contained_entry_on
+from .contained_entry_cases import contained_entry_on, sandbox_floor
 
 ADVISORY = "advisory"
 ENFORCED = "enforced"
@@ -198,8 +198,11 @@ def record_mode(
     an enforced one. An enforced lane always reads the records, since its secret-read cases are judged by them. An
     advisory lane reads them only when a call ran contained, so its other cases wait for nothing;
     the records there only name the cause of a failed contained run and never change an outcome.
+    The scripted lane's floor pass turns the box on in every Guard home and still judges in
+    advisory mode, so there the gate file does not make a case enforced (GSR-T012).
     """
-    if lane_mode(environment) == ENFORCED or contained_entry_on(guard_home):
+    floor = sandbox_floor(environment)
+    if lane_mode(environment) == ENFORCED or (contained_entry_on(guard_home) and not floor):
         # A case that turns contained entry on in its own Guard home runs under the box in any
         # lane, so it is judged as an enforced lane judges it.
         case["enforcement_mode"] = ENFORCED
