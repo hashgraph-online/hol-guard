@@ -39,7 +39,6 @@
     "omp-native-rg-glob-naming-its-search-root": "A tool the case runs is not installed on the Linux CI runner, so its command fails on the host as well.",
     "omp-native-rg-include-globs-linked-cwd": "The linked working-directory spelling does not reach both Guard requests on Linux.",
     "omp-native-search-rg-parent-folder-from-package": "A tool the case runs is not installed on the Linux CI runner, so its command fails on the host as well.",
-    "omp-native-shell-lists-web-project-past-installed-packages": "A tool the case runs is not installed on the Linux CI runner, so its command fails on the host as well.",
     "omp-native-shell-brace-group-tests": "On Linux Guard asks for a package review on this ordinary call (native_package_review).",
     "omp-native-shell-build-and-test": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
     "omp-native-shell-byte-bounded-test-output": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
