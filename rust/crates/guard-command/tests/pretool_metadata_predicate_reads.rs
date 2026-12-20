@@ -205,4 +205,20 @@ fn a_predicate_operand_the_proof_does_not_resolve_keeps_its_review() {
     }
     let result = decide_with_shell_home(&cwd, home, "test -d .git", true);
     assert_eq!(result.decision, "allow", "{}", result.reason_code);
+    // Quotes are stripped before the proof, so `'~/.cargo'` would read as the
+    // home's tool folder while the shell tests the entry in the project.
+    std::fs::create_dir_all(home.join(".cargo")).unwrap();
+    let tilde = org.join("app-tilde");
+    std::fs::create_dir_all(tilde.join("~")).unwrap();
+    std::os::unix::fs::symlink(home.join(".ssh/id_sample"), tilde.join("~/.cargo")).unwrap();
+    for command in ["test -s '~/.cargo'", "[ -s \"~/.cargo\" ]"] {
+        let result = decide_with_shell_home(&tilde, home, command, true);
+        assert_ne!(
+            result.decision, "allow",
+            "{command}: {}",
+            result.reason_code
+        );
+    }
+    let result = decide_with_shell_home(&cwd, home, "test -d ~/.cargo", true);
+    assert_eq!(result.decision, "allow", "{}", result.reason_code);
 }

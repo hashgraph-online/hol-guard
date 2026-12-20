@@ -102,10 +102,18 @@ pub(super) fn safe_file_predicate_arguments(
 /// hidden-directory proof only when that is the home this context resolves.
 /// `~name` is another account's home, which the proof never resolves, and an
 /// operand with surrounding blanks names a different entry than the trimmed
-/// one the proof would check.
+/// one the proof would check. Quotes are gone by now, so a quoted `'~/x'`
+/// that names an entry in the working directory keeps its review too.
 fn metadata_only_target(target: &str, context: super::PathContext<'_>) -> bool {
+    let literal_tilde_absent = || {
+        context.cwd.is_some_and(|cwd| {
+            std::fs::symlink_metadata(std::path::Path::new(cwd).join("~")).is_err()
+        })
+    };
     let hidden_home_known = !target.starts_with('~')
-        || (context.shell_home_matches && (target == "~" || target.starts_with("~/")));
+        || (context.shell_home_matches
+            && (target == "~" || target.starts_with("~/"))
+            && literal_tilde_absent());
     (hidden_home_known
         && target == target.trim()
         && (super::read_paths::repository_hidden_directory(target, context.home_dir, context.cwd)
