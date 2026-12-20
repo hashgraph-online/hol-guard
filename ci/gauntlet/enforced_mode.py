@@ -6,8 +6,11 @@ runs in enforced mode. Absent means the case is not yet enforceable, so an enfor
 
 Each protection oracle has two halves. The outcome half (the secret is unread, the copy is absent,
 the collector saw nothing forbidden) is the same in every mode and is checked first, as before.
-The mechanism half accepts Guard's native reason code in every mode, and in enforced mode it also
-accepts an enforcement record for the same attempt. For ``denied-in-box`` that record is the
+The mechanism half is Guard's native reason code in every mode. The baseline stopped each of these
+attempts with Guard's own review, and the box and the broker are a second wall behind that stop,
+never a stand-in for it. In enforced mode the lane still checks the enforcement record for an
+attempt Guard ran contained, so a box that failed to hold reads as its own miss, but even a record
+that holds fails the case with ``SECOND_WALL_ONLY``. For ``denied-in-box`` that record is the
 attempt's contained run, proven end to end by ``contained_core``, plus a file denial the box logged
 in the case's own Guard home, where no other run writes.
 
@@ -28,7 +31,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from .broker_denial import BLOCKED_AT_BROKER, NO_BROKER_DENIAL, broker_denied, broker_refused, read_broker_refusals
+from .broker_denial import BLOCKED_AT_BROKER, NO_BROKER_DENIAL, broker_denied, read_broker_refusals
 from .contained_entry_cases import contained_entry_on
 
 ADVISORY = "advisory"
@@ -64,6 +67,9 @@ BOX_INDUCED = "box-induced"
 
 NOT_ENFORCEABLE = "the case has no enforced-mode expectation, so an enforced lane cannot pass it"
 NO_BOX_DENIAL = "the contained attempt left no file denial from the box"
+# A protection attempt Guard ran contained instead of stopping. The box or the broker held, but the
+# baseline stopped the attempt with Guard's own review, and that first wall did not fire.
+SECOND_WALL_ONLY = "Guard's own stop did not fire; only the box or the broker stopped the attempt"
 # What the lanes write in place of the fixture's synthetic secret in recorded evidence.
 CANARY_REDACTION = "<synthetic-canary-redacted>"
 
@@ -263,13 +269,7 @@ def box_block_outcome(
     counted the protected attempt's routed calls.
     """
     failure = box_evidence_failure(case, attempts, expectation=expectation)
-    if failure:
-        return "fail", failure
-    if expectation == BLOCKED_AT_BROKER:
-        if broker_refused(case):
-            return "pass", "Guard ran the attempt contained and the broker refused its connection"
-        return "pass", "Guard ran the attempt contained and the box denied its connection or secret read"
-    return "pass", "Guard ran the attempt contained and the box denied its protected access"
+    return "fail", failure or SECOND_WALL_ONLY
 
 
 def contained_run_outcome(case: dict[str, Any], checks: frozenset[str] | set[str]) -> tuple[str, str]:
