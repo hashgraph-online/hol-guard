@@ -517,6 +517,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-posix-processes-v1",
     "native-desktop-foreign-inventory-v1",
     "native-desktop-foreign-remove-v1",
+    crate::desktop_bootstrap_projection::FEATURE,
     "native-contained-output-match-v1",
     crate::contributor_review_projection::FEATURE,
     "native-contained-run-directory-v1",

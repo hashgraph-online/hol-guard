@@ -30,13 +30,18 @@ def test_desktop_bootstrap_projection_runs_inside_one_connection_scope(
         observed["daemon"] = store_connection_scope.owns_scope(store_holder["store"])  # type: ignore[arg-type]
         return "http://127.0.0.1:1/session"
 
-    def fake_assemble(*, store: object, **_kwargs: object) -> dict[str, object]:
-        observed["projection"] = store_connection_scope.owns_scope(store)  # type: ignore[arg-type]
+    def fake_collect(*, store: object, **_kwargs: object) -> dict[str, object]:
+        observed["reads"] = store_connection_scope.owns_scope(store)  # type: ignore[arg-type]
+        return {}
+
+    def fake_project(**_kwargs: object) -> dict[str, object]:
+        observed["projection"] = store_connection_scope.owns_scope(store_holder["store"])  # type: ignore[arg-type]
         return {"ok": True}
 
     monkeypatch.delenv("HOL_GUARD_DESKTOP_PREFLIGHT", raising=False)
     monkeypatch.setattr(commands_dispatch_desktop, "build_desktop_dashboard_session_url", fake_session_url)
-    monkeypatch.setattr(commands_dispatch_desktop, "assemble_desktop_bootstrap_document", fake_assemble)
+    monkeypatch.setattr(commands_dispatch_desktop, "_collect_desktop_bootstrap_inputs", fake_collect)
+    monkeypatch.setattr(commands_dispatch_desktop, "build_desktop_bootstrap_payload", fake_project)
     real_run = commands_dispatch_desktop._run_guard_desktop_command
 
     def capture_store(args: object, *, store: object, **kwargs: object) -> int:
@@ -47,7 +52,7 @@ def test_desktop_bootstrap_projection_runs_inside_one_connection_scope(
 
     assert desktop_bootstrap.run_desktop_bootstrap_cli(output_stream=io.StringIO()) == 0
     # The scope holds the shared storage gate, so daemon start/adopt stays outside it.
-    assert observed == {"daemon": False, "projection": True}
+    assert observed == {"daemon": False, "reads": True, "projection": False}
 
 
 def test_desktop_bootstrap_scope_entry_failure_exits_two(
