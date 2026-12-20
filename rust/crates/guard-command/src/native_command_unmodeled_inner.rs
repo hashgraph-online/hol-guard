@@ -79,7 +79,10 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
         None => match super::here_string::without_here_string(source) {
             Some(text) => {
                 let feeds = super::here_string::here_string_span(source)
-                    .is_some_and(|(at, _)| feeds_standard_input(&source[..at]));
+                    .is_some_and(|(at, end)| {
+                        feeds_standard_input(&source[..at])
+                            && !super::heredoc::redirects_standard_input(&source[end..])
+                    });
                 (Some(text), feeds)
             }
             None => (None, false),
@@ -90,11 +93,26 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
     let text = program_text(text).or(stripped)?;
     let program = exact_model(command, text)?;
     if feeds_input && program.segments.len() == 1 {
-        if let Some(piped) = exact_model(command, &format!("cat | {text}")) {
+        if let Some(piped) = fed_from_cat(text).and_then(|piped| exact_model(command, &piped)) {
             return Some(piped);
         }
     }
     Some(program)
+}
+
+/// `cat | text` without the input redirects the heredoc or here-string
+/// replaced. A redirect after it has already ruled the pipe out, so each one
+/// left in `text`, as `</dev/null` in `ssh web-1 </dev/null <<'E'`, came
+/// first and is never read. Kept, it would hide the pipe the shell builds.
+fn fed_from_cat(text: &str) -> Option<String> {
+    let mut text = text.to_owned();
+    for (start, end) in super::heredoc::standard_input_redirects(&text)?
+        .into_iter()
+        .rev()
+    {
+        text.replace_range(start..end, "");
+    }
+    Some(format!("cat | {}", text.trim_end()))
 }
 
 /// `text` from its first line that is not blank or a comment. Those lines

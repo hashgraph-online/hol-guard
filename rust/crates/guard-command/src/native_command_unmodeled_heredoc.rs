@@ -399,10 +399,90 @@ pub(super) fn heredocs_removed(text: &str) -> Option<(String, bool)> {
             }
         }
         let kept = without_descriptor(before);
-        all_standard_input &= before[kept.len()..].bytes().all(|digit| digit == b'0');
+        all_standard_input &= before[kept.len()..].bytes().all(|digit| digit == b'0')
+            && !redirects_standard_input(trailing);
         out.push(format!("{}{trailing}", kept.trim_end()));
     }
     Some((out.join("\n"), all_standard_input))
+}
+
+/// Whether `tail`, the rest of a command line after a heredoc or here-string,
+/// redirects standard input again. The shell applies redirects left to right,
+/// so in `ssh web-1 <<'E' </dev/null` the heredoc is replaced and never read,
+/// while in `ssh web-1 </dev/null <<'E'` the heredoc wins. A tail this cannot
+/// read counts as a redirect, which leaves the command to the review floor.
+pub(super) fn redirects_standard_input(tail: &str) -> bool {
+    standard_input_redirects(tail).is_none_or(|spans| !spans.is_empty())
+}
+
+/// Byte spans of the unquoted redirects of standard input in `text`: a `<`,
+/// `<>` or `<&` on descriptor 0, from its descriptor digits through its
+/// target word. `None` when a target is not a plain word or a `<` cannot be
+/// read. A `<(` process substitution is an argument, not a redirect.
+pub(super) fn standard_input_redirects(text: &str) -> Option<Vec<(usize, usize)>> {
+    let bytes = text.as_bytes();
+    let mut spans = Vec::new();
+    let mut quote = None;
+    let mut escaped = false;
+    let mut index = 0;
+    while index < bytes.len() {
+        let current = bytes[index];
+        index += 1;
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match (quote, current) {
+            (Some(open), _) if current == open => quote = None,
+            (Some(b'"'), b'\\') => escaped = true,
+            (Some(_), _) => {}
+            (None, b'\\') => escaped = true,
+            (None, b'\'' | b'"') => quote = Some(current),
+            (None, b'<') => {
+                let at = index - 1;
+                match bytes.get(index) {
+                    Some(b'(') => continue,
+                    Some(b'<') => return None,
+                    _ => {}
+                }
+                let digits = text[..at]
+                    .bytes()
+                    .rev()
+                    .take_while(u8::is_ascii_digit)
+                    .count();
+                let word_start = at - digits;
+                // Digits only name a descriptor when they are the whole word
+                // before the operator; `a0<x` is the argument `a0` and fd 0.
+                let names_descriptor = digits > 0
+                    && (word_start == 0 || matches!(bytes[word_start - 1], b' ' | b'\t'));
+                if names_descriptor && !text[word_start..at].bytes().all(|digit| digit == b'0') {
+                    continue;
+                }
+                if matches!(bytes.get(index), Some(b'>' | b'&')) {
+                    index += 1;
+                }
+                while matches!(bytes.get(index), Some(b' ' | b'\t')) {
+                    index += 1;
+                }
+                let target = index;
+                while let Some(&byte) = bytes.get(index) {
+                    match byte {
+                        b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'<' | b'>' | b'(' | b')' => {
+                            break
+                        }
+                        b'\'' | b'"' | b'\\' | b'$' | b'`' => return None,
+                        _ => index += 1,
+                    }
+                }
+                if index == target {
+                    return None;
+                }
+                spans.push((if names_descriptor { word_start } else { at }, index));
+            }
+            _ => {}
+        }
+    }
+    Some(spans)
 }
 
 /// `before` without the file descriptor a heredoc names right before its

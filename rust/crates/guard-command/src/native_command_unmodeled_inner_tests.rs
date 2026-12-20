@@ -351,6 +351,9 @@ fn a_heredoc_or_here_string_into_a_remote_login_is_stdin_execution() {
         "ssh web-1 00<<< uptime",
         "# note\nssh web-1 <<'EOF'\nuptime\nEOF",
         "# note\n\n  # more\nnohup ssh web-1 <<'E'\nuptime\nE",
+        // An input redirect before the heredoc or here-string is replaced by it.
+        "ssh web-1 </dev/null <<'EOF'\nuptime\nEOF",
+        "ssh web-1 0< /dev/null <<< uptime",
         "env -i ssh web-1 <<< uptime",
     ] {
         let (action, rules) = rule_ids(&controls, command);
@@ -372,6 +375,10 @@ fn input_on_another_descriptor_or_a_closed_stdin_is_not_stdin_execution() {
         "ssh web-1 3<<< uptime",
         "ssh web-1 03<<< uptime",
         "ssh -n web-1 <<< uptime",
+        // An input redirect after the heredoc or here-string replaces it.
+        "ssh web-1 <<'EOF' </dev/null\nuptime\nEOF",
+        "ssh web-1 <<< uptime </dev/null",
+        "ssh web-1 <<< uptime 0<&-",
         "cat > notes.md <<'EOF'\nssh web-1\nEOF",
     ] {
         let (_, rules) = rule_ids(&controls, command);
