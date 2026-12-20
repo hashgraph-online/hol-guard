@@ -7,6 +7,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from ..cli.oauth_client import guard_api_base_path
+from .cloud_policy_revision import cloud_policy_store_key, note_unleased_policy_handoff, sync_policy_receipts
 from .command_queue import command_queue_should_poll
 from .command_queue_authority import command_queue_oauth_target
 from .command_queue_http import request_json
@@ -17,7 +18,7 @@ if TYPE_CHECKING:
 
 
 def watch_unleased_policy(
-    store: GuardStore, wake: threading.Event, stop: threading.Event, record: Callable[[str], None]
+    store: GuardStore, stop: threading.Event, record: Callable[[str], None]
 ) -> None:
     """The native transport only reads a hint. Signed sync owns all policy changes."""
     target = None
@@ -56,11 +57,20 @@ def watch_unleased_policy(
                 cursor.clear()
                 delay = 3
                 continue
-            # The unleased cursor is independent of the lease channel. A
-            # failed refresh must not consume the next lease revision hint.
+            # The unleased cursor is independent of the lease channel. Only
+            # a completed, non-blocked signed refresh consumes this hint.
             if "previous" not in cursor or revision != cursor["previous"]:
-                wake.set()
-            cursor["previous"] = revision
+                note_unleased_policy_handoff(cloud_policy_store_key(store))
+                summary = sync_policy_receipts(store)
+                if stop.is_set():
+                    return
+                if binding != command_queue_oauth_target(store) or command_queue_should_poll(store):
+                    cursor.clear()
+                    delay = 3
+                    continue
+                if summary.get("remote_policy_sync_blocked") is True:
+                    raise RuntimeError("Signed policy sync was blocked")
+                cursor["previous"] = revision
             reported = False
             delay = 2
         except GuardSyncNotConfiguredError:

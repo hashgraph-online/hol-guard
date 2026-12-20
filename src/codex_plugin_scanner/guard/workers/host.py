@@ -203,7 +203,7 @@ class WorkerHost:
         self._threads.append(start_policy_watcher(self.store, self._policy_wake, self.stop, self._record))
         watch = threading.Thread(
             target=watch_unleased_policy,
-            args=(self.store, self._policy_wake, self.stop, self._record),
+            args=(self.store, self.stop, self._record),
             name="guard-worker-policy-watch",
             daemon=True,
         )

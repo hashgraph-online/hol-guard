@@ -7,6 +7,7 @@ import pytest
 
 from codex_plugin_scanner.guard.runtime import cloud_policy_watch as watch
 from codex_plugin_scanner.guard.runtime.cloud_policy_revision import (
+    note_unleased_policy_handoff,
     observe_cloud_policy_revision,
     register_cloud_policy_wake,
     reset_cloud_policy_revisions,
@@ -22,8 +23,20 @@ def run(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(watch, "_resolve_guard_sync_auth_context", lambda _: {"sync_url": "test-sync"})
     monkeypatch.setattr(watch, "guard_api_base_path", lambda _: "")
 
-    def execute(*responses, record=None):
-        delays, requests, wakes = [], [], []
+    def execute(*responses, record=None, sync_results=None):
+        delays, requests, syncs = [], [], []
+        refreshes = iter(sync_results or ())
+
+        def sync(_store):
+            syncs.append(len(requests))
+            result = next(refreshes, {})
+            if isinstance(result, Exception):
+                raise result
+            if callable(result):
+                return result()
+            return result
+
+        monkeypatch.setattr(watch, "sync_policy_receipts", sync)
 
         def request(auth, **options):
             assert auth == {"sync_url": "test-sync"}
@@ -38,14 +51,9 @@ def run(monkeypatch, tmp_path: Path):
             return len(delays) > len(responses)
 
         monkeypatch.setattr(watch, "request_json", request)
-        wake = SimpleNamespace(set=lambda: wakes.append(len(requests)))
         stop = SimpleNamespace(wait=wait, is_set=lambda: False)
-        unregister = register_cloud_policy_wake(str(tmp_path.resolve()), wake.set)
-        try:
-            watch.watch_unleased_policy(store, wake, stop, record or pytest.fail)
-        finally:
-            unregister()
-        return delays, requests, wakes
+        watch.watch_unleased_policy(store, stop, record or pytest.fail)
+        return delays, requests, syncs
 
     yield execute
     reset_cloud_policy_revisions()
@@ -81,10 +89,14 @@ def test_first_live_revision_covers_startup_race(run):
 def test_unleased_hint_does_not_consume_next_lease_revision(run, tmp_path):
     key = str(tmp_path.resolve())
     assert not observe_cloud_policy_revision(key, {"policyRevision": "v1"})
-    # The fake unleased watcher only emits wake hints; no receipt refresh
-    # completes while the lease channel is inactive.
-    _, _, wakes = run({"policyRevision": "v2"}, {"policyRevision": "v2"})
-    assert wakes == [1]
+    # A failed signed refresh in the unleased lane must not consume the
+    # resumed lease channel's hint.
+    _, _, syncs = run(
+        {"policyRevision": "v2"}, {"policyRevision": "v2"},
+        sync_results=[OSError("synthetic failure"), OSError("synthetic failure")],
+        record=lambda _: None,
+    )
+    assert syncs == [1, 2]
     resumed_wakes = []
     unregister = register_cloud_policy_wake(key, lambda: resumed_wakes.append(True))
     try:
@@ -137,8 +149,53 @@ def test_active_lease_skips_transport(run, monkeypatch):
 
 
 def test_changed_pairing_discards_response_and_cursor(run, monkeypatch):
-    targets = iter([("a", "one")] * 3 + [("b", "two")] * 3)
+    targets = iter([("a", "one")] * 4 + [("b", "two")] * 4)
     monkeypatch.setattr(watch, "command_queue_oauth_target", lambda _: next(targets))
     _, requests, wakes = run({"policyRevision": None}, {"policyRevision": "v1"}, {"policyRevision": None})
     assert requests[-1]["payload"] == {"workspaceId": "two", "deviceId": "b"}
     assert wakes == [1, 3]
+
+
+@pytest.mark.parametrize("failure", [OSError("synthetic failure"), {"remote_policy_sync_blocked": True}])
+def test_equal_hint_retries_until_signed_refresh_succeeds(run, failure):
+    errors = []
+    _, requests, syncs = run(
+        *({"policyRevision": r} for r in ["v1", "v2", "v2", "v2"]),
+        sync_results=[{}, failure, {}],
+        record=errors.append,
+    )
+    assert [x["payload"].get("previous") for x in requests] == [None, "v1", "v1", "v2"]
+    assert syncs == [1, 2, 3]
+    assert errors == ["policy_watch_failed"]
+
+
+def test_first_lease_hint_wakes_after_unleased_handoff(tmp_path):
+    key = str(tmp_path.resolve())
+    wakes = []
+    unregister = register_cloud_policy_wake(key, lambda: wakes.append(True))
+    try:
+        note_unleased_policy_handoff(key)
+        assert not observe_cloud_policy_revision(key, {})
+        assert observe_cloud_policy_revision(key, {"policyRevision": None})
+        assert not observe_cloud_policy_revision(key, {"policyRevision": None})
+        assert wakes == [True]
+    finally:
+        unregister()
+        reset_cloud_policy_revisions()
+
+
+def test_pairing_changed_during_refresh_does_not_advance_cursor(run, monkeypatch):
+    binding = ("device", "workspace")
+    monkeypatch.setattr(watch, "command_queue_oauth_target", lambda _: binding)
+
+    def change_binding():
+        nonlocal binding
+        binding = ("new-device", "new-workspace")
+        return {}
+
+    _, requests, syncs = run(
+        {"policyRevision": "v1"}, {"policyRevision": "v2"},
+        sync_results=[change_binding, {}],
+    )
+    assert syncs == [1, 2]
+    assert requests[1]["payload"] == {"workspaceId": "new-workspace", "deviceId": "new-device"}
