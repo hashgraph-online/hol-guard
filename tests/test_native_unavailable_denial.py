@@ -181,13 +181,24 @@ def test_unavailable_native_uses_standalone_rust_document_when_resident_is_down(
 ) -> None:
     from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
 
-    monkeypatch.setattr(evidence, "native_unavailable_event_response", lambda *_a, **_k: None)
+    def lost_resident_reply(*_args: object, **kwargs: object) -> None:
+        assert kwargs["record_pre_tool_activity"] is False
+        assert kwargs["record_post_tool_activity"] is False
+
+    monkeypatch.setattr(evidence, "native_unavailable_event_response", lost_resident_reply)
     monkeypatch.setattr(
         evidence,
         "standalone_unavailable_event",
         lambda *_a, **_k: {"event_name": "PreToolUse", "response": {"decision": "deny"}},
     )
-    host = SimpleNamespace(metrics=SimpleNamespace(record_route=lambda _route: None), activity_writer=None)
+    handoffs: list[dict[str, object]] = []
+    host = SimpleNamespace(
+        metrics=SimpleNamespace(record_route=lambda _route: None),
+        activity_writer=SimpleNamespace(
+            submit_pre_tool_activity=lambda **_: pytest.fail("outage evidence bypassed the edge writer"),
+            submit_hook_edge_evidence=lambda **fields: handoffs.append(fields),
+        ),
+    )
     response = evidence._record_unavailable_native(
         cast(Any, host),
         {"hook_event_name": "PreToolUse", "tool_name": "Bash"},
@@ -197,6 +208,10 @@ def test_unavailable_native_uses_standalone_rust_document_when_resident_is_down(
         guard_home=tmp_path,
     )
     assert response == {"decision": "deny"}
+    assert len(handoffs) == 1
+    activity = cast("dict[str, object]", handoffs[0]["activity"])
+    assert activity["response"] == response
+    assert activity["settled"] is False
 
 
 @pytest.mark.parametrize("native_reason", [False, True])

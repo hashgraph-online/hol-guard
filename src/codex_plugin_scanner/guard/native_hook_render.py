@@ -425,7 +425,7 @@ def native_render_pre_tool(
 def native_render_containment_review(
     harness: str, verdict: Mapping[str, object], *, guard_home: Path, deadline: float | None
 ) -> dict[str, object] | None:
-    request = {"kind": "containment_review", "harness": harness, "verdict": dict(verdict)}
+    request: dict[str, object] = {"kind": "containment_review", "harness": harness, "verdict": dict(verdict)}
     rendered = _render(request, guard_home, deadline)
     if rendered is not None:
         return rendered

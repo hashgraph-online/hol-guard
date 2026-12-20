@@ -144,7 +144,6 @@ def _record_unavailable_native(
     structured_outage: StructuredOutage | None = None,
 ) -> dict[str, object]:
     failure_code = native_resident_client_failure_code()
-    submit = getattr(host.activity_writer, "submit_pre_tool_activity", None)
     reason_deadline = structured_outage.deadline if deadline is None and structured_outage is not None else deadline
     reason_fields = unavailable_reason_fields(reason, failure_code, reason_deadline)
     # Rendering the base fail-safe can outlive review. The workspace lookup
@@ -159,9 +158,7 @@ def _record_unavailable_native(
             guard_home=guard_home,
             deadline=reason_deadline if include_structured_outage else deadline,
             record_post_tool_activity=False,
-            record_pre_tool_activity=(
-                event_name == "PreToolUse" and callable(submit) and not watch_continue and not include_structured_outage
-            ),
+            record_pre_tool_activity=False,
             include_structured_outage=include_structured_outage,
             workspace=structured_outage.workspace if include_structured_outage and structured_outage else None,
             reason_code=reason_code,

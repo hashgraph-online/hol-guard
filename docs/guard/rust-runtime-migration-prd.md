@@ -58,7 +58,7 @@ Deliver the remaining hook cutover in one pull request. Keep the Rust implementa
 
 Exercise mixed-version installations through the supported entry points. Cover the previous supported daemon calling the new library, the current matched pair, and runtime loss after dispatch. The upgrade must preserve readiness, decision floors, approval links, and ordered evidence without replaying a write whose outcome is uncertain. Bind every publication wait to its current publisher and workspace, and let native evidence recovery resume a verified store journal within the caller's original budget.
 
-Keep outage rendering read-only across runtime versions. Deliver post-tool activity through the native writer after event identification so an unanswered rendering call can fall back without replaying evidence.
+Keep outage rendering read-only across runtime versions. Deliver activity through the native writer once the final response is available so an unanswered rendering call can fall back without replaying evidence.
 
 Earlier readiness protocols must share the Rust workspace driver when the installed runtime provides it. The library sends current publisher observations and returns readiness facts in the caller's protocol. The driver confirms current workspace coverage before returning a binding and continues within the original deadline if the publisher withdraws an ACK while preparing its reply. If the driver reply is lost, the library can only reuse independently verified coverage within that same deadline.
 
