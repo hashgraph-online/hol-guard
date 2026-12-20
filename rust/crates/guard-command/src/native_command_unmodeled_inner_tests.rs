@@ -189,6 +189,9 @@ fn a_heredoc_leaves_the_command_around_it() {
         "cmd \\\\ 2<<'E'\nyes\nE",
         ": \\>&0<<'E' printf '%s\\n' kept\nbody\nE",
         "echo x\\ #\"\n<<E\n\"; rm -rf ~; \"\nE\necho ok\"",
+        "cat <<\"E\\\" \"\nx\nE\" \nprintf \"%s\\n\" ran\nE\\",
+        "cat <<'E\\'\nx\nE\\",
+        "cat <<E | sed 's/\\./x/'\nx\nE",
     ] {
         assert_eq!(without_heredoc_bodies(text), None, "{text}");
     }

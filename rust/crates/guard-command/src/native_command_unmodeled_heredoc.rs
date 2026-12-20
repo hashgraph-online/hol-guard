@@ -347,7 +347,9 @@ fn reads_as_substitution(prefix: &str) -> bool {
 /// `None` when the text opens no heredoc, or opens one this module cannot read
 /// plainly: a here-string, a `<<` inside quotes or after a comment, a
 /// delimiter spelled any way [`delimiter_word`] refuses, a second heredoc on
-/// one line, or a body that never closes.
+/// one line, a body that never closes, or a backslash on the marker's line or
+/// outside single quotes before it, since an escape can move where the shell
+/// ends the delimiter or the words around it.
 pub(super) fn without_heredoc_bodies(text: &str) -> Option<String> {
     if !text.contains("<<") {
         return None;
@@ -361,6 +363,7 @@ pub(super) fn without_heredoc_bodies(text: &str) -> Option<String> {
         };
         if after.starts_with('<')
             || line.ends_with('\r')
+            || line.contains('\\')
             || !plainly_unquoted(&format!("{}\n{before}", out.join("\n")))
         {
             return None;
