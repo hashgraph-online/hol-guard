@@ -350,8 +350,13 @@ fn reads_as_substitution(prefix: &str) -> bool {
 /// one line, a body that never closes, or a backslash on the marker's line or
 /// outside single quotes before it, since an escape can move where the shell
 /// ends the delimiter or the words around it.
+///
+/// Text holding whitespace other than a space, tab, carriage return or
+/// newline is refused too. The shell splits words only on spaces and tabs,
+/// so a character such as a no-break space stays inside a word or delimiter
+/// where Rust's notion of whitespace would end it.
 pub(super) fn without_heredoc_bodies(text: &str) -> Option<String> {
-    if !text.contains("<<") {
+    if !text.contains("<<") || text.chars().any(unusual_whitespace) {
         return None;
     }
     let mut out = Vec::new();
@@ -450,6 +455,11 @@ fn plainly_unquoted(prefix: &str) -> bool {
         previous = character;
     }
     !single && !double && !comment
+}
+
+/// Whitespace to Rust that the shell keeps inside a word.
+fn unusual_whitespace(character: char) -> bool {
+    character.is_whitespace() && !matches!(character, ' ' | '\t' | '\n' | '\r')
 }
 
 #[cfg(test)]

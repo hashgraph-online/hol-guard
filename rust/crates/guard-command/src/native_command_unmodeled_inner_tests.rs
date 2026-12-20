@@ -192,6 +192,8 @@ fn a_heredoc_leaves_the_command_around_it() {
         "cat <<\"E\\\" \"\nx\nE\" \nprintf \"%s\\n\" ran\nE\\",
         "cat <<'E\\'\nx\nE\\",
         "cat <<E | sed 's/\\./x/'\nx\nE",
+        "cat <<\u{a0}E\nE\nssh web-1 uptime\n\u{a0}E",
+        "echo a\u{a0}2<<E\nbody\nE",
     ] {
         assert_eq!(without_heredoc_bodies(text), None, "{text}");
     }
