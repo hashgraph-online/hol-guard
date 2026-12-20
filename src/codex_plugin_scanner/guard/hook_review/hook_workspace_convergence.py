@@ -70,8 +70,13 @@ def converge_direct_workspace(
             or set(plan) != {"action", "wait_ms"}
             or type(wait_ms) is not int
             or not 0 < wait_ms <= 25_000
-            or time.monotonic() >= deadline
         ):
+            return "refused"
+        # An authenticated wait can describe an ACK that arrived during the
+        # resident round trip. Reuse the current covered binding in that case.
+        if resident is not None and binding_ready is not None and binding_ready():
+            return "acknowledged"
+        if time.monotonic() >= deadline:
             return "refused"
         step = plan
 

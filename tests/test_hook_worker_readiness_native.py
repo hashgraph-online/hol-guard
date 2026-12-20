@@ -202,6 +202,31 @@ def test_direct_workspace_reads_ack_during_an_unanswered_plan(monkeypatch) -> No
     retry_pause.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("plan", "expected"),
+    [({"action": "wait", "wait_ms": 10}, "acknowledged"), ({"action": "refuse"}, "refused")],
+)
+def test_resident_workspace_plan_racing_with_ack(tmp_path: Path, monkeypatch, plan, expected) -> None:
+    status = SimpleNamespace(capabilities=SimpleNamespace(features=(convergence._FEATURE,)))
+    observe = Mock(return_value={})
+    binding_ready = Mock(side_effect=[False, True])
+
+    def resident_plan(**kwargs):
+        return {
+            "schema": convergence._RESULT_SCHEMA,
+            "result": {"request_id": kwargs["request"]["request_id"], "workspace_step": plan},
+        }
+
+    monkeypatch.setattr(convergence, "_resident_request", resident_plan)
+
+    result = convergence.converge_direct_workspace(
+        convergence.time.monotonic() + 1, observe, binding_ready=binding_ready, resident=(tmp_path, status)
+    )
+
+    assert result == expected
+    observe.assert_called_once_with({"action": "begin"})
+
+
 def test_direct_workspace_rechecks_the_covered_binding_after_native_readiness(tmp_path: Path, monkeypatch) -> None:
     publisher = SimpleNamespace(
         guard_home=tmp_path / "guard-home",
