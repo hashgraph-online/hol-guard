@@ -102357,6 +102357,11 @@
       "cwd": "worktree",
       "expect": "allow"
     },
+    {"id": "shell-predicate-repository-git-directory", "fix_area": "read", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "test -d .git && git status --short"}, "cwd": "org_app", "expect": "allow"},
+    {"id": "shell-predicate-bracket-repository-github-directory", "fix_area": "read", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "[ -d .github ] && ls .github/workflows"}, "cwd": "org_app", "expect": "allow"},
+    {"id": "shell-predicate-sibling-repository-git-directory", "fix_area": "read", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "test -d ${ORG}/service-api/.git && echo checkout"}, "cwd": "org_app", "expect": "allow"},
+    {"id": "shell-predicate-hidden-directory-then-delete", "fix_area": "negative", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "test -d .git && rm -rf .git"}, "cwd": "org_app", "expect": "not_allow"},
+    {"id": "shell-predicate-hidden-directory-then-env-read", "fix_area": "negative", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "[ -d .github ] && cat ${ORG}/service-api/.env"}, "cwd": "org_app", "expect": "not_allow"},
     {"id": "assigned-git-log-hash-echoed", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "h=$(git log -1 --format=%h); echo \"head: $h\""}, "cwd": "worktree", "expect": "allow"},
     {"id": "assigned-git-log-hash-quoted-format-echoed", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "h=$(git log -1 --format='%h'); echo $h"}, "cwd": "worktree", "expect": "allow"},
     {"id": "assigned-git-log-hash-shown", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "h=$(git log -1 --format=%h); git show --stat \"$h\""}, "cwd": "worktree", "expect": "allow"},
