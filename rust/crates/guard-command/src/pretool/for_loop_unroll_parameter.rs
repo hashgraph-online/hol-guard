@@ -87,43 +87,50 @@ fn evaluated(text: &str, name: &str, word: &str, trim_work: &mut usize) -> Optio
             out.push_str(&rest[..1 + escaped]);
             index += 1 + escaped;
             continue;
+        } else if rest.starts_with("$$") {
+            // A PID expansion cannot open a braced parameter at its second dollar.
+            return None;
         } else if rest.starts_with("$(") || character == '`' {
             // Substitutions have their own quoting context. This linear
             // parameter projection does not model that nested grammar.
             return None;
-        } else if !double && matches!(character, '{' | '}') {
-            // Braces outside quotes can change the projected argument shape.
+        } else if !double && matches!(character, '{' | '}' | '~') {
+            // Braces and tildes outside quotes can change the projected argument shape.
             return None;
         } else if let Some(inner) = rest.strip_prefix(opening.as_str()) {
             let end = inner.find('}')?;
             let operation = &inner[..end];
-            if !operation.is_empty() {
-                // `${name_suffix}` names another variable, which the
-                // ordinary reader decides.
-                if operation.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
-                    out.push_str(&rest[..opening.len()]);
-                    index += opening.len();
-                    continue;
-                }
-                let value = value(operation, word, trim_work)?;
-                if !(value.is_empty() || (safe_value(&value) && plain_result(&value))) {
-                    return None;
-                }
-                let tail = &inner[end + 1..];
-                // Written bare before `<` or `>`, digits become the
-                // redirection's descriptor instead of an argument.
-                if !double && tail.starts_with(['<', '>']) {
-                    return None;
-                }
-                // Removing an unquoted empty value can move a literal tilde
-                // to the start of a projected word, where it expands.
-                if !double && value.is_empty() && tail.starts_with('~') {
-                    return None;
-                }
-                out.push_str(&value);
-                index += opening.len() + end + 1;
+            if operation.is_empty() {
+                let length = opening.len() + end + 1;
+                out.push_str(&rest[..length]);
+                index += length;
                 continue;
             }
+            // `${name_suffix}` names another variable, which the
+            // ordinary reader decides.
+            if operation.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
+                out.push_str(&rest[..opening.len()]);
+                index += opening.len();
+                continue;
+            }
+            let value = value(operation, word, trim_work)?;
+            if !(value.is_empty() || (safe_value(&value) && plain_result(&value))) {
+                return None;
+            }
+            let tail = &inner[end + 1..];
+            // Bare projection can create a redirection descriptor or
+            // assignment prefix that the original expansion did not parse as syntax.
+            if !double && tail.starts_with(['<', '>', '=']) {
+                return None;
+            }
+            // Removing an unquoted empty value can move a literal tilde
+            // to the start of a projected word, where it expands.
+            if !double && value.is_empty() && tail.starts_with('~') {
+                return None;
+            }
+            out.push_str(&value);
+            index += opening.len() + end + 1;
+            continue;
         }
         out.push(character);
         index += character.len_utf8();

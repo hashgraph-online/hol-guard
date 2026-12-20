@@ -74,6 +74,10 @@ fn each_pass_writes_out_the_trimmed_value() {
 fn a_body_without_an_operator_is_left_to_the_reference_reader() {
     assert_eq!(bodies(" echo ${f} $f ${file}; done", &["a"]), Some(None));
     assert_eq!(bodies(" echo '${f#a}'; done", &["ab"]), Some(None));
+    assert_eq!(
+        one(" echo ${f} ${f%.txt}; done", "notes.txt").as_deref(),
+        Some(" echo ${f} notes; done")
+    );
 }
 
 #[test]
@@ -111,6 +115,10 @@ fn an_expansion_this_does_not_evaluate_keeps_its_review() {
         (" echo ok | cat ${f:+2}>&1; done", "2"),
         (" echo ${f:-x}>out.txt; done", "2"),
         (" cat 2${f:+}<in.txt; done", "2"),
+        (r#" echo "$${f:+v}"; done"#, "x"),
+        (" echo ${f:+name}=value; done", "x"),
+        (" echo ~${f:+/}; done", "x"),
+        (" echo ~+${f:+/}; done", "x"),
         // A substitution inside double quotes quotes on its own.
         (" echo \"$(printf %s ${f:+2}>&1)\"; done", "x"),
         (" echo \"`printf %s ${f:+2}>&1`\"; done", "x"),
