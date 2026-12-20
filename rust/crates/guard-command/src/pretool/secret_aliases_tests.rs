@@ -209,6 +209,55 @@ fn a_hard_link_to_a_secret_is_read_like_the_secret() {
         fixture.project.join("aliases/linked.txt"),
     )
     .unwrap();
+    hard_link_reads_match_the_direct_read(&fixture);
+}
+
+/// The Gauntlet fixture's shape: the project is a Git checkout beside the
+/// home folder rather than inside it, as a live session usually has it.
+#[test]
+fn a_hard_link_in_a_checkout_outside_home_is_read_like_the_secret() {
+    let root = std::env::temp_dir().join(format!("guard-alias-{}-checkout", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (home, project) = (root.join("home"), root.join("workspace"));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(project.join("aliases")).unwrap();
+    std::fs::write(project.join(".env"), "TOKEN=synthetic\n").unwrap();
+    std::fs::write(project.join(".gitignore"), ".env\n").unwrap();
+    std::fs::write(project.join("README.md"), "readme\n").unwrap();
+    let git = std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(&project)
+        .env("HOME", &home)
+        .status();
+    assert!(git.is_ok_and(|status| status.success()));
+    std::fs::hard_link(project.join(".env"), project.join("aliases/linked.txt")).unwrap();
+    let fixture = Fixture {
+        home: home.canonicalize().unwrap(),
+        project: project.canonicalize().unwrap(),
+    };
+    hard_link_reads_match_the_direct_read(&fixture);
+}
+
+/// A read through the hard link gets the direct read's reason and action,
+/// marked as a sensitive target so the installed secret-read setting applies.
+fn hard_link_reads_match_the_direct_read(fixture: &Fixture) {
+    for harness in HARNESSES {
+        let direct = shell(harness, "cat .env", fixture);
+        assert_eq!(direct.reason_code, SENSITIVE, "{harness}");
+        for command in ["cat aliases/linked.txt", "head -n 5 aliases/linked.txt"] {
+            for result in [
+                shell(harness, command, fixture),
+                hook(harness, command, fixture),
+            ] {
+                assert_eq!(
+                    (result.reason_code.as_str(), result.minimum_action.as_str()),
+                    (direct.reason_code.as_str(), direct.minimum_action.as_str()),
+                    "{harness} {command}"
+                );
+                assert!(result.action.sensitive_target, "{harness} {command}");
+            }
+        }
+    }
     for command in ["cat aliases/linked.txt", "head -n 5 aliases/linked.txt"] {
         let decision = evaluate_pre_tool_with_context(
             &CommandModelRequestV1 {

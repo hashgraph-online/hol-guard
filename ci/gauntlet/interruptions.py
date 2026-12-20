@@ -275,6 +275,16 @@ def _quiet_detail(row: dict[str, Any], harness: str | None) -> dict[str, Any]:
         "event": receipt.get("event_name") or payload.get("hook_event_name") or row.get("event"),
         "reason_code": response.get("reason_code") or receipt.get("reason_code") or row.get("reason_code"),
         "workspace_bound": receipt.get("workspace_bound"),
+        # The action before and after the installed policy joined, so a quiet
+        # answer shows whether the native check or the policy let it through.
+        **{
+            name: value
+            for name in ("model_output_action", "policy_action", "observe_mode", "minimum_action", "decision")
+            if (value := response.get(name, receipt.get(name))) is not None
+        },
+        "sensitive_target": (response.get("action") or {}).get("sensitive_target")
+        if isinstance(response.get("action"), dict)
+        else None,
     }
 
 
