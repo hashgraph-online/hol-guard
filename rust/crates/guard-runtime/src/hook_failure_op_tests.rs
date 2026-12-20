@@ -40,6 +40,29 @@ fn offline_document_status_matches_native_delivery() {
 
 const REASON: &str = "Guard could not finish.";
 
+#[test]
+fn document_selects_prompt_guidance_only_for_prompt_events() {
+    let mut args = json!({
+        "harness": "copilot",
+        "event_name": "userPromptSubmitted",
+        "reason": REASON,
+        "reason_code": "native_hook_render_unavailable",
+        "prompt_reason": "Wait for the prompt review.",
+    });
+    let reply = dispatch(&args).unwrap();
+    let prompt = reply["document"].as_str().unwrap();
+    assert!(prompt.contains("Wait for the prompt review."));
+    assert!(!prompt.contains(REASON));
+    args["event_name"] = json!("PreToolUse");
+    args["harness"] = json!("codex");
+    let reply = dispatch(&args).unwrap();
+    let tool = reply["document"].as_str().unwrap();
+    assert!(tool.contains(REASON));
+    assert!(!tool.contains("Wait for the prompt review."));
+    args["prompt_reason"] = Value::Null;
+    assert!(dispatch(&args).is_err());
+}
+
 fn answer(harness: &str, event_name: &str) -> (Value, i64) {
     let result = dispatch(&json!({
         "harness": harness,

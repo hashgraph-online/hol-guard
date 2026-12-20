@@ -349,7 +349,32 @@ def test_guard_home_preserves_default_prompt_guidance_for_native_failure(
     assert hook_fail_closed.fail_closed_response("copilot", "userPromptSubmitted", guard_home=tmp_path) == {
         "behavior": "deny"
     }
-    assert seen["args"] == ("copilot", "userPromptSubmitted", hook_fail_closed.PROMPT_UNAVAILABLE_REASON)
+    assert seen["args"] == ("copilot", "userPromptSubmitted", hook_fail_closed.RENDER_UNAVAILABLE_REASON)
+    assert seen["prompt_reason"] == hook_fail_closed.PROMPT_UNAVAILABLE_REASON
+
+
+@pytest.mark.parametrize("event, expected", [("userPromptSubmitted", "Pause prompt."), ("PreToolUse", "Pause tool.")])
+def test_previous_failure_renderer_receives_only_the_selected_reason(monkeypatch, tmp_path, event, expected):
+    from codex_plugin_scanner.guard import native_runner_authority as authority
+
+    requests = []
+
+    def old_renderer(kind, args, *, deadline_monotonic):
+        assert kind == "hook_failure"
+        assert deadline_monotonic == 123.0
+        requests.append(dict(args))
+        if "prompt_reason" in args:
+            raise authority.NativeRunnerAuthorityRefusalError("native_runner_authority_invalid")
+        return {"document": '{"decision":"deny"}', "exit_code": 2}
+
+    monkeypatch.setattr(authority, "native_runner_authority", old_renderer)
+    assert hook_fail_closed.fail_closed_response(
+        "copilot", event, reason="Pause tool.", prompt_reason="Pause prompt.", guard_home=tmp_path, deadline=123.0
+    ) == {"decision": "deny"}
+    assert len(requests) == 2
+    assert requests[0]["prompt_reason"] == "Pause prompt."
+    assert "prompt_reason" not in requests[1]
+    assert requests[1]["reason"] == expected
 
 
 def test_fail_closed_response_uses_the_native_contract_renderer(monkeypatch: pytest.MonkeyPatch) -> None:

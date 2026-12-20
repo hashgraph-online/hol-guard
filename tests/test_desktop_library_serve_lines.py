@@ -216,6 +216,43 @@ def test_failed_single_reply_still_delivers_pending_work(monkeypatch, tmp_path: 
     assert order == ["write", "delivered"]
 
 
+def test_full_delivery_queue_reports_loss_after_reply(monkeypatch, tmp_path: Path) -> None:
+    import queue
+
+    from codex_plugin_scanner.guard.library_call_deadline import AFTER_LIBRARY_REPLY
+    from codex_plugin_scanner.guard.runtime_health import background_diagnostics
+
+    order = []
+
+    class FullQueue(queue.Queue):
+        def put(self, item, block=True, timeout=None):
+            if item is None:
+                return super().put(item, block, timeout)
+            order.append(("reserved", block, timeout))
+            raise queue.Full
+
+    def answer(_home, request):
+        actions = AFTER_LIBRARY_REPLY.get()
+        assert actions is not None
+        actions.append(lambda: order.append("unexpected"))
+        return request
+
+    def record(event, detail):
+        order.append((event, detail))
+        return True
+
+    monkeypatch.setattr(background_diagnostics, "record_background_event", record)
+    monkeypatch.setattr(desktop_library_call, "answer_line", answer)
+    monkeypatch.setattr(desktop_library_call.queue, "Queue", FullQueue)
+    lines = iter([_line(1), b""])
+    assert desktop_library_call.serve_lines(tmp_path, lambda: next(lines), lambda _: order.append("reply")) == 0
+    assert order == [
+        ("reserved", False, None),
+        "reply",
+        ("library_delivery_dropped", "reason=queue_full callbacks=1"),
+    ]
+
+
 def test_delayed_pre_submission_cannot_be_overtaken_by_post(monkeypatch, tmp_path: Path) -> None:
     from codex_plugin_scanner.guard.library_call_deadline import AFTER_LIBRARY_REPLY
 

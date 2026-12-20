@@ -54,7 +54,9 @@ The canonical remaining work is tracked in `docs/guard/rust-runtime-hardening-to
 
 The cutover is complete when Rust owns every production hook path, including installation and repair, event dispatch, admission and recovery, hook policy publication and readiness, and evidence capture, delivery, and shutdown. The Python package can still expose CLI and API surfaces through the existing runtime boundary. It carries no hook implementation after cutover. The Rust runtime preserves supported upgrade paths and handles runtime loss with the established fail-safe outcome.
 
-Deliver the remaining hook cutover in one pull request. Keep the Rust implementation, compatibility cutover, Python deletions, parity tests, and completion evidence on the same branch. Batch locally verified changes before triggering hosted checks. Complete local tests, required hosted checks, installed-runtime verification, and review on the final candidate before merging.
+Deliver the remaining hook cutover in [PR #10628](https://github.com/hashgraph-online/hol-guard/pull/10628). Keep the Rust implementation, compatibility cutover, Python deletions, parity tests, and completion evidence on the same branch. Batch locally verified changes before triggering hosted checks. Complete local tests, required hosted checks, installed-runtime verification, and review on the final candidate before merging.
+
+The Rust failure renderer selects prompt guidance separately from tool refusal text. A previous resident may reject the extended request. Only a bound invalid-request response permits a legacy retry within the original deadline. An unavailable renderer must still leave a fixed refusal.
 
 Treat the combined branch as the release candidate. Keep review fixes with the migration they cover. A newer candidate supersedes earlier installation results. Verify cold Windows readiness, long UTF-8 workspace receipts, cancellation during descriptor transfer, and ordered evidence delivery to older daemons. Publisher shutdown must share one deadline across readiness release, ACK retirement and thread exit. Retain ownership for a retry when retirement is unconfirmed.
 

@@ -48,6 +48,7 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
         Some(_) => return Err(ERR_INVALID),
     };
     let optional_count = usize::from(fields.contains_key("stderr"))
+        + usize::from(fields.contains_key("prompt_reason"))
         + usize::from(fields.contains_key("reason_code"));
     if fields.len() != 3 + optional_count {
         return Err(ERR_INVALID);
@@ -59,6 +60,17 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
         .get("reason_code")
         .map(|value| value.as_str().ok_or(ERR_INVALID))
         .transpose()?;
+    let reason = match fields.get("prompt_reason") {
+        None => reason,
+        Some(Value::String(prompt)) if !on_stderr && reason_code.is_some() => {
+            if event_kind(contract(), event_name) == "prompt" {
+                prompt.as_str()
+            } else {
+                reason
+            }
+        }
+        _ => return Err(ERR_INVALID),
+    };
     if on_stderr {
         let (stderr, exit_code) = stderr_failure(event_name, reason);
         return Ok(json!({ "document": "", "stderr": stderr, "exit_code": exit_code }));

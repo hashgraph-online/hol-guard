@@ -198,7 +198,7 @@ def serve_lines(guard_home: Path, read_line: Callable[[], bytes], write: Callabl
 
     drain: threading.Thread | None = None
 
-    def _reserve(actions: list[Callable[[], None]], ready: threading.Event) -> None:
+    def _reserve(actions: list[Callable[[], None]], ready: threading.Event) -> str | None:
         nonlocal drain
         if actions:
             try:
@@ -206,10 +206,12 @@ def serve_lines(guard_home: Path, read_line: Callable[[], bytes], write: Callabl
                     worker = threading.Thread(target=_drain, daemon=True)
                     worker.start()
                     drain = worker
-                deliveries.put((ready, actions), timeout=0.05)
-            except (queue.Full, RuntimeError):
-                # Drop a whole batch. Inline submission could overtake its predecessor.
-                actions.clear()
+                deliveries.put_nowait((ready, actions))
+            except queue.Full:
+                return "queue_full"
+            except RuntimeError:
+                return "drain_unavailable"
+        return None
 
     def _work() -> None:
         while True:
@@ -223,12 +225,13 @@ def serve_lines(guard_home: Path, read_line: Callable[[], bytes], write: Callabl
             pending: list[Callable[[], None]] = []
             ready = threading.Event()
             reserved = False
+            dropped = None
             reply_context = AFTER_LIBRARY_REPLY.set(pending)
             token = LIBRARY_CALL_DEADLINE.set(expires_at)
             try:
                 line = answer_line(guard_home, request)
                 with write_lock:
-                    _reserve(pending, ready)
+                    dropped = _reserve(pending, ready)
                     reserved = True
                     write(line)
             except OSError:
@@ -250,8 +253,16 @@ def serve_lines(guard_home: Path, read_line: Callable[[], bytes], write: Callabl
                 AFTER_LIBRARY_REPLY.reset(reply_context)
                 if not reserved and pending:
                     with write_lock:
-                        _reserve(pending, ready)
+                        dropped = _reserve(pending, ready)
                 ready.set()
+                if dropped is not None:
+                    # Inline delivery could overtake an earlier reply. Report the gap
+                    # after releasing the output lock, without copying request data.
+                    from ..runtime_health.background_diagnostics import record_background_event
+
+                    count = len(pending)
+                    pending.clear()
+                    record_background_event("library_delivery_dropped", f"reason={dropped} callbacks={count}")
 
     def _taken(size: int) -> None:
         nonlocal queued_bytes

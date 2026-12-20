@@ -4,9 +4,9 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 ## Hook migration completion
 
-Deliver the remaining work in one pull request. Group local commits into tested batches on the draft branch to reduce hosted check runs, then verify the final candidate before merging.
+Deliver the remaining work in [PR #10628](https://github.com/hashgraph-online/hol-guard/pull/10628). Group migration and review fixes into locally tested commits and push them together to reduce hosted check runs. Verify the final candidate before merging.
 
-- [ ] Recheck the combined package after review fixes. Cover long workspace receipts, cold Windows directories, older Watch responses after review expiry, evidence ordering after reply, descriptor cancellation and bounded ACK retirement with and without a consumer. Keep earlier results as historical evidence until this passes.
+- [ ] Recheck the combined package after review fixes. Cover long workspace receipts, cold Windows directories, older Watch responses after review expiry, prompt and tool failure messages, evidence ordering after reply, descriptor cancellation and bounded ACK retirement with and without a consumer. Saturate the delivery queue and verify that replies proceed immediately and lost batches are reported without request data. Keep earlier results as historical evidence until this passes.
 
 - Validate all remaining changes on one branch and run the required hosted checks on the combined candidate. Keep remediation on that same branch through review and merge. Rebuild generated coverage from the combined catalog and run `tests/test_gauntlet_threat_tags.py` before each push that changes the catalog or its coverage table.
 - [ ] Finish the source and installed-package inventory, including paths selected by an older runtime. Keep the list below current as code is retired.
