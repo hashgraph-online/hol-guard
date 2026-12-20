@@ -18,6 +18,7 @@ _CLI_AVAILABILITY_COMMAND = "hook-availability"
 _CLI_UNAVAILABLE_EVENT_FEATURE = "native-hook-unavailable-event-v1"
 _CLI_STRUCTURED_OUTAGE_FEATURE = "native-hook-unavailable-structured-outage-v1"
 _CLI_UNAVAILABLE_VERDICT_FEATURE = "native-hook-unavailable-verdict-v1"
+_CLI_DELIVERY_FEATURE = "native-hook-availability-delivery-v1"
 _CLI_AVAILABILITY_RESPONSE_FEATURE = "native-hook-availability-response-v1"
 _CLI_UNAVAILABLE_EVENT_COMMAND = "hook-unavailable-event"
 _EVENT_FIELDS = ("event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName")
@@ -366,8 +367,19 @@ def native_render_fail_closed_response(
     }
     if missing_worker:
         params["missing_worker"] = True
+        params["delivery"] = True
     rendered = native_render_cli("availability_response", harness, params, guard_home=guard_home, deadline=deadline)
     response = rendered[1] if rendered is not None and rendered[0] == "document" else None
+    if missing_worker:
+        # Earlier residents return an unassembled overlay. Ask the verified
+        # renderer for the complete answer without replaying the action.
+        delivery = response.get("delivery") if response is not None else None
+        if not isinstance(delivery, dict):
+            document = _standalone_unavailable_response(
+                _CLI_DELIVERY_FEATURE, {"harness": harness, **params}, deadline=deadline
+            )
+            delivery = document.get("delivery") if document is not None else None
+        return delivery if isinstance(delivery, dict) else None
     if response is None:
         response = _standalone_unavailable_response(
             _CLI_AVAILABILITY_RESPONSE_FEATURE, {"harness": harness, **params}, deadline=deadline
@@ -386,7 +398,7 @@ def availability_harness_response(
     guard_home: Path | None = None,
     deadline: float | None = None,
 ) -> dict[str, object]:
-    """Render a fail-closed response and flatten the structured outage overlay."""
+    """Deliver the native response or use the fixed envelope during a full outage."""
 
     response = native_render_fail_closed_response(
         harness,
@@ -399,23 +411,18 @@ def availability_harness_response(
         deadline=deadline,
     )
     if response is not None:
-        if not missing_worker:
-            return response
-        outage = response.pop("structured_outage", None)
-        if isinstance(outage, dict):
-            return {**response, **outage}
-    else:
-        from .hook_review.hook_fail_closed import fail_closed_response
+        return response
+    from .hook_review.hook_fail_closed import fail_closed_response
 
-        response = fail_closed_response(
-            harness,
-            event_name,
-            reason=reason,
-            reason_code=reason_code,
-            prompt_reason=prompt_reason,
-        )
+    response = fail_closed_response(
+        harness,
+        event_name,
+        reason=reason,
+        reason_code=reason_code,
+        prompt_reason=prompt_reason,
+    )
     if missing_worker:
-        # Earlier residents and transport failures use the fixed outage envelope.
+        # A failed transport cannot prove that a destination is unconfigured.
         from .hook_review.hook_worker_unavailable import (
             withhold_structured_destination,
             withholds_structured_destination,

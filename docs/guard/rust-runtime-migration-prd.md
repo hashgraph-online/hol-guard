@@ -72,6 +72,8 @@ For deferred approvals, a retry that misses its deadline must leave the approval
 
 Exercise mixed-version installations through the supported entry points. Cover the previous supported daemon calling the new library, the current matched pair, and runtime loss after dispatch. The upgrade must preserve readiness, decision floors, approval links, and ordered evidence without replaying a write whose outcome is uncertain. Bind every publication wait to its current publisher and workspace, and let native evidence recovery resume a verified store journal within the caller's original budget.
 
+For a missing worker, the Rust renderer delivers one complete harness response, including any required structured content restriction. Keep the legacy overlay response for older callers. When an older resident supplies only an overlay, use the bundled renderer within the original deadline. A failed projection must preserve the fixed outage restriction.
+
 Keep outage rendering read-only across runtime versions. If the selected resident omits the activity flag, obtain it from the verified bundled renderer for the same event and retain the resident's policy-bound response. Deliver activity through the native writer once so an unanswered rendering call can fall back without replaying evidence.
 
 For contained Bash execution, Rust binds the acknowledged generation to the environment observed at the sink. Use the already applied working directory exactly once. Review and execution must share this normalized payload. If the selected runtime predates this operation, the verified bundled helper may build the request. A missing request stops before preparation or launch.

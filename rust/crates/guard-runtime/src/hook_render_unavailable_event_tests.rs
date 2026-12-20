@@ -66,6 +66,27 @@ fn cli_outage_resolves_the_missing_worker_destination() {
     assert_eq!(rendered, ordinary);
     let other = super::availability_harness_response("codex", &missing).unwrap();
     assert_eq!(other["structured_outage"], json!({}));
+
+    missing.insert("delivery".into(), json!(true));
+    request.insert("delivery".into(), json!(true));
+    let current = super::availability_harness_response("pi-agent", &missing).unwrap();
+    let standalone = super::cli(&serde_json::to_vec(&request).unwrap()).unwrap();
+    assert_eq!(standalone, json!(current));
+    let mut expected = ordinary;
+    expected.insert(
+        "structured_content_mediation".into(),
+        json!({
+            "schema": "guard-structured-content-mediation.v1",
+            "action": "withhold",
+            "reason_code": "structured_native_edge_unavailable"
+        }),
+    );
+    assert_eq!(standalone, json!({"delivery": expected}));
+    let delivered = super::availability_harness_response("codex", &missing).unwrap();
+    assert!(delivered["delivery"]
+        .get("structured_content_mediation")
+        .is_none());
+    assert!(delivered["delivery"].get("structured_outage").is_none());
 }
 
 /// A resident that could not answer leaves the action blocked, and the text

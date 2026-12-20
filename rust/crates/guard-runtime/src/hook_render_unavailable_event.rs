@@ -11,6 +11,7 @@ pub(crate) const CLI_STRUCTURED_OUTAGE_FEATURE: &str =
     "native-hook-unavailable-structured-outage-v1";
 pub(crate) const CLI_QUEUE_FAILURE_FEATURE: &str = "native-hook-review-queue-failure-v1";
 pub(crate) const CLI_VERDICT_FEATURE: &str = "native-hook-unavailable-verdict-v1";
+pub(crate) const CLI_DELIVERY_FEATURE: &str = "native-hook-availability-delivery-v1";
 pub(crate) const CLI_AVAILABILITY_FEATURE: &str = "native-hook-availability-response-v1";
 pub(crate) const FAILURE_REASON_FEATURE: &str = "hook-unavailable-failure-reason-v1";
 pub(crate) const CLI_COMMAND: &str = "hook-unavailable-event";
@@ -48,6 +49,8 @@ struct AvailabilityRequest {
     prompt_reason: Option<String>,
     #[serde(default)]
     missing_worker: bool,
+    #[serde(default)]
+    delivery: bool,
 }
 
 #[derive(Deserialize)]
@@ -107,6 +110,7 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
                 &request.reason_code,
                 request.prompt_reason.as_deref(),
                 request.missing_worker,
+                request.delivery,
             )
             .map(Value::Object)
             .map_err(str::to_owned);
@@ -202,6 +206,7 @@ pub(super) fn availability_harness_response(
         reason_code,
         prompt_reason,
         params.get("missing_worker") == Some(&Value::Bool(true)),
+        params.get("delivery") == Some(&Value::Bool(true)),
     )
 }
 
@@ -212,6 +217,7 @@ fn render_availability(
     reason_code: &str,
     prompt_reason: Option<&str>,
     missing_worker: bool,
+    delivery: bool,
 ) -> Result<Map<String, Value>, &'static str> {
     let mut response = guard_command::hook_responses::fail_closed::response(
         harness,
@@ -223,6 +229,13 @@ fn render_availability(
     .map_err(|_| INVALID)?;
     if missing_worker {
         let outage = crate::hook_direct::pi::outage_overlay(harness, event, None);
+        if delivery {
+            response.extend(outage);
+            return Ok(Map::from_iter([(
+                "delivery".to_owned(),
+                Value::Object(response),
+            )]));
+        }
         response.insert("structured_outage".to_owned(), Value::Object(outage));
     }
     Ok(response)

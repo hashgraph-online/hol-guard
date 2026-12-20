@@ -200,6 +200,35 @@ def test_prompt_alias_stays_blocked_when_rust_is_unavailable(monkeypatch) -> Non
     assert response["decision"] == "block"
 
 
+def test_missing_worker_uses_complete_delivery_for_an_earlier_resident(monkeypatch) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as policy
+    from codex_plugin_scanner.guard import native_hook_render
+
+    legacy = {"policy_action": "observe", "structured_outage": {}}
+    monkeypatch.setattr(native_hook_render, "native_render_cli", lambda *_args, **_kwargs: ("document", legacy))
+    delivery = {"policy_action": "observe", "structured_content_mediation": {"action": "withhold"}}
+
+    def bundled(feature, request, *, deadline):
+        assert feature == "native-hook-availability-delivery-v1"
+        assert request["delivery"] and request["missing_worker"]
+        assert deadline == 1.0
+        return {"delivery": delivery}
+
+    monkeypatch.setattr(policy, "_standalone_unavailable_response", bundled)
+    assert (
+        availability_harness_response(
+            harness="pi-agent",
+            event_name="PostToolUse",
+            reason="Worker unavailable.",
+            reason_code="native_hook_worker_unavailable",
+            missing_worker=True,
+            deadline=1.0,
+        )
+        == delivery
+    )
+    assert "structured_outage" in legacy
+
+
 def test_missing_resident_uses_standalone_availability_response(monkeypatch) -> None:
     from codex_plugin_scanner.guard import native_hook_render
     from codex_plugin_scanner.guard.mdm import runtime_request
@@ -207,7 +236,7 @@ def test_missing_resident_uses_standalone_availability_response(monkeypatch) -> 
     monkeypatch.setattr(native_hook_render, "native_render_cli", lambda *_args, **_kwargs: None)
 
     def answer(feature, command, request, *, output_limit, deadline, bounded_input, allow_bundled_helper):
-        assert feature == "native-hook-availability-response-v1"
+        assert feature == "native-hook-availability-delivery-v1"
         assert command == "hook-unavailable-event"
         assert request == {
             "harness": "pi-agent",
@@ -216,14 +245,14 @@ def test_missing_resident_uses_standalone_availability_response(monkeypatch) -> 
             "reason_code": "native_hook_worker_unavailable",
             "prompt_reason": None,
             "missing_worker": True,
+            "delivery": True,
         }
         assert output_limit == 64 * 1024
         assert deadline == 1.0
         assert bounded_input is True
         assert allow_bundled_helper is True
         return {
-            "policy_action": "observe",
-            "structured_outage": {"structured_content_mediation": {"action": "withhold"}},
+            "delivery": {"policy_action": "observe", "structured_content_mediation": {"action": "withhold"}},
         }
 
     monkeypatch.setattr(runtime_request, "runtime_answer", answer)

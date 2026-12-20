@@ -449,6 +449,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::hook_render_op::unavailable_event::CLI_QUEUE_FAILURE_FEATURE,
     crate::hook_render_op::unavailable_event::CLI_VERDICT_FEATURE,
     crate::hook_render_op::unavailable_event::CLI_AVAILABILITY_FEATURE,
+    crate::hook_render_op::unavailable_event::CLI_DELIVERY_FEATURE,
     crate::hook_removal_sweep::DISCOVERY_FEATURE,
     crate::hook_removal_sweep::PLAN_FEATURE,
     crate::hook_removal_sweep::PREFLIGHT_FEATURE,
