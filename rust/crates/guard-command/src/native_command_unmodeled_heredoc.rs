@@ -379,9 +379,28 @@ pub(super) fn without_heredoc_bodies(text: &str) -> Option<String> {
                 break;
             }
         }
-        out.push(format!("{}{trailing}", before.trim_end()));
+        out.push(format!(
+            "{}{trailing}",
+            without_descriptor(before).trim_end()
+        ));
     }
     Some(out.join("\n"))
+}
+
+/// `before` without the file descriptor a heredoc names right before its
+/// `<<`, as in `git 0<<E push`. The shell reads a whole word of digits there
+/// as part of the redirect, so it is not an argument of the command; digits
+/// that end a longer word, as in `echo a0<<E`, stay an argument.
+fn without_descriptor(before: &str) -> &str {
+    let kept = before.trim_end_matches(|ch: char| ch.is_ascii_digit());
+    if kept.len() == before.len() {
+        return before;
+    }
+    match kept.chars().next_back() {
+        None => kept,
+        Some(ch) if ch.is_whitespace() || matches!(ch, ';' | '|' | '&' | '(') => kept,
+        Some(_) => before,
+    }
 }
 
 #[cfg(test)]

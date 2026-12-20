@@ -152,6 +152,12 @@ fn a_heredoc_leaves_the_command_around_it() {
             "git push --force origin main <<'E'\nyes\nE",
             "git push --force origin main",
         ),
+        (
+            "git 0<<'E' push --force origin main\nyes\nE",
+            "git push --force origin main",
+        ),
+        ("echo a0<<'E'\nyes\nE", "echo a0"),
+        ("true;0<<'E' cat\nyes\nE", "true; cat"),
     ] {
         assert_eq!(
             without_heredoc_bodies(text).as_deref(),
@@ -185,6 +191,10 @@ fn rules_for_the_command_around_a_heredoc_apply() {
         ),
         (
             "git push --force origin main <<'E'\nyes\nE",
+            "command.git.force-push",
+        ),
+        (
+            "git 0<<'E' push --force origin main\nyes\nE",
             "command.git.force-push",
         ),
         (
