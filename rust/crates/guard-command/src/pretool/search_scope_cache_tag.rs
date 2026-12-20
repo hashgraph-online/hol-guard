@@ -62,9 +62,9 @@ pub(super) fn tagged_cache_directory(
         return false;
     };
     match scan(directory, &root, home, stop) {
-        Some(tagged) => {
+        Some((tagged, dependency_links_clear)) => {
             (tagged && starts_with_signature(&directory.join(TAG_NAME)))
-                || dependency_directory(directory)
+                || (dependency_links_clear && dependency_directory(directory))
         }
         None => false,
     }
@@ -88,9 +88,16 @@ fn dependency_directory(directory: &Path) -> bool {
 /// regular file named exactly `CACHEDIR.TAG`, or `None` when some link below
 /// it leaves `root` other than for a regular file that is not sensitive. A
 /// link that cannot be resolved, an unreadable directory, or a scan past its
-/// bound or its `stop` time also give `None`.
-fn scan(directory: &Path, root: &Path, home: Option<&str>, stop: Option<Instant>) -> Option<bool> {
+/// bound or its `stop` time also give `None`. The second result rejects
+/// sensitive in-root link names for implicit dependency caches.
+fn scan(
+    directory: &Path,
+    root: &Path,
+    home: Option<&str>,
+    stop: Option<Instant>,
+) -> Option<(bool, bool)> {
     let mut tag = false;
+    let mut dependency_links_clear = true;
     let mut pending = vec![(directory.to_path_buf(), 0_usize)];
     let mut visited = 0_usize;
     while let Some((path, depth)) = pending.pop() {
@@ -111,27 +118,30 @@ fn scan(directory: &Path, root: &Path, home: Option<&str>, stop: Option<Instant>
             if file_type.is_dir() {
                 pending.push((child, depth + 1));
             } else if file_type.is_symlink() {
-                if !link_stays_inside(&child, root, home) {
-                    return None;
-                }
+                dependency_links_clear &= link_proof(&child, root, home)?;
             } else if depth == 0 && file_type.is_file() && entry.file_name() == TAG_NAME {
                 tag = true;
             }
         }
     }
-    Some(tag)
+    Some((tag, dependency_links_clear))
 }
 
-fn link_stays_inside(link: &Path, root: &Path, home: Option<&str>) -> bool {
-    let Ok(target) = std::fs::canonicalize(link) else {
-        return false;
-    };
+/// A failure refuses both shortcuts. A false result retains the legacy
+/// explicit cache behavior only; an implicit cache takes the ordinary walk.
+fn link_proof(link: &Path, root: &Path, home: Option<&str>) -> Option<bool> {
+    let target = std::fs::canonicalize(link).ok()?;
     if target.starts_with(root) {
-        return true;
+        let sensitive_name = |path: &Path| {
+            guard_secure_fs::sensitive_path_family(path).is_some()
+                || guard_secure_fs::credential_named_path(path)
+        };
+        return Some(!sensitive_name(link) && !sensitive_name(&target));
     }
-    std::fs::metadata(&target).is_ok_and(|metadata| metadata.is_file())
+    (std::fs::metadata(&target).is_ok_and(|metadata| metadata.is_file())
         && !super::search_scope_walk::sensitive_scope_file(&target, home)
-        && !super::search_scope_walk::sensitive_scope_file(link, home)
+        && !super::search_scope_walk::sensitive_scope_file(link, home))
+    .then_some(true)
 }
 
 /// Whether a link out of the walked root can only ever contribute its own

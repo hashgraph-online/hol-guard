@@ -372,3 +372,44 @@ fn the_scan_stops_at_the_walks_deadline() {
     let expired = Some(std::time::Instant::now());
     assert!(!tagged_cache_directory(&modules, parent, None, expired));
 }
+
+#[test]
+fn implicit_dependency_cache_defers_sensitive_links_to_the_glob_walk() {
+    let fixture = Fixture::new("dependency-link-screen");
+    fs::write(fixture.service.join("package.json"), "{}\n").unwrap();
+    let modules = fixture.service.join("node_modules");
+    fs::create_dir_all(&modules).unwrap();
+    let inert_target = fixture.service.join("kubeconfig.synthetic");
+    fs::write(&inert_target, "synthetic fixture\n").unwrap();
+    symlink(
+        fixture.service.join("README.md"),
+        modules.join("kubeconfig.link"),
+    )
+    .unwrap();
+    symlink(&inert_target, modules.join("selected-note.txt")).unwrap();
+    assert!(super::super::search_scope_walk::sensitive_scope_file(
+        &modules.join("kubeconfig.link"),
+        fixture.home.to_str(),
+    ));
+    assert!(super::super::search_scope_walk::sensitive_scope_file(
+        &inert_target,
+        fixture.home.to_str(),
+    ));
+    assert!(!tagged(&modules));
+    for harness in ["claude-code", "qoder"] {
+        for pattern in ["**/kubeconfig.link", "**/selected-note.txt"] {
+            assert_ne!(
+                fixture.glob(harness, pattern, &fixture.service),
+                "allow",
+                "{harness} {pattern}"
+            );
+        }
+        assert_eq!(
+            fixture.glob(harness, "**/README.md", &fixture.service),
+            "allow",
+            "{harness} unselected"
+        );
+    }
+    fs::write(modules.join("CACHEDIR.TAG"), spec_tag()).unwrap();
+    assert!(tagged(&modules));
+}
