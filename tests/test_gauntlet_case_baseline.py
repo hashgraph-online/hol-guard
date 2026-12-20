@@ -89,6 +89,16 @@ def test_a_protection_edit_cannot_be_recorded(catalogs):
         cb.record_edit(cb.load(), PROTECTION_CASE, "A reason.", catalogs)
 
 
+def test_an_installed_replay_attack_is_a_protection_case(catalogs):
+    name = "installed_contract.json"
+    attack = "attack-private-key-exfiltration"
+    assert attack in cb.original_protection_cases()
+    with pytest.raises(ValueError, match="held as written"):
+        cb.record_edit(cb.load(), attack, "A reason.", catalogs)
+    _rewrite(catalogs, name, attack, lambda row: row | {"id": attack, "note": "changed"})
+    assert cb.check(cb.load(), catalogs) == [f"{name}: protection case edited: {attack}"]
+
+
 def test_a_new_case_must_be_pinned(catalogs):
     path = catalogs / cb.CORE
     data = json.loads(path.read_text(encoding="utf-8"))

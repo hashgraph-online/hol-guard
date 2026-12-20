@@ -42,6 +42,9 @@ MAX_SCENARIOS = 960
 # runner and the installed lane never meet an oracle they cannot judge.
 CONNECTOR_CATALOG = Path(__file__).with_name("connector_setup.json")
 CONNECTOR_SETUP_ORACLES = frozenset({"connector-setup", "connector-setup-ask"})
+# Oracles whose cases need a driver the Oh My Pi runner does not start. The runner never selects
+# them, and the verifier expects no evidence for them.
+OMP_UNDRIVEN_ORACLES = frozenset({"effect-review-retry", SHIM_LAUNCH_ORACLE})
 # Watch needs a harmless command that Guard would still stop when enforcing. A
 # program that only computes and prints is proven read-only, so this one touches
 # the filesystem with a stat; the benign gate pins that verdict.

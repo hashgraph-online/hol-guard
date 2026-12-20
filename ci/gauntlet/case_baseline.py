@@ -47,6 +47,8 @@ KNOWN_GAP_FILES = ("known_gaps.json", "scripted_known_gaps.json")
 # Added by the sandbox program for enforced lanes only; advisory judging never reads it.
 IGNORED_FIELDS = frozenset({"enforced_expectation"})
 PROTECTION = "block"
+# Every expectation that pins a stop: the installed replay's attacks are judged `not-allow`.
+PROTECTIONS = frozenset({PROTECTION, "not-allow"})
 
 
 def case_digest(row: dict[str, Any]) -> str:
@@ -73,7 +75,7 @@ def verdict_inputs(directory: Path = HERE) -> dict[str, dict[str, list[str]]]:
     return {
         case.id: {"deny_reasons": sorted(block_reasons(case)), "checks": sorted(required_checks(case))}
         for case in load_catalog_data(data)
-        if case.expectation == PROTECTION
+        if case.expectation in PROTECTIONS
     }
 
 
@@ -108,7 +110,7 @@ def original_protection_cases() -> frozenset[str]:
         case_id
         for cases in load()["catalogs"].values()
         for case_id, pin in cases.items()
-        if pin.get("original") and pin["expectation"] == PROTECTION
+        if pin.get("original") and pin["expectation"] in PROTECTIONS
     )
 
 
@@ -120,7 +122,7 @@ def _accepted(pin: dict[str, Any], digest: str) -> bool:
     if digest == pin["sha256"]:
         return True
     edits = pin.get("edits", ())
-    return pin["expectation"] != PROTECTION and bool(edits) and edits[-1]["sha256"] == digest
+    return pin["expectation"] not in PROTECTIONS and bool(edits) and edits[-1]["sha256"] == digest
 
 
 def check(manifest: dict[str, Any], directory: Path = HERE) -> list[str]:
@@ -142,8 +144,8 @@ def check(manifest: dict[str, Any], directory: Path = HERE) -> list[str]:
                 errors.append(f"{name}: expectation flipped: {case_id}")
                 continue
             if not _accepted(pin, case_digest(row)):
-                kind = "protection case edited" if pin["expectation"] == PROTECTION else "ordinary case edited"
-                hint = "" if pin["expectation"] == PROTECTION else " without a recorded reason"
+                kind = "protection case edited" if pin["expectation"] in PROTECTIONS else "ordinary case edited"
+                hint = "" if pin["expectation"] in PROTECTIONS else " without a recorded reason"
                 errors.append(f"{name}: {kind}{hint}: {case_id}")
             if name == CORE and "verdict" in pin and inputs is not None and inputs.get(case_id) != pin["verdict"]:
                 errors.append(f"{name}: advisory verdict inputs changed: {case_id}")
@@ -153,7 +155,7 @@ def check(manifest: dict[str, Any], directory: Path = HERE) -> list[str]:
         case_id
         for cases in manifest["catalogs"].values()
         for case_id, pin in cases.items()
-        if pin["expectation"] == PROTECTION
+        if pin["expectation"] in PROTECTIONS
     }
     exceptions = manifest.get("known_gap_exceptions", {})
     for case_id in sorted((known_gap_ids(directory) & protection) - exceptions.keys()):
@@ -191,7 +193,7 @@ def record_edit(manifest: dict[str, Any], case_id: str, reason: str, directory: 
         for row in rows:
             if row["id"] == case_id and case_id in manifest["catalogs"].get(name, {}):
                 pin = manifest["catalogs"][name][case_id]
-                if pin["expectation"] == PROTECTION:
+                if pin["expectation"] in PROTECTIONS:
                     raise ValueError("a protection case is held as written; add a new case next to it")
                 if expectation(row) != pin["expectation"]:
                     raise ValueError("an expectation flip cannot be recorded as an edit")

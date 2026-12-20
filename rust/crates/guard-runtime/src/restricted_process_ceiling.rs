@@ -76,13 +76,24 @@ fn per_user_limit() -> Option<u64> {
 /// `existing` plus the measurement's own slot plus a quarter of the per-user
 /// limit, held between the bounds of [`WORKSPACE_MARGIN`]. An unlimited or
 /// unread limit takes the largest margin.
+///
+/// With a known limit the ceiling also leaves an eighth of it, at least 64
+/// slots, free for the user's other work. When the user already runs so many
+/// processes that this cap falls below the ceiling an ordinary contained run
+/// gets ([`ceiling`]), the run keeps that ordinary ceiling: a workspace run
+/// never has less room than it had before the margin was widened.
 fn workspace_ceiling(existing: u64, limit: Option<u64>) -> Result<u64, ()> {
     let (least, most) = WORKSPACE_MARGIN;
     let margin = limit.map_or(most, |limit| (limit / 4).clamp(least, most));
-    existing
+    let widened = existing
         .checked_add(1)
         .and_then(|v| v.checked_add(margin))
-        .ok_or(())
+        .ok_or(())?;
+    let Some(limit) = limit else {
+        return Ok(widened);
+    };
+    let reserved = limit.saturating_sub((limit / 8).max(least));
+    Ok(widened.min(reserved).max(ceiling(existing)?))
 }
 
 fn ceiling(existing: u64) -> Result<u64, ()> {
@@ -221,6 +232,10 @@ mod tests {
         assert_eq!(workspace_ceiling(400, Some(63_000)), Ok(400 + 1 + 1024));
         assert_eq!(workspace_ceiling(400, None), Ok(400 + 1 + 1024));
         assert_eq!(workspace_ceiling(u64::MAX, None), Err(()));
+        // A busy user keeps an eighth of the limit free.
+        assert_eq!(workspace_ceiling(2200, Some(2666)), Ok(2666 - 333));
+        // Past that cap the run keeps the ordinary ceiling.
+        assert_eq!(workspace_ceiling(2600, Some(2666)), Ok(2600 + 1 + 64));
     }
 
     #[cfg(target_os = "linux")]

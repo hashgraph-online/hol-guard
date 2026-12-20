@@ -21,7 +21,7 @@ fn workspace() -> (tempfile::TempDir, PathBuf) {
     (root, path)
 }
 
-fn found(root: &Path) -> Result<Vec<PathBuf>, String> {
+pub(super) fn found(root: &Path) -> Result<Vec<PathBuf>, String> {
     linked_protected_aliases(&[root]).map_err(|error| error.reason_code)
 }
 
@@ -291,7 +291,7 @@ const CATALOG: &str = "contributions/extensions/command.kubernetes-secrets.json"
 
 /// A repository under the build tree holding credential-named files, one of
 /// them a tracked, secret-free catalog entry.
-fn credential_workspace(name: &str) -> PathBuf {
+pub(super) fn credential_workspace(name: &str) -> PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target")
         .join(format!("guard-link-names-{name}-{}", std::process::id()));
@@ -372,23 +372,6 @@ fn a_credential_named_file_holding_its_committed_blob_stays_readable() {
     );
     fs::write(root.join(committed), "hello again\n").unwrap();
     assert!(found(&root).unwrap().contains(&root.join(committed)));
-    let _ = fs::remove_dir_all(&root);
-}
-
-/// A Cargo build directory names compiled files for their sources; a
-/// directory called `target` with no manifest beside it is not one.
-#[test]
-fn cargo_build_output_named_for_a_test_is_not_withheld() {
-    let root = credential_workspace("cargo");
-    let output = "crate/target/debug/deps/secret_scan-0123abcd";
-    let loose = "loose/target/secret_scan-0123abcd";
-    for path in [output, loose, "crate/Cargo.toml"] {
-        fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
-        fs::write(root.join(path), "synthetic\n").unwrap();
-    }
-    let names = found(&root).unwrap();
-    assert!(!names.contains(&root.join(output)), "{names:?}");
-    assert!(names.contains(&root.join(loose)), "{names:?}");
     let _ = fs::remove_dir_all(&root);
 }
 

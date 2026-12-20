@@ -38,6 +38,15 @@ pub(crate) fn apply(request: &ProtectRequestRequestV1, verdict: &mut ProtectVerd
     apply_in(request, verdict, std::env::var("HOME").ok().as_deref());
 }
 
+/// Whether the broker is in force for `harness` with package verdicts on.
+/// Unlike the hook route, a lent credential does not matter here: this step
+/// only raises an allow to the broker's hold or block and never drops a
+/// review, so a credential lent for another family or host leaves it on.
+fn broker_judges_shim_fetches(guard_home: &Path, harness: &str) -> bool {
+    guard_egress_broker::gate::read(guard_home)
+        .is_some_and(|gate| gate.package_verdicts && gate.for_harness(harness).is_some())
+}
+
 /// [`apply`] with the person's home folder, where their own registry
 /// settings files live.
 fn apply_in(request: &ProtectRequestRequestV1, verdict: &mut ProtectVerdictV1, home: Option<&str>) {
@@ -51,7 +60,7 @@ fn apply_in(request: &ProtectRequestRequestV1, verdict: &mut ProtectVerdictV1, h
     ) else {
         return;
     };
-    if !crate::broker_judges_packages(&guard_home, harness) {
+    if !broker_judges_shim_fetches(&guard_home, harness) {
         return;
     }
     let Some(spec) =

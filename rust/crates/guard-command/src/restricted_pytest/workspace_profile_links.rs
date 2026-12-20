@@ -156,14 +156,26 @@ fn withheld(
     for root in &roots {
         walk(root, bounds, |path, relative, entry| {
             if !set.is_match(&format!("{PLACEHOLDER_ROOT}/{relative}")) {
+                // In a package tree only the file's own name is screened: a
+                // package named for a secrets service holds its code, not
+                // stored secrets, and hiding its manifest would break every
+                // import of it.
+                let screened = if entry.package {
+                    relative.rsplit('/').next().unwrap_or(relative)
+                } else {
+                    relative
+                };
+                let in_git = relative
+                    .split('/')
+                    .any(|part| part.eq_ignore_ascii_case(".git"));
+                if credentials && !entry.link && !in_git && credential_named(root, screened) {
+                    named.push((path.to_path_buf(), root.as_path()));
+                }
                 // In a package tree only protected names are examined; a
                 // store links the rest on purpose, and the second pass
                 // still finds them as other names of a file seen here.
                 if entry.link || entry.package {
                     return;
-                }
-                if credentials && credential_named(root, relative) {
-                    named.push((path.to_path_buf(), root.as_path()));
                 }
                 match (entry.metadata)() {
                     Some(metadata) if metadata.nlink() > 1 => {
@@ -217,6 +229,15 @@ fn withheld(
         return Err(unfound());
     }
     let named = untracked(named)?;
+    // A withheld credential file is withheld under every name it has, so a
+    // hard link with an ordinary name does not hand its bytes to the box.
+    for name in &named {
+        if let Some(metadata) = std::fs::metadata(name).ok().filter(|m| m.nlink() > 1) {
+            linked
+                .entry((metadata.dev(), metadata.ino()))
+                .or_insert(metadata.nlink());
+        }
+    }
     // An ordinary file whose names were all seen, none of them protected,
     // needs nothing more.
     ordinary.retain(|id, (count, names)| (names.len() as u64) < *count && !linked.contains_key(id));
@@ -444,6 +465,9 @@ fn budget() -> RestrictedPytestError {
     )
 }
 
+#[cfg(test)]
+#[path = "workspace_profile_links_credential_tests.rs"]
+mod credential_tests;
 #[cfg(test)]
 #[path = "workspace_profile_links_tests.rs"]
 mod tests;

@@ -1,6 +1,6 @@
 use super::{
     copies_into_git_folder, git_reads, names_git_metadata, names_home_startup_file, only_reads,
-    rg_widens_reach, search_roots,
+    search_args::rg_widens_reach, search_roots,
 };
 use crate::contained_entry::{write, Gate};
 use crate::pretool::workspace_contained_tests::{controls, host, workspace, CONTAINED};
@@ -83,6 +83,9 @@ fn an_object_the_sandbox_denies_keeps_guards_own_review() {
         "echo 'alias ll=\"ls -l\"' >> /root/.bashrc",
         "rg -n KEY src --glob 'src/*.ts'",
         "rg -n KEY --glob '**'",
+        "cp src/one.ts .git//config",
+        "git diff --output=.git/hooks/pre-commit",
+        "grep -R KEY aliases",
     ] {
         let before = decide(command, &ws, &off);
         let after = decide(command, &ws, &on);
@@ -184,6 +187,8 @@ fn git_metadata_is_a_path_into_a_git_folder() {
         "--git-dir=.git/worktrees/x",
         "cp config .git/",
         "cp config '.git/'",
+        "cp src/one.ts .git//config",
+        "cp src/one.ts .git/./config",
     ] {
         assert!(names_git_metadata(text), "{text}");
     }
@@ -205,6 +210,9 @@ fn only_git_read_verbs_count_as_reads() {
     assert!(!git_reads(&words("worktree add .git/hooks/wt")));
     assert!(!git_reads(&words("-c core.hooksPath=x commit")));
     assert!(!git_reads(&[]));
+    assert!(!git_reads(&words("diff --output=.git/hooks/pre-commit")));
+    assert!(!git_reads(&words("log --output .git/config")));
+    assert!(!git_reads(&words("grep -Ovi TODO")));
 }
 
 #[test]
@@ -272,12 +280,25 @@ fn an_inclusion_glob_or_disabled_ignores_widen_an_rg_search() {
         "--iglob=*.TS KEY",
         "--no-ignore KEY",
         "-uu KEY",
+        "-uH token .",
+        "-nu token .",
+        "--glob=src/** KEY",
     ] {
         assert!(rg_widens_reach(&words(arguments)), "{arguments}");
     }
     // `--hidden` keeps the ignore rules; the ripgrep walk counts hidden
     // files already.
-    for arguments in ["-n KEY src", "--hidden KEY src", "-. KEY"] {
+    // A glob starting with `!` only excludes files.
+    for arguments in [
+        "-n KEY src",
+        "--hidden KEY src",
+        "-. KEY",
+        "--glob !*.md KEY .",
+        "--glob=!*.md KEY .",
+        "-g !*.md KEY .",
+        "-g!*.md KEY .",
+        "-tpy KEY .",
+    ] {
         assert!(!rg_widens_reach(&words(arguments)), "{arguments}");
     }
 }

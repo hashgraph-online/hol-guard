@@ -165,8 +165,17 @@ fn redirects_into_a_file(segment: &CommandSegmentV1) -> bool {
 }
 
 /// Whether a `git` invocation's verb only reads. Global options before the
-/// verb (`-C DIR`, `-c NAME=VALUE`, `--no-pager`) are stepped over.
+/// verb (`-C DIR`, `-c NAME=VALUE`, `--no-pager`) are stepped over. A read
+/// verb told to write its output to a file (`git diff --output=FILE`) or to
+/// open matches in a program (`git grep -O`) is not a plain reader.
 fn git_reads(arguments: &[String]) -> bool {
+    if arguments.iter().any(|argument| {
+        argument.starts_with("--output")
+            || argument.starts_with("--open-files-in-pager")
+            || (argument.starts_with("-O") && !argument.starts_with("--"))
+    }) {
+        return false;
+    }
     let mut words = arguments.iter();
     while let Some(word) = words.next() {
         match word.as_str() {
@@ -191,9 +200,14 @@ fn names_git_metadata(text: &str) -> bool {
         before.is_none_or(|character| {
             !(character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.'))
         }) && after.is_none_or(|character| {
-            character.is_ascii_alphabetic()
+            // `.git//config` and `.git/./config` name the same file as
+            // `.git/config`.
+            character.is_ascii_alphanumeric()
                 || character.is_whitespace()
-                || matches!(character, '\'' | '"' | ';' | '|' | '&' | ')')
+                || matches!(
+                    character,
+                    '/' | '.' | '_' | '\'' | '"' | ';' | '|' | '&' | ')'
+                )
         })
     })
 }
@@ -364,121 +378,9 @@ fn search_roots(arguments: &[String], rg: bool, cwd: &Path) -> Vec<PathBuf> {
     roots
 }
 
-/// Short options of `rg` that take a value.
-const RG_VALUE_SHORT: &str = "ABCEMTdefgjmrt";
-/// Short options of `grep` that take a value.
-const GREP_VALUE_SHORT: &str = "ABCDdefm";
-/// Long options of `rg` and `grep` that take a value as the next word.
-/// `grep --color` takes its value only after `=`.
-const VALUE_LONG: &[&str] = &[
-    "--after-context",
-    "--before-context",
-    "--binary-files",
-    "--color",
-    "--colors",
-    "--context",
-    "--context-separator",
-    "--devices",
-    "--directories",
-    "--encoding",
-    "--engine",
-    "--exclude",
-    "--exclude-dir",
-    "--exclude-from",
-    "--field-context-separator",
-    "--field-match-separator",
-    "--file",
-    "--glob",
-    "--iglob",
-    "--ignore-file",
-    "--include",
-    "--label",
-    "--max-columns",
-    "--max-count",
-    "--max-depth",
-    "--max-filesize",
-    "--path-separator",
-    "--pre",
-    "--pre-glob",
-    "--regexp",
-    "--replace",
-    "--sort",
-    "--sortr",
-    "--threads",
-    "--type",
-    "--type-add",
-    "--type-clear",
-    "--type-not",
-];
-
-/// The operands a search reads as files or folders: everything but options,
-/// their values and, unless `-e` or `-f` supplied it, the pattern.
-fn search_operands(arguments: &[String], rg: bool) -> Vec<&String> {
-    let value_short = if rg { RG_VALUE_SHORT } else { GREP_VALUE_SHORT };
-    let mut operands = Vec::new();
-    let mut pattern_given = false;
-    let mut words = arguments.iter();
-    while let Some(word) = words.next() {
-        if word == "--" {
-            operands.extend(words.by_ref());
-            break;
-        }
-        if let Some(long) = word.strip_prefix("--") {
-            let name = long.split('=').next().unwrap_or(long);
-            if matches!(name, "file" | "regexp") {
-                pattern_given = true;
-            }
-            if !long.contains('=')
-                && VALUE_LONG.contains(&word.as_str())
-                && (rg || word != "--color")
-            {
-                words.next();
-            }
-            continue;
-        }
-        if let Some(short) = word.strip_prefix('-').filter(|short| !short.is_empty()) {
-            for (index, letter) in short.char_indices() {
-                if !value_short.contains(letter) {
-                    continue;
-                }
-                if matches!(letter, 'e' | 'f') {
-                    pattern_given = true;
-                }
-                if index + letter.len_utf8() == short.len() {
-                    words.next();
-                }
-                break;
-            }
-            continue;
-        }
-        operands.push(word);
-    }
-    if !pattern_given && !operands.is_empty() {
-        operands.remove(0);
-    }
-    operands
-}
-
-fn rg_widens_reach(arguments: &[String]) -> bool {
-    arguments.iter().any(|argument| {
-        matches!(argument.as_str(), "-g" | "-u" | "-uu" | "-uuu")
-            || ["--glob", "--iglob", "--no-ignore", "--unrestricted"]
-                .iter()
-                .any(|flag| argument.starts_with(flag))
-            || (argument.starts_with("-g") && !argument.starts_with("--"))
-    })
-}
-
-fn recursive_grep(arguments: &[String]) -> bool {
-    arguments.iter().any(|argument| {
-        argument == "--recursive"
-            || argument == "--dereference-recursive"
-            || argument == "--directories=recurse"
-            || (argument.starts_with('-')
-                && !argument.starts_with("--")
-                && argument.contains(['r', 'R']))
-    })
-}
+#[path = "workspace_contained_entry_search_args.rs"]
+mod search_args;
+use search_args::{recursive_grep, rg_widens_reach, search_operands};
 
 #[cfg(all(test, unix))]
 #[path = "workspace_contained_entry_protected_tests.rs"]

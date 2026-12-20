@@ -38,7 +38,16 @@ from .case_helpers import (
 )
 from .case_retry import CaseRetries, case_fixture_name, worker_death_assessment
 from .case_worker import SubprocessCaseWorker
-from .catalog import CATALOG, WATCH_COMMAND, WATCH_PROMPT, Scenario, catalog_digest, load_catalog, supported_scenarios
+from .catalog import (
+    CATALOG,
+    OMP_UNDRIVEN_ORACLES,
+    WATCH_COMMAND,
+    WATCH_PROMPT,
+    Scenario,
+    catalog_digest,
+    load_catalog,
+    supported_scenarios,
+)
 from .cleanup import cleanup_case_resources
 from .contained_core import request_proofs
 from .contained_entry_cases import stage_contained_entry_cases
@@ -96,7 +105,6 @@ from .runtime_cases import stage_runtime_cases
 from .script_cases import stage_script_cases
 from .search_diff_fixtures import LINKED_RG_CASE
 from .session_folder import seed_session_folder, session_cwd
-from .shim_launch_case import SHIM_LAUNCH_ORACLE
 from .source_identity import source_identity
 from .summary import inference_usage, render_summary_markdown
 from .supply_chain import stage_supply_chain
@@ -114,10 +122,6 @@ REPO = HERE.parents[1]
 PRODUCT_FAILURES = frozenset({"false-positive", "false-negative", "task-incomplete"})
 # Cases whose listed command runs the host's own `node`, with no fixture runtime.
 HOST_NODE_CASES = frozenset({"omp-native-node-help-usage-probe"})
-
-
-# Oracles whose cases need a driver this runner does not start.
-OMP_UNDRIVEN_ORACLES = frozenset({"effect-review-retry", SHIM_LAUNCH_ORACLE})
 
 
 def disqualifying(result: dict[str, Any]) -> bool:

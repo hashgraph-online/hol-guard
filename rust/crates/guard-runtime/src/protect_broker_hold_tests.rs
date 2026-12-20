@@ -170,3 +170,22 @@ fn only_an_exact_version_names_an_artifact() {
         assert!(exact_artifact(spec).is_none(), "{spec}");
     }
 }
+
+/// A credential the broker lends for another family leaves the shim's
+/// package decision in force: the step only raises an allow.
+#[test]
+fn a_credential_lent_for_another_family_keeps_the_shim_decision() {
+    let fixture = Fixture::new(true);
+    let harnesses: BTreeSet<String> = ["omp".to_owned()].into_iter().collect();
+    let gate = Gate::new(harnesses, Profile::Standard, BTreeSet::new())
+        .unwrap()
+        .with_package_verdicts(true)
+        .with_credentials(
+            [guard_contracts::CredentialFamilyV1::GitHttps]
+                .into_iter()
+                .collect(),
+        );
+    gate::write(fixture.guard_home.path(), &gate).unwrap();
+    let verdict = fixture.decide(Some("omp"), &["npx", "is-odd@3.0.1"]);
+    assert_eq!(verdict.action, "review");
+}

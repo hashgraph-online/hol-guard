@@ -125,7 +125,8 @@ pub(crate) fn tls(
             || crate::registry_verdict::archive_like(&head.target));
     let event = match route {
         Route::Credential(_) if registry_artifact => {
-            crate::registry_fetch::fetch(&mut box_tls, &request)
+            crate::registry_lend::refused(&mut box_tls, &request)
+                .unwrap_or_else(|| crate::registry_fetch::fetch(&mut box_tls, &request))
         }
         Route::Credential(_) | Route::Screened(_) => lend::forward(&mut box_tls, &request, &body),
         Route::Outbox => crate::outbox_serve::local(&mut box_tls, &request, &body),
