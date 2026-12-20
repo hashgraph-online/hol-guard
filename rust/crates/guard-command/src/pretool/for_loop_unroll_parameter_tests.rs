@@ -112,6 +112,8 @@ fn an_expansion_this_does_not_evaluate_keeps_its_review() {
         (" echo ${f:-x}>out.txt; done", "2"),
         (" cat 2${f:+}<in.txt; done", "2"),
         // A substitution inside double quotes quotes on its own.
+        (" echo \"$(printf %s ${f:+2}>&1)\"; done", "x"),
+        (" echo \"`printf %s ${f:+2}>&1`\"; done", "x"),
         (" echo \"$(cat '${f:+README.md}')\"; done", "x"),
         (" echo \"`cat '${f:+README.md}'`\"; done", "x"),
     ] {
@@ -134,6 +136,24 @@ fn an_empty_value_does_not_expose_a_new_expansion() {
         one(" echo ${f:+}; done", "x").as_deref(),
         Some(" echo ; done")
     );
+}
+
+#[test]
+fn wildcard_trim_work_is_shared_across_passes() {
+    let word = "a.txt";
+    let pattern = "*.txt";
+    let mut trim_work = (pattern.len() + 1) * (word.len() + 1).pow(2);
+    assert_eq!(
+        super::trim_prefix(word, pattern, true, &mut trim_work),
+        Some("")
+    );
+    assert_eq!(trim_work, 0);
+    assert_eq!(super::trim_suffix(word, pattern, true, &mut trim_work), None);
+    assert_eq!(
+        super::trim_suffix(word, ".txt", false, &mut trim_work),
+        Some("a")
+    );
+    assert_eq!(trim_work, 0);
 }
 
 /// A quoted value before a redirection stays one argument, as written.

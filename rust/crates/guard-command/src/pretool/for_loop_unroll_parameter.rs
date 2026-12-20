@@ -17,6 +17,10 @@
 
 use super::words::safe_value;
 
+// Charge a conservative estimate of wildcard matcher cells across the
+// entire loop, not per word or expansion. Exhaustion keeps review.
+const MAX_TRIM_WORK: usize = 1_000_000;
+
 /// The loop body text, `rest`, once for each word, with every trim, default
 /// or replacement of the loop variable written out as its value on that
 /// pass. Arithmetic expansions are written out the same way.
@@ -38,9 +42,10 @@ pub(super) fn evaluated_bodies(
     if rest.len() > super::MAX_BODY_BYTES || rest.contains("<<") || words.len() > super::MAX_WORDS {
         return None;
     }
+    let mut trim_work = MAX_TRIM_WORK;
     let bodies = words
         .iter()
-        .map(|word| evaluated(rest, name, word))
+        .map(|word| evaluated(rest, name, word, &mut trim_work))
         .collect::<Option<Vec<String>>>()?;
     if bodies.iter().all(|body| body == rest) {
         return super::arithmetic::evaluated_bodies(rest, name, words);
@@ -54,7 +59,7 @@ pub(super) fn evaluated_bodies(
 /// `text` with each operator expansion of `name` outside single quotes
 /// replaced by its value for `word`. A plain `${name}` is left for the
 /// ordinary reference reader.
-fn evaluated(text: &str, name: &str, word: &str) -> Option<String> {
+fn evaluated(text: &str, name: &str, word: &str, trim_work: &mut usize) -> Option<String> {
     let opening = format!("${{{name}");
     let mut out = String::with_capacity(text.len());
     let mut single = false;
@@ -68,15 +73,15 @@ fn evaluated(text: &str, name: &str, word: &str) -> Option<String> {
             single = true;
         } else if character == '"' {
             double = !double;
-        } else if double && quoted_substitution(rest) {
-            // A substitution inside double quotes starts its own quoting,
-            // which this walk does not follow.
-            return None;
         } else if character == '\\' {
             let escaped = rest[1..].chars().next().map_or(0, char::len_utf8);
             out.push_str(&rest[..1 + escaped]);
             index += 1 + escaped;
             continue;
+        } else if rest.starts_with("$(") || character == '`' {
+            // Substitutions have their own quoting context. This linear
+            // parameter projection does not model that nested grammar.
+            return None;
         } else if let Some(inner) = rest.strip_prefix(opening.as_str()) {
             let end = inner.find('}')?;
             let operation = &inner[..end];
@@ -88,7 +93,7 @@ fn evaluated(text: &str, name: &str, word: &str) -> Option<String> {
                     index += opening.len();
                     continue;
                 }
-                let value = value(operation, word)?;
+                let value = value(operation, word, trim_work)?;
                 if !(value.is_empty() || (safe_value(&value) && plain_result(&value))) {
                     return None;
                 }
@@ -114,21 +119,6 @@ fn evaluated(text: &str, name: &str, word: &str) -> Option<String> {
     Some(out)
 }
 
-/// Whether `rest` opens a `$(…)` or `` `…` `` with a quote before its
-/// first close.
-fn quoted_substitution(rest: &str) -> bool {
-    let (body, close) = if let Some(body) = rest.strip_prefix("$(") {
-        (body, ')')
-    } else if let Some(body) = rest.strip_prefix('`') {
-        (body, '`')
-    } else {
-        return false;
-    };
-    body.chars()
-        .take_while(|&c| c != close)
-        .any(|c| matches!(c, '\'' | '"' | '\\'))
-}
-
 /// A written-out value no shell reads as more than its text: no tilde, no
 /// leading `=` for zsh, and no `=` that would turn a command word into an
 /// assignment.
@@ -137,18 +127,18 @@ fn plain_result(value: &str) -> bool {
 }
 
 /// The value of `${NAME<operation>}` when the variable holds `word`.
-fn value(operation: &str, word: &str) -> Option<String> {
+fn value(operation: &str, word: &str, trim_work: &mut usize) -> Option<String> {
     if let Some(pattern) = operation.strip_prefix("##") {
-        return Some(trim_prefix(word, pattern, true)?.to_owned());
+        return Some(trim_prefix(word, pattern, true, trim_work)?.to_owned());
     }
     if let Some(pattern) = operation.strip_prefix('#') {
-        return Some(trim_prefix(word, pattern, false)?.to_owned());
+        return Some(trim_prefix(word, pattern, false, trim_work)?.to_owned());
     }
     if let Some(pattern) = operation.strip_prefix("%%") {
-        return Some(trim_suffix(word, pattern, true)?.to_owned());
+        return Some(trim_suffix(word, pattern, true, trim_work)?.to_owned());
     }
     if let Some(pattern) = operation.strip_prefix('%') {
-        return Some(trim_suffix(word, pattern, false)?.to_owned());
+        return Some(trim_suffix(word, pattern, false, trim_work)?.to_owned());
     }
     if let Some(default) = operation
         .strip_prefix(":-")
@@ -196,8 +186,17 @@ fn pattern(text: &str) -> Option<&str> {
 
 /// `word` with the shortest, or with `longest` the longest, prefix that
 /// `pattern` matches taken off; `word` itself when none matches.
-fn trim_prefix<'a>(word: &'a str, pattern_text: &str, longest: bool) -> Option<&'a str> {
+fn trim_prefix<'a>(
+    word: &'a str,
+    pattern_text: &str,
+    longest: bool,
+    trim_work: &mut usize,
+) -> Option<&'a str> {
     let pattern = pattern(pattern_text)?;
+    if !pattern.contains(['*', '?']) {
+        return Some(word.strip_prefix(pattern).unwrap_or(word));
+    }
+    charge_trim_work(word, pattern, trim_work)?;
     let mut cuts: Vec<usize> = word.char_indices().map(|(at, _)| at).collect();
     cuts.push(word.len());
     if longest {
@@ -212,8 +211,17 @@ fn trim_prefix<'a>(word: &'a str, pattern_text: &str, longest: bool) -> Option<&
 
 /// `word` with the shortest, or with `longest` the longest, suffix that
 /// `pattern` matches taken off; `word` itself when none matches.
-fn trim_suffix<'a>(word: &'a str, pattern_text: &str, longest: bool) -> Option<&'a str> {
+fn trim_suffix<'a>(
+    word: &'a str,
+    pattern_text: &str,
+    longest: bool,
+    trim_work: &mut usize,
+) -> Option<&'a str> {
     let pattern = pattern(pattern_text)?;
+    if !pattern.contains(['*', '?']) {
+        return Some(word.strip_suffix(pattern).unwrap_or(word));
+    }
+    charge_trim_work(word, pattern, trim_work)?;
     let mut cuts: Vec<usize> = word.char_indices().map(|(at, _)| at).collect();
     cuts.push(word.len());
     if !longest {
@@ -224,6 +232,19 @@ fn trim_suffix<'a>(word: &'a str, pattern_text: &str, longest: bool) -> Option<&
             .find(|&cut| matches(pattern, &word[cut..]))
             .map_or(word, |cut| &word[..cut]),
     )
+}
+
+/// Bound the aggregate candidate cuts and matcher cells before allocating
+/// them. Byte lengths conservatively bound the character dimensions.
+fn charge_trim_work(word: &str, pattern: &str, trim_work: &mut usize) -> Option<()> {
+    let width = word.len().checked_add(1)?;
+    let cost = pattern
+        .len()
+        .checked_add(1)?
+        .checked_mul(width)?
+        .checked_mul(width)?;
+    *trim_work = trim_work.checked_sub(cost)?;
+    Some(())
 }
 
 /// Whether `pattern`, of plain text, `*` and `?`, matches all of `text`.
