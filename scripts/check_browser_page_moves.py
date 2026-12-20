@@ -269,6 +269,7 @@ class Browser:
     def approved(self, tool: str, arguments: dict[str, object], wanted: Callable[[dict[str, object]], bool]) -> str:
         """The call's answer once each review ``wanted`` accepts is approved."""
 
+        seen: list[str] = []
         for _ in range(_ANSWERS):
             went, text = self.call(tool, arguments)
             for _ in range(_UNDECIDED_TRIES):
@@ -288,9 +289,10 @@ class Browser:
             if not reviews:
                 held = self.reviews.summary()
                 raise RuntimeError(f"{tool} was stopped with no review to approve: {text[:300]} (queue: {held})")
+            seen.append(f"{text[:160]!r} -> approved {[str(r.get('reason', ''))[:80] for r in reviews]}")
             for review in reviews:
                 self.reviews.approve(review)
-        raise RuntimeError(f"{tool} kept asking")
+        raise RuntimeError(f"{tool} kept asking: {' | '.join(seen)} (queue: {self.reviews.summary()})")
 
 
 def step(browser: Browser, sites: Sites, move: Move, *, site_approved: bool) -> None:
