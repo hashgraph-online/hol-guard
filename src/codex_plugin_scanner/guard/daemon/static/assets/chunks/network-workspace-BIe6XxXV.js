@@ -4060,6 +4060,7 @@ function NetworkWorkspace(props) {
   }
   const localNetworks = status?.local_networks ?? [];
   const networkLabel = networkLabels(localNetworks);
+  const clusterNames = new Map(localNetworks.map((n) => [n.network_id, networkLabel(n)]));
   const savedNetwork = !status?.enabled || status.recovery_required ? void 0 : localNetworks.find((network) => network.network_id === routeNetworkId);
   const selectedNetwork = statusUnavailable ? void 0 : savedNetwork;
   function tabRef(value) {
@@ -4502,15 +4503,7 @@ function NetworkWorkspace(props) {
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "sm:col-span-2 flex justify-end", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: !canRegister || Object.values(agentForm).some((value) => !value.trim()), onClick: pairAgent, children: pairing ? "Registering…" : "Register securely" }) })
         ] }) : null
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4 space-y-3", children: rosterState === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Loading agents…" }) : rosterState !== "ready" ? null : roster.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: routeNetworkId ? "No agents in this Cluster yet." : "No agents on this device yet." }) : roster.map((agent) => /* @__PURE__ */ jsxRuntimeExports.jsx(
-        NetworkAgentRecord,
-        {
-          agent,
-          change: changeAgent,
-          cluster: networkLabel(localNetworks.find((n) => n.network_id === agent.network_id) ?? { network_id: agent.network_id, display_name: agent.network_id })
-        },
-        JSON.stringify([agent.network_id, agent.agent_id, agent.fingerprint_prefix, agent.state])
-      )) })
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4 space-y-3", children: rosterState === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Loading agents…" }) : rosterState !== "ready" ? null : roster.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: routeNetworkId ? "No agents in this Cluster yet." : "No agents on this device yet." }) : roster.map((agent) => /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkAgentRecord, { agent, change: changeAgent, cluster: clusterNames.get(agent.network_id) }, JSON.stringify([agent.network_id, agent.agent_id, agent.fingerprint_prefix, agent.state]))) })
     ] }) : null,
     activeTab === "audit" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-6", "aria-live": "polite", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "space-y-3", children: audit.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: "No local Cluster audit events yet." }) : audit.map((event) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-slate-200 p-4", children: [
