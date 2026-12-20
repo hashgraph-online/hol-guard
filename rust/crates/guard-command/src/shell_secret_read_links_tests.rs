@@ -57,19 +57,55 @@ fn an_ordinary_file_stays_an_ordinary_read() {
 }
 
 #[test]
-fn package_trees_are_not_searched() {
+fn a_linked_package_file_stays_an_ordinary_read() {
+    let (workspace, home) = workspace();
+    let store = tempfile::tempdir().unwrap();
+    fs::write(store.path().join("index.js"), "module.exports = 1;\n").unwrap();
+    let modules = workspace.path().join("node_modules/pkg");
+    fs::create_dir_all(&modules).unwrap();
+    let file = modules.join("index.js");
+    // A package manager links its store into the package tree.
+    fs::hard_link(store.path().join("index.js"), &file).unwrap();
+    assert!(
+        linked_secret_name(&resolved(&file), Some(workspace.path()), Some(home.path()))
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// The search skips package trees, so it cannot see a credential name
+/// there; a workspace file with a name the search never reached is not
+/// proven ordinary.
+#[test]
+fn a_link_into_a_skipped_tree_is_not_proven_ordinary() {
     let (workspace, home) = workspace();
     let modules = workspace.path().join("node_modules/pkg");
     fs::create_dir_all(&modules).unwrap();
-    fs::write(modules.join("index.js"), "module.exports = 1;\n").unwrap();
-    let link = workspace.path().join("notes/index.js");
-    fs::hard_link(modules.join("index.js"), &link).unwrap();
-    // A credential name inside the skipped tree is not looked at.
     fs::write(modules.join(".env"), "API_KEY=synthetic\n").unwrap();
+    let link = workspace.path().join("notes/settings.txt");
+    fs::hard_link(modules.join(".env"), &link).unwrap();
     assert!(
-        linked_secret_name(&resolved(&link), Some(workspace.path()), Some(home.path()))
-            .unwrap()
-            .is_none()
+        linked_secret_name(&resolved(&link), Some(workspace.path()), Some(home.path())).is_err()
+    );
+    assert!(sensitive_path(
+        "notes/settings.txt",
+        Some(workspace.path()),
+        Some(home.path())
+    )
+    .is_some());
+}
+
+/// A name outside every searched root, such as a credential store the
+/// search does not know, leaves the workspace file unproven.
+#[test]
+fn a_link_to_a_file_outside_the_searched_roots_is_not_proven_ordinary() {
+    let (workspace, home) = workspace();
+    let elsewhere = tempfile::tempdir().unwrap();
+    fs::write(elsewhere.path().join("credentials.db"), "synthetic\n").unwrap();
+    let link = workspace.path().join("notes/data.txt");
+    fs::hard_link(elsewhere.path().join("credentials.db"), &link).unwrap();
+    assert!(
+        linked_secret_name(&resolved(&link), Some(workspace.path()), Some(home.path())).is_err()
     );
 }
 
@@ -90,7 +126,16 @@ fn a_large_folder_does_not_hide_a_credential_at_the_root() {
             .unwrap()
             .is_some()
     );
-    // A search that cannot finish proves no file ordinary.
+    #[cfg(unix)]
+    a_search_that_cannot_finish_proves_nothing(&workspace, &home);
+}
+
+/// A search that cannot finish proves no file ordinary.
+#[cfg(unix)]
+fn a_search_that_cannot_finish_proves_nothing(
+    workspace: &tempfile::TempDir,
+    home: &tempfile::TempDir,
+) {
     let single = workspace.path().join("notes/plain.txt");
     fs::write(&single, "hello\n").unwrap();
     fs::hard_link(&single, workspace.path().join("notes/twin.txt")).unwrap();
