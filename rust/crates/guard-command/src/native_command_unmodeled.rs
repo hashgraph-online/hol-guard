@@ -68,6 +68,8 @@ mod home;
 mod kubernetes;
 #[path = "native_command_link_makers.rs"]
 mod link_makers;
+#[path = "native_command_unmodeled_nohup.rs"]
+mod nohup;
 #[path = "native_command_unmodeled_literal_redirects.rs"]
 mod literal_redirects;
 #[path = "native_command_unmodeled_operands.rs"]
@@ -229,7 +231,13 @@ impl CompiledNativeCommandControls {
             // read from that spelling (see `shell_plain_ansi_c`).
             Err(error) if UNMODELED_ERRORS.contains(&error) => with_plain_ansi_c_words(command)
                 .and_then(|plain| self.unmodeled_floor(&plain, context))
-                .map(|floor| (NativeCommandObservationBatchV1::default(), Some(floor)))
+                .map(|floor| {
+                    // The rules that own the program behind a leading
+                    // `nohup` still apply on top of the floor.
+                    let batch =
+                        self.nohup_program_observations(command, deadline, context, environment);
+                    (batch, Some(floor))
+                })
                 .ok_or(error),
             observed => observed.map(|batch| (batch, None)),
         }

@@ -1,0 +1,98 @@
+//! A leading `nohup` no longer hides the program it runs from the rules that
+//! own that program.
+use super::super::tests::controls;
+use super::program_text;
+
+fn rule_ids(
+    controls: &super::CompiledNativeCommandControls,
+    command: &str,
+) -> (String, Vec<String>) {
+    let result = crate::pretool::evaluate_pre_tool_envelope_with_extensions(
+        "zcode",
+        "PreToolUse",
+        &serde_json::json!({"tool_name": "Bash", "tool_input": {"command": command}}),
+        Some(controls),
+        None,
+    );
+    let rules = result
+        .command_extensions
+        .as_ref()
+        .map(|extensions| {
+            extensions
+                .observations
+                .iter()
+                .map(|observation| observation.rule_id.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    (result.minimum_action, rules)
+}
+
+#[test]
+fn the_text_behind_the_prefix_is_the_program() {
+    for (text, expected) in [
+        ("nohup ssh web-1 uptime", "ssh web-1 uptime"),
+        ("nohup -- ssh web-1 uptime", "ssh web-1 uptime"),
+        ("nohup  nohup ssh web-1", "ssh web-1"),
+        (
+            "/usr/bin/nohup ssh web-1 uptime > out.log 2>&1 &",
+            "ssh web-1 uptime > out.log 2>&1 &",
+        ),
+    ] {
+        assert_eq!(program_text(text), Some(expected), "{text}");
+    }
+    for text in [
+        "ssh web-1 uptime",
+        "nohup",
+        "nohup --help",
+        "nohup -- --version",
+        "'nohup' ssh web-1",
+        "nohup\nssh web-1",
+        "nohupx ssh web-1",
+        "nohup nohup nohup nohup nohup ssh web-1",
+    ] {
+        assert_eq!(program_text(text), None, "{text}");
+    }
+}
+
+#[test]
+fn rules_for_the_program_behind_nohup_apply() {
+    let controls = controls(serde_json::json!([]), false);
+    for (command, rule) in [
+        ("nohup ssh web-1 uptime", "command.remote.ssh.execution"),
+        (
+            "nohup -- ssh deploy@web-1 'systemctl restart app'",
+            "command.remote.ssh.execution",
+        ),
+        (
+            "nohup ssh -N -L 8080:db.example:5432 web-1",
+            "command.remote.ssh.port-forwarding",
+        ),
+    ] {
+        let (action, rules) = rule_ids(&controls, command);
+        assert_ne!(action, "allow", "{command}");
+        assert!(rules.iter().any(|id| id == rule), "{command}: {rules:?}");
+    }
+}
+
+#[test]
+fn a_disabled_permission_blocks_the_program_behind_nohup() {
+    let controls = controls(
+        serde_json::json!([{
+            "target_kind": "permission",
+            "target_id": "command.remote.ssh.permission.execution",
+            "state": "disabled"
+        }]),
+        false,
+    );
+    assert_eq!(rule_ids(&controls, "ssh web-1 uptime").0, "block");
+    assert_eq!(rule_ids(&controls, "nohup ssh web-1 uptime").0, "block");
+}
+
+#[test]
+fn nohup_alone_keeps_its_floor() {
+    let controls = controls(serde_json::json!([]), false);
+    // The prefix still writes a file the text never names, so the inner
+    // program's quiet decision does not stand for the command.
+    assert_ne!(rule_ids(&controls, "nohup ls").0, "allow");
+}
