@@ -102,9 +102,11 @@ const RECEIVERS: [&str; 3] = ["echo", "printf", "sleep"];
 /// Whether the word at `open` is an argument of `echo`, `printf` or
 /// `sleep`. Any other program, an extension's among them, could judge the
 /// number itself, and the stand-in is not the number the shell computes.
+/// The braces of a parameter expansion, `echo ${n}`, delimit the name and
+/// are not a group or a brace expansion.
 fn printed(chars: &[char], spans: &[ShellCommandSubstitution], open: usize) -> bool {
     let (mut single, mut double, mut escaped) = (false, false, false);
-    let mut begins = 0;
+    let (mut begins, mut expansions) = (0, 0usize);
     for (at, &character) in chars.iter().enumerate().take(open) {
         if spans.iter().any(|span| span.start <= at && at < span.end) {
             continue;
@@ -117,6 +119,10 @@ fn printed(chars: &[char], spans: &[ShellCommandSubstitution], open: usize) -> b
             '\\' if !single => escaped = true,
             '\'' if !double => single = !single,
             '"' if !single => double = !double,
+            '{' if !single && at.checked_sub(1).is_some_and(|before| chars[before] == '$') => {
+                expansions += 1;
+            }
+            '}' if !single && expansions > 0 => expansions -= 1,
             '{' | '}' | '<' | '>' if !single && !double => return false,
             ';' | '&' | '|' | '\n' | '(' | ')' if !single && !double => begins = at + 1,
             _ => {}

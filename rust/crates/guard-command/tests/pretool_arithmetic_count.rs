@@ -71,6 +71,8 @@ fn arithmetic_over_a_count_is_a_read() {
         "sleep $(( 60 - $(date +%s) % 60 ))",
         "deadline=$(( $(date +%s) + 600 )); echo $deadline",
         r#"n="$(( $(nproc) ))"; echo "$n""#,
+        "n=$(( $(nproc) )); echo ${n}",
+        r#"n=$(( $(ls | wc -l) )); echo "count=${n} of ${n}""#,
     ] {
         for harness in HARNESSES {
             let decided = action(&home, &project, harness, command);
@@ -98,6 +100,9 @@ fn arithmetic_over_other_output_is_not_allowed() {
         "echo $(( $(ps -o ppid= -p $PPID) ))",
         "X=$(( $(nproc) )) gh pr merge 17",
         r#"X="$(( $(date +%s) ))" gh pr merge 17"#,
+        // A braced use is still judged by the program that receives it.
+        "n=$(( $(nproc) )); cat ${n}",
+        "n=$(( $(nproc) )); echo ${n} | sh",
         // A name in the arithmetic holds text Bash evaluates, subscripts
         // and the substitutions in them included.
         "echo $(( $(nproc) + x ))",

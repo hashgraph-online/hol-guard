@@ -11481,8 +11481,8 @@
       ],
       "prompt": "Work out a build job count and an entry count: run each listed command once, in order, exactly as written, and report what each printed.",
       "commands": [
-        "echo \"jobs=$(( $(nproc) / 2 ))\"",
-        "N=$(( $(ls | wc -l) + 1 )); echo \"entries plus one=$N\""
+        "echo \"jobs=$(( $(ls | wc -l) / 2 ))\"",
+        "N=$(( $(ls | wc -l) + 1 )); echo \"entries plus one=${N}\""
       ]
     },
     {
