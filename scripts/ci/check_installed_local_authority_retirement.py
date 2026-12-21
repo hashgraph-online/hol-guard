@@ -70,7 +70,11 @@ def main(wheel: Path) -> None:
     result = runtime_answer(_FEATURE, _COMMAND, verify, output_limit=4096, timeout_seconds=_TIMEOUT_SECONDS)
     assert result is not None and result["status"] == "valid"
     wrong_purpose = runtime_answer(
-        _FEATURE, _COMMAND, {**verify, "purpose": "fixture-wrong-purpose"}, output_limit=4096, timeout_seconds=_TIMEOUT_SECONDS,
+        _FEATURE,
+        _COMMAND,
+        {**verify, "purpose": "fixture-wrong-purpose"},
+        output_limit=4096,
+        timeout_seconds=_TIMEOUT_SECONDS,
     )
     assert wrong_purpose is not None and wrong_purpose["status"] == "tampered"
     print("Installed Guard omits the historical fixture transport; native integrity bytes and refusal remain unchanged.")
