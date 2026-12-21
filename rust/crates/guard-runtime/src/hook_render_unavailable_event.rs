@@ -38,6 +38,7 @@ enum Request {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum ProjectionRequest {
     StructuredDeliveryPlan {},
+    ReviewRefreshPlan {},
 }
 
 /// Project the table packaged for a worker which cannot reach either renderer.
@@ -117,6 +118,9 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
         .map_err(|_| "hook_unavailable_event_request_invalid")?
     {
         Request::Event(event) => event,
+        Request::Projection(ProjectionRequest::ReviewRefreshPlan {}) => {
+            return Ok(crate::hook_policy_fence_window_op::refresh_plan());
+        }
         Request::Projection(ProjectionRequest::StructuredDeliveryPlan {}) => {
             return Ok(structured_delivery_plan());
         }

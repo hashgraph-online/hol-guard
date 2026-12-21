@@ -106,6 +106,20 @@
         "oh-my-pi"
       ]
     },
+    "review_refresh": {
+      "admission_events": ["PreToolUse", "UserPromptSubmit"],
+      "post_tool_error": "native_policy_snapshot_not_current",
+      "watch_continue": ["native_policy_snapshot_not_current"],
+      "modes": {
+        "native_policy_snapshot_not_current": "any_acknowledged",
+        "native_command_control_authority_not_current": "enforce",
+        "native_command_control_mutation_in_progress": "enforce"
+      },
+      "accepted": {
+        "any_acknowledged": [true, true],
+        "enforce": [false, true]
+      }
+    },
     "structured_delivery": {
       "missing": ["offline", "offline", "offline", "offline"],
       "empty": ["unchanged", "offline", "offline", "offline"],

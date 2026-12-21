@@ -27,6 +27,7 @@ from ..native_resident_client import (
     record_native_resident_client_failure_code,
     record_native_resident_client_failure_hold_key,
 )
+from .hook_fail_closed import OFFLINE_AVAILABILITY
 from .hook_worker_native_evidence import (
     ReviewDelivery,
     StructuredOutage,
@@ -38,14 +39,12 @@ from .hook_worker_readiness import observed_workspace_policy_binding
 if TYPE_CHECKING:
     from .hook_worker_native import _HookWorkerNativeHost
 
-CONTROL_BINDING_REFRESH_ERRORS = frozenset(
-    {"native_command_control_mutation_in_progress", "native_command_control_authority_not_current"}
-)
-# The resident holds one current snapshot per Guard home. A short-lived CLI
-# hook or another publisher can supersede the generation this worker last
-# saw ACKed, so the worker refreshes its own binding and retries once.
-SNAPSHOT_NOT_CURRENT_ERROR = "native_policy_snapshot_not_current"
-NATIVE_REVIEW_REFRESH_ERRORS = CONTROL_BINDING_REFRESH_ERRORS | {SNAPSHOT_NOT_CURRENT_ERROR}
+# Rust projects these tables for the callback, including when a rejected
+# request has no time left for a second trip to the resident.
+_REFRESH = OFFLINE_AVAILABILITY["review_refresh"]
+SNAPSHOT_NOT_CURRENT_ERROR: str = _REFRESH["post_tool_error"]
+NATIVE_REVIEW_REFRESH_ERRORS = frozenset(_REFRESH["modes"])
+CONTROL_BINDING_REFRESH_ERRORS = NATIVE_REVIEW_REFRESH_ERRORS - {SNAPSHOT_NOT_CURRENT_ERROR}
 
 
 class NativePolicyBindingRefreshError(RuntimeError):
@@ -64,11 +63,19 @@ def _refresh_binding_mode(decision: Mapping[str, object] | None) -> str | None:
     if decision is None or decision.get("decision") != "refresh":
         return None
     mode = decision.get("replacement_mode")
-    return mode if isinstance(mode, str) and mode in ("any_acknowledged", "enforce") else None
+    return mode if isinstance(mode, str) and mode in _REFRESH["accepted"] else None
 
 
 def _accepts_refreshed_binding(snapshot: Mapping[str, object] | None, mode: str) -> bool:
-    return snapshot is not None and (mode == "any_acknowledged" or snapshot.get("mode") == "enforce")
+    row = _REFRESH["accepted"].get(mode)
+    return snapshot is not None and row is not None and row[int(snapshot.get("mode") == "enforce")] is True
+
+
+def refreshable_binding(event: str, failure: str, snapshot: Mapping[str, object]) -> bool:
+    mode = _REFRESH["modes"].get(failure)
+    if event not in _REFRESH["admission_events"] or not isinstance(mode, str):
+        return False
+    return _accepts_refreshed_binding(snapshot, mode)
 
 
 def superseded_post_tool_snapshot(
@@ -255,7 +262,12 @@ def review_native_edge(
                     deadline=deadline,
                 )
                 replacement_mode = _refresh_binding_mode(decision)
-                if replacement_mode is not None and deadline is not None:
+                if (
+                    not refreshed_once
+                    and replacement_mode is not None
+                    and replacement_mode == _REFRESH["modes"][error.code]
+                    and deadline is not None
+                ):
                     publisher = getattr(worker, "policy_snapshot_publisher", None)
                     request_refresh = getattr(publisher, "request_control_binding_refresh", None)
                     if callable(request_refresh) and time.monotonic() < deadline:
@@ -273,7 +285,7 @@ def review_native_edge(
                     guard_home=guard_home,
                     # Control-binding failures only refresh enforce bindings and
                     # stay blocking; a superseded Watch snapshot keeps recording.
-                    watch_continue=error.code == SNAPSHOT_NOT_CURRENT_ERROR and error.recording_only,
+                    watch_continue=error.code in _REFRESH["watch_continue"] and error.recording_only,
                     deadline=deadline,
                 )
                 response["native_failure_code"] = error.code

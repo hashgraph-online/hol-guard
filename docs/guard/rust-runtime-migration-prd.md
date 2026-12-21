@@ -96,7 +96,7 @@ Rust decides whether registration triggers publication, defers until the publish
 
 Rust selects the earliest eligible wake timer and compiles the publisher transitions for renewal, retry, registration and deferred coverage. Only the verified, immutable transitions may be shared across publishers. Sample the live ACK, pending workspaces and watcher under the barrier on each use. Never cache a path, generation, deadline or observation in the shared plan. If the selected runtime lacks this operation, load it from the verified package. A missing or altered plan grants no coverage and must be retried outside the lock.
 
-The Rust review planner selects the replacement mode when admission rejects a stale binding. A verified bundled planner can supply the mode for an earlier resident within the original review deadline. The worker refreshes only when it receives an explicit, recognized mode.
+The Rust review planner selects the replacement mode when admission rejects a stale binding. A verified bundled planner can supply the mode for an earlier resident within the original review deadline. Package the planner's admission events, binding eligibility and Watch continuation rules with the worker so a rejected review needs no extra process call to check a replacement. Require an explicit, recognized mode. A control-authority rejection cannot resume under a Watch binding.
 
 For older residents that report only overlay readiness, Rust translates the request-bound observation into the current ACK reuse conditions. An explicit malformed plan or a translation that misses the original probe deadline cannot establish reuse.
 

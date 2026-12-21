@@ -191,6 +191,7 @@ fn offline_availability_matches_native_rules() {
         },
         "structured": {"PostToolUse": structured},
         "structured_delivery": delivery,
+        "review_refresh": super::cli(br#"{"kind":"review_refresh_plan"}"#).unwrap(),
         "overlay": overlay,
     });
     assert_eq!(contract["offline_availability"], expected);

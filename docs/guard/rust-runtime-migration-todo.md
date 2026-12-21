@@ -14,7 +14,7 @@ Deliver the remaining work in [PR #10628](https://github.com/hashgraph-online/ho
 - [x] Verify the packaged Windows direct-lane leases and ACK retirement. Rust holds the readiness lease, checks whether an ACK was superseded, prepares the exact bytes for the resident to commit, and settles evidence ACK withdrawal using the recorded receipts. The bundled driver sequences withdrawal through an earlier resident. An unanswered mutation ends the sequence.
 - [x] Verify that Rust binds the observed policy inputs before publishing a direct lane. Cover invalid or repeated paths, the snapshot-only fallback, and evidence-consumer ownership when the publisher omits an invalid or oversized binding.
 - [x] Prevent registration from establishing timeout coverage before the watcher observes the workspace. Check overlay creation before the first sample and before a missed admission probe.
-- [ ] Verify installed ACK matching with an earlier runtime selected. Rust matches eligible ancestors against settled workspace keys and supplies the wake timer and transitions for ACK reuse, deferred cache invalidation, renewal and retry. Recheck the exact key under the lock after the helper returns.
+- [x] Verify installed ACK matching with an earlier runtime selected. The current and bundled planners matched a settled Unicode ancestor and rejected a pending one. The publisher rechecks the exact key under the lock after the helper returns.
 - [x] Choose publication, deferral or retention in the Rust overlay plan. Reject attempts to retain a registration hint. Require the bundled planner to preserve an earlier resident's binding within the original deadline.
 - [x] Remove the Python readers for persisted hook ACKs, retained snapshot authority, and signed posture overrides. Use the selected Rust reader or the manifest-verified bundled reader within the original deadline. Retain independent fixture decoders under `tests/python_oracles`.
 - [x] Retire the Python posture sidecar reader and writer. Rust plans retirement and commits postures for earlier selected runtimes. The installed bundled writer reproduced the sidecar for an ACK from the previous stable runtime, including its Watch deadline.
@@ -24,9 +24,9 @@ Deliver the remaining work in [PR #10628](https://github.com/hashgraph-online/ho
 - [ ] Verify posture retirement and publication on the final mixed-version package. A posture change must retire the old Watch generation even if the new sidecar is never written.
 - [x] Move publication retry and resident revival planning into Rust. The installed Rust helper handles recovery and renewal when an earlier runtime is selected. The publisher releases the failed attempt's readiness lease before requesting a plan and discards results invalidated by a newer attempt. Without a plan it schedules a short poll and leaves the resident alone.
 - [x] Require a Rust plan to provide the mode for a replacement policy binding. If an earlier resident omits the mode, the verified Rust planner can answer within the original deadline. A missing or unknown mode cannot authorize a refresh.
-- [ ] Verify complete missing-worker responses on the combined wheel with both the current and earlier resident. Compare the restriction for a structured destination and the unchanged result for an unaffected harness.
+- [x] Verify complete missing-worker responses on the combined wheel with both current and earlier runtime selection. Both matched the current standalone responses for a restricted structured destination and an unaffected harness.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
-- [ ] Exercise the native approval delivery plan on the combined wheel with current and earlier clients. Check notice key timing, live waiting and ordinary queueing without replaying a write.
+- [x] Exercise the native approval delivery plan on the combined wheel with current and earlier clients. Both returned the same three channels and write reserve. Focused queue tests checked the reserve across the key read and one-write delivery.
 - [x] Render failed queue writes from the fixed Rust denial contract. Give older resident renderers an empty verdict object and use the bundled renderer without submitting another write.
 - [x] Complete exact-command checks in Rust. Deny missing required commands, contradictory replies and unfinished lookups.
 - [x] Select admission evidence routes in Rust for worker, pause, and live reviews. Hold borrowed claims until final settlement and stop after any uncertain store write.
@@ -37,7 +37,7 @@ Deliver the remaining work in [PR #10628](https://github.com/hashgraph-online/ho
 - [x] Use the Rust renderer for containment review receipts. A verified bundled runtime supplies the same review marker when the selected resident cannot render it. If neither runtime answers, refuse the attempt without queueing approval.
 - [x] Replace the unframed delivery queue in `resident_evidence_dispatch.py` with the Rust relay. Move pending journal recovery and replacement staging into one Rust call, with the caller retaining scratch cleanup if the helper exits early.
 - [x] Make pre-tool and post-tool outage rendering read-only for older and current runtimes. Hand off activity through the native writer once, even when the renderer's reply is lost.
-- [ ] Compare the installed structured delivery table with the Rust projection. Check missing, empty and nonempty legacy replies, including a late reply and an unresolved workspace configuration.
+- [x] Compare the installed structured delivery table with the Rust projection. Both selections matched the packaged table. The route tests exercised missing, empty and nonempty legacy replies, including a late reply and an unresolved workspace configuration.
 - [x] Request the missing outage activity flag from the verified bundled renderer when an earlier resident answers. Keep the resident's response and skip the handoff if activity was already recorded. The fixed outage fallback remains for cases where Rust cannot classify the event.
 - [x] Verify evidence ordering and persistence across restart and shutdown using the default runtime selection on the installed upgrade path. Reopen the stores read-only after shutdown and check invocation order, distinct activity IDs and increasing timestamps.
 - [x] Verify the installed removal controller reconstructs the complete receipt chain from the initial request and a compact acknowledgement. A lost reply preserves recovery data. The installed macOS upgrade preserved the user hook and original backup and retired the completed receipts.
@@ -60,16 +60,19 @@ package checks after the remaining Python paths are removed.
 The remaining production paths to verify and retire in this pull request are:
 
 - `routes/request_host.py` reaches `hook_review/hook_worker_native_review.py`
-  for policy binding refresh and approval claim settlement.
+  for policy binding refresh and approval claim settlement. The Rust fence
+  planner supplies the packaged refresh rules for both the rejected binding
+  and its replacement. Check that the installed rules match the planner and
+  that only a superseded Watch snapshot can keep recording after expiry.
   Rust selects custom blocks, Watch responses, approval, exact-command
   review and containment outages in `resident_hook_handoff.rs`. For older
   launchers the bundled helper reads only the decision stamps. The worker
   still invokes the selected operation and delivers evidence through
   the routes Rust selects in `hook_review_admission_plan.rs`, and
   `hook_review/hook_native_review_approval.py` still sequences approval delivery.
-  Verify that the bundled Rust helper completes a connector readback and
-  carries a transition observation through an older worker without repeating
-  the review or changing its decision.
+  With an earlier runtime selected, the bundled Rust helper supplied connector
+  wording and a transition observation without another review. The worker
+  still transports the approved fields to the store.
 - `workers/host.py` owns publisher and evidence-drain lifetime.
   `native_policy_snapshot_workspace_readiness.py` still matches exact ancestor
   keys against the live pending set and applies the Rust transitions.

@@ -31,9 +31,8 @@ from .hook_worker_native_evidence import (
     submit_post_tool_edge,
 )
 from .hook_worker_native_review import (
-    CONTROL_BINDING_REFRESH_ERRORS,
-    SNAPSHOT_NOT_CURRENT_ERROR,
     NativePolicyBindingRefreshError,
+    refreshable_binding,
     review_native_edge,
     superseded_post_tool_snapshot,
 )
@@ -244,12 +243,8 @@ class HookWorkerNativeMixin:
                 raise PolicySourceFenceBusyError(failure)
             if (
                 isinstance(failure, str)
-                and event_name in {"PreToolUse", "UserPromptSubmit"}
                 and policy_snapshot is not None
-                and (
-                    failure == SNAPSHOT_NOT_CURRENT_ERROR
-                    or (failure in CONTROL_BINDING_REFRESH_ERRORS and policy_snapshot.get("mode") == "enforce")
-                )
+                and refreshable_binding(event_name, failure, policy_snapshot)
             ):
                 raise NativePolicyBindingRefreshError(
                     failure, policy_snapshot.get("generation"), recording_only=recording_only

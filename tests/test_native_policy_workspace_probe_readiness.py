@@ -14,6 +14,7 @@ from codex_plugin_scanner.guard import native_policy_snapshot_workspace_readines
 from codex_plugin_scanner.guard.hook_review import hook_worker as worker_module
 from codex_plugin_scanner.guard.hook_review import hook_worker_readiness as hook_readiness
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
+from codex_plugin_scanner.guard.native_policy_snapshot_reconcile import reconcile_policy_inputs
 
 from .test_native_policy_workspace_pending_readiness import (
     _binding_reply,
@@ -371,6 +372,7 @@ def test_deferred_subdirectory_whose_probe_misses_its_budget_keeps_its_proven_an
     # found file-less; the hook keeps that answer and the current ACK instead
     # of waiting out its deadline for a publish of its own.
     publisher, resident, existing = _published(tmp_path, monkeypatch)
+    monkeypatch.setattr(publisher, "start", lambda: None)
     monkeypatch.setattr(worker_module, "get_native_policy_snapshot_publisher", lambda store: publisher)
     worker = worker_module.HookWorker(store=publisher.store, wait_for_native_policy=False)
     nested = existing / "src"
@@ -384,20 +386,25 @@ def test_deferred_subdirectory_whose_probe_misses_its_budget_keeps_its_proven_an
         calls.append(result)
         return result
 
-    publisher.start()
     try:
         assert publisher.wait_until_ready(time.monotonic() + 5.0, workspace=existing)
         publishes = resident.pushes
         assert publishes > 0
         monkeypatch.setattr(readiness, "_workspace_overlay_readiness", later_probes_miss)
         assert publisher.register_workspace(nested)
-        publisher._input_fingerprint = publisher._current_input_fingerprint()
+        # Drive the watcher synchronously. Starting a second publisher cycle
+        # provisions the verifier and can publish independently of the probe.
+        reconcile_policy_inputs(publisher)
         assert publisher.workspace_admissible_without_overlay(nested)
+        assert isinstance(publisher._deferred_workspace_readiness[nested], readiness._MonitoredReadiness)
+        publisher._publish_event.clear()
         for _ in range(3):
             started = time.monotonic()
             snapshot = worker.prepare_workspace_policy(nested, deadline=time.monotonic() + 3.0)
             assert snapshot is not None, "the hook keeps the ACK that already covers its workspace"
             assert time.monotonic() - started < 1.0, "a missed probe must not wait for a publish"
+            assert not publisher._publish_event.is_set()
+            assert publisher._renewal_after_generation is None
         assert calls[0] == _covered(nested)
         assert set(calls[2:]) == {None}
         with publisher._condition:

@@ -481,7 +481,7 @@ mod persistence;
 
 #[path = "hook_policy_fence_window_review.rs"]
 mod review;
-pub(crate) use review::run_refresh_command;
+pub(crate) use review::{refresh_plan, run_refresh_command};
 
 #[cfg(test)]
 #[path = "hook_policy_fence_window_op_tests.rs"]

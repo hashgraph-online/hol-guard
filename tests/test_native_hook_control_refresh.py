@@ -212,6 +212,22 @@ def test_missing_protect_ack_never_reuses_previous_binding(
     native.assert_called_once()
 
 
+def test_inconsistent_refresh_mode_cannot_relax_a_control_rejection(
+    worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    native = Mock(side_effect=review.NativePolicyBindingRefreshError("native_command_control_mutation_in_progress"))
+    monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
+    monkeypatch.setattr(
+        review,
+        "native_review_retry_decision",
+        Mock(return_value={"decision": "refresh", "replacement_mode": "any_acknowledged"}),
+    )
+    monkeypatch.setattr(worker, "_native_policy_snapshot", Mock(return_value={"generation": 2, "mode": "observe"}))
+    assert _call(worker, tmp_path, time.monotonic() + 2)["decision"] == "block"
+    native.assert_called_once()
+    worker.policy_snapshot_publisher.request_control_binding_refresh.assert_not_called()
+
+
 def test_persistent_authority_failure_stops_after_one_refresh(
     worker: HookWorker,
     tmp_path: Path,
