@@ -1,4 +1,5 @@
 import { useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { DeliveryDeadline, deliveryLabels, pendingLabel } from "./network-delivery-status";
 import { ActionButton, Badge } from "./approval-center-primitives";
 import { requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { AgentNetworkContextApprovalStaleError, fetchWithGuardAuth, prepareAgentNetworkContext, submitAgentNetworkHookEffect, type AgentNetworkContextApproval, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
@@ -25,19 +26,6 @@ function matchesNetwork(binding: unknown, networkId: string): binding is AgentNe
 }
 
 class DraftError extends Error {}
-const deliveryLabels: Record<DeliveryState, string> = {
-  accepted: "Sent · waiting for the device",
-  acknowledged: "Device receipt unverified",
-  peer_verified: "Delivery verified",
-  expired: "Expired",
-};
-
-function DeliveryDeadline({ value }: { value?: string }) {
-  if (!value || !Number.isFinite(Date.parse(value))) return null;
-  return <p className="text-sm text-slate-600">
-    Delivery deadline · <time dateTime={value}>{new Date(value).toLocaleString()}</time>
-  </p>;
-}
 
 export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, gate, onOutboxChange }: {
   replyRef?: Ref<(target: AgentNetworkContextRecipient) => boolean>;
@@ -357,7 +345,7 @@ export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequir
     {!binding && recoverable.length > 0 && <ul aria-label="Pending context sends" className="space-y-2">
       {recoverable.map((send) => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">
         <span className="break-all">{send.recipient_uaid}</span>
-        <Badge tone="info">{send.state === "accepted" ? deliveryLabels.accepted : send.can_cancel ? "Waiting to send" : "Waiting for send confirmation"}</Badge>
+        <Badge tone="info">{pendingLabel(send)}</Badge>
         <DeliveryDeadline value={send.expires_at} />
         <ActionButton variant="quiet" disabled={busy || confirm || envelope !== null} onClick={() => {
           setReceipt(send);

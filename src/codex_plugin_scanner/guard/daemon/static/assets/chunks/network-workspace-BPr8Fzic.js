@@ -500,6 +500,24 @@ function NetworkWorkPanel({ active, networkId, onNavigate }) {
     )) })
   ] });
 }
+const deliveryLabels = {
+  accepted: "Sent · waiting for the device",
+  acknowledged: "Device receipt unverified",
+  peer_verified: "Delivery verified",
+  expired: "Expired"
+};
+function DeliveryDeadline({ value }) {
+  if (!value || !Number.isFinite(Date.parse(value))) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-600", children: [
+    "Delivery deadline · ",
+    /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: value, children: new Date(value).toLocaleString() })
+  ] });
+}
+function pendingLabel(send) {
+  if (send.state === "accepted") return deliveryLabels.accepted;
+  if (send.can_cancel === true) return "Waiting to send";
+  return "Waiting for send confirmation";
+}
 async function sha256(bytes) {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -750,19 +768,6 @@ function matchesNetwork(binding, networkId) {
   return value?.network_id === networkId && typeof value.recipient_key_id === "string" && !!value.recipient_key_id && typeof value.effect_digest === "string" && /^[a-f0-9]{64}$/.test(value.effect_digest);
 }
 class DraftError extends Error {
-}
-const deliveryLabels = {
-  accepted: "Sent · waiting for the device",
-  acknowledged: "Device receipt unverified",
-  peer_verified: "Delivery verified",
-  expired: "Expired"
-};
-function DeliveryDeadline({ value }) {
-  if (!value || !Number.isFinite(Date.parse(value))) return null;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-600", children: [
-    "Delivery deadline · ",
-    /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: value, children: new Date(value).toLocaleString() })
-  ] });
 }
 function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, gate, onOutboxChange }) {
   const id = reactExports.useId();
@@ -1060,7 +1065,7 @@ function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequired, rec
     incomplete && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Guard couldn’t match some pending sends to this Cluster. Refresh to check again." }),
     !binding && recoverable.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Pending context sends", className: "space-y-2", children: recoverable.map((send2) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center gap-2 text-sm", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all", children: send2.recipient_uaid }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "info", children: send2.state === "accepted" ? deliveryLabels.accepted : send2.can_cancel ? "Waiting to send" : "Waiting for send confirmation" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "info", children: pendingLabel(send2) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: send2.expires_at }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy || confirm || envelope !== null, onClick: () => {
         setReceipt(send2);
