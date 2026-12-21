@@ -131,7 +131,7 @@ fn a_quoted_word_across_lines_stays_one_piece() {
         top_level_pieces(&format!("{QUOTED_TRANSFER_TEXT}\nls")),
         [QUOTED_TRANSFER_TEXT, "ls"]
     );
-    assert_eq!(top_level_pieces("ls \\\n  -a\npwd"), ["ls \\\n  -a", "pwd"]);
+    assert_eq!(top_level_pieces("ls \\\n  -a\npwd"), ["ls   -a", "pwd"]);
     assert_eq!(
         top_level_pieces("# don't stop\nscp a web-1:/tmp/"),
         ["scp a web-1:/tmp/"]
@@ -157,12 +157,15 @@ fn a_hash_inside_a_word_is_not_a_comment() {
         top_level_pieces("printf x\\ #; scp a web-1:/tmp/\nls"),
         ["printf x\\ #", "scp a web-1:/tmp/", "ls"]
     );
-    let continued = top_level_pieces("printf ok \\\n# ; scp a web-1:/tmp/\nls");
-    assert!(
-        !continued.iter().any(|piece| piece.contains("scp")),
-        "{continued:?}"
+    assert_eq!(
+        top_level_pieces("printf ok \\\n# ; scp a web-1:/tmp/\nls"),
+        ["printf ok", "ls"]
     );
-    assert_eq!(continued.last().map(String::as_str), Some("ls"));
+    assert_eq!(
+        top_level_pieces("scp a web-1:/tmp/ \\\n# note\nls"),
+        ["scp a web-1:/tmp/", "ls"]
+    );
+    assert!(top_level_pieces("cat <\\\n<E\nx\nE\nscp a web-1:/tmp/").is_empty());
     assert_eq!(
         top_level_pieces("echo a#b; scp a web-1:/tmp/"),
         ["echo a#b", "scp a web-1:/tmp/"]

@@ -123,9 +123,16 @@ pub(super) fn top_level_pieces(text: &str) -> Vec<String> {
             return Vec::new();
         };
         let Some(operator) = line.heredoc_at else {
-            pieces.extend(crate::data_flow::split_top_level_commands(
-                &rest[..line.code_end],
-            ));
+            // A backslash-newline joins two lines and adds nothing, so it
+            // goes before the line is split, and a comment cut after one
+            // leaves no dangling backslash. An operator it joins, as `<` and
+            // `<` across the break, is one this reader did not see, so the
+            // script is left to its floor.
+            let code = rest[..line.code_end].replace("\\\n", "");
+            if code.len() != line.code_end && code.contains("<<") {
+                return Vec::new();
+            }
+            pieces.extend(crate::data_flow::split_top_level_commands(&code));
             rest = &rest[line.end..];
             continue;
         };
