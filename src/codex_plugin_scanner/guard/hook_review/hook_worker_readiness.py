@@ -212,19 +212,23 @@ def workspace_readiness_step(
 ) -> dict[str, object]:
     """Execute one registration or condition wait requested by the Rust edge."""
 
+    from .hook_fail_closed import WORKSPACE_STEPS
+
     if not isinstance(step, dict) or (not allow_late_ready and time.monotonic() >= deadline):
         return {}
     action = step.get("action")
+    calls = WORKSPACE_STEPS["actions"].get(action) if isinstance(action, str) else None
+    if calls is None:
+        return {}
     wait_ms = step.get("wait_ms")
-    if action == "begin":
-        if set(step) != {"action"}:
+    if "wait" in calls:
+        if (
+            set(step) != {"action", "wait_ms"}
+            or type(wait_ms) is not int
+            or not 0 < wait_ms <= WORKSPACE_STEPS["max_wait_ms"]
+        ):
             return {}
-    elif (
-        action not in ("wait", "retry")
-        or set(step) != {"action", "wait_ms"}
-        or type(wait_ms) is not int
-        or not 0 < wait_ms <= 25_000
-    ):
+    elif set(step) != {"action"}:
         return {}
 
     publisher = worker.policy_snapshot_publisher
@@ -240,8 +244,8 @@ def workspace_readiness_step(
         # earlier request shape, which registered the workspace on every step.
         read_receipt = read_receipt if registration is not None and workspace is not None else None
         register = getattr(publisher, "register_workspace", None)
-        if callable(register) and (action == "begin" or not callable(read_receipt)):
-            if action == "begin" and registration_probe is not None:
+        if callable(register) and ("register" in calls or not callable(read_receipt)):
+            if "register" in calls and registration_probe is not None:
                 _ = register(workspace, deadline=deadline, registration_probe=registration_probe)
             else:
                 _ = register(workspace, deadline=deadline)
@@ -249,7 +253,7 @@ def workspace_readiness_step(
             receipt = read_receipt(workspace)
             # Reject a stale receipt before waiting on the replacement's ACK.
             # The daemon issues a fresh begin if registration is needed.
-            registration_required = receipt is None or (action != "begin" and registration != {"receipt": receipt})
+            registration_required = receipt is None or ("check" in calls and registration != {"receipt": receipt})
             registration_result["workspace_registration"] = {"receipt": None if registration_required else receipt}
 
     if (
@@ -263,7 +267,7 @@ def workspace_readiness_step(
         if callable(admissible) and time.monotonic() < deadline:
             covered = bool(admissible(workspace, deadline=deadline))
         if time.monotonic() < deadline and getattr(publisher, "closed", False) is not True:
-            if action in ("begin", "retry") and callable(nudge):
+            if "nudge" in calls and callable(nudge):
                 _ = nudge()
             if type(wait_ms) is int and callable(wait):
                 wait_deadline = min(deadline, time.monotonic() + wait_ms / 1_000)

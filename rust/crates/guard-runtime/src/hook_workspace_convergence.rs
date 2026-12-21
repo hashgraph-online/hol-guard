@@ -36,7 +36,7 @@ struct BindingConfirmation {
 }
 
 /// Binds a convergence step to the publisher that registered its workspace.
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RegistrationReceipt {
     publisher: String,
@@ -63,6 +63,39 @@ pub(crate) enum Registration {
     Required { receipt: () },
 }
 
+pub(crate) enum RegistrationStep {
+    Continue(Option<RegistrationReceipt>),
+    Begin,
+    Refuse,
+}
+
+/// Both drivers must settle the receipt before accepting even a ready ACK.
+/// A legacy publisher can omit receipts until it has supplied its first one.
+pub(crate) fn registration_step(
+    observed: Option<Registration>,
+    expected: Option<&RegistrationReceipt>,
+    after_begin: bool,
+    remaining: Duration,
+) -> Result<RegistrationStep, &'static str> {
+    match observed {
+        None if expected.is_none() => return Ok(RegistrationStep::Continue(None)),
+        Some(Registration::Registered { receipt }) => {
+            if !receipt.valid() {
+                return Err(DRIVER_INVALID);
+            }
+            if after_begin || expected == Some(&receipt) {
+                return Ok(RegistrationStep::Continue(Some(receipt)));
+            }
+        }
+        None | Some(Registration::Required { receipt: () }) => {}
+    }
+    Ok(if after_begin || remaining.is_zero() {
+        RegistrationStep::Refuse
+    } else {
+        RegistrationStep::Begin
+    })
+}
+
 /// Drive an in-process publisher over stdio. Only its condition waits and
 /// current ACK observations cross the boundary.
 pub(crate) fn run_driver(mut input: impl BufRead, mut output: impl Write) -> Result<(), String> {
@@ -74,6 +107,7 @@ pub(crate) fn run_driver(mut input: impl BufRead, mut output: impl Write) -> Res
         Instant::now() + Duration::from_millis(request.remaining_ms).min(MAX_PUBLICATION_WAIT);
     let mut step = json!({"action": "begin"});
     let mut after_begin = true;
+    let mut expected = None;
     let outcome = loop {
         write_frame(&mut output, &step)?;
         let observation: Observation = read_frame(&mut input)?;
@@ -83,7 +117,25 @@ pub(crate) fn run_driver(mut input: impl BufRead, mut output: impl Write) -> Res
         else {
             break "unavailable";
         };
-        if request.binding_required && preparation.ready() && !convergence.closed {
+        if convergence.closed {
+            break "refused";
+        }
+        expected = match registration_step(
+            observation.workspace_registration,
+            expected.as_ref(),
+            after_begin,
+            deadline.saturating_duration_since(Instant::now()),
+        )? {
+            RegistrationStep::Continue(receipt) => receipt,
+            RegistrationStep::Refuse => break "refused",
+            RegistrationStep::Begin => {
+                after_begin = true;
+                expected = None;
+                step = json!({"action": "begin"});
+                continue;
+            }
+        };
+        if request.binding_required && preparation.ready() {
             if Instant::now() >= deadline {
                 break "refused";
             }
@@ -99,19 +151,6 @@ pub(crate) fn run_driver(mut input: impl BufRead, mut output: impl Write) -> Res
         let remaining = deadline
             .saturating_duration_since(Instant::now())
             .as_millis();
-        let registration = match observation.workspace_registration {
-            None => None,
-            Some(Registration::Registered { receipt }) if receipt.valid() => Some(receipt),
-            Some(Registration::Required { receipt: () }) => {
-                if after_begin || remaining == 0 {
-                    break "refused";
-                }
-                after_begin = true;
-                step = json!({"action": "begin"});
-                continue;
-            }
-            Some(Registration::Registered { .. }) => return Err(DRIVER_INVALID.into()),
-        };
         let planner = DirectWorkspaceStep {
             workspace_preparation: preparation,
             workspace_convergence: convergence,
@@ -124,7 +163,7 @@ pub(crate) fn run_driver(mut input: impl BufRead, mut output: impl Write) -> Res
             Some("refuse") => break "refused",
             Some("wait" | "retry") => {
                 after_begin = false;
-                if let Some(receipt) = registration {
+                if let Some(receipt) = &expected {
                     step["workspace_registration"] = json!({"receipt": receipt});
                 }
             }
@@ -269,6 +308,61 @@ mod tests {
     use super::*;
 
     #[test]
+    fn publisher_calls_match_the_packaged_step_contract() {
+        let mut actions = json!({"begin": ["register", "nudge"]});
+        for step in [Step::Wait { wait_ms: 1 }, Step::Retry { wait_ms: 1 }] {
+            let operations = match step {
+                Step::Wait { .. } => json!(["check", "wait"]),
+                Step::Retry { .. } => json!(["check", "nudge", "wait"]),
+                _ => unreachable!(),
+            };
+            actions[json!(step)["action"].as_str().unwrap()] = operations;
+        }
+        assert_eq!(
+            crate::hook_fail_closed_envelopes::contract()["workspace_steps"],
+            json!({
+                "max_wait_ms": MAX_PUBLICATION_WAIT.as_millis(),
+                "actions": actions,
+            })
+        );
+    }
+
+    #[test]
+    fn driver_cannot_confirm_a_missing_or_invalid_registration() {
+        for receipt in [
+            Value::Null,
+            json!({"publisher": "invalid", "workspace": "/project"}),
+        ] {
+            let mut input = Vec::new();
+            writeln!(
+                input,
+                "{}",
+                json!({"remaining_ms": 5000, "binding_required": true})
+            )
+            .unwrap();
+            writeln!(
+                input,
+                "{}",
+                json!({
+                    "workspace_registration": {"receipt": receipt},
+                    "workspace_preparation": {
+                        "acknowledged": true, "covered_by_ack": true, "overlay_pending": false
+                    },
+                    "workspace_convergence": {
+                        "closed": false, "can_wait": true, "can_nudge": true,
+                        "resident_failure_streak": 0, "remaining_ms": 5000
+                    }
+                })
+            )
+            .unwrap();
+            let mut output = Vec::new();
+            let result = run_driver(input.as_slice(), &mut output);
+            assert!(!String::from_utf8(output).unwrap().contains("confirm"));
+            assert_eq!(result.is_ok(), receipt.is_null());
+        }
+    }
+
+    #[test]
     fn driver_frames_are_bounded_utf8() {
         let too_large = json!({"workspace": "a".repeat(MAX_FRAME as usize)});
         assert!(write_frame(&mut Vec::new(), &too_large).is_err());
@@ -307,9 +401,14 @@ mod tests {
             "workspace_registration": first,
         });
         writeln!(input, "{observation}").unwrap();
-        observation["workspace_registration"] = json!({"receipt": null});
-        writeln!(input, "{observation}").unwrap();
+        // The replacement publisher can already have an ACK. Its receipt
+        // cannot confirm a wait issued against the previous publisher.
+        observation["workspace_preparation"]["acknowledged"] = json!(true);
+        observation["workspace_preparation"]["overlay_pending"] = json!(false);
         observation["workspace_registration"] = second.clone();
+        writeln!(input, "{observation}").unwrap();
+        observation["workspace_preparation"]["acknowledged"] = json!(false);
+        observation["workspace_preparation"]["overlay_pending"] = json!(true);
         writeln!(input, "{observation}\n{observation}").unwrap();
         observation["workspace_preparation"]["acknowledged"] = json!(true);
         observation["workspace_preparation"]["overlay_pending"] = json!(false);

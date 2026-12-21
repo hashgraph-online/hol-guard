@@ -62,6 +62,8 @@ Deliver the remaining hook cutover in [PR #10628](https://github.com/hashgraph-o
 
 The package evaluator's block must take precedence over a saved allow, an inconsistent settlement or a missing explanation. Deliver the packaged Rust denial immediately without another resident call or an approval request.
 
+Both workspace drivers must validate the registration receipt before confirming a ready acknowledgment. Keep the supported publisher calls and wait limit in the Rust contract. Ship only the native key and publication paths used by installation and recovery. Keep individual fault injection steps in the test suite.
+
 When the direct lane has already attempted to settle a question, Rust must tell a compatible worker to resume ordinary review without replaying settlement or claiming a saved approval. A deferral before the attempt must preserve the lifecycle route. Keep the original route vocabulary for clients that have not negotiated the continuation.
 
 Publish the offline worker contract from the same Rust routes that answer live permission prompts. Preserve each wire label. A permission answer that needs a resident transaction must never appear in the stateless table. Both the frozen launcher and the previous renderer must use the Rust choice of prompt or tool guidance.

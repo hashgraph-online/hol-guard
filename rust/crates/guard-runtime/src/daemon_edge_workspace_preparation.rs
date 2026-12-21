@@ -7,7 +7,8 @@ use serde_json::{json, Map, Value};
 
 pub(super) use crate::hook_workspace_convergence::RegistrationReceipt;
 use crate::hook_workspace_convergence::{
-    self, Convergence, Preparation, Registration, Step, MAX_PUBLICATION_WAIT,
+    self, registration_step, Convergence, Preparation, Registration, RegistrationStep, Step,
+    MAX_PUBLICATION_WAIT,
 };
 
 pub(super) const VERSION: u64 = 2;
@@ -115,7 +116,8 @@ fn drive(
     let deadline = deadline.min(
         Instant::now() + Duration::from_millis(progress.remaining_ms).min(MAX_PUBLICATION_WAIT),
     );
-    let mut action = "begin";
+    let mut after_begin = true;
+    let mut expected = None;
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
         let Some(facts) = reply
@@ -127,43 +129,41 @@ fn drive(
         if progress.closed {
             return Outcome::Refused(progress);
         }
-        let registration = match reply.get("workspace_registration") {
-            None => None, // An older worker handles registration on each step.
-            Some(value) => match Registration::deserialize(value) {
-                Ok(Registration::Registered { receipt }) if receipt.valid() => Some(receipt),
-                Ok(Registration::Required { receipt: () }) => None,
-                _ => return Outcome::Unanswered,
-            },
+        let Ok(observed) = reply
+            .get("workspace_registration")
+            .map(Registration::deserialize)
+            .transpose()
+        else {
+            return Outcome::Unanswered;
         };
-        let step = if registration.is_none() && reply.contains_key("workspace_registration") {
-            // A worker replacement or workspace change invalidated the receipt.
-            // Only the daemon can ask for another registration.
-            if action == "begin" || remaining.is_zero() {
-                return Outcome::Refused(progress);
+        let step = match registration_step(observed, expected.as_ref(), after_begin, remaining) {
+            Err(_) => return Outcome::Unanswered,
+            Ok(RegistrationStep::Refuse) => return Outcome::Refused(progress),
+            Ok(RegistrationStep::Begin) => {
+                expected = None;
+                after_begin = true;
+                json!({"action": "begin"})
             }
-            action = "begin";
-            json!({"action": action})
-        } else {
-            match hook_workspace_convergence::select(
-                &facts,
-                &progress,
-                remaining,
-                action == "begin",
-                allow_late_ready,
-            ) {
-                Step::Ready => return Outcome::Ready,
-                Step::Refuse => return Outcome::Refused(progress),
-                Step::Wait { wait_ms } => {
-                    action = "wait";
-                    json!({"action": action, "wait_ms": wait_ms})
-                }
-                Step::Retry { wait_ms } => {
-                    action = "retry";
-                    json!({"action": action, "wait_ms": wait_ms})
+            Ok(RegistrationStep::Continue(receipt)) => {
+                expected = receipt;
+                let step = hook_workspace_convergence::select(
+                    &facts,
+                    &progress,
+                    remaining,
+                    after_begin,
+                    allow_late_ready,
+                );
+                match step {
+                    Step::Ready => return Outcome::Ready,
+                    Step::Refuse => return Outcome::Refused(progress),
+                    Step::Wait { .. } | Step::Retry { .. } => {
+                        after_begin = false;
+                        json!(step)
+                    }
                 }
             }
         };
-        let Some(next) = call(step, remaining, registration.as_ref()) else {
+        let Some(next) = call(step, remaining, expected.as_ref()) else {
             return Outcome::Unanswered;
         };
         let Some(next_progress) = next
@@ -271,6 +271,27 @@ mod tests {
         let mut reply = observation(true, !ready, None, 0);
         reply.insert("workspace_registration".into(), json!({"receipt": receipt}));
         reply
+    }
+
+    #[test]
+    fn a_ready_reply_cannot_drop_or_replace_the_wait_receipt() {
+        let first = json!({"publisher": "a".repeat(32), "workspace": "/first"});
+        let changed = json!({"publisher": "a".repeat(32), "workspace": "/second"});
+        for stale in [
+            observation(true, false, None, 0),
+            registration_observation(changed, true),
+        ] {
+            let mut replies = [registration_observation(first.clone(), false), stale].into_iter();
+            let mut actions = Vec::new();
+            assert!(!converge(
+                Instant::now() + Duration::from_secs(3),
+                |step, _, _| {
+                    actions.push(step["action"].clone());
+                    replies.next()
+                }
+            ));
+            assert_eq!(actions, ["begin", "wait", "begin"]);
+        }
     }
 
     #[test]

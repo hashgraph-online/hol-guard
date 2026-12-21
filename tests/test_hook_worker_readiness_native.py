@@ -12,6 +12,27 @@ from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePo
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status
 
 
+@pytest.mark.parametrize(
+    "step",
+    [
+        {"action": ["begin"]},
+        {"action": "begin", "wait_ms": 1},
+        {"action": "retry", "wait_ms": True},
+        {"action": "wait", "wait_ms": 25_001},
+        {"action": "wait", "wait_ms": 0},
+        {"action": "confirm"},
+    ],
+)
+def test_unknown_publisher_calls_never_start_registration(tmp_path: Path, step: dict[str, object]) -> None:
+    publisher = Mock()
+    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    assert (
+        readiness.workspace_readiness_step(worker, tmp_path, step, deadline=time.monotonic() + 1, include_proof=True)
+        == {}
+    )
+    assert publisher.mock_calls == []
+
+
 def test_native_driver_rechecks_binding_when_a_publication_is_withdrawn() -> None:
     status = native_runtime_status()
     if status.capabilities is None or FEATURE not in status.capabilities.features:

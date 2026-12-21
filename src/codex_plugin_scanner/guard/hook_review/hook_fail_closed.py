@@ -48,6 +48,7 @@ def _load_contract() -> dict[str, Any]:
 
 _CONTRACT: Final = _load_contract()
 LIBRARY_REFUSALS: Final[dict[str, Any]] = _CONTRACT["library_refusals"]
+WORKSPACE_STEPS: Final[dict[str, Any]] = _CONTRACT["workspace_steps"]
 EVIDENCE_DELIVERY: Final[dict[str, Any]] = _CONTRACT["evidence_delivery"]
 PAUSE_DELIVERY: Final[dict[str, Any]] = _CONTRACT["review_pause_delivery"]
 OFFLINE_AVAILABILITY: Final[dict[str, Any]] = _CONTRACT["offline_availability"]

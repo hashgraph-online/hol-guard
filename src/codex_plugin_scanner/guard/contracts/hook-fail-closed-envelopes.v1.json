@@ -4,6 +4,14 @@
     "reason": "HOL Guard ran out of time on this attempt. Your Allow once is kept unused; retry the same action.",
     "reason_code": "native_review_approval_kept_for_retry"
   },
+  "workspace_steps": {
+    "max_wait_ms": 25000,
+    "actions": {
+      "begin": ["register", "nudge"],
+      "wait": ["check", "wait"],
+      "retry": ["check", "nudge", "wait"]
+    }
+  },
   "package_block_reason": "HOL Guard blocked this package install.",
   "review_queue_failed": {
     "reason": "HOL Guard could not record this review for approval.",

@@ -41,14 +41,6 @@ class AuthorityRecordRefusedError(Exception):
         self.reason = reason
 
 
-def hook_key_answer(
-    op: Literal["key_identity", "key_ensure", "key_remove_if_unused"], guard_home: str
-) -> dict[str, object]:
-    """The runtime's answer for the Codex hook key under `guard_home`; never the key itself."""
-
-    return _call({"op": op, "guard_home": guard_home})
-
-
 def _call(
     request: dict[str, object] | RequestWithFeatures,
     *,
@@ -216,7 +208,6 @@ __all__ = [
     "AuthorityRecordRefusedError",
     "bind_repair_verification",
     "create_review_request_file",
-    "hook_key_answer",
     "plan_repair_inverse",
     "prepare_recovery",
     "read_review_request_file",
