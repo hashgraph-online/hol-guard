@@ -162,7 +162,11 @@ driver (`browser_agent_site_grants.rs`). This is safe for these reasons:
 
 - The selectors searched for are the ones the call may already use. The risk tier, the hard exclusions and the profile
   checks all run first.
-- The site, session, category, verb and profile parts must be equal, and the grant must be for the same agent.
+- The site, session, category and verb parts must be equal, and the grant must be for the same agent. Only a durable
+  site-verb grant names the profile mode.
+- A call that may drive the user's own browser (a shared or remote-debugging profile, or a hook that names no launch) is
+  offered only grants for this session, and those name no profile. Such a call takes no grant from another driver, so
+  a grant given in a separate profile never answers it.
 - Every grant found is checked for its signature and expiry like any other.
 - A grant under a retired driver identity is never found.
 - Site blocks still come first. Starting a new server is a separate decision that a site grant never answers.
