@@ -354,16 +354,33 @@ fn leading_comment_lines_are_skipped_before_the_command() {
 }
 
 #[test]
-fn a_remote_login_fed_after_a_leading_comment_is_never_allowed() {
+fn a_remote_login_fed_after_a_leading_comment_is_stdin_execution() {
     let controls = controls(serde_json::json!([]), false);
     for command in [
         "# note\nssh web-1 <<'EOF'\nuptime\nEOF",
         "# note\n\n  # more\nnohup ssh web-1 <<'E'\nuptime\nE",
         "# note\nssh web-1 <<< 'uptime'",
     ] {
-        let (action, _) = rule_ids(&controls, command);
+        let (action, rules) = rule_ids(&controls, command);
         assert_ne!(action, "allow", "{command}");
+        assert!(
+            rules
+                .iter()
+                .any(|id| id == "command.remote.ssh.stdin-execution"),
+            "{command}: {rules:?}"
+        );
     }
+}
+
+#[test]
+fn a_remote_command_after_a_leading_comment_keeps_its_rule() {
+    let controls = controls(serde_json::json!([]), false);
+    let (action, rules) = rule_ids(&controls, "# check uptime\nssh web-1 uptime");
+    assert_ne!(action, "allow");
+    assert!(
+        rules.iter().any(|id| id == "command.remote.ssh.execution"),
+        "{rules:?}"
+    );
 }
 
 #[test]
