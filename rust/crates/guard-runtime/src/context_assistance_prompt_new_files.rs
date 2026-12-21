@@ -4,9 +4,10 @@
 //! of the project instead, dropping the folder; without a note they wrote it
 //! with the shell and kept the folder.
 use super::{add_context, context_len, prompt_cwd, prompt_text};
-use crate::context_assistance_prompt_words::named;
+use crate::context_assistance_prompt_words::{named, MAX_NAMED};
 use guard_contracts::GuardHookEnvelopeV2;
 use serde_json::Value;
+use std::io::ErrorKind;
 use std::path::Path;
 
 /// More new files than this and the prompt is a plan, not a request for a few
@@ -33,11 +34,23 @@ pub(super) fn name_new_files(
 }
 
 /// The line for the files `prompt` names inside a folder that are not under
-/// `cwd` yet, or `None` when there are none or too many.
+/// `cwd` yet, or `None` when there are none or too many. `named` stops at
+/// [`MAX_NAMED`] names, so a prompt that reaches it may hold more paths than
+/// were read and gets no line. The wording leaves whether to create a file to
+/// the request: a read-only question about a missing path gets no instruction
+/// to write it.
 fn line_for(prompt: &str, cwd: &Path) -> Option<String> {
-    let fresh: Vec<String> = (named(prompt).into_iter())
+    let names = named(prompt);
+    if names.len() >= MAX_NAMED {
+        return None;
+    }
+    let fresh: Vec<String> = (names.into_iter())
         .filter(|name| in_folder(name) && typed_relative(prompt, name))
-        .filter(|name| cwd.join(name).symlink_metadata().is_err())
+        .filter(|name| {
+            // Only a path confirmed missing is new; a folder Guard cannot
+            // read may hold the file already.
+            matches!(cwd.join(name).symlink_metadata(), Err(error) if error.kind() == ErrorKind::NotFound)
+        })
         .collect();
     if fresh.is_empty() || fresh.len() > MAX_NEW {
         return None;
@@ -45,13 +58,13 @@ fn line_for(prompt: &str, cwd: &Path) -> Option<String> {
     let list = (fresh.iter().map(|name| format!("`{name}`")))
         .collect::<Vec<_>>()
         .join(", ");
-    let (what, it) = if fresh.len() == 1 {
-        ("New file", "it")
+    let (it, path) = if fresh.len() == 1 {
+        ("it", "that path")
     } else {
-        ("New files", "each")
+        ("them", "those paths")
     };
     Some(format!(
-        "{what} this request asks for: {list}. Add {it} at exactly that path, folders included."
+        "Not in the project yet: {list}. If you create {it}, use exactly {path}, folders included."
     ))
 }
 
@@ -66,21 +79,29 @@ fn in_folder(name: &str) -> bool {
             .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
-/// Whether `prompt` writes `name` as it is somewhere, not as the tail of an
-/// absolute or home path (`named` trims the `/` of `/tmp/out/notes.md`) and
-/// not as the end of a quoted path with a space in it, which `named` splits:
+/// Whether `prompt` writes `name` as a whole path somewhere: not as the tail
+/// of an absolute or home path (`named` trims the `/` of `/tmp/out/notes.md`),
+/// not inside a longer word (`a/b.md` within `xa/b.md`), and not as the end
+/// of a quoted path with a space in it, which `named` splits:
 /// `"brand assets/notes.md"` must not become `assets/notes.md`.
 fn typed_relative(prompt: &str, name: &str) -> bool {
     (prompt.match_indices(name)).any(|(at, _)| {
         let before = &prompt[..at];
+        let after = prompt[at + name.len()..].chars().next();
         let split_quote = before.chars().next_back().is_some_and(char::is_whitespace)
             && ['"', '`']
                 .iter()
                 .any(|quote| before.matches(*quote).count() % 2 == 1);
         !split_quote
-            && !(before.chars().next_back())
-                .is_some_and(|c| matches!(c, '/' | '\\' | '~' | '.' | ':'))
+            && !before.chars().next_back().is_some_and(continues_path)
+            && !after.is_some_and(|c| c != '.' && continues_path(c))
     })
+}
+
+/// A character that can sit inside a path, so a match beside it is part of a
+/// longer one.
+fn continues_path(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '/' | '\\' | '~' | '.' | ':' | '_' | '-')
 }
 
 #[cfg(test)]

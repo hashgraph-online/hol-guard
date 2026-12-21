@@ -15,8 +15,8 @@ fn names_a_new_file_in_a_folder() {
     assert_eq!(
         line_for(prompt, dir.path()).as_deref(),
         Some(
-            "New file this request asks for: `brand/tagline_options.md`. Add it at exactly that \
-             path, folders included."
+            "Not in the project yet: `brand/tagline_options.md`. If you create it, use exactly \
+             that path, folders included."
         )
     );
 }
@@ -32,8 +32,8 @@ fn names_a_new_file_whose_folder_is_missing_too() {
 fn lists_several_new_files() {
     let dir = project();
     let line = line_for("Write notes/a.md and notes/b.md", dir.path()).unwrap();
-    assert!(line.starts_with("New files this request asks for: `notes/a.md`, `notes/b.md`."));
-    assert!(line.ends_with("Add each at exactly that path, folders included."));
+    assert!(line.starts_with("Not in the project yet: `notes/a.md`, `notes/b.md`."));
+    assert!(line.ends_with("If you create them, use exactly those paths, folders included."));
 }
 
 #[test]
@@ -79,4 +79,42 @@ fn a_quoted_path_with_a_space_is_not_cut_to_its_tail() {
     }
     let quoted = "Write taglines to \"brand/tagline_options.md\".";
     assert!(line_for(quoted, dir.path()).is_some());
+}
+
+#[test]
+fn a_path_inside_a_longer_one_is_not_named() {
+    let dir = project();
+    let prompt = "Use /a/b.md as an example; write xa/b.md and brand/a/b.mdx.";
+    let line = line_for(prompt, dir.path()).unwrap();
+    assert!(line.contains("`xa/b.md`"), "{line}");
+    assert!(!line.contains("`a/b.md`"), "{line}");
+}
+
+#[test]
+fn a_prompt_with_more_paths_than_read_gets_no_line() {
+    let dir = project();
+    let prompt = "Read README.md; create src/a.py, src/b.py, src/c.py and src/d.py.";
+    assert_eq!(line_for(prompt, dir.path()), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_path_guard_cannot_check_is_not_called_new() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = project();
+    fs::create_dir_all(dir.path().join("locked")).unwrap();
+    fs::write(dir.path().join("locked/notes.md"), "kept\n").unwrap();
+    fs::set_permissions(dir.path().join("locked"), fs::Permissions::from_mode(0o000)).unwrap();
+    let blocked = dir
+        .path()
+        .join("locked/notes.md")
+        .symlink_metadata()
+        .is_err();
+    let line = line_for("Update locked/notes.md with the summary.", dir.path());
+    fs::set_permissions(dir.path().join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
+    // Root can still read the folder; only an account that is refused proves
+    // the inconclusive case.
+    if blocked {
+        assert_eq!(line, None);
+    }
 }
