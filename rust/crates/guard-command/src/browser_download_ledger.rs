@@ -41,6 +41,10 @@ struct Interpreter {
     no_script: &'static [&'static str],
     /// Options whose value is the next word, not the script.
     takes_value: &'static [&'static str],
+    /// Options whose value is a file the interpreter also runs, before the script.
+    preloads: &'static [&'static str],
+    /// Whether `+` starts an option, as it does for a shell.
+    plus_options: bool,
 }
 
 const INTERPRETERS: &[Interpreter] = &[
@@ -48,35 +52,37 @@ const INTERPRETERS: &[Interpreter] = &[
         names: &["bash", "dash", "ksh", "sh", "zsh"],
         no_script: &["-c", "-n", "-s", "--noexec"],
         takes_value: &["-o", "+o", "-O", "+O", "--rcfile", "--init-file"],
+        preloads: &[],
+        plus_options: true,
     },
     Interpreter {
         names: &["python", "python3"],
         no_script: &["-c", "-m", "-"],
         takes_value: &["-W", "-X", "--check-hash-based-pycs"],
+        preloads: &[],
+        plus_options: false,
     },
     Interpreter {
         names: &["node"],
         no_script: &["-e", "--eval", "-p", "--print", "-c", "--check", "-"],
-        takes_value: &[
-            "-r",
-            "--require",
-            "--import",
-            "--loader",
-            "--input-type",
-            "-C",
-            "--conditions",
-        ],
+        takes_value: &["--input-type", "-C", "--conditions"],
+        preloads: &["-r", "--require", "--import", "--loader"],
+        plus_options: false,
     },
     // `-n` and `-p` run the script in a loop over its input, so they are not listed here.
     Interpreter {
         names: &["perl"],
         no_script: &["-e", "-E", "-c", "-"],
         takes_value: &["-I", "-M", "-m"],
+        preloads: &[],
+        plus_options: false,
     },
     Interpreter {
         names: &["ruby"],
         no_script: &["-e", "-c", "-"],
-        takes_value: &["-I", "-r", "-C", "-E", "-F"],
+        takes_value: &["-I", "-C", "-E", "-F"],
+        preloads: &["-r"],
+        plus_options: false,
     },
 ];
 
@@ -236,11 +242,15 @@ fn operands(segment: &CommandSegment) -> Vec<&str> {
                 arguments.next();
                 continue;
             }
+            if interpreter.preloads.contains(&word) {
+                words.extend(arguments.next());
+                continue;
+            }
             if word == "--" {
                 words.extend(arguments.next());
                 break;
             }
-            if !word.starts_with('-') && !word.starts_with('+') {
+            if !word.starts_with('-') && !(interpreter.plus_options && word.starts_with('+')) {
                 words.push(word);
                 break;
             }
@@ -263,11 +273,17 @@ pub fn segment_download(
     for segment in segments {
         if segment.executable.as_deref() == Some("cd") {
             // A `cd` inside a pipeline runs in its own process and leaves the shell where it was.
-            let piped = segments.iter().any(|other| {
-                other.execution_context == segment.execution_context
-                    && other.pipeline_index != segment.pipeline_index
-            });
-            if !piped {
+            // The last part may run in the shell itself (bash's `lastpipe`), so after it the
+            // folder is unknown.
+            let parts: Vec<usize> = segments
+                .iter()
+                .filter(|other| other.execution_context == segment.execution_context)
+                .map(|other| other.pipeline_index)
+                .collect();
+            let last = parts.iter().copied().max().unwrap_or(0);
+            if parts.len() > 1 && segment.pipeline_index == last {
+                folder = None;
+            } else if parts.len() == 1 {
                 folder = match (segment.arguments.as_slice(), &folder) {
                     ([target], _) if !is_plain_cd_target(target) || target.starts_with('~') => None,
                     ([target], _) if Path::new(target).is_absolute() => Some(PathBuf::from(target)),

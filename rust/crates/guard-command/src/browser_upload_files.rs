@@ -23,6 +23,9 @@ const FILE_KEYS: [&str; 6] = [
 ];
 
 /// Files in a browser profile that hold sign-ins, saved passwords or form data.
+/// Private SSH key names. A file read may name these freely, but sending one to a site always
+/// asks.
+const SSH_KEY_FILES: [&str; 4] = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"];
 const BROWSER_PROFILE_FILES: [&str; 8] = [
     "Cookies",
     "Login Data",
@@ -168,7 +171,7 @@ fn expand_home(text: &str, home: Option<&Path>) -> PathBuf {
 fn browser_profile_file(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| BROWSER_PROFILE_FILES.contains(&name))
+        .is_some_and(|name| BROWSER_PROFILE_FILES.contains(&name) || SSH_KEY_FILES.contains(&name))
 }
 
 /// The real path when it exists, else the path with `.` and `..` folded away.

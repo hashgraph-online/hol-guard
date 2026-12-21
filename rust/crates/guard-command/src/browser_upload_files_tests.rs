@@ -157,4 +157,14 @@ fn a_browser_profile_store_is_strict_listed_or_counted() {
     many.push("profile/Default/Login Data".to_owned());
     let listed = upload_files(&args(json!({"paths": many})), Some(&workspace), Some(&home));
     assert_eq!((listed.more, listed.more_strict), (1, 1));
+    // A private SSH key in the workspace is strict by its name.
+    let listed = upload_files(
+        &args(json!({"paths": ["keys/id_ed25519"]})),
+        Some(&workspace),
+        Some(&home),
+    );
+    assert_eq!(
+        listed.files[0].strict,
+        Some(BrowserUploadStrictV1::SecretShaped)
+    );
 }
