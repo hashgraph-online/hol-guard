@@ -134,7 +134,19 @@ fn a_quoted_word_across_lines_stays_one_piece() {
     assert_eq!(top_level_pieces("ls \\\n  -a\npwd"), ["ls \\\n  -a", "pwd"]);
     assert_eq!(
         top_level_pieces("# don't stop\nscp a web-1:/tmp/"),
-        ["# don't stop", "scp a web-1:/tmp/"]
+        ["scp a web-1:/tmp/"]
+    );
+    assert_eq!(
+        top_level_pieces("printf ok # ; scp a web-1:/tmp/\nls"),
+        ["printf ok", "ls"]
+    );
+    assert_eq!(
+        top_level_pieces("printf '%s\\n' '<<' > notes.txt\nscp a web-1:/tmp/"),
+        ["printf '%s\\n' '<<' > notes.txt", "scp a web-1:/tmp/"]
+    );
+    assert_eq!(
+        top_level_pieces("cat <<< \"$x\"\nscp a web-1:/tmp/"),
+        ["cat <<< \"$x\"", "scp a web-1:/tmp/"]
     );
     assert!(top_level_pieces("echo 'open\nscp a web-1:/tmp/").is_empty());
 }

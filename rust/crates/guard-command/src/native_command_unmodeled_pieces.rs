@@ -87,34 +87,37 @@ pub(super) fn merge(
 /// The top-level commands of `text`. A line that opens a heredoc stays whole
 /// together with its body, since the body is that line's input and may hold
 /// any separator. Every other line is split at an unquoted `;`, `&&`, `||`, a
-/// background `&` or a line break; a pipeline stays one piece. A line is read
-/// on past a line break inside quotes or after a backslash, so text a quoted
-/// word spans is never taken for a command. A heredoc whose end cannot be
-/// found, or a quote that never closes, leaves nothing to split.
+/// background `&` or a line break; a pipeline stays one piece, and a comment
+/// is dropped first. A line is read on past a line break inside quotes or
+/// after a backslash, so text a quoted word spans is never taken for a
+/// command. A heredoc whose end cannot be found, or a quote that never
+/// closes, leaves nothing to split.
 pub(super) fn top_level_pieces(text: &str) -> Vec<String> {
     let mut pieces = Vec::new();
     let mut rest = text;
     while !rest.is_empty() {
-        let Some(line_end) = logical_line_end(rest) else {
+        let Some(line) = logical_line(rest) else {
             return Vec::new();
         };
-        let line = &rest[..line_end];
-        if !line.contains("<<") || line.contains("<<<") {
-            pieces.extend(crate::data_flow::split_top_level_commands(line));
-            rest = &rest[line_end..];
+        if !line.heredoc {
+            pieces.extend(crate::data_flow::split_top_level_commands(
+                &rest[..line.code_end],
+            ));
+            rest = &rest[line.end..];
             continue;
         }
+        let opening = &rest[..line.end];
         // The heredoc reader takes the opening line to be one physical line.
-        if line.trim_end_matches('\n').contains('\n') {
+        if opening.trim_end_matches('\n').contains('\n') {
             return Vec::new();
         }
         let Some(heredoc) = super::heredoc::first_heredoc(rest) else {
             return Vec::new();
         };
-        let strip_tabs = line
+        let strip_tabs = opening
             .split_once("<<")
             .is_some_and(|(_, after)| after.starts_with('-'));
-        let mut end = line_end;
+        let mut end = line.end;
         let mut closed = false;
         for body_line in heredoc.body.split_inclusive('\n') {
             end += body_line.len();
@@ -138,13 +141,25 @@ pub(super) fn top_level_pieces(text: &str) -> Vec<String> {
     pieces
 }
 
-/// The byte offset just past the line break that ends the first logical line
-/// of `text`: one outside quotes, not escaped by a backslash, or the one that
-/// ends a comment. `None` when a quote is still open at the end of the text.
-fn logical_line_end(text: &str) -> Option<usize> {
-    let (mut single, mut double, mut escaped) = (false, false, false);
+/// The first logical line of a text, as byte offsets into it.
+struct LogicalLine {
+    /// Just past the line break that ends it: one outside quotes and not
+    /// escaped by a backslash, or the one that ends a comment.
+    end: usize,
+    /// Where a comment on it starts, or `end` when it has none.
+    code_end: usize,
+    /// Whether it opens a heredoc: a `<<` outside quotes and comments that is
+    /// not a here-string's `<<<`.
+    heredoc: bool,
+}
+
+/// The first logical line of `text`, or `None` when a quote is still open at
+/// the end of the text.
+fn logical_line(text: &str) -> Option<LogicalLine> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let (mut single, mut double, mut escaped, mut heredoc) = (false, false, false, false);
     let mut previous = '\n';
-    for (index, character) in text.char_indices() {
+    for (position, &(index, character)) in chars.iter().enumerate() {
         if single {
             single = character != '\'';
         } else if escaped {
@@ -157,20 +172,37 @@ fn logical_line_end(text: &str) -> Option<usize> {
             match character {
                 '\'' => single = true,
                 '"' => double = true,
-                '\n' => return Some(index + 1),
+                '\n' => {
+                    return Some(LogicalLine {
+                        end: index + 1,
+                        code_end: index + 1,
+                        heredoc,
+                    })
+                }
+                '<' if previous != '<' => {
+                    let next = |offset: usize| chars.get(position + offset).map(|&(_, at)| at);
+                    heredoc |= next(1) == Some('<') && next(2) != Some('<');
+                }
                 '#' if previous.is_whitespace() || matches!(previous, ';' | '&' | '|') => {
-                    return Some(
-                        text[index..]
-                            .find('\n')
-                            .map_or(text.len(), |at| index + at + 1),
-                    );
+                    let end = text[index..]
+                        .find('\n')
+                        .map_or(text.len(), |at| index + at + 1);
+                    return Some(LogicalLine {
+                        end,
+                        code_end: index,
+                        heredoc,
+                    });
                 }
                 _ => {}
             }
         }
         previous = character;
     }
-    (!single && !double).then_some(text.len())
+    (!single && !double).then_some(LogicalLine {
+        end: text.len(),
+        code_end: text.len(),
+        heredoc,
+    })
 }
 
 #[cfg(test)]
