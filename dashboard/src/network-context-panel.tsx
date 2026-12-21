@@ -24,11 +24,12 @@ function currentWork(proposal: AgentNetworkContextProposal, work?: NetworkWorkPr
 }
 
 type Action = "admitted" | "rejected" | "reported";
+const reviewLabels = { quarantined: "Needs review", admitted: "Added", rejected: "Rejected", reported: "Reported" };
 type Review = { packageId: string; digest: string; sender: string; epoch?: number | null };
 
 function projectLabel(scope: ContextWorkspaceScope) {
-  const app = scope.app === "dashboard" ? "Project prompts" : harnessDisplayName(scope.app);
-  return scope.workspace + " · " + (app === "Unknown app" ? scope.app : app);
+  const app = scope.app === "dashboard" ? "Project prompts" : localName(normalizeHarnessSlug(scope.app), harnessDisplayName(scope.app));
+  return (app === "Unknown app" ? scope.app : app) + " · " + scope.workspace;
 }
 
 function matchesSource(review: Review, proposal?: AgentNetworkContextProposal) {
@@ -336,9 +337,9 @@ export function NetworkContextPanel({ initialProject, proposals, networkId, epoc
     }
   }
 
-  let projectHint = "Open a saved CIGAR project to admit a package.";
+  let projectHint = "Set up a project in Agents to save shared notes here.";
   if (workspaces.some((scope) => scope.network_context_workspace_id)) {
-    projectHint = "Update CIGAR and reopen the project to admit Cluster evidence.";
+    projectHint = "Update CIGAR and reopen the project to save shared notes.";
   }
   if (projectStatus === "loading") projectHint = "Checking for saved CIGAR projects…";
   if (projectStatus === "unavailable") projectHint = "Saved CIGAR projects are unavailable.";
@@ -351,7 +352,7 @@ export function NetworkContextPanel({ initialProject, proposals, networkId, epoc
       workspaces={workspaces.filter((scope) => scope.app === "dashboard")} gate={gate} />
     {visible.length === 0 && <p className="text-sm text-slate-500">Nothing has been shared with you here yet.</p>}
     {hasQuarantine && scopes.length > 0 && <div>
-      <label htmlFor={selectId} className="block text-sm font-medium text-brand-dark">CIGAR project</label>
+      <label htmlFor={selectId} className="block text-sm font-medium text-brand-dark">Save to project</label>
       <select ref={projectPicker} id={selectId} value={selected?.scope_id ?? ""}
         onChange={(event) => setSelected(scopes.find(scope => scope.scope_id === event.target.value))}
         disabled={busy !== null || confirm !== null || projectStatus !== "ready"}
@@ -380,14 +381,14 @@ export function NetworkContextPanel({ initialProject, proposals, networkId, epoc
       const isWork = proposal.package.disclosure_class === "work-request-v1";
       const destinationDevice = shown && !isWork && recipients.find(r => r.key_id === sender);
       const work = isWork && shown && currentWork(proposal, preview.work) ? preview.work : null;
-      let previewLabel = "Preview evidence";
-      let admissionLabel = "Admit to CIGAR";
+      let previewLabel = "Preview note";
+      let admissionLabel = "Add to project";
       if (isWork) {
         previewLabel = "Review request";
         admissionLabel = "Add to Work for review";
       }
       if (shown) previewLabel = "Hide preview";
-      if (proposal.cigar_scope_id) admissionLabel = "Retry admission";
+      if (proposal.cigar_scope_id) admissionLabel = "Try adding again";
       let tone: "success" | "warning" | "info" = "info";
       if (proposal.state === "admitted") tone = "success";
       if (proposal.state === "quarantined") tone = "warning";
@@ -408,7 +409,7 @@ export function NetworkContextPanel({ initialProject, proposals, networkId, epoc
             {restoredScope && proposal.state === "quarantined" && <p className="mt-1 text-sm text-slate-600">Bound project · {projectLabel(restoredScope)}</p>}
           </div>
           <Badge tone={tone}>
-            {expired && proposal.state === "quarantined" ? "Expired" : proposal.state}
+            {expired && proposal.state === "quarantined" ? "Expired" : reviewLabels[proposal.state]}
           </Badge>
         </div>
         {proposal.state === "quarantined" ? <div className="mt-3 flex flex-wrap gap-2">
@@ -428,7 +429,7 @@ export function NetworkContextPanel({ initialProject, proposals, networkId, epoc
           <ActionButton variant="quiet" disabled={busy !== null} onClick={() => void dismiss(id, digest, "report")}>Report</ActionButton>
         </div> : null}
         {proposal.state === "quarantined" && proposal.cigar_scope_id && !restoredScope &&
-          <p className="mt-2 text-sm text-slate-600">Reopen the original CIGAR project to retry admission.</p>}
+          <p className="mt-2 text-sm text-slate-600">Reopen the original project to try again.</p>}
         {work && <div className="mt-3 space-y-2 rounded-lg bg-slate-50 p-3 text-sm">
           <p className="font-medium">{work.mode === "plan" ? "Plan only" : "Run requested"} · Up to {work.budget_units.toLocaleString()} s</p>
           <p>Due <time dateTime={work.deadline_at}>{new Date(work.deadline_at).toLocaleString()}</time></p>
@@ -436,7 +437,7 @@ export function NetworkContextPanel({ initialProject, proposals, networkId, epoc
           <p>Adding this request shares its details with the selected CIGAR project. No agent starts until you approve execution separately.</p>
         </div>}
         {shown && !isWork && <div className="mt-3 rounded-lg bg-slate-50 p-3">
-          <p className="mb-2 text-sm font-medium">Evidence provided by this agent</p>
+          <p className="mb-2 text-sm font-medium">Shared note</p>
           {preview.documents.map((document) => <pre key={document.id} className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm">{document.text}</pre>)}
           {destinationDevice && !rekeyRequired && <div className="mt-3 space-y-1">
             <ActionButton variant="quiet" disabled={busy !== null || confirm !== null} onClick={() => {
@@ -448,9 +449,9 @@ export function NetworkContextPanel({ initialProject, proposals, networkId, epoc
         </div>}
       </div>;
     })}
-    <SettingsSaveProofModal open={confirm !== null} mode="verify-save" gate={gate} title="Confirm context admission"
-      detail={confirmProject && confirm ? `Import evidence from ${confirm.sender} into ${projectLabel(confirmProject)}. Agents with project access can use it while the sender remains in the Cluster and the package is current.` : "Review the destination project before admitting evidence."}
-      confirmLabel={confirmingWork ? "Add to Work for review" : "Admit to CIGAR"} pending={busy !== null || projectStatus !== "ready"} error={error}
+    <SettingsSaveProofModal open={confirm !== null} mode="verify-save" gate={gate} title="Confirm project access"
+      detail={confirmProject && confirm ? `Add this ${confirmingWork ? "request" : "note"} from ${confirm.sender} to ${projectLabel(confirmProject)}. Agents with project access can use it while the sender remains in the Cluster and it hasn’t expired.` : "Check the project before you add this item."}
+      confirmLabel={confirmingWork ? "Add to Work for review" : "Add to project"} pending={busy !== null || projectStatus !== "ready"} error={error}
       onCancel={() => { if (!busy) setConfirm(null); }}
       onConfirm={(proof) => {
         if (confirm && confirmationCurrent()) void admit(confirm.packageId, confirm.project.scope_id, confirm.digest, proof);
