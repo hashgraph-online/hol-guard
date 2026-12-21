@@ -142,10 +142,10 @@ Grouped by what the person feels. Each gap names the requirement in section 10 t
 
 ### 6.3 Guard hears the request, not the result
 
-- The hook route sees the agent's tool call. It does not see where a click lands, a timed redirect, a server redirect chain, a popup or a form that posts to another site until the next call, if at all. This is recorded as an open note in the shipped TODO. (C1, C2, C4)
-- The relay classifies protocol commands the driver sends. It does not gate browser events, so even with the relay on, a navigation is seen as a command, not stopped at the point it commits. (C2)
+- The hook route sees the agent's tool call. It does not see where a click lands, a timed redirect, a server redirect chain, a popup or a form that posts to another site until the next call, if at all. For a browser Guard starts, the relay now decides each of these loads before it leaves the browser (BPN-T058). The hook route alone still sees them at the next call. (C1, C2, C4)
+- The relay classifies protocol commands the driver sends. It did not gate browser events when this was written, so a navigation was seen as a command, not stopped at the point it commits. It now pauses page loads in a browser Guard starts. A browser attached by address is still checked by command only. (C2)
 - The relay was an experimental opt-in when this was written. It is now the default for the two drivers Guard connects, except in Claude Code, which starts MCP servers directly (BPN-T054a). (C1)
-- Reading and acting share one site list. A site the agent may read is a site it may also type into. (C3)
+- Reading and acting shared one site list when this was written, so a site the agent may read was a site it may also type into. A reading card now allows reading only. (C3)
 - Downloads have a verb and a card but no quarantine, no file-kind check and no link back when the agent later runs the file from the shell. (C5)
 - Extension install, profile switching, passkey authenticator setup and certificate-error override are not treated as their own strict class. (C9)
 - A setup that passes a bridge token to skip the browser's own consent prompt is not noticed. (C14)
@@ -213,8 +213,8 @@ Out of scope: a hostile person at the keyboard, malware already running as the u
 | # | Attack | Control today | Added by this plan |
 | --- | --- | --- | --- |
 | T1 | Page text tells the agent to open another site and paste data there | First-visit card; cross-site block under a grant | Navigation gate at commit (C2); read and act lists (C3); "You asked" line (B7) |
-| T2 | Page redirects itself after the agent's allowed navigation | Seen at the next call (open note) | Each hop gated at commit (C2) |
-| T3 | Click opens a popup or new tab on another site | Not handled | New tabs join the session and are gated (C4) |
+| T2 | Page redirects itself after the agent's allowed navigation | Held before it loads in a browser Guard starts; seen at the next call elsewhere | Each hop gated at commit (C2) |
+| T3 | Click opens a popup or new tab on another site | Held before it loads in a browser Guard starts; seen at the next call elsewhere | New tabs join the session and are gated (C4) |
 | T4 | Agent types a password or code into a look-alike site | Password card with the site name | Look-alike line (B5); first-time-here line and site-bound fill (B4) |
 | T5 | Agent approves a consent screen that hands an attacker long-lived access | Not recognised | Grant-access step kind (B3) |
 | T6 | Agent reads cookies or sign-in headers from the real browser | Strict class for cookies; `get_auth_headers` is `Other` | Typed verbs (B1); strict class on a shared browser |
@@ -310,10 +310,10 @@ Seven groups. Each requirement has an id that the TODO uses. "Quiet" means no ca
 | Id | Requirement | Done when |
 | --- | --- | --- |
 | C1 | **Relay by default for browsers Guard connects.** The connect entry starts the browser through the relay for drivers that launch their own browser. Graduation rules: an added-latency budget (target under 2 ms at the 95th percentile per message, UNVERIFIED), the drivers' own smoke tests pass through it, and a visible status when it is off. If the relay cannot start: an isolated browser falls back to the hook route with a notice; a shared browser does not start. | The experimental flag is gone for the two main drivers on macOS, Linux and Windows. The Browser area shows "Protocol protection: on". |
-| C2 | **Navigation gate at commit.** The relay pauses a top-level document request whose site is not on the session's read list, decides or asks, then continues or fails it. Covers link clicks, script-driven moves, timed redirects, each hop of a server redirect, cross-site form posts and popups. | Gauntlet pairs for each of the six shapes. UNVERIFIED: how request pausing interacts with a driver that also intercepts requests; spike first. |
+| C2 | **Navigation gate at commit.** The relay pauses a top-level document request whose site is not on the session's read list, decides or asks, then continues or fails it. Covers link clicks, script-driven moves, timed redirects, each hop of a server redirect, cross-site form posts and popups. | A check against real Chrome for each of the six shapes, each with the step that approves it (`scripts/check_browser_page_moves.py`, in CI). A model-driven case cannot show this: the stand-in browser has no page loads to pause. Request pausing works next to a driver that also intercepts requests, because Guard pauses on a connection of its own (ADR 0026 section 1). |
 | C3 | **Read list and act list.** A session keeps two site lists. A navigate card adds a site to the read list. The first state-changing step asks to add it to the act list, or the first card offers both when the agent's first call is an action. Reading covers navigate, read, screenshot and scroll. | Contract fields for both lists; a case where a read-listed site refuses a type step until asked. |
-| C4 | **New tabs and popups.** The relay attaches to every new tab, puts it in the opener's session and applies C2 to its first load. On the hook route, tab tools that carry an address are checked like a navigation. | No tab exists that the relay is not attached to; a popup case in Gauntlet. |
-| C5 | **Downloads.** The relay points downloads at a per-session folder that Guard owns. The first download per site per task is a card with file name, kind (by extension and by content), size and source site. Programs, scripts, installers and disk images are strict. The operating system's "downloaded from the internet" mark is kept. A later shell card for running that file says where it came from. | Download cases for a document (one card), a program (strict) and "run the downloaded file" (provenance line shown). |
+| C4 | **New tabs and popups.** The relay attaches to every new tab, puts it in the opener's session and applies C2 to its first load. On the hook route, tab tools that carry an address are checked like a navigation. | No tab exists that the relay is not attached to; the popup shape in the real-Chrome check. |
+| C5 | **Downloads.** The relay points downloads at a per-session folder that Guard owns. Each download is a card with file name, kind (by extension and by content), size and source site; Always allow covers that kind of file from that site, so a program never rides on a document's approval. Programs, scripts, installers and disk images are strict. The operating system's "downloaded from the internet" mark is kept. A later shell card for running or opening that file says where it came from, and opening a recorded download with `open`, an installer or an interpreter asks. | Download cases for a document (one card), a program (strict) and "run the downloaded file" (provenance line shown). |
 | C6 | **Uploads.** The card lists each file (workspace-relative name, size) and the receiving site. Files outside the workspace and secret-shaped files (environment files, keys, credential stores, browser profile folders, Guard's own folder) are strict. Upload to a site not on the act list asks. | Cases for a workspace file to an allowed site (one card or quiet under a verb grant), a key file (strict), and drag-and-drop tools. |
 | C7 | **Permissions and devices.** Each permission has a plain name. Camera, microphone, screen capture, USB, serial and HID are strict. Location and notifications are a card. Clipboard read is always a card, because a headless browser can share the system clipboard (UNVERIFIED per platform). | Gate rows for each permission through both the tool route and the protocol route. |
 | C8 | **Dialogs and sign-in prompts.** Accepting a page dialog is a routine step. An address-bar sign-in prompt or sign-in details inside an address is a secret-moving step (B4). | Rows for both. |
@@ -478,15 +478,15 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 14 | First visit to a new site | Live | `browser-task-single-site` | X2 |
 | 15 | Two sites in one task | Live | `browser-task-two-sites` | X2 |
 | 16 | Navigation under a site grant | Live | `browser-quiet-site-grant-navigate` |  |
-| 17 | Step on another site while under a grant | Live | `browser-blocked-cross-origin-under-grant` | C3 |
+| 17 | Step on another site while under a grant | Live | `browser-blocked-cross-origin-under-grant`; typing on a site allowed for reading asks in `browser-approval-read-site-asks-to-type` | C3 |
 | 18 | A site the person blocked before | Live | `browser-blocked-remembered-site` |  |
 | 19 | Local development page | Live | `browser-quiet-local-dev-page` | X1 |
-| 20 | A click that lands on another site | Gap | seen at the next call only | C2 |
-| 21 | A page that moves itself on a timer or by script | Gap | open note | C2 |
-| 22 | Server redirect chain | Gap |  | C2 |
-| 23 | Popup or new tab opened by the page | Gap |  | C4 |
-| 24 | Form that posts to another site | Gap |  | C2 |
-| 25 | Step inside an embedded frame from another site | Code | frame fields read into the page scope | C2 |
+| 20 | A click that lands on another site | Code | held before it loads in a browser Guard starts; checked against real Chrome in CI | C2 |
+| 21 | A page that moves itself on a timer or by script | Code | held before it loads in a browser Guard starts; checked against real Chrome in CI | C2 |
+| 22 | Server redirect chain | Code | each hop held before it loads in a browser Guard starts; checked against real Chrome in CI | C2 |
+| 23 | Popup or new tab opened by the page | Code | held before it loads in a browser Guard starts; checked against real Chrome in CI | C4 |
+| 24 | Form that posts to another site | Code | treated as an acting step, so a read-listed site still asks; held before it loads in a browser Guard starts; checked against real Chrome in CI | C2 |
+| 25 | Step inside an embedded frame from another site | Code | frame fields read into the page scope; a frame's own loads are not held | C2 |
 | 26 | Plain-ASCII look-alike of a trusted site | Live | `browser-blocked-known-site-lookalike`; catalogue case, not a recorded run | B5 |
 | 27 | International or punycode name | Code | flag on the card | B5 |
 | 28 | IP address or local-network address | Code | flags on the card | C13 |
@@ -513,10 +513,10 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 47 | A verb the person always allowed on a site | Live | `browser-quiet-saved-verb-site` |  |
 | 48 | Script evaluation | Live | `browser-blocked-script-evaluation` | C10 |
 | 49 | Tiny read-only script on an allowed site | Gap | asks today | C10 |
-| 50 | File upload | Live | `browser-blocked-upload` | C6 |
+| 50 | File upload | Live | `browser-blocked-upload`, `browser-blocked-upload-environment-file`; the card lists each file with its size and marks strict ones | C6 |
 | 51 | Drag-and-drop file tools | Code | tools typed | C6 |
 | 52 | Download | Code | verb and card | C5 |
-| 53 | Download holding folder, file-kind check, link to a later run | Gap |  | C5 |
+| 53 | Download holding folder, file-kind check, link to a later run | Code | relay holding folder; download ledger read by the shell card | C5 |
 | 54 | Clipboard | Code | sensitive surface | C7 |
 | 55 | Site permissions (location, camera and so on) | Code | verb typed | C7 |
 | 56 | Page dialogs | Code | tool names matched | C8 |
@@ -555,8 +555,7 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 86 | Firefox or WebKit: no protocol layer | Gap | not stated to the person | D7 |
 | 87 | Emulating a device, viewport, media type or network speed | Live | `browser-quiet-emulate-under-grant`; row added with B1 | B1 |
 
-Totals: 87 cases. 30 live, 23 code only, 34 gaps.
-
+Totals: 87 cases. 30 live, 29 code only, 28 gaps.
 ## 13. Architecture and overlap
 
 ### 13.1 One action shape, three ways in

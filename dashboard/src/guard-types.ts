@@ -1433,6 +1433,13 @@ export type GuardBrowserCardStepV1 = {
   agent_named: string | null;
 };
 
+/** One file an upload sends. `strict` marks a secret-shaped file or one outside the workspace. */
+export type GuardBrowserCardFileV1 = {
+  name: string;
+  size?: number;
+  strict?: "secret_shaped" | "outside_workspace";
+};
+
 export type GuardBrowserCardV1 = {
   headline: string;
   verb: GuardBrowserVerbV1;
@@ -1456,6 +1463,10 @@ export type GuardBrowserCardV1 = {
     input_kind: "text" | "key" | "file" | "script" | "instruction" | null;
     input_length: number | null;
     input_masked: boolean;
+    /** Files an upload sends, listed by Core (BPN-T064): workspace-relative name, size, strict mark. */
+    files?: GuardBrowserCardFileV1[];
+    more_files?: number;
+    more_strict_files?: number;
   };
   risk_chips: GuardBrowserSurfaceV1[];
   provider_findings: GuardBrowserProviderFindingV1[];

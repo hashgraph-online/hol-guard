@@ -36,6 +36,7 @@ pub mod browser_card_provider;
 mod browser_card_site;
 pub mod browser_card_text;
 pub mod browser_cdp_methods;
+pub mod browser_download_ledger;
 pub mod browser_driver_compile;
 pub mod browser_driver_enablement;
 pub mod browser_driver_match;
@@ -47,12 +48,14 @@ pub(crate) mod browser_launch_args;
 pub mod browser_lookalike;
 pub(crate) mod browser_loopback_quiet;
 pub mod browser_mcp_intent;
+mod browser_new_tab;
 pub mod browser_omp_eval_action;
 pub mod browser_page_origin;
 pub mod browser_provider_switches;
 pub mod browser_relay_action;
 mod browser_relay_intent;
 pub mod browser_step_kind;
+pub mod browser_upload_files;
 mod bundle_metadata;
 pub mod business_gmail_plain;
 pub mod business_gmail_wire;
@@ -520,6 +523,7 @@ mod shell_secret_read_flow;
 mod shell_secret_read_glob;
 #[cfg(test)]
 mod shell_secret_read_glob_tests;
+mod shell_secret_read_links;
 #[cfg(test)]
 mod shell_secret_read_script_operand_tests;
 #[cfg(test)]

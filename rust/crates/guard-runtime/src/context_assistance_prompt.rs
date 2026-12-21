@@ -41,6 +41,8 @@ mod lookup;
 mod map;
 #[path = "context_assistance_prompt_names.rs"]
 mod names;
+#[path = "context_assistance_prompt_new_files.rs"]
+mod new_files;
 #[path = "context_assistance_prompt_posttool.rs"]
 mod posttool;
 #[path = "context_assistance_prompt_pretool.rs"]
@@ -298,6 +300,7 @@ fn harness_response_inner(
             attach(target, envelope, harness, store, started, shown);
             fit_note(target, harness, before, (session_ref, &seen_before), shown);
             end_note(target, harness, before, session_ref);
+            new_files::name_new_files(target, envelope, harness, before);
         };
         if let Some(mut staged) = staged {
             let ((), spans) = seen::capture_for_delivery(|| run_pipeline(&mut staged, &mut shown));

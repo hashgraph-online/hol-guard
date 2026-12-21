@@ -125,7 +125,13 @@ pub fn project_browser_action(
         ),
     };
     let (verb, intent) = match (compiled, &cdp) {
-        (Some(operation), _) => (operation.verb, operation.intent),
+        (Some(operation), _) => crate::browser_new_tab::verb_with_arguments(
+            operation.verb,
+            operation.intent,
+            matched.tool_name,
+            arguments.get("action"),
+            first_string(arguments, &operation.pointers.url),
+        ),
         (None, Some(cdp)) => (cdp.verb, browser_verb_intent(cdp.verb)),
         (None, None) => (
             BrowserVerbV1::Other,
@@ -313,6 +319,19 @@ fn cdp_params<'a>(
         .find_map(|pointer| arguments.get(pointer).and_then(Value::as_object))
 }
 
+/// Whether a `Page.navigate` to a named address carries the HTTP method of a submitted form. No
+/// driver sends one: the protocol has no such parameter. Guard's page gate adds it to the load it
+/// asks about.
+pub(crate) fn sends_form(method: &str, params: Option<&Map<String, Value>>) -> bool {
+    method == "Page.navigate"
+        && params.is_some_and(|params| {
+            params.get("url").is_some_and(Value::is_string)
+                && params
+                    .get("method")
+                    .is_some_and(|http| http.as_str() != Some("GET"))
+        })
+}
+
 fn cdp_command<'a>(method: Option<&str>, params: Option<&'a Map<String, Value>>) -> CdpCall<'a> {
     let method = method.unwrap_or("");
     let (domain, name) = method.split_once('.').unwrap_or(("", method));
@@ -333,7 +352,11 @@ fn cdp_command<'a>(method: Option<&str>, params: Option<&'a Map<String, Value>>)
             method: bounded(name),
             classified: resolved.classified,
         },
-        verb: resolved.verb,
+        verb: if sends_form(method, params) {
+            BrowserVerbV1::Click
+        } else {
+            resolved.verb
+        },
         url,
     }
 }

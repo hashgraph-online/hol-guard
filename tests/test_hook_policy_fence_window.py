@@ -155,7 +155,7 @@ def test_resident_review_retry_decision_adapts_the_protocol(
         return {
             "result": {
                 "request_id": payload["request_id"],
-                "decision": {"decision": "refresh", "generation": 7},
+                "decision": {"decision": "refresh", "generation": 7, "replacement_mode": "any_acknowledged"},
             }
         }
 
@@ -174,7 +174,7 @@ def test_resident_review_retry_decision_adapts_the_protocol(
         generation=7,
         deadline=None,
     )
-    assert decision == {"decision": "refresh", "generation": 7}
+    assert decision == {"decision": "refresh", "generation": 7, "replacement_mode": "any_acknowledged"}
     assert calls[0]["required_feature"] == feature
     assert calls[0]["diagnostic"] is diagnostic
     assert calls[0]["request"] == {
@@ -195,15 +195,20 @@ def test_resident_review_retry_decision_adapts_the_protocol(
     }
 
 
-def test_refresh_falls_back_to_a_bounded_standalone_rust_call(monkeypatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize("legacy_reply", [False, True])
+def test_refresh_falls_back_to_a_bounded_standalone_rust_call(monkeypatch, tmp_path: Path, legacy_reply: bool) -> None:
     clock = Clock()
     monkeypatch.setattr(fence, "time", clock)
 
-    def unavailable(**_kwargs: object) -> None:
+    def resident(**kwargs):
         clock.now = 10.25
+        if legacy_reply:
+            return {"result": {"request_id": kwargs["request"]["request_id"], "decision": {"decision": "refresh"}}}
+        return None
 
-    def standalone(feature, command, request, *, deadline, output_limit):
+    def standalone(feature, command, request, *, deadline, output_limit, allow_bundled_helper):
         assert (feature, command) == ("hook-review-refresh-v1", "hook-review-refresh")
+        assert allow_bundled_helper is True
         assert deadline == 10.35
         assert output_limit == 4096
         envelope = request()
@@ -214,11 +219,11 @@ def test_refresh_falls_back_to_a_bounded_standalone_rust_call(monkeypatch, tmp_p
             "schema": "guard-hook-policy-fence-window-result.v1",
             "result": {
                 "request_id": envelope["request_id"],
-                "decision": {"decision": "refresh"},
+                "decision": {"decision": "refresh", "replacement_mode": "any_acknowledged"},
             },
         }
 
-    monkeypatch.setattr(fence, "_resident_request", unavailable)
+    monkeypatch.setattr(fence, "_resident_request", resident)
     monkeypatch.setattr(fence, "runtime_answer", standalone)
     assert fence.native_review_retry_decision(
         guard_home=tmp_path,
@@ -233,7 +238,7 @@ def test_refresh_falls_back_to_a_bounded_standalone_rust_call(monkeypatch, tmp_p
         snapshot_enforcing=False,
         generation=7,
         deadline=12.0,
-    ) == {"decision": "refresh"}
+    ) == {"decision": "refresh", "replacement_mode": "any_acknowledged"}
 
 
 def test_standalone_refresh_stops_waiting_while_the_launcher_is_still_busy(monkeypatch) -> None:
@@ -263,8 +268,8 @@ def test_native_review_refusal_does_not_enter_the_compatibility_lock(monkeypatch
     monkeypatch.setattr(fence, "_fence_request", lambda *_args, **_kwargs: {"fenced": None})
     monkeypatch.setattr(
         fence,
-        "hold_command_control_authority_lock",
-        lambda **_kwargs: pytest.fail("native refusal must not use the Python compatibility lock"),
+        "hold_review_lease",
+        lambda *_args, **_kwargs: pytest.fail("native refusal must not start the compatibility helper"),
     )
     with fence.native_review_fence(
         policy_snapshot={"command_extensions_bound": True},
@@ -276,15 +281,15 @@ def test_native_review_refusal_does_not_enter_the_compatibility_lock(monkeypatch
         assert fenced is None
 
 
-def test_missing_resident_review_transport_keeps_the_legacy_lock_fallback(monkeypatch, tmp_path: Path) -> None:
+def test_missing_resident_review_transport_uses_the_bundled_lease(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(fence, "_fence_request", lambda *_args, **_kwargs: None)
     calls = []
 
     def legacy_lock(*_args, **kwargs):
         calls.append(kwargs)
-        return nullcontext()
+        return nullcontext(True)
 
-    monkeypatch.setattr(fence, "hold_command_control_authority_lock", legacy_lock)
+    monkeypatch.setattr(fence, "hold_review_lease", legacy_lock)
     with fence.native_review_fence(
         policy_snapshot={"command_extensions_bound": True},
         event_name="PreToolUse",
@@ -294,7 +299,7 @@ def test_missing_resident_review_transport_keeps_the_legacy_lock_fallback(monkey
     ) as fenced:
         assert fenced is True
 
-    assert calls == [{"timeout_seconds": 0.0, "shared": True}]
+    assert calls == [{"deadline": None}]
 
 
 @pytest.mark.parametrize("failure", ["outage", "exhausted", "late_reply", "oversleep", "mismatched_id"])

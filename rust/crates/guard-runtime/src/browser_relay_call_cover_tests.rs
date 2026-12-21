@@ -22,6 +22,7 @@ fn command(method: &str) -> CommandFacts {
         params_digest: "ab".repeat(32),
         page_site: Some(SITE.to_owned()),
         input_release: false,
+        error_page: false,
     }
 }
 

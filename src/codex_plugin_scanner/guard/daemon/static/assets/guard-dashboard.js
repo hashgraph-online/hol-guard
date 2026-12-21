@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-maR1U0Do.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-workspace-DZrACIJC.js","assets/chunks/app-catalog-QY0PYv0B.js","assets/chunks/connect-guard-cloud-button-BX0XeV-7.js","assets/chunks/index-so4A_ymv.js","assets/chunks/home-dashboard-CH_k-nxD.js","assets/chunks/home-protection-module-8V2qrXQl.js","assets/chunks/supply-chain-protection-stats-Dipps--M.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-C4w4nGx8.js","assets/chunks/harness-version-label-Dktch7q0.js","assets/chunks/guard-repair-control-Q2iQkdRk.js","assets/chunks/settings-workspace-DNx7qJQH.js","assets/chunks/integrations-workspace-DELBFSAj.js","assets/chunks/folder-picker-CR_QiE1K.js","assets/chunks/vault-workspace-Bh7JrROJ.js","assets/chunks/extensions-workspace-tnxiNiiI.js","assets/chunks/app-detail-workspace-ie46CL6M.js","assets/chunks/harness-action-errors-EoKarro9.js","assets/chunks/supply-chain-hub-workspace-rA5AoRab.js","assets/chunks/policy-workspace-page-Dbb6D0FY.js","assets/chunks/about-workspace-DUU_3aid.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-maR1U0Do.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-workspace-ltEETOMD.js","assets/chunks/app-catalog-QY0PYv0B.js","assets/chunks/connect-guard-cloud-button-BX0XeV-7.js","assets/chunks/index-so4A_ymv.js","assets/chunks/home-dashboard-B239h_S9.js","assets/chunks/home-protection-module-8V2qrXQl.js","assets/chunks/supply-chain-protection-stats-Dipps--M.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-C4w4nGx8.js","assets/chunks/harness-version-label-Dktch7q0.js","assets/chunks/guard-repair-control-Q2iQkdRk.js","assets/chunks/settings-workspace-B6dtfGJU.js","assets/chunks/integrations-workspace-BgaPsnkQ.js","assets/chunks/folder-picker-CR_QiE1K.js","assets/chunks/vault-workspace-Bh7JrROJ.js","assets/chunks/extensions-workspace-CZXDLw2H.js","assets/chunks/app-detail-workspace-ie46CL6M.js","assets/chunks/harness-action-errors-EoKarro9.js","assets/chunks/supply-chain-hub-workspace-rA5AoRab.js","assets/chunks/policy-workspace-page-Dbb6D0FY.js","assets/chunks/about-workspace-DUU_3aid.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -14970,6 +14970,9 @@ function browserCapabilityLabel(category) {
   };
   return labels[category] ?? category.replace(/^browser_/, "").replaceAll("_", " ");
 }
+function browserCategoryReadsOnly(category) {
+  return category === "browser_navigation" || category === "browser_inspection";
+}
 function browserVerbLabel(verb) {
   if (!nonEmpty$1(verb)) return "This action";
   const labels = {
@@ -15014,9 +15017,16 @@ function temporaryMcpExpiryLabel(duration, now2 = /* @__PURE__ */ new Date()) {
     timeStyle: "short"
   }).format(new Date(now2.getTime() + milliseconds));
 }
+function summaryCoverage(options, target2) {
+  if (target2 === DURABLE_TARGET) return browserVerbLabel(options.verb);
+  if (target2 === "session-site" && browserCategoryReadsOnly(options.category)) return "Open and read pages";
+  if (target2 === "server" || target2 === "site" || target2 === "site-group" || target2 === "session-site") {
+    return "Routine tools";
+  }
+  return browserCapabilityLabel(options.category);
+}
 function temporaryMcpSummary(options, target2, duration) {
-  const coverage = target2 === DURABLE_TARGET ? browserVerbLabel(options.verb) : target2 === "server" || target2 === "site" || target2 === "site-group" || target2 === "session-site" ? "Routine tools" : browserCapabilityLabel(options.category);
-  return ["Allow", options.server_name, coverage, options.target_label, temporaryMcpDurationLabel(duration)].filter(nonEmpty$1).join(" · ");
+  return ["Allow", options.server_name, summaryCoverage(options, target2), options.target_label, temporaryMcpDurationLabel(duration)].filter(nonEmpty$1).join(" · ");
 }
 function buildTemporaryMcpResolutionFields(options, target2, duration, persistExactAction = false) {
   if (persistExactAction || options === null || duration === "once" || !options.allowed_targets.includes(target2) || !temporaryMcpDurationsFor(options, target2).includes(duration)) {
@@ -15060,8 +15070,49 @@ function driverArguments(input, harness, mcpServer = null) {
   const identified = (mcpServer ?? "").trim() !== "" || named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS);
   return inner !== null && identified ? inner : input;
 }
+const STRICT_MARKS = /* @__PURE__ */ new Set(["secret_shaped", "outside_workspace"]);
+function countOrUndefined(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : void 0;
+}
+function parseCardFiles(detail) {
+  if (!Array.isArray(detail.files)) return {};
+  const files = [];
+  for (const entry of detail.files) {
+    const file = recordOf(entry);
+    if (file === null || typeof file.name !== "string" || file.name === "") continue;
+    const size = countOrUndefined(file.size);
+    const strict = typeof file.strict === "string" && STRICT_MARKS.has(file.strict) ? file.strict : void 0;
+    files.push({ name: file.name, ...size === void 0 ? {} : { size }, ...strict === void 0 ? {} : { strict } });
+  }
+  return {
+    files,
+    more_files: countOrUndefined(detail.more_files) ?? 0,
+    more_strict_files: countOrUndefined(detail.more_strict_files) ?? 0
+  };
+}
+function coreFiles(card) {
+  const files = card.detail.files ?? [];
+  if (files.length === 0) return null;
+  return {
+    direction: "sends",
+    files: files.map((file) => ({
+      ...split(file.name),
+      // Core read the file and its marking is the answer; a name that only looks like a key
+      // file in the workspace is not flagged.
+      looksSensitive: file.strict === "secret_shaped",
+      outside: file.strict === "outside_workspace",
+      size: file.size ?? null
+    })),
+    more: card.detail.more_files ?? 0,
+    moreSensitive: card.detail.more_strict_files ?? 0,
+    moreCut: 0,
+    core: true
+  };
+}
 function browserFiles(item, card) {
   if (card.verb !== "upload" && card.verb !== "download" || card.detail.input_masked) return null;
+  const listed = card.verb === "upload" ? coreFiles(card) : null;
+  if (listed !== null) return listed;
   const input = driverArguments(
     selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record,
     item.harness,
@@ -15574,7 +15625,8 @@ function parseBrowserCard(value) {
       element_preview: stringOrNull(detail.element_preview),
       input_kind: typeof inputKind === "string" && inputKind in INPUT_NOUNS ? inputKind : null,
       input_length: lengthOrNull(detail.input_length),
-      input_masked: detail.input_masked === true
+      input_masked: detail.input_masked === true,
+      ...parseCardFiles(detail)
     },
     risk_chips: [...new Set(chips)],
     provider_findings: parseProviderFindings(value.provider_findings),
@@ -22565,6 +22617,7 @@ async function submitAgentNetworkHookEffect(effect) {
     body: JSON.stringify(effect)
   });
   if (response.status === 409) throw new AgentNetworkContextApprovalStaleError();
+  if (response.status === 429) return "rate_limited";
   if (!response.ok) throw new Error(await requestErrorMessage(response, "Guard is waiting for relay confirmation."));
   return response.json();
 }
@@ -34073,6 +34126,22 @@ function harnessRow(value) {
     reissueRoundTrips: count$2(row.reissueRoundTrips ?? 0, "re-issues")
   };
 }
+function rungSide(value, label) {
+  const side = record$5(value, label);
+  return {
+    toolCalls: count$2(side.toolCalls, `${label} tool calls`),
+    asks: count$2(side.asks, `${label} asks`),
+    asksPerThousandToolCalls: rate(side.asksPerThousandToolCalls, `${label} ask rate`)
+  };
+}
+function byRung(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const split2 = value;
+  return {
+    sandboxOff: rungSide(split2.sandboxOff, "sandbox-off"),
+    sandboxOn: rungSide(split2.sandboxOn, "sandbox-on")
+  };
+}
 function normalizeFrictionMetrics(value) {
   const body = record$5(value, "payload");
   if (body.schema !== "guard-friction-metrics.v1" || body.status !== "ok") {
@@ -34094,6 +34163,7 @@ function normalizeFrictionMetrics(value) {
     asksPerThousandToolCalls: rate(summary.asksPerThousandToolCalls, "ask rate"),
     reissueRoundTrips: count$2(summary.reissueRoundTrips ?? 0, "re-issues"),
     harnesses: rows.slice(0, MAX_HARNESS_ROWS).map(harnessRow).filter((row) => row !== null),
+    byRung: byRung(inWindow.byRung),
     containedRuns: {
       finished: count$2(contained.finished, "finished runs"),
       p50Ms: rate(duration.p50, "p50"),
@@ -34131,6 +34201,21 @@ function windowText(days) {
 }
 function rateText(rate2) {
   return rate2 === null ? "n/a" : rate2.toLocaleString(void 0, { maximumFractionDigits: 1 });
+}
+function SandboxSplit(props) {
+  const sides = [
+    { label: "Sandbox off", side: props.split.sandboxOff },
+    { label: "Sandbox on", side: props.split.sandboxOn }
+  ];
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid gap-4 sm:grid-cols-2", children: sides.map(({ label, side }) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+    Metric,
+    {
+      label: `Asks per 1,000 tool calls, ${label.toLowerCase()}`,
+      value: rateText(side.asksPerThousandToolCalls),
+      detail: `${side.asks.toLocaleString()} asks over ${side.toolCalls.toLocaleString()} tool calls`
+    },
+    label
+  )) });
 }
 function HarnessTable(props) {
   const rows = props.metrics.harnesses.filter((row) => props.harness === null || row.harness === props.harness);
@@ -34228,6 +34313,7 @@ function FrictionMetricsPanel(props) {
           }
         )
       ] }),
+      metrics.byRung ? /* @__PURE__ */ jsxRuntimeExports.jsx(SandboxSplit, { split: metrics.byRung }) : null,
       /* @__PURE__ */ jsxRuntimeExports.jsx(HarnessTable, { metrics, harness: props.harness ?? null })
     ] }) : null
   ] });
@@ -34320,7 +34406,7 @@ function undoActivityKey(item) {
 function pathCountText(paths) {
   return `${paths.toLocaleString()} ${paths === 1 ? "file" : "files"}`;
 }
-function formatBytes(bytes2) {
+function formatBytes$1(bytes2) {
   if (bytes2 < 1024) return `${bytes2} B`;
   if (bytes2 < 1024 * 1024) return `${(bytes2 / 1024).toFixed(1)} KB`;
   return `${(bytes2 / (1024 * 1024)).toFixed(1)} MB`;
@@ -34449,7 +34535,7 @@ function CallRow(props) {
         " · ",
         pathCountText(call.paths),
         " · ",
-        formatBytes(call.bytes),
+        formatBytes$1(call.bytes),
         " kept"
       ] })
     ] }),
@@ -37841,6 +37927,26 @@ function BrowserInputPreview({
     ] })
   ] });
 }
+function formatBytes(size) {
+  if (size < 1024) return `${size} ${size === 1 ? "byte" : "bytes"}`;
+  const units = ["KB", "MB", "GB"];
+  let value = size / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
+}
+function moreSensitiveText(files) {
+  const one = files.moreSensitive === 1;
+  if (files.core) {
+    const subject2 = one ? "One of them is" : `${files.moreSensitive} of them are`;
+    return `${subject2} a key or sign-in file, or outside the workspace`;
+  }
+  const subject = one ? "One of them looks" : `${files.moreSensitive} of them look`;
+  return `${subject} like a key or sign-in file`;
+}
 function BrowserFileRow({ files }) {
   const icon2 = files.direction === "sends" ? HiMiniDocumentArrowUp : HiMiniDocumentArrowDown;
   return /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: icon2, label: FILE_LABELS[files.direction], children: /* @__PURE__ */ jsxRuntimeExports.jsxs("ul", { className: "flex min-w-0 flex-col gap-1", "data-browser-files": files.direction, children: [
@@ -37850,6 +37956,8 @@ function BrowserFileRow({ files }) {
         "in ",
         escapeBidi(file.folder)
       ] }),
+      typeof file.size === "number" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-xs text-brand-dark/60", "data-browser-file-size": "", children: formatBytes(file.size) }),
+      file.outside && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-outside": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "danger", children: "Outside the workspace" }) }),
       file.cut && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-cut": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Path may be cut short. The real name may differ." }) }),
       file.looksSensitive && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "danger", children: "Looks like a key or sign-in file" }) })
     ] }, `${index}:${file.name}`)),
@@ -37858,10 +37966,7 @@ function BrowserFileRow({ files }) {
       files.more,
       " more ",
       files.more === 1 ? "file" : "files",
-      files.moreSensitive > 0 && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Flag, { tone: "danger", children: [
-        files.moreSensitive === 1 ? "One of them looks" : `${files.moreSensitive} of them look`,
-        " like a key or sign-in file"
-      ] }) }),
+      files.moreSensitive > 0 && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "danger", children: moreSensitiveText(files) }) }),
       files.moreCut > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-cut": "", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Flag, { tone: "attention", children: [
         files.moreCut === 1 ? "One path" : `${files.moreCut} paths`,
         " may be cut short, so the real name may differ"
@@ -38405,7 +38510,9 @@ function listedChip(files) {
   return "download";
 }
 function sendsSecret(files) {
-  return files?.direction === "sends" && (files.moreSensitive > 0 || files.files.some((file) => file.looksSensitive));
+  if (files?.direction !== "sends") return false;
+  const pastShown = !files.core && files.moreSensitive > 0;
+  return pastShown || files.files.some((file) => file.looksSensitive);
 }
 function typesPassword(card) {
   return card.verb === "type" && card.risk_chips.includes("password_field");
@@ -41052,6 +41159,9 @@ function targetDescription(target2, category) {
     case "site-group":
       return "Routine calls on this site and the sites grouped with it, from this browser driver.";
     case "session-site":
+      if (browserCategoryReadsOnly(category)) {
+        return "Opening and reading this site in the current browser session only. Clicking and typing there ask first.";
+      }
       return "Routine calls on this site in the current browser session only.";
     case "site-verb":
       return "This one action on this site, from this browser driver in this kind of browser profile, until you remove it. Secrets, payments and every other action still ask.";
@@ -47210,14 +47320,14 @@ function NetworkUnavailable({ alphaEligible, onNavigate }) {
 }
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-maR1U0Do.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-DZrACIJC.js"), true ? __vite__mapDeps([5,6,7,4,8]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
-const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-CH_k-nxD.js"), true ? __vite__mapDeps([9,10,11,12,13,14,6]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
+const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-ltEETOMD.js"), true ? __vite__mapDeps([5,6,7,4,8]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
+const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-B239h_S9.js"), true ? __vite__mapDeps([9,10,11,12,13,14,6]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
 const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-C4w4nGx8.js"), true ? __vite__mapDeps([15,16,7,6,17]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-DNx7qJQH.js"), true ? __vite__mapDeps([18,17,6,8,19,7,20,2,12]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-B6dtfGJU.js"), true ? __vite__mapDeps([18,17,6,8,19,7,20,2,12]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-Bh7JrROJ.js"), true ? __vite__mapDeps([21,13]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-tnxiNiiI.js"), true ? __vite__mapDeps([22,19,13]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-CZXDLw2H.js"), true ? __vite__mapDeps([22,19,13]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
 const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-ie46CL6M.js"), true ? __vite__mapDeps([23,24,16]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
 const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-BM0qcBjs.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));
@@ -48292,7 +48402,7 @@ export {
   updateAgentNetworkAgent as $,
   ActionButton as A,
   Badge as B,
-  normalizeHarnessSlug as C,
+  updateAgentNetworkContextProposal as C,
   isConnectableAppHarness as D,
   registerAgentNetworkAgent as E,
   lazyWorkspace as F,
@@ -48767,6 +48877,6 @@ export {
   submitAgentNetworkHookEffect as v,
   AgentNetworkContextApprovalStaleError as w,
   fetchSettings as x,
-  previewAgentNetworkContext as y,
-  updateAgentNetworkContextProposal as z
+  normalizeHarnessSlug as y,
+  previewAgentNetworkContext as z
 };

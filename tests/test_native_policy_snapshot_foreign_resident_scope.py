@@ -13,6 +13,8 @@ from codex_plugin_scanner.guard.native_policy_snapshot_publisher import (
 )
 from codex_plugin_scanner.guard.store import GuardStore
 
+from .native_resident_confirmation_support import resident_confirmed
+
 LIVE_DIGEST = "1234567890abcdef" + "0" * 48
 LIVE_SCOPE = "resident-v3-1234567890abcdef"
 FOREIGN_SCOPE = "resident-v3-fedcba0987654321"
@@ -52,8 +54,13 @@ def test_foreign_scope_generation_does_not_outrank_the_acknowledging_resident(pu
     generation(publisher, LIVE_SCOPE, 1)
     generation(publisher, FOREIGN_SCOPE, 9)
     observed = publisher._current_resident_fingerprint()
-    accepted = publisher._confirm_resident_fingerprint(before, observed, 1, publisher._resident_directory_fingerprint())
-    assert accepted == observed
+    assert resident_confirmed(
+        publisher.guard_home,
+        before=before,
+        observed=observed,
+        resident_generation=1,
+        directory=publisher._resident_directory_fingerprint(),
+    )
 
 
 def test_live_scope_restart_still_changes_the_resident_paths(publisher):
@@ -70,7 +77,13 @@ def test_a_new_or_removed_scope_still_changes_the_resident_paths(publisher):
     after = publisher._current_resident_fingerprint()
     assert not _same_resident_paths(before, after)
     (publisher.guard_home / "native-runtime" / FOREIGN_SCOPE).rmdir()
-    assert not publisher._resident_paths_match(after)
+    assert not resident_confirmed(
+        publisher.guard_home,
+        before=after,
+        observed=after,
+        resident_generation=1,
+        directory=publisher._resident_directory_fingerprint(),
+    )
 
 
 def test_unknown_runtime_observes_every_scope(publisher):

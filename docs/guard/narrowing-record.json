@@ -1,0 +1,5 @@
+{
+  "schema": "hol.guard-gauntlet.narrowing-record.v1",
+  "note": "One entry for each stop the silent-sandbox program narrowed. A rule with no entry stays as wide as it is. See the narrowing-record section of docs/guard/contained-entry.md.",
+  "entries": []
+}

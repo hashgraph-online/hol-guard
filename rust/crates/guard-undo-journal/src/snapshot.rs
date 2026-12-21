@@ -243,10 +243,19 @@ impl Snapshot {
     /// the run changed. `None` when it changed nothing. Settling never holds:
     /// the run has already happened, so an entry this walk cannot judge is
     /// kept. When settling fails, the full snapshot stays published. A walk
-    /// that could not read the whole root keeps the record provisional: what
-    /// it could not judge is still restorable, but not known to be changed.
-    pub fn settle(mut self) -> Result<Option<String>> {
+    /// that could not read the whole root keeps its record provisional,
+    /// including an empty record when every captured entry was judged
+    /// unchanged. An unobserved new path cannot be restored as absent.
+    pub fn settle(self) -> Result<Option<String>> {
         let (now, complete) = self.current();
+        self.settle_against(now, complete)
+    }
+
+    fn settle_against(
+        mut self,
+        now: HashMap<Vec<u8>, Mark>,
+        complete: bool,
+    ) -> Result<Option<String>> {
         if !complete {
             self.writer.keep_provisional();
         }
@@ -311,14 +320,15 @@ impl Snapshot {
         let session = writer.session_dir();
         let call = writer.commit()?;
         if call.is_some() {
-            // Only once the trimmed record is in place, and no restore that
-            // planned from the full snapshot is still applying it: until then
-            // that snapshot names these copies.
-            for blob in drop_blobs {
-                let _ = trees::prune_file(&blobs_dir, &blob);
-            }
-            for tree in drop_trees {
-                trees::discard_dir(&tree, &session);
+            // No restore that planned from the full snapshot is still
+            // applying it. Also make the replacement record durable before
+            // removing copies that the old record would need after a crash.
+            if remove_trimmed_blobs(&blobs_dir, &drop_blobs, |dir| {
+                std::fs::File::open(dir)?.sync_all()
+            }) {
+                for tree in drop_trees {
+                    trees::discard_dir(&tree, &session);
+                }
             }
         }
         drop(gate);
@@ -414,6 +424,26 @@ fn walk(
         }
     }
     Ok(())
+}
+
+/// The old record may survive a failed directory sync after a rename. Keep
+/// the old copies in that case; expiry can reclaim them with the call. The
+/// record's atomic logical replacement has already succeeded.
+fn remove_trimmed_blobs(
+    blobs: &Path,
+    names: &[String],
+    sync_record_dir: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> bool {
+    let Some(dir) = blobs.parent() else {
+        return false;
+    };
+    if sync_record_dir(dir).is_err() {
+        return false;
+    }
+    for name in names {
+        let _ = trees::prune_file(blobs, name);
+    }
+    true
 }
 
 #[cfg(test)]

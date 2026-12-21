@@ -4,6 +4,27 @@ import { defaultSettingsPayload, freeStateSnapshot } from "./fixture-states";
 import { enrollFixture, openNetwork, runtimeId } from "./network-enrollment-fixtures";
 import { PROTECTION_CHECK_IDS } from "../src/protection-health";
 
+test("device history shows recent decisions first and reveals full references on demand", async ({ page }) => {
+  const { openTab } = await openNetwork(page);
+  const items = Array.from({ length: 26 }, (_, i) => ({
+    event_id: String(i), at: "2026-01-01T01:00:00Z", target_digest: "a".repeat(64),
+    action: "context_send", outcome: i ? "cancelled" : "approved",
+  }));
+  await page.route("**/agent-network/audit", route => route.fulfill({ json: { items, recovery_required: false } }));
+  await openTab("Audit");
+  await expect(page.getByText("Cancelled before sending")).toHaveCount(25);
+  await expect(page.getByText("Approved for sending")).toHaveCount(0);
+  await page.getByRole("button", { name: "Show older decisions" }).press("Enter");
+  const oldest = page.getByRole("listitem").filter({ hasText: "Approved for sending" });
+  await expect(oldest.locator("code")).toBeHidden();
+  await oldest.locator("summary").press("Enter");
+  await expect(oldest.locator("code")).toHaveText("a".repeat(64));
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 812 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+});
+
 test("device selection and removal stay scoped when session discovery is unavailable", async ({ page }) => {
   const { openTab } = await openNetwork(page);
   const networks = ["Design", "Research"].map((display_name, i) => ({
@@ -105,10 +126,11 @@ for (const gated of [false, true]) test("a closed app can open a private project
   await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
   const open = page.getByRole("button", { name: "Add an agent" });
   await open.click();
-  await page.getByRole("combobox", { name: "Choose your app" }).selectOption("codex");
   const add = page.getByRole("button", { name: "Add Codex", exact: true });
-  await add.click();
+  await add.press("Enter");
   await expect(page.getByText("Added here", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Codex", exact: true })).toBeFocused();
+  await expect(add).toHaveCount(0);
   await page.reload();
   await open.click();
   const setup = page.getByRole("button", { name: "Set up a project for Codex" });

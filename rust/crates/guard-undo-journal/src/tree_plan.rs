@@ -12,7 +12,6 @@
 use std::collections::{HashMap, HashSet};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
-use nix::dir::Dir;
 use nix::fcntl::{openat, OFlag, AT_FDCWD};
 use nix::sys::stat::{fstat, Mode};
 
@@ -210,16 +209,13 @@ fn verify_directory(
             "a staging clone differs from its capture plan",
         ));
     }
-    let dup = nix::unistd::dup(dir.as_fd()).map_err(unavailable("cannot read a staging clone"))?;
-    let mut listing = Dir::from_fd(dup).map_err(unavailable("cannot read a staging clone"))?;
+    // The listing is closed before any child is opened, so verification holds
+    // one descriptor per level, as the capture walk does.
+    let names = crate::capture::list(dir)?;
     let mut count = 0;
-    for entry in listing.iter() {
+    for leaf in &names {
         capture.check_time()?;
-        let entry = entry.map_err(unavailable("cannot read a staging clone"))?;
-        let leaf = entry.file_name().to_bytes();
-        if leaf == b"." || leaf == b".." {
-            continue;
-        }
+        let leaf = leaf.as_slice();
         let mut path = prefix.to_vec();
         if !path.is_empty() {
             path.push(b'/');

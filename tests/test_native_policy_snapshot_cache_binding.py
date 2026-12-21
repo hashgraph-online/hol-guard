@@ -27,6 +27,7 @@ from codex_plugin_scanner.guard.native_policy_snapshot_constants import (
     POLICY_SNAPSHOT_AUTHORITY_SCHEMA,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.python_oracles.native_harness_postures import write_harness_postures_sidecar
 
 from .native_policy_snapshot_test_fixtures import _config
 
@@ -242,23 +243,17 @@ def test_prepare_workspace_policy_rejects_expired_resident_authority(
 ) -> None:
     guard_home = tmp_path / "guard-home"
     master = b"e" * 32
-    future_ms = int(time.time() * 1_000) + 60_000
+    expired_ms = int(time.time() * 1_000) - 60_000
     snapshot = native_policy_snapshot_v3(
         config=_config(),
         guard_home=guard_home,
         runtime_identity="a" * 64,
         rule_digest="b" * 64,
         policy_integrity_key=master,
-        issued_at_ms=future_ms,
-        expires_at_ms=future_ms + 60_000,
+        issued_at_ms=expired_ms - 60_000,
+        expires_at_ms=expired_ms,
     )
     _write_resident_authority(guard_home, snapshot, master)
-    expires_at_ms = snapshot["expires_at_ms"]
-    assert isinstance(expires_at_ms, int)
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.native_policy_snapshot_acked.time.time",
-        lambda: (expires_at_ms / 1_000) + 1,
-    )
     worker = _ready_worker(guard_home, master, monkeypatch)
     assert worker.prepare_workspace_policy(tmp_path / "workspace") is None
 
@@ -350,9 +345,19 @@ def test_prepare_workspace_policy_binds_resident_authority_without_publishing(
         publisher=_PoisonPublisher(),
         publish_native_policy=False,
     )
+    generation = snapshot["generation"]
+    digest = snapshot["policy_digest"]
+    assert isinstance(generation, int) and isinstance(digest, str)
+    write_harness_postures_sidecar(
+        worker.store,
+        generation=generation,
+        policy_digest=digest,
+        postures={"codex": "extra_careful"},
+    )
     binding = worker.prepare_workspace_policy(tmp_path / "workspace")
     assert binding is not None
-    assert binding["generation"] == snapshot["generation"]
+    assert binding["generation"] == generation
+    assert binding["harness_postures"] == {"codex": "extra_careful"}
 
 
 def test_prepare_workspace_policy_rejects_out_of_range_generation_floor(
@@ -392,8 +397,9 @@ def test_acked_snapshot_binding_fails_closed_when_secret_material_load_raises(
 
 
 @pytest.mark.parametrize("binding", [{"generation": 5, "mode": "enforce"}, None])
-def test_acked_snapshot_binding_uses_the_native_reader_when_advertised(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, binding: dict[str, object] | None
+@pytest.mark.parametrize("selected_has_reader", [True, False])
+def test_acked_snapshot_binding_uses_the_advertised_rust_reader(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, binding: dict[str, object] | None, selected_has_reader: bool
 ) -> None:
     monkeypatch.chdir(tmp_path)
     runtime = tmp_path / "runtime"
@@ -407,7 +413,14 @@ def test_acked_snapshot_binding_uses_the_native_reader_when_advertised(
         guard_home=Path("guard-home"),
         _policy_integrity_secret_material=lambda **_kwargs: (b"x" * 32, "fixture"),
     )
-    monkeypatch.setattr(acked_reader, "native_runtime_status", lambda **_kwargs: status)
+    legacy_status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=tmp_path / "earlier-runtime"),
+        capabilities=SimpleNamespace(features=()),
+    )
+    selected = status if selected_has_reader else legacy_status
+    monkeypatch.setattr(acked_reader, "native_runtime_status", lambda **_kwargs: selected)
     monkeypatch.setattr(acked_reader, "time", SimpleNamespace(monotonic=lambda: 1.0))
     deadline = 2.0
 
@@ -426,11 +439,13 @@ def test_acked_snapshot_binding_uses_the_native_reader_when_advertised(
         )
         return _canonical_json_bytes_v3(binding).decode()
 
-    def legacy(*_args, **_kwargs):
-        pytest.fail("The legacy reader ran after the native feature was selected")
+    def bundled(*, deadline_monotonic: float) -> object:
+        assert not selected_has_reader
+        assert deadline_monotonic == deadline
+        return status
 
     monkeypatch.setattr(acked_reader, "_run_native_process", native)
-    monkeypatch.setattr(acked_reader, "_read_legacy_acked_binding", legacy)
+    monkeypatch.setattr(acked_reader, "native_bundled_helper_status", bundled)
     token = LIBRARY_CALL_DEADLINE.set(deadline)
     try:
         assert acked_snapshot_binding_for_store(store) == binding

@@ -68,6 +68,10 @@ class ResidentEvidenceUnavailableError(RuntimeError):
     reason: str = "resident_evidence_client_unavailable"
 
 
+class _BoundWriterRefusalError(ResidentEvidenceUnavailableError):
+    """A verified writer reply is terminal even if its code resembles a local refusal."""
+
+
 class _PostToolEdgeRequestTooLargeError(ResidentEvidenceUnavailableError):
     reason = "resident_evidence_client_post_tool_edge_request_too_large"
 
@@ -233,7 +237,10 @@ class ResidentEvidenceClient:
         if isinstance(code, str) and code.startswith(_STORE_CODE_PREFIX):
             _raise_for_code(code, payload)
         named = code if isinstance(code, str) and _CODE.fullmatch(code) else "unavailable"
-        raise _unavailable(f"resident_evidence_client_{named}")
+        reason = f"resident_evidence_client_{named}"
+        refusal = _BoundWriterRefusalError(f"Resident evidence client unavailable ({reason}).")
+        refusal.reason = reason
+        raise refusal
 
     def start(self) -> bool:
         """Build the resident's writer for this home before a hook needs it.
