@@ -13,9 +13,14 @@ const DAY_SECONDS: i64 = 24 * 60 * 60;
 
 /// Words that name more than one commit on their own.
 const PLURAL: [&str; 2] = ["commits", "pushes"];
-/// Words after which "commits" is a verb: "a teammate commits one fix".
+/// Words after which "commits" is a verb: "a teammate commits one fix",
+/// unless one of [`NOUN`] comes before it: "the commits this morning".
 const OBJECT: [&str; 9] = [
     "a", "an", "one", "the", "this", "that", "my", "our", "their",
+];
+/// Words before "commits" or "pushes" that make it a noun.
+const NOUN: [&str; 12] = [
+    "the", "these", "those", "recent", "new", "last", "latest", "some", "my", "our", "their", "his",
 ];
 /// Words for pushing, after which "several times" counts pushes.
 const PUSHED: [&str; 3] = ["pushed", "committed", "merged"];
@@ -32,11 +37,17 @@ pub(super) fn several(prompt: &str) -> bool {
         .filter(|word| !word.is_empty())
         .collect();
     let next = |at: usize| words.get(at + 1).copied().unwrap_or("");
+    let back = |at: usize, by: usize| at.checked_sub(by).map_or("", |at| words[at]);
+    // "pushed several times" or "pushed a few times".
+    let pushed = |at: usize| {
+        PUSHED.contains(&back(at, 1))
+            || (matches!(back(at, 1), "a" | "an") && PUSHED.contains(&back(at, 2)))
+    };
     (words.iter().enumerate()).any(|(at, word)| {
-        (PLURAL.contains(word) && !OBJECT.contains(&next(at)))
+        (PLURAL.contains(word) && (!OBJECT.contains(&next(at)) || NOUN.contains(&back(at, 1))))
             || (SEVERAL.contains(word)
                 && ((words[at + 1..].iter().take(2)).any(|next| COUNTED.contains(next))
-                    || (next(at) == "times" && at > 0 && PUSHED.contains(&words[at - 1]))))
+                    || (next(at) == "times" && pushed(at))))
     })
 }
 
