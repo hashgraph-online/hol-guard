@@ -93,6 +93,17 @@ fn grantable(language: Language, operand: &str, workspace: &Path) -> Option<Path
 }
 
 fn grantable_file(operand: &str, workspace: &Path) -> Option<PathBuf> {
+    grantable_within(operand, workspace, MAX_SCRIPT_BYTES)
+}
+
+/// The canonical file behind `operand` when the sandbox may read it as data
+/// a granted script is handed. The screen is the script's own, except that
+/// data is never read here, so its size is not bounded.
+pub(super) fn grantable_data(operand: &str, workspace: &Path) -> Option<PathBuf> {
+    grantable_within(operand, workspace, u64::MAX)
+}
+
+fn grantable_within(operand: &str, workspace: &Path, max_bytes: u64) -> Option<PathBuf> {
     if operand.contains(['$', '~', '`', '*', '?', '[', '\\', '\n']) {
         return None;
     }
@@ -110,7 +121,7 @@ fn grantable_file(operand: &str, workspace: &Path) -> Option<PathBuf> {
     // The leaf itself may not be a link: a swap after the check would point
     // the grant's name at another file.
     let metadata = std::fs::symlink_metadata(lexical).ok()?;
-    if !metadata.file_type().is_file() || metadata.len() > MAX_SCRIPT_BYTES {
+    if !metadata.file_type().is_file() || metadata.len() > max_bytes {
         return None;
     }
     let canonical = std::fs::canonicalize(lexical).ok()?;

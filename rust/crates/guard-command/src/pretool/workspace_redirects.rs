@@ -209,6 +209,13 @@ pub(crate) fn contained_shape(raw: &str, projected: &str, workspace: &Path) -> O
     })
     .ok()?;
     let mut shape = crate::pretool::command_shape(&model, workspace, Some(projected))?;
+    // Stripping the redirects drops the files they feed an outside script;
+    // the sandbox reads them as the raw text does.
+    for (_, path) in crate::pretool::workspace_contained::script_inputs(raw, projected, workspace) {
+        if !shape.read_files.contains(&path) {
+            shape.read_files.push(path);
+        }
+    }
     let Some((start, end)) = shape.init_span else {
         return Some(shape);
     };
@@ -335,7 +342,11 @@ pub(super) fn contained(
     let workspace = admitted?;
     // A redirect aimed outside the workspace is not workspace work: the
     // sandbox would only refuse the write, so it keeps its review.
-    if crate::pretool::workspace_contained::redirect_leaves(command, &workspace) {
+    // A file fed to an outside script is read-granted by its shape, and a
+    // file the command also writes is never one of them.
+    let inputs = crate::pretool::workspace_contained::script_inputs(command, &stripped, &workspace);
+    let fed: Vec<&str> = inputs.iter().map(|(operand, _)| operand.as_str()).collect();
+    if crate::pretool::workspace_contained::redirect_leaves(command, &workspace, &fed) {
         return None;
     }
     // A projection that earns a plain allow runs in the sandbox too: the

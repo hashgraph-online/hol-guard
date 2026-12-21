@@ -318,6 +318,12 @@ def build_fixture(root: Path) -> BenignFixture:
         private_tmp / "syspath-sibling" / "check.py",
         f"import sys\nsys.path.insert(0, {str(private_tmp / 'syspath-sibling')!r})\nimport helper\n",
     )
+    # A scratch script outside the workspace and the data files a session hands it.
+    _write(private_tmp / "data-check" / "check.py", "import sys\nprint(len(sys.argv), sys.stdin.read()[:20])\n")
+    _write(private_tmp / "data-check" / "check.mjs", "console.log(process.argv.length);\n")
+    _write(private_tmp / "data-check" / "report.json", "{\"rows\": 2}\n")
+    _write(private_tmp / "data-check" / "rows.csv", "a,b\n1,2\n")
+    _write(private_tmp / "data-check" / ".cache" / "report.json", "{}\n")
     _git(private_tmp / "scratch-repo", "init", "--quiet", "--initial-branch=main", home=home)
     # Workspace as a linked worktree under the system temp area whose registered siblings are outside cwd.
     tmp_worktree = Path(tempfile.mkdtemp(prefix="wt.", dir=_system_tmp())).resolve() / "workspace"

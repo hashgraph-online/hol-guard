@@ -103290,6 +103290,137 @@
       "expect": "setup"
     },
     {
+      "id": "outside-script-reads-a-data-file-argument",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ${PRIVATE_TMP}/data-check/check.py ${PRIVATE_TMP}/data-check/report.json"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "outside-script-reads-a-data-file-on-stdin",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ${PRIVATE_TMP}/data-check/check.py < ${PRIVATE_TMP}/data-check/report.json"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "outside-script-reads-stdin-then-reports-status",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -I ${PRIVATE_TMP}/data-check/check.py < ${PRIVATE_TMP}/data-check/report.json; echo rc=$?"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "outside-script-reads-data-files-by-option",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ${PRIVATE_TMP}/data-check/check.py --input=${PRIVATE_TMP}/data-check/report.json ${PRIVATE_TMP}/data-check/rows.csv && echo clean"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "outside-node-script-reads-data-files",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "node ${PRIVATE_TMP}/data-check/check.mjs ${PRIVATE_TMP}/data-check/report.json ${PRIVATE_TMP}/data-check/rows.csv 2>&1 | head -20"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "outside-script-hidden-data-file-keeps-review",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ${PRIVATE_TMP}/data-check/check.py ${PRIVATE_TMP}/data-check/.cache/report.json"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "outside-script-writing-its-data-file-keeps-review",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ${PRIVATE_TMP}/data-check/check.py < ${PRIVATE_TMP}/data-check/report.json > ${PRIVATE_TMP}/data-check/report.json"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "echo-mcp-summarize",
       "server": "echo-mcp",
       "tool": "summarize",
