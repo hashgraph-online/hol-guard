@@ -58,10 +58,19 @@ for (const gated of [false, true]) test("a closed app can open a private project
   const result = (result: unknown) => ({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result } });
   let stale = true;
   let revoked = false;
+  let removals = 0;
+  await page.route("**/v1/context-assistance/workspace-access", route => {
+    expect(route.request().postDataJSON().input).toEqual({ action: "revoke", scope_id: scope.scope_id });
+    expect(revoked).toBe(true);
+    removals++;
+    revoked = false;
+    return route.fulfill(result({ revoked: true, scope_id: scope.scope_id }));
+  });
   await page.route("**/v1/context-assistance/workspace", route => route.fulfill(result({
     scopes: grants.length ? [revoked ? { ...scope, revoked: true } : stale ? { ...scope, app: "cursor" } : scope] : [],
   })));
   await page.route("**/v1/context-assistance/workspace-grant", route => {
+    if (revoked) return route.fulfill({ status: 409, json: { code: "context_scope_denied" } });
     if (gated && route.request().postDataJSON().approval_password !== "fixture valid") {
       return route.fulfill({ status: 403, json: { error: "approval_gate_denied", message: "Try your approval again." } });
     }
@@ -145,7 +154,11 @@ for (const gated of [false, true]) test("a closed app can open a private project
     await refresh.click();
     await expect(page.getByText(workspace, { exact: true })).toBeVisible();
     expect(grants).toHaveLength(1);
-    revoked = false;
+    expect(removals).toBe(0);
+    await page.getByRole("button", { name: "Remove inactive entry" }).click();
+    await expect(page.getByRole("button", { name: "Use project for Codex" })).toBeEnabled();
+    expect(removals).toBe(1);
+    expect(grants).toHaveLength(1);
     await page.getByRole("button", { name: "Use project for Codex" }).click();
     await expect(refresh).toBeVisible();
   }

@@ -1,10 +1,11 @@
-import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, f as fetchContextAssistance, x as fetchSettings, c1 as grantContextWorkspace, l as listContextWorkspaces, c3 as ContextAssistanceApiError } from "../guard-dashboard.js";
+import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, f as fetchContextAssistance, x as fetchSettings, l as listContextWorkspaces, cd as manageContextWorkspace, c1 as grantContextWorkspace, c3 as ContextAssistanceApiError } from "../guard-dashboard.js";
 import { F as FolderPickerDialog } from "./folder-picker-CR_QiE1K.js";
 function ProjectSetup({ app, name, settings, ready, refreshing }) {
   const request = reactExports.useRef(null);
   const restoreFocus = reactExports.useRef(false);
   const [gate, setGate] = reactExports.useState(null);
   const [step, setStep] = reactExports.useState("idle");
+  const [revokedId, setRevokedId] = reactExports.useState("");
   const [path, setPath] = reactExports.useState("");
   const [help, setHelp] = reactExports.useState("");
   const [proofError, setProofError] = reactExports.useState(null);
@@ -39,14 +40,35 @@ function ProjectSetup({ app, name, settings, ready, refreshing }) {
     setStep("idle");
   }
   const receipt = reactExports.useRef(null);
+  async function chooseFolder(folder) {
+    receipt.current = null;
+    setPath(folder);
+    setStep("checking");
+    request.current = new AbortController();
+    const { signal } = request.current;
+    try {
+      const scopes = await listContextWorkspaces(signal);
+      if (signal.aborted) return;
+      const old = scopes.find((s) => s.workspace === folder && s.app === app && s.revoked);
+      if (old) setRevokedId(old.scope_id);
+      setStep(old ? "revoked" : "review");
+    } catch {
+      if (!signal.aborted) setStep("unknown");
+    }
+  }
   async function save(proof) {
-    if (refreshing || !path || step !== "review" && step !== "proof" && step !== "unknown") return;
+    if (refreshing || !path || step !== "review" && step !== "proof" && step !== "unknown" && step !== "revoked") return;
     setProofError(null);
     setStep(step === "proof" ? "approving" : "saving");
     request.current = new AbortController();
     const { signal } = request.current;
     try {
-      if (step !== "unknown") {
+      if (step === "revoked") {
+        const current = await listContextWorkspaces(signal);
+        if (!signal.aborted && current.some((s) => s.scope_id === revokedId && s.revoked && s.workspace === path && s.app === app)) {
+          await manageContextWorkspace("revoke", revokedId, void 0, signal);
+        }
+      } else if (step !== "unknown") {
         receipt.current = null;
         receipt.current = await grantContextWorkspace(path, [], proof, signal, app);
       }
@@ -58,8 +80,10 @@ function ProjectSetup({ app, name, settings, ready, refreshing }) {
         ready(confirmed);
         return;
       }
-      if (step === "unknown" && !scopes.some((s) => !s.revoked && s.app === app && s.workspace === path)) {
-        setStep("review");
+      if (step === "unknown" || step === "revoked") {
+        const existing = scopes.find((s) => s.app === app && s.workspace === path);
+        if (existing?.revoked) setRevokedId(existing.scope_id);
+        setStep(!existing ? "review" : existing.revoked ? "revoked" : "unknown");
         return;
       }
     } catch (error) {
@@ -73,6 +97,16 @@ function ProjectSetup({ app, name, settings, ready, refreshing }) {
     setStep("unknown");
   }
   const label = "Use project for " + name;
+  if (step === "revoked") return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 py-2", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all font-semibold", dir: "auto", children: path }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
+      "Access for ",
+      name,
+      " ended. Remove its inactive entry to set up this folder again. This keeps your files and doesn’t grant new access."
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: refreshing, onClick: () => void save(), children: "Remove inactive entry" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: cancel, children: "Cancel project setup" })
+  ] });
   const detail = "This lets " + name + " use Guard’s safety facts for this folder. No files are selected. You review notes before sharing.";
   if (step === "unknown") return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t confirm project access. Check the project list before trying again." }),
@@ -133,10 +167,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing }) {
         open: step === "pick",
         initialPath: null,
         onCancel: cancel,
-        onChoose: (folder) => {
-          setPath(folder);
-          setStep("review");
-        }
+        onChoose: (folder) => void chooseFolder(folder)
       }
     )
   ] });

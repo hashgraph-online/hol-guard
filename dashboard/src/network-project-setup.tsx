@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { ContextAssistanceApiError, fetchContextAssistance } from "./context-assistance/api";
 import { FolderPickerDialog } from "./context-assistance/folder-picker";
-import { grantContextWorkspace, listContextWorkspaces, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
+import { grantContextWorkspace, listContextWorkspaces, manageContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { fetchSettings } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
@@ -14,7 +14,8 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing }:
   const request = useRef<AbortController | null>(null);
   const restoreFocus = useRef(false);
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig | null>(null);
-  const [step, setStep] = useState<"idle" | "checking" | "pick" | "review" | "proof" | "approving" | "saving" | "unknown">("idle");
+  const [step, setStep] = useState<"idle" | "checking" | "pick" | "review" | "proof" | "approving" | "saving" | "unknown" | "revoked">("idle");
+  const [revokedId, setRevokedId] = useState("");
   const [path, setPath] = useState("");
   const [help, setHelp] = useState("");
   const [proofError, setProofError] = useState<string | null>(null);
@@ -51,14 +52,36 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing }:
   }
 
   const receipt = useRef<ContextWorkspaceScope | null>(null);
+  async function chooseFolder(folder: string) {
+    receipt.current = null;
+    setPath(folder);
+    setStep("checking");
+    request.current = new AbortController();
+    const { signal } = request.current;
+    try {
+      const scopes = await listContextWorkspaces(signal);
+      if (signal.aborted) return;
+      const old = scopes.find(s => s.workspace === folder && s.app === app && s.revoked);
+      if (old) setRevokedId(old.scope_id);
+      setStep(old ? "revoked" : "review");
+    } catch {
+      if (!signal.aborted) setStep("unknown");
+    }
+  }
+
   async function save(proof?: ContextProof) {
-    if (refreshing || !path || (step !== "review" && step !== "proof" && step !== "unknown")) return;
+    if (refreshing || !path || (step !== "review" && step !== "proof" && step !== "unknown" && step !== "revoked")) return;
     setProofError(null);
     setStep(step === "proof" ? "approving" : "saving");
     request.current = new AbortController();
     const { signal } = request.current;
     try {
-      if (step !== "unknown") {
+      if (step === "revoked") {
+        const current = await listContextWorkspaces(signal);
+        if (!signal.aborted && current.some(s => s.scope_id === revokedId && s.revoked && s.workspace === path && s.app === app)) {
+          await manageContextWorkspace("revoke", revokedId, undefined, signal);
+        }
+      } else if (step !== "unknown") {
         receipt.current = null;
         receipt.current = await grantContextWorkspace(path, [], proof, signal, app);
       }
@@ -72,8 +95,10 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing }:
         ready(confirmed);
         return;
       }
-      if (step === "unknown" && !scopes.some(s => !s.revoked && s.app === app && s.workspace === path)) {
-        setStep("review");
+      if (step === "unknown" || step === "revoked") {
+        const existing = scopes.find(s => s.app === app && s.workspace === path);
+        if (existing?.revoked) setRevokedId(existing.scope_id);
+        setStep(!existing ? "review" : existing.revoked ? "revoked" : "unknown");
         return;
       }
     } catch (error) {
@@ -88,6 +113,12 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing }:
   }
 
   const label = "Use project for " + name;
+  if (step === "revoked") return <div className="space-y-2 py-2">
+    <p className="break-all font-semibold" dir="auto">{path}</p>
+    <p role="status">Access for {name} ended. Remove its inactive entry to set up this folder again. This keeps your files and doesn’t grant new access.</p>
+    <ActionButton disabled={refreshing} onClick={() => void save()}>Remove inactive entry</ActionButton>
+    <ActionButton variant="quiet" onClick={cancel}>Cancel project setup</ActionButton>
+  </div>;
   const detail = "This lets " + name + " use Guard’s safety facts for this folder. No files are selected. You review notes before sharing.";
   if (step === "unknown") return <div>
     <p role="alert">Couldn’t confirm project access. Check the project list before trying again.</p>
@@ -114,6 +145,6 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing }:
       {step === "checking" ? "Checking project access…" : "Set up a project for " + name}
     </ActionButton>
     <FolderPickerDialog open={step === "pick"} initialPath={null} onCancel={cancel}
-      onChoose={folder => { setPath(folder); setStep("review"); }} />
+      onChoose={folder => void chooseFolder(folder)} />
   </>;
 }
