@@ -52,6 +52,8 @@ The canonical remaining work is tracked in `docs/guard/rust-runtime-hardening-to
 
 ## Hook migration completion
 
+Closing the launcher or terminating the daemon immediately after a reply must give the Rust dispatcher a bounded opportunity to hand settled evidence to the resident. Verify this across restart without delaying the hook response or adding a test-only flush.
+
 Keep a single merge candidate until all hook work is complete. Include fixes for hosted failures in the next verified batch. Record which installed build each result covers and repeat the package checks after the last source change.
 
 Include legacy launcher compatibility in that candidate. Rust must order exact-command checks before containment outages. If the projection deadline expires, only an already completed recording-only Watch response without a custom block may survive.

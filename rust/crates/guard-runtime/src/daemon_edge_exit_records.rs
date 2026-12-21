@@ -16,9 +16,11 @@
 
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use super::super::lifecycle::{self, Details};
+use super::NativeReads;
 
 const EXITING: &str = "exiting";
 const START_FAILED: &str = "start_failed";
@@ -88,6 +90,18 @@ fn panic_location(file: &str, line: u32) -> String {
     format!("{name}:{line}")
 }
 
+/// The library frames evidence before the HTTP reply. Its dispatch thread
+/// must hand those frames to the resident before the daemon disappears.
+/// Never wait on the request path or indefinitely on an unavailable writer.
+pub(super) fn drain_settled(reads: &NativeReads) {
+    if let Some(config) = reads.config() {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while super::super::library::has_pending_evidence(&config) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
 /// Records `exiting` with reason `signal_term` when SIGTERM arrives, then
 /// lets the signal end the process as it always did.
 ///
@@ -96,7 +110,7 @@ fn panic_location(file: &str, line: u32) -> String {
 /// daemon starts any thread. Child processes do not inherit the block: the
 /// standard library clears the signal mask of every process it spawns.
 #[cfg(unix)]
-pub(super) fn record_termination(home: PathBuf) {
+pub(super) fn record_termination(home: PathBuf, reads: Arc<NativeReads>) {
     use nix::sys::signal::{raise, SigSet, Signal};
 
     let mut watched = SigSet::empty();
@@ -112,6 +126,7 @@ pub(super) fn record_termination(home: PathBuf) {
                 continue;
             };
             exiting(&home, "signal_term");
+            drain_settled(&reads);
             // The denial collector's log stream would outlive the resident.
             crate::contained_denial_collector::stop();
             // Delivered to this thread with it unblocked, the signal takes
@@ -127,7 +142,7 @@ pub(super) fn record_termination(home: PathBuf) {
 }
 
 #[cfg(not(unix))]
-pub(super) fn record_termination(_home: PathBuf) {}
+pub(super) fn record_termination(_home: PathBuf, _reads: Arc<NativeReads>) {}
 
 #[cfg(test)]
 mod tests {

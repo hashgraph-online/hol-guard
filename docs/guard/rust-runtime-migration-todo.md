@@ -4,6 +4,8 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 ## Hook migration completion
 
+- [ ] Recheck the installed shutdown probe after the Rust daemon drains pending submissions. At `99e02fc4bd`, the final tool after restart remained unconfirmed on macOS. Both current and earlier residents passed 271 focused checks each, and all 1,294 installed modules matched source. Those checks did not catch the missing confirmation. Require all three confirmed records and unchanged linked evidence without polling before shutdown.
+
 [PR #10628](https://github.com/hashgraph-online/hol-guard/pull/10628) merged at `9e37581716`. Combine the remaining hook changes and installed lifecycle verification in [PR #10707](https://github.com/hashgraph-online/hol-guard/pull/10707). Group migration and review fixes into locally tested commits and push them together to reduce hosted check runs. Verify the final candidate before merging.
 
 - [ ] Recheck the combined package after review fixes. Cover long workspace receipts, cold Windows directories, older Watch responses after review expiry, prompt and tool failure messages, evidence ordering after reply, descriptor cancellation and bounded ACK retirement with and without a consumer. Saturate the delivery queue and verify that replies proceed immediately and lost batches are reported without request data. Keep earlier results as historical evidence until this passes.

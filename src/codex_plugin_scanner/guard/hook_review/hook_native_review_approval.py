@@ -53,8 +53,7 @@ _LOGGER = logging.getLogger(__name__)
 def _policy_binding_failed(harness: str, guard_home: Path) -> dict[str, object]:
     return fail_closed_pre_tool(
         harness,
-        reason="HOL Guard could not bind this review to its native policy.",
-        reason_code="native_review_policy_binding_invalid",
+        **PAUSE_DELIVERY["failures"]["binding"],
         guard_home=guard_home,
     )
 
@@ -158,8 +157,7 @@ def pause_native_pre_tool_for_approval(
         require_review_time(deadline)
         return fail_closed_pre_tool(
             harness,
-            reason="HOL Guard could not confirm the native approval completion.",
-            reason_code="native_review_reuse_completion_unavailable",
+            **PAUSE_DELIVERY["failures"]["completion"],
             guard_home=guard_home,
             deadline=deadline,
         )
@@ -169,12 +167,15 @@ def pause_native_pre_tool_for_approval(
 
     if response is not None:
         return response
-    selected = {"saved_decision": saved, "custom_response": custom}.get(disposition)
+    steps = PAUSE_DELIVERY["steps"].get(disposition)
+    if not steps or (reuse is not None) != (steps[0] == "reuse"):
+        return _policy_binding_failed(harness, guard_home)
+    selected = {"saved": saved, "custom": custom}.get(steps[0])
     if selected is not None:
         return deliver(selected, pause_action=disposition)
     if reuse is not None:
         delivery = PAUSE_DELIVERY["reuse"].get(reuse)
-        if delivery is None or disposition != "reuse":
+        if delivery is None:
             return _policy_binding_failed(harness, guard_home)
         operation = delivery["operation"]
         if operation == "kept_for_retry":
@@ -191,12 +192,12 @@ def pause_native_pre_tool_for_approval(
             response or fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline),
             pause_action="reuse",
         )
-    if disposition == "containment":
+    if steps[0] == "containment":
         response = native_render_containment_review(harness, native_result, guard_home=guard_home, deadline=deadline)
         if response is not None:
             return response
         return fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
-    if disposition not in {"package_response", "queue"}:
+    if steps[-1] != "queue":
         return _policy_binding_failed(harness, guard_home)
     package_review = (
         native_package_review_response(
@@ -210,7 +211,7 @@ def pause_native_pre_tool_for_approval(
             home_dir=home_dir,
             deadline=deadline,
         )
-        if disposition == "package_response"
+        if steps[0] == "package"
         else None
     )
     if package_review is not None and package_review.response is not None:
