@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import re
 
 _MATCH_FEATURE = "native-contained-output-match-v1"
 _MATCH_COMMAND = "contained-output-match"
@@ -33,6 +34,11 @@ _MATCH_TIMEOUT_SECONDS = 70.0
 # The runtime refuses requests over 192 MiB and the input travels as base64,
 # a third larger, so a capture past this bound is refused here instead.
 _MATCH_INPUT_LIMIT = 128 * 1024 * 1024
+_CHAIN_REQUEST_LIMIT = 192 * 1024 * 1024
+# A string assembled from separate writes can contain adjacent surrogateescaped
+# bytes that together encode a valid scalar. Only those strings need the
+# exact UTF-8 roundtrip check before line cuts run over their byte encoding.
+_RECOMBINING_BYTES = re.compile(r"[\udcc2-\udcf4][\udc80-\udcbf]")
 # A matcher's output can outgrow its input (`-n` prefixes every line), so the
 # answer gets more room than the request.
 _MATCH_OUTPUT_LIMIT = 384 * 1024 * 1024
@@ -158,6 +164,16 @@ def _chain_supported(stages: tuple[Stage, ...]) -> bool:
     return matchers <= 1
 
 
+def _chain_request_fits(data_size: int, stages: tuple[Stage, ...]) -> bool:
+    # runtime_answer uses ASCII JSON. Each argument can expand to at most 12
+    # bytes per character (a UTF-16 surrogate pair) plus its quotes and comma.
+    # The 256-byte margin covers schema, field names, arrays and separators.
+    # Count the conservative bound without allocating another large wire.
+    metadata = 256 + sum(4 + 12 * len(word) for stage in stages for word in stage)
+    encoded_input = 4 * ((data_size + 2) // 3)
+    return metadata + encoded_input <= _CHAIN_REQUEST_LIMIT
+
+
 def _native_chain(text: str, stages: tuple[Stage, ...]) -> tuple[str, str, int] | None:
     from ..mdm.runtime_request import runtime_answer
     from ..native_process_stop_scope import native_process_stop_requested
@@ -168,7 +184,11 @@ def _native_chain(text: str, stages: tuple[Stage, ...]) -> tuple[str, str, int] 
         data = text.encode("utf-8", "surrogateescape")
     except UnicodeError:
         return None
-    if len(data) > _MATCH_INPUT_LIMIT:
+    if len(data) > _MATCH_INPUT_LIMIT or not _chain_request_fits(len(data), stages):
+        return None
+    if _RECOMBINING_BYTES.search(text) and data.decode("utf-8", "surrogateescape") != text:
+        # Python's line cuts see the original code points, not a newly decoded
+        # string. Keep that behavior before choosing a byte-native owner.
         return None
     unavailable = ("", "hol-guard: the output filter chain did not finish\n", 2)
     if native_process_stop_requested():

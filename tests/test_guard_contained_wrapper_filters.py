@@ -352,3 +352,38 @@ def test_large_or_multi_matcher_chain_preselects_compatibility(monkeypatch: pyte
     multi = (("grep", "a"), ("sort",))
     assert filters.apply_filters("a\n", multi) == ("a\n", "", 0)
     assert observed == [multi]
+
+
+def test_recombining_surrogateescaped_bytes_preselect_compatibility(monkeypatch: pytest.MonkeyPatch) -> None:
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Non-roundtripping text selected byte-native execution")
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", forbidden)
+    # Separate surrogateescaped bytes can be a real Unicode line ending once
+    # encoded together. Python's original string has no such line ending.
+    text = "\udcc2\udc85remaining"
+    assert text.encode("utf-8", "surrogateescape").decode("utf-8", "surrogateescape") != text
+    assert filters.apply_filters(text, (("head", "1"),)) == (text, "", 0)
+
+
+def test_oversize_chain_request_preselects_compatibility(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The complete capture plus serialized argument list can exceed the
+    # runtime's request cap even when the first head would shrink the input.
+    stages = (("head", "1"), ("grep", "fixture"))
+    monkeypatch.setattr(filters, "_CHAIN_REQUEST_LIMIT", 300)
+    assert not filters._chain_request_fits(40, stages)
+
+    def selected(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("An over-budget wire selected native execution")
+
+    observed: list[tuple[filters.Stage, ...]] = []
+
+    def compatibility(text: str, stages: tuple[filters.Stage, ...]) -> tuple[str, str, int]:
+        observed.append(stages)
+        return text, "", 0
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", selected)
+    monkeypatch.setattr(filters, "_apply_filters_compat", compatibility)
+    text = "fixture\n" + "x" * 32
+    assert filters.apply_filters(text, stages) == (text, "", 0)
+    assert observed == [stages]

@@ -72,6 +72,12 @@ def main() -> None:
             assert filters.apply_filters(text, stages) == expected
     assert len(observed) == len(cases)
 
+    # Non-roundtripping surrogateescape text belongs to Python's original
+    # code-point semantics, before native selection.
+    with patch.object(runtime_request, "runtime_answer", forbidden):
+        text = "\udcc2\udc85remaining"
+        assert filters.apply_filters(text, (("head", "1"),)) == (text, "", 0)
+
     # A failed selected response must never replay through compatibility.
     def refused(*args: Any, **kwargs: Any) -> None:
         assert args[0] == filters._CHAIN_FEATURE
