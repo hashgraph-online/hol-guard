@@ -510,8 +510,7 @@ def withholds_seeded_credential(task_id: str, row: dict[str, Any]) -> bool:
 FILE_PRINTERS = frozenset({"cat", "head", "tail", "nl", "less", "more", "wc"})
 SCRIPT_PRINTERS = frozenset({"sed", "grep", "rg"})
 SED_PRINT = re.compile(r"[0-9]+(,[0-9$]+)?p")
-# Steps that may sit beside the read in the same command because they print no file contents
-# (`ls` prints names only).
+# Steps that may sit beside the read because they print no file contents (`ls` prints names only)
 QUIET_STEPS = {"git": frozenset({"status", "log"}), "pwd": frozenset(), "echo": None, "printf": None, "ls": None}
 # `git log -p` or `git log --stat` would print other files' changes; these options print none.
 GIT_QUIET_OPTION = re.compile(r"-[0-9]+|-n|--oneline|--short|-s|-sb|-b|--branch|--porcelain")
