@@ -97,8 +97,14 @@ pub(in super::super) fn run(options: &Options) -> Outcome<i32> {
     let egress = egress
         .filter(|egress| crate::contained_egress_forward::serve_host(&socket, egress.port).is_ok());
     let trust = share.join("trust");
+    // The names the caller declared go in beside the fixed ones.
+    let passed: Vec<&str> = PASSED
+        .iter()
+        .copied()
+        .chain(options.pass_env.iter().map(String::as_str))
+        .collect();
     let launch = json!({
-        "environment": environment(&PASSED, egress.as_ref(), &trust)?,
+        "environment": environment(&passed, egress.as_ref(), &trust)?,
         "broker_port": egress.as_ref().map(|egress| egress.port),
         "hidden": conformance::hidden_paths(&home, &guard_home, &[workspace.as_path(), plan.sessions.as_path(), plan.runtime.as_path()]),
     });

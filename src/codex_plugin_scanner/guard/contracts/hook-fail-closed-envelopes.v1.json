@@ -18,6 +18,21 @@
     "reason_code": "native_review_queue_failed"
   },
   "offline_availability": {
+    "pre_tool": {
+      "stamps": [
+        "local_cli_rule_blocked", "recording_only_response", "requires_approval",
+        "exact_command_block", "containment_route", "containment_rewrite"
+      ],
+      "expired": [[[true, true, false], "rendered"]],
+      "routes": {
+        "custom_block": ["custom_block"],
+        "approval": ["approval"],
+        "exact": ["exact", "rendered"],
+        "exact_then_outage": ["exact", "outage"],
+        "outage": ["outage"],
+        "rendered": ["rendered"]
+      }
+    },
     "schema": "hol-guard.hook-offline-availability.v1",
     "event_fields": ["event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName"],
     "worker_routes": {
@@ -76,6 +91,11 @@
       "PostToolUse",
       "PostToolUseFailure"
     ],
+    "outage_activity": {
+      "*": [false, false, true, false, false, false],
+      "PostToolUse": [true, false, true, false, false, false],
+      "PostToolUseFailure": [true, false, true, false, false, false]
+    },
     "reason": "HOL Guard could not check this action right now. Retry the same action once.",
     "codes": {
       "*": "native_hook_event_unavailable",
@@ -284,6 +304,12 @@
     }
   },
   "evidence_delivery": {
+    "worker": {
+      "PreToolUse": {"edge": "review", "receipt": ["split", "final"], "settled_activity": true},
+      "PostToolUse": {"edge": "post", "receipt": ["post", "post"], "settled_activity": false},
+      "UserPromptSubmit": {"edge": "prompt", "receipt": ["split", "split"], "settled_activity": false},
+      "*": {"edge": "return", "receipt": ["split", "split"], "settled_activity": false}
+    },
     "writer": {
       "pre": [
         [[false, false, false], ["edge"]],
@@ -585,6 +611,24 @@
       ],
       "settlement": {"allowed": "deliver", "unchanged": "deliver", "pending": "kept_for_retry"},
       "pending_retry_ms": 200
+    },
+    "failures": {
+      "binding": {
+        "reason": "HOL Guard could not bind this review to its native policy.",
+        "reason_code": "native_review_policy_binding_invalid"
+      },
+      "completion": {
+        "reason": "HOL Guard could not confirm the native approval completion.",
+        "reason_code": "native_review_reuse_completion_unavailable"
+      }
+    },
+    "steps": {
+      "saved_decision": ["saved"],
+      "custom_response": ["custom"],
+      "reuse": ["reuse"],
+      "containment": ["containment"],
+      "package_response": ["package", "queue"],
+      "queue": ["queue"]
     },
     "reuse": {
       "pending": {"operation": "kept_for_retry"},

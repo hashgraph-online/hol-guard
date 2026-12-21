@@ -2014,9 +2014,9 @@
    "verdict": "windows-unsupported",
    "note": "Windows has no SIGTERM to wait for: a daemon is ended there by `TerminateProcess`, which no process can observe. Guard's own retirements still record `retirement_requested` before terminating, and a daemon that ends without a record is named by the next daemon as `unclean_exit_detected`, so the exit is still accounted for.",
    "file": "rust/crates/guard-runtime/src/daemon_edge_exit_records.rs",
-   "item": "pub(super) fn record_termination(_home: PathBuf)",
+   "item": "pub(super) fn record_termination(_home: PathBuf, _reads: Arc<NativeReads>)",
    "cfg": "not(unix)",
-   "body": "65b14e7d9154"
+   "body": "9df1d8b8d5fe"
   },
   {
    "verdict": "windows-equivalent",
