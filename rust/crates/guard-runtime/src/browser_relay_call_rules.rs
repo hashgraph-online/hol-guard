@@ -152,7 +152,7 @@ pub(crate) fn covers(scope: &CallScope, facts: &CommandFacts) -> bool {
 }
 
 /// Verbs whose tools drive the page with input events.
-fn acts(verb: Verb) -> bool {
+pub(crate) fn acts(verb: Verb) -> bool {
     matches!(
         verb,
         Verb::Click

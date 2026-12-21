@@ -122,16 +122,47 @@ fn a_form_sent_to_another_site_is_an_action_there() {
     }
 }
 
+const WITHIN: &str = "https://shop.example.test/order";
+
 #[test]
-fn a_form_sent_within_one_site_reads_like_any_page_of_it() {
+fn a_form_a_page_sends_within_its_site_on_its_own_is_an_action_there() {
+    // A page the session may only read sends no form unasked, even to its own site; nor does a
+    // page while a call that only reads it runs.
+    for navigating in [false, true] {
+        let mut decider = gate(&["block"], &["forward"], navigating);
+        let decision = decider.page_load(&form(WITHIN, Some("https://docs.example.test")));
+        assert!(is_held(&decision), "{navigating}: {decision:?}");
+        assert!(asked(&mut decider).is_empty());
+        let arguments = &decider.authority.decided[0]["params"]["arguments"];
+        assert_eq!(arguments["method"], "Page.navigate");
+        assert_eq!(
+            arguments["params"],
+            json!({"url": WITHIN, "method": "POST"})
+        );
+    }
+}
+
+#[test]
+fn a_form_an_allowed_click_sends_within_its_site_reads_like_any_page_of_it() {
     let mut decider = gate(&[], &["forward"], false);
-    let sent = form(
-        "https://shop.example.test/order",
-        Some("https://docs.example.test"),
-    );
+    clicking(&decider);
+    let sent = form(WITHIN, Some("https://docs.example.test"));
     assert_eq!(decider.page_load(&sent), RelayDecision::Forward);
     assert_eq!(asked(&mut decider).len(), 1);
     assert!(decider.authority.decided.is_empty());
+}
+
+#[test]
+fn a_click_allowed_on_another_site_does_not_send_the_form() {
+    let mut decider = gate(&["block"], &["forward"], false);
+    clicking(&decider);
+    let sent = form(
+        "https://pay.example.org/order",
+        Some("https://shop.example.org"),
+    );
+    assert!(is_held(&decider.page_load(&sent)));
+    assert!(asked(&mut decider).is_empty());
+    assert_eq!(decider.authority.decided.len(), 1);
 }
 
 /// A click on the opened site is in flight.

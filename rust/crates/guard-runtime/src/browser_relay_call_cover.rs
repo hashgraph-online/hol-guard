@@ -23,7 +23,7 @@ use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 use guard_contracts::BrowserVerbV1;
 use serde_json::{Map, Value};
 
-use crate::browser_relay_call_rules::{covers, is_setup, CallScope};
+use crate::browser_relay_call_rules::{acts, covers, is_setup, CallScope};
 
 /// The longest a cover stays open when its call is never answered. A page wait or a long script
 /// may run for minutes, and every command it sends in that time belongs to it.
@@ -115,6 +115,15 @@ impl Calls {
             return CallAnswer::Forward;
         }
         CallAnswer::Ask
+    }
+
+    /// An armed call that acts on the page was allowed on `site`, so a form that page sends
+    /// within its own site belongs to that action.
+    pub(crate) fn acts_on(&mut self, site: &str, now: Instant) -> bool {
+        self.expire(now);
+        self.open.iter().any(|call| {
+            call.armed && acts(call.scope.verb) && call.scope.origin.as_deref() == Some(site)
+        })
     }
 
     /// An approved top-level load took the page to `site` while the armed calls ran, so the page

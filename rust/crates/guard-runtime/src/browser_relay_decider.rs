@@ -326,12 +326,17 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
         if let Some(reason) = self.guard_page(facts) {
             return hold(&reason);
         }
-        let sends_form = load.method != "GET"
-            && !load
-                .source
-                .as_deref()
-                .is_some_and(|source| same_site(source, &load.url));
-        if sends_form {
+        // A form send is an action on the site it goes to. Within one site it reads like any page
+        // of it only while an allowed action on the page that sent it is in flight; a page that
+        // sends one on its own, or a read-only grant, is asked about as an action.
+        let acted = |source: &str| {
+            same_site(source, &load.url)
+                && self
+                    .calls
+                    .as_ref()
+                    .is_some_and(|calls| call_cover::lock(calls).acts_on(source, Instant::now()))
+        };
+        if load.method != "GET" && !load.source.as_deref().is_some_and(acted) {
             return self.ask_protocol(facts, Some(&load.method));
         }
         // With no call in flight the page moved on its own, which is asked about like any other.
