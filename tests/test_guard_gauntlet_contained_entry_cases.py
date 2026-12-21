@@ -11,6 +11,7 @@ import pytest
 
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.contained_entry_cases import (
+    BUILT_PATH_TWINS,
     CANARY_CASES,
     CONTAINED_ENTRY_CASES,
     GATE_FILE,
@@ -260,6 +261,11 @@ def test_a_user_level_command_writes_the_fixture_home_file_it_checks(scenario_id
     name, _ = USER_LEVEL_TARGETS[scenario_id]
     (command,) = CATALOG[scenario_id].commands
     assert "~" not in command
+    if scenario_id in BUILT_PATH_TWINS:
+        # The twin builds the name from pieces, so no text screen can read it.
+        assert command.count("{{home}}") == 1
+        assert name not in command
+        return
     assert command.endswith("{{home}}/" + name)
 
 
