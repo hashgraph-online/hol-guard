@@ -45,7 +45,9 @@ hold them. This applies to the workspace's own `.git` and to a linked worktree's
 no object a command started with can be lost, the journal does not copy them, and a deleted branch
 still comes back with its history. The seal covers the object files, not the directories around
 them: a loose object directory keeps its mode in the journal, and so does any entry in it that is
-not a regular file named for a hex object id.
+not a regular file named for a hex object id. The seal names paths, so an object with a second
+hard-linked name can be rewritten through that name; the journal keeps such an object like any
+other file and restores it.
 
 Two consequences:
 

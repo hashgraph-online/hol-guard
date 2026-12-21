@@ -170,6 +170,41 @@ fn a_sealed_run_that_deletes_an_unsealed_entry_in_an_object_directory_gets_it_ba
     );
 }
 
+/// A box can rewrite an object through a second name, which the seal's path
+/// rules do not cover, so an object with one is kept and restored.
+#[test]
+fn a_sealed_run_that_rewrites_an_object_through_a_second_name_is_undone() {
+    let home = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let git = root.path().join(".git");
+    repository(&git, 2);
+    let alias = root.path().join("alias.txt");
+    let pack_alias = root.path().join("pack-alias.txt");
+    fs::hard_link(git.join("objects/a0").join(format!("{:038x}", 1)), &alias).unwrap();
+    fs::hard_link(git.join("objects/pack/pack-0123abcd.pack"), &pack_alias).unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let snapshot = Snapshot::take_sealed(writer, Budget::default()).unwrap();
+    // Open in place, as a box writing through the alias would. The sealed
+    // names stay as they were; only the shared contents change.
+    fs::write(&alias, "forged").unwrap();
+    fs::write(&pack_alias, "forged").unwrap();
+    fs::write(git.join("objects/a0").join(format!("{:038x}", 9)), "new").unwrap();
+    let call = snapshot.settle().unwrap().unwrap();
+    let paths = kept(&journal, &call);
+    let object = format!(".git/objects/a0/{:038x}", 1);
+    assert!(paths.contains(&object), "{paths:?}");
+    assert!(paths.contains(&".git/objects/pack/pack-0123abcd.pack".to_owned()));
+    // An object the run added is still the run's own.
+    assert!(paths
+        .iter()
+        .all(|path| !path.ends_with(&format!("{:038x}", 9))));
+    restore(&journal, &Selection::Call(call), Budget::default()).unwrap();
+    assert_eq!(fs::read_to_string(&alias).unwrap(), "blob");
+    assert_eq!(fs::read_to_string(&pack_alias).unwrap(), "pack");
+    assert!(git.join("objects/a0").join(format!("{:038x}", 9)).exists());
+}
+
 #[test]
 fn a_sealed_snapshot_keeps_a_nested_repository_whole() {
     let home = tempfile::tempdir().unwrap();

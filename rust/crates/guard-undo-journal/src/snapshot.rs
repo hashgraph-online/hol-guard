@@ -240,8 +240,10 @@ impl Snapshot {
                     }
                     Ok(kind == Kind::Dir)
                 };
-            let mut skip = |parent: &Path, name: &[u8], path: &[u8], kind: Kind| {
-                seal.left_out(path, kind)
+            // An object with a second name is kept: the box can rewrite it
+            // through that name, which the seal does not cover.
+            let mut skip = |parent: &Path, name: &[u8], path: &[u8], kind: Kind, shared: bool| {
+                (seal.left_out(path, kind) && (kind != Kind::File || !shared))
                     || (exclusions
                         && kind == Kind::Dir
                         && Catalog::shipped().rebuildable(parent, at::name(name)))
@@ -402,11 +404,11 @@ impl Snapshot {
         // A directory the capture entered is entered again, even when a
         // marker file the run added now makes it rebuildable, so what the
         // run did inside it is still judged.
-        // What the seal leaves out is never marked, so the run's new objects
-        // and remote-tracking refs are not recorded as created either.
-        let mut skip = |parent: &Path, name: &[u8], path: &[u8], kind: Kind| {
-            seal.left_out(path, kind)
-                || seal.is_loose_directory(path, kind) && !marks.contains_key(path)
+        // Sealed entries the capture did not keep stay unmarked, so the run's
+        // new objects and refs are not recorded as created.
+        let mut skip = |parent: &Path, name: &[u8], path: &[u8], kind: Kind, _: bool| {
+            (seal.left_out(path, kind) || seal.is_loose_directory(path, kind))
+                && !marks.contains_key(path)
                 || exclusions
                     && kind == Kind::Dir
                     && !marks.get(path).is_some_and(|mark| mark.kind == Kind::Dir)
@@ -426,8 +428,9 @@ impl Snapshot {
 }
 
 type Visit<'v> = dyn FnMut(BorrowedFd<'_>, &[u8], &FileStat, Kind) -> Result<bool> + 'v;
-/// Whether to skip an entry, by its parent, its name, its path and its kind.
-type Skip<'s> = dyn FnMut(&Path, &[u8], &[u8], Kind) -> bool + 's;
+/// Whether to skip an entry, by its parent, its name, its path, its kind and
+/// whether it has more than one name.
+type Skip<'s> = dyn FnMut(&Path, &[u8], &[u8], Kind, bool) -> bool + 's;
 
 /// Walks `dir` (the root, or the directory at `prefix` under it) depth
 /// first, in name order, never following a link and never looking at an
@@ -454,7 +457,7 @@ fn walk(
             continue;
         };
         let kind = at::kind(&stat);
-        if skip(&parent_path, &name, &path, kind) {
+        if skip(&parent_path, &name, &path, kind, stat.st_nlink > 1) {
             excluded.insert(path);
             continue;
         }
