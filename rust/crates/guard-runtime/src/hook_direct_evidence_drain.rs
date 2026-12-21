@@ -11,6 +11,9 @@ use serde_json::{json, Value};
 use super::{record, DirectEvidenceQueue, HookDirectEvidenceDrainRequestV1, Paged, RECEIPT_VALID};
 use crate::mcp_relay_receipt;
 
+#[path = "hook_direct_evidence_legacy_handoff.rs"]
+mod legacy_handoff;
+
 #[path = "hook_direct_evidence_batch.rs"]
 mod batch_outcome;
 #[cfg(test)]
@@ -128,7 +131,11 @@ pub(crate) fn drain_managed(
     let queue = store.direct_evidence();
     let _consumer = queue.consumer.legacy_exclusive()?;
     if store.evidence_consumer_publication().is_some() {
-        return Err("direct_hook_evidence_native_consumer".to_owned());
+        return legacy_handoff::drain_issued(
+            request,
+            queue,
+            store.direct_lane_writer_source().as_deref(),
+        );
     }
     drain(request, queue, store.direct_lane_writer_source().as_deref())
 }
@@ -343,12 +350,7 @@ fn commit_queued(
     })
 }
 
-fn record_page(
-    queue: &DirectEvidenceQueue,
-    home: &str,
-    writer_source: Option<&str>,
-    paged: &mut Vec<Paged>,
-) -> Result<Option<Value>, String> {
+fn check_receipt_flags(paged: &mut [Paged]) {
     for item in paged.iter_mut() {
         if let Some(receipt) = item
             .record
@@ -359,6 +361,15 @@ fn record_page(
             item.record[RECEIPT_VALID] = Value::Bool(valid);
         }
     }
+}
+
+fn record_page(
+    queue: &DirectEvidenceQueue,
+    home: &str,
+    writer_source: Option<&str>,
+    paged: &mut Vec<Paged>,
+) -> Result<Option<Value>, String> {
+    check_receipt_flags(paged);
     let Some(source) = writer_source.filter(|_| !home.is_empty()) else {
         // Relayed MCP records own their Rust receipt and review-row writer.
         // They can be committed without the daemon's command-activity source,

@@ -12,6 +12,7 @@ pub(super) struct QueueState {
     next_seq: u64,
     acked_through: u64,
     issued: BTreeSet<u64>,
+    last_legacy_ack: Option<u64>,
     /// Worst-case records promised to a caller that already took a step only
     /// its receipt explains (see `reserve`).
     pub(super) reserved: usize,
@@ -23,7 +24,16 @@ impl QueueState {
         if !self.issued.contains(&through) {
             return Vec::new();
         }
+        self.last_legacy_ack = Some(through);
         self.acknowledge(through)
+    }
+
+    pub(super) fn oldest_issued_cursor(&self) -> Option<u64> {
+        self.issued.first().copied()
+    }
+
+    pub(super) fn is_issued_or_last_legacy_ack(&self, through: u64) -> bool {
+        self.issued.contains(&through) || self.last_legacy_ack == Some(through)
     }
 
     /// Preserve outstanding cursors until acknowledged, including reordered
@@ -172,6 +182,7 @@ impl Default for QueueState {
             next_seq: 1,
             acked_through: 0,
             issued: BTreeSet::new(),
+            last_legacy_ack: None,
             reserved: 0,
         }
     }
