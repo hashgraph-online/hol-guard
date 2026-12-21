@@ -23,11 +23,11 @@ import tempfile
 import threading
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from ci.gauntlet.approval_rows import CONNECTOR_GROUP_ID, await_rows
 from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE
@@ -56,7 +56,6 @@ from tests.benign_fp_gate_provider import lead_failures, provider_leads, provide
 
 if TYPE_CHECKING:
     from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
-    from tests.benign_fp_gate_fixture import BenignFixture
 
 RUNTIME_TOOL_CALL_CONNECTOR_SETUP_REQUIRED = "runtime_tool_call_connector_setup_required"
 SERVERS = ("echo-mcp", "echo-ready")
@@ -100,6 +99,19 @@ for line in sys.stdin:
         result = {{}}
     print(json.dumps({{"jsonrpc": "2.0", "id": message.get("id"), "result": result}}), flush=True)
 """
+
+
+class McpFixture(Protocol):
+    """The three paths a real MCP replay needs, without the command gate's symlinks."""
+
+    @property
+    def home(self) -> Path: ...
+
+    @property
+    def worktree(self) -> Path: ...
+
+    @property
+    def guard_home(self) -> Path: ...
 
 
 @dataclass(frozen=True)
@@ -159,7 +171,7 @@ def write_server(home: Path) -> None:
     write_browser_servers(home)
 
 
-def _identity(case: McpCase, fixture: BenignFixture) -> McpServerIdentity:
+def _identity(case: McpCase, fixture: McpFixture) -> McpServerIdentity:
     command, *args = server_command(fixture.home, case.server)
     return build_mcp_server_identity(
         config_path=_config_path(fixture),
@@ -170,11 +182,11 @@ def _identity(case: McpCase, fixture: BenignFixture) -> McpServerIdentity:
     )
 
 
-def _config_path(fixture: BenignFixture) -> str:
+def _config_path(fixture: McpFixture) -> str:
     return str(fixture.home / ".codex" / "config.toml")
 
 
-def _relay_command(case: McpCase, fixture: BenignFixture) -> list[str]:
+def _relay_command(case: McpCase, fixture: McpFixture) -> list[str]:
     """The relay command an installer writes for ``case.server`` in the Codex config."""
     command, *args = server_command(fixture.home, case.server)
     options = argparse.Namespace(
@@ -263,7 +275,7 @@ def _messages(case: McpCase) -> list[dict[str, Any]]:
 
 
 def _session(
-    command: list[str], fixture: BenignFixture, messages: list[dict[str, Any]]
+    command: list[str], fixture: McpFixture, messages: list[dict[str, Any]]
 ) -> tuple[dict[int, Any], list[str]]:
     """Run one relay session: its responses by id and the defer codes it named on stderr.
 
@@ -276,7 +288,14 @@ def _session(
     wanted = {int(message["id"]) for message in messages if "id" in message}
     responses: dict[int, Any] = {}
     expired = threading.Event()
+    # The installed Windows command spawns a Python child relay, unlike
+    # the Unix execv path. Start the entire host in the existing Gauntlet
+    # kill-on-close Job Object before any descendants can be spawned.
+    from ci.gauntlet.windows_job import CREATE_SUSPENDED, KillOnCloseJob
+
+    job_context = KillOnCloseJob() if os.name == "nt" else nullcontext()
     with (
+        job_context as job,
         tempfile.TemporaryFile(mode="w+", encoding="utf-8") as stderr,
         subprocess.Popen(
             command,
@@ -285,13 +304,32 @@ def _session(
             stdout=subprocess.PIPE,
             stderr=stderr,
             text=True,
+            creationflags=CREATE_SUSPENDED if job is not None else 0,
         ) as session,
     ):
+        stop_lock = threading.Lock()
+
+        def stop() -> None:
+            with stop_lock:
+                if job is not None:
+                    job.terminate()
+                    # Close is also a kill-on-close fallback if termination
+                    # itself failed. The context exit is idempotent.
+                    job.__exit__()
+                with suppress(OSError):
+                    session.kill()
+
+        if job is not None:
+            try:
+                job.assign_and_resume(session)  # pyright: ignore[reportArgumentType]
+            except BaseException:
+                stop()
+                raise
         assert session.stdin is not None and session.stdout is not None
 
         def expire() -> None:
             expired.set()
-            session.kill()
+            stop()
 
         watchdog = threading.Timer(_SESSION_SECONDS, expire)
         watchdog.start()
@@ -314,10 +352,13 @@ def _session(
             session.stdin.close()
             exit_status = session.wait(timeout=_SESSION_SECONDS)
         except BaseException:
-            session.kill()
+            stop()
+            if expired.is_set():
+                raise TimeoutError(f"the MCP relay session did not finish within {_SESSION_SECONDS:.0f}s") from None
             raise
         finally:
             watchdog.cancel()
+            watchdog.join(timeout=1.0)
         stderr.seek(0)
         defers = [line.removeprefix(_DEFER_PREFIX).strip() for line in stderr if line.startswith(_DEFER_PREFIX)]
     if expired.is_set():
@@ -368,9 +409,7 @@ def _republish(worker: HookWorker, key: str = "policy_digest") -> None:
         time.sleep(0.05)
 
 
-def replay(
-    case: McpCase, fixture: BenignFixture, worker: HookWorker
-) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
+def replay(case: McpCase, fixture: McpFixture, worker: HookWorker) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
     """Run one call through the relay: its answer, the approval rows it queued and the server's identity hash."""
     store = worker.store
     unwired = unwired_state(case.state)
@@ -404,7 +443,7 @@ def replay(
     return response, without_lead_rows(case, store, before, rows), identity.identity_hash
 
 
-def _decide(command: list[str], fixture: BenignFixture, case: McpCase) -> dict[str, Any]:
+def _decide(command: list[str], fixture: McpFixture, case: McpCase) -> dict[str, Any]:
     """One decided answer to the case's call.
 
     The first session reports the server's catalog; a call refused while the resident still records
