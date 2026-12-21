@@ -23,6 +23,7 @@ from ..hook_review.hook_fail_closed import (
     offline_document_delivery,
 )
 from ..hook_review.hook_worker import HookWorker
+from ..hook_review.hook_worker_unavailable import structured_outage_overlay
 from ..native_hook_availability import (
     availability_harness_response,
     canonical_hook_event_name,
@@ -161,19 +162,23 @@ def _unavailable_cli_response(
     event_name: str,
     reason_code: str,
     *,
-    worker_available: bool = False,
+    destination_checked: bool = False,
     guard_home: Path | None = None,
     deadline: float | None = None,
 ) -> dict[str, object]:
-    return availability_harness_response(
+    reason = "HOL Guard could not complete the native hook decision safely."
+    response = availability_harness_response(
         harness=harness,
         event_name=event_name,
         reason_code=reason_code,
-        reason="HOL Guard could not complete the native hook decision safely.",
-        missing_worker=not worker_available,
+        reason=reason,
+        missing_worker=not destination_checked,
         guard_home=guard_home,
         deadline=deadline,
     )
+    if destination_checked and deadline is not None and time.monotonic() >= deadline:
+        return fail_closed_response(harness, event_name, reason=reason, reason_code=reason_code, missing_worker=True)
+    return response
 
 
 def try_native_hook_authority(
@@ -256,25 +261,21 @@ def try_native_hook_authority(
                     and (deadline is None or time.monotonic() < deadline)
                 ):
                     return rendered[1]
-        # Earlier residents deliver the envelope and destination separately.
-        response = _unavailable_cli_response(
-            harness,
-            event_name,
-            "native_hook_worker_exception",
-            worker_available=worker is not None,
-            guard_home=guard_home,
-            deadline=deadline,
-        )
-        if worker is None:
-            return response
-        # The worker withholds a managed structured destination on its own
-        # unavailable answers; an answer it never returned stays withheld too.
-        return worker._apply_structured_unavailable_overlay(
-            response,
+        # Earlier residents expose only the destination probe. Ask Rust for
+        # the complete envelope and never merge fields from a peer into it.
+        checked = worker is not None and not structured_outage_overlay(
             harness=harness,
             event_name=event_name,
             guard_home=guard_home,
             workspace=workspace,
+            deadline=deadline,
+        )
+        return _unavailable_cli_response(
+            harness,
+            event_name,
+            "native_hook_worker_exception",
+            destination_checked=checked,
+            guard_home=guard_home,
             deadline=deadline,
         )
     finally:

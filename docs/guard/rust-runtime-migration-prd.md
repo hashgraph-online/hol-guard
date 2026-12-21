@@ -10,6 +10,8 @@ Keep `hol-guard` primarily a Python-facing package while moving latency-sensitiv
 
 Python remains the control plane for CLI and API presentation, configuration and policy authoring, approvals, SQLite migrations and durable receipts, dashboard, cloud sync, MDM, MCP, Cisco/LiteLLM integration, and containment orchestration.
 
+The hook cutover includes hook-specific control flow and evidence in those shared components. Check the normal CLI, daemon, generated launchers and installed upgrade paths for Python decisions, including failure and recovery paths. A native fast path alone does not complete the migration.
+
 The bundled standalone Rust runtime now provides:
 
 - Bounded PostToolUse payload traversal and secret scanning.
