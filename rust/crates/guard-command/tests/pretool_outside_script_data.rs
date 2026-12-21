@@ -139,6 +139,8 @@ fn data_operands_the_screen_refuses_keep_the_review() {
     std::os::unix::fs::symlink(&data, &link).unwrap();
     let preload = fixture.write("preload.js", "console.log(1);\n");
     let node = fixture.write("main.mjs", "console.log(1);\n");
+    let library = fixture.write("libcheck.so.1", "\0");
+    let archive = fixture.write("tools.pyz", "\0");
     let (python, data, scratch) = (python.display(), data.display(), fixture.scratch.display());
     for command in [
         format!("python3 {python} {}", hidden.display()),
@@ -175,6 +177,9 @@ fn data_operands_the_screen_refuses_keep_the_review() {
         format!("python3 {python} {}", preload.display()),
         format!("python3 {python} < {}", preload.display()),
         format!("python3 {python} --plugin={}", node.display()),
+        // A versioned library or a zipped Python app is code as well.
+        format!("python3 {python} {}", library.display()),
+        format!("python3 {python} {}", archive.display()),
         // A file the command writes is never read-granted.
         format!("python3 {python} {data} > {data}"),
         format!("python3 {python} < {data} > {data}"),

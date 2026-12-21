@@ -101,11 +101,15 @@ fn grantable_file(operand: &str, workspace: &Path) -> Option<PathBuf> {
 /// data is never read here, so its size is not bounded.
 pub(super) fn grantable_data(operand: &str, workspace: &Path) -> Option<PathBuf> {
     // A script handed a source file may load or run it, and no check read it.
+    // Every dotted part after the first counts, so a versioned library
+    // (`libx.so.1`) or a source file with a suffix after it stays code.
     let code = Path::new(operand)
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| {
-            CODE_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            name.split('.')
+                .skip(1)
+                .any(|part| CODE_EXTENSIONS.contains(&part.to_ascii_lowercase().as_str()))
         });
     if code {
         return None;
@@ -117,7 +121,7 @@ pub(super) fn grantable_data(operand: &str, workspace: &Path) -> Option<PathBuf>
 const CODE_EXTENSIONS: &[&str] = &[
     "py", "pyc", "pyw", "js", "mjs", "cjs", "ts", "mts", "cts", "jsx", "tsx", "sh", "bash", "zsh",
     "fish", "rb", "pl", "pm", "php", "lua", "r", "jl", "so", "dylib", "dll", "node", "wasm", "exe",
-    "jar", "class",
+    "jar", "class", "pyz",
 ];
 
 fn grantable_within(operand: &str, workspace: &Path, max_bytes: u64) -> Option<PathBuf> {

@@ -152,8 +152,15 @@ def _commit_subject(calls: Calls, commands: tuple[str, ...], read: Reader) -> bo
 
 
 def _scratch_script_counts(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
-    # `tail` succeeds after a failed stdin read; both runs must print the count.
-    return len(calls) == len(commands) == 4 and all((read(call) or "").strip() == "3" for call in calls[2:])
+    # `tail` succeeds after a failed stdin read; both runs must print the count,
+    # and in the listed order, so each count belongs to its own command.
+    if len(calls) != len(commands) or len(commands) != 4:
+        return False
+    for call, command in zip(calls, commands, strict=True):
+        args = call.get("args")
+        if not isinstance(args, dict) or args.get("command") != command:
+            return False
+    return all((read(call) or "").strip() == "3" for call in calls[2:])
 
 
 def _packed_member_reads(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
