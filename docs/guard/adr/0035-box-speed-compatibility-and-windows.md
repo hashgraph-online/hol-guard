@@ -22,7 +22,7 @@ numbers once a baseline is recorded):
 | teardown | 27 |
 | spawn | 20 |
 
-Linux, one hosted-runner scripted shard (35 contained runs), median and 95th percentile ms:
+Linux, one hosted-runner scripted shard (35 contained runs) using the rejected cached-receipt prototype, median and 95th percentile ms:
 
 | Stage | p50 | p95 |
 | --- | --- | --- |
@@ -40,11 +40,10 @@ p95.
 
 ### What changed
 
-- GSR-T025. The sink asked the resident twice for the same call: once for the decision and once
-  for the receipt after planning. The receipt now reuses an answer for the identical call that
-  finished less than 250 ms earlier in the same process. A different call, a stale answer or any
-  other stage asks again, so no command runs without a finished check of the user's rules. On Linux the
-  sink receipt stage now has a median under 1 ms; on macOS it was 50 ms before the change.
+- GSR-T025. Retain both live authority questions: the initial decision and the receipt after
+  planning. An identical call can lose authority while planning, so the cached-receipt prototype
+  is rejected. Its timing data above is historical, not proof of current behavior. A fresh
+  receipt must bind the same evidence; missing authority or changed evidence refuses execution.
 - Linux system folders. A system or runtime folder holding more entries than the grant budget no
   longer fails every run: the oversize subtree is left ungranted unless the executable, loader or
   a runtime root lies inside it.
@@ -134,5 +133,5 @@ Windows machine is not reachable from CI. What is in place:
 
 ## Consequences
 
-Linux and macOS speed work stops at the receipt merge until a stage list shows a piece whose
+Linux and macOS speed work retains fresh receipt verification until a stage list shows a piece whose
 invalidation can be proved. The floors are written down instead of hidden.

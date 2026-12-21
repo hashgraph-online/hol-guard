@@ -96,7 +96,6 @@ fn a_receipt_no_resident_answers_comes_from_the_daemon() {
         arguments: &arguments,
         workspace: "/tmp".to_owned(),
         diagnosis: Default::default(),
-        settled: Default::default(),
         run_id: None,
     };
 
@@ -124,7 +123,6 @@ fn a_daemon_refusal_authorizes_nothing() {
         arguments: &arguments,
         workspace: "/tmp".to_owned(),
         diagnosis: Default::default(),
-        settled: Default::default(),
         run_id: None,
     };
 
@@ -140,7 +138,6 @@ fn no_daemon_state_authorizes_nothing() {
         arguments: &arguments,
         workspace: "/tmp".to_owned(),
         diagnosis: Default::default(),
-        settled: Default::default(),
         run_id: None,
     };
 
@@ -158,7 +155,6 @@ fn codex_and_claude_code_prove_the_daemon_before_asking_it() {
             arguments: &arguments,
             workspace: "/tmp".to_owned(),
             diagnosis: Default::default(),
-            settled: Default::default(),
             run_id: None,
         };
 
@@ -189,7 +185,6 @@ fn a_daemon_that_cannot_prove_itself_authorizes_nothing() {
             arguments: &arguments,
             workspace: "/tmp".to_owned(),
             diagnosis: Default::default(),
-            settled: Default::default(),
             run_id: None,
         };
 
@@ -207,53 +202,46 @@ fn decided_once(name: &str) -> (GuardHome, JoinHandle<Option<Request>>) {
 }
 
 #[test]
-fn the_receipt_after_planning_reuses_a_decision_finished_moments_ago() {
-    let (guard, daemon) = decided_once("sink-settled-reuse");
+fn the_receipt_after_planning_requires_live_authority_even_for_the_same_call() {
+    let (guard, daemon) = decided_once("sink-fresh-receipt");
     let arguments = arguments(&guard);
     let authority = Authority {
         arguments: &arguments,
         workspace: "/tmp".to_owned(),
         diagnosis: Default::default(),
-        settled: Default::default(),
-        run_id: None,
-    };
-
-    let decided = authority.authorize(&payload()).unwrap();
-    // The daemon served one request and is gone: a second ask would find no answer.
-    daemon.join().unwrap().unwrap();
-    let again = authority
-        .authorize_as(super::super::Stage::SinkReceipt, &payload())
-        .unwrap();
-
-    assert_eq!(again, decided);
-}
-
-#[test]
-fn the_receipt_after_planning_asks_again_for_a_different_call_or_a_stale_decision() {
-    let (guard, daemon) = decided_once("sink-settled-stale");
-    let arguments = arguments(&guard);
-    let authority = Authority {
-        arguments: &arguments,
-        workspace: "/tmp".to_owned(),
-        diagnosis: Default::default(),
-        settled: Default::default(),
         run_id: None,
     };
     authority.authorize(&payload()).unwrap();
     daemon.join().unwrap().unwrap();
 
-    let mut other = payload();
-    other.insert("tool_call_id".to_owned(), json!("call_other"));
-    assert!(authority
-        .authorize_as(super::super::Stage::SinkReceipt, &other)
-        .is_none());
-
-    let held = authority.settled.borrow_mut().take().unwrap();
-    let stale = std::time::Instant::now()
-        .checked_sub(super::super::SETTLED_WINDOW * 2)
-        .unwrap();
-    *authority.settled.borrow_mut() = Some(super::super::Settled { at: stale, ..held });
     assert!(authority
         .authorize_as(super::super::Stage::SinkReceipt, &payload())
         .is_none());
+}
+
+#[test]
+fn the_receipt_after_planning_uses_the_current_daemon_verdict() {
+    let receipt = json!({"decision": "deny", "policy_action": "sandbox-required"});
+    for harness in ["codex", "claude-code"] {
+        let script = vec![
+            Exchange::Hook(200, receipt.to_string()),
+            Exchange::Hook(403, "{}".to_owned()),
+        ];
+        let (guard, daemon) = home_with_proving_daemon(&format!("sink-revoked-{harness}"), script);
+        let arguments = harness_arguments(&guard, harness);
+        let authority = Authority {
+            arguments: &arguments,
+            workspace: "/tmp".to_owned(),
+            diagnosis: Default::default(),
+            run_id: None,
+        };
+        assert_eq!(
+            Value::Object(authority.authorize(&payload()).unwrap()),
+            receipt
+        );
+        assert!(authority
+            .authorize_as(super::super::Stage::SinkReceipt, &payload())
+            .is_none());
+        assert_eq!(daemon.join().unwrap().len(), 2);
+    }
 }
