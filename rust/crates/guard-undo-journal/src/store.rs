@@ -27,6 +27,7 @@ use crate::{unavailable, JournalError, Result};
 const RECORD: &str = "record.json";
 const BLOBS: &str = "blobs";
 const STAGING_PREFIX: &str = ".staging-";
+const RETIRED_PREFIX: &str = ".retired-";
 const LOCK: &str = "lock";
 const RESTORE_LOCK: &str = "restore.lock";
 const RECORD_SCRATCH: &str = ".record.json.new";
@@ -84,8 +85,8 @@ impl Journal {
         Sweep::try_take(&self.lock)
     }
 
-    /// Removes the staging directories of writers that are gone. Only a
-    /// [`Sweep`] proves no writer is live, so it is required.
+    /// Removes staging directories of dead writers and already retired
+    /// published records. Only a [`Sweep`] proves no writer is live.
     pub(crate) fn remove_staging(&self, _sweep: &Sweep) -> Result<usize> {
         let mut removed = 0;
         for entry in fs::read_dir(&self.sessions).map_err(unavailable("cannot read the journal"))? {
@@ -106,7 +107,19 @@ impl Journal {
                     .to_str()
                     .and_then(|name| name.strip_prefix(STAGING_PREFIX))
                     .is_some_and(is_call_id);
-                if staged && fs::remove_dir_all(call.path()).is_ok() {
+                let retired = name
+                    .to_str()
+                    .and_then(|name| name.strip_prefix(RETIRED_PREFIX))
+                    .is_some_and(is_call_id);
+                // A prior rename may have stopped before syncing its parent.
+                // Do not destroy a retired record until the namespace change
+                // is durable; a staging directory was never published.
+                if retired {
+                    File::open(&session)
+                        .and_then(|dir| dir.sync_all())
+                        .map_err(unavailable("cannot retire a call record"))?;
+                }
+                if (staged || retired) && fs::remove_dir_all(call.path()).is_ok() {
                     removed += 1;
                 }
             }
@@ -186,8 +199,7 @@ impl Journal {
             return Err(JournalError::Unavailable("cannot remove a call record"));
         }
         let session = self.sessions.join(digest);
-        fs::remove_dir_all(session.join(call))
-            .map_err(unavailable("cannot remove a call record"))?;
+        retire_published_call(&session.join(call))?;
         let _ = fs::remove_dir(session);
         Ok(())
     }
@@ -306,8 +318,7 @@ impl CallWriter {
         if self.record.entries.is_empty() {
             if self.published {
                 self.committed = true;
-                fs::remove_dir_all(&self.done)
-                    .map_err(unavailable("cannot remove a call record"))?;
+                retire_published_call(&self.done)?;
                 if let Some(session) = self.done.parent() {
                     let _ = fs::remove_dir(session);
                 }
@@ -332,13 +343,16 @@ impl CallWriter {
     /// Removes the call, published or not: the run it guarded never
     /// started, so its record would only restore over later edits.
     pub(crate) fn discard(mut self) -> Result<()> {
+        // A published snapshot can be selected for restore; hold that
+        // planning gate until it is no longer in the published namespace.
+        let _gate = self.published.then(|| self.restore_gate()).transpose()?;
         self.committed = true;
-        let dir = if self.published {
-            &self.done
+        if self.published {
+            retire_published_call(&self.done)?;
         } else {
-            &self.staging
-        };
-        fs::remove_dir_all(dir).map_err(unavailable("cannot remove a call record"))?;
+            fs::remove_dir_all(&self.staging)
+                .map_err(unavailable("cannot remove a call record"))?;
+        }
         if let Some(session) = self.done.parent() {
             let _ = fs::remove_dir(session);
         }
@@ -367,6 +381,35 @@ impl Drop for CallWriter {
             let _ = fs::remove_dir_all(&self.staging);
         }
     }
+}
+
+/// Atomically leave the published namespace before any recursive removal.
+fn mark_retired(path: &Path) -> Result<PathBuf> {
+    let invalid = || JournalError::Unavailable("cannot retire a call record");
+    let call = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| is_call_id(name))
+        .ok_or_else(invalid)?;
+    let session = path.parent().ok_or_else(invalid)?;
+    let retired = session.join(format!("{RETIRED_PREFIX}{call}"));
+    // Do not replace a leftover retirement or invent identity for it.
+    match fs::symlink_metadata(&retired) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        _ => return Err(invalid()),
+    }
+    fs::rename(path, &retired).map_err(unavailable("cannot retire a call record"))?;
+    // If syncing fails, leave the complete record in the hidden namespace.
+    // A future exclusive sweep retries this sync before removing its bytes.
+    File::open(session)
+        .and_then(|dir| dir.sync_all())
+        .map_err(unavailable("cannot retire a call record"))?;
+    Ok(retired)
+}
+
+fn retire_published_call(path: &Path) -> Result<()> {
+    let retired = mark_retired(path)?;
+    fs::remove_dir_all(retired).map_err(unavailable("cannot remove a call record"))
 }
 
 /// Creates `path` owner-only, or checks an existing one is a directory this
