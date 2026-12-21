@@ -1255,6 +1255,7 @@
       "src/restricted_pytest/workspace_overlay_session_op.rs",
       "src/restricted_pytest/workspace_profile.rs",
       "src/restricted_pytest/workspace_profile_control.rs",
+      "src/restricted_pytest/workspace_profile_git_seal.rs",
       "src/restricted_pytest/workspace_profile_links.rs",
       "src/reviewed_invocation_bindings.rs",
       "src/runtime_read_paths.rs",
