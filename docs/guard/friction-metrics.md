@@ -16,9 +16,21 @@ hol-guard metrics --until 2026-12-13 --exclude-harness example-rig
 | `--until TIME` | End of the window, RFC 3339 or `YYYY-MM-DD` (midnight UTC). Defaults to now |
 | `--days N` | Window length, 1 to 3660. Defaults to 7 |
 | `--exclude-harness NAME` | Leave a harness out of the summary rate, for example test-rig traffic. Repeatable. The harness still appears in the per-harness table |
+| `--snapshot` | Save a snapshot of each finished day the store still holds completely (see [Long windows](#long-windows-and-daily-snapshots)). Needs `--guard-home` or a Guard home on the default path |
+| `--from-snapshots` | Report the window from saved snapshots only, in whole UTC days ending at the start of the `--until` day |
 | `--json` | Print the `guard-friction-metrics.v1` JSON document |
 
 ## What it reports
+
+- **By sandbox state** (`inWindow.byRung`): tool calls, asks and asks per 1,000 with the sandbox off
+  (rung 0) and on (rung 1 and above) as two numbers, and the same at each rung. Receipts and asks
+  carry no rung and their records are hash-committed, so the rung of a harness at a time comes from
+  the rung timeline, `rung-timeline-v1.jsonl` in the Guard home. `hol-guard sandbox on` and `off`
+  append a line to it (a harness name, a rung and a time). The window is cut at each of a harness's
+  lines, so every call and ask falls in exactly one rung. A harness with no line counts as off,
+  which includes one turned on with `sandbox entry on` or by another route: only the switch verbs
+  write the timeline. `--exclude-harness` applies here too. The dashboard's friction read carries
+  the same field.
 
 - **All time, before `--until`:** asks, the share never answered (still pending, or expired with no
   answer), and answers by allow and block.
@@ -179,3 +191,18 @@ Would contain, by reason code:
 | `native_package_test_readonly_containment_required` | 7 | 5 | 4 |
 | `native_python_eval_readonly_containment_required` | 1 | 0 | 1 |
 | `native_node_test_readonly_containment_required` | 0 | 1 | 0 |
+
+## Long windows and daily snapshots
+
+The store prunes receipts, asks and activity on its own schedules, so a 30-day window is often only
+partly covered and `windowFullyRetained` is `false`. `hol-guard metrics --snapshot` writes one line
+per finished UTC day to `metrics-snapshots-v1.jsonl` in the Guard home, for each of the last 90 days
+the store still holds completely: a day, and per harness and rung the tool calls and asks. A day is
+skipped when the store no longer holds it, so a snapshot is never a partial count. Counts of a
+finished day only add up and never change, so a line is written once, and nothing prunes the file
+but a cap of 3,660 days.
+
+`hol-guard metrics --from-snapshots --days 30` reports that window from the lines alone. Its
+`retention` block gives `daysExpected`, `daysHeld` and `windowFullyRetained`, which is `true` only
+when every day of the window is held. Run `--snapshot` at least once every 90 days, daily to keep
+no gaps. Nothing runs it for you yet.
