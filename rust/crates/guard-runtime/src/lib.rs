@@ -987,9 +987,11 @@ mod provider_conformance_command;
 mod provider_draft_command;
 mod pyyaml_dump;
 mod restricted_backend;
+mod rung_timeline;
 mod runtime_output;
 mod runtime_output_directory;
 mod sandbox_mode_cli;
+mod sandbox_switch_cli;
 #[allow(dead_code)]
 mod secret_audit;
 mod secret_broker;
