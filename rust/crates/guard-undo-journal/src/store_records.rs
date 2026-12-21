@@ -104,6 +104,56 @@ impl Journal {
         Ok(calls)
     }
 
+    /// Resolve exactly the requested published call, not a tolerant session
+    /// listing. A known standalone v1 record does not need the rest of its
+    /// session, but an unreadable selected record or ambiguous call id must
+    /// never be mistaken for a different restorable record.
+    pub(crate) fn find_call_for_restore(&self, call: &str) -> Result<Option<(String, CallRecord)>> {
+        if !is_call_id(call) {
+            return Ok(None);
+        }
+        let hidden = self.expired_groups()?;
+        let mut found = None;
+        for entry in fs::read_dir(&self.sessions).map_err(unavailable("cannot read the journal"))? {
+            let entry = entry.map_err(unavailable("cannot read the journal"))?;
+            let Some(digest) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if !is_digest(&digest) {
+                continue;
+            }
+            let dir = entry.path().join(call);
+            match fs::symlink_metadata(&dir) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Ok(metadata) if metadata.is_dir() => {}
+                _ => {
+                    return Err(JournalError::Unavailable(
+                        "cannot read the selected undo record",
+                    ))
+                }
+            }
+            if found.is_some() {
+                return Err(JournalError::Unavailable(
+                    "the selected undo call id is ambiguous",
+                ));
+            }
+            let record = read_record(&dir)
+                .filter(|record| record.call == call)
+                .ok_or(JournalError::Unavailable(
+                    "cannot read the selected undo record",
+                ))?;
+            found = Some((digest, record));
+        }
+        // Preserve the visibility rule for records in a group whose expiry
+        // has already begun, even though this is not an inventory read.
+        Ok(found.filter(|(_, record)| {
+            !record
+                .group
+                .as_ref()
+                .is_some_and(|group| hidden.contains(&crate::expiring::marker(group)))
+        }))
+    }
+
     /// The session digest and record of one call.
     pub fn find_call(&self, call: &str) -> Result<Option<(String, CallRecord)>> {
         Ok(self.sessions()?.into_iter().find_map(|session| {

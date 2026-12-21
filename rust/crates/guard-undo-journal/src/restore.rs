@@ -143,22 +143,30 @@ fn plan(journal: &Journal, selection: &Selection) -> Result<(String, Plan)> {
     let not_found = JournalError::Unavailable("nothing in the journal matches");
     let digest = match selection {
         Selection::Call(call) => {
-            let (digest, _) = journal.find_call(call)?.ok_or(not_found)?;
-            let records = journal.calls_for_restore(&digest)?;
-            let record = records
-                .iter()
-                .find(|record| record.call == *call)
-                .ok_or(JournalError::Unavailable("nothing in the journal matches"))?;
+            let (digest, record) = journal.find_call_for_restore(call)?.ok_or(not_found)?;
             match &record.group {
                 // One record of a restore's group: undo every root it wrote.
+                // Re-read its full session and require the chosen member
+                // still belongs to the group before building the plan.
                 Some(group) => {
+                    let records = journal.calls_for_restore(&digest)?;
+                    if !records
+                        .iter()
+                        .any(|member| member.call == *call && member.group.as_ref() == Some(group))
+                    {
+                        return Err(JournalError::Unavailable(
+                            "the selected undo group changed during planning",
+                        ));
+                    }
                     for member in &records {
                         if member.group.as_ref() == Some(group) {
                             add(journal, &digest, member, &mut plan, |_, _| true);
                         }
                     }
                 }
-                None => add(journal, &digest, record, &mut plan, |_, _| true),
+                // A supported standalone call has no group membership
+                // to discover. Unrelated history cannot change its plan.
+                None => add(journal, &digest, &record, &mut plan, |_, _| true),
             }
             digest
         }
