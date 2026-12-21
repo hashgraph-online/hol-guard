@@ -119,7 +119,7 @@ pub(super) fn preview(payload: &Value, path_values: &[String]) -> Option<String>
         added.extend(super::super::literal_secrets::written_bodies(input));
         removed.extend(removed_texts(input));
     }
-    let (added, more_added) = marked(added.iter().map(|body| body.as_ref()), '+');
+    let (added, more_added) = marked(added.iter().map(|body| &**body), '+');
     let (removed, more_removed) = marked(removed.into_iter(), '-');
     if added.is_empty() && removed.is_empty() {
         return None;

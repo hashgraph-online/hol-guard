@@ -88,7 +88,7 @@ fn a_write_that_could_hold_a_secret_or_a_planted_instruction_shows_nothing() {
         &format!("secret_code = \"{}{}\"\n", "Fdyg", "nrahkfd"),
     );
     assert!(preview(&secret, &paths("/w/AGENTS.md")).is_none());
-    let oversized = write("/w/AGENTS.md", &"a line\n".repeat(60_000));
+    let oversized = write("/w/AGENTS.md", &"a line\n".repeat(100_000));
     assert!(preview(&oversized, &paths("/w/AGENTS.md")).is_none());
 }
 
