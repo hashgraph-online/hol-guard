@@ -102,3 +102,12 @@ fn notifications_get_no_reply() {
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["id"], 2);
 }
+
+#[test]
+fn a_refused_launch_names_the_server_and_the_recovery_without_running_it_unboxed() {
+    let message = launch_refused("files", "codex");
+    assert!(message.contains("MCP server 'files' did not start"));
+    assert!(message.contains("sandbox could not start it"));
+    assert!(message.contains("not run outside the sandbox"));
+    assert!(message.contains("hol-guard sandbox entry off --harness codex"));
+}

@@ -22,18 +22,44 @@ const START_FAILED: i64 = -32000;
 /// The longest server name the message repeats.
 const NAME_LIMIT: usize = 64;
 
-/// The message the client shows: server name, the reason, the recovery.
-pub(crate) fn start_failure(server: &str, harness: &str, exit_code: i32) -> String {
-    let name: String = server
+/// The error a spawn reports when a server that qualified for the box cannot
+/// be launched in it. The server is never started outside the box instead.
+pub(crate) const BOX_REFUSED: &str = "box_launch_unavailable";
+
+fn shown_name(server: &str) -> String {
+    server
         .chars()
         .filter(|ch| !ch.is_control())
         .take(NAME_LIMIT)
-        .collect();
+        .collect()
+}
+
+fn recovery(harness: &str) -> String {
+    format!(
+        "To start it outside the sandbox, run \
+         `hol-guard sandbox entry off --harness {harness}` and restart {harness}."
+    )
+}
+
+/// The message the client shows: server name, the reason, the recovery.
+pub(crate) fn start_failure(server: &str, harness: &str, exit_code: i32) -> String {
+    let name = shown_name(server);
+    let recovery = recovery(harness);
     format!(
         "MCP server '{name}' did not start: the workspace sandbox could not start it \
          (exit code {exit_code}). The sandbox has no home folder, so a server that needs one \
-         cannot run in it. To start it outside the sandbox, run \
-         `hol-guard sandbox entry off --harness {harness}` and restart {harness}."
+         cannot run in it. {recovery}"
+    )
+}
+
+/// The message when the sandbox launch could not be built or started at all.
+pub(crate) fn launch_refused(server: &str, harness: &str) -> String {
+    let name = shown_name(server);
+    let recovery = recovery(harness);
+    format!(
+        "MCP server '{name}' did not start: the workspace sandbox could not start it \
+         (the sandbox launch could not be set up), and the server is not run outside the \
+         sandbox in its place. {recovery}"
     )
 }
 

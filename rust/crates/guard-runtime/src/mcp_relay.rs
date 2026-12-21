@@ -29,7 +29,7 @@ mod session {
 
     use crate::guard_config_load::approval_wait_timeout_seconds;
     use crate::mcp_relay_args::parse;
-    use crate::mcp_relay_box_failure::{start_failure, Shared};
+    use crate::mcp_relay_box_failure::{launch_refused, start_failure, Shared, BOX_REFUSED};
     use crate::mcp_relay_browser_managed::manage;
     use crate::mcp_relay_core::{
         child_response_timeout, inline_approval_timeout, ChildLink, Relay, RelayExit,
@@ -42,6 +42,17 @@ mod session {
     fn fail(reason: &str, status: i32) -> i32 {
         crate::runtime_output::stderr_line(format_args!("hol-guard mcp-relay: {reason}"));
         status
+    }
+
+    /// A server that qualified for the box and could not be launched in it is
+    /// never started outside it. The client's requests get the reason by name.
+    fn refuse_unboxed_start(args: &crate::mcp_relay_args::RelayArgs) -> i32 {
+        let message = launch_refused(&args.server_name, args.harness);
+        fail(&message, 1);
+        match LineHost::spawn(io::stdin(), io::stdout()) {
+            Ok(host) => Shared::new(host).refuse_all(&message),
+            Err(reason) => fail(&reason, 1),
+        }
     }
 
     pub(super) fn run(python_argv: &[String]) -> i32 {
@@ -93,6 +104,7 @@ mod session {
             .covering(managed.coverage);
         let mut child = match spawn(&args, &launch) {
             Ok(child) => child,
+            Err(reason) if reason == BOX_REFUSED => return refuse_unboxed_start(&args),
             Err(reason) => return fail(&reason, 1),
         };
         let host = match LineHost::spawn(io::stdin(), io::stdout()) {

@@ -207,3 +207,23 @@ fn a_loader_variable_from_the_configuration_never_reaches_the_launcher_or_the_bo
     let names: Vec<&str> = environment.keys().map(String::as_str).collect();
     assert_eq!(names, ["EXAMPLE_API_KEY", "PATH"]);
 }
+
+#[test]
+fn a_server_that_qualified_is_refused_not_started_outside_the_box() {
+    let args = relay_args(&[]);
+    let launch = launch(&args, &[("PATH", "/usr/bin")]);
+    assert_eq!(
+        boxed_launch(None, &args, &launch),
+        Err(BOX_REFUSED.to_owned())
+    );
+    let argv = boxed_launch(Some("/opt/guard/runtime".to_owned()), &args, &launch).unwrap();
+    assert_eq!(&argv[1..3], ["sandbox", "envelope"]);
+    assert_eq!(argv.last(), launch.argv.last());
+}
+
+#[test]
+fn a_runtime_path_that_is_not_text_cannot_be_passed_on() {
+    use std::os::unix::ffi::OsStringExt;
+    let odd = std::ffi::OsString::from_vec(vec![b'/', 0xff, b'x']);
+    assert!(odd.into_string().is_err());
+}

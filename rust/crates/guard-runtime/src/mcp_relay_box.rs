@@ -18,6 +18,7 @@
 use std::path::Path;
 
 use crate::mcp_relay_args::RelayArgs;
+use crate::mcp_relay_box_failure::BOX_REFUSED;
 use crate::mcp_relay_launch::Launch;
 
 /// What the decision to box one launch rests on.
@@ -160,25 +161,36 @@ fn facts(args: &RelayArgs, launch: &Launch) -> Facts {
     }
 }
 
-/// The argv to spawn for `launch`: the server's own, or the box launcher
-/// around it.
-pub(crate) fn argv(args: &RelayArgs, launch: &Launch) -> Vec<String> {
-    if !in_box(&facts(args, launch)) {
-        return launch.argv.clone();
-    }
-    let Some(runtime) = std::env::current_exe()
+/// The runtime's own path, when it can be passed on a command line.
+fn runtime_path() -> Option<String> {
+    std::env::current_exe()
         .ok()
         .and_then(|runtime| runtime.into_os_string().into_string().ok())
-    else {
-        return launch.argv.clone();
-    };
-    boxed_argv(
+}
+
+/// The argv to spawn for `launch`: the server's own when it does not qualify
+/// for the box, or the box launcher around it. A server that qualifies and
+/// cannot be launched in the box is refused, never started outside it.
+pub(crate) fn argv(args: &RelayArgs, launch: &Launch) -> Result<Vec<String>, String> {
+    if !in_box(&facts(args, launch)) {
+        return Ok(launch.argv.clone());
+    }
+    boxed_launch(runtime_path(), args, launch)
+}
+
+fn boxed_launch(
+    runtime: Option<String>,
+    args: &RelayArgs,
+    launch: &Launch,
+) -> Result<Vec<String>, String> {
+    let runtime = runtime.ok_or_else(|| BOX_REFUSED.to_owned())?;
+    Ok(boxed_argv(
         &runtime,
         &args.guard_home,
         args.harness,
         &declared(args, launch),
         &launch.argv,
-    )
+    ))
 }
 
 #[cfg(all(test, unix))]

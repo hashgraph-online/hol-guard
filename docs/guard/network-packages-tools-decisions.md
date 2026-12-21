@@ -140,5 +140,12 @@ harness. Nothing is widened to make the server start, and the person decides whe
 box off. Tests cover the message, a server name with control characters, the pending request
 getting the reason, no request answered twice, and notifications getting no reply.
 
+**A server that qualified for the box never falls back to running outside it.** Eligibility is
+decided first: local transport, Linux, contained entry on, a box available, a workspace
+at the working directory, and an executable the box can reach. Once a server qualifies, if the box
+launch cannot be built (for example the runtime path is not text) or cannot be started, the server
+is not spawned. The client gets the same named error with the recovery action. Loader variables
+(`LD_*`, `DYLD_*`) from the server configuration reach neither the launcher nor the box.
+
 The repeat-review count is recorded and is below the friction-family level, so no further change
 follows from it.

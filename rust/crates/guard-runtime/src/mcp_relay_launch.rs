@@ -23,6 +23,7 @@ use guard_command::mcp_stdio_session::{LiveMcpSession, QuietEdge, SessionEvent};
 use serde_json::Value;
 
 use crate::mcp_relay_args::RelayArgs;
+use crate::mcp_relay_box_failure::BOX_REFUSED;
 use crate::mcp_relay_core::{ChildEof, ChildLink, Quiet};
 
 const ORIGIN_HARNESS_ENV: &str = "HOL_GUARD_ORIGIN_HARNESS";
@@ -156,7 +157,7 @@ pub(crate) fn spawn(args: &RelayArgs, launch: &Launch) -> Result<LiveChild, Stri
         .filter(|home| !home.is_empty())
         .map(PathBuf::from);
     // The server's own command, or the box launcher around it (GSR-T065).
-    let argv = crate::mcp_relay_box::argv(args, launch);
+    let argv = crate::mcp_relay_box::argv(args, launch)?;
     let boxed = argv != launch.argv;
     // The box launcher runs in the host before the box exists, so a loader
     // variable from the server's configuration must not reach it.
@@ -173,7 +174,16 @@ pub(crate) fn spawn(args: &RelayArgs, launch: &Launch) -> Result<LiveChild, Stri
         home.as_deref(),
         Some(&launch.cwd),
         Arc::new(AtomicBool::new(false)),
-    )?;
+    )
+    // A server that was to run in the box and could not start there is
+    // reported by name, never started outside the box instead.
+    .map_err(|reason| {
+        if boxed {
+            BOX_REFUSED.to_owned()
+        } else {
+            reason
+        }
+    })?;
     let mut child = LiveChild {
         session,
         process,
