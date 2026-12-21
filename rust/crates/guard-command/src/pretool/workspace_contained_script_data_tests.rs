@@ -12,6 +12,9 @@ fn only_plain_standard_input_redirects_are_sources() {
         "python3 x.py <&3",
         "python3 x.py <> /s/in.txt",
         "python3 x.py > /s/in.txt",
+        // Redirect text inside a quoted argument is not shell syntax.
+        "python3 x.py 'a < /s/in.txt'",
+        "python3 x.py \"<\" /s/in.txt",
     ] {
         assert!(input_sources(text).is_empty(), "{text}");
     }

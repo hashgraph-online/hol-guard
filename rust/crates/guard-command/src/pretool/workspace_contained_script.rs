@@ -145,6 +145,12 @@ fn grantable_within(operand: &str, workspace: &Path, max_bytes: u64) -> Option<P
     if !metadata.file_type().is_file() || metadata.len() > max_bytes {
         return None;
     }
+    // A second name for the file could be a credential's own; the screen
+    // below reads only the names it was given.
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::nlink(&metadata) != 1 {
+        return None;
+    }
     let canonical = std::fs::canonicalize(lexical).ok()?;
     if canonical.starts_with(workspace)
         || !same_location(lexical, &canonical)

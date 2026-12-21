@@ -107,13 +107,7 @@ pub(crate) fn script_inputs(
     // redirect check reads it that way.
     simple_commands(raw)
         .into_iter()
-        .filter(|command| {
-            command.split_whitespace().any(|word| {
-                scripts
-                    .iter()
-                    .any(|script| word.trim_matches(['"', '\'']) == script)
-            })
-        })
+        .filter(|command| launches(command, &scripts, workspace))
         .flat_map(input_redirects)
         .filter_map(|file| {
             sources
@@ -127,6 +121,83 @@ pub(crate) fn script_inputs(
             Some((operand.to_owned(), path))
         })
         .collect()
+}
+
+/// Whether the simple command `command` itself launches one of `scripts`.
+/// Its redirects are set aside and the rest parsed, so the program that
+/// reads the redirected file is the script, not a command that only names
+/// the script's path in an argument. A here-document or a process
+/// substitution is never read here, so it grants nothing.
+fn launches(command: &str, scripts: &[String], workspace: &Path) -> bool {
+    let mut kept: Vec<&str> = Vec::new();
+    let mut words = words(command).into_iter();
+    while let Some(word) = words.next() {
+        let body = word.trim_start_matches(|character: char| character.is_ascii_digit());
+        if !body.starts_with(['<', '>']) {
+            kept.push(word);
+            continue;
+        }
+        if body.starts_with("<<") || body.starts_with("<(") || body.starts_with(">(") {
+            return false;
+        }
+        let operator = if [">>", "<>", ">&", "<&", ">|"]
+            .iter()
+            .any(|operator| body.starts_with(operator))
+        {
+            2
+        } else {
+            1
+        };
+        if body.len() == operator {
+            words.next();
+        }
+    }
+    let Ok(model) = crate::parse_command(&crate::CommandModelRequestV1 {
+        command: kept.join(" "),
+        dialect: "posix".into(),
+        transport: "shell_string".into(),
+        extraction_provenance: "pre-tool-generic".into(),
+    }) else {
+        return false;
+    };
+    model.segments.iter().any(|segment| {
+        super::script::outside_script(segment, workspace)
+            .is_some_and(|(operand, _)| scripts.contains(&operand))
+    })
+}
+
+/// The words of `text`, split at whitespace outside quotes, each spelled as
+/// written. A word that starts with a quote is never a redirect, so text
+/// such as `"a < b"` inside an argument names no input file.
+fn words(text: &str) -> Vec<&str> {
+    let mut words = Vec::new();
+    let (mut start, mut quote, mut escaped) = (None, None, false);
+    for (index, character) in text.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match (quote, character) {
+            (Some('\''), '\'') => quote = None,
+            (Some('\''), _) => {}
+            (_, '\\') => escaped = true,
+            (Some(_), '"') => quote = None,
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(character),
+            (None, _) if character.is_whitespace() => {
+                if let Some(begin) = start.take() {
+                    words.push(&text[begin..index]);
+                }
+                continue;
+            }
+            _ => {}
+        }
+        start.get_or_insert(index);
+    }
+    if let Some(begin) = start {
+        words.push(&text[begin..]);
+    }
+    words
 }
 
 /// The simple commands of `text`, split at the unquoted list and pipe
@@ -173,7 +244,7 @@ pub(super) fn input_sources(text: &str) -> Vec<&str> {
 }
 
 fn input_redirects(text: &str) -> Vec<&str> {
-    let mut words = text.split_whitespace();
+    let mut words = words(text).into_iter();
     let mut targets = Vec::new();
     while let Some(word) = words.next() {
         let rest = word.strip_prefix("0<").or_else(|| word.strip_prefix('<'));

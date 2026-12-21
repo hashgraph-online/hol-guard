@@ -141,6 +141,8 @@ fn data_operands_the_screen_refuses_keep_the_review() {
     let node = fixture.write("main.mjs", "console.log(1);\n");
     let library = fixture.write("libcheck.so.1", "\0");
     let archive = fixture.write("tools.pyz", "\0");
+    let alias = fixture.scratch.join("plain.json");
+    std::fs::hard_link(&secret, &alias).unwrap();
     let (python, data, scratch) = (python.display(), data.display(), fixture.scratch.display());
     for command in [
         format!("python3 {python} {}", hidden.display()),
@@ -180,6 +182,14 @@ fn data_operands_the_screen_refuses_keep_the_review() {
         // A versioned library or a zipped Python app is code as well.
         format!("python3 {python} {}", library.display()),
         format!("python3 {python} {}", archive.display()),
+        // A second name for a credential file is still that file.
+        format!("python3 {python} {}", alias.display()),
+        format!("python3 {python} < {}", alias.display()),
+        // A command that only names the script reads its own input.
+        format!("python3 {python}; cat \"{python}\" < {data}"),
+        format!("python3 {python}; echo {python} < {data}"),
+        // Redirect text inside a quoted argument opens nothing.
+        format!("python3 {python} 'x < {data}'"),
         // A file the command writes is never read-granted.
         format!("python3 {python} {data} > {data}"),
         format!("python3 {python} < {data} > {data}"),
