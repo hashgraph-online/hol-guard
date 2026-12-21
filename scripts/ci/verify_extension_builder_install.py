@@ -15,7 +15,8 @@ import time
 from pathlib import Path
 
 DISCOVERY_SHARDS = {
-    "cli-help": ("cli", "help", "cli-schema", "cli-reviewed"),
+    "cli-help": ("cli", "help", "cli-schema"),
+    "cli-reviewed": ("cli-reviewed",),
     "click": ("click", "click-shape"),
     "oclif-colon": ("oclif-colon",),
     "oclif-space": ("oclif-space",),

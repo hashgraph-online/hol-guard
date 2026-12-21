@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 
-from .native_execution import _resident_request
+from codex_plugin_scanner.guard.native_execution import _resident_request
 
 _SECRET_EXECUTION_FEATURE = "secret-exec-v1"
 _SECRET_EXECUTION_RESULT_SCHEMA = "guard.secret-exec-result.v1"

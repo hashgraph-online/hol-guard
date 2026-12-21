@@ -1402,6 +1402,14 @@ jobs:
           "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/ci/native_runtime/probe_installed_evidence_lifecycle.py" \
             "$wheel_dir"/hol_guard-*.whl --expected-source-sha "$(cat "$wheel_dir/runtime-source-sha.txt")"
 
+      - name: Prove bounded contained output chains from the installed native wheel
+        working-directory: ${{ runner.temp }}
+        env:
+          HOL_GUARD_NATIVE: auto
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+        run: >-
+          "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_contained_output_chain.py"
+
   dashboard-integration:
     # Drives the committed dashboard bundle against a real, seeded Guard daemon
     # in Chrome. No API mocks: every screen reads and writes through the daemon,
@@ -1652,8 +1660,8 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
   windows-installed-discovery:
-    # Use the same wheel as Windows Pi recovery. Isolate adapter families so
-    # sequential packaging work cannot consume each other's probe deadlines.
+    # Use the same wheel as Windows Pi recovery. Keep the reviewed resident
+    # and compiler lifecycle separate so earlier probes do not spend its budget.
     needs: [plan, cross-platform]
     if: >-
       !cancelled() &&
@@ -1665,7 +1673,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        discovery-shard: [cli-help, click, oclif-colon, oclif-space, mcp, large]
+        discovery-shard: [cli-help, cli-reviewed, click, oclif-colon, oclif-space, mcp, large]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:

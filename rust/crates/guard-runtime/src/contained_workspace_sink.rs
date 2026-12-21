@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
+use native_reply::envelope;
+
 #[path = "contained_workspace_sink_config_held.rs"]
 mod config_held;
 #[path = "contained_workspace_sink_daemon.rs"]
@@ -43,6 +45,8 @@ mod filters;
 mod grant;
 #[path = "contained_workspace_sink_journal.rs"]
 mod journal;
+#[path = "contained_workspace_sink_native_reply.rs"]
+mod native_reply;
 #[path = "contained_node_build_sink.rs"]
 mod node_build;
 #[path = "contained_workspace_sink_output.rs"]
@@ -94,6 +98,7 @@ pub(crate) use envelope::conformance as envelope_probe;
 pub(crate) use envelope::{run as run_envelope, VERB as ENVELOPE_VERB};
 #[cfg(all(unix, test))]
 pub(crate) use filters::matched;
+pub(crate) use filters::matched_with_limits;
 #[cfg(unix)]
 pub(crate) use filters::matched_within;
 use guard_command::contained_expectation::{same_chain, workspace_chain};
@@ -140,28 +145,6 @@ const PLAN_FIELDS: [&str; 20] = [
     "grant_identity_hash",
     "capabilities",
 ];
-/// The reasons a restricted-execution operation may fail with by name.
-const NATIVE_REASONS: [&str; 18] = [
-    "node_test_restricted_invalid_command",
-    "node_test_restricted_sandbox_unavailable",
-    "vitest_restricted_invalid_command",
-    "vitest_restricted_dependency_unavailable",
-    "inline_eval_invalid_command",
-    "linux_mapping_unavailable",
-    "pytest_restricted_external_pythonpath",
-    INVALID_COMMAND,
-    "pytest_restricted_invalid_workspace",
-    SANDBOX_UNAVAILABLE,
-    "git_restricted_invalid_command",
-    "git_restricted_invalid_metadata",
-    "git_restricted_sandbox_unavailable",
-    "node_tool_invalid_command",
-    "node_tool_dependency_unavailable",
-    "node_build_invalid_output",
-    "package_test_invalid_command",
-    "workspace_contained_write_denied",
-];
-const MAX_NATIVE_MESSAGE_CHARACTERS: usize = 4096;
 /// Preparing a run indexes the trees it may read; on a loaded host that can
 /// outlast a hook's 9 s. Matches `BOOTSTRAP_TIMEOUT`.
 const NATIVE_BUDGET_MILLISECONDS: u64 = 30_000;
@@ -198,6 +181,9 @@ pub(crate) struct Failure {
     reason: String,
     message: String,
     exit_code: i32,
+    /// The fixed part of `message` when the rest is operating-system error
+    /// text, so one stop site keeps one digest whatever the error was.
+    site: Option<String>,
 }
 
 impl Failure {
@@ -210,6 +196,7 @@ impl Failure {
             reason: reason.to_owned(),
             message: message.into(),
             exit_code,
+            site: None,
         }
     }
 
@@ -330,6 +317,7 @@ impl Authority<'_> {
                 .then(|| failure_record::NO_ANSWER.to_owned()),
             direct_defer: None,
             authority_elapsed_ms: u64::try_from(asked.elapsed().as_millis()).ok(),
+            message_digest: None,
         };
         answer
     }
@@ -575,29 +563,6 @@ fn native(operation: &str, mut input: Value) -> Outcome<Value> {
 
 fn native_budget() -> crate::request_context_op::Budget {
     crate::request_context_op::Budget::sink_milliseconds(NATIVE_BUDGET_MILLISECONDS)
-}
-
-fn envelope(reply: Value) -> Outcome<Value> {
-    let Value::Object(mut reply) = reply else {
-        return Err(unavailable("invalid_reply"));
-    };
-    if reply.len() == 1 {
-        if let Some(value) = reply.remove("value") {
-            return Ok(value);
-        }
-    }
-    if reply.len() == 2 {
-        if let (Some(Value::String(reason)), Some(Value::String(message))) =
-            (reply.get("reason_code"), reply.get("message"))
-        {
-            if NATIVE_REASONS.contains(&reason.as_str())
-                && message.chars().count() <= MAX_NATIVE_MESSAGE_CHARACTERS
-            {
-                return Err(Failure::new(reason, message.clone()));
-            }
-        }
-    }
-    Err(unavailable("invalid_reply"))
 }
 
 fn unavailable(code: &str) -> Failure {

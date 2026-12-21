@@ -31,6 +31,16 @@ A profile describes the harness. It never grants anything:
 - **The own-sandbox switch** may only turn the harness's sandbox off while
   Guard's box is in force. A profile that names no switch for a harness that
   has a sandbox keeps that harness advisory (`harness_sandbox_switch_unknown`).
+- **Hook failure** (`hookFailure`) says what the harness does with a call when
+  Guard's hook times out, crashes, answers with output it cannot read or is
+  missing. Each mode is `fail-open`, `fail-closed` or `unknown`. Record
+  `fail-closed` only from a measured session or the harness's own
+  documentation; `unknown` counts as fail-open, and a harness that fails open
+  stays capped below the Offered rung
+  (`hook_fails_open_without_shim_or_envelope`) unless the shell shim or the
+  session envelope is in force. Omitting the field reads as `unknown`.
+- **Sandbox coexistence** (`ownSandbox.coexistence`) records how far the
+  own-sandbox switch was checked. It adds no authority and removes no reason.
 - **Publisher** stays `"verified": false`. Maintainers set it.
 
 A profile never moves a harness to enforced on its own. Enforcement needs the
