@@ -112,6 +112,9 @@ pub struct DownloadRecord {
     /// Its kind, as a card names it.
     pub kind: String,
     pub size: u64,
+    /// Set when a command was matched to this record by file name alone, because Guard could not
+    /// tell which folder the command read it from. Not stored.
+    pub by_name: bool,
 }
 
 impl DownloadRecord {
@@ -134,6 +137,7 @@ impl DownloadRecord {
             site: value.get("site").and_then(Value::as_str).map(str::to_owned),
             kind: value.get("kind")?.as_str()?.to_owned(),
             size: value.get("size")?.as_u64()?,
+            by_name: false,
         })
     }
 
@@ -142,6 +146,13 @@ impl DownloadRecord {
         let site = self.site.as_deref().map_or("an unknown site", |site| {
             site.split_once("://").map_or(site, |(_, host)| host)
         });
+        if self.by_name {
+            return format!(
+                "The browser downloaded a {} named {} from {site}; Guard could not tell whether \
+                 this command uses that file or another of the same name.",
+                self.kind, self.name
+            );
+        }
         format!(
             "{} is a {} the browser downloaded from {site}.",
             self.name, self.kind
@@ -228,6 +239,10 @@ fn named(guard_home: &Path, cwd: Option<&Path>, word: &str) -> Option<DownloadRe
         .rev()
         .filter(|known| known.path.file_name() == Some(name))
         .find_map(|known| find(guard_home, &known.path))
+        .map(|record| DownloadRecord {
+            by_name: true,
+            ..record
+        })
 }
 
 /// The files a segment runs or opens: its executable, every file an opener is given, and the

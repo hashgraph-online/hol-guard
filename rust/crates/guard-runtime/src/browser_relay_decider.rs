@@ -373,6 +373,7 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
             site: download.site.clone(),
             kind: download.kind.label().to_owned(),
             size: download.size,
+            by_name: false,
         };
         // The ledger only adds a line to a later shell card; a write that fails leaves the
         // download as it is.

@@ -11,6 +11,7 @@ fn entry(path: &Path, size: u64) -> DownloadRecord {
         site: Some("https://files.example.test".to_owned()),
         kind: "program".to_owned(),
         size,
+        by_name: false,
     }
 }
 
@@ -114,7 +115,10 @@ fn a_cd_before_the_run_moves_where_a_relative_name_is_read() {
     );
     assert!(found(&home, &elsewhere, "cd .. && open setup-tool.pkg").is_some());
     let unknown = "cd \"$OLDPWD\" && open setup-tool.pkg";
-    assert!(found(&home, &elsewhere, unknown).is_some(), "{unknown}");
+    let guessed = found(&home, &elsewhere, unknown).expect(unknown);
+    assert!(guessed.by_name && guessed.provenance().contains("could not tell"));
+    let known = found(&home, &elsewhere, "cd .. && open setup-tool.pkg").unwrap();
+    assert!(!known.by_name && !known.provenance().contains("could not tell"));
     // A `cd` in a pipeline leaves the shell where it was; an expanded absolute target is unknown.
     for command in [
         "cd elsewhere | cat; open setup-tool.pkg",
