@@ -1,14 +1,19 @@
 //! A browser the relay starts itself, on the first driver connection.
 
 use std::io;
+use std::net::Shutdown;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use crate::frame::Sender;
+use crate::message::Message;
 use crate::serve::{DeciderFactory, Relay};
-use crate::serve_tests::{browser, command, http_get, open, open_when_free, HoldOneSite};
+use crate::serve_tests::{
+    browser, browser_refusing, command, http_get, open, open_when_free, read_message, HoldOneSite,
+};
 use crate::upstream::{StartedBrowser, Upstream, STARTED_BROWSER_PATH};
 
 /// Counts starts and stops; `endpoint` is `None` for a browser that cannot start.
@@ -88,7 +93,11 @@ fn nothing_starts_until_a_driver_connects_and_it_stops_when_the_driver_leaves() 
     );
     assert_eq!(reply["result"], json!({}));
     assert_eq!(fake.starts(), 1);
-    assert_eq!(*running.methods.lock().unwrap(), ["Browser.getVersion"]);
+    // Guard attaches its page gate before the driver's first command is read.
+    assert_eq!(
+        *running.methods.lock().unwrap(),
+        ["Target.setAutoAttach", "Browser.getVersion"]
+    );
     drop(stream);
     fake.wait_for_stops(1);
 
@@ -115,6 +124,67 @@ fn a_driver_that_asks_for_the_socket_first_learns_the_relays_own() {
     );
     assert!(open(&listen, &format!("{prefix}/devtools/browser/B1")).is_some());
     assert!(open(&listen, &format!("{prefix}/devtools/browser/other")).is_none());
+}
+
+#[test]
+fn the_driver_is_cut_off_when_the_page_gate_ends() {
+    let running = browser();
+    let fake = Fake::new(Some(format!(
+        "ws://{}/devtools/browser/B1",
+        running.address
+    )));
+    let (listen, prefix) = relay(&fake);
+    let path = format!("{prefix}{STARTED_BROWSER_PATH}");
+    let (mut stream, mut buf) = open(&listen, &path).unwrap();
+    // The browser's second connection is the gate's.
+    let gate = running.sockets.lock().unwrap()[1].try_clone().unwrap();
+    gate.shutdown(Shutdown::Both).unwrap();
+    while let Some(message) = read_message(&mut stream, &mut buf, Sender::Server) {
+        assert!(matches!(message, Message::Close(_)), "{message:?}");
+    }
+    // A driver closes its end once cut off; the relay waits for that on Windows.
+    drop(stream);
+    fake.wait_for_stops(1);
+}
+
+#[test]
+fn a_browser_the_page_gate_cannot_attach_to_refuses_the_driver() {
+    let running = browser_refusing("Target.setAutoAttach");
+    let fake = Fake::new(Some(format!(
+        "ws://{}/devtools/browser/B1",
+        running.address
+    )));
+    let (listen, prefix) = relay(&fake);
+    assert!(open(&listen, &format!("{prefix}{STARTED_BROWSER_PATH}")).is_none());
+    // The browser is stopped again and never saw a command from the driver.
+    fake.wait_for_stops(1);
+    assert_eq!(*running.methods.lock().unwrap(), ["Target.setAutoAttach"]);
+}
+
+#[test]
+fn a_driver_cannot_open_a_tab_on_an_address() {
+    let running = browser();
+    let fake = Fake::new(Some(format!(
+        "ws://{}/devtools/browser/B1",
+        running.address
+    )));
+    let (listen, prefix) = relay(&fake);
+    let path = format!("{prefix}{STARTED_BROWSER_PATH}");
+    let (mut stream, mut buf) = open(&listen, &path).unwrap();
+    let mut create = |id: u64, url: &str| {
+        let params = json!({"url": url});
+        command(
+            &mut stream,
+            &mut buf,
+            json!({"id": id, "method": "Target.createTarget", "params": params}),
+        )
+    };
+    let held = create(1, "https://docs.example.com/");
+    assert_eq!(
+        held["error"]["message"],
+        "Held by HOL Guard: open a blank tab first, then go to the address"
+    );
+    assert_eq!(create(2, "about:blank")["result"], json!({}));
 }
 
 #[test]

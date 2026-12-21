@@ -15,6 +15,7 @@ fn decide(
         url_bearing: matches!(method, "Page.navigate" | "Target.createTarget"),
         destination,
         site,
+        sends_form: false,
     };
     let context = RelayContext {
         session_ref_digest: Some("relay-session"),
