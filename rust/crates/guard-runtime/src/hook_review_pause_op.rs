@@ -15,6 +15,9 @@ use crate::guard_store_args::Args;
 use crate::guard_store_db::{StoreError, StoreResult};
 use crate::guard_store_native_review_consume;
 
+#[path = "hook_review_approval_handoff.rs"]
+mod handoff;
+
 pub(crate) const FEATURE: &str = "hook-review-pause-v1";
 pub(crate) const REUSE_FALLBACK_FEATURE: &str = "hook-review-pause-reuse-fallback-v1";
 pub(crate) const CLI_COMMAND: &str = "hook-review-pause";
@@ -125,6 +128,7 @@ pub(crate) fn delivery_plan() -> Value {
         }
     }
     json!({
+        "handoff": handoff::project(),
         "reuse": reuse_delivery(),
         "fields": ["saved_decision", "custom_response", "containment_receipt_only", "package_response"],
         "rows": rows,

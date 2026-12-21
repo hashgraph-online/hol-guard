@@ -63,8 +63,54 @@ fn table<const N: usize>(decide: fn([bool; N]) -> &'static str) -> Vec<Value> {
         .collect()
 }
 
+const WORKSPACE_SCHEMA: &str = "guard-workspace-publication.v1";
+
+// Registration probes run outside the barrier. Recheck membership after the
+// probe so concurrent registration cannot duplicate or undo a publication.
+fn register([tracked, deferred, publish]: [bool; 3]) -> &'static str {
+    match (tracked, deferred, publish) {
+        (true, true, true) => "promote",
+        (true, _, _) => "unchanged",
+        (false, _, true) => "queue",
+        (false, _, false) => "defer",
+    }
+}
+
+fn probe([tracked, deferred, acked, settled]: [bool; 4]) -> &'static str {
+    if tracked && !deferred {
+        "unchanged"
+    } else if acked || settled {
+        "scan"
+    } else {
+        "register"
+    }
+}
+
+fn promote([deferred, closed]: [bool; 2]) -> &'static str {
+    if deferred && !closed {
+        "queue"
+    } else {
+        "unchanged"
+    }
+}
+
+// Project separately to keep the digest of the original v1 program stable
+// for installed publishers that still negotiate it with this resident.
+fn workspace_program() -> Value {
+    json!({
+        "schema": WORKSPACE_SCHEMA,
+        "probe": table(probe),
+        "register": table(register),
+        "promote": table(promote)
+    })
+}
+
 pub(crate) fn compile(bytes: &[u8]) -> Result<Value, String> {
-    if crate::strict_json_value(bytes)? != json!({"schema":SCHEMA}) {
+    let request = crate::strict_json_value(bytes)?;
+    if request == json!({"schema": WORKSPACE_SCHEMA}) {
+        return Ok(workspace_program());
+    }
+    if request != json!({"schema":SCHEMA}) {
         return Err("native_policy_publisher_transitions_invalid".into());
     }
     Ok(json!({
@@ -80,6 +126,23 @@ pub(crate) fn compile(bytes: &[u8]) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packaged_registration_rechecks_membership_after_a_probe() {
+        let packaged: Value = serde_json::from_str(include_str!(
+            "../../../../src/codex_plugin_scanner/guard/contracts/workspace-publication.v1.json"
+        ))
+        .unwrap();
+        let request = br#"{"schema":"guard-workspace-publication.v1"}"#;
+        assert_eq!(compile(request).unwrap(), packaged);
+        assert_eq!(probe([false, false, true, false]), "scan");
+        assert_eq!(register([true, false, true]), "unchanged");
+        assert_eq!(register([true, true, false]), "unchanged");
+        assert_eq!(register([true, true, true]), "promote");
+        assert_eq!(promote([true, true]), "unchanged");
+        assert_eq!(promote([true, false]), "queue");
+        assert!(compile(br#"{"schema":"guard-workspace-publication.v1","tracked":true}"#).is_err());
+    }
 
     #[test]
     fn wake_uses_earliest_eligible_timer() {

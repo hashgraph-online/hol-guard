@@ -363,11 +363,61 @@
       "published": "hook-direct-evidence-shutdown-wait-v1",
       "candidate": "hook-direct-evidence-candidate-shutdown-wait-v1"
     },
+    "legacy_clear": {
+      "pending": [
+        [
+          "pending_epoch_changed"
+        ],
+        [
+          "pending_checked",
+          "check_confirmed"
+        ],
+        [
+          "pending_sent",
+          "ack_current",
+          "ack_confirmed"
+        ]
+      ],
+      "ack": [
+        [
+          "ack_current",
+          "ack_epoch_changed"
+        ],
+        [
+          "ack_current",
+          "ack_confirmed"
+        ]
+      ]
+    },
     "interval_seconds": 0.25,
     "max_idle_seconds": 2.0,
     "idle_multiplier": 2
   },
   "review_pause_delivery": {
+    "handoff": {
+      "review": [
+        [[false, false, false], "inspect"],
+        [[false, false, true], "inspect"],
+        [[false, true, false], "inspect"],
+        [[false, true, true], "inspect"],
+        [[true, false, false], "inspect"],
+        [[true, false, true], "settle_in_review"],
+        [[true, true, false], "inspect"],
+        [[true, true, true], "settle_after_check"]
+      ],
+      "selection": [
+        [[false, false, false], {"preview": "inspect", "peek": false, "spend": false, "late": ["pending", "allowed", "blocked"]}],
+        [[false, false, true], {"preview": "expired", "peek": false, "spend": false, "late": ["saved_decision", "custom_response", "pending"]}],
+        [[false, true, false], {"preview": "claimed", "peek": false, "spend": false, "late": ["pending"]}],
+        [[false, true, true], {"preview": "claimed", "peek": false, "spend": false, "late": ["pending"]}],
+        [[true, false, false], {"preview": "terminal", "peek": false, "spend": true, "late": ["pending", "allowed", "blocked"]}],
+        [[true, false, true], {"preview": "expired", "peek": true, "spend": false, "late": ["saved_decision", "custom_response", "pending"]}],
+        [[true, true, false], {"preview": "claimed", "peek": false, "spend": true, "late": ["pending"]}],
+        [[true, true, true], {"preview": "claimed", "peek": false, "spend": true, "late": ["pending"]}]
+      ],
+      "settlement": {"allowed": "deliver", "unchanged": "deliver", "pending": "kept_for_retry"},
+      "pending_retry_ms": 200
+    },
     "reuse": {
       "pending": {"operation": "kept_for_retry"},
       "allowed": {"operation": "review_reuse", "status": "accepted"},

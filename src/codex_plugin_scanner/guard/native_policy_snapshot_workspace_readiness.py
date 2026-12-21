@@ -14,7 +14,13 @@ from .mdm.runtime_request import runtime_answer
 from .native_context import ensure_resident_prerequisite
 from .native_execution import _resident_request
 from .native_guard_config import WORKSPACE_CONFIG_FILENAMES
-from .native_policy_publisher_transitions import loaded_transitions, publisher_transitions
+from .native_policy_publisher_transitions import (
+    WORKSPACE_PROBE,
+    WORKSPACE_PROMOTE,
+    WORKSPACE_REGISTER,
+    loaded_transitions,
+    publisher_transitions,
+)
 from .native_runtime import native_runtime_status
 
 if TYPE_CHECKING:
@@ -316,14 +322,16 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
             return False
         candidate = publisher._resolved_workspace(workspace)
         with publisher._condition:
-            # Only a new or deferred workspace needs the overlay scans below.
-            if candidate in publisher._workspace_paths and candidate not in publisher._deferred_workspace_paths:
+            probe = WORKSPACE_PROBE[
+                candidate in publisher._workspace_paths,
+                candidate in publisher._deferred_workspace_paths,
+                publisher._acked,
+                not publisher._workspace_paths.issubset(publisher._pending_workspace_paths),
+            ]
+            if probe == "unchanged":
                 return False
-            can_reuse_snapshot = publisher._acked or bool(
-                publisher._workspace_paths - publisher._pending_workspace_paths
-            )
         readiness: object = None
-        if can_reuse_snapshot and publisher_transitions(deadline=deadline) is not None:
+        if probe == "scan" and publisher_transitions(deadline=deadline) is not None:
             if deadline is None or time.monotonic() < deadline:
                 readiness = _registration_readiness(candidate, registration_probe)
             if isinstance(readiness, _OverlayBinding):
@@ -336,9 +344,14 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
         with publisher._condition:
             readiness = _readiness_or_last_proven(publisher, candidate, readiness)
             registration = publisher._registration_locked(candidate, readiness)
-            if candidate in publisher._workspace_paths:
-                if candidate not in publisher._deferred_workspace_paths or registration != "publish":
-                    return False
+            action = WORKSPACE_REGISTER[
+                candidate in publisher._workspace_paths,
+                candidate in publisher._deferred_workspace_paths,
+                registration == "publish",
+            ]
+            if action == "unchanged":
+                return False
+            if action == "promote":
                 # A deferred workspace gained an overlay; it now needs its own ACK.
                 _drop_deferred_locked(publisher, candidate)
                 registered = False
@@ -348,7 +361,7 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
                 # Re-read input files including this workspace's overlays.
                 publisher._input_fingerprint = None
                 registered = True
-                if registration != "publish":
+                if action == "defer":
                     # The current ACK already carries this workspace's policy.
                     # A publish now would supersede the generation its hooks
                     # are presenting, so it compiles with the next publish.
@@ -475,7 +488,7 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
     def _queue_deferred_workspace_publish(self, candidate: Path) -> None:
         publisher = cast("NativePolicySnapshotPublisher", self)
         with publisher._condition:
-            if candidate not in publisher._deferred_workspace_paths or publisher._closed:
+            if WORKSPACE_PROMOTE[candidate in publisher._deferred_workspace_paths, publisher._closed] != "queue":
                 return
             _drop_deferred_locked(publisher, candidate)
             publisher._input_fingerprint = None

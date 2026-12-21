@@ -296,14 +296,24 @@ class ResidentEvidenceDrain:
     ) -> None:
         epoch, acknowledged = reply.get("epoch"), reply.get("store_fatal_ack")
         pending = self._pending_store_fatal
-        if pending is not None and epoch != pending[0]:
+        facts = {
+            "pending_epoch_changed": pending is not None and epoch != pending[0],
+            "pending_checked": pending == check,
+            "check_confirmed": (epoch, acknowledged) == check,
+            "pending_sent": pending == ack,
+            "ack_current": ack is not None and self._store_fatal_ack == ack,
+            "ack_epoch_changed": ack is not None and epoch != ack[0],
+            "ack_confirmed": (epoch, acknowledged) == ack,
+        }
+        clear = {
+            cursor
+            for cursor, alternatives in EVIDENCE_DELIVERY["legacy_clear"].items()
+            if any(all(facts[name] for name in rule) for rule in alternatives)
+        }
+        if "pending" in clear:
             self._pending_store_fatal = None
-        if check is not None and self._pending_store_fatal == check and (epoch, acknowledged) == check:
-            self._pending_store_fatal = None
-        if ack is not None and self._store_fatal_ack == ack and (epoch != ack[0] or acknowledged == ack[1]):
+        if "ack" in clear:
             self._store_fatal_ack = None
-            if self._pending_store_fatal == ack:
-                self._pending_store_fatal = None
 
     def _apply_observation(self, value: object) -> bool:
         observation = decode_observation(value)

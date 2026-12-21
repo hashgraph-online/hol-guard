@@ -43,6 +43,20 @@ pub(crate) fn delivery_plan() -> Value {
         },
         "observation": [OBSERVE],
         "transition": [OBSERVE, TRANSITION],
+        // Older peers return identities instead of a transition. The writer
+        // may have replaced either cursor during recovery. A stale reply
+        // cannot clear its replacement, even if the old ACK was confirmed.
+        "legacy_clear": {
+            "pending": [
+                ["pending_epoch_changed"],
+                ["pending_checked", "check_confirmed"],
+                ["pending_sent", "ack_current", "ack_confirmed"]
+            ],
+            "ack": [
+                ["ack_current", "ack_epoch_changed"],
+                ["ack_current", "ack_confirmed"]
+            ]
+        },
         "poll_cursor": [OBSERVE, POLL],
         "scheduled": [super::HOOK_DIRECT_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE, SCHEDULED, SELECT],
         "wait": {

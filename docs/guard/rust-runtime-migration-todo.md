@@ -73,6 +73,12 @@ resident. The previous daemon persisted both activities across a library
 restart. The hosted run passed 242 checks and skipped 40. Repeat the
 package checks after the remaining Python paths are removed.
 
+The Apple Silicon wheel at `f1a132d0a6` matched all 1,294 source modules.
+It passed 88 focused checks and six mixed-version handoffs. Selecting an
+earlier runtime after setup exercised one repair publication and application.
+Fresh setup with the older runtime forced from the start remains open.
+It still expects two retired Python files. Keep the integrity checks intact.
+
 The remaining production paths to verify and retire in this pull request are:
 
 - `routes/request_host.py` reaches `hook_review/hook_worker_native_review.py`
@@ -88,14 +94,19 @@ The remaining production paths to verify and retire in this pull request are:
   `hook_review/hook_native_review_approval.py` still sequences approval delivery.
   With an earlier runtime selected, the bundled Rust helper supplied connector
   wording and a transition observation without another review. The worker
-  still transports the approved fields to the store.
+  still transports the approved fields to the store. The packaged Rust
+  plan now chooses when a grant can be spent and which late replies can
+  be returned. Recheck those paths on the combined installed candidate.
 - `workers/host.py` owns publisher and evidence-drain lifetime.
   `resident_evidence_drain.py` matches a single runtime snapshot to the
-  packaged Rust delivery plan. It still runs the transport timer and
-  reconciles legacy writer acknowledgements. Exercise the installed plan
+  packaged Rust delivery plan. It still runs the transport timer and applies
+  Rust acknowledgement rules to legacy replies. All 7,500 sampled combinations
+  matched the previous cursor updates. Exercise the installed plan
   across replacement before retiring those paths.
   `native_policy_snapshot_workspace_readiness.py` still matches exact ancestor
-  keys against the live pending set and applies the Rust transitions.
+  keys against the live pending set. Rust chooses when to probe, defer,
+  publish or promote after a concurrent registration. Verify the packaged
+  program with an earlier publisher and a late arrival during publication.
 - `cli/commands_hook_native_authority.py` handles deferred CLI reviews.
   `hook_review/hook_worker_unavailable.py` and
   `hook_review/hook_fail_closed.py` still assemble replies when both native

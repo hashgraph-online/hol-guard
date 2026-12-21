@@ -62,6 +62,10 @@ Deliver the remaining hook cutover in [PR #10628](https://github.com/hashgraph-o
 
 Publish the offline worker contract from the same Rust routes that answer live permission prompts. Preserve each wire label. A permission answer that needs a resident transaction must never appear in the stateless table. Both the frozen launcher and the previous renderer must use the Rust choice of prompt or tool guidance.
 
+Keep approval and evidence handoffs local to the final observation. Rust supplies the packaged rules for inspecting a grant, spending it under a lease or after a binding check, and retaining a pending retry. When an older resident returns only acknowledgement identifiers, apply the Rust rules to the current writer cursors. A reply for an earlier failure must leave a replacement failure pending.
+
+Recheck workspace membership under the publisher lock after a probe. A concurrent registration must not be published twice. Promote a deferred workspace when its own overlay requires a new acknowledgement. Ship these instructions separately so earlier publishers can keep validating the original transition program.
+
 After a scalar approval spend, only an explicit empty result permits the planned lost-grant action. If the reply is missing or malformed, refuse the action without spending again or queueing a second review.
 
 For earlier evidence consumers, reconcile changed cumulative counters with the same Rust calculation used by the resident. An epoch change resets the baseline. A regression or an unconfirmed cursor cannot advance the counters or establish shutdown. Idle polls must not launch a helper.

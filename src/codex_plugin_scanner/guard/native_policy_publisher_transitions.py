@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from types import MappingProxyType
 
 from .mdm.runtime_request import runtime_answer
@@ -33,6 +35,19 @@ def _table(rows: object) -> _Table:
     if not isinstance(rows, list):
         raise ValueError("invalid publisher transitions")
     return MappingProxyType({tuple(facts): action for facts, action in rows})
+
+
+def _workspace_program() -> tuple[_Table, _Table, _Table]:
+    # Load before taking any publisher lock, including for earlier peers
+    # that cannot compile this program. Only immutable instructions persist.
+    path = Path(__file__).with_name("contracts") / "workspace-publication.v1.json"
+    program = json.loads(path.read_bytes())
+    if _digest_v3(program) != "dbd4b39d57e2675cfe3721766612ca9873ac70d6bc11fe0dc0913f182bda10d7":
+        raise ValueError("invalid workspace publication transitions")
+    return _table(program["probe"]), _table(program["register"]), _table(program["promote"])
+
+
+WORKSPACE_PROBE, WORKSPACE_REGISTER, WORKSPACE_PROMOTE = _workspace_program()
 
 
 def loaded_transitions() -> PublisherTransitions | None:

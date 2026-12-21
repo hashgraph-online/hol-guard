@@ -27,7 +27,7 @@ from ..native_resident_client import (
     record_native_resident_client_failure_code,
     record_native_resident_client_failure_hold_key,
 )
-from .hook_fail_closed import OFFLINE_AVAILABILITY
+from .hook_fail_closed import OFFLINE_AVAILABILITY, PAUSE_DELIVERY
 from .hook_worker_native_evidence import (
     ReviewDelivery,
     StructuredOutage,
@@ -41,6 +41,8 @@ if TYPE_CHECKING:
 
 # Rust projects these tables for the callback, including when a rejected
 # request has no time left for a second trip to the resident.
+_HANDOFF = PAUSE_DELIVERY["handoff"]
+_REVIEW = {tuple(flags): action for flags, action in _HANDOFF["review"]}
 _REFRESH = OFFLINE_AVAILABILITY["review_refresh"]
 SNAPSHOT_NOT_CURRENT_ERROR: str = _REFRESH["post_tool_error"]
 NATIVE_REVIEW_REFRESH_ERRORS = frozenset(_REFRESH["modes"])
@@ -354,11 +356,11 @@ def _review_native_edge_once(
             # A claimed saved approval is only peeked here. Spend it after the
             # final binding check below, so a superseded binding cannot consume
             # an approval whose allow we refuse to deliver.
-            claim_for_review = (
-                claim_saved_approval
-                and claimed_saved_allow_hash is None
-                and not (fenced is None and unleased_binding is None)
-            )
+            handoff = _REVIEW[
+                claim_saved_approval,
+                claimed_saved_allow_hash is not None,
+                fenced is not None or unleased_binding is not None,
+            ]
             response, native_used = worker._review_native_edge_with_snapshot(
                 payload=payload,
                 harness=harness,
@@ -370,7 +372,7 @@ def _review_native_edge_once(
                 deadline=deadline,
                 policy_snapshot=policy_snapshot,
                 recording_only=recording_only,
-                claim_saved_approval=claim_for_review,
+                claim_saved_approval=handoff == "settle_in_review",
                 claimed_saved_allow_hash=claimed_saved_allow_hash,
                 claimed_approval_request_id=claimed_approval_request_id,
                 defer_accepted_recording=claimed_saved_allow_hash is not None,
@@ -407,7 +409,7 @@ def _review_native_edge_once(
             separate_receipt = event_name != "PreToolUse" or not final_pre_tool_handoff_supported(worker)
             if separate_receipt and not delivery.post_tool_evidence_uncertain:
                 submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
-            if claim_saved_approval:
+            if handoff == "settle_after_check":
                 spent = native_review_settle_claimed_payload(
                     worker.store,
                     harness=harness,
@@ -424,11 +426,12 @@ def _review_native_edge_once(
                 )
                 if isinstance(spent, dict):
                     return spent
-                if spent == "pending":
+                settlement = _HANDOFF["settlement"].get(spent) if isinstance(spent, str) else None
+                if settlement == "kept_for_retry":
                     from .hook_fail_closed import kept_for_retry
 
                     return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
-                if spent not in ("allowed", "unchanged"):
+                if settlement != "deliver":
                     if not separate_receipt:
                         submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
                     return _record_unavailable_native(

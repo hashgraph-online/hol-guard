@@ -20,7 +20,9 @@ from ..native_hook_review_pause import (
 from ..native_review_payload_facts import ReviewPayloadFacts
 from .hook_fail_closed import PAUSE_DELIVERY
 
-_PENDING_RETRY_PLAN_SECONDS = 0.20
+_HANDOFF = PAUSE_DELIVERY["handoff"]
+_PENDING_RETRY_PLAN_SECONDS = _HANDOFF["pending_retry_ms"] / 1000
+_SELECTION = {tuple(flags): route for flags, route in _HANDOFF["selection"]}
 _DELIVERY: dict[tuple[bool, ...], tuple[str, str]] = {
     tuple(flags): (absent, present) for flags, (absent, present) in PAUSE_DELIVERY["rows"]
 }
@@ -70,13 +72,13 @@ def select_review_pause(
     }
     remaining = None if deadline is None else deadline - time.monotonic()
     expired = remaining is not None and remaining <= 0
-    peek = expired and claim_saved_approval and claimed_saved_allow_hash is None
+    route = _SELECTION[claim_saved_approval, claimed_saved_allow_hash is not None, expired]
+    peek = route["peek"]
+    spend = route["spend"]
     # Read the wall clock before refreshing the monotonic budget so a pause
     # between clock samples cannot extend the deadline the store enforces.
     spend_before_ms = (
-        None
-        if deadline is None or peek or not claim_saved_approval
-        else int((time.time() + (deadline - time.monotonic())) * 1000)
+        None if deadline is None or not spend else int((time.time() + (deadline - time.monotonic())) * 1000)
     )
     continuation = {
         "saved_decision": saved,
@@ -110,20 +112,18 @@ def select_review_pause(
             inputs=continuation,
             terminal=(
                 terminal_review_selection(verdict, payload, relay_launch, spend_before_ms)
-                if not expired and claim_saved_approval
+                if route["preview"] == "terminal"
                 else None
             ),
             deadline=deadline,
-            select_without_spend=not claim_saved_approval and not expired,
-            select_expired_retry=expired,
+            select_without_spend=route["preview"] == "inspect",
+            select_expired_retry=route["preview"] == "expired",
         )
     if isinstance(preview, PauseSelection):
         if preview.disposition == "expired":
             raise TimeoutError("Native approval review deadline expired")
         check_action(preview.disposition, preview.reuse)
-        if expired and claimed_saved_allow_hash is None:
-            return preview
-        if preview.disposition != "reuse" or (claimed_saved_allow_hash is not None and preview.reuse != "pending"):
+        if (preview.reuse or preview.disposition) not in route["late"]:
             require_review_time(deadline)
         return preview
     if preview is None:
@@ -168,7 +168,7 @@ def select_review_pause(
     if plan.action != "reuse":
         return PauseSelection(plan.action)
     completion = None
-    if preview is not None and preview.terminal_reuse and claim_saved_approval and not peek:
+    if preview is not None and preview.terminal_reuse and spend:
         completion = complete_native_hook_review_reuse(
             store,
             **reuse_identity,
@@ -181,8 +181,8 @@ def select_review_pause(
         reuse = settle(
             store,
             **reuse_identity,
-            spend=claim_saved_approval and not peek,
-            require_confirmation=claim_saved_approval and not peek,
+            spend=spend,
+            require_confirmation=spend,
             peek=peek,
             spend_before_ms=spend_before_ms,
         )
