@@ -376,7 +376,7 @@ fn ordered_page(
         .map(|bytes| serde_json::from_slice(&bytes).unwrap())
 }
 
-fn assert_one_confirmed_pre(home: &Path, total: u64) {
+fn assert_one_confirmed_pre(home: &Path, total: i64) {
     let db = rusqlite::Connection::open(home.join("guard.db")).unwrap();
     let rows: Vec<String> = db
         .prepare("select execution_status from command_activity where policy_action = 'allow'")
@@ -386,7 +386,7 @@ fn assert_one_confirmed_pre(home: &Path, total: u64) {
         .collect::<Result<_, _>>()
         .unwrap();
     assert_eq!(rows, ["confirmed_success"]);
-    let total_rows: u64 = db
+    let total_rows: i64 = db
         .query_row("select count(*) from command_activity", [], |row| {
             row.get(0)
         })
@@ -525,7 +525,7 @@ fn a_fast_receipt_bearing_post_waits_for_the_retained_pre() {
     );
     assert_one_confirmed_pre(&home, 2);
     let db = rusqlite::Connection::open(home.join("guard.db")).unwrap();
-    let receipts: u64 = db
+    let receipts: i64 = db
         .query_row(
             "select count(*) from native_hook_decision_receipts",
             [],
