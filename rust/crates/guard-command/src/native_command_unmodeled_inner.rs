@@ -93,20 +93,22 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
     let stripped = without.as_deref().map(without_leading_comments);
     let text = stripped.unwrap_or_else(|| without_leading_comments(source));
     let text = program_text(text).or(stripped)?;
-    let program = exact_model(command, text)?;
-    if feeds_input && program.segments.len() == 1 {
-        if let Some(piped) = fed_from_cat(text).and_then(|piped| exact_model(command, &piped)) {
+    if feeds_input {
+        if let Some(piped) = fed_from_cat(command, text) {
             return Some(piped);
         }
     }
-    Some(program)
+    exact_model(command, text)
 }
 
-/// `cat | text` without the input redirects the heredoc or here-string
-/// replaced. A redirect after it has already ruled the pipe out, so each one
-/// left in `text`, as `</dev/null` in `ssh web-1 </dev/null <<'E'`, came
-/// first and is never read. Kept, it would hide the pipe the shell builds.
-fn fed_from_cat(text: &str) -> Option<String> {
+/// The exact model of `cat | text` when `text`, without the input redirects
+/// the heredoc or here-string replaced, is a single command. A redirect after
+/// it has already ruled the pipe out, so each one left in `text`, as
+/// `</dev/null` in `ssh web-1 </dev/null <<'E'`, came first and is never read.
+/// Kept, it would hide the pipe the shell builds. Those redirects go before
+/// `text` is parsed at all, so one the parser does not model exactly cannot
+/// stop the pipe from being read.
+fn fed_from_cat(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
     let mut text = text.to_owned();
     for (start, end) in super::heredoc::standard_input_redirects(&text)?
         .into_iter()
@@ -114,7 +116,11 @@ fn fed_from_cat(text: &str) -> Option<String> {
     {
         text.replace_range(start..end, "");
     }
-    Some(format!("cat | {}", text.trim_end()))
+    let text = text.trim_end();
+    if exact_model(command, text)?.segments.len() != 1 {
+        return None;
+    }
+    exact_model(command, &format!("cat | {text}"))
 }
 
 /// `text` from its first line that is not blank or a comment. Those lines
