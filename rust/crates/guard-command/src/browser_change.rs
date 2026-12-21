@@ -94,6 +94,9 @@ pub fn first_party_tool_changes_browser<'a>(
     else {
         return false;
     };
+    if adds_request_headers(&argument) {
+        return true;
+    }
     match tool {
         CompiledBrowserToolV1::Fixed(compiled) => verb_changes_browser(compiled.verb),
         CompiledBrowserToolV1::Discriminated {
@@ -113,6 +116,23 @@ pub fn first_party_tool_changes_browser<'a>(
             .find_map(|pointer| argument(pointer).and_then(Value::as_str))
             .is_none_or(method_changes_browser),
     }
+}
+
+/// Tool arguments that add headers to every request a page sends, as an emulation tool may.
+const REQUEST_HEADER_ARGUMENTS: &[&str] =
+    &["extraHTTPHeaders", "extraHttpHeaders", "extra_http_headers"];
+
+/// Whether the arguments add request headers: a header argument that is not empty.
+fn adds_request_headers<'a>(argument: &impl Fn(&str) -> Option<&'a Value>) -> bool {
+    REQUEST_HEADER_ARGUMENTS.iter().any(|key| {
+        argument(key).is_some_and(|value| match value {
+            Value::Object(headers) => !headers.is_empty(),
+            Value::Array(headers) => !headers.is_empty(),
+            Value::Null => false,
+            Value::String(text) => !text.trim().is_empty(),
+            _ => true,
+        })
+    })
 }
 
 #[cfg(test)]

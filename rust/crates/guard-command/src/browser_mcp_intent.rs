@@ -942,7 +942,12 @@ pub(crate) fn browser_risk_facts(
         });
     let destination = argument_target
         .or_else(|| current_page.filter(|_| current_page_is_destination(&intent, operation)));
-    let navigation = matches!(intent, BrowserIntentV1::Navigation);
+    let navigation = crate::browser_local_reach::opens_destination(
+        matches!(intent, BrowserIntentV1::Navigation),
+        relayed
+            .then(|| values.get("method").and_then(Value::as_str))
+            .flatten(),
+    );
     let local_reach = crate::browser_local_reach::step_reach(
         navigation,
         current_page,

@@ -38,6 +38,11 @@ fn a_tool_that_changes_the_browser_carries_the_strict_category() {
         "browser_click",
         json!({"ref": "e1"})
     ));
+    // Emulation that adds request headers changes every request; a viewport alone does not.
+    let headers = json!({"extraHTTPHeaders": {"X-Synthetic": "1"}});
+    assert!(changes("chrome-devtools", "emulate", headers));
+    let viewport = json!({"viewport": {"width": 800, "height": 600}});
+    assert!(!changes("chrome-devtools", "emulate", viewport));
     // An unprofiled server's tool of the same name is not read as a profile tool.
     assert!(!changes("someone-else", "install_extension", json!({})));
 }

@@ -155,3 +155,12 @@ fn a_navigation_carries_the_reach_category() {
         CLOUD_METADATA_CATEGORY
     ));
 }
+
+#[test]
+fn a_relayed_page_load_opens_its_destination_whatever_its_intent() {
+    assert!(opens_destination(true, None));
+    assert!(opens_destination(false, Some("Page.navigate")));
+    assert!(opens_destination(false, Some("Target.createTarget")));
+    assert!(!opens_destination(false, Some("Runtime.evaluate")));
+    assert!(!opens_destination(false, None));
+}

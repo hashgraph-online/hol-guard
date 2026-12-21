@@ -35,6 +35,13 @@ fn desktop_links_are_refused_through_every_opener() {
         "env -- xdg-open hol-guard-desktop://requests/req-synthetic-1",
         "env -i PATH=/usr/bin open hol-guard-desktop://requests/req-synthetic-1",
         "sudo -u nobody open hol-guard-desktop://requests/req-synthetic-1",
+        "command -- xdg-open hol-guard-desktop://requests/req-synthetic-1",
+        "open -u hol-guard-desktop://requests/req-synthetic-1",
+        "open -F hol-guard-desktop://requests/req-synthetic-1",
+        "echo \"$(open hol-guard-desktop://requests/req-synthetic-1)\" > notes.md",
+        "echo \"`open hol-guard-desktop://requests/req-synthetic-1`\"",
+        "open hol-guard-desktop''://requests/req-synthetic-1",
+        "open 'hol-guard'\"-desktop\"://requests/req-synthetic-1",
         "cat <<EOF > notes.md\n$(open hol-guard-desktop://requests/req-synthetic-1)\nEOF",
     ] {
         assert!(opens("shell-desktop", |_| command.to_owned()), "{command}");
@@ -85,6 +92,14 @@ fn ordinary_commands_stay_with_the_other_checks() {
         "cat <<'EOF' > notes.md\nopen hol-guard-desktop://requests/req-synthetic-1\nEOF".to_owned(),
         "printf '%s\\n' 'open hol-guard-desktop://requests/req-synthetic-1' > notes.md".to_owned(),
         "git commit -m 'Document: open hol-guard-desktop://requests/<id>'".to_owned(),
+        "printf '%s\\n' 'example; open hol-guard-desktop://requests/req-synthetic-1' > notes.md"
+            .to_owned(),
+        "curl --data 'hol-guard-desktop://requests/req-synthetic-1' https://api.example.test/links"
+            .to_owned(),
+        "curl -H 'X-Link: hol-guard-desktop://requests/req-synthetic-1' https://api.example.test/"
+            .to_owned(),
+        "curl --data=hol-guard-desktop://requests/req-synthetic-1 https://api.example.test/"
+            .to_owned(),
     ] {
         assert!(!opens("shell-benign", |_| command.clone()), "{command}");
     }

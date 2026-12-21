@@ -59,17 +59,75 @@ const PREFIXES: &[&str] = &["command", "env", "exec", "nohup", "sudo", "time"];
 pub(super) fn opens_guard_surface(command: &str) -> bool {
     let homes = guard_homes();
     segments(command).iter().any(|words| {
-        opener(words)
-            && words
-                .iter()
+        opener(words).is_some_and(|program| {
+            operands(&program, words)
                 .flat_map(|word| addresses(word))
-                .any(|address| guard_surface(address, &homes))
+                .any(|address| guard_surface(&address, &homes))
+        })
     })
 }
 
-/// The command's simple commands, each as its program and arguments. The shell parser keeps
-/// here-document bodies and quoted text out of the command words, so a link written into a file
-/// is not read as one opened; where it cannot parse the text, every line and operator splits it.
+/// The fetchers whose [`VALUE_OPTIONS`] are read as such. Other openers spell their options
+/// differently (`open -u` names the address), so every word of theirs is read.
+const FETCHERS: &[&str] = &["curl", "wget"];
+
+/// Options of a fetcher whose value is data it sends or a file it writes, not an address it
+/// opens.
+const VALUE_OPTIONS: &[&str] = &[
+    "-A",
+    "-F",
+    "-H",
+    "-b",
+    "-d",
+    "-e",
+    "-o",
+    "-u",
+    "--body-data",
+    "--cookie",
+    "--data",
+    "--data-ascii",
+    "--data-binary",
+    "--data-raw",
+    "--data-urlencode",
+    "--form",
+    "--form-string",
+    "--header",
+    "--json",
+    "--output",
+    "--post-data",
+    "--referer",
+    "--user",
+    "--user-agent",
+];
+
+/// The words of a segment that may name what it opens: for a fetcher, every word but the values
+/// of [`VALUE_OPTIONS`], whether given as the next word, after `=` or, for a short option,
+/// joined; for any other opener, every word.
+fn operands<'a>(program: &str, words: &'a [String]) -> impl Iterator<Item = &'a String> {
+    let fetcher = FETCHERS.contains(&program);
+    let mut skip_next = false;
+    words.iter().filter(move |word| {
+        if !fetcher {
+            return true;
+        }
+        if std::mem::take(&mut skip_next) {
+            return false;
+        }
+        if VALUE_OPTIONS.contains(&word.as_str()) {
+            skip_next = true;
+            return false;
+        }
+        !VALUE_OPTIONS.iter().any(|option| {
+            word.strip_prefix(option).is_some_and(|rest| {
+                rest.starts_with('=') || (!option.starts_with("--") && !rest.is_empty())
+            })
+        })
+    })
+}
+
+/// The command's simple commands, each as its program and arguments, with here-document bodies
+/// that only feed text left out and quoted text kept inside its word, so a link written into a
+/// file is not read as one opened.
 fn segments(command: &str) -> Vec<Vec<String>> {
     let command = without_data_heredocs(command);
     let command = command.as_str();
@@ -79,29 +137,75 @@ fn segments(command: &str) -> Vec<Vec<String>> {
         transport: "shell_string".to_owned(),
         extraction_provenance: "pre-tool-generic".to_owned(),
     };
-    match crate::parse_command_unbound(&request) {
-        Ok(parsed) if !parsed.segments.is_empty() => parsed
-            .segments
-            .into_iter()
-            .map(|segment| {
-                segment
-                    .executable
-                    .into_iter()
-                    .chain(segment.arguments)
-                    .collect()
-            })
-            .collect(),
-        _ => command
-            .split(['\n', ';', '|', '&', '(', ')', '`'])
-            .map(|segment| {
-                segment
-                    .split_whitespace()
-                    .map(|word| word.trim_matches(['\'', '"', '\\']).to_owned())
-                    .filter(|word| !word.is_empty())
-                    .collect()
-            })
-            .collect(),
+    // The parser reads escapes and quoting forms the plain splitter does not; the splitter
+    // finds a substitution inside double quotes, which the parser keeps in one word. Either one
+    // finding an opener is enough.
+    let mut segments = quote_aware_segments(command);
+    if let Ok(parsed) = crate::parse_command_unbound(&request) {
+        segments.extend(parsed.segments.into_iter().map(|segment| {
+            segment
+                .executable
+                .into_iter()
+                .chain(segment.arguments)
+                .collect::<Vec<_>>()
+        }));
     }
+    segments
+}
+
+/// Splits `command` into simple commands and words: at newlines and
+/// operators outside quotes and at a substitution inside double quotes, then at blanks outside
+/// quotes, with the quotes removed. An unclosed quote runs to the end.
+fn quote_aware_segments(command: &str) -> Vec<Vec<String>> {
+    let mut segments = Vec::new();
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quote: Option<char> = None;
+    // The quotes to return to when a substitution opened inside one ends.
+    let mut resume: Vec<char> = Vec::new();
+    let mut chars = command.chars();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(open), c) if c == open => quote = None,
+            (Some('"'), '\\') => word.extend(chars.next()),
+            // A substitution inside double quotes still runs: its text is read unquoted, and
+            // the quote resumes where the substitution ends.
+            (Some('"'), '`') | (Some('"'), '$')
+                if c == '`' || chars.clone().next() == Some('(') =>
+            {
+                if c == '$' {
+                    chars.next();
+                }
+                if !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+                segments.push(std::mem::take(&mut words));
+                resume.push('"');
+                quote = None;
+            }
+            (Some(_), c) => word.push(c),
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '\\') => word.extend(chars.next()),
+            (None, c) if c.is_whitespace() || "\n;|&()`".contains(c) => {
+                if !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+                if !c.is_whitespace() || c == '\n' {
+                    segments.push(std::mem::take(&mut words));
+                }
+                if matches!(c, ')' | '`') {
+                    quote = resume.pop();
+                }
+            }
+            (None, c) => word.push(c),
+        }
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    segments.push(words);
+    segments.retain(|words| !words.is_empty());
+    segments
 }
 
 /// `command` without the bodies of its here-documents that only feed text: a quoted delimiter,
@@ -160,10 +264,10 @@ fn heredoc_delimiter(line: &str) -> Option<(bool, bool, String)> {
     (!delimiter.is_empty()).then_some((quoted, strip_tabs, delimiter))
 }
 
-/// Whether the program a segment runs opens addresses. Assignments, the prefixes in
+/// The opener a segment runs, if it runs one. Assignments, the prefixes in
 /// [`PREFIXES`] and their options (`env --`, `sudo -u name`) are passed over; after an option the
 /// word that may be its value and the word after it are both read as the program.
-fn opener(words: &[String]) -> bool {
+fn opener(words: &[String]) -> Option<String> {
     let mut after_prefix = false;
     let mut after_option = false;
     for word in words {
@@ -180,14 +284,14 @@ fn opener(words: &[String]) -> bool {
             continue;
         }
         if OPENERS.contains(&name.as_str()) {
-            return true;
+            return Some(name);
         }
         if !after_option {
-            return false;
+            return None;
         }
         after_option = false;
     }
-    false
+    None
 }
 
 fn program_name(word: &str) -> String {
@@ -197,9 +301,16 @@ fn program_name(word: &str) -> String {
 }
 
 /// The addresses inside an argument, each from its scheme to the end of its word.
-fn addresses(text: &str) -> Vec<&str> {
-    text.split(|c: char| c.is_whitespace() || matches!(c, '\'' | '"'))
-        .flat_map(word_addresses)
+fn addresses(text: &str) -> Vec<String> {
+    // The shell joins quoted pieces of one word, so `scheme''://` is `scheme://`.
+    text.split_whitespace()
+        .map(|word| word.replace(['\'', '"', '\\'], ""))
+        .flat_map(|word| {
+            word_addresses(&word)
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
         .collect()
 }
 

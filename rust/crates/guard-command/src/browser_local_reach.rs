@@ -119,6 +119,15 @@ pub(crate) fn step_reach(
     reach_category(navigation, from_page, destination, public_seen)
 }
 
+/// Whether a step opens its destination: a navigation, or a relayed page load whatever its
+/// intent (a `Page.navigate` that posts a form is an interaction, and still loads the page).
+pub(crate) fn opens_destination(navigation: bool, relayed_method: Option<&str>) -> bool {
+    navigation || relayed_method.is_some_and(|method| URL_LOADS.contains(&method))
+}
+
+/// Relayed protocol methods that load an address.
+const URL_LOADS: [&str; 2] = ["Page.navigate", "Target.createTarget"];
+
 /// The category a browser step to `destination` adds, if any. `navigation` is whether the step
 /// opens `destination` rather than acting on the page already open; `from_page` is the page it
 /// leaves; `public_seen` is whether the session already opened a public site.
