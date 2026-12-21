@@ -12,6 +12,8 @@
 //! A command with a here-document is left whole, since its body is not
 //! shell words, and so is one with arithmetic expansion, whose operands Bash
 //! evaluates as expressions rather than reading them as words.
+//! So is one whose quoting this scan cannot follow: single quotes beside a
+//! substitution, an expansion or a `$'...'` string, or in an unmasked comment.
 
 use super::git_value::command_before;
 use crate::read_only_fanout::process::{selects_by_id, PROCESS_ID};
@@ -33,7 +35,7 @@ pub(crate) fn project(command: &str) -> Option<String> {
     let original: Vec<char> = command.chars().collect();
     let masked = crate::shell_comment_lines::mask_comments(command);
     let chars: Vec<char> = masked.chars().collect();
-    if chars.len() != original.len() {
+    if chars.len() != original.len() || loses_quotes(&masked) {
         return None;
     }
     let (mut single, mut escaped) = (false, false);
@@ -48,6 +50,8 @@ pub(crate) fn project(command: &str) -> Option<String> {
             escaped = true;
         } else if character == '\'' && !in_double(&chars, at) {
             single = !single;
+        } else if character == '#' && !single && quoting_comment(&chars, at) {
+            return None;
         } else if character == '$' && !single {
             if let Some(width) = use_width(&chars[at..]) {
                 if in_slot(&chars, at, width) {
@@ -63,6 +67,30 @@ pub(crate) fn project(command: &str) -> Option<String> {
         at += 1;
     }
     replaced.then_some(out)
+}
+
+/// Whether a single quote could be read differently by the shell than by
+/// this scan, which does not follow nested quoting or `$'...'` escapes.
+fn loses_quotes(masked: &str) -> bool {
+    let rest = masked.replace("${PPID}", "");
+    rest.contains('\'')
+        && ["$'", "$(", "${", "((", "`"]
+            .iter()
+            .any(|opener| rest.contains(opener))
+}
+
+/// Whether the `#` at `at` starts a comment, left unmasked, whose quotes
+/// would upset the quote state of the lines below.
+fn quoting_comment(chars: &[char], at: usize) -> bool {
+    let starts_word = at
+        .checked_sub(1)
+        .is_none_or(|before| " \t\n;&|()<>".contains(chars[before]));
+    starts_word
+        && !in_double(chars, at)
+        && chars[at..]
+            .iter()
+            .take_while(|&&c| c != '\n')
+            .any(|&c| c == '\'' || c == '"')
 }
 
 /// The length of a `$$`, `$PPID` or `${PPID}` at the start of `rest`.

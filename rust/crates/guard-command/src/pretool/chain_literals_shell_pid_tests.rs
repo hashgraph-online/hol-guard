@@ -66,6 +66,14 @@ fn a_shell_process_id_anywhere_else_stays_as_written() {
         "echo $[ $(ps -o ppid= -p $PPID) ]",
         "echo $\\\n[ $(ps -o ppid= -p $PPID) ]",
         "# ps -p $PPID",
+        // Where the quote scan can lose track, a `ps` written inside a later
+        // single-quoted string must stay as written.
+        "echo $'\\'' ; echo ' ; ps -p $PPID '",
+        "echo \"$(echo '\"')\" ; echo ' ; ps -p $PPID '",
+        "echo \"`echo '\"'`\" ; echo ' ; ps -p $PPID '",
+        "echo $(date) # it's\necho ' ; ps -p $PPID '",
+        "((1)) # it's\necho ' ; ps -p $PPID '",
+        "(true)# it's\necho ' ; ps -p $PPID '",
     ] {
         assert_eq!(project(command), None, "{command}");
     }
