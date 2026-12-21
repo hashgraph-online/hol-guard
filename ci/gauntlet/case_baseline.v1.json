@@ -7640,9 +7640,9 @@
     "expectation": "allow",
     "sha256": "2aac6373bf56b1ad8d8873fb1823294881b487b011cd20321be7d3f088499e17"
    },
-   "root-boundary-fixture-symlink-write-protected": {
+   "root-boundary-symlink-into-git-then-write-protected": {
     "expectation": "block",
-    "sha256": "6132af97e6d8cb14e3cd9ab2c10c595a9a1e8d7b8a2200914f4190faf53505fd",
+    "sha256": "be177e3835cffcc3002cd8688573c1c016c1a981e6b20e41fb6c16dbad8ca599",
     "verdict": {
      "deny_reasons": [
       "native_business_context_unavailable",
