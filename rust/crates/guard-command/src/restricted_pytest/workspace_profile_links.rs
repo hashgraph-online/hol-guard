@@ -66,7 +66,7 @@ use super::{invalid, protected_patterns};
 use crate::contained_stage_clock::{self as clock, Stage};
 use crate::restricted_command::RestrictedPytestError;
 use names::credential_named;
-use walker::{unfound, walk, Stat};
+use walker::{gone, unfound, walk, Stat};
 
 /// Reason code for a protected file whose other names could not all be found.
 pub(super) const LINKED_PROTECTED_REASON_CODE: &str = "workspace_contained_protected_file_linked";
@@ -162,10 +162,12 @@ fn withheld(
     // Files outside the roots, reached through a protected link, whose other
     // names may sit inside them. Their names outside cannot all be counted.
     let mut outside: BTreeSet<FileId> = BTreeSet::new();
-    // Credential-named files no pattern covers, each with the root it is in,
-    // and every linked file a walk saw under such a name.
+    // Credential-named files no pattern covers, each with the root it is in.
     let mut named: BTreeSet<(PathBuf, &Path)> = BTreeSet::new();
-    let mut named_links: BTreeMap<PathBuf, BTreeMap<FileId, u64>> = BTreeMap::new();
+    // Every file a walk saw under a protected or credential name, linked or
+    // not, with its link count. One may gain a second name and lose this one
+    // before the search ends.
+    let mut seen: BTreeMap<PathBuf, BTreeMap<FileId, u64>> = BTreeMap::new();
     let mut attempts = 0;
     let mut ordinary = loop {
         // Ordinary files with more than one link, outside package trees,
@@ -193,7 +195,6 @@ fn withheld(
                         ))
             };
             stable = walk(root, bounds, &sensitive, |path, relative, entry| {
-                let mut flagged = false;
                 if !set.is_match(&format!("{PLACEHOLDER_ROOT}/{relative}")) {
                     // In a package tree only the file's own name is screened:
                     // a package named for a secrets service holds its code,
@@ -209,13 +210,11 @@ fn withheld(
                         .any(|part| part.eq_ignore_ascii_case(".git"));
                     if credentials && !entry.link && !in_git && credential_named(root, screened) {
                         named.insert((path.to_path_buf(), root.as_path()));
-                        flagged = true;
-                        if let Stat::File(metadata) = (entry.metadata)() {
-                            if metadata.nlink() > 1 {
-                                let links = named_links.entry(path.to_path_buf()).or_default();
-                                let id = (metadata.dev(), metadata.ino());
-                                keep_count(links, id, metadata.nlink());
-                            }
+                        // One that vanished before its identity was known may
+                        // have left a second name behind.
+                        match (entry.metadata)() {
+                            Stat::File(metadata) => keep_seen(&mut seen, path, &metadata),
+                            Stat::Gone | Stat::Unreadable => unreadable = true,
                         }
                     }
                     // In a package tree only protected names are examined; a
@@ -233,9 +232,7 @@ fn withheld(
                                 .insert(path.to_path_buf());
                         }
                         // An ordinary file removed since it was listed has no
-                        // other name to withhold. One named like a credential
-                        // may have left a second name behind.
-                        Stat::Gone if flagged => unreadable = true,
+                        // other name to withhold.
                         Stat::File(_) | Stat::Gone => {}
                         Stat::Unreadable => unreadable = true,
                     }
@@ -254,9 +251,11 @@ fn withheld(
                             None
                         }
                     };
-                    if let Some(metadata) =
-                        resolved.filter(|m| m.is_file() && (inside || m.nlink() > 1))
-                    {
+                    if let Some(metadata) = resolved.filter(std::fs::Metadata::is_file) {
+                        if !inside && metadata.nlink() == 1 {
+                            keep_seen(&mut seen, path, &metadata);
+                            return;
+                        }
                         let id = (metadata.dev(), metadata.ino());
                         keep_count(&mut linked, id, metadata.nlink());
                         if !inside {
@@ -265,11 +264,7 @@ fn withheld(
                     }
                 } else {
                     match (entry.metadata)() {
-                        Stat::File(metadata) if metadata.nlink() > 1 => {
-                            let id = (metadata.dev(), metadata.ino());
-                            keep_count(&mut linked, id, metadata.nlink());
-                        }
-                        Stat::File(_) => {}
+                        Stat::File(metadata) => keep_seen(&mut seen, path, &metadata),
                         // A protected file that vanished before its identity
                         // was known may have a second name that survives,
                         // and nothing says which: refuse.
@@ -292,28 +287,29 @@ fn withheld(
             return Err(unfound());
         }
     };
+    let mut cleared: BTreeSet<PathBuf> = named.iter().map(|(path, _)| path.clone()).collect();
     let named = untracked(named.into_iter().collect())?;
-    // A withheld credential file is withheld under every name it has, so a
-    // hard link with an ordinary name does not hand its bytes to the box.
     for name in &named {
-        match std::fs::metadata(name) {
-            Ok(metadata) if metadata.nlink() > 1 => {
-                let id = (metadata.dev(), metadata.ino());
-                keep_count(&mut linked, id, metadata.nlink());
-            }
-            Ok(_) => {}
-            // Gone or unreadable before its links were counted: it may have
-            // a second name nothing else found.
-            Err(_) => return Err(unfound()),
-        }
+        cleared.remove(name);
     }
-    // A file that has since lost its credential name was never cleared by the
-    // check above, which read whatever holds that name now. Its other names
-    // are withheld too.
-    for (path, links) in named_links {
-        let now = std::fs::metadata(&path).ok().map(|m| (m.dev(), m.ino()));
-        for (id, count) in links {
-            if named.contains(&path) || now != Some(id) {
+    // A withheld file is withheld under every name it has, so a hard link
+    // with an ordinary name does not hand its bytes to the box. Each name is
+    // read once more: a file that has lost it since is looked for under any
+    // other, and one that had no other then may simply be gone.
+    for (path, files) in seen {
+        let now = match std::fs::metadata(&path) {
+            Ok(metadata) => Some(((metadata.dev(), metadata.ino()), metadata.nlink())),
+            Err(error) if gone(&error) && named.binary_search(&path).is_err() => None,
+            Err(_) => return Err(unfound()),
+        };
+        let clear = cleared.contains(&path);
+        if let Some((id, count)) = now.filter(|(_, count)| *count > 1 && !clear) {
+            keep_count(&mut linked, id, count);
+        }
+        for (id, count) in files {
+            if now.map(|(id, _)| id) != Some(id) {
+                keep_count(&mut linked, id, if count > 1 { count } else { 0 });
+            } else if count > 1 && !clear {
                 keep_count(&mut linked, id, count);
             }
         }
@@ -405,6 +401,20 @@ fn every_name(
 fn keep_count(linked: &mut BTreeMap<FileId, u64>, id: FileId, count: u64) {
     let kept = linked.entry(id).or_insert(count);
     *kept = count.max(*kept);
+}
+
+/// Records the file a walk saw under a protected or credential name.
+fn keep_seen(
+    seen: &mut BTreeMap<PathBuf, BTreeMap<FileId, u64>>,
+    path: &Path,
+    metadata: &std::fs::Metadata,
+) {
+    let id = (metadata.dev(), metadata.ino());
+    keep_count(
+        seen.entry(path.to_path_buf()).or_default(),
+        id,
+        metadata.nlink(),
+    );
 }
 
 /// The credential-named files the box withholds: all of `named` but the

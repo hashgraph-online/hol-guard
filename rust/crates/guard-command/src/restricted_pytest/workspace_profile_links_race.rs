@@ -372,3 +372,82 @@ fn an_entry_that_cannot_be_read_while_names_are_collected_refuses_the_box() {
     assert_eq!(result, Err(LINKED_PROTECTED_REASON_CODE.to_owned()));
     let _ = fs::remove_dir_all(&root);
 }
+
+/// Searches a workspace where `name` has one link when it is read, then gets
+/// a second name in a package tree and is replaced by a new file.
+fn found_with_late_alias(case: &str, name: &'static str) -> (PathBuf, Vec<PathBuf>) {
+    let root = workspace(case);
+    let replacement = root.with_extension("replacement");
+    fs::write(&replacement, "synthetic\n").unwrap();
+    fs::write(root.join(name), "synthetic\n").unwrap();
+    fs::create_dir_all(root.join("node_modules/pkg")).unwrap();
+    on_entry(move |root, relative| {
+        if relative.contains('/') && replacement.exists() {
+            fs::hard_link(root.join(name), root.join("node_modules/pkg/index.js")).unwrap();
+            fs::rename(&replacement, root.join(name)).unwrap();
+        }
+    });
+    let result = found(&root);
+    done();
+    let _ = fs::remove_dir_all(&root);
+    (root, result.unwrap())
+}
+
+/// The old file is known from when it was read, so its new name is withheld.
+#[test]
+fn a_replaced_credential_named_file_is_withheld_under_its_late_alias() {
+    let (root, names) = found_with_late_alias("race-late-credential", "brand-github-token.txt");
+    assert!(
+        names.contains(&root.join("node_modules/pkg/index.js")),
+        "{names:?}"
+    );
+}
+
+#[test]
+fn a_replaced_protected_file_is_withheld_under_its_late_alias() {
+    let (root, names) = found_with_late_alias("race-late-env", ".env");
+    assert!(
+        names.contains(&root.join("node_modules/pkg/index.js")),
+        "{names:?}"
+    );
+}
+
+/// An editor that saves by replacing the file leaves nothing to withhold.
+#[test]
+fn a_protected_file_saved_by_replacement_does_not_refuse_the_box() {
+    let root = workspace("race-saved");
+    let replacement = root.with_extension("replacement");
+    fs::write(&replacement, "SYNTHETIC=new\n").unwrap();
+    fs::write(root.join(".env"), "SYNTHETIC=placeholder\n").unwrap();
+    on_entry(move |root, relative| {
+        if relative.contains('/') {
+            let _ = fs::rename(&replacement, root.join(".env"));
+        }
+    });
+    let result = found(&root);
+    done();
+    assert!(result.is_ok(), "{result:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A credential-named package file that vanishes unread, with a new file in
+/// its place by the end: nothing says what the old one was.
+#[test]
+fn a_package_credential_replaced_before_it_is_read_refuses_the_box() {
+    let root = workspace("race-package-replaced");
+    let name = "node_modules/pkg/brand-github-token.txt";
+    fs::create_dir_all(root.join("node_modules/pkg")).unwrap();
+    fs::write(root.join(name), "synthetic\n").unwrap();
+    fs::hard_link(root.join(name), root.join("node_modules/pkg/index.js")).unwrap();
+    on_entry(move |root, relative| {
+        if relative == name {
+            let _ = fs::remove_file(root.join(name));
+        } else if !root.join(name).exists() {
+            fs::write(root.join(name), "synthetic\n").unwrap();
+        }
+    });
+    let result = found(&root);
+    done();
+    assert_eq!(result, Err(LINKED_PROTECTED_REASON_CODE.to_owned()));
+    let _ = fs::remove_dir_all(&root);
+}
