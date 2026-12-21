@@ -30,7 +30,10 @@ pub(super) fn project() -> Result<Value, String> {
         }
         stateless.insert(event.into(), Value::Object(replies));
     }
-    let claude = super::response("claude-code", "PermissionRequest", true, &Map::new())?;
+    // An offline permission reply does not grant a stateless worker route.
+    let mut offline = Value::Object(stateless.clone());
+    offline["PermissionRequest"]["claude-code"] =
+        super::response("claude-code", "PermissionRequest", true, &Map::new())?;
     let structured: Vec<_> = pi::PI_HARNESSES
         .into_iter()
         .chain(pi::PI_ALIASES.map(|(alias, _)| alias))
@@ -50,7 +53,7 @@ pub(super) fn project() -> Result<Value, String> {
             "PreToolUse": super::unavailable_code("PreToolUse"),
             "PostToolUse": super::unavailable_code("PostToolUse"),
         },
-        "permission": {"PermissionRequest": {"claude-code": claude}},
+        "permission": offline,
         "stateless_permission": stateless,
         "structured": {"PostToolUse": structured},
         "structured_delivery": super::structured_delivery_plan(),

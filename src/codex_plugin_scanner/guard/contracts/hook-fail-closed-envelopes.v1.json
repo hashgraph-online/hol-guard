@@ -62,6 +62,38 @@
           "hookSpecificOutput": {
             "hookEventName": "PermissionRequest"
           }
+        },
+        "codex": {
+          "hookSpecificOutput": {
+            "hookEventName": "PermissionRequest"
+          }
+        },
+        "copilot": {
+          "hookSpecificOutput": {
+            "hookEventName": "PermissionRequest"
+          }
+        },
+        "devin": {
+          "hookSpecificOutput": {
+            "hookEventName": "PermissionRequest"
+          }
+        },
+        "zcode": {
+          "hookSpecificOutput": {
+            "hookEventName": "PermissionRequest"
+          }
+        },
+        "muse": {
+          "hookSpecificOutput": {
+            "hookEventName": "PermissionRequest"
+          }
+        }
+      },
+      "copilotPermissionRequest": {
+        "copilot": {
+          "hookSpecificOutput": {
+            "hookEventName": "copilotPermissionRequest"
+          }
         }
       }
     },

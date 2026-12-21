@@ -10,6 +10,7 @@ No answer is a refusal.
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Literal
@@ -27,6 +28,8 @@ _OUTPUT_LIMIT = 64 * 1024 * 1024
 RUNTIME_UNAVAILABLE = "runtime_unavailable"
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from .mdm.runtime_request import RequestWithFeatures
 
 
@@ -164,6 +167,32 @@ def rebuild_reviewed_inverse(arguments: Callable[[], dict[str, object]], deadlin
     )
 
 
+def prepare_recovery(
+    op: Literal["prepare_repair", "prepare_inverse"], home: Path, **fields: object
+) -> tuple[dict[str, object], str]:
+    """Prepare a read-only review with a runtime-issued operation identity."""
+    from .native_transition_files import PUBLISH_TIMEOUT_SECONDS, _exception, transition_context
+    from .runtime_transition import TransitionError
+
+    def request() -> dict[str, object]:
+        return {"op": op, "payload": {**fields, "home": os.path.abspath(home), **transition_context()}}
+
+    try:
+        answer = _review_request_call(
+            "codex-hook-recovery-prepare-v1", request, time.monotonic() + PUBLISH_TIMEOUT_SECONDS
+        )
+    except AuthorityRecordRefusedError as exc:
+        raise TransitionError("native_transition_invalid") from exc
+    if answer is None:
+        raise TransitionError("native_transition_invalid")
+    if "artifact_error" in answer:
+        raise _exception(answer["artifact_error"])
+    plan, operation = answer.get("plan"), answer.get("operation_id")
+    if not isinstance(plan, dict) or not isinstance(operation, str) or not operation:
+        raise TransitionError("native_transition_invalid")
+    return plan, operation
+
+
 def plan_repair_inverse(arguments: Callable[[], dict[str, object]], deadline: float) -> dict[str, object] | None:
     """Ask the launcher for the older resident's inverse without claiming or writing."""
     return _review_request_call(
@@ -189,6 +218,7 @@ __all__ = [
     "create_review_request_file",
     "hook_key_answer",
     "plan_repair_inverse",
+    "prepare_recovery",
     "read_review_request_file",
     "rebuild_reviewed_inverse",
 ]

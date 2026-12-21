@@ -130,7 +130,7 @@ The same Rust publication planner handles retries and renewals from the resident
 
 Rust renders containment review receipts through the selected resident or the manifest-verified bundled helper. Both preserve the review marker on a refused action so the contained sink can re-ask with the issued call. If both renderers fail, the current call remains denied and no approval is queued.
 
-The selected runtime or the manifest-verified bundled helper creates, opens, and verifies private Codex repair requests, binds verifier dependencies, and reconstructs reviewed inverse plans. An unanswered operation ends the request without replay. The review artifact carries no grant and cannot authorize repair.
+The selected runtime or the manifest-verified bundled helper prepares read-only repair and inverse plans. Rust issues a fresh operation ID and checks that the plan binds that ID. Preparation cannot select a publication operation or accept an ID from the client. The runtime creates, opens, and verifies private repair requests, binds verifier dependencies, and reconstructs reviewed inverse plans. An unanswered operation ends the request without replay. The review artifact carries no grant and cannot authorize repair.
 
 An older resident can consume the repair grant and return an explicit null result. Only in that case may the bundled Rust helper prepare the inverse from the retained receipt. It must authenticate the receipt, compare the live files and bind the result to the approved subject. The helper cannot spend the grant or write the inverse. Recheck ownership and the pending state before submitting the fields to the resident. If planning fails, leave the manifest untouched.
 

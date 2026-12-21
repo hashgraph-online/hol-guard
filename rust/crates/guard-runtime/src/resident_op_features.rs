@@ -503,6 +503,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "codex-hook-inverse-request-rebuild-v1",
     "codex-hook-repair-verification-bind-v1",
     "codex-hook-repair-inverse-plan-v1",
+    "codex-hook-recovery-prepare-v1",
     "native-runtime-transition-record-v1",
     "native-storage-retention-v1",
     "native-resident-state-prune-v1",

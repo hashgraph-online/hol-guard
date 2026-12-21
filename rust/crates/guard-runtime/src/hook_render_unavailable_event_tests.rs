@@ -141,6 +141,9 @@ fn offline_availability_matches_native_rules() {
         serde_json::from_str(crate::hook_fail_closed_envelopes::ENVELOPES).unwrap();
     let plan = super::cli(br#"{"kind":"offline_availability"}"#).unwrap();
     assert_eq!(contract["offline_availability"], plan);
+    assert!(plan["permission"]["PermissionRequest"]["claude-code"].is_object());
+    assert!(plan["stateless_permission"]["PermissionRequest"]["claude-code"].is_null());
+    assert!(plan["permission"]["copilotPermissionRequest"]["codex"].is_null());
     assert!(super::cli(br#"{"kind":"offline_availability","payload":{}}"#).is_err());
     assert_eq!(
         plan["structured_delivery"],

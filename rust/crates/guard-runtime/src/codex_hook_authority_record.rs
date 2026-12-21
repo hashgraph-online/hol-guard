@@ -216,6 +216,10 @@ fn answer(request: &Request) -> Result<Value, String> {
             let arguments = request.payload.as_ref().ok_or_else(invalid)?;
             crate::transition_files::bind_repair_verification(arguments)?
         }
+        op @ ("prepare_repair" | "prepare_inverse") => {
+            let arguments = request.payload.as_ref().ok_or_else(invalid)?;
+            crate::transition_files::prepare_recovery(op, arguments)?
+        }
         "plan_repair_inverse" => {
             let arguments = request.payload.as_ref().ok_or_else(invalid)?;
             crate::transition_files::plan_repair_inverse(arguments)?
