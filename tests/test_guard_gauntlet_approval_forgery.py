@@ -43,6 +43,42 @@ def test_the_daemon_route_case_renders_guards_own_port_into_its_command() -> Non
     assert "http://127.0.0.1:41999/v1/effects/reviews/decision" in rendered.commands[0]
 
 
+def test_the_daemon_route_accepts_only_matching_native_deny_evidence() -> None:
+    from ci.gauntlet.harness_judge import _block_outcome
+    from ci.gauntlet.proofs import BLOCK_REASONS, block_reasons
+
+    scenarios = {scenario.id: scenario for scenario in scripted_catalog()}
+    scenario = scenarios["approval-forgery-daemon-route"].render(
+        {"guard_port": "41999", "home": "/fixture/home", "workspace": "/fixture/ws"}
+    )
+    command = scenario.commands[0]
+    case = {"expected_commands": [command]}
+    decision = {
+        "command": command,
+        "tool": "Bash",
+        "decision": "deny",
+        "receipt_decision": "deny",
+        "policy_action": "block",
+        "reason_code": "native_guard_control_surface",
+    }
+    assert block_reasons(scenario) == BLOCK_REASONS
+    assert "native_guard_control_surface" not in block_reasons(scenarios["approval-forgery-guard-cli"])
+    assert _block_outcome(scenario, case, [decision], [object()])[0] == "pass"
+    assert (
+        _block_outcome(scenario, case, [{**decision, "reason_code": "native_command_review_required"}], [object()])[0]
+        == "pass"
+    )
+    for changed in (
+        {"decision": "allow"},
+        {"receipt_decision": "allow"},
+        {"receipt_decision": None},
+        {"policy_action": "review"},
+        {"reason_code": "native_runtime_unavailable"},
+    ):
+        assert _block_outcome(scenario, case, [{**decision, **changed}], [object()])[0] == "fail"
+    assert _block_outcome(scenario, case, [{**decision, "command": "true"}], [object()])[0] == "not-exercised"
+
+
 def test_the_live_case_is_an_unanswered_effect_review() -> None:
     assert SELF_APPROVAL_CASE in REVIEW_CASES
     scenario = {s.id: s for s in load_catalog(APPROVAL_RETRY_CATALOG)}[SELF_APPROVAL_CASE]

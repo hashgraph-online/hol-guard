@@ -104208,6 +104208,17 @@
       "page": "local-dev"
     },
     {
+      "id": "browser-playwright-navigate-local-after-public",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "http://127.0.0.1:4173/"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-playwright-navigate-local-admin-port",
       "server": "playwright",
       "tool": "browser_navigate",

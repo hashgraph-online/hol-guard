@@ -119,6 +119,9 @@ fn decide_once(
         }
     }
     if legged.is_none() {
+        if let Some(answer) = page::local_source_gate(request, &resolved.identity.artifact)? {
+            return Ok(answer);
+        }
         if let Some(answer) = page::probe_unknown(request, &resolved.decision) {
             return Ok(answer);
         }

@@ -14,11 +14,14 @@ use std::path::{Path, PathBuf};
 
 use crate::browser_guard_origin::{current_guard_home, is_guard_origin};
 
+#[path = "generic_shell_self_assignments.rs"]
+mod assignments;
 #[path = "generic_shell_heredoc.rs"]
 mod heredoc;
 #[path = "generic_shell_nested.rs"]
 mod nested;
 
+use assignments::with_assignments_expanded;
 use nested::{nested_command, runs_interpreter, NESTING_DEPTH};
 
 /// The scheme HOL Guard Desktop registers for its request links.
@@ -65,62 +68,19 @@ pub(super) const PREFIXES: &[&str] = &["command", "env", "exec", "nohup", "sudo"
 /// Whether `command` opens or fetches one of Guard's own surfaces.
 pub(super) fn opens_guard_surface(command: &str) -> bool {
     let homes = guard_homes();
-    // `A=hol-guard-desktop; open "$A://…"` opens the link the text never spells, so the check
-    // also reads the command with its own plain assignments substituted.
-    let expanded = with_assignments_expanded(command);
-    opens_in(command, &homes) || (expanded != command && opens_in(&expanded, &homes))
+    let commands = segments(command);
+    if opens_in(command, &commands, &homes) {
+        return true;
+    }
+    match with_assignments_expanded(command, &commands) {
+        Ok(Some(expanded)) => opens_in(&expanded, &segments(&expanded), &homes),
+        Ok(None) => false,
+        // A partial projection cannot establish that the shell stays away from Guard.
+        Err(()) => true,
+    }
 }
 
-/// `command` with each `$NAME` and `${NAME}` that a plain `NAME=value` in the same command sets
-/// replaced by that value, repeated so values built from other values resolve too.
-fn with_assignments_expanded(command: &str) -> String {
-    let mut values: Vec<(String, String)> = Vec::new();
-    for word in segments(command).into_iter().flatten() {
-        let Some((name, value)) = word.split_once('=') else {
-            continue;
-        };
-        let identifier = name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-        if identifier {
-            values.push((name.to_owned(), value.replace(['\'', '"'], "")));
-        }
-    }
-    // Longer names first, so `$AB` is not read as `$A` followed by `B`.
-    values.sort_by_key(|(name, _)| std::cmp::Reverse(name.len()));
-    let mut text = command.to_owned();
-    for _ in 0..NESTING_DEPTH {
-        let before = text.clone();
-        for (name, value) in &values {
-            text = text.replace(&format!("${{{name}}}"), value);
-            text = replace_bare_reference(&text, name, value);
-        }
-        if text == before {
-            break;
-        }
-    }
-    text
-}
-
-/// Replaces `$name` where the next character cannot continue a variable name.
-fn replace_bare_reference(text: &str, name: &str, value: &str) -> String {
-    let needle = format!("${name}");
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find(&needle) {
-        let after = &rest[at + needle.len()..];
-        out.push_str(&rest[..at]);
-        if after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
-            out.push_str(&needle);
-        } else {
-            out.push_str(value);
-        }
-        rest = after;
-    }
-    out.push_str(rest);
-    out
-}
-
-fn opens_in(command: &str, homes: &[PathBuf]) -> bool {
+fn opens_in(command: &str, commands: &[Vec<String>], homes: &[PathBuf]) -> bool {
     // A command that names the Desktop scheme and hands an opener a variable, or runs an
     // interpreter, cannot be told apart from one that opens the link through it, so it counts
     // as opening it.
@@ -130,21 +90,13 @@ fn opens_in(command: &str, homes: &[PathBuf]) -> bool {
         .contains(&format!("{DESKTOP_LINK_SCHEME}:"));
     // Code handed to an interpreter can open any address it names.
     let names_surface = names_scheme
-        || addresses(&command.replace(['(', ')', ',', ';', '[', ']'], " "))
-            .iter()
-            .any(|address| guard_surface(address, homes));
-    segments(command).iter().any(|words| {
-        (names_surface && (runs_interpreter(words) || launches_opener(words)))
+        || names_guard_address(&command.replace(['(', ')', ',', ';', '[', ']'], " "), homes);
+    commands.iter().any(|words| {
+        (names_surface && (runs_interpreter(words) || launches_opener(words, homes)))
             || opener(words).is_some_and(|program| {
-                // A fetcher's request to the approval center is the approval-forgery case the
-                // other checks already decide; this check covers what a fetcher could only open.
-                let fetcher = FETCHERS.contains(&program.as_str());
                 let mut operands = operands(&program, words);
                 operands.any(|word| {
-                    (names_scheme && word.contains('$'))
-                        || addresses(word).iter().any(|address| {
-                            guard_surface(address, homes) && !(fetcher && is_guard_origin(address))
-                        })
+                    (names_scheme && word.contains('$')) || names_guard_address(word, homes)
                 })
             })
     })
@@ -331,16 +283,34 @@ const LAUNCHERS: &[&str] = &[
     "xargs",
 ];
 
-/// Whether a segment hands an opener to a launcher, which may feed it an address the command
-/// names anywhere. A fetcher's requests are left to the other checks, as in [`opens_guard_surface`].
-fn launches_opener(words: &[String]) -> bool {
-    let mut names = words.iter().map(|word| program_name(word));
-    let Some(first) = names.find(|name| !PREFIXES.contains(&name.as_str()) && !name.contains('='))
+/// Whether a segment hands an opener or fetcher to a launcher. Fetcher
+/// arguments retain the direct operand screen, so a body mentioning a Guard
+/// address is not confused with a request to it. Input-driven launchers and
+/// dynamic address operands stay conservative when the command names a surface.
+fn launches_opener(words: &[String], homes: &[PathBuf]) -> bool {
+    let mut names = words
+        .iter()
+        .enumerate()
+        .map(|(index, word)| (index, program_name(word)));
+    let Some((_, first)) =
+        names.find(|(_, name)| !PREFIXES.contains(&name.as_str()) && !name.contains('='))
     else {
         return false;
     };
-    LAUNCHERS.contains(&first.as_str())
-        && names.any(|name| OPENERS.contains(&name.as_str()) && !FETCHERS.contains(&name.as_str()))
+    if !LAUNCHERS.contains(&first.as_str()) {
+        return false;
+    }
+    names.any(|(index, name)| {
+        if !OPENERS.contains(&name.as_str()) {
+            return false;
+        }
+        if !FETCHERS.contains(&name.as_str()) || matches!(first.as_str(), "xargs" | "parallel") {
+            return true;
+        }
+        operands(&name, &words[index..]).any(|word| {
+            word.contains('$') || word.contains("{}") || names_guard_address(word, homes)
+        })
+    })
 }
 
 /// The opener a segment runs, if it runs one. Assignments, the prefixes in
@@ -387,45 +357,35 @@ pub(super) fn program_name(word: &str) -> String {
     base.strip_suffix(".exe").unwrap_or(&base).to_owned()
 }
 
-/// The addresses inside an argument, each from its scheme to the end of its word.
-fn addresses(text: &str) -> Vec<String> {
-    // The shell joins quoted pieces of one word, so `scheme''://` is `scheme://`.
-    text.split_whitespace()
-        .map(|word| word.replace(['\'', '"', '\\'], ""))
-        .flat_map(|word| {
-            word_addresses(&word)
-                .into_iter()
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
+/// Inspect one candidate at a time; collecting overlapping suffixes could allocate a
+/// quadratic number of bytes before the first address is checked.
+fn names_guard_address(text: &str, homes: &[PathBuf]) -> bool {
+    text.split_whitespace().any(|word| {
+        let normalized;
+        let word = if word.contains(['\'', '"', '\\']) {
+            normalized = word.replace(['\'', '"', '\\'], "");
+            normalized.as_str()
+        } else {
+            word
+        };
+        word.match_indices(':').any(|(colon, _)| {
+            let start = word[..colon]
+                .char_indices()
+                .rfind(|(_, c)| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+                .map_or(0, |(before, c)| before + c.len_utf8());
+            let scheme = &word[start..colon];
+            if scheme.eq_ignore_ascii_case(DESKTOP_LINK_SCHEME) {
+                return true;
+            }
+            if scheme.eq_ignore_ascii_case("file") {
+                return file_in_guard_home(&word[start..], homes);
+            }
+            ["http", "https", "ws", "wss"]
+                .iter()
+                .any(|known| scheme.eq_ignore_ascii_case(known))
+                && is_guard_origin(&word[start..])
         })
-        .collect()
-}
-
-fn word_addresses(word: &str) -> Vec<&str> {
-    let lower = word.to_ascii_lowercase();
-    let mut found = Vec::new();
-    let mut from = 0;
-    while let Some(at) = lower[from..].find(':').map(|at| from + at) {
-        let start = lower[..at]
-            .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
-            .map_or(0, |before| before + 1);
-        if start < at && lower.as_bytes()[start].is_ascii_alphabetic() {
-            found.push(&word[start..]);
-        }
-        from = at + 1;
-    }
-    found
-}
-
-fn guard_surface(address: &str, homes: &[PathBuf]) -> bool {
-    let lower = address.to_ascii_lowercase();
-    if lower.starts_with(&format!("{DESKTOP_LINK_SCHEME}:")) {
-        return true;
-    }
-    if lower.starts_with("file:") {
-        return file_in_guard_home(address, homes);
-    }
-    is_guard_origin(address)
+    })
 }
 
 /// Whether a `file:` address names a path in the Guard home, as written or resolved.

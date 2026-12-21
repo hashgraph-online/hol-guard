@@ -106,6 +106,16 @@ fn network_reach(host: &str) -> Reach {
     }
 }
 
+/// Whether the classified operation opens a local destination. This reuses
+/// the exact same navigation/destination facts as the policy classification.
+pub fn opens_local_destination(
+    artifact: &guard_contracts::BrowserMcpArtifactV1,
+    arguments: &Value,
+) -> bool {
+    crate::browser_mcp_intent::browser_risk_facts(artifact, arguments)
+        .is_some_and(|facts| facts.opens_local_destination)
+}
+
 /// The reach category of a browser step, from the page the driver reports (or the relay's step
 /// page) and the session's public-site record in the call's metadata.
 pub(crate) fn step_reach(

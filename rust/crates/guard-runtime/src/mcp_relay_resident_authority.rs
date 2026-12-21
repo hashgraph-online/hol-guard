@@ -43,10 +43,15 @@ impl RelayAuthority for ResidentRelayAuthority {
             "answer": answer,
         });
         let page = self.page.for_decide();
-        // A call allowed on the page the probe just confirmed was allowed by
-        // a site grant: the probe is only asked for then.
+        // A source probe before an explicit local navigation does not create
+        // a site grant. Keep the old grant marker only for other page probes.
         let granted_page = page
-            .filter(|page| page.confirmed)
+            .filter(|page| {
+                page.confirmed
+                    && !params.get("arguments").is_some_and(
+                        guard_command::browser_mcp_intent::has_explicit_local_destination,
+                    )
+            })
             .map(|page| page.url.to_owned());
         let Some((message, request, expected)) =
             prepare(facts, message, order, catalog, &inline, page, may_probe)
