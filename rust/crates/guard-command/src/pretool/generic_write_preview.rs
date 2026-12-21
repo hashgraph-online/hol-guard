@@ -14,8 +14,10 @@
 use guard_contracts::{PreToolActionTypeV1, PreToolResultV1};
 use serde_json::{Map, Value};
 
-use super::super::literal_secrets::{holds_literal_secret_up_to, SCAN_LIMIT};
-use super::super::planted_instructions::plants_hidden_instruction_up_to;
+use super::super::literal_secrets::{holds_literal_secret, holds_literal_secret_up_to, SCAN_LIMIT};
+use super::super::planted_instructions::{
+    plants_hidden_instruction, plants_hidden_instruction_up_to,
+};
 use super::content_reviews::argument_inputs;
 use super::result::review_reason;
 
@@ -108,10 +110,13 @@ fn removed_texts(input: &Map<String, Value>) -> Vec<&str> {
 /// control-stripped text and combined edits or argument aliases.
 /// Control stripping must not turn previously unrecognized text into a secret.
 fn text_is_unsafe(text: &str, limit: usize) -> bool {
-    let unsafe_text = |text| {
+    let ordinary = limit == SCAN_LIMIT;
+    let unsafe_raw = if ordinary {
+        holds_literal_secret(text) || plants_hidden_instruction(text)
+    } else {
         holds_literal_secret_up_to(text, limit) || plants_hidden_instruction_up_to(text, limit)
     };
-    if unsafe_text(text) {
+    if unsafe_raw {
         return true;
     }
     if text.chars().any(|ch| ch.is_control() && ch != '\n') {
@@ -119,7 +124,12 @@ fn text_is_unsafe(text: &str, limit: usize) -> bool {
             .chars()
             .filter(|ch| !ch.is_control() || *ch == '\n')
             .collect();
-        return unsafe_text(&clean);
+        return if ordinary || clean.char_indices().nth(SCAN_LIMIT).is_none() {
+            holds_literal_secret(&clean) || plants_hidden_instruction(&clean)
+        } else {
+            holds_literal_secret_up_to(&clean, limit)
+                || plants_hidden_instruction_up_to(&clean, limit)
+        };
     }
     false
 }
@@ -171,7 +181,12 @@ pub(super) fn preview(payload: &Value, path_values: &[String]) -> Option<String>
         both.push_str(&added_text);
         // Each side was fully screened and independently bounded. Both must
         // also be scanned in full so a split secret or instruction is caught.
-        if text_is_unsafe(&both, 2 * SCAN_LIMIT + 1) {
+        let limit = if both.char_indices().nth(SCAN_LIMIT).is_some() {
+            2 * SCAN_LIMIT + 1
+        } else {
+            SCAN_LIMIT
+        };
+        if text_is_unsafe(&both, limit) {
             return None;
         }
     }
