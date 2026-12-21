@@ -296,7 +296,9 @@ fn declares_out_of_line_module(source: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{declares_out_of_line_module, has_mixed_rewrite, invocation};
+    use super::{
+        declares_out_of_line_module, has_mixed_rewrite, invocation, is_direct_cwd_rewrite,
+    };
 
     #[test]
     fn explicit_toolchain_selection_is_not_a_proven_read_only_invocation() {
