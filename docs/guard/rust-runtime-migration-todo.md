@@ -73,7 +73,8 @@ resident. The previous daemon persisted both activities across a library
 restart. The hosted run passed 242 checks and skipped 40. Repeat the
 package checks after the remaining Python paths are removed.
 
-At `12d960c3be`, 383 installed Apple Silicon tests passed with two
+At `12d960c3be`, 242 hosted checks passed and 40 were skipped.
+On Apple Silicon, 383 installed tests passed with two
 platform skips. All 1,294 Guard modules matched source. The earlier
 executable passed 70 tests covering workspace publication, evidence
 transport and repair. Repeat on the final combined candidate, including
@@ -133,8 +134,10 @@ The remaining production paths to verify and retire in this pull request are:
   renderers are unavailable. `runtime/bound_bash_sink.py` waits for the
   publisher and passes the observed host context and ACK to Rust. Verify
   that review and execution use the same Rust-normalized payload on upgrade.
-- `codex_hook_repair.py` sequences repair authorization, publication,
-  verification, and rollback. `hook_removal_workflow.py` acknowledges a valid
+- Rust now calculates the repair deadline and claims the grant together.
+  Exercise both protocols on the combined wheel, including lost answers.
+  `codex_hook_repair.py` still sequences publication, verification and
+  rollback. `hook_removal_workflow.py` acknowledges a valid
   report. Rust verifies each receipt before retiring the result data. Verify
   both through the installed CLI with the previous resident still selected.
   For repair, cover the older resident that spends a grant without preparing

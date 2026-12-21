@@ -11,7 +11,7 @@ import os
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from .approval_gate import ApprovalGateGrant, validate_grant
 from .cli.commands_lifecycle_gate import LifecycleGateRequirement, lifecycle_authority_home
@@ -28,7 +28,7 @@ from .codex_hook_recovery import (
 )
 from .native_owned import CodexInstallOwner, require_codex_install_owner
 from .native_runtime import NativeRuntimeIdentity
-from .native_transition_files import artifact_generation, authorize_plan, require_deadline
+from .native_transition_files import artifact_generation, claim_repair, require_deadline
 from .native_transition_files import publication as publication_record
 from .runtime_transition import (
     _INVERSE_DEADLINE,
@@ -187,20 +187,16 @@ def authorize_codex_hook_repair(
         session_nonce=owner.operation_id,
     )
     assert grant is not None
-    timing = authorize_plan("repair", grant.expires_at, deadline_monotonic)
-    deadline = cast(float, timing["deadline"])
     # Claim before checking files: a failed generation comparison must not
     # become a forward replay with the same proof after an inverse or edit.
-    publication_record(
-        "repair_claim",
+    deadline = claim_repair(
         plan.guard_home,
+        expires_at=grant.expires_at,
+        deadline=deadline_monotonic,
         grant_id=grant.grant_id,
         subject=subject,
         owner_operation_id=owner.operation_id,
         owner_pid=owner.pid,
-        deadline=deadline,
-        retirement=timing["retirement"],
-        now=time.monotonic(),
     )
     authorization = CodexHookRepairAuthorization(
         plan, expected_home, grant, owner.operation_id, owner.pid, deadline, subject
