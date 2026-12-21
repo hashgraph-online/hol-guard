@@ -83,18 +83,37 @@ fn in_folder(name: &str) -> bool {
 /// of an absolute or home path (`named` trims the `/` of `/tmp/out/notes.md`),
 /// not inside a longer word (`a/b.md` within `xa/b.md`), and not as the end
 /// of a quoted path with a space in it, which `named` splits:
-/// `"brand assets/notes.md"` must not become `assets/notes.md`.
+/// `"brand assets/notes.md"` must not become `assets/notes.md`. A sentence's
+/// `.` or `:` right after the path ends it.
 fn typed_relative(prompt: &str, name: &str) -> bool {
     (prompt.match_indices(name)).any(|(at, _)| {
-        let before = &prompt[..at];
-        let after = prompt[at + name.len()..].chars().next();
-        let split_quote = before.chars().next_back().is_some_and(char::is_whitespace)
-            && ['"', '`']
-                .iter()
-                .any(|quote| before.matches(*quote).count() % 2 == 1);
-        !split_quote
-            && !before.chars().next_back().is_some_and(continues_path)
-            && !after.is_some_and(|c| c != '.' && continues_path(c))
+        let end = at + name.len();
+        let mut after = prompt[end..].chars();
+        let next = after.next();
+        let ends_sentence =
+            matches!(next, Some('.' | ':')) && after.next().is_none_or(char::is_whitespace);
+        !split_quote(prompt, at, end)
+            && !prompt[..at].chars().next_back().is_some_and(continues_path)
+            && (ends_sentence || !next.is_some_and(continues_path))
+    })
+}
+
+/// Whether the match at `at..end` is the tail of a quoted path that holds a
+/// space: an opening quote that starts a word earlier on, with only that
+/// quoted text between it and the match, and its closing quote right after
+/// the match. An apostrophe inside a word (`Let's`) or an inch mark (`5"`)
+/// opens nothing.
+fn split_quote(prompt: &str, at: usize, end: usize) -> bool {
+    let before = &prompt[..at];
+    if !before.chars().next_back().is_some_and(char::is_whitespace) {
+        return false;
+    }
+    ['"', '`', '\''].into_iter().any(|quote| {
+        before.rfind(quote).is_some_and(|open| {
+            let opens = (prompt[..open].chars().next_back())
+                .is_none_or(|c| c.is_whitespace() || matches!(c, '(' | '['));
+            opens && !before[open..].contains('\n') && prompt[end..].starts_with(quote)
+        })
     })
 }
 

@@ -74,6 +74,7 @@ fn a_quoted_path_with_a_space_is_not_cut_to_its_tail() {
     for prompt in [
         "Using brand/guide.md, write taglines to \"brand assets/tagline_options.md\".",
         "Using brand/guide.md, write taglines to `brand assets/tagline_options.md`.",
+        "Using brand/guide.md, write taglines to 'brand assets/tagline_options.md'.",
     ] {
         assert_eq!(line_for(prompt, dir.path()), None, "{prompt}");
     }
@@ -117,4 +118,21 @@ fn a_path_guard_cannot_check_is_not_called_new() {
     if blocked {
         assert_eq!(line, None);
     }
+}
+
+#[test]
+fn prose_around_a_path_does_not_hide_it() {
+    let dir = project();
+    for prompt in [
+        "Make the banner 5\" wide, then write brand/tagline_options.md.",
+        "Let's write brand/tagline_options.md for the launch.",
+        "Write brand/tagline_options.md: five short lines.",
+    ] {
+        let line = line_for(prompt, dir.path()).unwrap_or_default();
+        assert!(line.contains("`brand/tagline_options.md`"), "{prompt}");
+    }
+    assert_eq!(
+        line_for("Write brand/tagline_options.md.bak now.", dir.path()),
+        None
+    );
 }
