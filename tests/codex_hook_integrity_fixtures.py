@@ -30,7 +30,7 @@ from codex_plugin_scanner.guard.codex_hook_integrity import (
     manifest_refusal,
 )
 from codex_plugin_scanner.guard.codex_hook_launch_runtime import isolated_hook_environment, native_launcher_call
-from codex_plugin_scanner.guard.local_authority_integrity import sign_local_authority_payload
+from ci.gauntlet.local_authority_fixture import sign_local_authority_payload
 from codex_plugin_scanner.guard.native_caller import frozen_contract_active, hook_python
 from codex_plugin_scanner.guard.native_owned import record_codex_mutation_identities
 from codex_plugin_scanner.guard.native_transition_files import publication

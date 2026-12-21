@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import sqlite3
 import time
@@ -11,7 +12,7 @@ import pytest
 
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError, hook_validation_deadline
 from codex_plugin_scanner.guard.codex_hook_integrity import HOOK_MANIFEST_MAC_ALGORITHM
-from codex_plugin_scanner.guard.local_authority_integrity import (
+from ci.gauntlet.local_authority_fixture import (
     LOCAL_AUTHORITY_INTEGRITY_UNAVAILABLE,
     sign_local_authority_payload,
     verify_local_authority_payload,
@@ -62,6 +63,11 @@ def _lookup(
         now=now,
         consume_one_shot=False,
     )
+
+
+def test_fixture_transport_is_not_part_of_installed_guard() -> None:
+    assert importlib.util.find_spec("codex_plugin_scanner.guard.local_authority_integrity") is None
+    assert HOOK_MANIFEST_MAC_ALGORITHM == "hmac-sha256"
 
 
 def test_local_authority_hmac_is_domain_and_purpose_separated() -> None:
