@@ -42,3 +42,35 @@ fn a_disabled_permission_blocks_a_remote_command_with_a_substituted_argument() {
     let command = "ssh web-1 \"tail -n 5 $(echo app.log)\"";
     assert_eq!(rule_ids(&controls, command).0, "block", "{command}");
 }
+
+#[test]
+fn a_wrapped_remote_command_with_a_substituted_argument_keeps_its_rule() {
+    let controls = controls(serde_json::json!([]), false);
+    for (command, rule) in [
+        (
+            "nohup ssh web-1 \"tail -n 5 $(echo app.log)\"",
+            "command.remote.ssh.execution",
+        ),
+        (
+            "ssh web-1 \"bash -s $(echo prod)\" < run.sh > out.txt",
+            "command.remote.ssh.stdin-execution",
+        ),
+    ] {
+        let (action, rules) = rule_ids(&controls, command);
+        assert_ne!(action, "allow", "{command}");
+        assert!(rules.iter().any(|id| id == rule), "{command}: {rules:?}");
+    }
+}
+
+#[test]
+fn a_substitution_beside_a_heredoc_keeps_its_outright_block() {
+    // The floor refuses this shape before any rule is read; reading the
+    // substitution as a word must not turn that refusal into a review.
+    let controls = controls(serde_json::json!([]), false);
+    for command in [
+        "ssh web-1 \"bash -s $(echo prod)\" <<'R'\nuptime\nR",
+        "ssh web-1 \"bash -s $(echo prod)\" <<< 'uptime'",
+    ] {
+        assert_eq!(rule_ids(&controls, command).0, "block", "{command}");
+    }
+}

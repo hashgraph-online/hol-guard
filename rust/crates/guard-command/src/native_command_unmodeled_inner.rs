@@ -101,13 +101,23 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
     // with it.
     let kept = super::redirections::without_output_redirections(text);
     let kept = kept.trim();
-    for text in [text, kept] {
+    // A substitution in the unwrapped command, as in `nohup ssh web-1
+    // "tail $(echo app.log)"`, only fills in an argument (see `substituted`).
+    let inert = (kept.contains("$(") || kept.contains('`'))
+        .then(|| with_substitutions_inert(kept))
+        .flatten();
+    for (text, substitutes) in [(text, false), (kept, false)]
+        .into_iter()
+        .chain(inert.as_deref().map(|inert| (inert, true)))
+    {
         if feeds_input {
             if let Some(piped) = fed_from_cat(command, text) {
                 return Some(piped);
             }
         }
-        if let Some(model) = exact_model(command, text) {
+        if let Some(model) =
+            exact_model(command, text).filter(|model| !substitutes || model.segments.len() == 1)
+        {
             return Some(model);
         }
     }
@@ -189,8 +199,15 @@ fn substituted(command: &CanonicalCommandV1, source: &str) -> Option<CanonicalCo
     }
     let inert = with_substitutions_inert(source)?;
     let kept = super::redirections::without_output_redirections(&inert);
+    let kept = kept.trim();
+    // A file fed to the command is its standard input, as in `without_output`.
+    if super::heredoc::standard_input_redirects(kept).is_some_and(|feeds| !feeds.is_empty()) {
+        if let Some(piped) = fed_from_cat(command, kept) {
+            return Some(piped);
+        }
+    }
     // A script of several commands is read piece by piece instead.
-    exact_model(command, kept.trim()).filter(|model| model.segments.len() == 1)
+    exact_model(command, kept).filter(|model| model.segments.len() == 1)
 }
 
 /// `text` with every `$(...)` and backtick substitution outside single quotes
