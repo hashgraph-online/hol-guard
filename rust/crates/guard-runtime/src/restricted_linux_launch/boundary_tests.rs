@@ -199,7 +199,7 @@ fn a_system_folder_drops_a_subtree_over_budget_instead_of_failing_the_run() {
             "the workspace and runtime folders still fail when they cannot grant everything"
         );
         let (grants, candidates) =
-            paths::collect_system_with_candidates(&root, 20, deadline).unwrap();
+            paths::collect_system_with_candidates(&root, 20, deadline, 1).unwrap();
         let metadata = fs::metadata(root.join("small/a.py")).unwrap();
         assert_eq!(
             grants,
@@ -218,8 +218,38 @@ fn a_system_folder_drops_a_subtree_over_budget_instead_of_failing_the_run() {
 fn a_system_folder_inside_its_budget_grants_every_subtree() {
     let (_directory, root) = root();
     oversize_tree(&root, 2, 3);
-    let (grants, _) =
-        paths::collect_system_with_candidates(&root, 100, Instant::now() + Duration::from_secs(5))
-            .unwrap();
+    let (grants, _) = paths::collect_system_with_candidates(
+        &root,
+        100,
+        Instant::now() + Duration::from_secs(5),
+        1,
+    )
+    .unwrap();
     assert_eq!(grants.len(), 1 + 2 * 3);
+}
+
+#[test]
+fn a_folder_above_the_system_folders_drops_only_the_oversize_subtree_two_levels_down() {
+    for (subtrees, files) in [(1, 25), (10, 5)] {
+        let (_directory, root) = root();
+        fs::create_dir(root.join("lib")).unwrap();
+        fs::create_dir(root.join("bin")).unwrap();
+        fs::write(root.join("bin/tool.py"), "ordinary source").unwrap();
+        oversize_tree(&root.join("lib"), subtrees, files);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let (one, _) = paths::collect_system_with_candidates(&root, 20, deadline, 1).unwrap();
+        assert_eq!(
+            one.len(),
+            1,
+            "one level down drops the whole lib folder, keeping only bin"
+        );
+        let (two, _) = paths::collect_system_with_candidates(&root, 20, deadline, 2).unwrap();
+        let mut names: Vec<_> = two.iter().map(|g| g.0.clone()).collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec![root.join("bin/tool.py"), root.join("lib/small/a.py")],
+            "two levels down keeps the small sibling of the oversize subtree"
+        );
+    }
 }

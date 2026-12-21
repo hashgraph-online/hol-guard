@@ -74,11 +74,11 @@ fn index(
     root: &Path,
     indexed: &mut BTreeMap<PathBuf, (u64, u64)>,
     candidates: &mut super::paths::Candidates,
-    system: bool,
+    lenient_depth: usize,
     deadline: Instant,
 ) -> Result<()> {
-    let (grants, discovered) = if system {
-        super::paths::collect_system_with_candidates(root, ENTRY_LIMIT, deadline)?
+    let (grants, discovered) = if lenient_depth > 0 {
+        super::paths::collect_system_with_candidates(root, ENTRY_LIMIT, deadline, lenient_depth)?
     } else {
         super::paths::collect_with_candidates(root, ENTRY_LIMIT, deadline)?
     };
@@ -174,13 +174,7 @@ pub(super) fn argv_with_system(
         .collect();
     let mut indexed = BTreeMap::new();
     let mut candidates = super::paths::Candidates::new();
-    index(
-        &input.workspace,
-        &mut indexed,
-        &mut candidates,
-        false,
-        deadline,
-    )?;
+    index(&input.workspace, &mut indexed, &mut candidates, 0, deadline)?;
     let mut list_roots = vec![input.workspace.clone()];
     let mut discovery: Vec<_> = system_roots
         .iter()
@@ -196,8 +190,22 @@ pub(super) fn argv_with_system(
         if root.starts_with(&input.workspace) || discovered.iter().any(|p| root.starts_with(p)) {
             continue;
         }
-        let system = system_roots.contains(&root);
-        index(&root, &mut indexed, &mut candidates, system, deadline)?;
+        // A system folder drops an oversize subtree. So does a runtime folder that only
+        // holds system folders (`/usr/local` above `/usr/local/lib`), one level further down.
+        let lenient_depth = if system_roots.contains(&root) {
+            1
+        } else if system_roots.iter().any(|p| p.starts_with(&root)) {
+            2
+        } else {
+            0
+        };
+        index(
+            &root,
+            &mut indexed,
+            &mut candidates,
+            lenient_depth,
+            deadline,
+        )?;
         list_roots.push(root.clone());
         mounts.push(root.clone());
         discovered.push(root);

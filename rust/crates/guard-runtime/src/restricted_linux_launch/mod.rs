@@ -137,8 +137,10 @@ pub(crate) fn launch(digest: &str) -> i32 {
         let _ = digest;
         Err("Unsupported Linux boundary.")
     };
-    if result.is_err() {
+    if let Err(reason) = result {
         crate::runtime_output::stderr_line(format_args!("HOL Guard could not enforce the validated Linux execution boundary. Execution was not started."));
+        // The reason is a fixed sentence, never a path or an argument, so it is safe to show.
+        crate::runtime_output::stderr_line(format_args!("Boundary check failed: {reason}"));
     }
     126
 }
