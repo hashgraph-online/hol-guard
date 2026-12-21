@@ -20,10 +20,11 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use guard_command::contained_entry::{self, HARNESSES};
-use guard_command::enforcement_mode::{self, ModeLabel, SelfCheck};
+use guard_command::enforcement_mode;
 use guard_egress_broker::{gate as broker, policy::Profile};
-use guard_undo_journal::store::Journal;
 use serde_json::{json, Value};
+
+use crate::rung_timeline;
 
 const SCHEMA: &str = "guard-sandbox-switch-cli.v1";
 
@@ -214,6 +215,9 @@ pub(crate) fn execute(
         }
         Action::Off => match turn_off(&options.guard_home, &harnesses) {
             Ok(()) => {
+                harnesses
+                    .iter()
+                    .for_each(|name| record_rung(&options.guard_home, name, 0));
                 let rows: Vec<Value> = harnesses
                     .iter()
                     .map(|harness| status_row(&options.guard_home, host, harness))
@@ -231,10 +235,19 @@ pub(crate) fn execute(
             let mut rows = Vec::new();
             for harness in &harnesses {
                 match turn_on(&options.guard_home, host, harness) {
-                    Ok(()) => rows.push(status_row(&options.guard_home, host, harness)),
+                    Ok(()) => {
+                        let row = status_row(&options.guard_home, host, harness);
+                        record_rung(
+                            &options.guard_home,
+                            harness,
+                            row["rung"].as_u64().unwrap_or(1),
+                        );
+                        rows.push(row);
+                    }
                     Err(piece) => {
                         // Fail closed: nothing stays on for this harness.
                         let _ = withdraw(&options.guard_home, harness);
+                        record_rung(&options.guard_home, harness, 0);
                         failure(options, out, err, "refused", piece, Some(harness));
                         code = 1;
                     }
@@ -248,6 +261,12 @@ pub(crate) fn execute(
     }
 }
 
+/// Note the rung in the timeline `hol-guard metrics` splits its rates by. The
+/// switch has already happened, so a failed note is not an error.
+fn record_rung(home: &Path, harness: &str, rung: u64) {
+    rung_timeline::append(home, harness, u8::try_from(rung).unwrap_or(0));
+}
+
 /// Check every piece, change the gates, and read each back. The first check
 /// that fails is returned and nothing past it runs.
 fn turn_on(home: &Path, host: &Host, harness: &str) -> Result<(), Piece> {
@@ -257,8 +276,7 @@ fn turn_on(home: &Path, host: &Host, harness: &str) -> Result<(), Piece> {
     // Checks that change nothing come first.
     contained_entry::effective(home).ok_or(Piece::ContainedEntry)?;
     let current = existing_broker_gate(home)?;
-    let journal = Journal::open(home).and_then(|journal| journal.sessions().map(|_| ()));
-    journal.map_err(|_| Piece::Journal)?;
+    journal_opens(home).then_some(()).ok_or(Piece::Journal)?;
     let mut gate = match current {
         Some(gate) => gate,
         None => broker::Gate::new(BTreeSet::new(), Profile::default(), BTreeSet::new())
@@ -296,8 +314,12 @@ fn existing_broker_gate(home: &Path) -> Result<Option<broker::Gate>, Piece> {
 /// `on` leaves every piece off for it.
 fn withdraw(home: &Path, harness: &str) -> Result<(), Piece> {
     let broker_result = match existing_broker_gate(home) {
-        Ok(Some(mut gate)) if gate.harnesses.remove(harness) => {
-            broker::write(home, &gate).map_err(|_| Piece::Broker)
+        Ok(Some(mut gate)) => {
+            if gate.harnesses.remove(harness) {
+                broker::write(home, &gate).map_err(|_| Piece::Broker)
+            } else {
+                Ok(())
+            }
         }
         Ok(_) => Ok(()),
         Err(piece) => Err(piece),
@@ -340,6 +362,20 @@ fn turn_off(home: &Path, harnesses: &[String]) -> Result<(), Piece> {
     Ok(())
 }
 
+/// The undo journal opens and lists its sessions. It exists on Unix only, so
+/// no other host passes; the box check refuses those hosts first anyway.
+#[cfg(unix)]
+fn journal_opens(home: &Path) -> bool {
+    guard_undo_journal::store::Journal::open(home)
+        .and_then(|journal| journal.sessions().map(|_| ()))
+        .is_ok()
+}
+
+#[cfg(not(unix))]
+fn journal_opens(_home: &Path) -> bool {
+    false
+}
+
 fn journal_ready(home: &Path) -> bool {
     std::fs::symlink_metadata(home.join("journal").join("v1").join("sessions"))
         .is_ok_and(|metadata| metadata.is_dir())
@@ -350,7 +386,7 @@ fn status_row(home: &Path, host: &Host, harness: &str) -> Value {
     let broker_on = broker::enabled(home, harness).is_some();
     let label = crate::sandbox_mode_cli::label(Some(home), harness);
     let self_check = crate::sandbox_mode_cli::latest_self_check(home, harness);
-    let rung = rung(harness, entry, broker_on, host, self_check, label.as_ref());
+    let rung = next::rung(harness, entry, broker_on, host, self_check, label.as_ref());
     let reasons: Vec<&str> = label
         .as_ref()
         .map(|label| label.reasons.clone())
@@ -365,61 +401,8 @@ fn status_row(home: &Path, host: &Host, harness: &str) -> Value {
         "mode": label.as_ref().map_or("unsupported", |label| enforcement_mode::mode_text(label.mode)),
         "reasons": reasons,
         "rung": rung,
-        "next": next_step(harness, entry, broker_on, host, self_check, rung),
+        "next": next::next_step(harness, entry, broker_on, host, self_check, rung),
     })
-}
-
-/// The rung this harness stands on (ADR 0034). Rung 1 is "on by command": it
-/// says every piece is on and the box has not failed its check; the floor
-/// evidence for that build is held in CI, not read here.
-fn rung(
-    harness: &str,
-    entry: bool,
-    broker_on: bool,
-    host: &Host,
-    self_check: SelfCheck,
-    label: Option<&ModeLabel>,
-) -> u8 {
-    if label.is_some_and(|label| label.mode == guard_contracts::EnforcementMode::Enforced) {
-        return 4;
-    }
-    if entry && contained_entry::on_by_default(harness) {
-        return 3;
-    }
-    u8::from(entry && broker_on && host.box_available && self_check != SelfCheck::Failed)
-}
-
-/// The single thing that stops the next rung.
-fn next_step(
-    harness: &str,
-    entry: bool,
-    broker_on: bool,
-    host: &Host,
-    self_check: SelfCheck,
-    rung: u8,
-) -> String {
-    if !host.box_available {
-        return "the workspace sandbox does not run on this host; nothing here turns it on".into();
-    }
-    if !entry || !broker_on {
-        return format!("run: hol-guard sandbox on --harness {harness}");
-    }
-    match self_check {
-        SelfCheck::Failed => format!(
-            "the box self-check failed on this host; run: hol-guard sandbox off --harness {harness}"
-        ),
-        SelfCheck::Unrun => {
-            "the box self-check has not run: it runs on the first brokered command of the next \
-session for this harness, so run one command there, then read this report again"
-                .into()
-        }
-        SelfCheck::Passed if rung < 3 => {
-            "the pair is on neither the default list nor the enforced list: moving it up is a \
-release decision that needs the rung evidence in ADR 0034"
-                .into()
-        }
-        SelfCheck::Passed => "nothing: every piece is on and the box self-check passed".into(),
-    }
 }
 
 fn emit(options: &Options, out: &mut dyn Write, status: &str, rows: &[Value]) {
@@ -492,6 +475,9 @@ fn failure(
         )
     };
 }
+
+#[path = "sandbox_switch_next.rs"]
+mod next;
 
 #[cfg(test)]
 #[path = "sandbox_switch_cli_tests.rs"]

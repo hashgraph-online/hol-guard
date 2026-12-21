@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 use super::{execute, is_switch, parse, Host};
 use guard_command::contained_entry;
 use guard_egress_broker::gate as broker;
@@ -162,4 +164,28 @@ fn on_without_a_harness_and_an_unknown_harness_are_usage_errors() {
     assert!(parse(&args(&["--guard-home", "h", "on", "--harness", "nope"])).is_err());
     assert!(parse(&args(&["on", "--harness", "codex"])).is_err());
     assert!(parse(&args(&["--help"])).unwrap().is_none());
+}
+
+#[test]
+fn on_and_off_leave_a_line_each_in_the_rung_timeline() {
+    let home = tempfile::tempdir().unwrap();
+    run(home.path(), &["on", "--harness", "codex"], true);
+    run(home.path(), &["off", "--harness", "codex"], true);
+    let rungs: Vec<(String, u8)> = crate::rung_timeline::read(home.path())
+        .into_iter()
+        .map(|entry| (entry.harness, entry.rung))
+        .collect();
+    assert_eq!(
+        rungs,
+        vec![("codex".to_owned(), 1), ("codex".to_owned(), 0)]
+    );
+}
+
+#[test]
+fn a_refused_on_leaves_the_harness_at_rung_zero_in_the_timeline() {
+    let home = tempfile::tempdir().unwrap();
+    let (code, _, _) = run(home.path(), &["on", "--harness", "codex"], false);
+    assert_eq!(code, 1);
+    let last = crate::rung_timeline::read(home.path()).pop().unwrap();
+    assert_eq!((last.harness.as_str(), last.rung), ("codex", 0));
 }

@@ -41,7 +41,9 @@ pub(crate) fn friction_report(
         days,
     };
     let counts = query::collect_from(&connection, &window).ok()?;
-    Some(report(&counts, &window, &[]))
+    let mut value = report(&counts, &window, &[]);
+    value["inWindow"]["byRung"] = super::rung::report_split(&connection, guard_home, &window, &[]);
+    Some(value)
 }
 
 fn open(guard_home: &Path, busy: StdDuration) -> Option<Connection> {

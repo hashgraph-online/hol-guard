@@ -583,3 +583,28 @@ def test_sandbox_envelope_reads_strict_and_check_as_flags() -> None:
     # the harness stay Guard's, and the command starts at its first word.
     assert head == forwarded[:7]
     assert tail == ["agent", "-p"]
+
+
+def test_metrics_forwards_snapshot_switches_in_order(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    from codex_plugin_scanner.cli import _build_parser
+    from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
+
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> SimpleNamespace:
+        calls.append(list(argv))
+        return SimpleNamespace(returncode=0, stdout=b"{}\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    for switch in ("--snapshot", "--from-snapshots"):
+        args = _build_parser("hol-guard", program_mode="hol-guard").parse_args(
+            ["metrics", switch, "--guard-home", str(tmp_path), "--days", "30"]
+        )
+        assert run_guard_command(args, output_stream=io.StringIO()) == 0
+    assert all(call[1] == "metrics" for call in calls)
+    assert [switch in call for switch, call in zip(("--snapshot", "--from-snapshots"), calls, strict=True)] == [
+        True,
+        True,
+    ]
+    assert "--from-snapshots" not in calls[0]
+    assert prerequisite == []
