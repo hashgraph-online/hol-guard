@@ -36,7 +36,8 @@ use crate::pins::PinSource;
 use crate::policy::{Refusal, Route};
 use crate::registry_lend::registry_use;
 use crate::registry_verdict::{
-    archive_like, npm_artifact, python_artifact, Artifact, Blocked, Decision, Hold, Integrity,
+    archive_like, npm_artifact, python_artifact, Artifact, Blocked, Decision, Hold, HoldReason,
+    Integrity,
 };
 use crate::request::Head;
 use crate::response_frame::{self, Part};
@@ -187,7 +188,19 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
         return deny(box_tls, 502, Refusal::Upstream);
     }
     let integrity = Integrity::of(&read.body);
-    match packages.decide(name, &artifact, &integrity, OffsetDateTime::now_utc()) {
+    let mut decision = packages.decide(name, &artifact, &integrity, OffsetDateTime::now_utc());
+    // No pin, verdict or advisory speaks for this artifact. The public
+    // registry's own package document may date it (GSR-T052), so ask it once
+    // and decide again; what it cannot say stays held as unknown.
+    if decision == Decision::Held(HoldReason::Unknown)
+        && lent.is_none()
+        && packages.wants_age(name, &artifact)
+    {
+        let aged = crate::registry_age::lookup(request, &artifact, limit);
+        packages.learn_age(artifact.clone(), aged);
+        decision = packages.decide(name, &artifact, &integrity, OffsetDateTime::now_utc());
+    }
+    match decision {
         Decision::Pass => hand_on(box_tls, &read.raw, through),
         Decision::Held(reason) => {
             // A saved answer for these exact bytes releases them; otherwise

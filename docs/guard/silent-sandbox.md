@@ -77,11 +77,21 @@ These remain even where a pair is enforced. Each row names what narrows it.
 - No pair has passed the enforcement gate. Turning off the ask for unproven commands waits for an
   external review (GSB-T232), the gate itself (GSB-T233), a week of measured use (GSB-T236) and a
   live enforced-mode Gauntlet run per claimed pair (GSB-T237).
-- Package verdicts are off by default until the verdict feed is built. A registry the broker lends
-  a credential to keeps its credential route, and its downloads are not judged yet.
+- Package verdicts are off by default. Packages are decided without a clean-verdict feed
+  ([ADR 0034](adr/0034-package-verdict-feed.md)): a lockfile pin, Guard's own names, and the public
+  npm registry's own dates decide what passes, and the signed supply-chain bundle decides what is
+  refused. Python artifacts with no pin are still held as unknown, and no review names a confirmed
+  publisher. A registry the broker lends a credential to has each artifact judged the same way.
 - A held package install becomes a review bound to the exact bytes the registry served. Always
-  allow covers those bytes only. The review does not yet show the publisher or whether the
-  package runs install scripts (GSB-T182).
+  allow covers those bytes only. The review says whether the package runs install scripts, and
+  shows the publisher only as the author the package names for itself.
+
+- Not yet built or shown for built-in tools and the network (GSR slices R5 and R6): journaling a
+  harness's own file writes, previews for instruction and config edits, hook and attribute file
+  handling, and stdio MCP servers in the box have no code yet. Twin cases for registry reads, a week
+  of measured package and git reviews at rung 1 ([git reviews](git-reviews-at-rung-1.md)), and live
+  lane evidence are also open. Harnesses without a profile stay capped, as
+  [harness profiles](harness-profiles.md) states.
 
 ## Testing
 

@@ -7,6 +7,8 @@ Guard. A profile edit that is not followed by
 
 from __future__ import annotations
 
+import re
+
 from ci import harness_tool_coverage as coverage
 
 
@@ -36,3 +38,23 @@ def test_shell_tools_are_box_capable_only_where_a_box_exists() -> None:
                 assert "Windows" not in label
             else:
                 assert label == coverage.NO_BOX
+
+
+def test_a_capped_harness_has_no_profile_and_no_hook_rewrite() -> None:
+    """The stated cap names only harnesses Guard cannot deliver to; a profile ends it."""
+    profiled = {profile["harness"] for profile in coverage.load_profiles()}
+    delivery = (coverage.ROOT / "rust" / "crates" / "guard-command" / "src" / "harness_delivery.rs").read_text(
+        encoding="utf-8"
+    )
+    rewriting = set(re.findall(r'"([a-z-]+)"', delivery.split("pub const HOOK_REWRITE")[1].split("];")[0]))
+    assert profiled.isdisjoint(coverage.CAPPED), "a harness with a profile must leave the cap table"
+    assert rewriting.isdisjoint(coverage.CAPPED), "a hook-rewrite harness cannot be capped"
+    # Every harness the hook rewrites has a profile, so none is silently outside the tables.
+    assert rewriting <= profiled
+
+
+def test_the_cap_section_is_published() -> None:
+    section = coverage.generate()
+    assert "### Harnesses without a profile: the stated cap" in section
+    for harness in coverage.CAPPED:
+        assert f"| {harness} |" in section

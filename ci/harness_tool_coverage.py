@@ -46,6 +46,21 @@ UNVERIFIED_NOTES = {
 }
 
 
+# Harnesses Guard supports with no built-in profile, and why delivery to the box is capped for
+# each (ADR 0028, GSR-T067). A harness listed here has no box delivery: its pair reads advisory
+# with `no_harness_profile`. Add a profile and remove the row together.
+CAPPED = {
+    "antigravity": "Delivery route not settled; calls keep the single review (receipt and re-issue).",
+    "cline": "Delivery route not settled; calls keep the single review (receipt and re-issue).",
+    "copilot": "Delivery route not settled; calls keep the single review (receipt and re-issue).",
+    "gemini": "Guard installs no tool hook yet, so there is nothing to rewrite; the launcher is the only route.",
+    "hermes": "Delivery route not settled; calls keep the single review (receipt and re-issue).",
+    "kimi": "Its hook can deny or allow a call but cannot replace its input, so a call cannot be sent to the box.",
+    "openclaw": "Delivery route not settled; calls keep the single review (receipt and re-issue).",
+    "pi": "Shares Oh My Pi's extension and has no profile of its own; callers use the `omp` profile.",
+}
+
+
 def load_profiles() -> list[dict]:
     """Every built-in profile, ordered by harness name."""
     profiles = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(PROFILES.glob("*.v1.json"))]
@@ -107,6 +122,25 @@ def harness_section(profile: dict) -> list[str]:
     return lines
 
 
+def capped_section() -> list[str]:
+    lines = [
+        "### Harnesses without a profile: the stated cap",
+        "",
+        "A harness with no built-in profile has no delivery route to Guard's box. Every call it",
+        "makes keeps the single review the review model gives it, the route is receipt and",
+        "re-issue, which carries no enforcement claim, and its pair reads advisory with the",
+        "reason `no_harness_profile` whatever the sandbox setting. The cap holds until a profile",
+        "ships for the harness ([ADR 0028](adr/0028-delivery-per-harness.md)).",
+        "",
+        "| Harness | Why delivery is capped |",
+        "| --- | --- |",
+    ]
+    for harness in sorted(CAPPED):
+        lines.append(f"| {harness} | {CAPPED[harness]} |")
+    lines.append("")
+    return lines
+
+
 def generate() -> str:
     lines = [
         BEGIN,
@@ -127,6 +161,7 @@ def generate() -> str:
     ]
     for profile in load_profiles():
         lines.extend(harness_section(profile))
+    lines.extend(capped_section())
     lines.append(END)
     return "\n".join(lines)
 

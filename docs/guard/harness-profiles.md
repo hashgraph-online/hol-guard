@@ -251,6 +251,25 @@ Platforms: macOS, Linux. Delivery: hook-rewrite.
 | `Bash` | shell | command: `command` | Can be routed to the box (macOS, Linux) |
 | any other built-in tool | not in the profile | not declared | Unverified |
 
+### Harnesses without a profile: the stated cap
+
+A harness with no built-in profile has no delivery route to Guard's box. Every call it
+makes keeps the single review the review model gives it, the route is receipt and
+re-issue, which carries no enforcement claim, and its pair reads advisory with the
+reason `no_harness_profile` whatever the sandbox setting. The cap holds until a profile
+ships for the harness ([ADR 0028](adr/0028-delivery-per-harness.md)).
+
+| Harness | Why delivery is capped |
+| --- | --- |
+| antigravity | Delivery route not settled; calls keep the single review (receipt and re-issue). |
+| cline | Delivery route not settled; calls keep the single review (receipt and re-issue). |
+| copilot | Delivery route not settled; calls keep the single review (receipt and re-issue). |
+| gemini | Guard installs no tool hook yet, so there is nothing to rewrite; the launcher is the only route. |
+| hermes | Delivery route not settled; calls keep the single review (receipt and re-issue). |
+| kimi | Its hook can deny or allow a call but cannot replace its input, so a call cannot be sent to the box. |
+| openclaw | Delivery route not settled; calls keep the single review (receipt and re-issue). |
+| pi | Shares Oh My Pi's extension and has no profile of its own; callers use the `omp` profile. |
+
 <!-- harness-tool-coverage:end -->
 
 ## Contributing a profile

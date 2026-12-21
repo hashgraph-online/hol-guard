@@ -41,10 +41,14 @@ fn registry_server(public: &Authority, seen: Arc<Mutex<Vec<String>>>) -> SocketA
     );
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
+    // The package documents of an old package and of one dated in the future.
+    let aged = packument("aged-widget", "2020-01-01T00:00:00.000Z");
+    let fresh = packument("fresh-widget", "2099-01-01T00:00:00.000Z");
     thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { return };
             let (config, seen) = (config.clone(), seen.clone());
+            let (aged, fresh) = (aged.clone(), fresh.clone());
             thread::spawn(move || {
                 let mut tls = StreamOwned::new(ServerConnection::new(config).unwrap(), stream);
                 let mut head = Vec::new();
@@ -68,6 +72,10 @@ fn registry_server(public: &Authority, seen: Arc<Mutex<Vec<String>>>) -> SocketA
                     TARBALL
                 } else if first_line.starts_with("GET /echo ") {
                     &echoed
+                } else if first_line.starts_with("GET /aged-widget ") {
+                    aged.as_bytes()
+                } else if first_line.starts_with("GET /fresh-widget ") {
+                    fresh.as_bytes()
                 } else {
                     METADATA.as_bytes()
                 };
@@ -94,6 +102,16 @@ fn registry_server(public: &Authority, seen: Arc<Mutex<Vec<String>>>) -> SocketA
         }
     });
     address
+}
+
+/// A package document that dates version 1.0.0 and the package at `when` and
+/// lists the integrity of the tarball every `.tgz` path serves.
+fn packument(name: &str, when: &str) -> String {
+    format!(
+        "{{\"name\":\"{name}\",\"time\":{{\"created\":\"{when}\",\"1.0.0\":\"{when}\"}},\
+         \"versions\":{{\"1.0.0\":{{\"dist\":{{\"integrity\":\"{}\"}}}}}}}}",
+        Integrity::of(TARBALL).sha512
+    )
 }
 
 struct Setup {
@@ -478,4 +496,53 @@ fn a_session_out_of_hold_room_raises_no_more_reviews() {
     let (status, refusal, _) = request(&setup, context, TGZ);
     assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));
     assert!(reviews.asked.lock().unwrap().is_empty());
+}
+
+/// GSR-T052: with no pin and no verdict, the public registry's own package
+/// document dates the release. An old one on the bytes the registry lists is
+/// handed on; a release dated too recently is still held.
+#[test]
+fn an_unpinned_release_the_registry_dates_as_old_is_handed_on() {
+    let setup = setup();
+    let mut packages = Packages::new(DEFAULT_MIN_RELEASE_AGE);
+    packages.trust_metadata(REGISTRY);
+    let (context, packages) = context(packages);
+    let (status, refusal, body) =
+        request(&setup, context, "GET /aged-widget/-/aged-widget-1.0.0.tgz");
+    assert_eq!((status, refusal.as_str()), (200, ""));
+    assert_eq!(body, TARBALL);
+    assert!(packages.holds().is_empty());
+    let seen = setup.seen.lock().unwrap();
+    assert!(seen
+        .iter()
+        .any(|head| head.starts_with("GET /aged-widget ")));
+}
+
+#[test]
+fn an_unpinned_release_the_registry_dates_as_new_is_still_held() {
+    let setup = setup();
+    let mut packages = Packages::new(DEFAULT_MIN_RELEASE_AGE);
+    packages.trust_metadata(REGISTRY);
+    let (context, packages) = context(packages);
+    let (status, refusal, body) = request(
+        &setup,
+        context,
+        "GET /fresh-widget/-/fresh-widget-1.0.0.tgz",
+    );
+    assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));
+    assert!(!body.windows(TARBALL.len()).any(|window| window == TARBALL));
+    assert_eq!(packages.holds().len(), 1);
+}
+
+#[test]
+fn a_registry_whose_documents_are_not_trusted_dates_nothing() {
+    let setup = setup();
+    let (context, packages) = context(Packages::new(DEFAULT_MIN_RELEASE_AGE));
+    let (status, refusal, _) = request(&setup, context, "GET /aged-widget/-/aged-widget-1.0.0.tgz");
+    assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));
+    assert_eq!(packages.holds().len(), 1);
+    let seen = setup.seen.lock().unwrap();
+    assert!(!seen
+        .iter()
+        .any(|head| head.starts_with("GET /aged-widget ")));
 }

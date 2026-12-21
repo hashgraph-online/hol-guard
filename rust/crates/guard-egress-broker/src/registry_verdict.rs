@@ -31,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256, Sha512};
 use time::{Duration, OffsetDateTime};
 
+pub use crate::registry_age::{Aged, Ages};
 pub use crate::registry_python_version::python_version;
 
 /// The minimum release age a clean verdict needs before an artifact passes
@@ -328,6 +329,9 @@ pub struct Packages {
     verdicts: BTreeMap<Artifact, Verdict>,
     advisories: Feed,
     min_age: Duration,
+    /// What the public registry's own package documents say about a release's
+    /// age, for an artifact no verdict or pin covers (GSR-T052).
+    ages: Ages,
     /// One hold per artifact, with the integrity first served for it.
     holds: Mutex<BTreeMap<Artifact, String>>,
 }
@@ -414,27 +418,75 @@ impl Packages {
             }) => {
                 if integrity.is_some_and(|integrity| !integrity.matches(known)) {
                     Decision::Held(HoldReason::Different)
-                } else if *approved
-                    || published
-                        .and_then(|at| OffsetDateTime::from_unix_timestamp(at).ok())
-                        .and_then(|at| at.checked_add(self.min_age))
-                        .is_some_and(|old_enough| old_enough <= now)
-                {
+                } else if *approved || published.is_some_and(|at| self.old_enough(at, now)) {
                     Decision::Pass
                 } else {
                     Decision::Held(HoldReason::Young)
                 }
             }
-            _ => Decision::Held(HoldReason::Unknown),
+            _ => self.decide_aged(host, artifact, integrity, now),
         }
+    }
+
+    fn old_enough(&self, at: i64, now: OffsetDateTime) -> bool {
+        OffsetDateTime::from_unix_timestamp(at)
+            .ok()
+            .and_then(|at| at.checked_add(self.min_age))
+            .is_some_and(|old_enough| old_enough <= now)
+    }
+
+    /// An artifact no pin and no verdict covers, decided from the age its
+    /// public registry's own document gave it. Without that, it is unknown.
+    /// Both the version and the package must be old enough, and the bytes
+    /// must be the ones the registry lists.
+    fn decide_aged(
+        &self,
+        host: &str,
+        artifact: &Artifact,
+        integrity: Option<&Integrity>,
+        now: OffsetDateTime,
+    ) -> Decision {
+        let Some(aged) = self.ages.get(host, artifact) else {
+            return Decision::Held(HoldReason::Unknown);
+        };
+        match (integrity, aged.integrity.as_deref()) {
+            (Some(served), Some(listed)) if !served.matches(listed) => {
+                return Decision::Held(HoldReason::Different);
+            }
+            (Some(_), None) => return Decision::Held(HoldReason::Unknown),
+            _ => {}
+        }
+        if self.old_enough(aged.published, now) && self.old_enough(aged.created, now) {
+            Decision::Pass
+        } else {
+            Decision::Held(HoldReason::Young)
+        }
+    }
+
+    /// Trust the package documents `host` serves, in addition to the public
+    /// npm registry's.
+    pub fn trust_metadata(&mut self, host: &str) {
+        self.ages.trust(host);
+    }
+
+    /// Whether the registry's package document should be read for `artifact`.
+    pub fn wants_age(&self, host: &str, artifact: &Artifact) -> bool {
+        self.ages.wants(host, artifact)
+    }
+
+    /// Remember what the registry's package document said, or that it said
+    /// nothing, so it is asked once per artifact.
+    pub fn learn_age(&self, artifact: Artifact, aged: Option<Aged>) {
+        self.ages.learn(artifact, aged);
     }
 
     /// When the version a clean verdict covers was published, in Unix
     /// seconds, if the cache knows.
     pub fn published(&self, artifact: &Artifact) -> Option<i64> {
-        match self.verdicts.get(artifact)? {
-            Verdict::Clean { published, .. } => *published,
-            Verdict::Bad { .. } => None,
+        match self.verdicts.get(artifact) {
+            Some(Verdict::Clean { published, .. }) => *published,
+            Some(Verdict::Bad { .. }) => None,
+            None => self.ages.known(artifact).map(|aged| aged.published),
         }
     }
 
