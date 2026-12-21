@@ -760,6 +760,17 @@ function noteSize(text, sender) {
   const sealedBytes = encoder.encode(JSON.stringify(content)).length + 12 + 16;
   return { size, fits: Math.ceil(sealedBytes / 3) * 4 + 1024 <= relayContextByteLimit };
 }
+function useNetworkDraft(dirty) {
+  reactExports.useLayoutEffect(() => {
+    if (!dirty) return;
+    function protect(event) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", protect);
+    return () => window.removeEventListener("beforeunload", protect);
+  }, [dirty]);
+}
 function sameProject(scope, prior) {
   return !!prior && scope.scope_id === prior.scope_id && scope.workspace === prior.workspace && scope.app === prior.app && scope.policy_revision === prior.policy_revision && scope.network_context_workspace_id === prior.network_context_workspace_id;
 }
@@ -807,6 +818,7 @@ function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequired, rec
   const [review, setReview] = reactExports.useState(null);
   const confirm = review !== null;
   const [busy, setBusy] = reactExports.useState(false);
+  useNetworkDraft(busy || !!text || !!work && !(envelope && state));
   const title = reactExports.useRef(null);
   const previousReceipt = reactExports.useRef(receipt);
   reactExports.useLayoutEffect(() => {
@@ -3036,6 +3048,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
   const [page, setPage] = reactExports.useState();
   const [devices, setDevices] = reactExports.useState();
   const [draft, setName] = reactExports.useState();
+  useNetworkDraft(draft !== void 0);
   const resume = reactExports.useRef(void 0);
   const [edit, setEdit] = reactExports.useState();
   const returnFocus = reactExports.useRef(null);
@@ -3409,6 +3422,7 @@ function NetworkRelayConnect({ onConnected, onPending }) {
   const [pending, setPending] = reactExports.useState(false);
   const [result, setResult] = reactExports.useState();
   const valid = /^hol_pair_[A-Za-z0-9_-]{32}$/.test(code2.trim());
+  useNetworkDraft(!!code2 || pending);
   async function connect() {
     if (!valid || pending) return;
     const submitted = code2.trim();
@@ -3484,6 +3498,7 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
     if (saving) setConfirmed(false);
   }, []);
   const busy = !!pending || profilePending || connecting;
+  useNetworkDraft(busy || !!request || !!inviteText);
   const [error, setError] = reactExports.useState("");
   const invite = inviteText ? readInvite(inviteText) : null;
   const expiresAt = invite ? Date.parse(invite.expires_at) : NaN;
@@ -3681,6 +3696,7 @@ function NetworkInvitePanel({ networkId, name }) {
   const [error, setError] = reactExports.useState("");
   const joinRequest = readNetworkJoinRequest(request);
   const expired = useExpired(Date.parse(prepared?.invite.expires_at ?? ""));
+  useNetworkDraft(prepared ? !prepared.inviteQueued && !expired : !!request);
   let approveLabel = "Approve and create invite";
   if (pending) approveLabel = "Preparing invite…";
   else if (relayConfirmed) approveLabel = "Approve and send invite";
@@ -3797,6 +3813,7 @@ function NetworkMembershipUpdatePanel({ networkId, onApplied }) {
   const [text, setText] = reactExports.useState("");
   const [pending, setPending] = reactExports.useState(false);
   const [result, setResult] = reactExports.useState("");
+  useNetworkDraft(!!text);
   async function applyUpdate() {
     setPending(true);
     setResult("");
@@ -4155,6 +4172,7 @@ function NetworkWorkspace(props) {
   const [registering, setRegistering] = reactExports.useState(false);
   const [pairing, setPairing] = reactExports.useState(false);
   const [agentForm, setAgentForm] = reactExports.useState(emptyAgentForm);
+  useNetworkDraft(!!name || Object.entries(emptyAgentForm).some(([key, value]) => agentForm[key] !== value));
   const [section, setSection] = reactExports.useState();
   const route = props.route ?? "/clusters";
   const uncertain = reactExports.useSyncExternalStore(subscribeSetup, () => unconfirmedSetup.has(route), () => false);

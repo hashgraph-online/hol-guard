@@ -107,6 +107,8 @@ test("local request export, bounded reply, expiration and discard never join imp
   await page.getByRole("button", { name: "Join a Cluster", exact: true }).click();
   await page.getByRole("button", { name: "Create join request" }).click();
   await expect(page.getByText("Waiting for the owner")).toBeVisible();
+  const canReload = () => page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  expect(await canReload()).toBe(false);
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Save join request" }).click();
   const stream = await (await download).createReadStream();
@@ -138,6 +140,7 @@ test("local request export, bounded reply, expiration and discard never join imp
   await expect(page.getByText(/This invite has expired/)).toBeVisible();
   await page.getByRole("button", { name: "Stop and discard" }).click();
   await expect(input).toHaveCount(0);
+  expect(await canReload()).toBe(true);
   expect(writes).toEqual([]);
 });
 

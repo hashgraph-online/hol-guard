@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useNetworkDraft } from "./use-network-draft";
 import type { GuardCloudUserProfile } from "./guard-types";
 import { HiMiniComputerDesktop } from "react-icons/hi2";
 import { ActionButton } from "./approval-center-primitives";
@@ -34,6 +35,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
   const [page, setPage] = useState<DeviceProfilePage>();
   const [devices, setDevices] = useState<string>();
   const [draft, setName] = useState<string>();
+  useNetworkDraft(draft !== undefined);
   const resume = useRef<Exclude<ProfileAction, { action: "list" }> | undefined>(undefined);
   const [edit, setEdit] = useState<{ create: string } | { rename: string }>();
   const returnFocus = useRef<HTMLButtonElement | HTMLAnchorElement | null>(null);
