@@ -221,3 +221,18 @@ fn a_linked_rules_file_is_not_read() {
     let effect = held("cloud.draft.held", TARGET, EffectTier::HeldCrossing);
     assert_eq!(unattended(home.path()).release(&effect), Release::Ask);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_named_pipe_in_place_of_the_rules_file_is_refused_without_waiting() {
+    let home = home(true);
+    let made = std::process::Command::new("mkfifo")
+        .arg(home.path().join(RULES_FILE))
+        .status()
+        .unwrap();
+    assert!(made.success());
+    // With no writer, a blocking open would never return.
+    assert!(read_document(home.path()).is_none());
+    let effect = held("cloud.draft.held", TARGET, EffectTier::HeldCrossing);
+    assert_eq!(unattended(home.path()).release(&effect), Release::Ask);
+}

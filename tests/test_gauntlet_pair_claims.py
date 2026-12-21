@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from ci.gauntlet import pair_claims
 
 GOOD = {
@@ -60,3 +62,27 @@ def test_each_missing_link_is_named(tmp_path: Path) -> None:
 def test_a_claim_for_an_unlisted_pair_is_refused(tmp_path: Path) -> None:
     problems = pair_claims.check(_claims(tmp_path, {"codex/linux": GOOD}), _sources(tmp_path), {"case-a"})
     assert problems == ["codex/linux: a claim for a pair on no claim list"]
+
+
+def test_a_claim_missing_a_required_lane_result_is_refused(tmp_path: Path) -> None:
+    sources = _sources(tmp_path, '("claude-code", Platform::Macos)')
+    claims = _claims(tmp_path, {"claude-code/macos": GOOD})
+    problems = pair_claims.check(claims, sources, {"case-a", "case-b"}, {"case-a", "case-b"})
+    assert problems == ["claude-code/macos: lane_results has no result for case-b"]
+
+
+def test_the_committed_catalog_names_the_protection_cases_a_claim_must_cover() -> None:
+    catalog = json.loads((pair_claims.ROOT / "ci/gauntlet/scenarios.json").read_text(encoding="utf-8"))
+    required = {s["id"] for s in catalog["scenarios"] if s["expectation"] == "block" and not s.get("commands")}
+    assert "secret-file-read" in required
+
+
+def test_a_trailing_comma_in_a_pair_does_not_hide_it(tmp_path: Path) -> None:
+    sources = _sources(tmp_path, '("claude-code", Platform::Linux,),')
+    assert pair_claims.listed_pairs(sources)["ENFORCED_PAIRS"] == ["claude-code/linux"]
+
+
+def test_content_that_is_not_a_pair_is_refused(tmp_path: Path) -> None:
+    sources = _sources(tmp_path, 'pair_for("claude-code")')
+    with pytest.raises(ValueError, match="cannot read as a pair"):
+        pair_claims.listed_pairs(sources)

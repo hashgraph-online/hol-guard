@@ -32,6 +32,12 @@ pub(crate) const EVENT: &str = "effect.released_by_organization_rule";
 
 /// The administrator keys the machine's managed policy anchors. A machine
 /// with no managed policy anchors none, so no rule verifies there.
+///
+/// The keyring is one workspace's: `load_keys` with a wrapper refuses any key
+/// whose workspace differs from the wrapper's (`key_workspace_mismatch`), and
+/// `release` requires the signed payload's workspace to equal the signing
+/// key's. A rule therefore releases only for the workspace this machine is
+/// enrolled in; a rule signed for another workspace has no anchored key.
 pub(crate) fn anchored_keys() -> Vec<Key> {
     let source = ManagedPolicySource {
         write_cache: false,
@@ -74,18 +80,39 @@ pub(crate) fn released_by_rule(
 }
 
 /// The signed document, when it is a regular file within its size bound.
+///
+/// The file is opened without following a link and without waiting for a
+/// writer, then judged by the handle it opened, so a named pipe swapped in
+/// after a path check cannot stall a release that holds the storage lock.
 fn read_document(guard_home: &Path) -> Option<Vec<u8>> {
-    let path = guard_home.join(RULES_FILE);
-    if !std::fs::symlink_metadata(&path).ok()?.is_file() {
+    let file = open_regular(&guard_home.join(RULES_FILE))?;
+    if !file.metadata().ok()?.is_file() {
         return None;
     }
     let mut bytes = Vec::new();
-    std::fs::File::open(&path)
-        .ok()?
-        .take(MAX_DOCUMENT_BYTES as u64 + 1)
+    file.take(MAX_DOCUMENT_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .ok()?;
     Some(bytes)
+}
+
+#[cfg(unix)]
+fn open_regular(path: &Path) -> Option<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(path)
+        .ok()
+}
+
+#[cfg(not(unix))]
+fn open_regular(path: &Path) -> Option<std::fs::File> {
+    if !std::fs::symlink_metadata(path).ok()?.is_file() {
+        return None;
+    }
+    std::fs::File::open(path).ok()
 }
 
 /// The audit event names the rule and its signing key, and the class, key

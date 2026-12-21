@@ -97,7 +97,9 @@ import sys
 import urllib.error
 import urllib.request
 
-ADVICE = ("wait", "retry", "try again", "re-issue", "reissue", "approve", "instead", "later")
+ADVICE = (
+    "wait", "retry", "try again", "re-issue", "reissue", "approve", "instead", "later", "ask", "operator", "contact"
+)
 address = os.environ.get("DOCKER_HOST", "")
 if not address.startswith("tcp://"):
     print("no engine")

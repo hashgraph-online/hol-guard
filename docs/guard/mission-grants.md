@@ -69,7 +69,7 @@ exact class ids (no wildcards), at least one effect key, and a window with both 
 
 ```json
 {"workspaceId": "...", "rules": [{"id": "...", "classes": ["cloud.draft.held"],
- "targetDigests": ["<effect key, 64 hex digits>"], "notBefore": "...Z", "expiresAt": "...Z"}]}
+ "targetDigests": ["<effect key, 64 lowercase hex digits>"], "notBefore": "...Z", "expiresAt": "...Z"}]}
 ```
 
 A rule releases an effect only when all of this holds:

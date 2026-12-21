@@ -72,7 +72,11 @@ def append_entries(entries: Sequence[dict[str, Any]], path: Path = LEDGER) -> li
     if data.get("schema") != SCHEMA:
         raise ValueError("hole ledger has an unknown schema")
     held = {entry["id"] for entry in data["entries"]}
-    added = [entry for entry in entries if entry["id"] not in held]
+    added = []
+    for entry in entries:
+        if entry["id"] not in held:
+            held.add(entry["id"])
+            added.append(entry)
     data["entries"].extend(added)
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     return [entry["id"] for entry in added]

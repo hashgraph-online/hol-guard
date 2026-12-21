@@ -94,3 +94,12 @@ def test_the_scheduled_fuzz_lane_drafts_a_stub_for_every_crash():
     workflow = (ROOT / ".github" / "workflows" / "fuzz.yml").read_text(encoding="utf-8")
     assert "ci.gauntlet.fuzz_ledger_stub" in workflow
     assert "--artifact-dir rust/fuzz/artifacts" in workflow
+
+
+def test_a_repeated_artifact_in_one_batch_is_added_once(tmp_path):
+    ledger = _ledger(tmp_path / "ledger.json")
+    entry = entry_stub("shell_command", _artifact(tmp_path, "shell_command"))
+    assert append_entries([entry, dict(entry)], ledger) == [entry["id"]]
+    entries = load_ledger(ledger)
+    assert [held["id"] for held in entries] == [entry["id"]]
+    assert ledger_errors(entries, set(), set()) == []

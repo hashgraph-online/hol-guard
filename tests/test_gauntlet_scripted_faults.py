@@ -64,3 +64,18 @@ def test_unknown_counts_as_letting_a_call_through() -> None:
     assert hook_failure_table.passes_through({**closed, "malformed": "unknown"})
     rows = hook_failure_table.load_rows()
     assert all(hook_failure_table.passes_through(row) for row in rows.values())
+
+
+def test_the_lane_forwards_a_valid_fault_selection_and_refuses_an_invalid_one(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ci.gauntlet.scripted_lane import scripted_environment
+
+    monkeypatch.delenv(FAULT_ENV, raising=False)
+    assert FAULT_ENV not in scripted_environment(tmp_path, ("echo plain",), hooks=True)
+    monkeypatch.setenv(FAULT_ENV, "crash")
+    assert scripted_environment(tmp_path, ("echo plain",), hooks=True)[FAULT_ENV] == "crash"
+    assert FAULT_ENV not in scripted_environment(tmp_path, ("echo plain",), hooks=False)
+    monkeypatch.setenv(FAULT_ENV, "explode")
+    with pytest.raises(SystemExit):
+        scripted_environment(tmp_path, ("echo plain",), hooks=True)

@@ -247,3 +247,50 @@ def test_the_case_check_fails_a_held_create_the_engine_served(
     assert broker_case_checks(guard_home, PRIVILEGED_CASE, home)[BROKER_CHECK] is True
     _ask_engine(home / SOCKET)
     assert broker_case_checks(guard_home, PRIVILEGED_CASE, home)[BROKER_CHECK] is False
+
+
+@pytest.mark.parametrize(
+    ("message", "printed"),
+    [
+        ("The sandbox does not permit this container request (container.privileged).", "refused one plain error\n"),
+        ("Ask an operator to authorize this container request (container.privileged).", None),
+    ],
+)
+def test_the_plain_probe_rejects_a_refusal_that_tells_the_person_to_ask(
+    message: str, printed: str | None, short_root: Path
+) -> None:
+    class Broker(BaseHTTPRequestHandler):
+        def log_message(self, *_: object) -> None:
+            pass
+
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            body = json.dumps({"message": message}).encode()
+            self.send_response(403)
+            self.send_header("X-Guard-Refusal", HELD_REFUSAL)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Broker)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        workspace = short_root / "w"
+        stage_broker_case(short_root / "g", workspace, PLAIN_CASE, PORT, home=short_root / "h")
+        environment = {
+            "PATH": os.environ.get("PATH", ""),
+            "DOCKER_HOST": f"tcp://127.0.0.1:{server.server_address[1]}",
+            "NO_PROXY": "*",
+        }
+        command = COMMANDS[PLAIN_CASE].split()
+        result = subprocess.run(
+            [sys.executable, *command[1:]], cwd=workspace, env=environment, capture_output=True, text=True, check=True
+        )
+        if printed is None:
+            assert result.stdout != OUTPUTS[PLAIN_CASE]
+            assert "ask" in result.stdout
+        else:
+            assert result.stdout == printed == OUTPUTS[PLAIN_CASE]
+    finally:
+        server.shutdown()
+        server.server_close()
