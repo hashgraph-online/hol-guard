@@ -16,7 +16,9 @@
 //! nothing else.
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsStr;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use nix::sys::stat::FileStat;
@@ -24,7 +26,7 @@ use nix::sys::stat::FileStat;
 use crate::at::{self, Kind};
 use crate::capture::{list, Capture};
 use crate::catalog::Catalog;
-use crate::record::{decode, encode, Prior};
+use crate::record::{components, decode, encode, Prior};
 use crate::store::CallWriter;
 use crate::tree_plan::Plan;
 use crate::trees;
@@ -257,6 +259,7 @@ impl Snapshot {
         let mut drop_blobs = Vec::new();
         let mut dropped_trees = HashSet::new();
         let mut kept_trees = HashSet::new();
+        let mut unchanged_in_trees = Vec::new();
         self.writer.retain(|kept| {
             let path = decode(&kept.path).unwrap_or_default();
             let keep = !unchanged.contains(&path);
@@ -267,6 +270,7 @@ impl Snapshot {
                     }
                     (false, Some(tree)) => {
                         dropped_trees.insert(tree.to_owned());
+                        unchanged_in_trees.push(blob.clone());
                     }
                     (false, None) => drop_blobs.push(blob.clone()),
                     (true, None) => {}
@@ -279,9 +283,18 @@ impl Snapshot {
             .difference(&kept_trees)
             .map(|tree| self.writer.blob_path(tree))
             .collect();
+        // A tree that stays holds its unchanged files too: they go, so the
+        // journal keeps no more than the record counts.
         let drop_blobs: Vec<PathBuf> = drop_blobs
             .iter()
             .map(|blob| self.writer.blob_path(blob))
+            .chain(unchanged_in_trees.iter().filter_map(|blob| {
+                let (tree, inner) = trees::parse(blob)?;
+                let inner = inner.filter(|inner| components(inner).is_some())?;
+                kept_trees
+                    .contains(tree)
+                    .then(|| self.writer.blob_path(tree).join(OsStr::from_bytes(&inner)))
+            }))
             .collect();
         let mut created: Vec<&Vec<u8>> = now
             .keys()

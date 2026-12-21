@@ -153,3 +153,81 @@ fn a_workspace_of_thousands_of_files_fits_a_short_time_budget() {
         "x\n"
     );
 }
+
+/// Two packages each holding a left-out cache: neither package is clean,
+/// so neither cache is cloned with it.
+#[test]
+fn a_cache_in_a_second_package_is_not_cloned_with_it() {
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    for package in ["a", "b"] {
+        let cache = root.path().join(format!("pkgs/{package}/node_modules/dep"));
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(cache.join("index.js"), "x").unwrap();
+        fs::write(root.path().join(format!("pkgs/{package}/main.js")), "m").unwrap();
+    }
+    let journal = Journal::open(home.path()).unwrap();
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
+    let kept = blobs(&journal, snapshot.call());
+    for package in ["a", "b"] {
+        let main = &kept[&format!("pkgs/{package}/main.js")];
+        assert_eq!(tree_of(main), None, "{kept:?}");
+    }
+    let (digest, _) = journal.find_call(snapshot.call()).unwrap().unwrap();
+    let kept_blobs = journal
+        .sessions_dir()
+        .join(digest)
+        .join(snapshot.call())
+        .join("blobs");
+    let cloned_cache = walk_names(&kept_blobs)
+        .into_iter()
+        .any(|name| name == "index.js");
+    assert!(!cloned_cache, "a left-out cache was cloned");
+}
+
+/// A tree that stays because one of its files changed keeps only that file.
+#[test]
+fn a_kept_tree_keeps_only_the_files_the_record_names() {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let journal = Journal::open(home.path()).unwrap();
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
+    fs::write(root.path().join("src/nested/mod.rs"), "changed\n").unwrap();
+    let call = snapshot.settle().unwrap().unwrap();
+    let (digest, _) = journal.find_call(&call).unwrap().unwrap();
+    let kept_blobs = journal
+        .sessions_dir()
+        .join(digest)
+        .join(&call)
+        .join("blobs");
+    let mut files = walk_names(&kept_blobs);
+    files.sort();
+    assert_eq!(files, ["mod.rs"]);
+    restore_call(&journal, call);
+    assert_eq!(
+        fs::read_to_string(root.path().join("src/nested/mod.rs")).unwrap(),
+        "mod b;\n"
+    );
+}
+
+/// The names of every file under `dir`.
+fn walk_names(dir: &std::path::Path) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(dir).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_dir() {
+                pending.push(entry.path());
+            } else {
+                names.push(entry.file_name().to_string_lossy().into_owned());
+            }
+        }
+    }
+    names
+}

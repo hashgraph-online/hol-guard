@@ -71,9 +71,11 @@ impl Plan {
 
     /// `path` is left out of the snapshot: no directory above it is clean.
     pub(crate) fn left_out(&mut self, path: &[u8]) {
-        for dir in ancestors(path) {
+        let above: Vec<&[u8]> = ancestors(path).collect();
+        // Nearest first: a directory already marked had its own ancestors
+        // marked with it, so the walk up can stop there.
+        for dir in above.into_iter().rev() {
             if !self.dirty.insert(dir.to_vec()) {
-                // Its own ancestors were marked with it.
                 break;
             }
         }
@@ -100,6 +102,7 @@ impl Plan {
                 Entry::File { mode, len } => match tree_of(&trees, &path) {
                     Some(blob) => Prior::File { mode, len, blob },
                     None => {
+                        capture.check_time()?;
                         let dir = open_parent_cached(&mut parent, root, &path)?;
                         capture.keep_file(dir, &path, mode)?
                     }
@@ -107,7 +110,7 @@ impl Plan {
             };
             capture.writer.keep(&path, prior);
         }
-        Ok(())
+        capture.check_time()
     }
 
     /// Clones each clean directory whose parent is not clean, and returns
