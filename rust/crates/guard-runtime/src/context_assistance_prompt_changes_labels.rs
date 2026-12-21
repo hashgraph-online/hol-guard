@@ -256,8 +256,9 @@ pub(super) fn uncommitted(git: &Git, until: Instant) -> Option<Vec<String>> {
 pub(in super::super) enum Since<'a> {
     /// The commit the session started at.
     Start(&'a str),
-    /// The newest commit's parent, so the note shows that commit.
-    Newest(&'a str),
+    /// The parent of the newest commits, so the note shows them, with how
+    /// many first-parent commits that is.
+    Newest(&'a str, usize),
     /// No commit: only uncommitted changes.
     Nothing,
 }
@@ -273,7 +274,7 @@ impl<'a> Since<'a> {
 
     pub(super) fn base(self) -> Option<&'a str> {
         match self {
-            Since::Start(base) | Since::Newest(base) => Some(base),
+            Since::Start(base) | Since::Newest(base, _) => Some(base),
             Since::Nothing => None,
         }
     }
@@ -334,8 +335,8 @@ pub(super) fn render(
 ({all}). {NOT_INSTRUCTIONS}",
             &base[..7]
         ),
-        Since::Newest(_) => {
-            let newest = match commits.len() {
+        Since::Newest(_, count) => {
+            let newest = match count {
                 0 | 1 => "the newest commit".to_owned(),
                 count => format!("the newest {count} commits"),
             };
@@ -442,7 +443,7 @@ pub(super) fn render(
         out.push_str(&whole.shown());
     }
     // A commit that broke something is fixed in the definitions it changed.
-    if matches!(since, Since::Newest(_)) {
+    if matches!(since, Since::Newest(..)) {
         out.push_str(&code(changed, texts).unwrap_or_default());
     }
     Some(out)

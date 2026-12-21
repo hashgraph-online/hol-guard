@@ -341,7 +341,7 @@ fn a_note_missing_part_of_the_session_has_no_lead() {
     let base = repo.git(&["rev-parse", "HEAD"]).trim().to_owned();
     repo.write("src/core.py", &CORE.replace("return 1", "return 2"));
     repo.commit("other returns 2");
-    let text = repo.since(Since::Newest(&base), true).unwrap();
+    let text = repo.since(Since::Newest(&base, 1), true).unwrap();
     assert!(
         text.contains("\n+    return 2\n") && !text.contains(LEAD),
         "{text}"

@@ -12,11 +12,14 @@ fn prompts_about_several_commits_are_recognised() {
         "Teammates pushed several commits today and the suite fails",
         "the last few commits broke parsing",
         "Multiple pushes broke the build",
+        "a few pushed changes broke parsing",
     ] {
         assert!(several(prompt), "{prompt}");
     }
     for prompt in [
         "A teammate pushed a fix and test_parse fails",
+        "A teammate pushed one commit and a few tests fail",
+        "several tests broke after the last commit",
         "the last commit broke parsing",
         "commit this when it passes",
     ] {
@@ -27,7 +30,7 @@ fn prompts_about_several_commits_are_recognised() {
 #[test]
 fn one_commit_starts_at_the_newest_commits_parent() {
     let lines = log(&[("c", 1_000_000), ("b", 999_000), ("a", 10)]);
-    assert_eq!(base(&lines, false).as_deref(), Some("b"));
+    assert_eq!(base(&lines, false), Some(("b".to_owned(), 1)));
     assert_eq!(log_count(false), "-n2");
 }
 
@@ -40,7 +43,7 @@ fn several_commits_start_before_the_days_batch() {
         ("a", 1_000_000 - DAY_SECONDS - 1),
         ("old", 10),
     ]);
-    assert_eq!(base(&lines, true).as_deref(), Some("a"));
+    assert_eq!(base(&lines, true), Some(("a".to_owned(), 3)));
     assert_eq!(log_count(true), format!("-n{}", MAX_COMMITS + 1));
 }
 
@@ -50,14 +53,14 @@ fn several_commits_stop_at_the_limit() {
         .map(|at| (format!("c{at}"), 1_000_000 - at as i64))
         .collect();
     let refs: Vec<(&str, i64)> = entries.iter().map(|(id, t)| (id.as_str(), *t)).collect();
-    let want = format!("c{MAX_COMMITS}");
-    assert_eq!(base(&log(&refs), true).as_deref(), Some(want.as_str()));
+    let want = (format!("c{MAX_COMMITS}"), MAX_COMMITS);
+    assert_eq!(base(&log(&refs), true), Some(want));
 }
 
 #[test]
 fn a_short_history_starts_at_its_oldest_commit() {
     let lines = log(&[("c", 1_000_000), ("b", 999_000), ("a", 998_000)]);
-    assert_eq!(base(&lines, true).as_deref(), Some("a"));
+    assert_eq!(base(&lines, true), Some(("a".to_owned(), 2)));
 }
 
 #[test]

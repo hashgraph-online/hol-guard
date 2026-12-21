@@ -81,7 +81,7 @@ pub(super) fn since_start(
     let git = git.or_else(|| Git::find(root, home))?;
     let parent = newest(&git, prompt, until);
     let since = match (&parent, &base) {
-        (Some(parent), _) => Since::Newest(parent),
+        (Some((parent, count)), _) => Since::Newest(parent, *count),
         (None, Some(base)) => Since::Start(base),
         (None, None) => Since::Nothing,
     };
@@ -171,7 +171,7 @@ fn started(session: &Session, git: &Git, until: Instant) -> Option<String> {
 /// The newest commit's parent, or the parent of the newest few for a prompt
 /// about several commits, for a prompt about someone else's change or a
 /// failure.
-fn newest(git: &Git, prompt: &str, until: Instant) -> Option<String> {
+fn newest(git: &Git, prompt: &str, until: Instant) -> Option<(String, usize)> {
     if !about_others(prompt) {
         return None;
     }
@@ -188,7 +188,7 @@ fn newest(git: &Git, prompt: &str, until: Instant) -> Option<String> {
         ],
         until,
     )?;
-    newest::base(&log, several).filter(|parent| commit_id(parent))
+    newest::base(&log, several).filter(|(parent, _)| commit_id(parent))
 }
 
 fn recorded(session: &Session) -> Option<String> {

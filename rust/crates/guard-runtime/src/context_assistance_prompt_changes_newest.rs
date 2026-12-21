@@ -11,13 +11,25 @@ pub(super) const MAX_COMMITS: usize = 8;
 /// How far before the newest commit another still counts as the same batch.
 const DAY_SECONDS: i64 = 24 * 60 * 60;
 
-/// Words for a prompt about more than one commit.
-const SEVERAL: [&str; 4] = ["commits", "several", "few", "multiple"];
+/// Words that name more than one commit on their own.
+const PLURAL: [&str; 2] = ["commits", "pushes"];
+/// Words that say there are several of the next word or two.
+const SEVERAL: [&str; 3] = ["several", "few", "multiple"];
+/// What those words must count for the prompt to be about several commits:
+/// "a few tests fail" is about one commit's failing tests.
+const COUNTED: [&str; 6] = ["commit", "commits", "push", "pushes", "pushed", "changes"];
 
 /// Whether `prompt` says more than one commit came in.
 pub(super) fn several(prompt: &str) -> bool {
     let lower = prompt.to_lowercase();
-    (lower.split(|c: char| !c.is_alphanumeric())).any(|word| SEVERAL.contains(&word))
+    let words: Vec<&str> = (lower.split(|c: char| !c.is_alphanumeric()))
+        .filter(|word| !word.is_empty())
+        .collect();
+    (words.iter().enumerate()).any(|(at, word)| {
+        PLURAL.contains(word)
+            || (SEVERAL.contains(word)
+                && (words[at + 1..].iter().take(2)).any(|next| COUNTED.contains(next)))
+    })
 }
 
 /// The `git log --first-parent` arguments that list what [`base`] reads.
@@ -28,8 +40,9 @@ pub(super) fn log_count(several: bool) -> String {
 /// The commit a note starts from, read from `git log --format='%H %ct'`
 /// lines, newest first: the newest commit's parent, or with `several` the
 /// parent of the oldest commit made within a day of the newest, at most
-/// [`MAX_COMMITS`] back. None when the newest commit has no parent.
-pub(super) fn base(log: &str, several: bool) -> Option<String> {
+/// [`MAX_COMMITS`] back, with how many commits that starts before. None
+/// when the newest commit has no parent.
+pub(super) fn base(log: &str, several: bool) -> Option<(String, usize)> {
     let entries: Vec<(&str, i64)> = (log.lines())
         .filter_map(|line| {
             let (id, time) = line.trim().split_once(' ')?;
@@ -38,7 +51,7 @@ pub(super) fn base(log: &str, several: bool) -> Option<String> {
         .collect();
     let (_, newest) = *entries.first()?;
     if !several {
-        return entries.get(1).map(|(id, _)| (*id).to_owned());
+        return entries.get(1).map(|(id, _)| ((*id).to_owned(), 1));
     }
     let older = entries.iter().enumerate().skip(1);
     let before = older
@@ -48,7 +61,7 @@ pub(super) fn base(log: &str, several: bool) -> Option<String> {
     // oldest commit: the first commit has no parent to compare against.
     before
         .or_else(|| older.last())
-        .map(|(_, (id, _))| (*id).to_owned())
+        .map(|(at, (id, _))| ((*id).to_owned(), at))
 }
 
 #[cfg(test)]
