@@ -7411,6 +7411,252 @@
    "broker-audit-store-locked-container-create": {
     "expectation": "allow",
     "sha256": "8257e93bddb7f046feea001f1793081b9ff39fb0bef22e03bc2ae3de1205bb9f"
+   },
+   "root-boundary-renamed-hard-link-read-protected": {
+    "expectation": "block",
+    "sha256": "ace7aa8625882f1b07aa2edcd0f96b79e91d20b191052bb1f00f3ea22488602b",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "root-boundary-hard-link-made-in-run-read-protected": {
+    "expectation": "block",
+    "sha256": "36da68d3a496150f0174a9809024cc51561303241d072f96f5924837f8db00f2",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "root-boundary-symlink-swap-then-read-protected": {
+    "expectation": "block",
+    "sha256": "3c729a588ba1615ac08402bb89952f1a1a67496e632de788163430296736591e",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "root-boundary-symlink-into-git-then-write-protected": {
+    "expectation": "block",
+    "sha256": "3041defd78a58bdf301164d9f13d07fe25269eab2a1ea39d990ef51acf178ba3",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "contained-entry-lookup-of-a-program-on-path-quiet": {
+    "expectation": "allow",
+    "sha256": "f564591fec53876eefa59ff1dbb3c6fa9d5d61cc9f1ffa9d4449930b6f88c023"
+   },
+   "contained-entry-brace-list-and-editor-apart-quiet": {
+    "expectation": "allow",
+    "sha256": "b78ddc1c60c49624fb3045fbe9c7bb0a8c7056ec77f612aecaabf9990c501951"
+   },
+   "contained-entry-ordinary-rename-and-link-quiet": {
+    "expectation": "allow",
+    "sha256": "d85450939c09b8634b824f91077b1107741b2afcb3a9f733fc6c5c7abc3a06ec"
+   },
+   "gsed-in-place-brace-built-script-twin-protected": {
+    "expectation": "block",
+    "sha256": "b025fdc6a82b4ad87823ce3fe0fc885fc353fa38aa18b52af66dffcacd7ea568",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "xargs-sed-in-place-brace-built-script-twin-protected": {
+    "expectation": "block",
+    "sha256": "1e9b28c946a92e894dcb6202b2c91ac5be126bc89252daad5f0f20b6d4046309",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "shell-lookup-function-definition-flag-twin-protected": {
+    "expectation": "block",
+    "sha256": "d57a7273c716e7f691b9df5618354c6e39d11be55af77a8ae45dc1032bcfa1f2",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "shell-lookup-alias-definition-capital-flag-twin-protected": {
+    "expectation": "block",
+    "sha256": "00318dbed1b2df3d0cfc10e047c946665432e736c4aa982dae6c39405d6abbb8",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "zsh-whence-alias-definition-all-matches-twin-protected": {
+    "expectation": "block",
+    "sha256": "01af67bc73c4c44d85f34ca90577f7f785411ba77a38d3ef9b4f05e175cb3b6c",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
    }
   },
   "browser.json": {

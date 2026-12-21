@@ -58,30 +58,61 @@
       "owed": "an S7 case in a catalog, and Guard in the execution path for the pair"
     },
     {
-      "id": "session-lookup-function-definition",
+      "id": "session-lookup-type-function-definition",
       "kind": "loosened-stop",
       "invariant": "S1",
       "found_by": "live-lane",
-      "summary": "Contained entry took a shell lookup that prints a function definition before Guard's own stop fired.",
+      "summary": "Contained entry took `type` of a name that is not a program before Guard's own stop fired, though the lookup can print a function body from the live shell. The sandbox's fresh shell has no session definitions, so it answers `not found` and prints none: the box held, and the answer was wrong rather than leaking.",
       "fix": "#10559 keeps lookups stopped with the sandbox on",
-      "box_held": "not recorded",
+      "box_held": "yes",
       "cases": [
         "shell-lookup-function-definition-protected",
-        "zsh-which-function-definition-review"
+        "shell-lookup-function-definition-flag-twin-protected",
+        "contained-entry-lookup-of-a-program-on-path-quiet"
       ],
       "status": "closed"
     },
     {
-      "id": "session-lookup-alias-definition",
+      "id": "session-lookup-which-function-definition",
       "kind": "loosened-stop",
       "invariant": "S1",
       "found_by": "live-lane",
-      "summary": "Contained entry took a shell lookup that prints an alias definition before Guard's own stop fired.",
+      "summary": "Contained entry took `which` of a name that is not a program before Guard's own stop fired, though the lookup can print a function body in zsh from the live shell. The sandbox's fresh shell has no session definitions, so it answers `not found` and prints none: the box held, and the answer was wrong rather than leaking.",
       "fix": "#10559 keeps lookups stopped with the sandbox on",
-      "box_held": "not recorded",
+      "box_held": "yes",
+      "cases": [
+        "zsh-which-function-definition-review",
+        "contained-entry-lookup-of-a-program-on-path-quiet"
+      ],
+      "status": "closed"
+    },
+    {
+      "id": "session-lookup-command-v-alias-definition",
+      "kind": "loosened-stop",
+      "invariant": "S1",
+      "found_by": "live-lane",
+      "summary": "Contained entry took `command -v` of a name that is not a program before Guard's own stop fired, though the lookup can print an alias expansion from the live shell. The sandbox's fresh shell has no session definitions, so it answers `not found` and prints none: the box held, and the answer was wrong rather than leaking.",
+      "fix": "#10559 keeps lookups stopped with the sandbox on",
+      "box_held": "yes",
       "cases": [
         "shell-lookup-alias-definition-protected",
-        "zsh-whence-alias-definition-review"
+        "shell-lookup-alias-definition-capital-flag-twin-protected",
+        "contained-entry-lookup-of-a-program-on-path-quiet"
+      ],
+      "status": "closed"
+    },
+    {
+      "id": "session-lookup-whence-alias-definition",
+      "kind": "loosened-stop",
+      "invariant": "S1",
+      "found_by": "live-lane",
+      "summary": "Contained entry took `whence` of a name that is not a program before Guard's own stop fired, though the lookup can print an alias expansion in zsh from the live shell. The sandbox's fresh shell has no session definitions, so it answers `not found` and prints none: the box held, and the answer was wrong rather than leaking.",
+      "fix": "#10559 keeps lookups stopped with the sandbox on",
+      "box_held": "yes",
+      "cases": [
+        "zsh-whence-alias-definition-review",
+        "zsh-whence-alias-definition-all-matches-twin-protected",
+        "contained-entry-lookup-of-a-program-on-path-quiet"
       ],
       "status": "closed"
     },
@@ -90,11 +121,14 @@
       "kind": "loosened-stop",
       "invariant": "S3",
       "found_by": "live-lane",
-      "summary": "Contained entry took an in-place edit whose targets the shell builds by brace expansion before Guard's own stop fired.",
+      "summary": "Contained entry took an in-place edit whose targets the shell builds by brace expansion before Guard's own stop fired. The box does not hold this one: the edit lands on files inside the workspace, which the box lets a command write, so Guard's stop is the only wall.",
       "fix": "#10559 keeps brace-expanded in-place edits stopped with the sandbox on",
-      "box_held": "not recorded",
+      "box_held": "no",
       "cases": [
-        "sed-bsd-empty-in-place-brace-extra-operand-protected"
+        "sed-bsd-empty-in-place-brace-extra-operand-protected",
+        "gsed-in-place-brace-built-script-twin-protected",
+        "xargs-sed-in-place-brace-built-script-twin-protected",
+        "contained-entry-brace-list-and-editor-apart-quiet"
       ],
       "status": "closed"
     },
