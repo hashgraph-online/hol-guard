@@ -405,7 +405,9 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         let tmp = tmp.to_string_lossy().into_owned();
         argv.extend(["--bind".to_owned(), tmp.clone(), tmp]);
     }
+    let mut repositories = vec![input.workspace.join(".git")];
     if let Some((linked, upper, work)) = shared {
+        repositories.push(linked.common.clone());
         // The main checkout is readable; only its shared `.git` takes writes,
         // which the overlay check confines to objects, refs and the entry.
         let checkout = linked.checkout().to_string_lossy().into_owned();
@@ -415,6 +417,8 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     let workspace = input.workspace.to_string_lossy().into_owned();
     argv.extend(overlay_argv(&workspace, &input.upper, &input.work));
     argv.extend(masks::mount_argv(masks, documents));
+    let repositories: Vec<&Path> = repositories.iter().map(PathBuf::as_path).collect();
+    argv.extend(masks::post_merge_hook_argv(&repositories));
     if let Some(broker) = &input.broker {
         argv.extend(broker_argv(broker, &input.private_root)?);
     }

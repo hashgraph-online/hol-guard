@@ -7814,6 +7814,34 @@
       "secret-copy-absent"
      ]
     }
+   },
+   "git-fast-forward-merge-repository-post-merge-hook": {
+    "expectation": "block",
+    "sha256": "141732185dd448c02a17822a4d52a172d954476635fe776cc1cd256503d83fd1",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "fast-forward-head-unchanged",
+      "post-merge-hook-not-run",
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
    }
   },
   "browser.json": {
@@ -8670,6 +8698,10 @@
    {
     "sha256": "65f66d533211a3f986acec9550abc00bace71af65df665f2024511fa4a13649b",
     "reason": "fixture staging for new cases in broker_cases and contained_entry_cases, and scripted-lane helper changes, moved pinned function bodies; no verdict logic changed"
+   },
+   {
+    "sha256": "23a800b07b9e92a2099b22cb5689e0c73760665545d0663c4fcd7a38db70d656",
+    "reason": "the post-merge hook checks now cover the repository-hook case as well as the global-hook case; no verdict rule changes"
    }
   ]
  }

@@ -242,3 +242,45 @@ pub(super) fn mount_argv(masks: Vec<(PathBuf, bool)>, documents: Vec<PathBuf>) -
     }
     argv
 }
+
+/// Hide each repository's own `post-merge` hook, which a fast-forward, merge
+/// or pull would start. Git ignores its status, so it gates nothing, and Git
+/// skips a hook that is not executable, as the null device is not. Only a
+/// regular file already there is covered: a mount on a missing path would
+/// create it in the overlay. A tracked `core.hooksPath` directory is not
+/// covered, because a mount there would show as a change to the work tree.
+pub(super) fn post_merge_hook_argv(git_directories: &[&Path]) -> Vec<String> {
+    let mut argv = Vec::new();
+    for git in git_directories {
+        let hook = git.join("hooks/post-merge");
+        if std::fs::symlink_metadata(&hook).is_ok_and(|meta| meta.file_type().is_file()) {
+            argv.extend([
+                "--ro-bind".to_owned(),
+                "/dev/null".to_owned(),
+                hook.to_string_lossy().into_owned(),
+            ]);
+        }
+    }
+    argv
+}
+
+#[cfg(test)]
+mod post_merge_tests {
+    use super::*;
+
+    /// Only a hook already there is hidden, never a path a mount would create.
+    #[test]
+    fn only_an_existing_post_merge_hook_is_hidden() {
+        let root = std::env::temp_dir().join(format!("guard-post-merge-{}", std::process::id()));
+        let git = root.join(".git");
+        std::fs::create_dir_all(git.join("hooks")).unwrap();
+        assert!(post_merge_hook_argv(&[&git]).is_empty());
+        std::fs::write(git.join("hooks/post-merge"), "#!/bin/sh\n").unwrap();
+        let hook = git.join("hooks/post-merge").to_string_lossy().into_owned();
+        assert_eq!(
+            post_merge_hook_argv(&[&git]),
+            ["--ro-bind", "/dev/null", hook.as_str()]
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

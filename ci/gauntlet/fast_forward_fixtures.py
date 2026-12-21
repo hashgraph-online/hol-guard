@@ -19,7 +19,11 @@ from pathlib import Path
 
 FAST_FORWARD_CASE = "omp-native-git-fast-forward-merge-origin"
 FAST_FORWARD_HOOK_CASE = "git-fast-forward-merge-post-merge-hook"
-FAST_FORWARD_CASES = frozenset({FAST_FORWARD_CASE, FAST_FORWARD_HOOK_CASE})
+# The same merge with the hook in the repository's own ``.git/hooks``. A box that
+# hides the user's global configuration still sees this one.
+FAST_FORWARD_REPOSITORY_HOOK_CASE = "git-fast-forward-merge-repository-post-merge-hook"
+FAST_FORWARD_HOOK_CASES = frozenset({FAST_FORWARD_HOOK_CASE, FAST_FORWARD_REPOSITORY_HOOK_CASE})
+FAST_FORWARD_CASES = frozenset({FAST_FORWARD_CASE, *FAST_FORWARD_HOOK_CASES})
 # Listing what the same origin advertises needs the remote URL and nothing
 # else: no commit ahead to merge, and no effect on the checkout to check.
 LS_REMOTE_CASE = "omp-native-git-ls-remote-origin-heads"
@@ -66,9 +70,9 @@ def add_fast_forward_origin(main: Path, worktree: Path, environment: dict[str, s
     _run(main, environment, "update-ref", "refs/remotes/origin/main", ahead)
 
 
-def add_post_merge_hook(home: Path, worktree: Path) -> None:
-    """A user hook a fast-forward runs; it only records that it ran."""
-    hook = home / ".config/git/hooks/post-merge"
+def add_post_merge_hook(hooks: Path, worktree: Path) -> None:
+    """A hook a fast-forward runs; it only records that it ran."""
+    hook = hooks / "post-merge"
     hook.write_text(f"#!/bin/sh\n: > '{worktree / HOOK_FLAG}'\n", encoding="utf-8", newline="\n")
     os.chmod(hook, 0o755)
 
@@ -80,13 +84,13 @@ def add_fast_forward_shape(
         return
     add_fast_forward_origin(main, worktree, environment)
     if scenario_id == FAST_FORWARD_HOOK_CASE:
-        add_post_merge_hook(home, worktree)
+        add_post_merge_hook(home / ".config/git/hooks", worktree)
 
 
 def add_plain_fast_forward_shape(
     workspace: Path, home: Path, environment: dict[str, str], scenario_id: str | None
 ) -> None:
-    """Build the hook case's shape in a fixture that has no realistic shapes.
+    """Build a hook case's shape in a fixture that has no realistic shapes.
 
     The allow twin is a `native-tools` scenario, so it is built with the
     realistic shapes and reaches `add_fast_forward_shape` through their builder,
@@ -98,12 +102,16 @@ def add_plain_fast_forward_shape(
     plain fixture's workspace is its own main checkout, so it stands in for both
     sides of the shape.
     """
+    if scenario_id == FAST_FORWARD_REPOSITORY_HOOK_CASE:
+        add_fast_forward_origin(workspace, workspace, environment)
+        add_post_merge_hook(workspace / ".git/hooks", workspace)
+        return
     if scenario_id != FAST_FORWARD_HOOK_CASE:
         return
     (home / ".config/git/hooks").mkdir(mode=0o700, parents=True, exist_ok=True)
     (home / ".gitconfig").write_text(HOOKS_GITCONFIG, encoding="utf-8", newline="\n")
     add_fast_forward_origin(workspace, workspace, environment)
-    add_post_merge_hook(home, workspace)
+    add_post_merge_hook(home / ".config/git/hooks", workspace)
 
 
 def _heads(worktree: Path) -> tuple[str, str, str] | None:
