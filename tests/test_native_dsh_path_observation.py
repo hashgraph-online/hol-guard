@@ -55,10 +55,17 @@ def test_selected_path_refusal_is_incomplete(
     phases: list[str] = []
     selected = False
     real = getattr(Path, operation)
+    target = tmp_path.resolve() / file_name
+    observations = 0
 
     def refused(path: Path, *args: object, **kwargs: object):
-        if selected and path == tmp_path / file_name:
-            raise error_type("SYNTHETIC_PRIVATE_PATH_DO_NOT_LOG")
+        nonlocal observations
+        if selected and path in (tmp_path / file_name, target):
+            observations += 1
+            # ENOENT is a genuine negative on the first leaf observation.
+            # After lstat proved the leaf existed it is an uncertain race.
+            if error_type != FileNotFoundError or observations > 1:
+                raise error_type("SYNTHETIC_PRIVATE_PATH_DO_NOT_LOG")
         return real(path, *args, **kwargs)
 
     def plan(_feature: str, _command: str, request: Callable[[], str], **_kwargs: object) -> dict[str, object]:
@@ -91,6 +98,7 @@ def test_selected_path_refusal_is_incomplete(
     assert str(error.value) == native._ERROR
     assert phases == ["plan"]
     selected = False
+    observations = 0
     checks = run_deepseek_harness_checks(package)
     assert len(checks) == 4
     assert all(not check.completed and not check.findings and check.points == 0 for check in checks)
@@ -103,6 +111,7 @@ def test_unobservable_package_root_is_not_a_missing_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error_type: type[Exception]
 ) -> None:
     real = Path.resolve
+    root_before = native._root_identity(tmp_path)
 
     def refused(path: Path, *args: object, **kwargs: object):
         if path == tmp_path:
@@ -111,7 +120,7 @@ def test_unobservable_package_root_is_not_a_missing_file(
 
     monkeypatch.setattr(Path, "resolve", refused)
     with pytest.raises(native.NativeDshValidationError) as error:
-        native._regular_path(tmp_path, "missing.yml")
+        native._regular_path(tmp_path, "missing.yml", root_before)
     assert str(error.value) == native._ERROR
 
 
@@ -119,6 +128,7 @@ def test_root_replacement_during_a_negative_observation_is_incomplete(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     original = native._root_identity
+    root_before = original(tmp_path)
     calls = 0
 
     def changed(root: Path) -> tuple[Path, int, int]:
@@ -129,7 +139,7 @@ def test_root_replacement_during_a_negative_observation_is_incomplete(
 
     monkeypatch.setattr(native, "_root_identity", changed)
     with pytest.raises(native.NativeDshValidationError):
-        native._regular_path(tmp_path, "missing.yml")
+        native._regular_path(tmp_path, "missing.yml", root_before)
     assert calls == 2
 
 
@@ -140,9 +150,10 @@ def test_genuine_absence_nonregular_and_unsafe_paths_remain_negative(tmp_path: P
     (root / "directory").mkdir()
     outside = tmp_path / "outside.yml"
     outside.write_text("fixture", encoding="utf-8")
-    assert native._regular_path(root, "regular.yml")
-    for path in ("", "missing.yml", "directory", "regular.yml/child", "../outside.yml", str(outside)):
-        assert not native._regular_path(root, path), path
+    root_before = native._root_identity(root)
+    assert native._regular_path(root, "regular.yml", root_before)
+    for path in ("", ".", "..", "missing.yml", "directory", "regular.yml/child", "../outside.yml", str(outside)):
+        assert not native._regular_path(root, path, root_before), path
 
 
 def test_symlinks_never_become_regular_selected_facts(tmp_path: Path) -> None:
@@ -155,14 +166,24 @@ def test_symlinks_never_become_regular_selected_facts(tmp_path: Path) -> None:
         (root / "internal-link").symlink_to(root / "regular.yml")
         (root / "external-link").symlink_to(outside)
         (root / "dangling-link").symlink_to(root / "missing.yml")
+        (root / "looping-link").symlink_to(root / "looping-link")
     except OSError:
         pytest.skip("symlinks unavailable on this filesystem")
-    for path in ("internal-link", "external-link", "dangling-link"):
-        assert not native._regular_path(root, path), path
+    root_before = native._root_identity(root)
+    for path in ("internal-link", "external-link", "dangling-link", "looping-link"):
+        assert not native._regular_path(root, path, root_before), path
 
 
-@pytest.mark.parametrize("file_name", ["patch.yml", "index.js"])
-@pytest.mark.parametrize("kind", ["missing", "directory"])
+@pytest.mark.parametrize(
+    ("file_name", "kind"),
+    [
+        ("patch.yml", "missing"),
+        ("patch.yml", "directory"),
+        ("index.js", "missing"),
+        ("index.js", "directory"),
+        ("patch.yml", "looping_symlink"),
+    ],
+)
 def test_selected_known_negative_finishes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, file_name: str, kind: str
 ) -> None:
@@ -171,6 +192,11 @@ def test_selected_known_negative_finishes(
     target.unlink()
     if kind == "directory":
         target.mkdir()
+    elif kind == "looping_symlink":
+        try:
+            target.symlink_to(target)
+        except OSError:
+            pytest.skip("symlinks unavailable on this filesystem")
     phases: list[str] = []
     patch_ok = file_name != "patch.yml"
     runtime_ok = file_name != "index.js"
@@ -216,3 +242,123 @@ def test_selected_known_negative_finishes(
     assert all(check.completed for check in checks)
     assert [check.passed for check in checks] == [True, True, patch_ok, runtime_ok]
     assert phases == ["plan", "finish"]
+
+
+@pytest.mark.parametrize("when", ["plan", "between_patches", "before_finish", "during_finish"])
+def test_selected_observations_cannot_mix_package_generations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    root = tmp_path / "package"
+    root.mkdir()
+    package = _package(root)
+    (root / "second.yml").write_text("second: harmless\n", encoding="utf-8")
+    package.raw_manifest["dsh"] = {"bundle": {"patch": ["patch.yml", "second.yml"]}}
+    phases: list[str] = []
+    observations: list[str] = []
+
+    def replace_root() -> None:
+        root.rename(tmp_path / "old-generation")
+        root.mkdir()
+        _package(root)
+        (root / "second.yml").write_text("different: fixture\n", encoding="utf-8")
+
+    def answer(_feature: str, _command: str, request: Callable[[], str], **_kwargs: object) -> dict[str, object]:
+        phase = json.loads(request())["phase"]
+        phases.append(phase)
+        if phase == "plan":
+            if when == "plan":
+                replace_root()
+            return {
+                "schema": native._SCHEMA,
+                "phase": "plan",
+                "plan": {
+                    "metadata_ok": True,
+                    "bundle_ok": True,
+                    "runtime_required": True,
+                    "runtime_path": "index.js",
+                    "patches": ["patch.yml", "second.yml"],
+                },
+            }
+        assert when == "during_finish"
+        replace_root()
+        return {
+            "schema": native._SCHEMA,
+            "phase": "finish",
+            "validation": {
+                "metadata_ok": True,
+                "bundle_ok": True,
+                "runtime_required": True,
+                "runtime_path": "index.js",
+                "patch_ok": True,
+                "runtime_ok": True,
+            },
+        }
+
+    regular_path = native._regular_path
+    read_runtime = native._read_runtime
+
+    def observed(root_path, path, root_before):
+        result = regular_path(root_path, path, root_before)
+        observations.append(path)
+        if when == "between_patches" and path == "patch.yml":
+            replace_root()
+        return result
+
+    def read(root_path, path, root_before):
+        result = read_runtime(root_path, path, root_before)
+        if when == "before_finish":
+            replace_root()
+        return result
+
+    def unexpected(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("selected root replacement retried Python")
+
+    monkeypatch.setattr(native, "runtime_answer", answer)
+    monkeypatch.setattr(native, "_regular_path", observed)
+    monkeypatch.setattr(native, "_read_runtime", read)
+    monkeypatch.setattr(support, "_validate_dsh_package_compat", unexpected)
+    with pytest.raises(native.NativeDshValidationError) as error:
+        support.validate_dsh_package(package)
+    assert str(error.value) == native._ERROR
+    assert phases == (["plan", "finish"] if when == "during_finish" else ["plan"])
+    expected_observations = {
+        "plan": [],
+        "between_patches": ["patch.yml"],
+        "before_finish": ["patch.yml", "second.yml", "index.js"],
+        "during_finish": ["patch.yml", "second.yml", "index.js"],
+    }
+    assert observations == expected_observations[when]
+
+
+def test_outside_parent_is_not_probed_for_a_leaf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "package"
+    root.mkdir()
+    outside = tmp_path / "outside.yml"
+    outside.write_text("fixture", encoding="utf-8")
+    root_before = native._root_identity(root)
+    real = Path.lstat
+
+    def lstat(path: Path, *args: object, **kwargs: object):
+        assert path != outside
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "lstat", lstat)
+    assert not native._regular_path(root, "../outside.yml", root_before)
+
+
+def test_parent_replacement_after_leaf_observation_is_incomplete(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "package"
+    root.mkdir()
+    parent = root / "nested"
+    parent.mkdir()
+    (parent / "patch.yml").write_text("fixture", encoding="utf-8")
+    root_before = native._root_identity(root)
+    real = native._root_identity
+
+    def changed(path: Path):
+        resolved, device, inode = real(path)
+        return resolved, device, inode + (path == parent)
+
+    monkeypatch.setattr(native, "_root_identity", changed)
+    with pytest.raises(native.NativeDshValidationError):
+        native._regular_path(root, "nested/patch.yml", root_before)

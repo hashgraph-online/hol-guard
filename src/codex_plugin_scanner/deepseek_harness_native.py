@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 import time
 from pathlib import Path
@@ -117,7 +118,7 @@ def _bounded_json_shape(value: object) -> bool:
     return True
 
 
-def _preflight(package: NormalizedPackage) -> tuple[str, set[str]] | None:
+def _preflight(package: NormalizedPackage) -> tuple[str, set[str], _RootIdentity] | None:
     manifest = package.raw_manifest
     if not _bounded_json_shape(manifest):
         return None
@@ -141,7 +142,8 @@ def _preflight(package: NormalizedPackage) -> tuple[str, set[str]] | None:
     # takes the original path before the helper is selected. Never send it
     # to Rust and retry Python after a native refusal.
     try:
-        root = package.root_path.resolve(strict=True)
+        root_before = _root_identity(package.root_path)
+        root = root_before[0]
         for path in candidates:
             relative = Path(path)
             # The old runtime can interpret in-root parent or symlink aliases;
@@ -166,10 +168,14 @@ def _preflight(package: NormalizedPackage) -> tuple[str, set[str]] | None:
                     return None
     except (OSError, RuntimeError, ValueError):
         return None
-    return serialized, candidates
+    return serialized, candidates, root_before
 
 
-def _root_identity(root: Path) -> tuple[Path, int, int]:
+_RootIdentity = tuple[Path, int, int]
+_METADATA_KEYS = ("st_dev", "st_ino", "st_mode", "st_size", "st_mtime_ns", "st_ctime_ns")
+
+
+def _root_identity(root: Path) -> _RootIdentity:
     resolved = root.resolve(strict=True)
     metadata = resolved.stat()
     if not stat.S_ISDIR(metadata.st_mode):
@@ -177,55 +183,86 @@ def _root_identity(root: Path) -> tuple[Path, int, int]:
     return resolved, metadata.st_dev, metadata.st_ino
 
 
-def _regular_path(root: Path, path: str) -> bool:
-    """Observe a selected path without conflating an I/O refusal with absence."""
+def _require_root(root: Path, expected: _RootIdentity) -> None:
     try:
-        root_before = _root_identity(root)
-        candidate = Path(path)
-        if not path or candidate.is_absolute():
-            return False
-        target = root / candidate
+        if _root_identity(root) != expected:
+            raise NativeDshValidationError(_ERROR)
+    except (OSError, RuntimeError, ValueError):
+        raise NativeDshValidationError(_ERROR) from None
+
+
+def _same_metadata(before: os.stat_result, after: os.stat_result) -> bool:
+    return all(getattr(before, key) == getattr(after, key) for key in _METADATA_KEYS)
+
+
+def _observe_leaf(target: Path, leaf: Path) -> bool:
+    try:
+        before = leaf.lstat()
+    except FileNotFoundError:
+        # Absence is a completed negative only while it remains absent.
         try:
-            resolved = target.resolve(strict=True)
+            leaf.lstat()
+        except FileNotFoundError:
+            return False
+        raise NativeDshValidationError(_ERROR) from None
+    regular = stat.S_ISREG(before.st_mode)
+    if regular and target.resolve(strict=True) != leaf:
+        raise NativeDshValidationError(_ERROR)
+    # A known nonregular leaf (including a dangling or looping symlink) is
+    # unsafe. Never resolve its target just to establish that negative fact.
+    if not _same_metadata(before, leaf.lstat()):
+        raise NativeDshValidationError(_ERROR)
+    return regular
+
+
+def _regular_path(root: Path, path: str, root_before: _RootIdentity) -> bool:
+    """Observe a selected path against the same pinned package generation."""
+    try:
+        _require_root(root, root_before)
+        candidate = Path(path)
+        if not path or candidate.is_absolute() or candidate.name in {"", ".."}:
+            return False
+        target = root_before[0] / candidate
+        try:
+            parent = target.parent.resolve(strict=True)
         except (FileNotFoundError, NotADirectoryError):
-            # Missing leaves or non-directory ancestors are known negatives,
-            # but a disappeared or replaced package root is not.
             regular = False
         else:
             try:
-                resolved.relative_to(root_before[0])
+                parent.relative_to(root_before[0])
             except ValueError:
                 regular = False
             else:
-                # Resolve succeeded. A subsequent lstat failure, including
-                # disappearance, means the observation became incomplete.
-                metadata = target.lstat()
-                regular = stat.S_ISREG(metadata.st_mode)
-                if target.resolve(strict=True) != resolved:
-                    raise NativeDshValidationError(_ERROR)
-        if _root_identity(root) != root_before:
-            raise NativeDshValidationError(_ERROR)
+                metadata = parent.stat()
+                if not stat.S_ISDIR(metadata.st_mode):
+                    regular = False
+                else:
+                    parent_before = (parent, metadata.st_dev, metadata.st_ino)
+                    regular = _observe_leaf(target, parent / candidate.name)
+                    if _root_identity(target.parent) != parent_before:
+                        raise NativeDshValidationError(_ERROR)
+        _require_root(root, root_before)
         return regular
     except (OSError, RuntimeError, ValueError):
         raise NativeDshValidationError(_ERROR) from None
 
 
-def _read_runtime(root: Path, path: str) -> str:
-    target = root / path
-    root_before = root.resolve(strict=True)
+def _read_runtime(root: Path, path: str, root_before: _RootIdentity) -> str:
+    _require_root(root, root_before)
+    target = root_before[0] / path
     resolved_before = target.resolve(strict=True)
-    resolved_before.relative_to(root_before)
+    resolved_before.relative_to(root_before[0])
     before = target.lstat()
-    text = read_text_file_within_root(root, target, max_bytes=_MAX_SOURCE)
+    _require_root(root, root_before)
+    text = read_text_file_within_root(root_before[0], target, max_bytes=_MAX_SOURCE)
     after = target.lstat()
-    keys = ("st_dev", "st_ino", "st_mode", "st_size", "st_mtime_ns", "st_ctime_ns")
     if (
         not stat.S_ISREG(after.st_mode)
-        or any(getattr(before, key) != getattr(after, key) for key in keys)
+        or not _same_metadata(before, after)
         or target.resolve(strict=True) != resolved_before
-        or root.resolve(strict=True) != root_before
     ):
         raise OSError("runtime source changed during read")
+    _require_root(root, root_before)
     return text
 
 
@@ -249,7 +286,7 @@ def native_validation(package: NormalizedPackage) -> NativeDshValidation | None:
     prepared = _preflight(package)
     if prepared is None:
         return None
-    manifest, candidates = prepared
+    manifest, candidates, root_before = prepared
     selected = False
     deadline = time.monotonic() + _LIFETIME
 
@@ -302,16 +339,25 @@ def native_validation(package: NormalizedPackage) -> NativeDshValidation | None:
         not isinstance(runtime_path, str) or runtime_path not in candidates or not plan["runtime_required"]
     ):
         raise NativeDshValidationError(_ERROR)
-    facts = [{"path": path, "regular": _regular_path(package.root_path, path)} for path in cast(list[str], paths)]
+    _require_root(package.root_path, root_before)
+    facts = [
+        {"path": path, "regular": _regular_path(package.root_path, path, root_before)}
+        for path in cast(list[str], paths)
+    ]
     source: str | None = None
-    if plan["runtime_required"] and isinstance(runtime_path, str) and _regular_path(package.root_path, runtime_path):
+    if (
+        plan["runtime_required"]
+        and isinstance(runtime_path, str)
+        and _regular_path(package.root_path, runtime_path, root_before)
+    ):
         try:
             # Read the same checked descriptor, not a path reopened by the
             # runtime. A refusal after observing a regular file is incomplete
             # evidence, never a completed negative export verdict.
-            source = _read_runtime(package.root_path, runtime_path)
+            source = _read_runtime(package.root_path, runtime_path, root_before)
         except (OSError, UnicodeError, RuntimeError, ValueError):
             raise NativeDshValidationError(_ERROR) from None
+    _require_root(package.root_path, root_before)
     response = request(
         {
             **base,
@@ -322,6 +368,7 @@ def native_validation(package: NormalizedPackage) -> NativeDshValidation | None:
             "unicode": {**_unicode_facts(manifest), **_unicode_facts(source or "")},
         }
     )
+    _require_root(package.root_path, root_before)
     result = _phase(response, "finish", "validation")
     if (
         set(result) != {"metadata_ok", "bundle_ok", "patch_ok", "runtime_ok", "runtime_path", "runtime_required"}

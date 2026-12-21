@@ -5,7 +5,9 @@
 from __future__ import annotations
 
 import argparse
+import io
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,9 +15,23 @@ import pytest
 
 from codex_plugin_scanner import _scanner_commands, action_runner
 from codex_plugin_scanner import deepseek_harness_native as native
-from codex_plugin_scanner.checks.deepseek_harness import dsh_validation_unavailable, run_deepseek_harness_checks
+from codex_plugin_scanner.checks.deepseek_harness import (
+    DSH_VALIDATION_UNAVAILABLE,
+    dsh_validation_unavailable,
+    run_deepseek_harness_checks,
+)
 from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
-from codex_plugin_scanner.models import CategoryResult, CheckResult, ScanResult, build_severity_counts
+from codex_plugin_scanner.guard.cli import commands_dispatch_local, commands_preflight, commands_router
+from codex_plugin_scanner.guard.schemas import consumer_mode, release_scan
+from codex_plugin_scanner.models import (
+    CategoryResult,
+    CheckResult,
+    Finding,
+    RequiredScanEvidenceUnavailableError,
+    ScanResult,
+    Severity,
+    build_severity_counts,
+)
 
 
 def _incomplete_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ScanResult:
@@ -199,3 +215,122 @@ def test_action_unavailable_dsh_withholds_every_publish_and_submission_route(
     assert "Scan incomplete: Native DeepSeek Harness validation unavailable" in written_summary
     assert "Max severity:" not in written_summary and "No findings detected." not in written_summary
     assert "### Publish on HOL Plugins" not in written_summary
+
+
+def test_guard_consumer_and_measured_release_refuse_required_incomplete_dsh(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = _incomplete_scan(tmp_path, monkeypatch)
+    # Keep a genuine independent finding on the raw result. It must not turn
+    # the unobserved DSH verdict into a complete contract at any score.
+    finding = Finding("INDEPENDENT", Severity.LOW, "other", "Observed finding", "Synthetic evidence")
+    result = replace(result, findings=(finding,), severity_counts=build_severity_counts((finding,)))
+    repository = replace(result, categories=(), plugin_results=(result,), scope="repository")
+
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Incomplete DSH evidence reached recommendation, projection or snapshot binding")
+
+    monkeypatch.setattr(consumer_mode, "native_runner_authority", forbidden)
+    monkeypatch.setattr(consumer_mode, "_scan_args", forbidden)
+    for scan in (result, repository):
+        monkeypatch.setattr(consumer_mode, "scan_plugin", lambda *_args, _scan=scan, **_kwargs: _scan)
+        with pytest.raises(RequiredScanEvidenceUnavailableError, match=DSH_VALIDATION_UNAVAILABLE):
+            consumer_mode.build_consumer_mode_contract(tmp_path)
+        monkeypatch.setattr(
+            release_scan,
+            "measured_scan",
+            lambda *_args, _scan=scan, **_kwargs: (_scan, SimpleNamespace(binding=forbidden), str(tmp_path)),
+        )
+        with pytest.raises(RequiredScanEvidenceUnavailableError, match=DSH_VALIDATION_UNAVAILABLE):
+            release_scan.scan_release(tmp_path, "a" * 40, tmp_path / "commit", "off")
+    assert result.findings == (finding,)
+
+
+@pytest.mark.parametrize("command", ["preflight", "scan", "release"])
+def test_guard_cli_dispatch_incomplete_dsh_exits_two_without_a_contract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    result = _incomplete_scan(tmp_path, monkeypatch)
+
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Incomplete DSH evidence reached native projection or publication")
+
+    monkeypatch.setattr(consumer_mode, "scan_plugin", lambda *_args, **_kwargs: result)
+    monkeypatch.setattr(consumer_mode, "native_runner_authority", forbidden)
+    monkeypatch.setattr(consumer_mode, "_scan_args", forbidden)
+    monkeypatch.setattr(
+        release_scan,
+        "measured_scan",
+        lambda *_args, **_kwargs: (result, SimpleNamespace(binding=forbidden), str(tmp_path)),
+    )
+    args = argparse.Namespace(
+        target=str(tmp_path),
+        harness=None,
+        cisco_mode="off",
+        enforce=True,
+        json=True,
+        consumer_mode=True,
+        deep=False,
+        source_revision="a" * 40 if command == "release" else None,
+        commit_object=str(tmp_path / "commit") if command == "release" else None,
+    )
+    handler = (
+        commands_preflight._run_guard_safe_preflight_command
+        if command == "preflight"
+        else commands_dispatch_local._run_guard_scan_command
+    )
+    output, errors = io.StringIO(), io.StringIO()
+    assert commands_router._invoke_guard_handler(handler, args, output_stream=output, error_output_stream=errors) == 2
+    assert not output.getvalue()
+    assert errors.getvalue() == f"Error: {DSH_VALIDATION_UNAVAILABLE}\n"
+
+
+def test_guard_consumer_keeps_completed_legacy_dsh_negative_and_independent_findings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # An older runtime does not offer the new validator. The original
+    # compatibility checks finish, including a genuine missing patch.
+    monkeypatch.setattr(native, "runtime_answer", lambda *_args, **_kwargs: None)
+    package = NormalizedPackage(
+        ecosystem=Ecosystem.DEEPSEEK_HARNESS,
+        package_kind="cordis-plugin",
+        root_path=tmp_path,
+        raw_manifest={"name": "fixture", "version": "1.2.3", "dsh": {"bundle": {"patch": "missing.yml"}}},
+    )
+    checks = run_deepseek_harness_checks(package)
+    assert all(check.completed for check in checks)
+    dsh_findings = tuple(finding for check in checks for finding in check.findings)
+    assert "DSH_BUNDLE_PATH_UNSAFE" in {finding.rule_id for finding in dsh_findings}
+    independent = Finding("INDEPENDENT", Severity.LOW, "other", "Observed finding", "Synthetic evidence")
+    findings = (*dsh_findings, independent)
+    optional = CheckResult("Optional analyzer", False, 0, 5, "not run", completed=False)
+    result = ScanResult(
+        score=99,
+        grade="A",
+        categories=(CategoryResult("DeepSeek Harness Plugin", checks), CategoryResult("Other", (optional,))),
+        timestamp="2026-01-01T00:00:00Z",
+        plugin_dir=str(tmp_path),
+        findings=findings,
+        severity_counts=build_severity_counts(findings),
+    )
+    observed: list[object] = []
+
+    def authority(kind: str, args: dict[str, object]) -> dict[str, object]:
+        assert kind == "consumer_mode_contract"
+        observed.append(args["scan"])
+        contract: dict[str, object] = {key: {} for key in consumer_mode._CONTRACT_KEYS}
+        contract["install_verdict"] = {"action": "review", "can_install": False}
+        return {"contract": contract}
+
+    monkeypatch.setattr(consumer_mode, "scan_plugin", lambda *_args, **_kwargs: result)
+    monkeypatch.setattr(consumer_mode, "native_runner_authority", authority)
+    assert consumer_mode.build_consumer_mode_contract(tmp_path)["install_verdict"] == {
+        "action": "review",
+        "can_install": False,
+    }
+    assert len(observed) == 1
+    projected = observed[0]
+    assert isinstance(projected, dict)
+    assert projected["findings"] == [
+        {"title": finding.title, "severity": finding.severity.value} for finding in findings
+    ]
