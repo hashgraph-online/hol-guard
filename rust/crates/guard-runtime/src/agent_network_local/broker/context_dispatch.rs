@@ -251,6 +251,13 @@ fn approve_context_envelope_enabled(
     Ok(response)
 }
 
+fn delivery_error((status, _): (u16, Value)) -> &'static str {
+    match status {
+        429 => "network_context_rate_limited",
+        _ => "network_context_delivery_pending",
+    }
+}
+
 pub(crate) fn dispatch_context(
     home: &Path,
     policy_generation: impl FnOnce() -> Result<u64, &'static str>,
@@ -263,7 +270,7 @@ pub(crate) fn dispatch_context(
         binding,
         |grant, entry| {
             super::membership_outbox::retained_ciphertext_receipt(home, grant, &entry.envelope)
-                .map_err(|_| "network_context_delivery_pending")
+                .map_err(delivery_error)
         },
         |grant, entry| {
             super::membership_outbox::send_retained_ciphertext(
@@ -272,7 +279,7 @@ pub(crate) fn dispatch_context(
                 &entry.recipient_uaid,
                 &entry.envelope,
             )
-            .map_err(|_| "network_context_delivery_pending")
+            .map_err(delivery_error)
         },
     )
 }

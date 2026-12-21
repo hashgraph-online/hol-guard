@@ -274,6 +274,9 @@ fn submit_context_through_resident(
         return unavailable();
     }
     match reply["dispatch_error"].as_str() {
+        Some("network_context_rate_limited") => {
+            return (429, json!({"error":"network_context_rate_limited"}));
+        }
         Some(
             "network_context_approval_stale"
             | "network_context_grant_changed"
