@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-
 import tests.guard_command_activity_diagnostics_shim as diagnostics_fixture
 from codex_plugin_scanner.guard.runtime.command_activity_api_contract import (
     COMMAND_ACTIVITY_API_SCHEMA_VERSION,
@@ -23,7 +22,6 @@ from codex_plugin_scanner.guard.runtime.command_activity_contract import (
     COMMAND_ACTIVITY_SCHEMA_VERSION,
     CommandProofLevel,
 )
-from codex_plugin_scanner.guard.runtime.command_shadow_evaluation import COMMAND_SHADOW_SCHEMA_VERSION
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.store_command_activity_health_schema import (
     COMMAND_ACTIVITY_HEALTH_SCHEMA_VERSION,
@@ -34,6 +32,7 @@ from codex_plugin_scanner.guard.store_command_activity_maintenance_schema import
 from codex_plugin_scanner.guard.store_command_activity_privacy import (
     COMMAND_ACTIVITY_DIAGNOSTICS_SCHEMA_VERSION,
 )
+from scripts.ci.command_shadow_oracle import COMMAND_SHADOW_SCHEMA_VERSION
 from tests.guard_command_activity_api_support import seed
 from tests.support.native_cloud_read_shims import list_events_after
 

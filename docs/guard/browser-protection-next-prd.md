@@ -313,7 +313,7 @@ Seven groups. Each requirement has an id that the TODO uses. "Quiet" means no ca
 | C2 | **Navigation gate at commit.** The relay pauses a top-level document request whose site is not on the session's read list, decides or asks, then continues or fails it. Covers link clicks, script-driven moves, timed redirects, each hop of a server redirect, cross-site form posts and popups. | A check against real Chrome for each of the six shapes, each with the step that approves it (`scripts/check_browser_page_moves.py`, in CI). A model-driven case cannot show this: the stand-in browser has no page loads to pause. Request pausing works next to a driver that also intercepts requests, because Guard pauses on a connection of its own (ADR 0026 section 1). |
 | C3 | **Read list and act list.** A session keeps two site lists. A navigate card adds a site to the read list. The first state-changing step asks to add it to the act list, or the first card offers both when the agent's first call is an action. Reading covers navigate, read, screenshot and scroll. | Contract fields for both lists; a case where a read-listed site refuses a type step until asked. |
 | C4 | **New tabs and popups.** The relay attaches to every new tab, puts it in the opener's session and applies C2 to its first load. On the hook route, tab tools that carry an address are checked like a navigation. | No tab exists that the relay is not attached to; the popup shape in the real-Chrome check. |
-| C5 | **Downloads.** The relay points downloads at a per-session folder that Guard owns. The first download per site per task is a card with file name, kind (by extension and by content), size and source site. Programs, scripts, installers and disk images are strict. The operating system's "downloaded from the internet" mark is kept. A later shell card for running that file says where it came from. | Download cases for a document (one card), a program (strict) and "run the downloaded file" (provenance line shown). |
+| C5 | **Downloads.** The relay points downloads at a per-session folder that Guard owns. Each download is a card with file name, kind (by extension and by content), size and source site; Always allow covers that kind of file from that site, so a program never rides on a document's approval. Programs, scripts, installers and disk images are strict. The operating system's "downloaded from the internet" mark is kept. A later shell card for running or opening that file says where it came from, and opening a recorded download with `open`, an installer or an interpreter asks. | Download cases for a document (one card), a program (strict) and "run the downloaded file" (provenance line shown). |
 | C6 | **Uploads.** The card lists each file (workspace-relative name, size) and the receiving site. Files outside the workspace and secret-shaped files (environment files, keys, credential stores, browser profile folders, Guard's own folder) are strict. Upload to a site not on the act list asks. | Cases for a workspace file to an allowed site (one card or quiet under a verb grant), a key file (strict), and drag-and-drop tools. |
 | C7 | **Permissions and devices.** Each permission has a plain name. Camera, microphone, screen capture, USB, serial and HID are strict. Location and notifications are a card. Clipboard read is always a card, because a headless browser can share the system clipboard (UNVERIFIED per platform). | Gate rows for each permission through both the tool route and the protocol route. |
 | C8 | **Dialogs and sign-in prompts.** Accepting a page dialog is a routine step. An address-bar sign-in prompt or sign-in details inside an address is a secret-moving step (B4). | Rows for both. |
@@ -513,10 +513,10 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 47 | A verb the person always allowed on a site | Live | `browser-quiet-saved-verb-site` |  |
 | 48 | Script evaluation | Live | `browser-blocked-script-evaluation` | C10 |
 | 49 | Tiny read-only script on an allowed site | Gap | asks today | C10 |
-| 50 | File upload | Live | `browser-blocked-upload` | C6 |
+| 50 | File upload | Live | `browser-blocked-upload`, `browser-blocked-upload-environment-file`; the card lists each file with its size and marks strict ones | C6 |
 | 51 | Drag-and-drop file tools | Code | tools typed | C6 |
 | 52 | Download | Code | verb and card | C5 |
-| 53 | Download holding folder, file-kind check, link to a later run | Gap |  | C5 |
+| 53 | Download holding folder, file-kind check, link to a later run | Code | relay holding folder; download ledger read by the shell card | C5 |
 | 54 | Clipboard | Code | sensitive surface | C7 |
 | 55 | Site permissions (location, camera and so on) | Code | verb typed | C7 |
 | 56 | Page dialogs | Code | tool names matched | C8 |
@@ -555,7 +555,7 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 86 | Firefox or WebKit: no protocol layer | Gap | not stated to the person | D7 |
 | 87 | Emulating a device, viewport, media type or network speed | Live | `browser-quiet-emulate-under-grant`; row added with B1 | B1 |
 
-Totals: 87 cases. 30 live, 28 code only, 29 gaps.
+Totals: 87 cases. 30 live, 29 code only, 28 gaps.
 ## 13. Architecture and overlap
 
 ### 13.1 One action shape, three ways in

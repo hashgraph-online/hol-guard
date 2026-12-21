@@ -960,6 +960,10 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::submit_quality_verification::project(&bytes)?)
         }
+        [command, flag] if command == crate::run_presentation::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::run_presentation::project(&bytes)?)
+        }
         [command, flag] if command == crate::scanner_ci_report::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::scanner_ci_report::project(&bytes)?)

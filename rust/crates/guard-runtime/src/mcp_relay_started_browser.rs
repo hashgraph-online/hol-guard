@@ -23,6 +23,8 @@ use guard_browser_relay::upstream::{StartedBrowser, Upstream};
 
 /// The folder under Guard home that holds the running browsers' profiles.
 const PROFILES: &str = "browser-profiles";
+/// The folder in each profile where downloads wait for Guard's decision.
+const HOLDING: &str = "guard-downloads";
 /// The file in each profile folder its running browser's owner keeps locked.
 const LOCK: &str = "guard.lock";
 /// Where Chrome writes the port it picked and its browser socket path.
@@ -302,6 +304,7 @@ impl GuardBrowser {
 
     fn launch(&self) -> io::Result<Running> {
         let profile = Profile::create(&self.root)?;
+        crate::cloud_actions_host_apply::files::private_dir(&profile.folder.join(HOLDING))?;
         let arguments = chrome_arguments(&profile.folder, has_display(&self.environment));
         let mut process = process::Chrome::spawn(&self.chrome, &arguments, &self.environment)?;
         match wait_for_socket(&profile.folder, &mut process) {
@@ -364,6 +367,13 @@ impl StartedBrowser for GuardBrowser {
         let mut state = self.lock_state();
         if matches!(*state, State::Running(_)) {
             *state = State::Idle;
+        }
+    }
+
+    fn holding_folder(&self) -> Option<PathBuf> {
+        match &*self.lock_state() {
+            State::Running(running) => Some(running._profile.folder.join(HOLDING)),
+            State::Idle | State::Closed => None,
         }
     }
 }

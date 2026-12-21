@@ -52,9 +52,15 @@ function listedChip(files: BrowserFiles | null): GuardBrowserSurfaceV1 | null {
   return "download";
 }
 
-/** True when an upload sends a file that looks like a key or sign-in data, shown or past the shown ones. */
+/**
+ * True when an upload sends a file that looks like a key or sign-in data, shown or past the shown ones.
+ * Guard's own count of strict files past the shown ones also covers files outside the workspace, so
+ * only the files it lists decide this; the overflow line names both kinds.
+ */
 function sendsSecret(files: BrowserFiles | null): boolean {
-  return files?.direction === "sends" && (files.moreSensitive > 0 || files.files.some((file) => file.looksSensitive));
+  if (files?.direction !== "sends") return false;
+  const pastShown = !files.core && files.moreSensitive > 0;
+  return pastShown || files.files.some((file) => file.looksSensitive);
 }
 
 /** The agent types into a field Core marked as a password field. */

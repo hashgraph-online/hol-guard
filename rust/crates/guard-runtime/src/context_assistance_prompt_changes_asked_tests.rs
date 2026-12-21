@@ -10,6 +10,7 @@ fn prompts_about_changes_are_recognised() {
         "test_parse started failing after the last commit",
         "convert started returning None recently",
         "what did we do in this session",
+        "Multiple pushes failed",
     ] {
         assert!(about_changes(prompt), "{prompt}");
     }
