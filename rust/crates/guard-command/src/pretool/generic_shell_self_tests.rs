@@ -38,6 +38,11 @@ fn desktop_links_are_refused_through_every_opener() {
         "command -- xdg-open hol-guard-desktop://requests/req-synthetic-1",
         "open -u hol-guard-desktop://requests/req-synthetic-1",
         "open -F hol-guard-desktop://requests/req-synthetic-1",
+        "env -S 'open hol-guard-desktop://requests/req-synthetic-1'",
+        "env -S'open hol-guard-desktop://requests/req-synthetic-1'",
+        "echo '<<EOF'; open hol-guard-desktop://requests/req-synthetic-1",
+        "true # <<EOF\nopen hol-guard-desktop://requests/req-synthetic-1",
+        "cat <<A <<B\na\nA\nb\nB\nopen hol-guard-desktop://requests/req-synthetic-1",
         "echo \"$(open hol-guard-desktop://requests/req-synthetic-1)\" > notes.md",
         "echo \"`open hol-guard-desktop://requests/req-synthetic-1`\"",
         "open hol-guard-desktop''://requests/req-synthetic-1",
@@ -99,6 +104,9 @@ fn ordinary_commands_stay_with_the_other_checks() {
         "curl -H 'X-Link: hol-guard-desktop://requests/req-synthetic-1' https://api.example.test/"
             .to_owned(),
         "curl --data=hol-guard-desktop://requests/req-synthetic-1 https://api.example.test/"
+            .to_owned(),
+        "env -- echo open hol-guard-desktop://requests/req-synthetic-1 > notes.md".to_owned(),
+        "cat <<A <<'B' > notes.md\nx\nA\nopen hol-guard-desktop://requests/req-synthetic-1\nB"
             .to_owned(),
     ] {
         assert!(!opens("shell-benign", |_| command.clone()), "{command}");

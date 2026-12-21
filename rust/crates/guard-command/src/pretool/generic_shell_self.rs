@@ -150,7 +150,33 @@ fn segments(command: &str) -> Vec<Vec<String>> {
                 .collect::<Vec<_>>()
         }));
     }
+    // `env -S 'open …'` runs the words of its string as a command.
+    let split: Vec<Vec<String>> = segments
+        .iter()
+        .filter_map(|words| env_split_string(words))
+        .flat_map(|text| quote_aware_segments(&text))
+        .collect();
+    segments.extend(split);
     segments
+}
+
+/// The string an `env -S` (`--split-string`) in `words` runs as a command, if any. Every word
+/// after `env` is read, so an option value before `-S` does not hide it.
+fn env_split_string(words: &[String]) -> Option<String> {
+    let at = words.iter().position(|word| program_name(word) == "env")?;
+    let mut rest = words[at + 1..].iter();
+    while let Some(word) = rest.next() {
+        if word == "-S" || word == "--split-string" {
+            return rest.next().cloned();
+        }
+        if let Some(text) = word.strip_prefix("--split-string=") {
+            return Some(text.to_owned());
+        }
+        if let Some(text) = word.strip_prefix("-S").filter(|_| !word.starts_with("--")) {
+            return Some(text.to_owned());
+        }
+    }
+    None
 }
 
 /// Splits `command` into simple commands and words: at newlines and
@@ -213,55 +239,96 @@ fn quote_aware_segments(command: &str) -> Vec<Vec<String>> {
 /// command line. An unclosed here-document runs to the end, as in the shell.
 fn without_data_heredocs(command: &str) -> String {
     let mut kept = Vec::new();
+    let mut quote = None;
     let mut lines = command.split('\n');
     while let Some(line) = lines.next() {
         kept.push(line);
-        let Some((quoted, strip_tabs, delimiter)) = heredoc_delimiter(line) else {
-            continue;
-        };
-        let mut body = Vec::new();
-        for body_line in lines.by_ref() {
-            let end = if strip_tabs {
-                body_line.trim_start_matches('\t')
-            } else {
-                body_line
-            };
-            if end == delimiter {
-                break;
+        let delimiters;
+        (delimiters, quote) = heredoc_delimiters(line, quote);
+        for (quoted, strip_tabs, delimiter) in delimiters {
+            let mut body = Vec::new();
+            for body_line in lines.by_ref() {
+                let end = if strip_tabs {
+                    body_line.trim_start_matches('\t')
+                } else {
+                    body_line
+                };
+                if end == delimiter {
+                    break;
+                }
+                body.push(body_line);
             }
-            body.push(body_line);
-        }
-        if !quoted
-            && body
-                .iter()
-                .any(|line| line.contains("$(") || line.contains('`'))
-        {
-            kept.extend(body);
+            if !quoted
+                && body
+                    .iter()
+                    .any(|line| line.contains("$(") || line.contains('`'))
+            {
+                kept.extend(body);
+            }
         }
     }
     kept.join("\n")
 }
 
-/// The first here-document a line opens: whether its delimiter is quoted, whether `<<-` strips
-/// leading tabs, and the delimiter.
-fn heredoc_delimiter(line: &str) -> Option<(bool, bool, String)> {
-    let at = line
-        .match_indices("<<")
-        .find(|(at, _)| !line[at + 2..].starts_with('<'))?
-        .0;
-    let rest = &line[at + 2..];
-    let strip_tabs = rest.starts_with('-');
-    let rest = rest.strip_prefix('-').unwrap_or(rest).trim_start();
-    let word: String = rest
-        .chars()
-        .take_while(|c| !c.is_whitespace() && !matches!(c, ';' | '|' | '&' | '<' | '>' | ')'))
-        .collect();
-    let quoted = word.contains(['\'', '"', '\\']);
-    let delimiter: String = word
-        .chars()
-        .filter(|c| !matches!(c, '\'' | '"' | '\\'))
-        .collect();
-    (!delimiter.is_empty()).then_some((quoted, strip_tabs, delimiter))
+/// The here-documents a line opens, in order: whether each delimiter is quoted, whether `<<-`
+/// strips leading tabs, and the delimiter. Only shell syntax counts: a `<<` inside quotes or a
+/// comment opens nothing. `quote` is the quote open where the line starts; the one open where it
+/// ends is returned with the list.
+fn heredoc_delimiters(
+    line: &str,
+    mut quote: Option<char>,
+) -> (Vec<(bool, bool, String)>, Option<char>) {
+    let chars: Vec<char> = line.chars().collect();
+    let mut found = Vec::new();
+    let mut at = 0;
+    while at < chars.len() {
+        let c = chars[at];
+        at += 1;
+        match (quote, c) {
+            (Some(open), c) if c == open => quote = None,
+            (Some('"'), '\\') => at += 1,
+            (Some(_), _) => {}
+            (None, '\\') => at += 1,
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '#')
+                if at == 1 || chars[at - 2].is_whitespace() || ";|&(".contains(chars[at - 2]) =>
+            {
+                break
+            }
+            (None, '<') if chars.get(at) == Some(&'<') => {
+                at += 1;
+                if chars.get(at) == Some(&'<') {
+                    at += 1;
+                    continue;
+                }
+                let strip_tabs = chars.get(at) == Some(&'-');
+                if strip_tabs {
+                    at += 1;
+                }
+                while chars.get(at).is_some_and(|c| *c == ' ' || *c == '\t') {
+                    at += 1;
+                }
+                let start = at;
+                while chars
+                    .get(at)
+                    .is_some_and(|c| !c.is_whitespace() && !";|&<>()".contains(*c))
+                {
+                    at += 1;
+                }
+                let word: String = chars[start..at].iter().collect();
+                let quoted = word.contains(['\'', '"', '\\']);
+                let delimiter: String = word
+                    .chars()
+                    .filter(|c| !matches!(c, '\'' | '"' | '\\'))
+                    .collect();
+                if !delimiter.is_empty() {
+                    found.push((quoted, strip_tabs, delimiter));
+                }
+            }
+            (None, _) => {}
+        }
+    }
+    (found, quote)
 }
 
 /// The opener a segment runs, if it runs one. Assignments, the prefixes in
@@ -270,16 +337,24 @@ fn heredoc_delimiter(line: &str) -> Option<(bool, bool, String)> {
 fn opener(words: &[String]) -> Option<String> {
     let mut after_prefix = false;
     let mut after_option = false;
+    let mut options_done = false;
     for word in words {
         let name = program_name(word);
         if PREFIXES.contains(&name.as_str()) {
             after_prefix = true;
+            options_done = false;
             continue;
         }
         if name.contains('=') && !name.starts_with('-') {
             continue;
         }
-        if after_prefix && name.starts_with('-') {
+        if after_prefix && !options_done && name == "--" {
+            // End of options: the next word is the program.
+            options_done = true;
+            after_option = false;
+            continue;
+        }
+        if after_prefix && !options_done && name.starts_with('-') {
             after_option = true;
             continue;
         }
