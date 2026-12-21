@@ -57,6 +57,9 @@ fn desktop_links_are_refused_through_every_opener() {
         "bash -c 'open hol-guard-desktop://requests/req-synthetic-1'",
         "fish -c 'xdg-open hol-guard-desktop://requests/req-synthetic-1'",
         "echo hol-guard-desktop://requests/req-synthetic-1 | xargs open",
+        "URL=hol-guard-desktop; open \"$URL://requests/req-synthetic-1\"",
+        "A=hol-guard; B=desktop; xdg-open \"${A}-${B}://requests/req-synthetic-1\"",
+        "export S='hol-guard-desktop'; open $S:requests/req-synthetic-1",
         "printf '%s\\n' hol-guard-desktop://requests/req-synthetic-1 | xargs -n1 xdg-open",
         "timeout 5 open hol-guard-desktop://requests/req-synthetic-1",
         "find . -maxdepth 0 -exec open hol-guard-desktop://requests/req-synthetic-1 \\;",
@@ -148,6 +151,8 @@ fn ordinary_commands_stay_with_the_other_checks() {
         "bash -c \"cat <<'EOF' > notes.md\nopen hol-guard-desktop://requests/req-synthetic-1\nEOF\"".to_owned(),
         "bash -n -c 'open hol-guard-desktop://requests/req-synthetic-1'".to_owned(),
         "rg -l hol-guard-desktop: docs | xargs wc -l".to_owned(),
+        "URL=https://docs.example.test; open \"$URL/guide\"".to_owned(),
+        "A=hol-guard; open \"$AB://requests\"".to_owned(),
         "echo hol-guard-desktop://requests/req-synthetic-1 && echo open".to_owned(),
         "echo \"$(cat <<'EOF'\nopen hol-guard-desktop://requests/req-synthetic-1\nEOF\n)\" > notes.md".to_owned(),
         "cat <<A <<'B' > notes.md\nx\nA\nopen hol-guard-desktop://requests/req-synthetic-1\nB"

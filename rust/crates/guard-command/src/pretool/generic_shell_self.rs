@@ -65,6 +65,62 @@ pub(super) const PREFIXES: &[&str] = &["command", "env", "exec", "nohup", "sudo"
 /// Whether `command` opens or fetches one of Guard's own surfaces.
 pub(super) fn opens_guard_surface(command: &str) -> bool {
     let homes = guard_homes();
+    // `A=hol-guard-desktop; open "$A://…"` opens the link the text never spells, so the check
+    // also reads the command with its own plain assignments substituted.
+    let expanded = with_assignments_expanded(command);
+    opens_in(command, &homes) || (expanded != command && opens_in(&expanded, &homes))
+}
+
+/// `command` with each `$NAME` and `${NAME}` that a plain `NAME=value` in the same command sets
+/// replaced by that value, repeated so values built from other values resolve too.
+fn with_assignments_expanded(command: &str) -> String {
+    let mut values: Vec<(String, String)> = Vec::new();
+    for word in segments(command).into_iter().flatten() {
+        let Some((name, value)) = word.split_once('=') else {
+            continue;
+        };
+        let identifier = name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if identifier {
+            values.push((name.to_owned(), value.replace(['\'', '"'], "")));
+        }
+    }
+    // Longer names first, so `$AB` is not read as `$A` followed by `B`.
+    values.sort_by_key(|(name, _)| std::cmp::Reverse(name.len()));
+    let mut text = command.to_owned();
+    for _ in 0..NESTING_DEPTH {
+        let before = text.clone();
+        for (name, value) in &values {
+            text = text.replace(&format!("${{{name}}}"), value);
+            text = replace_bare_reference(&text, name, value);
+        }
+        if text == before {
+            break;
+        }
+    }
+    text
+}
+
+/// Replaces `$name` where the next character cannot continue a variable name.
+fn replace_bare_reference(text: &str, name: &str, value: &str) -> String {
+    let needle = format!("${name}");
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(&needle) {
+        let after = &rest[at + needle.len()..];
+        out.push_str(&rest[..at]);
+        if after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
+            out.push_str(&needle);
+        } else {
+            out.push_str(value);
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn opens_in(command: &str, homes: &[PathBuf]) -> bool {
     // A command that names the Desktop scheme and hands an opener a variable, or runs an
     // interpreter, cannot be told apart from one that opens the link through it, so it counts
     // as opening it.
@@ -76,7 +132,7 @@ pub(super) fn opens_guard_surface(command: &str) -> bool {
     let names_surface = names_scheme
         || addresses(&command.replace(['(', ')', ',', ';', '[', ']'], " "))
             .iter()
-            .any(|address| guard_surface(address, &homes));
+            .any(|address| guard_surface(address, homes));
     segments(command).iter().any(|words| {
         (names_surface && (runs_interpreter(words) || launches_opener(words)))
             || opener(words).is_some_and(|program| {
@@ -87,7 +143,7 @@ pub(super) fn opens_guard_surface(command: &str) -> bool {
                 operands.any(|word| {
                     (names_scheme && word.contains('$'))
                         || addresses(word).iter().any(|address| {
-                            guard_surface(address, &homes) && !(fetcher && is_guard_origin(address))
+                            guard_surface(address, homes) && !(fetcher && is_guard_origin(address))
                         })
                 })
             })
