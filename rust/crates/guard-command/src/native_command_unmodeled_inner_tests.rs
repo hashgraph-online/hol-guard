@@ -373,6 +373,26 @@ fn a_remote_login_fed_after_a_leading_comment_is_stdin_execution() {
 }
 
 #[test]
+fn a_disabled_permission_blocks_a_fed_login_after_a_leading_comment() {
+    let controls = controls(
+        serde_json::json!([{
+            "target_kind": "permission",
+            "target_id": "command.remote.ssh.permission.execution",
+            "state": "disabled"
+        }]),
+        false,
+    );
+    for command in [
+        "# note\nssh web-1 <<'EOF'\nuptime\nEOF",
+        "# note\n\n  # more\nnohup ssh web-1 <<'E'\nuptime\nE",
+        "# note\nssh web-1 <<< 'uptime'",
+        "# check uptime\nssh web-1 uptime",
+    ] {
+        assert_eq!(rule_ids(&controls, command).0, "block", "{command}");
+    }
+}
+
+#[test]
 fn a_remote_command_after_a_leading_comment_keeps_its_rule() {
     let controls = controls(serde_json::json!([]), false);
     let (action, rules) = rule_ids(&controls, "# check uptime\nssh web-1 uptime");
