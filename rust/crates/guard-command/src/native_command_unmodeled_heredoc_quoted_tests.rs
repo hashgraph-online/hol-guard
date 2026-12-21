@@ -78,5 +78,6 @@ fn a_redirect_inside_a_quoted_substitution_keeps_its_refusal() {
 fn an_unquoted_redirect_beside_the_heredoc_still_writes_locally() {
     let controls = controls(serde_json::json!([]), false);
     let (action, _) = rule_ids(&controls, "ssh web-1 cat > \"$OUT\" <<'EOF'\nprint(1)\nEOF");
-    assert_ne!(action, "allow");
+    // A computed local target keeps the outright refusal.
+    assert_eq!(action, "block");
 }
