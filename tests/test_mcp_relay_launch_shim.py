@@ -12,8 +12,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from codex_plugin_scanner.cli import _build_parser
-from codex_plugin_scanner.guard import native_runtime
+from codex_plugin_scanner.cli import _build_parser, main
+from codex_plugin_scanner.guard import native_command_control_binding, native_runtime
 from codex_plugin_scanner.guard.cli import commands_dispatch_proxy as dispatch
 from codex_plugin_scanner.guard.cli import commands_mcp_relay_launch as launch
 from codex_plugin_scanner.guard.harness_context import HarnessContext
@@ -22,6 +22,7 @@ from codex_plugin_scanner.guard.native_runtime import (
     NativeRuntimeIdentity,
     NativeRuntimeStatus,
 )
+from codex_plugin_scanner.guard.store import GuardStore
 
 
 def _options(**fields: object) -> argparse.Namespace:
@@ -185,6 +186,65 @@ def test_each_proxy_command_relays_its_server(
 
 
 @pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("codex-mcp-proxy", "codex-mcp-proxy"),
+        ("cursor-mcp-proxy", "cursor-mcp-proxy"),
+        ("cline-mcp-proxy", "cline-mcp-proxy"),
+        ("mcp-proxy", "cline-mcp-proxy"),
+        ("opencode-mcp-proxy", "opencode-mcp-proxy"),
+        ("copilot-mcp-proxy", "copilot-mcp-proxy"),
+    ],
+)
+def test_launch_only_relay_routes_do_not_open_the_store_before_runtime_admission(
+    command: str,
+    expected: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    home, guard, workspace = tmp_path / "home", tmp_path / "guard", tmp_path / "workspace"
+    for path in (home, guard, workspace):
+        path.mkdir()
+
+    def forbidden_store(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("relay launcher tried to construct or migrate a Python Guard store")
+
+    launched = []
+
+    def refused(argv: list[str], *, guard_home: Path) -> int:
+        launched.append((argv, guard_home))
+        return 1
+
+    monkeypatch.setattr(GuardStore, "__init__", forbidden_store)
+    monkeypatch.setattr(launch, "run_relay", refused)
+    assert (
+        main(
+            [
+                "guard",
+                command,
+                "--home",
+                str(home),
+                "--guard-home",
+                str(guard),
+                "--workspace",
+                str(workspace),
+                "--server-name",
+                "fixture",
+                "--config-path",
+                str(home / "config.toml"),
+                "--command",
+                "synthetic",
+            ]
+        )
+        == 1
+    )
+    assert len(launched) == 1
+    assert launched[0][0][:4] == ["-m", "codex_plugin_scanner.cli", "guard", expected]
+    assert launched[0][1] == guard.resolve()
+    assert not list(guard.iterdir())
+
+
+@pytest.mark.parametrize(
     ("target", "capability_target", "platform_tag"),
     [
         ("x86_64-unknown-linux-musl", "x86_64-linux", "manylinux_2_17_x86_64"),
@@ -212,6 +272,12 @@ def test_each_proxy_command_relays_its_server(
         "platform-tag",
         "capability-target",
         "protocol",
+        "mode",
+        "program",
+        "catalog",
+        "trust",
+        "missing-program",
+        "metadata-unavailable",
     ],
 )
 def test_a_previous_no_handoff_relay_requires_its_verified_release_manifest(
@@ -221,6 +287,7 @@ def test_a_previous_no_handoff_relay_requires_its_verified_release_manifest(
     target: str,
     capability_target: str,
     platform_tag: str,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     binary = tmp_path / "hol-guard-runtime"
     binary.write_bytes(b"synthetic runtime identity")
@@ -233,7 +300,9 @@ def test_a_previous_no_handoff_relay_requires_its_verified_release_manifest(
     old_source = "dce81d85485dbc0bb1d88847ffeb0f66db1436b2"
     version = "3.62.0"
     rule = "a" * 64
-    wrong_target = "x86_64-unknown-linux-musl" if target != "x86_64-unknown-linux-musl" else "aarch64-unknown-linux-musl"
+    wrong_target = (
+        "x86_64-unknown-linux-musl" if target != "x86_64-unknown-linux-musl" else "aarch64-unknown-linux-musl"
+    )
     wrong_platform = "win_amd64" if platform_tag != "win_amd64" else "manylinux_2_17_x86_64"
     if defect == "target":
         manifest_target = "x86_64-unknown-linux-gnu"
@@ -264,8 +333,20 @@ def test_a_previous_no_handoff_relay_requires_its_verified_release_manifest(
         build_sha=old_source if defect in {"old-source", "build"} else source,
         target=wrong_capability if defect == "capability-target" else capability_target,
         features=() if defect == "feature" else ("mcp-stdio-relay-v1",),
+        program_digest="" if defect == "missing-program" else "f" * 64 if defect == "program" else "d" * 64,
+        catalog_digest="f" * 64 if defect == "catalog" else "e" * 64,
+        trust_digest="f" * 64 if defect == "trust" else "b" * 64,
     )
-    status = NativeRuntimeStatus("force", True, True, "native_ready", identity, caps)
+
+    def installed_metadata() -> native_command_control_binding.NativeCommandProgramMetadata:
+        if defect == "metadata-unavailable":
+            raise native_command_control_binding.NativePolicySnapshotError(
+                "native_command_program_artifact_unavailable"
+            )
+        return native_command_control_binding.NativeCommandProgramMetadata("d" * 64, "e" * 64, "b" * 64)
+
+    monkeypatch.setattr(native_command_control_binding, "load_native_command_program_metadata", installed_metadata)
+    status = NativeRuntimeStatus("auto" if defect == "mode" else "force", True, True, "native_ready", identity, caps)
     monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: status)
     monkeypatch.setattr(launch, "native_hook_bridge_executable", lambda *_args, **_kwargs: None)
     launched: list[list[str]] = []
@@ -275,3 +356,8 @@ def test_a_previous_no_handoff_relay_requires_its_verified_release_manifest(
         assert launched == [[str(binary), "mcp-relay", sys.executable, "-m", "codex_plugin_scanner.cli", "guard"]]
     else:
         assert result == 1 and launched == []
+        error = capsys.readouterr().err
+        assert "hol-guard repair" in error
+        if defect in {"program", "catalog", "trust", "missing-program", "metadata-unavailable"}:
+            assert "does not match the installed command-policy catalog" in error
+            assert "HOL_GUARD_NATIVE_BINARY" in error

@@ -44,6 +44,18 @@ UNAVAILABLE = (
 )
 
 
+_PROGRAM_MISMATCH = (
+    "HOL Guard cannot start this MCP server because the selected previous runtime "
+    "does not match the installed command-policy catalog. Remove the "
+    "HOL_GUARD_NATIVE_BINARY and HOL_GUARD_NATIVE overrides to select the current "
+    "bundled runtime, run `hol-guard repair`, then restart the session."
+)
+
+
+class _PreviousRelayProgramMismatchError(RuntimeError):
+    """An authenticated previous executable cannot admit the installed program."""
+
+
 def relay_argv(
     proxy: str,
     args: argparse.Namespace,
@@ -80,7 +92,7 @@ def _previous_stable_relay_executable(guard_home: Path) -> Path | None:
 
     status = native_runtime_status()
     identity, caps = status.identity, status.capabilities
-    if not status.available or not status.compatible or identity is None or caps is None:
+    if status.mode != "force" or not status.available or not status.compatible or identity is None or caps is None:
         return None
     if caps.runtime_version != _PREVIOUS_STABLE_VERSION or _LEGACY_RELAY_FEATURE not in caps.features:
         return None
@@ -96,6 +108,23 @@ def _previous_stable_relay_executable(guard_home: Path) -> Path | None:
         or _PREVIOUS_STABLE_TARGETS.get(manifest.target) != (caps.target, manifest.platform_tag)
     ):
         return None
+    # The built-in command-control v1 marker is bound to the resident's
+    # compiled program. A different catalog (even signed, same-protocol)
+    # cannot acknowledge the current policy snapshot. Never downgrade the
+    # installed authority to the previous wheel's program to make it bind.
+    from ..native_command_control_binding import load_native_command_program_metadata
+    from ..native_policy_snapshot_constants import NativePolicySnapshotError
+
+    try:
+        metadata = load_native_command_program_metadata()
+    except NativePolicySnapshotError as error:
+        raise _PreviousRelayProgramMismatchError from error
+    if (caps.program_digest, caps.catalog_digest, caps.trust_digest) != (
+        metadata.program_digest,
+        metadata.catalog_digest,
+        metadata.trust_digest,
+    ):
+        raise _PreviousRelayProgramMismatchError
     if not getattr(sys, "frozen", False):
         return identity.path
     from ..native_runtime_durable import durable_hook_runtime
@@ -108,7 +137,11 @@ def run_relay(argv: list[str], *, guard_home: Path) -> int:
 
     runtime = native_hook_bridge_executable(RELAY_FEATURE, guard_home=guard_home)
     if runtime is None:
-        runtime = _previous_stable_relay_executable(guard_home)
+        try:
+            runtime = _previous_stable_relay_executable(guard_home)
+        except _PreviousRelayProgramMismatchError:
+            print(_PROGRAM_MISMATCH, file=sys.stderr)
+            return 1
     if runtime is None:
         print(UNAVAILABLE, file=sys.stderr)
         return 1

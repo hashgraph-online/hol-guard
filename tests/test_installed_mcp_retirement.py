@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
 import subprocess
 import sys
+import tempfile
 from collections.abc import Iterator
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from zipfile import ZipFile
@@ -20,15 +23,15 @@ except ImportError:
     import tomli as tomllib
 
 import codex_plugin_scanner
+from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard.cli import commands_mcp_relay_launch as launch
-from codex_plugin_scanner.guard.cli.install_commands import apply_managed_install
-from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
-from codex_plugin_scanner.guard.local_cli_trust import utc_now
+from codex_plugin_scanner.guard.native_command_control_binding import load_native_command_program_metadata
 from codex_plugin_scanner.guard.native_runtime import _manifest_for_bundled_identity, native_runtime_status
 from codex_plugin_scanner.guard.store import GuardStore
 from tests import benign_fp_gate_mcp as mcp_gate
 from tests.benign_fp_gate_mcp_drain import evidence_drained
+from tests.codex_toml_support import dump_toml
 from tests.test_guard_benign_false_positive_gate import gate_environment  # noqa: F401
 
 pytestmark = [
@@ -58,7 +61,11 @@ def _assert_installed_wheel() -> dict:
         members = set(archive.namelist())
         assert all(f"codex_plugin_scanner/guard/{name}.py" not in members for name in _RETIRED)
         assert not any(name.startswith("tests/legacy_mcp_driver/") for name in members)
-        for name in ("guard/cli/commands_mcp_relay_launch.py", "guard/cli/_commands_shared.py"):
+        for name in (
+            "guard/cli/commands_mcp_relay_launch.py",
+            "guard/cli/_commands_shared.py",
+            "guard/contracts/data/extensions/native-command-program.v1.json",
+        ):
             assert (package / name).read_bytes() == archive.read("codex_plugin_scanner/" + name)
         manifest = json.loads(archive.read("codex_plugin_scanner/_native/runtime-manifest.json"))
     for name in _RETIRED:
@@ -154,13 +161,93 @@ def _publication_diagnostic(worker: HookWorker, expected_build: str) -> dict[str
     }
 
 
+def _assert_incompatible_previous_relay_refused(root: Path) -> None:
+    """The installed CLI refuses before starting a synthetic server with a mismatched catalog."""
+    from ci.gauntlet.windows_job import CREATE_SUSPENDED, KillOnCloseJob
+
+    home, guard, workspace = root / "home", root / "guard", root / "workspace"
+    for path in (home, guard, workspace):
+        path.mkdir(parents=True)
+    preserved = guard / "preexisting-fixture-state"
+    preserved.write_bytes(b"prior state must remain untouched\n")
+    sentinel = root / "server-started"
+    server = root / "server.py"
+    server.write_text(f"from pathlib import Path\nPath({str(sentinel)!r}).touch()\n", encoding="utf-8")
+    env = {
+        **os.environ,
+        "HOME": str(home),
+        "USERPROFILE": str(home),
+        "XDG_CONFIG_HOME": str(home / ".config"),
+        "XDG_STATE_HOME": str(home / ".local" / "state"),
+        "XDG_DATA_HOME": str(home / ".local" / "share"),
+        "APPDATA": str(home / "AppData" / "Roaming"),
+        "LOCALAPPDATA": str(home / "AppData" / "Local"),
+    }
+    command = [
+        sys.executable,
+        "-I",
+        "-m",
+        "codex_plugin_scanner.cli",
+        "guard",
+        "codex-mcp-proxy",
+        f"--guard-home={guard}",
+        f"--home={home}",
+        f"--workspace={workspace}",
+        "--server-name=synthetic",
+        "--source-scope=global",
+        f"--config-path={home / '.codex' / 'config.toml'}",
+        "--transport=stdio",
+        f"--command={sys.executable}",
+        f"--arg={server}",
+    ]
+    # The old runtime is genuinely selected. If this regression launches it,
+    # retire the entire Windows child tree by the existing kill-on-close job.
+    job_context = KillOnCloseJob() if os.name == "nt" else nullcontext()
+    with (
+        job_context as job,
+        tempfile.TemporaryFile(mode="w+b") as stdout,
+        tempfile.TemporaryFile(mode="w+b") as stderr,
+        subprocess.Popen(
+            command,
+            cwd=workspace,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=stdout,
+            stderr=stderr,
+            creationflags=CREATE_SUSPENDED if job is not None else 0,
+        ) as session,
+    ):
+        try:
+            if job is not None:
+                job.assign_and_resume(session)  # pyright: ignore[reportArgumentType]
+            exit_code = session.wait(timeout=35)
+        finally:
+            if session.poll() is None:
+                if job is not None:
+                    job.terminate()
+                session.kill()
+        stdout.seek(0)
+        stderr.seek(0)
+        assert exit_code == 1
+        assert not stdout.read() and not sentinel.exists()
+        message = stderr.read().decode("utf-8", errors="replace")
+        assert "does not match the installed command-policy catalog" in message
+        assert "HOL_GUARD_NATIVE_BINARY" in message and "hol-guard repair" in message
+    # An incompatible packaged program must not be published or rewrite
+    # authority or state in the synthetic Guard home to make an old runtime fit.
+    assert not (guard / "native-runtime").exists()
+    assert not (guard / "guard.db").exists()
+    assert list(guard.iterdir()) == [preserved]
+    assert preserved.read_bytes() == b"prior state must remain untouched\n"
+
+
 def test_installed_mcp_relay_uses_real_native_decisions(
-    installed_mcp_environment: tuple[mcp_gate.McpFixture, HookWorker],
+    request: pytest.FixtureRequest,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Current or prior released native runtime: allow, review and setup all through the installed CLI."""
+    """Current/same-program prior allow, review, setup; incompatible prior refuses and repairs."""
     manifest = _assert_installed_wheel()
-    fixture, worker = installed_mcp_environment
     status = native_runtime_status()
     assert status.available and status.compatible and status.identity and status.capabilities
     kind = os.environ["HOL_GUARD_MCP_RUNTIME_KIND"]
@@ -178,7 +265,44 @@ def test_installed_mcp_relay_uses_real_native_decisions(
             "win32": ("x86_64-pc-windows-msvc", "win_amd64", "x86_64-windows"),
         }
         assert (previous.target, previous.platform_tag, status.capabilities.target) == expected[sys.platform]
-        assert launch._previous_stable_relay_executable(fixture.guard_home) == status.identity.path
+        installed_program = load_native_command_program_metadata()
+        previous_digests = (
+            status.capabilities.program_digest,
+            status.capabilities.catalog_digest,
+            status.capabilities.trust_digest,
+        )
+        installed_digests = (
+            installed_program.program_digest,
+            installed_program.catalog_digest,
+            installed_program.trust_digest,
+        )
+        assert all(previous_digests) and all(installed_digests)
+        if previous_digests != installed_digests:
+            previous_identity = status.identity
+            old_manifest = previous
+            refusal_root = tmp_path / "incompatible-prior"
+            _assert_incompatible_previous_relay_refused(refusal_root)
+            # Apply the advertised repair of clearing the stale override;
+            # the current wheel is still installed and its original program
+            # and executable are selected again. Do not modify the prior wheel.
+            monkeypatch.delenv("HOL_GUARD_NATIVE_BINARY")
+            monkeypatch.setenv("HOL_GUARD_NATIVE", "auto")
+            status = native_runtime_status()
+            assert status.available and status.compatible and status.identity and status.capabilities
+            assert status.identity.sha256 == manifest["runtime_sha256"]
+            assert status.capabilities.build_sha == manifest["source_sha"]
+            assert launch.RELAY_FEATURE in status.capabilities.features
+            observed_prior, _ = _manifest_for_bundled_identity(previous_identity, expected_package_version="3.62.0")
+            assert observed_prior == old_manifest
+            with previous_identity.path.open("rb") as binary:
+                assert hashlib.file_digest(binary, "sha256").hexdigest() == previous_identity.sha256
+            # The live fixture expects a named compiled runtime; pin the
+            # now-verified current bundled executable for the actual calls.
+            monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
+            monkeypatch.setenv("HOL_GUARD_NATIVE_BINARY", str(status.identity.path))
+        else:
+            assert launch._previous_stable_relay_executable(tmp_path) == status.identity.path
+    fixture, worker = request.getfixturevalue("installed_mcp_environment")
     original = mcp_gate._relay_command
 
     def installed_proxy(case: mcp_gate.McpCase, given_fixture: mcp_gate.McpFixture) -> list[str]:
@@ -224,12 +348,14 @@ def test_windows_installed_mcp_session_watchdog_retires_child(tmp_path: Path, mo
     assert _exits_soon(int(marker.read_text()))
 
 
+@pytest.mark.native_mcp_relay
 @pytest.mark.skipif(sys.platform != "linux", reason="historical same-v1 runtime artifact is Linux x86_64")
 def test_installed_managed_reinstall_rebinds_saved_v1_launcher(
     installed_mcp_environment: tuple[mcp_gate.McpFixture, HookWorker],
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Rebind an existing direct configuration through the real managed install transaction."""
+    """Rebind an active install through the real location-explicit installed CLI."""
     _assert_installed_wheel()
     fixture, worker = installed_mcp_environment
     older = Path(os.environ["HOL_GUARD_MCP_PRE_RELAY_BINARY"]).resolve()
@@ -242,26 +368,59 @@ def test_installed_managed_reinstall_rebinds_saved_v1_launcher(
     current_argv = mcp_gate._relay_command(lookup, fixture)
     assert current_argv[1] == "mcp-relay" and current_argv[3:6] == ["-m", "codex_plugin_scanner.cli", "guard"]
     config = fixture.home / ".codex" / "config.toml"
+    server_command, *server_args = mcp_gate.server_command(fixture.home, "echo-ready")
     config.write_text(
         'model = "fixture-model"\n'
         "[mcp_servers.echo-ready]\n"
-        f"command = {json.dumps(str(older))}\n"
-        f"args = {json.dumps(current_argv[1:])}\n"
+        f"command = {json.dumps(server_command)}\n"
+        f"args = {json.dumps(server_args)}\n"
         "[mcp_servers.unrelated-remote]\n"
         'url = "https://example.invalid/mcp"\n',
         encoding="utf-8",
     )
+
+    # Naming all three existing locations routes the installed CLI through its
+    # ordinary lifecycle gate and managed install transaction, not the desktop
+    # healthy-hook reconciliation shortcut. The fixture's isolated lifecycle
+    # authority starts unenrolled; do not mock or waive the gate.
+    install_argv = [
+        "guard",
+        "install",
+        "codex",
+        "--home",
+        str(fixture.home),
+        "--guard-home",
+        str(fixture.guard_home),
+        "--workspace",
+        str(fixture.worktree),
+        "--json",
+    ]
+
+    def install() -> dict:
+        capsys.readouterr()
+        exit_code = main(install_argv)
+        captured = capsys.readouterr()
+        assert exit_code == 0, captured.err
+        payload = json.loads(captured.out)
+        assert payload["managed_install"]["active"] is True
+        assert payload.get("status") != "current", "reconciliation shortcut did not run a transaction"
+        return payload
+
+    install()
+    active = tomllib.loads(config.read_text(encoding="utf-8"))
+    previous_bytes = config.read_bytes()
+    saved = active["mcp_servers"]["echo-ready"]
+    assert Path(saved["command"]).resolve() == current.identity.path.resolve()
+    assert saved["args"][0] == "mcp-relay"
+    # Model a still-active, healthy install whose one saved launcher points
+    # at the historical direct executable. Preserve the rest of that install.
+    saved["command"] = str(older)
+    saved["args"] = current_argv[1:]
+    config.write_text(dump_toml(active, original=previous_bytes), encoding="utf-8")
     original = tomllib.loads(config.read_text(encoding="utf-8"))
     assert original["mcp_servers"]["echo-ready"]["command"] == str(older)
-    context = HarnessContext(
-        home_dir=fixture.home,
-        workspace_dir=fixture.worktree,
-        guard_home=fixture.guard_home,
-        home_override_explicit=True,
-        workspace_override_explicit=True,
-    )
-    result = apply_managed_install("install", "codex", False, context, worker.store, str(fixture.worktree), utc_now())
-    assert result["managed_install"]["active"] is True
+    assert any(row["harness"] == "codex" and row["active"] for row in worker.store.list_managed_installs())
+    install()
     rebound = tomllib.loads(config.read_text(encoding="utf-8"))
     assert rebound["model"] == original["model"]
     assert rebound["mcp_servers"]["unrelated-remote"] == original["mcp_servers"]["unrelated-remote"]
