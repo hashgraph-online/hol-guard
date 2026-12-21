@@ -12,11 +12,15 @@
 use std::collections::{HashMap, HashSet};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
-use crate::at;
+use nix::dir::Dir;
+use nix::fcntl::{openat, OFlag, AT_FDCWD};
+use nix::sys::stat::{fstat, Mode};
+
+use crate::at::{self, Kind};
 use crate::capture::Capture;
-use crate::record::{components, Prior};
+use crate::record::{components, encode, Prior};
 use crate::trees;
-use crate::{unavailable, Result};
+use crate::{unavailable, JournalError, Result};
 
 /// One walked entry, in walk order.
 enum Entry {
@@ -97,6 +101,7 @@ impl Plan {
         } else {
             HashMap::new()
         };
+        self.verify_trees(capture, &trees)?;
         let mut parent: Option<(Vec<u8>, OwnedFd)> = None;
         for (path, entry) in self.entries {
             let prior = match entry {
@@ -111,6 +116,45 @@ impl Plan {
                 },
             };
             capture.writer.keep(&path, prior);
+        }
+        capture.check_time()
+    }
+
+    /// A clone is only a candidate backup until every planned descendant has
+    /// been verified and no unexpected descendant exists. Otherwise a changed
+    /// workspace could publish an unusable reference or keep unrelated bytes.
+    fn verify_trees(&self, capture: &Capture<'_>, trees: &HashMap<Vec<u8>, String>) -> Result<()> {
+        if trees.is_empty() {
+            return Ok(());
+        }
+        let expected: HashMap<&[u8], &Entry> = self
+            .entries
+            .iter()
+            .map(|(p, entry)| (p.as_slice(), entry))
+            .collect();
+        let mut counts: HashMap<&str, usize> = HashMap::new();
+        for (path, _) in &self.entries {
+            capture.check_time()?;
+            if let Some(tree) = ancestors(path).find_map(|dir| trees.get(dir)) {
+                *counts.entry(tree.as_str()).or_default() += 1;
+            }
+        }
+        let flags = OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC | OFlag::O_DIRECTORY;
+        for (dir, name) in trees {
+            capture.check_time()?;
+            let tree = openat(
+                AT_FDCWD,
+                &capture.writer.blobs_dir().join(name),
+                flags,
+                Mode::empty(),
+            )
+            .map_err(unavailable("cannot open a staging clone"))?;
+            let found = verify_directory(capture, &tree, dir, &expected)?;
+            if counts.get(name.as_str()) != Some(&found) {
+                return Err(JournalError::Unavailable(
+                    "a staging clone differs from its capture plan",
+                ));
+            }
         }
         capture.check_time()
     }
@@ -148,6 +192,68 @@ impl Plan {
         capture.check_time()?;
         Ok(cloned)
     }
+}
+
+/// Verifies the clone's contents through descriptors, without following a link
+/// or accepting an unplanned path. Every listed regular file must be readable
+/// and have the size the capture recorded. Every directory must remain
+/// removable during settling. A missing entry is caught by the total count.
+fn verify_directory(
+    capture: &Capture<'_>,
+    dir: &OwnedFd,
+    prefix: &[u8],
+    expected: &HashMap<&[u8], &Entry>,
+) -> Result<usize> {
+    let stat = fstat(dir.as_fd()).map_err(unavailable("cannot inspect a staging clone"))?;
+    if at::mode(&stat) & 0o700 != 0o700 {
+        return Err(JournalError::Unavailable(
+            "a staging clone differs from its capture plan",
+        ));
+    }
+    let dup = nix::unistd::dup(dir.as_fd()).map_err(unavailable("cannot read a staging clone"))?;
+    let mut listing = Dir::from_fd(dup).map_err(unavailable("cannot read a staging clone"))?;
+    let mut count = 0;
+    for entry in listing.iter() {
+        capture.check_time()?;
+        let entry = entry.map_err(unavailable("cannot read a staging clone"))?;
+        let leaf = entry.file_name().to_bytes();
+        if leaf == b"." || leaf == b".." {
+            continue;
+        }
+        let mut path = prefix.to_vec();
+        if !path.is_empty() {
+            path.push(b'/');
+        }
+        path.extend_from_slice(leaf);
+        let mismatch =
+            || JournalError::Unavailable("a staging clone differs from its capture plan");
+        match expected.get(path.as_slice()).ok_or_else(mismatch)? {
+            Entry::File { len, .. } => {
+                let file = at::open_file(dir.as_fd(), leaf)
+                    .map_err(unavailable("cannot open a cloned file"))?;
+                let stat =
+                    fstat(file.as_fd()).map_err(unavailable("cannot inspect a cloned file"))?;
+                if at::kind(&stat) != Kind::File || u64::try_from(stat.st_size).ok() != Some(*len) {
+                    return Err(mismatch());
+                }
+            }
+            Entry::Ready(Prior::Dir { .. }) => {
+                let child = at::open_dir(dir.as_fd(), leaf)
+                    .map_err(unavailable("cannot open a cloned directory"))?;
+                count += verify_directory(capture, &child, &path, expected)?;
+            }
+            Entry::Ready(Prior::Link { target }) => {
+                let actual = at::read_link(dir.as_fd(), leaf)
+                    .map_err(unavailable("cannot read a cloned link"))?;
+                if encode(&actual) != *target {
+                    return Err(mismatch());
+                }
+            }
+            _ => return Err(mismatch()),
+        }
+        count += 1;
+    }
+    Ok(count)
 }
 
 /// Adds each directory above `path` to `marked`, nearest first: one already

@@ -309,3 +309,38 @@ fn a_directory_without_files_is_not_cloned() {
         .count();
     assert_eq!(on_disk, named.len(), "{kept:?}");
 }
+
+#[test]
+fn a_staging_clone_must_match_every_planned_entry() {
+    use crate::capture::Capture;
+    use crate::record::encode;
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let journal = Journal::open(home.path()).unwrap();
+    let mut writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let clone = writer.blobs_dir().join("t0");
+    fs::create_dir_all(clone.join("sub")).unwrap();
+    fs::write(clone.join("sub/file"), "abc").unwrap();
+    std::os::unix::fs::symlink("sub/file", clone.join("link")).unwrap();
+    let capture = Capture::new(&mut writer, root.path(), Budget::default()).unwrap();
+    let mut plan = super::Plan::new(0);
+    plan.dir(b"sub", 0, Prior::Dir { mode: 0o755 });
+    plan.file(b"sub/file", 0o644, 3);
+    plan.link(
+        b"link",
+        Prior::Link {
+            target: encode(b"sub/file"),
+        },
+    );
+    let trees = std::collections::HashMap::from([(Vec::new(), "t0".to_owned())]);
+    assert!(plan.verify_trees(&capture, &trees).is_ok());
+    fs::write(clone.join("unplanned"), "extra").unwrap();
+    assert!(plan.verify_trees(&capture, &trees).is_err());
+    fs::remove_file(clone.join("unplanned")).unwrap();
+    fs::write(clone.join("sub/file"), "wrong length").unwrap();
+    assert!(plan.verify_trees(&capture, &trees).is_err());
+    fs::remove_file(clone.join("sub/file")).unwrap();
+    assert!(plan.verify_trees(&capture, &trees).is_err());
+    std::os::unix::fs::symlink("elsewhere", clone.join("sub/file")).unwrap();
+    assert!(plan.verify_trees(&capture, &trees).is_err());
+}
