@@ -466,6 +466,32 @@ def test_superseded_watch_snapshot_without_fresh_ack_keeps_recording(
     native.assert_called_once()
 
 
+@pytest.mark.parametrize("event", ["PreToolUse", "UserPromptSubmit"])
+def test_legacy_watch_continuation_requires_matching_event(
+    worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str
+) -> None:
+    monkeypatch.setattr(worker, "_native_policy_snapshot", Mock(return_value=None))
+    monkeypatch.setattr(review, "native_review_retry_decision", Mock(return_value=None))
+    monkeypatch.setattr(
+        worker,
+        "_review_native_edge_with_snapshot",
+        Mock(
+            side_effect=review.NativePolicyBindingRefreshError(
+                review.SNAPSHOT_NOT_CURRENT_ERROR, 3, recording_only=True
+            )
+        ),
+    )
+    reply = {"event_name": event, "response": {"policy_action": "block"}}
+    monkeypatch.setattr(evidence, "native_unavailable_event_response", Mock(return_value=reply))
+    recording_only = Mock(return_value={"policy_action": "warn"})
+    monkeypatch.setattr(evidence, "native_render_recording_only_pre_tool", recording_only)
+
+    response = _pre_tool_call(worker, tmp_path, {"generation": 3, "mode": "observe"})
+
+    assert response["policy_action"] == ("warn" if event == "PreToolUse" else "block")
+    assert recording_only.call_count == int(event == "PreToolUse")
+
+
 def test_superseded_watch_snapshot_blocks_if_both_renderers_miss(
     worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

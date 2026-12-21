@@ -55,6 +55,7 @@ _DEFAULTS: Final = _CONTRACT["defaults"]
 _EVENT_KINDS: Final = _CONTRACT["events"]
 _EVENT_PREFIX_KINDS: Final = _CONTRACT["event_prefixes"]
 _ENVELOPES: Final = _CONTRACT["envelopes"]
+CLI_FAILURE_DELIVERY: Final = _CONTRACT["cli_failure_delivery"]
 CLI_BRIDGE_OUTAGE: Final[dict[str, str]] = _CONTRACT["cli_bridge_outage"]
 CLI_DOCUMENT_PAUSE_STATUS: Final[dict[str, dict[str, int]]] = _CONTRACT["cli_document_pause_status"]
 

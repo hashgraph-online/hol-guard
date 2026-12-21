@@ -110,6 +110,11 @@
       "admission_events": ["PreToolUse", "UserPromptSubmit"],
       "post_tool_error": "native_policy_snapshot_not_current",
       "watch_continue": ["native_policy_snapshot_not_current"],
+      "watch_delivery": {
+        "native_policy_snapshot_not_current": {
+          "PreToolUse": [null, "Watch recorded this action without stopping it."]
+        }
+      },
       "modes": {
         "native_policy_snapshot_not_current": "any_acknowledged",
         "native_command_control_authority_not_current": "enforce",
@@ -148,6 +153,19 @@
     "openclaw": "render_failure",
     "qoder": "render_failure",
     "zcode": "render_failure"
+  },
+  "cli_failure_delivery": {
+    "bridges": {
+      "block_stderr": ["stderr", "HOL Guard blocked this action."],
+      "block_document": ["document", "HOL Guard blocked this action."],
+      "render_failure": ["document", "HOL Guard could not complete a trusted hook decision. Retry or repair Guard from a terminal."]
+    },
+    "stderr": {
+      "pre_tool": ["$reason", 2],
+      "permission": ["$reason", 2],
+      "prompt": ["$reason", 2],
+      "lifecycle": ["", 0]
+    }
   },
   "cli_document_pause_status": {
     "*": {"*": 1},

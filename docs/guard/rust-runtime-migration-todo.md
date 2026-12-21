@@ -22,6 +22,7 @@ Deliver the remaining work in [PR #10628](https://github.com/hashgraph-online/ho
 - [x] Use Rust workspace composition for older publishers and store schemas. Pass observed choices to the verified composer without loading workspace files in Python. Keep the original Pi vectors as fixed parity evidence after retiring the obsolete recorder.
 - [x] Select signed Watch deadlines in the Rust workspace composer. Require the selected or bundled composer to supply the final deadlines before publication. Keep the earlier Python encoder only in compatibility fixtures.
 - [ ] Verify posture retirement and publication on the final mixed-version package. A posture change must retire the old Watch generation even if the new sidecar is never written.
+- [x] Project the Watch event, rejected binding and recording posture together in Rust. Preserve the earlier runtime's refresh fields and require a native response before continuing.
 - [x] Move publication retry and resident revival planning into Rust. The installed Rust helper handles recovery and renewal when an earlier runtime is selected. The publisher releases the failed attempt's readiness lease before requesting a plan and discards results invalidated by a newer attempt. Without a plan it schedules a short poll and leaves the resident alone.
 - [x] Require a Rust plan to provide the mode for a replacement policy binding. If an earlier resident omits the mode, the verified Rust planner can answer within the original deadline. A missing or unknown mode cannot authorize a refresh.
 - [x] Verify complete missing-worker responses on the combined wheel with both current and earlier runtime selection. Both matched the current standalone responses for a restricted structured destination and an unaffected harness.
@@ -45,6 +46,7 @@ Deliver the remaining work in [PR #10628](https://github.com/hashgraph-online/ho
 - [x] Require Rust-rendered removal reports at dispatch. Use the verified bundled controller if the selected executable lacks the rendered-report contract. A malformed reply may trigger read-only receipt recovery and cannot trigger another removal.
 - [x] Exercise bundled removal against the previous installed macOS resident, which predates removal receipts. The Rust controller obtained its own locks, preserved the user hook and original backup, and left the resident selected. The installed CLI preview preserved input and an unattended removal was refused. A separate terminal test exercised the verified Rust prompt.
 - [x] Keep tentative and verified backup paths separate through removal reporting. Rust may display a tentative location only for an unconfirmed outcome without a verified directory.
+- [x] Package the Rust removal reports and CLI failure delivery rules for runtime outages. Distinguish failure before dispatch from unknown results after dispatch.
 - [ ] Verify the full interactive removal CLI through the configured approval gate on the final packaged upgrade.
 - [x] Remove Python fallbacks for creating and opening private Codex repair requests, binding verifier dependencies, and reconstructing reviewed inverse plans. An earlier selected runtime uses the manifest-verified Rust helper if it lacks an operation.
 - [ ] Retire Python hook implementations only after the native path preserves supported upgrades. Prove both new installations and mixed-version upgrades through the normal entry points.
@@ -93,6 +95,13 @@ The remaining production paths to verify and retire in this pull request are:
 The semantic call-graph gate follows explicit imports into repository hook
 helpers, including compatibility modules. Verify worker mixins, callback
 dispatch, and package entry points separately through source and installed tests.
+
+The Apple Silicon wheel at `0ac832f8a3` passed 119 focused tests. All 1,294
+Guard modules matched source. All 27 contract routes used the resident.
+Evidence stayed ordered across restart and shutdown. The earlier resident
+remained selected through six handoffs, both refresh modes and removal
+recovery. The new generation ignored the old Watch sidecar before its
+replacement was written. Coverage shard 82 passed on that commit.
 
 Both packaged Windows daemon checks at `0760d208c4` passed bootstrap,
 restart and repair. A separate process could not acquire the readiness

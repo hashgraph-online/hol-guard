@@ -44,17 +44,9 @@ def _run_controller(
             },
         )
     except (OSError, RuntimeError, ValueError, TypeError):
-        return unavailable_report(
-            plans,
-            detail="native hook removal request could not be prepared",
-            reason="native_hook_removal_preparation_failed",
-        )
+        return unavailable_report(plans, "prepare")
     if request is None:
-        return unavailable_report(
-            plans,
-            detail="native hook removal request exceeds the size limit",
-            reason="native_hook_removal_request_too_large",
-        )
+        return unavailable_report(plans, "size")
 
     dispatched = False
 
@@ -67,11 +59,7 @@ def _run_controller(
         report = _controller_report(answer)
     except (OSError, RuntimeError, ValueError):
         if not dispatched:
-            return unavailable_report(
-                plans,
-                detail="native hook removal controller refused the request before launch",
-                reason="native_hook_removal_not_dispatched",
-            )
+            return unavailable_report(plans, "launch")
         return _recover_unconfirmed(controller, plans)
     acknowledgement = answer.get("acknowledgement")
     if isinstance(acknowledgement, str):
@@ -91,16 +79,7 @@ def _recover_unconfirmed(
             return recovered
     except (OSError, RuntimeError, ValueError):
         pass
-    return {
-        **unavailable_report(
-            plans, detail="native hook removal result could not be confirmed", outcome_unconfirmed=True
-        ),
-        "outcome_unconfirmed": True,
-        "possible_backup_dir": None,
-        "removed_hook_count": None,
-        "affected_harness_count": None,
-        "remaining": None,
-    }
+    return unavailable_report(plans, "unconfirmed")
 
 
 def _controller_report(answer: dict[str, object]) -> dict[str, object]:
@@ -121,9 +100,5 @@ def run_native_workflow(
     rows = [{"harness": plan.harness, "hook_count": plan.hook_count, "reasons": plan.reasons} for plan in plans]
     workflow: dict[str, object] = {"targets": rows, "stamp": stamp, "now": now, "source": store.guard_source}
     if not supports_removal_controller():
-        return unavailable_report(
-            plans,
-            detail="native hook removal controller unavailable; update Guard and retry",
-            reason="native_hook_removal_controller_unavailable",
-        )
+        return unavailable_report(plans, "controller")
     return _run_controller(context, plans, workflow, uuid4().hex)

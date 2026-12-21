@@ -207,6 +207,14 @@ fn answer(request: &Request) -> Result<Value, String> {
             backup::finalize(request)
         }
         _ if request.has_backup_fields() => Err(invalid()),
+        "offline-reports"
+            if request.path.is_none()
+                && request.candidates.is_empty()
+                && request.roots.is_empty()
+                && !request.dry_run =>
+        {
+            Ok(plan::preflight::offline_reports())
+        }
         "render-summary" => summary::answer(request),
         "control" => control::answer(request),
         "run-workflow" | "run-workflow-local" | "recover-workflow"

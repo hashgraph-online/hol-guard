@@ -138,7 +138,7 @@ def _record_unavailable_native(
     event_name: str,
     reason_code: str,
     guard_home: Path,
-    watch_continue: bool = False,
+    watch_reason: str | None = None,
     deadline: float | None = None,
     reason: str | None = None,
     structured_outage: StructuredOutage | None = None,
@@ -162,7 +162,7 @@ def _record_unavailable_native(
             include_structured_outage=include_structured_outage,
             workspace=structured_outage.workspace if include_structured_outage and structured_outage else None,
             reason_code=reason_code,
-            watch_continue=watch_continue and event_name == "PreToolUse",
+            watch_continue=watch_reason is not None,
             **reason_fields,
         )
     except (OSError, RuntimeError, TypeError, ValueError):
@@ -196,9 +196,10 @@ def _record_unavailable_native(
         )
     rust_watch_continue = native.get("watch_continue") is True if isinstance(native, dict) else False
     if (
-        watch_continue
-        and event_name == "PreToolUse"
+        watch_reason is not None
         and isinstance(native_response, Mapping)
+        and native is not None
+        and native.get("event_name") == event_name
         and not rust_watch_continue
     ):
         # Only a superseded Watch snapshot (resident reachable) keeps recording,
@@ -208,7 +209,7 @@ def _record_unavailable_native(
             native_render_recording_only_pre_tool(
                 harness,
                 reason_code=reason_code,
-                reason="Watch recorded this action without stopping it.",
+                reason=watch_reason,
                 guard_home=guard_home,
                 deadline=deadline,
             )

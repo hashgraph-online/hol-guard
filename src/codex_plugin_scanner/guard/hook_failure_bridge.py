@@ -16,11 +16,10 @@ def outage_stderr_failure(event_name: str) -> tuple[str, str, int]:
     agent from stopping.
     """
 
-    from .hook_review.hook_fail_closed import fail_closed_event_kind
+    from .hook_review.hook_fail_closed import CLI_FAILURE_DELIVERY, fail_closed_event_kind
 
-    if fail_closed_event_kind(event_name) in {"pre_tool", "permission", "prompt"}:
-        return "", RUNTIME_MISSING, 2
-    return "", "", 0
+    message, code = CLI_FAILURE_DELIVERY["stderr"][fail_closed_event_kind(event_name)]
+    return "", message.replace("$reason", RUNTIME_MISSING), code
 
 
 def native_hook_failure(

@@ -275,6 +275,13 @@ fn unavailable_event_watch_continue_is_rendered_by_rust() {
         document["response"]["reason_code"],
         "native_command_control_binding_unavailable"
     );
+
+    req.cli.as_mut().unwrap()["payload"]["hook_event_name"] = json!("UserPromptSubmit");
+    let response = decode(evaluate_hook_render_request(&req).expect("encoded"));
+    let document = &response.payload.expect("payload")["response"];
+    assert_eq!(document["event_name"], "UserPromptSubmit");
+    assert_eq!(document["watch_continue"], false);
+    assert_ne!(document["response"]["decision"], "allow");
 }
 
 #[test]

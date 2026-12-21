@@ -120,10 +120,17 @@ pub(crate) fn refresh_plan() -> Value {
         "admission_events": ADMISSION_EVENTS,
         "post_tool_error": SNAPSHOT_NOT_CURRENT_ERROR,
         "watch_continue": [SNAPSHOT_NOT_CURRENT_ERROR],
+        "watch_delivery": {
+            (SNAPSHOT_NOT_CURRENT_ERROR): {
+                "PreToolUse": [null, WATCH_REASON],
+            }
+        },
         "modes": modes,
         "accepted": accepted,
     })
 }
+
+pub(crate) const WATCH_REASON: &str = "Watch recorded this action without stopping it.";
 
 fn review_retry_decision(
     request: &HookPolicyFenceWindowRequestV1,

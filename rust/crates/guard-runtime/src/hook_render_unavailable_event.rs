@@ -39,6 +39,7 @@ enum Request {
 enum ProjectionRequest {
     StructuredDeliveryPlan {},
     ReviewRefreshPlan {},
+    CliFailureDelivery {},
 }
 
 /// Project the table packaged for a worker which cannot reach either renderer.
@@ -118,6 +119,9 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
         .map_err(|_| "hook_unavailable_event_request_invalid")?
     {
         Request::Event(event) => event,
+        Request::Projection(ProjectionRequest::CliFailureDelivery {}) => {
+            return Ok(crate::hook_failure_op::offline_delivery());
+        }
         Request::Projection(ProjectionRequest::ReviewRefreshPlan {}) => {
             return Ok(crate::hook_policy_fence_window_op::refresh_plan());
         }
@@ -326,7 +330,7 @@ pub(super) fn render(
         ("response".to_owned(), response),
         (
             "watch_continue".to_owned(),
-            Value::Bool(params.get("watch_continue") == Some(&Value::Bool(true))),
+            Value::Bool(watch_continues(event, params)),
         ),
         (
             "activity_recorded".to_owned(),
@@ -350,6 +354,10 @@ fn unavailable_code(event: &str) -> &'static str {
     }
 }
 
+fn watch_continues(event: &str, params: &Map<String, Value>) -> bool {
+    event == "PreToolUse" && params.get("watch_continue") == Some(&Value::Bool(true))
+}
+
 fn response(
     harness: &str,
     event: &str,
@@ -371,7 +379,7 @@ fn response(
             _ => {}
         }
     }
-    if event == "PreToolUse" && params.get("watch_continue") == Some(&Value::Bool(true)) {
+    if watch_continues(event, params) {
         let reason_code = params
             .get("reason_code")
             .and_then(Value::as_str)
@@ -380,7 +388,7 @@ fn response(
             guard_command::hook_responses::recording_only_pre_tool(
                 harness,
                 reason_code,
-                "Watch recorded this action without stopping it.",
+                crate::hook_policy_fence_window_op::WATCH_REASON,
             ),
         ));
     }

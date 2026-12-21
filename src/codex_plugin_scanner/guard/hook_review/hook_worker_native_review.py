@@ -285,7 +285,9 @@ def review_native_edge(
                     guard_home=guard_home,
                     # Control-binding failures only refresh enforce bindings and
                     # stay blocking; a superseded Watch snapshot keeps recording.
-                    watch_continue=error.code in _REFRESH["watch_continue"] and error.recording_only,
+                    watch_reason=_REFRESH["watch_delivery"]
+                    .get(error.code, {})
+                    .get(event_name, (None, None))[int(error.recording_only)],
                     deadline=deadline,
                 )
                 response["native_failure_code"] = error.code

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import TYPE_CHECKING
 
 from . import hook_removal
@@ -42,39 +43,16 @@ def prepare_removal(
         preview = [] if supports_removal_preflight() else hook_removal._plan_hook_removal(context, harnesses, active)
         if not preview:
             preview = hook_removal._unavailable_plans(harnesses, active)
-        return preview, {
-            "dry_run": True,
-            "status": "planned" if preview else "nothing_to_remove",
-            "harnesses": [plan.to_dict() for plan in preview],
-            "reinstall_command": hook_removal.REINSTALL_COMMAND,
-            "removed_hook_count": 0,
-        }
+        return preview, {**hook_removal._OFFLINE["preview"], "harnesses": [plan.to_dict() for plan in preview]}
 
 
-def unavailable_report(
-    plans: list[hook_removal.HarnessPlan],
-    *,
-    detail: str = "native hook removal plan unavailable",
-    reason: str | None = None,
-    outcome_unconfirmed: bool = False,
-) -> dict[str, object]:
+def unavailable_report(plans: list[hook_removal.HarnessPlan], failure: str = "scan") -> dict[str, object]:
+    """Attach only observed target fields to the Rust controller's offline reply."""
+    contract = hook_removal._OFFLINE
+    template = contract["failures"][failure]
     return {
-        "dry_run": False,
-        "reinstall_command": hook_removal.REINSTALL_COMMAND,
-        "status": "partial",
-        "harnesses": [
-            {
-                "harness": plan.harness,
-                "reasons": list(plan.reasons),
-                "adapter_uninstall": "error" if outcome_unconfirmed else "skipped",
-                "backup_error": detail,
-            }
-            for plan in plans
-        ],
-        "removed_hook_count": 0,
-        "backup_dir": None,
-        **({"reason": reason} if reason is not None else {}),
-        "backups": [],
+        **deepcopy(contract["partial"]),
+        "harnesses": [{"harness": plan.harness, "reasons": list(plan.reasons), **template["row"]} for plan in plans],
         "remaining": [{"harness": plan.harness, "path": "", "hook_count": plan.hook_count} for plan in plans],
-        "affected_harness_count": 0,
+        **deepcopy(template["report"]),
     }

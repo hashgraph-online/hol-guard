@@ -58,6 +58,8 @@ Deliver the remaining hook cutover in [PR #10628](https://github.com/hashgraph-o
 
 The Rust failure renderer selects prompt guidance separately from tool refusal text. A previous resident may reject the extended request. Only a bound invalid-request response permits a legacy retry within the original deadline. An unavailable renderer must still leave a fixed refusal.
 
+Package Rust's CLI delivery rules and removal failure reports with the wheel. If the controller may have started, an unanswered request leaves removal counts unknown until receipt recovery succeeds. Only a superseded recording-only binding can request a Watch continuation for a pre-tool event. It still requires a native reply.
+
 Rust selects notice delivery, live waiting or ordinary queueing for the answering harness. The client strips the negotiated option before forwarding the request. For older clients, the verified helper receives only the harness. Preserve the native write reserve before and after reading notice key material.
 
 When an approval is already queued, completing its reply must never enqueue it again. Rust selects the connector wording on readback and attaches transition observations to settled replies. The compatibility helper receives only the relevant stamp. Its reply cannot change the decision or approval link. A missing helper leaves the original verdict in force.

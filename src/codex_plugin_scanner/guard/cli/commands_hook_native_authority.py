@@ -14,7 +14,13 @@ from typing import Any, TextIO
 from ..harness_context import HarnessContext
 from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, unverified_environment
 from ..hook_failure_bridge import native_hook_failure, native_stderr_hook_failure, outage_stderr_failure
-from ..hook_review.hook_fail_closed import CLI_BRIDGE_OUTAGE, CLI_DOCUMENT_PAUSE_STATUS, fail_closed_response
+from ..hook_review.hook_fail_closed import (
+    CLI_BRIDGE_OUTAGE,
+    CLI_DOCUMENT_PAUSE_STATUS,
+    CLI_FAILURE_DELIVERY,
+    RENDER_UNAVAILABLE_REASON_CODE,
+    fail_closed_response,
+)
 from ..hook_review.hook_worker import HookWorker
 from ..native_hook_availability import (
     availability_harness_response,
@@ -34,8 +40,6 @@ from .commands_support_runtime_resolution import _canonical_harness_name
 
 _DIAGNOSTIC_DRAIN_TIMEOUT_SECONDS = 0.25
 
-_RENDER_FAILURE_REASON = "HOL Guard could not complete a trusted hook decision. Retry or repair Guard from a terminal."
-_BRIDGE_BLOCK_REASON = "HOL Guard blocked this action."
 # What writing a finished answer is allowed to take when the review itself has
 # already used the hook's whole budget.
 _DELIVERY_BUDGET_SECONDS = 1.0
@@ -127,15 +131,10 @@ def _bridge_hook_output(
         statuses = CLI_DOCUMENT_PAUSE_STATUS.get(canonical, CLI_DOCUMENT_PAUSE_STATUS["*"])
         code = statuses.get(event_name, statuses["*"]) if pauses else 0
         return json.dumps(fallback, ensure_ascii=True, separators=(",", ":")), "", code
-    if mode == "block_stderr":
-        return native_stderr_hook_failure(canonical, event_name, _BRIDGE_BLOCK_REASON, deadline=deadline)
-    return _failure_output(
-        canonical,
-        event_name,
-        _BRIDGE_BLOCK_REASON if mode == "block_document" else _RENDER_FAILURE_REASON,
-        deadline=deadline,
-        reason_code="native_hook_render_unavailable",
-    )
+    channel, reason = CLI_FAILURE_DELIVERY["bridges"][mode]
+    if channel == "stderr":
+        return native_stderr_hook_failure(canonical, event_name, reason, deadline=deadline)
+    return _failure_output(canonical, event_name, reason, deadline=deadline, reason_code=RENDER_UNAVAILABLE_REASON_CODE)
 
 
 def _record_native_hook_exception(guard_home: Path, *, harness: str, event_name: str) -> None:

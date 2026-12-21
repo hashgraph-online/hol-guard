@@ -87,17 +87,12 @@ pub(crate) fn cli_delivery_failure(
     response_empty: bool,
     named_home: bool,
 ) -> Map<String, Value> {
-    let (stdout, stderr, exit_code) = match cli_bridge_outage(harness) {
-        Some("block_stderr") => {
-            let (stderr, exit_code) = stderr_failure(event_name, BRIDGE_BLOCK_REASON);
+    let (stdout, stderr, exit_code) = match cli_bridge_outage(harness).map(bridge_failure) {
+        Some(("stderr", reason)) => {
+            let (stderr, exit_code) = stderr_failure(event_name, reason);
             (String::new(), stderr, exit_code)
         }
-        Some(mode) => {
-            let reason = if mode == "block_document" {
-                BRIDGE_BLOCK_REASON
-            } else {
-                RENDER_FAILURE_REASON
-            };
+        Some((_, reason)) => {
             let (stdout, exit_code) = failure(
                 harness,
                 event_name,
@@ -113,6 +108,39 @@ pub(crate) fn cli_delivery_failure(
         ("stderr".to_owned(), json!(stderr)),
         ("exit_code".to_owned(), json!(exit_code)),
     ])
+}
+
+fn bridge_failure(mode: &str) -> (&'static str, &'static str) {
+    match mode {
+        "block_stderr" => ("stderr", BRIDGE_BLOCK_REASON),
+        "block_document" => ("document", BRIDGE_BLOCK_REASON),
+        _ => ("document", RENDER_FAILURE_REASON),
+    }
+}
+
+/// Frozen launchers may have no remaining budget for a renderer. Project
+/// their final transport and the exact stderr exit status from the live rules.
+pub(crate) fn offline_delivery() -> Value {
+    let mut bridges = Map::new();
+    for mode in contract()["cli_bridge_outage"]
+        .as_object()
+        .expect("bridge outage table")
+        .values()
+    {
+        let mode = mode.as_str().expect("bridge mode");
+        bridges.insert(mode.to_owned(), json!(bridge_failure(mode)));
+    }
+    let mut stderr = Map::new();
+    for event in [
+        "PreToolUse",
+        "PermissionRequest",
+        "UserPromptSubmit",
+        "Stop",
+    ] {
+        let kind = guard_command::hook_responses::fail_closed::event_kind(event);
+        stderr.insert(kind.to_owned(), json!(stderr_failure(event, "$reason")));
+    }
+    json!({"bridges": bridges, "stderr": stderr})
 }
 
 fn cli_document_failure(
