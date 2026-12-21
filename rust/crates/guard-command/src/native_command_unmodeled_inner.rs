@@ -155,14 +155,16 @@ pub(super) fn without_leading_comments(text: &str) -> &str {
 /// any. They only say where output goes, so the command they leave is what
 /// the shell runs: `ssh web-1 'bash -s' < run.sh > out.txt` left unmodelled
 /// matched no rule, while `ssh web-1 'bash -s' < run.sh` matched the rule for
-/// a remote shell fed from standard input.
+/// a remote shell fed from standard input. Only a single command is read
+/// this way: each command of a script of several is read on its own by the
+/// piece reader, so the redirects stay with the command that has them.
 fn without_output(command: &CanonicalCommandV1, source: &str) -> Option<CanonicalCommandV1> {
     let kept = super::redirections::without_output_redirections(source);
     let kept = kept.trim();
     if kept == source.trim() {
         return None;
     }
-    exact_model(command, kept)
+    exact_model(command, kept).filter(|model| model.segments.len() == 1)
 }
 
 fn exact_model(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
