@@ -1256,6 +1256,7 @@
       "src/restricted_pytest/workspace_profile_control.rs",
       "src/restricted_pytest/workspace_profile_links.rs",
       "src/restricted_pytest/workspace_profile_links_names.rs",
+      "src/restricted_pytest/workspace_profile_links_walk.rs",
       "src/reviewed_invocation_bindings.rs",
       "src/runtime_read_paths.rs",
       "src/safe_decode/codecs.rs",

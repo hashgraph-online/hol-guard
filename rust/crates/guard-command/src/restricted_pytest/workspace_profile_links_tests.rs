@@ -249,7 +249,7 @@ fn a_directory_removed_while_the_search_runs_is_passed_over() {
         fs::write(churn.join(format!("d{index}/file.txt")), "x\n").unwrap();
     }
     let mut cleared = false;
-    let walked = walk(&churn, BOUNDS, |path, _, _| {
+    let walked = walk(&churn, BOUNDS, &|_, _| false, |path, _, _| {
         if cleared {
             return;
         }
@@ -263,14 +263,15 @@ fn a_directory_removed_while_the_search_runs_is_passed_over() {
         }
     });
     assert!(cleared);
-    assert!(walked.is_ok(), "{:?}", walked.err().map(|e| e.reason_code));
+    // Passed over, but reported: the caller looks again.
+    assert_eq!(walked.map_err(|e| e.reason_code), Ok(false));
 }
 
 #[test]
 fn a_protected_file_removed_while_the_search_runs_is_gone() {
     let (_guard, root) = workspace();
     let mut stats = Vec::new();
-    walk(&root, BOUNDS, |path, relative, entry| {
+    walk(&root, BOUNDS, &|_, _| false, |path, relative, entry| {
         if relative == ".env" {
             fs::remove_file(path).unwrap();
             stats.push(matches!((entry.metadata)(), Stat::Gone));
@@ -287,7 +288,7 @@ fn a_protected_file_removed_while_the_search_runs_is_gone() {
 fn a_root_the_walk_cannot_read_still_refuses() {
     let (_guard, root) = workspace();
     let missing = root.join("never-created");
-    let error = walk(&missing, BOUNDS, |_, _, _| {}).unwrap_err();
+    let error = walk(&missing, BOUNDS, &|_, _| false, |_, _, _| {}).unwrap_err();
     assert_eq!(error.reason_code, LINKED_PROTECTED_REASON_CODE);
 }
 
