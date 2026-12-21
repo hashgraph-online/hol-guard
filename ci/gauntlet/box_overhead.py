@@ -125,7 +125,10 @@ def no_box_report(platform: str) -> dict[str, Any]:
 
 def render(report: dict[str, Any]) -> str:
     if report.get("box") == "none":
-        return f"### Box entry overhead on {report['platform']}\n\nNo box: this platform has no workspace-write box yet, so there is no overhead to time.\n"
+        return (
+            f"### Box entry overhead on {report['platform']}\n\n"
+            "No box: this platform has no workspace-write box yet, so there is no overhead to time.\n"
+        )
     lines = [
         f"### Box entry overhead on {report['platform']}",
         "",

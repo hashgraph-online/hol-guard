@@ -105,3 +105,21 @@ def rank_stages(cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
     ranked.sort(key=lambda row: (row["p50_ms"] is None, -(row["p50_ms"] or 0.0), row["stage"]))
     return ranked
+
+
+def describe_store(guard_home: Path) -> str:
+    """One diagnostic line: whether the store exists and how many events of each name it holds."""
+    store = guard_home / STORE_FILE
+    if store.is_symlink() or not store.is_file():
+        return "store=missing"
+    try:
+        connection = sqlite3.connect(f"file:{store}?mode=ro", uri=True, timeout=1.0)
+        try:
+            counts = connection.execute(
+                "select event_name, count(*) from guard_events group by event_name order by 2 desc limit 12"
+            ).fetchall()
+        finally:
+            connection.close()
+    except sqlite3.Error as error:
+        return f"store=unreadable {type(error).__name__}"
+    return "store=ok " + ", ".join(f"{name}:{count}" for name, count in counts)

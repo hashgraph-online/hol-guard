@@ -9,6 +9,7 @@ issued, which is the reference a scripted run is compared against.
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -30,11 +31,15 @@ def scripted_environment(private: Path, commands: tuple[str, ...], *, hooks: boo
     """Write the case's plan into its private evidence and name it to the stand-in."""
     plan = private / PLAN_NAME
     plan.write_text(json.dumps({"commands": list(commands)}, ensure_ascii=False), encoding="utf-8")
-    return {
+    environment = {
         "GAUNTLET_SCRIPTED_PLAN": str(plan),
         "GAUNTLET_SCRIPTED_RECORD": str(private / RECORD_NAME),
         "GAUNTLET_SCRIPTED_HOOKS": "on" if hooks else "off",
     }
+    if os.environ.get("GAUNTLET_SCRIPTED_SINK_LOG"):
+        # A diagnostic file the operator named, outside the lane's record (scripted_agent.log_sink_failure).
+        environment["GAUNTLET_SCRIPTED_SINK_LOG"] = os.environ["GAUNTLET_SCRIPTED_SINK_LOG"]
+    return environment
 
 
 def scripted_command(command: list[str], launch: list[str]) -> list[str]:
