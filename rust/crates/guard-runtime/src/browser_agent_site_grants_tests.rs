@@ -30,12 +30,39 @@ fn selector(driver: &str, part: &str) -> String {
     format!("{SITE_GRANT_PREFIX}{driver}:{part}")
 }
 
+/// A routine call's selectors on the relay route: its session grant, and beside it a site grant
+/// no test saves.
+fn routine() -> Vec<String> {
+    vec![selector("relay", SITE), selector("relay", "site:o0")]
+}
+
+#[test]
+fn a_call_in_the_users_own_browser_takes_no_grant_from_another_driver() {
+    // Only session grants are offered to a call in a shared or remote-debugging profile.
+    let connection = store();
+    let allow = |part: &str| {
+        save(
+            &connection,
+            "codex",
+            &selector("isolated", part),
+            "allow",
+            "approval-gate",
+        );
+    };
+    allow(SITE);
+    assert!(elsewhere(&connection, "codex", &[selector("shared", SITE)]).is_empty());
+    let read = "session:s1:read:o1";
+    allow(read);
+    assert!(elsewhere(&connection, "codex", &[selector("shared", read)]).is_empty());
+    assert_eq!(elsewhere(&connection, "codex", &routine()).len(), 1);
+}
+
 #[test]
 fn a_grant_saved_on_another_route_is_found_for_the_same_agent_and_site() {
     let connection = store();
     let hooked = selector("hook", SITE);
     save(&connection, "codex", &hooked, "allow", "approval-gate");
-    let call = [selector("relay", SITE)];
+    let call = routine();
     assert_eq!(
         elsewhere(&connection, "codex", &call),
         std::slice::from_ref(&hooked)
@@ -90,7 +117,7 @@ fn only_an_equal_grant_of_this_agent_is_found() {
         "allow",
         "approval-gate",
     );
-    assert!(elsewhere(&connection, "codex", &[selector("relay", SITE)]).is_empty());
+    assert!(elsewhere(&connection, "codex", &routine()).is_empty());
     assert!(elsewhere(&connection, "codex", &[]).is_empty());
     assert!(elsewhere(
         &connection,
@@ -106,7 +133,7 @@ fn a_grant_of_a_driver_whose_tools_changed_is_not_found() {
     let key = "driver-key";
     let epoch = |epoch: i64| selector(&driver_identity_hash(key, epoch), SITE);
     save(&connection, "codex", &epoch(0), "allow", "approval-gate");
-    let call = [selector("relay", SITE)];
+    let call = routine();
     let changed = |to: i64| {
         connection
             .execute(
@@ -129,7 +156,7 @@ fn a_grant_of_a_driver_whose_tools_changed_is_not_found() {
 #[test]
 fn a_store_that_cannot_be_read_finds_nothing() {
     let empty = Connection::open_in_memory().expect("store");
-    let call = [selector("relay", SITE)];
+    let call = routine();
     assert!(elsewhere(&empty, "codex", &call).is_empty());
     let asked = need("codex", &call).expect("need");
     assert_eq!(answer(None, None, &asked), Some(json!({"selectors": []})));
@@ -144,7 +171,7 @@ fn one_call_tries_a_bounded_number_of_grants() {
         let saved = selector(&format!("driver-{driver}"), SITE);
         save(&connection, "codex", &saved, "allow", "approval-gate");
     }
-    let found = elsewhere(&connection, "codex", &[selector("relay", SITE)]);
+    let found = elsewhere(&connection, "codex", &routine());
     assert_eq!(found.len(), MAX_GRANTS);
     assert_eq!(
         found[0],
@@ -168,10 +195,7 @@ fn expired_grants_do_not_push_out_a_live_one() {
             )
             .expect("expired");
     }
-    assert_eq!(
-        elsewhere(&connection, "codex", &[selector("relay", SITE)]),
-        [live]
-    );
+    assert_eq!(elsewhere(&connection, "codex", &routine()), [live]);
 }
 
 #[test]
@@ -183,8 +207,5 @@ fn newer_grants_for_other_sites_do_not_hide_a_matching_one() {
         let other = selector("hook", &format!("session:s1:site:other-{site}"));
         save(&connection, "codex", &other, "allow", "approval-gate");
     }
-    assert_eq!(
-        elsewhere(&connection, "codex", &[selector("relay", SITE)]),
-        [matching]
-    );
+    assert_eq!(elsewhere(&connection, "codex", &routine()), [matching]);
 }

@@ -12,10 +12,12 @@
 //! Why that is safe:
 //!
 //! - The selectors searched for are the ones the call may already use. The grant tier, the hard
-//!   exclusions and the profile checks ran before any selector was built, so a call that drives
-//!   the user's own browser still reaches only a grant for this session.
-//! - The site part names the site, and where it applies the session, category, verb and profile.
-//!   All of it must be equal.
+//!   exclusions and the profile checks ran before any selector was built.
+//! - The site part names the site, and where it applies the session, category and verb; only a
+//!   durable `site-verb` part names the profile mode. All of it must be equal.
+//! - The site part of a `session-site` grant names no profile. A call that drives the user's own
+//!   browser is offered only those, so it takes no grant from another driver: a grant given in a
+//!   separate profile never answers a call in the signed-in one.
 //! - The grant must be for this harness. Another agent's grant is never found.
 //! - A grant filed under a driver identity that a schema change retired is never found.
 //! - Site blocks and provider answers are checked as they are for any other grant.
@@ -39,6 +41,9 @@ const MAX_GRANTS: usize = 4;
 const MAX_SCANNED_ROWS: i64 = 8192;
 /// The most schema changes of one driver whose retired identities are worked out.
 const MAX_EPOCHS: i64 = 256;
+
+/// How the site part of a `session-site` selector starts.
+const SESSION_PART: &str = "session:";
 
 /// The site part of a site selector, after the driver identity.
 fn site_part(selector: &str) -> Option<(&str, &str)> {
@@ -104,7 +109,10 @@ pub(crate) fn elsewhere(
         .iter()
         .filter_map(|selector| site_part(selector).map(|(_, part)| part))
         .collect();
-    if parts.is_empty() {
+    // A call offered only grants for this session runs in a shared or remote-debugging profile
+    // (`browser_grant_eligibility.rs`). The site part names no profile, so a grant given to
+    // another driver, which may run a separate profile, never answers it.
+    if parts.iter().all(|part| part.starts_with(SESSION_PART)) {
         return Vec::new();
     }
     let own: HashSet<&str> = selectors.iter().map(String::as_str).collect();
