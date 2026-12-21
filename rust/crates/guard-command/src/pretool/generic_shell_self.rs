@@ -16,6 +16,10 @@ use crate::browser_guard_origin::{current_guard_home, is_guard_origin};
 
 #[path = "generic_shell_heredoc.rs"]
 mod heredoc;
+#[path = "generic_shell_nested.rs"]
+mod nested;
+
+use nested::{nested_command, runs_interpreter, NESTING_DEPTH};
 
 /// The scheme HOL Guard Desktop registers for its request links.
 pub(crate) const DESKTOP_LINK_SCHEME: &str = "hol-guard-desktop";
@@ -56,27 +60,29 @@ const OPENERS: &[&str] = &[
 ];
 
 /// Words that run the program after them.
-const PREFIXES: &[&str] = &["command", "env", "exec", "nohup", "sudo", "time"];
+pub(super) const PREFIXES: &[&str] = &["command", "env", "exec", "nohup", "sudo", "time"];
 
 /// Whether `command` opens or fetches one of Guard's own surfaces.
 pub(super) fn opens_guard_surface(command: &str) -> bool {
     let homes = guard_homes();
-    // A command that names the Desktop scheme and hands an opener a variable cannot be told
-    // apart from one that opens the link through it, so it counts as opening it.
+    // A command that names the Desktop scheme and hands an opener a variable, or runs an
+    // interpreter, cannot be told apart from one that opens the link through it, so it counts
+    // as opening it.
     let names_scheme = command
         .replace(['\'', '"', '\\'], "")
         .to_ascii_lowercase()
         .contains(&format!("{DESKTOP_LINK_SCHEME}:"));
     segments(command).iter().any(|words| {
-        opener(words).is_some_and(|program| {
-            let mut operands = operands(&program, words);
-            operands.any(|word| {
-                (names_scheme && word.contains('$'))
-                    || addresses(word)
-                        .iter()
-                        .any(|address| guard_surface(address, &homes))
+        (names_scheme && runs_interpreter(words))
+            || opener(words).is_some_and(|program| {
+                let mut operands = operands(&program, words);
+                operands.any(|word| {
+                    (names_scheme && word.contains('$'))
+                        || addresses(word)
+                            .iter()
+                            .any(|address| guard_surface(address, &homes))
+                })
             })
-        })
     })
 }
 
@@ -181,124 +187,6 @@ fn segments(command: &str) -> Vec<Vec<String>> {
     segments
 }
 
-/// How many commands inside commands are read.
-const NESTING_DEPTH: usize = 4;
-
-/// The shells whose `-c` runs the text that follows as a command.
-const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh"];
-
-/// The text `words` runs as a command of its own, if any: the string of `env -S`
-/// (`--split-string`), the words after `eval`, or the text after a shell's `-c`. The program is
-/// found after assignments, [`PREFIXES`] and their options, and an `env` that runs another
-/// prefix or program is followed into it. A program that only reads its words, such as
-/// `printf`, runs nothing.
-fn nested_command(words: &[String]) -> Option<String> {
-    let mut words = words.iter();
-    let mut after_option = false;
-    while let Some(word) = words.next() {
-        let name = program_name(word);
-        if name == "eval" {
-            let text: Vec<&str> = words.map(String::as_str).collect();
-            return (!text.is_empty()).then(|| text.join(" "));
-        }
-        if SHELLS.contains(&name.as_str()) {
-            return shell_command_text(words);
-        }
-        if name == "env" {
-            match env_options(&mut words) {
-                EnvOptions::Split(text) => return Some(text),
-                EnvOptions::Program(program) => {
-                    let rest: Vec<String> =
-                        std::iter::once(program).chain(words.cloned()).collect();
-                    return nested_command(&rest);
-                }
-                EnvOptions::End => return None,
-            }
-        }
-        let passed = PREFIXES.contains(&name.as_str())
-            || word.starts_with('-')
-            || is_assignment(word)
-            || std::mem::take(&mut after_option);
-        if !passed {
-            return None;
-        }
-        after_option = word.starts_with('-');
-    }
-    None
-}
-
-/// What `env` does after its own options.
-enum EnvOptions {
-    /// `-S` hands it this string to run.
-    Split(String),
-    /// It runs this program with the words that follow.
-    Program(String),
-    /// Nothing runs.
-    End,
-}
-
-/// Reads `env`'s options from `words`, leaving the words after the program in it.
-fn env_options<'a>(words: &mut impl Iterator<Item = &'a String>) -> EnvOptions {
-    while let Some(word) = words.next() {
-        if word == "-S" || word == "--split-string" {
-            return words
-                .next()
-                .cloned()
-                .map_or(EnvOptions::End, EnvOptions::Split);
-        }
-        if let Some(text) = word.strip_prefix("--split-string=") {
-            return EnvOptions::Split(text.to_owned());
-        }
-        if let Some(text) = word.strip_prefix("-S").filter(|_| !word.starts_with("--")) {
-            return EnvOptions::Split(text.to_owned());
-        }
-        if word == "--" {
-            return words
-                .next()
-                .cloned()
-                .map_or(EnvOptions::End, EnvOptions::Program);
-        }
-        if ENV_VALUE_OPTIONS.contains(&word.as_str()) {
-            words.next();
-        } else if !(word.starts_with('-') || is_assignment(word)) {
-            return EnvOptions::Program(word.clone());
-        }
-    }
-    EnvOptions::End
-}
-
-/// The text a shell runs from the words after its name: the first operand when `-c` is among
-/// its options (`-c`, `-lc`), and nothing when it runs a script file.
-fn shell_command_text<'a>(words: impl Iterator<Item = &'a String>) -> Option<String> {
-    let mut runs_text = false;
-    let mut words = words;
-    while let Some(word) = words.next() {
-        if word == "--" {
-            break;
-        }
-        if word == "-o" || word == "+o" {
-            words.next();
-        } else if let Some(flags) = word.strip_prefix('-').filter(|_| !word.starts_with("--")) {
-            runs_text |= flags.contains('c');
-        } else if !word.starts_with("--") && !word.starts_with('+') {
-            return runs_text.then(|| word.clone());
-        }
-    }
-    words.next().filter(|_| runs_text).cloned()
-}
-
-/// The `env` options whose value is the next word.
-const ENV_VALUE_OPTIONS: &[&str] = &["-u", "--unset", "-C", "--chdir"];
-
-/// Whether `word` is a `NAME=value` assignment.
-fn is_assignment(word: &str) -> bool {
-    word.split_once('=').is_some_and(|(name, _)| {
-        !name.is_empty()
-            && name.chars().all(|c| c == '_' || c.is_ascii_alphanumeric())
-            && !name.starts_with(|c: char| c.is_ascii_digit())
-    })
-}
-
 /// Splits `command` into simple commands and words: at newlines and
 /// operators outside quotes and at a substitution inside double quotes, then at blanks outside
 /// quotes, with the quotes removed. An unclosed quote runs to the end.
@@ -400,7 +288,7 @@ fn opener(words: &[String]) -> Option<String> {
     None
 }
 
-fn program_name(word: &str) -> String {
+pub(super) fn program_name(word: &str) -> String {
     let base = word.rsplit(['/', '\\']).next().unwrap_or(word);
     let base = base.to_ascii_lowercase();
     base.strip_suffix(".exe").unwrap_or(&base).to_owned()

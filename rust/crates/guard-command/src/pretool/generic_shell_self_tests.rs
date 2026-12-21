@@ -44,6 +44,8 @@ fn desktop_links_are_refused_through_every_opener() {
         "sudo env -i -S 'open hol-guard-desktop://requests/req-synthetic-1'",
         "env env -S 'open hol-guard-desktop://requests/req-synthetic-1'",
         "eval 'open hol-guard-desktop://requests/req-synthetic-1'",
+        "python3 -c \"import webbrowser; webbrowser.open('hol-guard-desktop://requests/req-synthetic-1')\"",
+        "env node -e \"require('child_process').exec('open hol-guard-desktop://requests/req-synthetic-1')\"",
         "bash -lc 'open hol-guard-desktop://requests/req-synthetic-1'",
         "env sh -c \"eval 'open hol-guard-desktop://requests/req-synthetic-1'\"",
         "echo \"$((1 << 2))\"\nopen hol-guard-desktop://requests/req-synthetic-1",
@@ -122,6 +124,7 @@ fn ordinary_commands_stay_with_the_other_checks() {
         "env -- printf '%s' -S 'open hol-guard-desktop://requests/req-synthetic-1'".to_owned(),
         "true # documentation; open hol-guard-desktop://requests/req-synthetic-1".to_owned(),
         "bash notes.sh 'open hol-guard-desktop://requests/req-synthetic-1'".to_owned(),
+        "python3 -c \"import webbrowser; webbrowser.open('https://docs.example.test/')\"".to_owned(),
         "echo \"$(cat <<'EOF'\nopen hol-guard-desktop://requests/req-synthetic-1\nEOF\n)\" > notes.md".to_owned(),
         "cat <<A <<'B' > notes.md\nx\nA\nopen hol-guard-desktop://requests/req-synthetic-1\nB"
             .to_owned(),
