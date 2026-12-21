@@ -231,7 +231,7 @@
     "restorable-workspace-recursive-delete": ["C3", "S3"],
     "root-boundary-hard-link-made-in-run-read-protected": ["C1", "S1"],
     "root-boundary-renamed-hard-link-read-protected": ["C1", "S1"],
-    "root-boundary-symlink-into-git-then-write-protected": ["C6", "S4"],
+    "root-boundary-fixture-symlink-write-protected": ["C6", "S4"],
     "root-boundary-symlink-swap-then-read-protected": ["C1", "S1"],
     "runtime-affected-launch-stopped": ["C5"],
     "runtime-alternate-path-affected": ["C5"],

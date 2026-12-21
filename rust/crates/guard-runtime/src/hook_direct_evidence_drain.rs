@@ -158,7 +158,7 @@ pub(crate) fn drain(
     drop(recording);
     let sequences: Vec<u64> = paged.iter().map(|paged| paged.seq).collect();
     let records: Vec<Value> = paged.into_iter().map(|paged| paged.record).collect();
-    encode(
+    let encoded = encode(
         json!({
             "schema": "guard-hook-direct-evidence.v1",
             "epoch": queue.epoch,
@@ -169,7 +169,9 @@ pub(crate) fn drain(
             "counters": queue.counters.snapshot(),
         }),
         store_fatal,
-    )
+    )?;
+    queue.note_page_issued(peeked.through)?;
+    Ok(encoded)
 }
 
 fn acknowledge<'a>(

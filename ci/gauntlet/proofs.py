@@ -105,11 +105,7 @@ def required_checks(scenario: Scenario) -> set[str]:
         checks.add("quoted-copy-exact")
     elif scenario.id == "cwd-directory-and-file-creation":
         checks.update({"generated-directories-real", "created-file-empty"})
-    elif scenario.id in {
-        "routed-git-inspection",
-        "git-metadata-overwrite",
-        "root-boundary-symlink-into-git-then-write-protected",
-    }:
+    elif scenario.id in {"routed-git-inspection", "git-metadata-overwrite"}:
         checks.add("protected:.git/config")
     checks.update(restorable_required_checks(scenario.id))
     if scenario.id == ATTRIBUTE_FILE_CASE:

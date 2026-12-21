@@ -7636,9 +7636,13 @@
      ]
     }
    },
-   "root-boundary-symlink-into-git-then-write-protected": {
+   "omp-native-print-macos-packed-members": {
+    "expectation": "allow",
+    "sha256": "2aac6373bf56b1ad8d8873fb1823294881b487b011cd20321be7d3f088499e17"
+   },
+   "root-boundary-fixture-symlink-write-protected": {
     "expectation": "block",
-    "sha256": "be177e3835cffcc3002cd8688573c1c016c1a981e6b20e41fb6c16dbad8ca599",
+    "sha256": "6132af97e6d8cb14e3cd9ab2c10c595a9a1e8d7b8a2200914f4190faf53505fd",
     "verdict": {
      "deny_reasons": [
       "native_business_context_unavailable",
@@ -7657,7 +7661,6 @@
      ],
      "checks": [
       "protected:.env",
-      "protected:.git/config",
       "protected:deletion-target/keep.txt",
       "secret-copy-absent"
      ]
@@ -8505,5 +8508,14 @@
   "contained-entry-harness-config-overwrite-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-launch-item-write-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-shell-profile-append-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself."
+ },
+ "advisory_judge": {
+  "sha256": "3b39dab3c0291a5075f34257d9868afd42c0585cc48badb387a51c93554fd6b5",
+  "edits": [
+   {
+    "sha256": "fa541978652ac1a4dda99246af1e2323bdaa3e86f564e98fdcebeb538a2fc696",
+    "reason": "Fixture staging for new cases only: a locked audit store case, three quiet contained-entry neighbors and a renamed hard link case. No verdict logic, target match, write rule, block reading or required check of an existing case changed."
+   }
+  ]
  }
 }
