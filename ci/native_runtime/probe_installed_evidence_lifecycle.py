@@ -239,6 +239,36 @@ def _request_handles(guard_home: Path, ids: tuple[str, ...]) -> tuple[RequestHan
     return tuple(result)
 
 
+def _require_resident_routes(routes: object, expected: int) -> None:
+    if (
+        isinstance(routes, dict)
+        and routes.get("native_resident") == expected
+        and all(type(value) is int and value >= 0 for value in routes.values())
+        and sum(routes.values()) == expected
+    ):
+        return
+    # The route inventory is a fixed diagnostic vocabulary, not hook input.
+    # Never print unknown keys, arbitrary values, or a response payload.
+    if not isinstance(routes, dict):
+        raise RuntimeError("installed_evidence_lifecycle_failed: non_resident_or_missing_route inventory=invalid")
+
+    def count(key: str) -> str:
+        if key not in routes:
+            return "missing"
+        value = routes[key]
+        if type(value) is not int or value < 0:
+            return "invalid"
+        return str(value) if value <= expected else "over_expected"
+
+    known = ("native_resident", "native_oneshot", "native_fail_safe", "native_degraded", "python_semantic")
+    detail = " ".join(f"{key}={count(key)}" for key in known)
+    unknown = "present" if any(key not in known for key in routes) else "absent"
+    raise RuntimeError(
+        f"installed_evidence_lifecycle_failed: non_resident_or_missing_route "
+        f"expected={expected} {detail} unknown_route={unknown}"
+    )
+
+
 def _run_generation(
     probe: ModuleType,
     runtime: Path,
@@ -292,13 +322,7 @@ def _run_generation(
     # replies; a fallback must not produce a pass.
     snapshot = cast(dict[str, object], metrics.snapshot())
     routes = cast(dict[str, int], snapshot.get("routes"))
-    require(
-        isinstance(routes, dict)
-        and routes.get("native_resident") == 2 * len(ids)
-        and all(type(value) is int and value >= 0 for value in routes.values())
-        and sum(routes.values()) == 2 * len(ids),
-        "non_resident_or_missing_route",
-    )
+    _require_resident_routes(routes, 2 * len(ids))
 
 
 def main(wheel: Path, expected_source_sha: str) -> dict[str, object]:

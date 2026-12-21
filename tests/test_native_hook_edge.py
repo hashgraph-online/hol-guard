@@ -1007,25 +1007,6 @@ def test_post_tool_review_only_trusts_a_resident_that_checks_its_own_answer(
     assert bool(calls) is resident_called
 
 
-def test_legacy_handoff_timeout_keeps_only_completed_watch(monkeypatch: pytest.MonkeyPatch) -> None:
-    from types import SimpleNamespace
-
-    from codex_plugin_scanner.guard import native_hook_edge_envelope as envelope
-    from codex_plugin_scanner.guard.mdm import runtime_request
-
-    def timeout(_feature, _command, payload, **options):
-        assert options["deadline"] == 10.2
-        assert "tool_input" not in payload
-        return None
-
-    monkeypatch.setattr(runtime_request, "runtime_answer", timeout)
-    for stamped, blocked, expected in ((True, False, "rendered"), (False, False, None), (True, True, None)):
-        clock = iter([10.0, 10.3])
-        monkeypatch.setattr(envelope, "time", SimpleNamespace(monotonic=lambda: next(clock)))
-        edge = {"recording_only_response": stamped, "local_cli_rule_blocked": blocked, "tool_input": {}}
-        assert envelope.pre_tool_handoff(edge, recording=True, workspace=None, deadline=10.2) == expected
-
-
 def test_expired_old_edge_handoff_preserves_only_stamped_watch_response(monkeypatch: pytest.MonkeyPatch) -> None:
     from codex_plugin_scanner.guard.mdm import runtime_request
     from codex_plugin_scanner.guard.native_hook_edge_envelope import pre_tool_handoff

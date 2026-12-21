@@ -133,7 +133,9 @@ def pre_tool_handoff(
             deadline=now + 1.0 if deadline is None else min(deadline, now + 1.0),
             allow_bundled_helper=True,
         )
-        if answer is None and deadline is not None and time.monotonic() >= deadline:
+        # A decoded answer may arrive after the process timeout was computed.
+        # Do not start any legacy settlement after the original deadline.
+        if deadline is not None and time.monotonic() >= deadline:
             return expired_route()
         route = answer.get("worker_handoff") if answer else None
     return route if isinstance(route, str) and handoff_steps(route) else None

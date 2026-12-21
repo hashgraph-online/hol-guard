@@ -10,6 +10,7 @@ import pytest
 from ci.native_runtime.probe_installed_evidence_lifecycle import (
     _expected_source,
     _reject_external_python_socket,
+    _require_resident_routes,
     ordered_activity,
     require_prior_unchanged,
 )
@@ -180,3 +181,26 @@ def test_loopback_python_audit_refuses_public_socket_and_dns_before_any_network(
             with pytest.raises(ConnectionRefusedError, match="external Python socket"):
                 _reject_external_python_socket(event, args, attempts)
     assert attempts == ["socket.connect", "socket.getaddrinfo"]
+
+
+def test_route_diagnostics_accept_exact_native_count() -> None:
+    _require_resident_routes({"native_resident": 4, "native_fail_safe": 0}, 4)
+
+
+@pytest.mark.parametrize(
+    ("routes", "detail"),
+    [
+        (None, "inventory=invalid"),
+        ({}, "native_resident=missing"),
+        ({"native_resident": 2, "native_degraded": 2}, "native_degraded=2"),
+        ({"native_resident": 4, "native_fail_safe": True}, "native_fail_safe=invalid"),
+        ({"native_resident": 5}, "native_resident=over_expected"),
+        ({"native_resident": 3, "synthetic-private-marker": 1}, "unknown_route=present"),
+        ({"native_resident": "synthetic-private-marker"}, "native_resident=invalid"),
+    ],
+)
+def test_route_diagnostics_retain_exact_gate_without_payload(routes: object, detail: str) -> None:
+    with pytest.raises(RuntimeError, match="non_resident_or_missing_route") as error:
+        _require_resident_routes(routes, 4)
+    assert detail in str(error.value)
+    assert "synthetic-private-marker" not in str(error.value)
