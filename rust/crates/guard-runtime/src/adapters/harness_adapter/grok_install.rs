@@ -14,6 +14,7 @@ use super::grok::{
 };
 use super::grok_hook_command::Checker;
 use super::kimi::{hook_command, utf8};
+use super::shell_shim_wiring::launch_environment;
 use super::{path_text, Ctx, Failure, Spec, Step};
 use crate::native_install_verdict::SystemRunner;
 use crate::pyjson::PyVal;
@@ -180,6 +181,11 @@ fn hook_json(value: &PyVal) -> Step<Vec<u8>> {
 
 pub(super) fn prepare_install(spec: &Spec, ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
     let shim = files::shim_manifest(fields)?;
+    launch_environment(
+        ctx,
+        spec.harness,
+        guard_command::harness_delivery::shim_selection(spec.harness),
+    )?;
     let (config, legacy) = guard_settings_paths(ctx)?;
     let command = hook_command(ctx, fields)?;
     let (pretool, prompt) = hook_paths(ctx)?;
@@ -308,6 +314,7 @@ fn python_rstrip(value: &str) -> &str {
 /// `uninstall_settings` and the hook restores: Guard's settings out of both
 /// configs, each hook file back from its backup or removed, then the state.
 pub(super) fn prepare_uninstall(ctx: &Ctx) -> Step<Value> {
+    launch_environment(ctx, "grok", None)?;
     let state_file = state_path(ctx);
     let state = if ctx.absolute(&state_file).is_file() {
         let bytes = std::fs::read(ctx.absolute(&state_file))
