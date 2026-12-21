@@ -100,6 +100,7 @@ fn commits_asked_for_are_not_commits_that_came_in() {
         "A teammate pushed one commit and tests fail. Split the fix into two changes.",
         "One PR landed and routing crashes. Split the fix into three commits.",
         "The service stops responding after the router was merged.",
+        "Tests stopped working after the merge; split the fix into more than one change.",
     ] {
         assert!(asks_for_commits(prompt), "{prompt}");
         assert!(!several(prompt), "{prompt}");
@@ -107,9 +108,20 @@ fn commits_asked_for_are_not_commits_that_came_in() {
     for prompt in [
         "The fix landed as two changes and the app stopped working.",
         "Two commits landed and routing crashes. Split the fix into three commits.",
+        "Please make the two commits we merged today pass; tests fail.",
+        "The work landed as more than one change and the app stopped working.",
     ] {
         assert!(asks_for_commits(prompt), "{prompt}");
         assert!(several(prompt), "{prompt}");
+    }
+    for prompt in [
+        "After updating the parser, make exactly two updates to the docs.",
+        "After updating the parser, make at least two updates to the docs.",
+        "Implement this today as two updates.",
+        "After lunch, make the two updates to the docs.",
+    ] {
+        assert!(!asks_for_commits(prompt), "{prompt}");
+        assert!(!several(prompt), "{prompt}");
     }
     assert!(about_failure("routing was merged and now crashes on load"));
     assert!(!about_failure("add a crash reporter"));

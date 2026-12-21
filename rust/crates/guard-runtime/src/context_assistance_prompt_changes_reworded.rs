@@ -68,6 +68,30 @@ const REQUEST: [&str; 7] = ["split", "squash", "make", "add", "write", "do", "cr
 /// Words that ask for a count after "into" or "as", which can also tell how
 /// work came in: "landed as two changes".
 const DIVIDE: [&str; 5] = ["split", "break", "divide", "squash", "separate"];
+/// Arrival words that only say when, which a plan says as well: "implement
+/// this today as two updates".
+const WHEN: [&str; 6] = [
+    "after",
+    "since",
+    "following",
+    "recent",
+    "yesterday",
+    "today",
+];
+/// Words that say named work is in: "make the two commits we merged pass".
+const IN: [&str; 6] = [
+    "landed",
+    "merged",
+    "shipped",
+    "integrated",
+    "pushed",
+    "committed",
+];
+/// Words between a request and its count: "make exactly two commits".
+const ABOUT: [&str; 14] = [
+    "a", "the", "another", "exactly", "at", "least", "most", "only", "just", "about", "up", "to",
+    "more", "than",
+];
 /// Words that make what follows a goal, not a report: "so it no longer
 /// copies", "make sure the build does not break".
 const GOAL: [&str; 8] = [
@@ -144,7 +168,8 @@ pub(super) fn counted(words: &[&str]) -> bool {
     let counts = (words.iter().enumerate()).any(|(at, word)| {
         if *word == "one" {
             return words[..at].ends_with(&["more", "than"])
-                && (PIECE.contains(&next(at + 1)) || next(at + 1) == "push");
+                && (PIECE.contains(&next(at + 1)) || next(at + 1) == "push")
+                && !requested(words, at + 1);
         }
         if !MANY.contains(word) && !number(word) {
             return false;
@@ -173,12 +198,21 @@ pub(super) fn counted(words: &[&str]) -> bool {
 /// commits", but not "the fix landed as two changes".
 pub(super) fn requested(words: &[&str], piece: usize) -> bool {
     let near = piece.saturating_sub(4);
-    let count = (near..piece).find(|&at| MANY.contains(&words[at]) || number(words[at]));
+    let count = (near..piece).find(|&at| {
+        MANY.contains(&words[at])
+            || number(words[at])
+            || (words[at] == "one" && words[..at].ends_with(&["more", "than"]))
+    });
     let Some(mut at) = count else {
         // "into small commits"
         return (piece.saturating_sub(3)..piece).any(|at| asks(words, at));
     };
-    while at > 0 && matches!(words[at - 1], "a" | "the" | "another") {
+    // "the two commits we merged" are in, whatever is asked of them.
+    let after = &words[piece + 1..words.len().min(piece + 4)];
+    if at > 0 && words[at - 1] == "the" && after.iter().any(|word| IN.contains(word)) {
+        return false;
+    }
+    while at > 0 && ABOUT.contains(&words[at - 1]) {
         at -= 1;
     }
     at > 0 && asks(words, at - 1)
@@ -190,7 +224,7 @@ fn asks(words: &[&str], at: usize) -> bool {
     match words[at] {
         "into" | "as" => {
             (before(6).iter()).any(|word| DIVIDE.contains(word))
-                || !(before(4).iter()).any(|word| ARRIVED.contains(word))
+                || !(before(4).iter()).any(|word| ARRIVED.contains(word) && !WHEN.contains(word))
         }
         word => REQUEST.contains(&word),
     }
