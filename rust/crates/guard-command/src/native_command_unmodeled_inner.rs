@@ -251,3 +251,7 @@ fn strip_word(text: &str, accept: impl Fn(&str) -> bool) -> Option<&str> {
 #[cfg(test)]
 #[path = "native_command_unmodeled_inner_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_comment_tests.rs"]
+mod comment_tests;
