@@ -69,6 +69,21 @@ mod launch;
 pub(in crate::pretool) mod links;
 #[path = "workspace_contained_lookups.rs"]
 mod lookups;
+#[cfg(unix)]
+#[path = "workspace_contained_named_reads.rs"]
+mod named_reads;
+#[cfg(not(unix))]
+mod named_reads {
+    use crate::CommandSegmentV1;
+    use std::path::{Path, PathBuf};
+    pub(super) const MAX_FILES: usize = 0;
+    pub(super) fn grantable(_: &str, _: &str, _: &Path) -> Option<PathBuf> {
+        None
+    }
+    pub(super) fn files(_: &CommandSegmentV1, _: &str, _: &Path) -> Vec<PathBuf> {
+        Vec::new()
+    }
+}
 #[path = "workspace_contained_package.rs"]
 pub(super) mod package;
 #[path = "workspace_contained_python.rs"]
@@ -244,6 +259,7 @@ pub(crate) fn command_shape(
     }
     let mut bootstrap = None;
     let mut read_files = Vec::new();
+    let mut named = Vec::new();
     if links::unbounded_linked_writes(model, workspace) {
         return None;
     }
@@ -355,6 +371,9 @@ pub(crate) fn command_shape(
                 read_files.push(path);
             }
         }
+        if script.is_none() {
+            named.extend(named_reads::files(segment, name, workspace));
+        }
         if PRIVILEGE_DENY.contains(&name)
             && !(name == "chmod" && chmod::plain_mode(&segment.arguments))
             && !(name == "kill"
@@ -389,6 +408,16 @@ pub(crate) fn command_shape(
             }
             bootstrap = Some((index, init_arguments(&segment.arguments[1..])?));
         }
+    }
+    // A granted script could read whatever else the run may read, so a named
+    // file is granted only to a command that launches no outside script.
+    if !named.is_empty() {
+        named.sort();
+        named.dedup();
+        if !read_files.is_empty() || named.len() > named_reads::MAX_FILES {
+            return None;
+        }
+        read_files = named;
     }
     let Some((init, arguments)) = bootstrap else {
         return Some(Shape {

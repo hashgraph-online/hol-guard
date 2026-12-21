@@ -128,6 +128,11 @@ impl Launch<'_> {
                     )
                 })?;
         }
+        // Last, so the time between this look and the box is as short as it
+        // can be: the profile names a path, not the file behind it.
+        if !super::plan_check::reads_unchanged(&self.plan.pinned_reads) {
+            return Err(Failure::invalid(READS_CHANGED));
+        }
         self.sandboxed(argv, &environment, exec_roots, journal)
     }
 

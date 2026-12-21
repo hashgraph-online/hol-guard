@@ -1,0 +1,129 @@
+use super::{grantable, MAX_BYTES};
+use crate::pretool::workspace_exact_shape;
+use std::path::{Path, PathBuf};
+
+struct Scratch {
+    // Not hidden: a hidden component is never granted.
+    directory: tempfile::TempDir,
+}
+
+impl Scratch {
+    fn new() -> Self {
+        Scratch {
+            directory: tempfile::Builder::new()
+                .prefix("named-reads")
+                .tempdir()
+                .unwrap(),
+        }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.directory.path().canonicalize().unwrap().join(name)
+    }
+
+    fn file(&self, name: &str, text: &str) -> PathBuf {
+        let path = self.path(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+}
+
+fn workspace(scratch: &Scratch) -> PathBuf {
+    let workspace = scratch.path("project");
+    std::fs::create_dir_all(&workspace).unwrap();
+    workspace
+}
+
+fn grants(command: &str, workspace: &Path) -> Option<Vec<PathBuf>> {
+    workspace_exact_shape(command, workspace).map(|shape| shape.read_files)
+}
+
+#[test]
+fn a_reader_is_granted_the_one_file_it_names() {
+    let scratch = Scratch::new();
+    let workspace = workspace(&scratch);
+    let log = scratch.file("out/build.log", "error: step 2 failed\n");
+    let shown = log.display();
+    for command in [
+        format!("cat {shown}"),
+        format!("grep -n error {shown}"),
+        format!("tail -n 5 {shown} | head -2"),
+    ] {
+        assert_eq!(
+            grants(&command, &workspace),
+            Some(vec![log.clone()]),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_command_that_could_change_the_file_is_not_admitted() {
+    let scratch = Scratch::new();
+    let workspace = workspace(&scratch);
+    let log = scratch.file("build.log", "ok\n");
+    let shown = log.display();
+    for command in [
+        format!("rm {shown}"),
+        format!("sed -i s/a/b/ {shown}"),
+        format!("sort -o {shown} notes.txt"),
+        format!("cat notes.txt > {shown}"),
+        format!("chmod 600 {shown}"),
+    ] {
+        assert_eq!(grants(&command, &workspace), None, "{command}");
+    }
+}
+
+#[test]
+fn secrets_links_and_hidden_paths_get_no_grant() {
+    let scratch = Scratch::new();
+    let workspace = workspace(&scratch);
+    let plain = scratch.file("plain.txt", "hello\n");
+    let body = ["-----BEGIN ", "PRIVATE KEY-----\n", "AAAA\n"].concat();
+    let refused = [
+        scratch.file(".env", "A=1\n"),
+        scratch.file(".hidden/notes.txt", "hello\n"),
+        scratch.file("id_rsa", "hello\n"),
+        scratch.file("ordinary-name.txt", &body),
+        scratch.file("big.log", &"x".repeat(MAX_BYTES as usize + 1)),
+        scratch.path("missing.txt"),
+    ];
+    for path in refused {
+        assert_eq!(
+            grantable("cat", path.to_str().unwrap(), &workspace),
+            None,
+            "{}",
+            path.display()
+        );
+    }
+    let symlink = scratch.path("alias.txt");
+    std::os::unix::fs::symlink(&plain, &symlink).unwrap();
+    assert_eq!(
+        grantable("cat", symlink.to_str().unwrap(), &workspace),
+        None
+    );
+    let folder = scratch.path("linked-folder");
+    std::os::unix::fs::symlink(scratch.path(""), &folder).unwrap();
+    let through = folder.join("plain.txt");
+    assert_eq!(
+        grantable("cat", through.to_str().unwrap(), &workspace),
+        None
+    );
+    // A second name makes both names unreadable.
+    std::fs::hard_link(&plain, scratch.path("second.txt")).unwrap();
+    assert_eq!(grantable("cat", plain.to_str().unwrap(), &workspace), None);
+}
+
+#[test]
+fn startup_files_and_folders_get_no_grant() {
+    let scratch = Scratch::new();
+    let workspace = workspace(&scratch);
+    for name in [".zshrc", ".config/hooks/pre-run", ".git/hooks/pre-commit"] {
+        let path = scratch.file(name, "true\n");
+        assert_eq!(grantable("cat", path.to_str().unwrap(), &workspace), None);
+    }
+    // A folder is not a file.
+    let folder = scratch.path("project");
+    assert_eq!(grantable("cat", folder.to_str().unwrap(), &workspace), None);
+}

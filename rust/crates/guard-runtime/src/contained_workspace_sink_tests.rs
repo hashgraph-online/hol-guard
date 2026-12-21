@@ -551,3 +551,25 @@ fn a_refused_workspace_search_keeps_its_reason() {
         );
     }
 }
+
+/// A granted file swapped, linked or rewritten between the check and the run
+/// stops the run.
+#[test]
+fn a_granted_file_that_changed_before_the_run_is_refused() {
+    use super::plan_check::{pin_for_test, reads_unchanged};
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("granted.log");
+    let other = directory.path().join("other.log");
+    std::fs::write(&file, "one").unwrap();
+    std::fs::write(&other, "two").unwrap();
+    let pinned = pin_for_test(&file);
+    assert!(reads_unchanged(&pinned));
+    std::fs::rename(&other, &file).unwrap();
+    assert!(!reads_unchanged(&pinned));
+    let pinned = pin_for_test(&file);
+    std::fs::hard_link(&file, &other).unwrap();
+    assert!(!reads_unchanged(&pinned));
+    std::fs::remove_file(&file).unwrap();
+    std::os::unix::fs::symlink(&other, &file).unwrap();
+    assert!(!reads_unchanged(&pinned));
+}

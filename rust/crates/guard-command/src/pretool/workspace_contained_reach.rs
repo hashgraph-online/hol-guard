@@ -107,7 +107,9 @@ pub(super) fn reaches_outside(
             _ if argument.starts_with('-') => return false,
             _ => argument,
         };
-        !system_reads::readable(name, value) && outside_from(value, name, workspace, below)
+        !system_reads::readable(name, value)
+            && super::named_reads::grantable(name, value, workspace).is_none()
+            && outside_from(value, name, workspace, below)
     })
 }
 

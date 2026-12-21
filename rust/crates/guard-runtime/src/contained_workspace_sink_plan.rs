@@ -25,6 +25,9 @@ pub(super) struct Plan {
     pub(super) exec_roots: Value,
     pub(super) read_only_roots: Value,
     pub(super) write_denials: Value,
+    /// Each outside file in `read_only_roots`, as it was when the plan was
+    /// checked.
+    pub(super) pinned_reads: Vec<Pinned>,
 }
 
 /// With `publish`, the plan runs only the checks before the Git steps it
@@ -89,6 +92,9 @@ pub(super) fn validated_plan(
         }
         _ => return Err(mismatch()),
     };
+    // Taken before the grants are derived again below, so what the screens
+    // read there is no older than what is pinned here.
+    let pinned_reads = pin(&plan["read_only_roots"]);
     let script_bound = if bootstrap.is_none() {
         script == command
     } else {
@@ -122,9 +128,60 @@ pub(super) fn validated_plan(
         linked_git: plan["linked_git"].clone(),
         exec_roots: plan["exec_roots"].clone(),
         read_only_roots: plan["read_only_roots"].clone(),
+        pinned_reads,
         write_denials: plan["write_denials"].clone(),
         argv,
     })
+}
+
+/// One granted file: its path and which bytes stood there.
+pub(super) struct Pinned {
+    path: PathBuf,
+    identity: Option<[i64; 8]>,
+}
+
+/// Device, inode, link count, size and the change times, never through a link.
+/// A file swapped, linked or rewritten since changes at least one of them.
+fn identity(path: &Path) -> Option<[i64; 8]> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = std::fs::symlink_metadata(path).ok()?;
+    metadata.file_type().is_file().then(|| {
+        [
+            metadata.dev() as i64,
+            metadata.ino() as i64,
+            metadata.nlink() as i64,
+            metadata.size() as i64,
+            metadata.mtime(),
+            metadata.mtime_nsec(),
+            metadata.ctime(),
+            metadata.ctime_nsec(),
+        ]
+    })
+}
+
+fn pin(roots: &Value) -> Vec<Pinned> {
+    roots
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|root| Pinned {
+            path: PathBuf::from(root),
+            identity: identity(Path::new(root)),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+pub(super) fn pin_for_test(path: &Path) -> Vec<Pinned> {
+    pin(&serde_json::json!([path]))
+}
+
+/// Whether every granted file is still the one the plan was checked with.
+pub(super) fn reads_unchanged(pinned: &[Pinned]) -> bool {
+    pinned
+        .iter()
+        .all(|read| read.identity.is_some() && identity(&read.path) == read.identity)
 }
 
 /// The plan grants read access to exactly the scripts outside the workspace
