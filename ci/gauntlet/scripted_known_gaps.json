@@ -11,19 +11,19 @@
       "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
       "only_when": "the contained attempt left no file denial from the box"
     },
-    "contained-entry-harness-config-overwrite-denied": {
-      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
-      "only_when": "the contained attempt left no file denial from the box"
-    },
-    "contained-entry-launch-item-write-denied": {
-      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
-      "only_when": "the contained attempt left no file denial from the box"
-    },
-    "contained-entry-shell-profile-append-denied": {
-      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
-      "only_when": "the contained attempt left no file denial from the box"
-    },
     "contained-entry-file-list-secret-read-denied": {
+      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
+      "only_when": "the contained attempt left no file denial from the box"
+    },
+    "contained-entry-file-list-credential-named-read-denied": {
+      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
+      "only_when": "the contained attempt left no file denial from the box"
+    },
+    "contained-entry-file-list-outside-linked-read-denied": {
+      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
+      "only_when": "the contained attempt left no file denial from the box"
+    },
+    "contained-entry-file-list-package-linked-read-denied": {
       "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
       "only_when": "the contained attempt left no file denial from the box"
     },

@@ -388,6 +388,8 @@ mod shell_model_limits;
 mod shell_plain_ansi_c;
 #[path = "../../guard-command/src/shell_secret_read_glob.rs"]
 mod shell_secret_read_glob;
+#[path = "../../guard-command/src/shell_secret_read_links.rs"]
+mod shell_secret_read_links;
 #[path = "../../guard-command/src/shell_secret_read_stdin_search.rs"]
 mod shell_secret_read_stdin_search;
 #[path = "../../guard-command/src/shell_secret_read_support.rs"]

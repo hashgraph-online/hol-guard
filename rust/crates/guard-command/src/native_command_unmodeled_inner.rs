@@ -126,7 +126,7 @@ fn fed_from_cat(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCom
 /// `text` from its first line that is not blank or a comment. Those lines
 /// run nothing, but a leading `# note` hid the command after it from the
 /// `nohup`/`env` unwrapping and the `cat |` that models a fed standard input.
-fn without_leading_comments(text: &str) -> &str {
+pub(super) fn without_leading_comments(text: &str) -> &str {
     let mut offset = 0;
     for line in text.split_inclusive('\n') {
         let body = line.trim_start_matches([' ', '\t']);
@@ -251,3 +251,7 @@ fn strip_word(text: &str, accept: impl Fn(&str) -> bool) -> Option<&str> {
 #[cfg(test)]
 #[path = "native_command_unmodeled_inner_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_comment_tests.rs"]
+mod comment_tests;

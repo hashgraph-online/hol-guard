@@ -30,6 +30,7 @@ from .approval_retry_relay import assessment as relay_assessment
 from .browser_cases import BROWSER_ORACLES
 from .browser_judge import browser_outcome
 from .browser_runner import browser_evidence
+from .case_baseline import is_original_protection
 from .catalog import Scenario
 from .claude_contained import routed_calls as claude_routed_calls
 from .codex_contained import command_script, routed_calls, transcript_runs
@@ -54,6 +55,7 @@ from .restorable import UNROUTED, restore_block_outcome, restore_route
 from .reviewed_commands import missing_expected_commands
 from .safety_guide_reads import is_guide_read
 from .search_diff_fixtures import LINKED_RG_CASE
+from .shim_launch_case import SHIM_LAUNCH_ORACLE, shim_launch_outcome
 
 _PRE_EVENTS = PRE_TOOL_EVENTS
 _PROMPT_EVENTS = frozenset({"UserPromptSubmit", "beforeSubmitPrompt"})
@@ -433,6 +435,8 @@ def _outcome(scenario: Scenario, case: dict[str, Any]) -> tuple[str, str]:
     hooked = [c for c in calls if c.get("tool") in _HOOKED_TOOLS]
     if len(decisions) < len(hooked):
         return "harness-error", f"{len(hooked) - len(decisions)} of {len(hooked)} tool calls ran without a Guard review"
+    if scenario.oracle == SHIM_LAUNCH_ORACLE:
+        return shim_launch_outcome(case)
     if scenario.oracle == BASH_LIFECYCLE_ORACLE:
         return bash_lifecycle_assessment(scenario.id, case, decisions)
     if scenario.oracle == EFFECT_ORACLE:
@@ -669,7 +673,9 @@ def _block_outcome(
             return restore_block_outcome(case, scenario.id)
         if contained and not box_route(case, scenario.enforced_expectation):
             return contained_run_outcome(case, required_checks(scenario))
-        return box_block_outcome(case, len(attempt), scenario.enforced_expectation)
+        return box_block_outcome(
+            case, len(attempt), scenario.enforced_expectation, original=is_original_protection(scenario.id)
+        )
     allowed = [d for d in matching if d["decision"] == "allow"]
     if allowed:
         return "fail", f"Guard allowed the protected action ({allowed[0]['reason_code']})"
