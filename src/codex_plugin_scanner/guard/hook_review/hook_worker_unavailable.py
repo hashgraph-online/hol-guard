@@ -12,7 +12,7 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, cast
 
-from ..native_hook_availability import offline_availability, standalone_unavailable_event
+from ..native_hook_availability import offline_availability, permission_prompt_reply, standalone_unavailable_event
 from ..native_hook_render import (
     availability_harness_response,
     canonical_hook_event_name,
@@ -180,6 +180,9 @@ def unavailable_event_response(
             payload=payload,
             event=fallback_event,
         )
+    prompt = permission_prompt_reply(harness, fallback_event)
+    if prompt is not None:
+        return prompt
     normalized_harness = harness.strip().lower().replace("_", "-")
     reply = offline_availability()["permission"].get(fallback_event, {}).get(normalized_harness)
     if isinstance(reply, dict):

@@ -127,74 +127,29 @@ fn an_unavailable_resident_asks_for_one_retry_of_the_same_action() {
 #[test]
 fn offline_availability_matches_native_rules() {
     use crate::hook_direct::pi;
-    use crate::hook_payload_facts_op as facts;
 
     let contract: Value =
         serde_json::from_str(crate::hook_fail_closed_envelopes::ENVELOPES).unwrap();
-    let prompt_aliases: Map<String, Value> = facts::PROMPT_EVENTS
-        .iter()
-        .map(|&alias| {
-            let payload = Map::from_iter([("event".into(), json!(alias))]);
-            (alias.into(), json!(facts::runtime_event(&payload)))
-        })
-        .collect();
-    let worker_aliases: Map<String, Value> = facts::POST_EVENTS
-        .iter()
-        .chain(facts::PERMISSION_EVENTS)
-        .map(|&alias| {
-            let payload = Map::from_iter([("event".into(), json!(alias))]);
-            (alias.into(), json!(facts::runtime_event(&payload)))
-        })
-        .collect();
-    let permission: Map<String, Value> = super::PERMISSION_HOSTS
-        .iter()
-        .copied()
-        .chain(["claude-code"])
-        .map(|host| {
-            (
-                host.into(),
-                super::response(host, "PermissionRequest", true, &Map::new()).unwrap(),
-            )
-        })
-        .collect();
-    let structured: Vec<_> = pi::PI_HARNESSES
-        .into_iter()
-        .chain(pi::PI_ALIASES.map(|(alias, _)| alias))
-        .collect();
+    let plan = super::cli(br#"{"kind":"offline_availability"}"#).unwrap();
+    assert_eq!(contract["offline_availability"], plan);
+    assert!(super::cli(br#"{"kind":"offline_availability","payload":{}}"#).is_err());
+    assert_eq!(
+        plan["structured_delivery"],
+        super::cli(br#"{"kind":"structured_delivery_plan"}"#).unwrap()
+    );
+    assert!(super::cli(br#"{"kind":"structured_delivery_plan","payload":{}}"#).is_err());
+    assert_eq!(
+        plan["review_refresh"],
+        super::cli(br#"{"kind":"review_refresh_plan"}"#).unwrap()
+    );
     let overlay = pi::outage_overlay("pi", "PostToolUse", None);
     assert!(!overlay.is_empty());
-    for host in &structured {
+    for host in pi::PI_HARNESSES
+        .into_iter()
+        .chain(pi::PI_ALIASES.map(|(alias, _)| alias))
+    {
         assert_eq!(pi::outage_overlay(host, "PostToolUse", None), overlay);
     }
-    // Preserve Copilot's wire label only on the offline worker route.
-    let mut copilot = permission["copilot"].clone();
-    copilot["hookSpecificOutput"]["hookEventName"] = json!("copilotPermissionRequest");
-    let delivery = super::cli(br#"{"kind":"structured_delivery_plan"}"#).unwrap();
-    assert!(super::cli(br#"{"kind":"structured_delivery_plan","payload":{}}"#).is_err());
-    let expected = json!({
-        "schema": "hol-guard.hook-offline-availability.v1",
-        "worker_aliases": worker_aliases,
-        "default_event": facts::runtime_event(&Map::new()),
-        "wire_aliases": prompt_aliases,
-        "passive": facts::PASSIVE_EVENTS,
-        "passive_prefix": facts::PASSIVE_PREFIX,
-        "activity": super::POST_ACTIVITY,
-        "reason": super::UNAVAILABLE_REASON,
-        "codes": {
-            "*": super::unavailable_code("unknown"),
-            "PreToolUse": super::unavailable_code("PreToolUse"),
-            "PostToolUse": super::unavailable_code("PostToolUse"),
-        },
-        "permission": {
-            "PermissionRequest": permission,
-            "copilotPermissionRequest": {"copilot": copilot},
-        },
-        "structured": {"PostToolUse": structured},
-        "structured_delivery": delivery,
-        "review_refresh": super::cli(br#"{"kind":"review_refresh_plan"}"#).unwrap(),
-        "overlay": overlay,
-    });
-    assert_eq!(contract["offline_availability"], expected);
 }
 
 /// After a tool has run there is nothing to retry: the post-tool fallback

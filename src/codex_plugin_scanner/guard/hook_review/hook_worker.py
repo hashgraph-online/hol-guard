@@ -395,8 +395,7 @@ class HookWorker(HookWorkerNativeMixin):
             if worker_route == "permission_passthrough":
                 expected = permission_prompt_reply(harness, event_name)
                 if expected is not None:
-                    rendered = settled.get("harness_response") if isinstance(settled, Mapping) else None
-                    return rendered if isinstance(rendered, dict) and rendered == expected else expected
+                    return expected
             elif isinstance(settled, Mapping) and settled.get("harness_response") == {}:
                 return {}
             elif isinstance(settled, Mapping) and settled.get("outcome") == "defer":

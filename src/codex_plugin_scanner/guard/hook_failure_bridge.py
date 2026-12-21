@@ -52,11 +52,10 @@ def native_hook_failure(
                 return None
             # Earlier residents reject the extra field. Retry only this read-only
             # render on explicit refusal, within the original deadline.
-            from .hook_review.hook_fail_closed import fail_closed_event_kind
+            from .hook_review.hook_fail_closed import fail_closed_event_kind, failure_reason
 
             del args["prompt_reason"]
-            if fail_closed_event_kind(event_name) == "prompt":
-                args["reason"] = prompt_reason
+            args["reason"] = failure_reason(fail_closed_event_kind(event_name), reason, prompt_reason)
             answer = native_runner_authority("hook_failure", args, deadline_monotonic=deadline)
     except Exception:
         return None

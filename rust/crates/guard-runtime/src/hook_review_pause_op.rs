@@ -83,6 +83,20 @@ impl PauseContinuation {
     }
 }
 
+/// The terminal reply and legacy scalar transports share the renderer's
+/// status markers. A pending grant never enters the accepted-call renderer.
+fn reuse_delivery() -> Value {
+    let mut routes = json!({"pending": {"operation": "kept_for_retry"}});
+    for outcome in ["allowed", "blocked"] {
+        if let Some((_, _, status)) =
+            crate::hook_direct::saved_decision::consume::reuse_fields(outcome)
+        {
+            routes[outcome] = json!({"operation": "review_reuse", "status": status});
+        }
+    }
+    routes
+}
+
 /// Pack the same continuations for checking a legacy peer before a spend.
 /// Each leaf contains the dispositions without and with a reuse candidate.
 pub(crate) fn delivery_plan() -> Value {
@@ -111,6 +125,7 @@ pub(crate) fn delivery_plan() -> Value {
         }
     }
     json!({
+        "reuse": reuse_delivery(),
         "fields": ["saved_decision", "custom_response", "containment_receipt_only", "package_response"],
         "rows": rows,
     })

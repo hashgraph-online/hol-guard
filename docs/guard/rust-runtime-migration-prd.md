@@ -60,6 +60,10 @@ The cutover is complete when Rust owns every production hook path, including ins
 
 Deliver the remaining hook cutover in [PR #10628](https://github.com/hashgraph-online/hol-guard/pull/10628). Keep the Rust implementation, compatibility cutover, Python deletions, parity tests, and completion evidence on the same branch. Batch locally verified changes before triggering hosted checks. Complete local tests, required hosted checks, installed-runtime verification, and review on the final candidate before merging.
 
+Publish the offline worker contract from the same Rust routes that answer live permission prompts. Preserve each wire label. A permission answer that needs a resident transaction must never appear in the stateless table. Both the frozen launcher and the previous renderer must use the Rust choice of prompt or tool guidance.
+
+After a scalar approval spend, only an explicit empty result permits the planned lost-grant action. If the reply is missing or malformed, refuse the action without spending again or queueing a second review.
+
 For earlier evidence consumers, reconcile changed cumulative counters with the same Rust calculation used by the resident. An epoch change resets the baseline. A regression or an unconfirmed cursor cannot advance the counters or establish shutdown. Idle polls must not launch a helper.
 
 The Rust failure renderer selects prompt guidance separately from tool refusal text. A previous resident may reject the extended request. Only a bound invalid-request response permits a legacy retry within the original deadline. An unavailable renderer must still leave a fixed refusal.

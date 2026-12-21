@@ -23,6 +23,8 @@ Deliver the remaining work in [PR #10628](https://github.com/hashgraph-online/ho
 - [x] Select signed Watch deadlines in the Rust workspace composer. Require the selected or bundled composer to supply the final deadlines before publication. Keep the earlier Python encoder only in compatibility fixtures.
 - [x] Verify mixed-version posture retirement and publication on the installed wheel at `dc80c1cd87`. After an interrupted publication, the old Watch generation no longer applied. A mismatched resident confirmation failed and the matching confirmation published the replacement. Repeat on the final package.
 - [x] Project the Watch event, rejected binding and recording posture together in Rust. Preserve the earlier runtime's refresh fields and require a native response before continuing.
+- [x] Use the packaged Rust action after a confirmed lost grant on earlier stores. Refuse a lost or malformed spend acknowledgement without a second plan or a new queue write.
+- [ ] Compare the installed offline worker contract, failure reason fields and approval statuses against the bundled Rust projections on the combined candidate. Include the earlier renderer and the stateless permission wire labels.
 - [x] Bind the pause action and the lost-grant fallback to the Rust planner before spending. Reject reuse ahead of a saved decision and queueing in place of containment.
 - [x] Move publication retry and resident revival planning into Rust. The installed Rust helper handles recovery and renewal when an earlier runtime is selected. The publisher releases the failed attempt's readiness lease before requesting a plan and discards results invalidated by a newer attempt. Without a plan it schedules a short poll and leaves the resident alone.
 - [x] Require a Rust plan to provide the mode for a replacement policy binding. If an earlier resident omits the mode, the verified Rust planner can answer within the original deadline. A missing or unknown mode cannot authorize a refresh.
@@ -104,6 +106,11 @@ The remaining production paths to verify and retire in this pull request are:
 The semantic call-graph gate follows explicit imports into repository hook
 helpers, including compatibility modules. Verify worker mixins, callback
 dispatch, and package entry points separately through source and installed tests.
+
+At `6107a06b0b`, 756 installed checks passed across two runs. All 1,294
+modules matched source and all 27 routes used the resident. Six handoffs
+kept the earlier runtime selected. Watch retired before the sidecar changed,
+and evidence remained ordered across upgrade, restart and shutdown.
 
 At `453bb81778`, 247 installed Apple Silicon checks passed. All 1,294
 Guard modules matched source. The installed removal and CLI failure tables

@@ -284,16 +284,17 @@ def complete_native_hook_review_reuse(
 
 
 def _reuse_completion(harness: str, reuse: object, response: object) -> ReuseCompletion | None:
-    if reuse == "pending" and isinstance(response, dict):
-        from .hook_review.hook_fail_closed import kept_for_retry
+    from .hook_review.hook_fail_closed import PAUSE_DELIVERY, kept_for_retry
 
-        return ReuseCompletion("pending", response) if response == kept_for_retry(harness) else None
-    if (reuse is None or reuse == "pending") and response is None:
-        return ReuseCompletion(None if reuse is None else "pending", None)
-    if isinstance(reuse, str) and reuse in ("allowed", "blocked") and isinstance(response, dict):
-        expected = "accepted" if reuse == "allowed" else "blocked"
-        if response.get("approval_reuse_status") == expected:
+    if reuse is None and response is None:
+        return ReuseCompletion(None, None)
+    if not isinstance(reuse, str) or (delivery := PAUSE_DELIVERY["reuse"].get(reuse)) is None:
+        return None
+    if delivery["operation"] == "kept_for_retry":
+        if response is None or (isinstance(response, dict) and response == kept_for_retry(harness)):
             return ReuseCompletion(reuse, response)
+    elif isinstance(response, dict) and response.get("approval_reuse_status") == delivery["status"]:
+        return ReuseCompletion(reuse, response)
     return None
 
 

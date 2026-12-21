@@ -37,11 +37,15 @@ enum Request {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum ProjectionRequest {
+    OfflineAvailability {},
     StructuredDeliveryPlan {},
     ReviewRefreshPlan {},
     CliFailureDelivery {},
     ReviewPauseDelivery {},
 }
+
+#[path = "hook_render_offline_availability.rs"]
+mod offline;
 
 /// Project the table packaged for a worker which cannot reach either renderer.
 fn structured_delivery_plan() -> Value {
@@ -120,6 +124,9 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
         .map_err(|_| "hook_unavailable_event_request_invalid")?
     {
         Request::Event(event) => event,
+        Request::Projection(ProjectionRequest::OfflineAvailability {}) => {
+            return offline::project();
+        }
         Request::Projection(ProjectionRequest::ReviewPauseDelivery {}) => {
             return Ok(crate::hook_review_pause_op::delivery_plan());
         }
@@ -347,7 +354,6 @@ pub(super) fn render(
     ]))
 }
 
-const PERMISSION_HOSTS: &[&str] = &["codex", "copilot", "devin", "zcode", "muse"];
 const POST_ACTIVITY: &[&str] = &["PostToolUse", "PostToolUseFailure"];
 
 fn unavailable_code(event: &str) -> &'static str {
@@ -370,17 +376,17 @@ fn response(
 ) -> Result<Value, &'static str> {
     let normalized_harness = py_strip(harness).to_lowercase().replace('_', "-");
     if permission {
-        match normalized_harness.as_str() {
-            "claude-code" => {
-                return Ok(json!({
-                    "guard_permission_passthrough": true,
-                    "hookSpecificOutput": {"hookEventName": "PermissionRequest"},
-                }));
-            }
-            host if PERMISSION_HOSTS.contains(&host) => {
-                return Ok(json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}));
-            }
-            _ => {}
+        if normalized_harness == "claude-code" {
+            return Ok(json!({
+                "guard_permission_passthrough": true,
+                "hookSpecificOutput": {"hookEventName": "PermissionRequest"},
+            }));
+        }
+        if let Some(reply) = crate::hook_direct::lifecycle::passthrough_permission_response(
+            &normalized_harness,
+            "PermissionRequest",
+        ) {
+            return Ok(reply);
         }
     }
     if watch_continues(event, params) {

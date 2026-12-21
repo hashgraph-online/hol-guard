@@ -8,7 +8,7 @@ import uuid
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import cast, overload
+from typing import NoReturn, cast, overload
 
 from .native_execution import _resident_request
 from .native_payload_facts import native_hook_facts_payload
@@ -215,6 +215,7 @@ def native_review_settle(
     workspace: Path | None,
     identity: str | None,
     spend: bool,
+    require_confirmation: bool = False,
     claimed_saved_allow_hash: str | None = None,
     claimed_approval_request_id: str | None = None,
     peek: bool = False,
@@ -235,9 +236,9 @@ def native_review_settle(
     settle_call = settle if callable(settle) else None
     pause_effect = getattr(store, "native_review_pause_effect", None)
     pause_effect_call = pause_effect if callable(pause_effect) else None
-    if settle_call is None and pause_effect_call is None:
-        return None
-    if identity is None or not (launch_target or claimed):
+    if identity is None or not (launch_target or claimed) or (settle_call is None and pause_effect_call is None):
+        if require_confirmation:
+            _unconfirmed_spend()
         return None
     identity_args = _review_settle_identity(harness, artifact_id, tool_name, launch_target, workspace)
     if claimed:
@@ -285,9 +286,22 @@ def native_review_settle(
                 return None
             settled = settle_call(**identity_args)
     except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
-        return None
-    # The store only answers "pending" to a peek or a late spend; it decides.
-    return settled if settled in ("blocked", "allowed", "pending") else None
+        if not require_confirmation:
+            return None
+    else:
+        if settled is None or settled in ("blocked", "allowed", "pending"):
+            return settled
+        if not require_confirmation:
+            return None
+    _unconfirmed_spend()
+
+
+def _unconfirmed_spend() -> NoReturn:
+    # A lost spend acknowledgement is not a confirmed empty grant. NoReturn
+    # continue into the no-grant action after an uncertain store operation.
+    from .native_hook_review_pause import NativeHookReviewReuseCompletionError
+
+    raise NativeHookReviewReuseCompletionError("native_hook_review_reuse_completion_unavailable")
 
 
 def native_review_settle_claimed_payload(

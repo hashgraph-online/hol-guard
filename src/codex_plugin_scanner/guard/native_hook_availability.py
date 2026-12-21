@@ -275,8 +275,8 @@ def canonical_hook_event_name(
 def permission_prompt_reply(harness: str, event: str) -> dict[str, object] | None:
     """The fixed wire contract for a stateless native permission route."""
     host = harness.strip().lower().replace("_", "-")
-    reply = offline_availability()["permission"].get(event, {}).get(host)
-    if not isinstance(reply, dict) or set(reply) != {"hookSpecificOutput"}:
+    reply = offline_availability()["stateless_permission"].get(event, {}).get(host)
+    if not isinstance(reply, dict):
         return None
     return deepcopy(reply)
 

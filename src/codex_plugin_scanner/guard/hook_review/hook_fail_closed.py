@@ -198,6 +198,11 @@ def fail_closed_event_kind(event_name: str) -> str:
     return "lifecycle"
 
 
+def failure_reason(kind: str, reason: str, prompt_reason: str) -> str:
+    fields = {"reason": reason, "prompt_reason": prompt_reason}
+    return fields[CLI_FAILURE_DELIVERY["reason_fields"][kind]]
+
+
 def fail_closed_response(
     harness: str,
     event_name: str,
@@ -230,6 +235,5 @@ def fail_closed_response(
         if decoded is not None:
             return decoded
     kind = fail_closed_event_kind(event_name)
-    if kind == "prompt":
-        reason = prompt_reason or PROMPT_UNAVAILABLE_REASON
+    reason = failure_reason(kind, reason, prompt_reason or PROMPT_UNAVAILABLE_REASON)
     return _envelope(kind, harness, reason=reason, reason_code=reason_code, event_name=event_name)

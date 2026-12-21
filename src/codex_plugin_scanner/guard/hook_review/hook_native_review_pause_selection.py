@@ -182,6 +182,7 @@ def select_review_pause(
             store,
             **reuse_identity,
             spend=claim_saved_approval and not peek,
+            require_confirmation=claim_saved_approval and not peek,
             peek=peek,
             spend_before_ms=spend_before_ms,
         )
@@ -190,12 +191,7 @@ def select_review_pause(
     if reuse is not None:
         return PauseSelection("reuse", reuse, completion.response if completion is not None else None)
 
-    # Another retry may have consumed the approval after the peek.
+    # A null settlement confirms another retry won the race. The packaged
+    # Rust plan already supplied the no-grant action, even for scalar peers.
     require_review_time(deadline)
-    if plan.without_reuse is not None:
-        return PauseSelection(plan.without_reuse)
-    fallback = standalone_plan(
-        {**plan_inputs, "reuse": None, "retry_peek": False}, guard_home=guard_home, deadline=deadline
-    )
-    check_action(fallback.action, None)
-    return PauseSelection(fallback.action)
+    return PauseSelection(actions[0])

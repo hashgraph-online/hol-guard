@@ -62,7 +62,11 @@
           "hookSpecificOutput": {
             "hookEventName": "PermissionRequest"
           }
-        },
+        }
+      }
+    },
+    "stateless_permission": {
+      "PermissionRequest": {
         "codex": {
           "hookSpecificOutput": {
             "hookEventName": "PermissionRequest"
@@ -167,6 +171,11 @@
     }
   },
   "review_pause_delivery": {
+    "reuse": {
+      "pending": {"operation": "kept_for_retry"},
+      "allowed": {"operation": "review_reuse", "status": "accepted"},
+      "blocked": {"operation": "review_reuse", "status": "blocked"}
+    },
     "fields": ["saved_decision", "custom_response", "containment_receipt_only", "package_response"],
     "rows": [
       [[false, false, false, false], ["queue", "reuse"]],
@@ -192,6 +201,12 @@
       "block_stderr": ["stderr", "HOL Guard blocked this action."],
       "block_document": ["document", "HOL Guard blocked this action."],
       "render_failure": ["document", "HOL Guard could not complete a trusted hook decision. Retry or repair Guard from a terminal."]
+    },
+    "reason_fields": {
+      "pre_tool": "reason",
+      "permission": "reason",
+      "prompt": "prompt_reason",
+      "lifecycle": "reason"
     },
     "stderr": {
       "pre_tool": ["$reason", 2],

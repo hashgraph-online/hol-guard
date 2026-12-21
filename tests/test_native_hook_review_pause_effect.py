@@ -149,7 +149,7 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
     elif expired:
         assert standalone == [("pending", 10.2)]
     else:
-        assert standalone == ([("pending", 11.0), (None, 11.0)] if case == "disappeared" else [("pending", 11.0)])
+        assert standalone == [("pending", 11.0)]
 
 
 def test_pending_pause_rejects_a_projection_that_queues_a_review(tmp_path: Path) -> None:
@@ -172,7 +172,10 @@ def test_pending_pause_rejects_a_projection_that_queues_a_review(tmp_path: Path)
         )
 
 
-@pytest.mark.parametrize("outcome", ["allowed", "blocked", "pending", "lost", "gone", "oversize", "witness_only"])
+@pytest.mark.parametrize(
+    "outcome",
+    ["allowed", "blocked", "pending", "lost", "gone", "oversize", "witness_only", "scalar_lost", "scalar_malformed"],
+)
 def test_terminal_reuse_owns_the_spend_and_receipt_without_retry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
@@ -180,7 +183,7 @@ def test_terminal_reuse_owns_the_spend_and_receipt_without_retry(
     monkeypatch.setattr(
         hook_native_review_pause_selection, "time", SimpleNamespace(monotonic=lambda: 10.0, time=lambda: 100.0)
     )
-    if outcome == "oversize":
+    if outcome in {"oversize", "scalar_lost", "scalar_malformed"}:
         monkeypatch.setattr(pause_transport, "GUARD_STORE_MAX_REQUEST_BYTES", 1)
     calls: list[tuple[str, dict[str, object]]] = []
     payload = {"tool_name": "Bash", "tool_use_id": "call-fixture", "tool_input": {"command": "make build"}}
@@ -199,9 +202,11 @@ def test_terminal_reuse_owns_the_spend_and_receipt_without_retry(
                 return {"reuse": "pending", "action": "reuse", "without_reuse": fallback, "terminal_reuse": True}
             assert len(calls) == 2 and args["spend"] is True
             assert args["spend_before_ms"] == 101000
-            if outcome == "oversize":
+            if outcome in {"oversize", "scalar_lost", "scalar_malformed"}:
                 assert method == "settle_native_review_reuse" and "terminal_review" not in args
-                return "allowed"
+                if outcome == "scalar_lost":
+                    raise RuntimeError("reply lost after dispatch")
+                return "allowed" if outcome == "oversize" else {"unexpected": True}
             assert method == "complete_native_review_reuse"
             assert args["terminal_review"] == {
                 "verdict": {"decision": "deny", "policy_action": "review"},
@@ -257,7 +262,7 @@ def test_terminal_reuse_owns_the_spend_and_receipt_without_retry(
     assert len(calls) == 2
     if outcome == "blocked":
         assert response["approval_reuse_status"] == "blocked"
-    if outcome == "lost":
+    if outcome in {"lost", "scalar_lost", "scalar_malformed"}:
         assert response["reason_code"] == "native_review_reuse_completion_unavailable"
     if outcome == "pending":
         assert response["reason_code"] == "kept"

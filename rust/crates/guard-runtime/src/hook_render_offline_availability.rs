@@ -1,0 +1,60 @@
+//! Fixed replies for workers without a renderer.
+use serde_json::{json, Map, Value};
+
+use crate::hook_direct::{lifecycle::PASSTHROUGH_PERMISSION_HARNESSES, pi};
+use crate::hook_payload_facts_op as facts;
+
+pub(super) fn project() -> Result<Value, String> {
+    let prompt_aliases: Map<String, Value> = facts::PROMPT_EVENTS
+        .iter()
+        .map(|&alias| {
+            let payload = Map::from_iter([("event".into(), json!(alias))]);
+            (alias.into(), json!(facts::runtime_event(&payload)))
+        })
+        .collect();
+    let worker_aliases: Map<String, Value> = facts::POST_EVENTS
+        .iter()
+        .chain(facts::PERMISSION_EVENTS)
+        .map(|&alias| {
+            let payload = Map::from_iter([("event".into(), json!(alias))]);
+            (alias.into(), json!(facts::runtime_event(&payload)))
+        })
+        .collect();
+    let mut stateless = Map::new();
+    for event in ["PermissionRequest", "copilotPermissionRequest"] {
+        let mut replies = Map::new();
+        for host in PASSTHROUGH_PERMISSION_HARNESSES {
+            if let Some(reply) = crate::hook_worker_route::project(host, event, &Map::new()).1 {
+                replies.insert(host.into(), reply);
+            }
+        }
+        stateless.insert(event.into(), Value::Object(replies));
+    }
+    let claude = super::response("claude-code", "PermissionRequest", true, &Map::new())?;
+    let structured: Vec<_> = pi::PI_HARNESSES
+        .into_iter()
+        .chain(pi::PI_ALIASES.map(|(alias, _)| alias))
+        .collect();
+    let overlay = pi::outage_overlay("pi", "PostToolUse", None);
+    Ok(json!({
+        "schema": "hol-guard.hook-offline-availability.v1",
+        "worker_aliases": worker_aliases,
+        "default_event": facts::runtime_event(&Map::new()),
+        "wire_aliases": prompt_aliases,
+        "passive": facts::PASSIVE_EVENTS,
+        "passive_prefix": facts::PASSIVE_PREFIX,
+        "activity": super::POST_ACTIVITY,
+        "reason": super::UNAVAILABLE_REASON,
+        "codes": {
+            "*": super::unavailable_code("unknown"),
+            "PreToolUse": super::unavailable_code("PreToolUse"),
+            "PostToolUse": super::unavailable_code("PostToolUse"),
+        },
+        "permission": {"PermissionRequest": {"claude-code": claude}},
+        "stateless_permission": stateless,
+        "structured": {"PostToolUse": structured},
+        "structured_delivery": super::structured_delivery_plan(),
+        "review_refresh": crate::hook_policy_fence_window_op::refresh_plan(),
+        "overlay": overlay,
+    }))
+}

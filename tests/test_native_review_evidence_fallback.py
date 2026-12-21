@@ -288,7 +288,7 @@ def _receipt_ask(
         guard_home=tmp_path / "guard-home",
         review_evidence=_evidence(payload_facts={**facts, "receipt_only": receipt_only}),
     )
-    expected_calls = {"resident": ["pending"], "legacy": ["pending", None], None: [None]}
+    expected_calls = {"resident": ["pending"], "legacy": ["pending"], None: [None]}
     assert plan_calls == expected_calls[lost_reuse]
     assert spend_attempts == ([False, True] if lost_reuse else [False])
     return response, queued

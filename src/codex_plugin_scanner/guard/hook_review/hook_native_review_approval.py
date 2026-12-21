@@ -36,6 +36,7 @@ from ..native_package_review_plan import native_package_review_response
 from ..store_approval_queries import hook_approval_center_url as native_review_approval_center_url
 from ..store_policy_integrity_handoff import policy_integrity_material
 from .hook_fail_closed import (
+    PAUSE_DELIVERY,
     fail_closed_pre_tool,
     kept_for_retry,
     render_pre_tool_review,
@@ -171,11 +172,15 @@ def pause_native_pre_tool_for_approval(
     selected = {"saved_decision": saved, "custom_response": custom}.get(disposition)
     if selected is not None:
         return deliver(selected, pause_action=disposition)
-    if reuse == "pending":
-        return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
     if reuse is not None:
+        delivery = PAUSE_DELIVERY["reuse"].get(reuse)
+        if delivery is None or disposition != "reuse":
+            return _policy_binding_failed(harness, guard_home)
+        operation = delivery["operation"]
+        if operation == "kept_for_retry":
+            return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
         rendered = native_render_cli(
-            "review_reuse",
+            operation,
             harness,
             {"outcome": reuse, "verdict": dict(native_result)},
             guard_home=guard_home,

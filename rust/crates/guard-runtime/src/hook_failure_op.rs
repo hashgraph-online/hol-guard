@@ -18,14 +18,13 @@
 //! the table the bounded bridge writes itself. Grok answers in the decision
 //! envelope OpenClaw uses, and keeps its observe events silent.
 
-use std::sync::OnceLock;
-
 use guard_command::hook_responses::fail_closed::cli_bridge_outage;
 use guard_contracts::GuardAction;
 use serde_json::{json, Map, Value};
 
 use crate::bounded_hook_bridge_render::failure_output_for;
 use crate::claude_hook_bridge_render::py_strip;
+use crate::hook_fail_closed_envelopes::{contract, envelope, event_kind};
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
 
 const GROK_OBSERVE_EVENTS: [&str; 6] = [
@@ -63,7 +62,7 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
     let reason = match fields.get("prompt_reason") {
         None => reason,
         Some(Value::String(prompt)) if !on_stderr && reason_code.is_some() => {
-            if event_kind(contract(), event_name) == "prompt" {
+            if reason_field(&event_kind(contract(), event_name)) == "prompt_reason" {
                 prompt.as_str()
             } else {
                 reason
@@ -131,6 +130,7 @@ pub(crate) fn offline_delivery() -> Value {
         bridges.insert(mode.to_owned(), json!(bridge_failure(mode)));
     }
     let mut stderr = Map::new();
+    let mut reasons = Map::new();
     for event in [
         "PreToolUse",
         "PermissionRequest",
@@ -138,9 +138,18 @@ pub(crate) fn offline_delivery() -> Value {
         "Stop",
     ] {
         let kind = guard_command::hook_responses::fail_closed::event_kind(event);
+        reasons.insert(kind.to_owned(), json!(reason_field(kind)));
         stderr.insert(kind.to_owned(), json!(stderr_failure(event, "$reason")));
     }
-    json!({"bridges": bridges, "stderr": stderr})
+    json!({"bridges": bridges, "stderr": stderr, "reason_fields": reasons})
+}
+
+fn reason_field(kind: &str) -> &'static str {
+    if kind == "prompt" {
+        "prompt_reason"
+    } else {
+        "reason"
+    }
 }
 
 fn cli_document_failure(
@@ -157,19 +166,14 @@ fn cli_document_failure(
     let contract = contract();
     let kind = event_kind(contract, event_name);
     let defaults = &contract["defaults"];
-    let reason = defaults[if kind == "prompt" {
-        "prompt_reason"
-    } else {
-        "reason"
-    }]
-    .as_str()
-    .expect("default hook failure reason");
+    let reason = defaults[reason_field(&kind)]
+        .as_str()
+        .expect("default hook failure reason");
     let reason_code = defaults["reason_code"].as_str().expect("hook failure code");
     let stdout = if named_home {
         failure(harness, event_name, reason, Some(reason_code)).0
     } else {
         ascii_json(&envelope(
-            contract,
             &kind,
             harness,
             &[
@@ -208,15 +212,6 @@ fn text<'a>(fields: &'a Map<String, Value>, key: &str) -> Result<&'a str, &'stat
 }
 
 /// The document and exit status for a hook whose review could not finish.
-const ENVELOPES: &str = include_str!(
-    "../../../../src/codex_plugin_scanner/guard/contracts/hook-fail-closed-envelopes.v1.json"
-);
-
-fn contract() -> &'static Value {
-    static PARSED: OnceLock<Value> = OnceLock::new();
-    PARSED.get_or_init(|| serde_json::from_str(ENVELOPES).expect("hook fail-closed contract"))
-}
-
 fn failure(
     harness: &str,
     event_name: &str,
@@ -266,7 +261,6 @@ fn failure(
         reason_code.unwrap_or("native_hook_render_unavailable")
     };
     let document = envelope(
-        contract,
         &kind,
         harness,
         &[
@@ -306,59 +300,6 @@ fn ascii_json(value: &Value) -> String {
         }
     }
     output
-}
-
-fn event_kind(contract: &Value, event: &str) -> String {
-    let compact: String = event
-        .trim()
-        .to_lowercase()
-        .chars()
-        .filter(|character| *character != '_' && *character != '-')
-        .collect();
-    contract["events"]
-        .get(&compact)
-        .and_then(Value::as_str)
-        .or_else(|| {
-            contract["event_prefixes"].as_object().and_then(|prefixes| {
-                prefixes
-                    .iter()
-                    .find(|(prefix, _)| compact.starts_with(prefix.as_str()))
-                    .and_then(|(_, kind)| kind.as_str())
-            })
-        })
-        .unwrap_or("lifecycle")
-        .to_owned()
-}
-
-fn envelope(contract: &Value, kind: &str, harness: &str, values: &[(&str, &str)]) -> Value {
-    let normalized = harness.trim().to_lowercase().replace('_', "-");
-    let table = &contract["envelopes"][kind];
-    let template = table
-        .get(normalized)
-        .or_else(|| table.get("*"))
-        .cloned()
-        .unwrap_or_else(|| json!({}));
-    fill(template, values)
-}
-
-fn fill(value: Value, values: &[(&str, &str)]) -> Value {
-    match value {
-        Value::String(text) => values
-            .iter()
-            .find(|(placeholder, _)| *placeholder == text)
-            .map_or(Value::String(text), |(_, value)| {
-                Value::String((*value).to_owned())
-            }),
-        Value::Object(map) => Value::Object(
-            map.into_iter()
-                .map(|(key, value)| (key, fill(value, values)))
-                .collect(),
-        ),
-        Value::Array(items) => {
-            Value::Array(items.into_iter().map(|item| fill(item, values)).collect())
-        }
-        other => other,
-    }
 }
 
 #[cfg(test)]
