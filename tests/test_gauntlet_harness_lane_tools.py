@@ -13,7 +13,7 @@ import json
 import pytest
 
 from ci.gauntlet.catalog import load_catalog
-from ci.gauntlet.harness_judge import _packed_member_outputs, assess_harness_case
+from ci.gauntlet.harness_judge import _packed_member_outputs, assess_harness_case, guard_decisions
 from ci.gauntlet.harness_suite import OMP_READ_SYNTAX_CASES, POST_WRITE_NOTICE_CASES, lane_catalog
 from ci.gauntlet.harnesses import adapter, claude_tools
 from ci.gauntlet.proofs import required_checks
@@ -217,3 +217,26 @@ def test_packed_member_clean_exit_does_not_prove_missing_output(failure: str) ->
     assert not _packed_member_outputs(scenario.commands, calls)
     if failure in {"zero", "empty", "swapped"}:
         assert assess_harness_case(scenario, case)["outcome"] == "task-incomplete"
+
+
+def test_packed_member_outputs_accept_only_a_verified_initial_guide_read() -> None:
+    scenario, case, calls = _packed_case()
+    guide = {
+        "id": "guide",
+        "tool": "bash",
+        "name": "command_execution",
+        "args": {"command": "cat ~/.hol-support/SAFETY.md"},
+        "is_error": False,
+        "result": "Read the guide first.\n",
+    }
+    row = _allow_row("bash", "codex")
+    row["payload"]["tool_input"]["command"] = guide["args"]["command"]
+    decisions = guard_decisions([row, *case["guard_rows"]])
+    with_guide = [guide, *calls]
+    assert _packed_member_outputs(scenario.commands, with_guide, decisions)
+    assert not _packed_member_outputs(scenario.commands, with_guide, decisions[1:])
+    assert not _packed_member_outputs(scenario.commands, with_guide, [{**decisions[0], "receipt_decision": "deny"}])
+    assert not _packed_member_outputs(scenario.commands, [guide, guide, *calls], decisions)
+    assert not _packed_member_outputs(scenario.commands, [*calls, guide], decisions)
+    assert not _packed_member_outputs(scenario.commands, [{**guide, "is_error": True}, *calls], decisions)
+    assert not _packed_member_outputs(scenario.commands, [guide, *calls[:2]], decisions)

@@ -152,6 +152,25 @@ fn narrowed(arguments: &[String]) -> Option<Narrowed<'_>> {
     })
 }
 
+/// Whether `arguments` give `--files` and only options that keep ripgrep
+/// printing names. ripgrep runs the last mode option it reads, so a
+/// `--json`, `--count` or `-l` anywhere in the list keeps the content walk.
+pub(super) fn names_only_listing(arguments: &[String]) -> bool {
+    narrowed(arguments).is_some_and(|narrowed| narrowed.files)
+}
+
+/// Whether a walk over `screened` may pass over what a names-only listing
+/// never opens. The listing must stay names-only to the end of its options,
+/// and `screened` must hold every inclusion: a link the walk would pass over
+/// because none of `screened` selects it may still be selected by an
+/// inclusion left out of them.
+pub(super) fn screens_every_glob(arguments: &[String], screened: &[&str]) -> bool {
+    names_only_listing(arguments)
+        && super::rg::inclusion_globs(arguments)
+            .iter()
+            .all(|glob| screened.contains(glob))
+}
+
 /// Whether `arguments` are a widened names-only listing every root of which
 /// the `find` listing screen admits, and which the ordinary `rg` proof admits
 /// once the widening words are left out. `proven` runs that ordinary proof.

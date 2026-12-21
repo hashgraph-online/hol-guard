@@ -2,7 +2,7 @@
 //! change or a failure, read from its plain words.
 
 const WORDS: &str =
-    "change changed changes pushed teammate review diff broke commit commits committed recently";
+    "change changed changes pushed pushes teammate review diff broke commit commits committed recently";
 /// Words for a prompt about a change the agent did not make, or one that
 /// broke something: then a commit's own diff is worth showing.
 const OTHERS: [&str; 5] = ["teammate", "pushed", "broke", "broken", "failing"];
