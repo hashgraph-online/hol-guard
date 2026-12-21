@@ -185,7 +185,14 @@ pub(super) fn argv_with_system(
         .collect();
     let mut indexed = BTreeMap::new();
     let mut candidates = super::paths::Candidates::new();
-    index(&input.workspace, &mut indexed, &mut candidates, 0, deadline)?;
+    index(
+        &input.workspace,
+        &mut indexed,
+        &mut candidates,
+        0,
+        &[],
+        deadline,
+    )?;
     // What the run cannot start without: the executables with their loaders, and the runtime
     // folders. A system folder is never partly granted over one of these.
     let required: Vec<PathBuf> = images
@@ -222,6 +229,7 @@ pub(super) fn argv_with_system(
             &mut indexed,
             &mut candidates,
             lenient_depth,
+            &required,
             deadline,
         )?;
         list_roots.push(root.clone());

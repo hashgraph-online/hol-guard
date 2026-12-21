@@ -275,6 +275,7 @@ fn sink(
         arguments,
         workspace: path_text(&workspace)?,
         diagnosis: Default::default(),
+        settled: Default::default(),
         run_id: seen.run.as_ref().map(|run| run.run_id.clone()),
     };
     seen.payload = Some(payload.clone());
@@ -303,9 +304,23 @@ struct Authority<'a> {
     workspace: String,
     /// How the latest ask went, for a failure record.
     diagnosis: std::cell::RefCell<failure_record::Diagnosis>,
+    /// The latest finished decision, so the receipt taken after planning
+    /// does not ask the resident the same question again within moments.
+    settled: std::cell::RefCell<Option<Settled>>,
     /// Names this run in every denial the box logs for it.
     run_id: Option<String>,
 }
+
+/// A decision the resident finished, with when and for which call.
+struct Settled {
+    call: String,
+    at: Instant,
+    answer: Map<String, Value>,
+}
+
+/// How long a finished decision stands in for the receipt taken after
+/// planning. The resident's rules are read again once it passes.
+const SETTLED_WINDOW: Duration = Duration::from_millis(250);
 
 impl Authority<'_> {
     /// The resident's harness response for `payload`, receipt only, stamped
@@ -322,8 +337,24 @@ impl Authority<'_> {
         payload: &Map<String, Value>,
     ) -> Option<Map<String, Value>> {
         let _timer = clock::start(stage);
+        let call = serde_json::to_string(payload).ok();
+        if stage == Stage::SinkReceipt {
+            let settled = self.settled.borrow();
+            if let Some(held) = settled.as_ref().filter(|held| {
+                Some(&held.call) == call.as_ref() && held.at.elapsed() < SETTLED_WINDOW
+            }) {
+                return Some(held.answer.clone());
+            }
+        }
         let asked = Instant::now();
         let answer = self.ask(payload);
+        if stage == Stage::Decision {
+            *self.settled.borrow_mut() = call.zip(answer.clone()).map(|(call, answer)| Settled {
+                call,
+                at: Instant::now(),
+                answer,
+            });
+        }
         *self.diagnosis.borrow_mut() = failure_record::Diagnosis {
             cause: answer
                 .is_none()

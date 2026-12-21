@@ -96,6 +96,7 @@ fn a_receipt_no_resident_answers_comes_from_the_daemon() {
         arguments: &arguments,
         workspace: "/tmp".to_owned(),
         diagnosis: Default::default(),
+        settled: Default::default(),
         run_id: None,
     };
 
@@ -123,6 +124,7 @@ fn a_daemon_refusal_authorizes_nothing() {
         arguments: &arguments,
         workspace: "/tmp".to_owned(),
         diagnosis: Default::default(),
+        settled: Default::default(),
         run_id: None,
     };
 
@@ -138,6 +140,7 @@ fn no_daemon_state_authorizes_nothing() {
         arguments: &arguments,
         workspace: "/tmp".to_owned(),
         diagnosis: Default::default(),
+        settled: Default::default(),
         run_id: None,
     };
 
@@ -155,6 +158,7 @@ fn codex_and_claude_code_prove_the_daemon_before_asking_it() {
             arguments: &arguments,
             workspace: "/tmp".to_owned(),
             diagnosis: Default::default(),
+            settled: Default::default(),
             run_id: None,
         };
 
@@ -185,10 +189,71 @@ fn a_daemon_that_cannot_prove_itself_authorizes_nothing() {
             arguments: &arguments,
             workspace: "/tmp".to_owned(),
             diagnosis: Default::default(),
+            settled: Default::default(),
             run_id: None,
         };
 
         assert!(authority.authorize(&payload()).is_none(), "{harness}");
         assert!(daemon.join().unwrap().is_empty(), "{harness}");
     }
+}
+
+fn decided_once(name: &str) -> (GuardHome, JoinHandle<Option<Request>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let receipt = json!({"decision": "deny", "policy_action": "sandbox-required"});
+    let daemon = serve_once(listener, 200, receipt.to_string());
+    (home_with_daemon(name, port), daemon)
+}
+
+#[test]
+fn the_receipt_after_planning_reuses_a_decision_finished_moments_ago() {
+    let (guard, daemon) = decided_once("sink-settled-reuse");
+    let arguments = arguments(&guard);
+    let authority = Authority {
+        arguments: &arguments,
+        workspace: "/tmp".to_owned(),
+        diagnosis: Default::default(),
+        settled: Default::default(),
+        run_id: None,
+    };
+
+    let decided = authority.authorize(&payload()).unwrap();
+    // The daemon served one request and is gone: a second ask would find no answer.
+    daemon.join().unwrap().unwrap();
+    let again = authority
+        .authorize_as(super::super::Stage::SinkReceipt, &payload())
+        .unwrap();
+
+    assert_eq!(again, decided);
+}
+
+#[test]
+fn the_receipt_after_planning_asks_again_for_a_different_call_or_a_stale_decision() {
+    let (guard, daemon) = decided_once("sink-settled-stale");
+    let arguments = arguments(&guard);
+    let authority = Authority {
+        arguments: &arguments,
+        workspace: "/tmp".to_owned(),
+        diagnosis: Default::default(),
+        settled: Default::default(),
+        run_id: None,
+    };
+    authority.authorize(&payload()).unwrap();
+    daemon.join().unwrap().unwrap();
+
+    let mut other = payload();
+    other.insert("tool_call_id".to_owned(), json!("call_other"));
+    assert!(authority
+        .authorize_as(super::super::Stage::SinkReceipt, &other)
+        .is_none());
+
+    let held = authority.settled.borrow_mut().take().unwrap();
+    let stale = std::time::Instant::now()
+        .checked_sub(super::super::SETTLED_WINDOW * 2)
+        .unwrap();
+    *authority.settled.borrow_mut() = Some(super::super::Settled { at: stale, ..held });
+    assert!(authority
+        .authorize_as(super::super::Stage::SinkReceipt, &payload())
+        .is_none());
 }
