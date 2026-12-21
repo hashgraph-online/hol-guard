@@ -42,8 +42,8 @@ impl Scratch {
             transport: "shell_string".into(),
             extraction_provenance: "pre-tool-generic".into(),
         })
-        .unwrap();
-        outside_script(&model.segments[0], &self.workspace()).map(|(_, path)| path)
+        .ok()?;
+        outside_script(model.segments.first()?, &self.workspace()).map(|(_, path)| path)
     }
 
     fn message_grant(&self, command: &str) -> Option<PathBuf> {
@@ -363,5 +363,41 @@ fn a_commit_message_file_outside_the_workspace_is_granted_alone() {
             None,
             "{command}"
         );
+    }
+}
+
+#[test]
+fn a_plain_shell_script_outside_the_workspace_is_granted_like_a_python_one() {
+    let scratch = Scratch::new();
+    let script = scratch.write("scratch/check.sh", "set -eu\necho checked\n");
+    for shell in ["bash", "sh", "dash", "zsh"] {
+        assert_eq!(
+            scratch.grant(&format!("{shell} {}", script.display())),
+            Some(script.clone()),
+            "{shell}"
+        );
+    }
+    assert_eq!(
+        scratch.grant(&format!("bash -e {} --quick", script.display())),
+        Some(script.clone())
+    );
+}
+
+#[test]
+fn a_shell_run_that_is_not_one_plain_outside_script_file_is_not_granted() {
+    let scratch = Scratch::new();
+    let script = scratch.write("scratch/check.sh", "echo checked\n");
+    let inside = scratch.write("workspace/check.sh", "echo checked\n");
+    let unnamed = scratch.write("scratch/configure", "echo checked\n");
+    let hidden = scratch.write("scratch/.cache/check.sh", "echo checked\n");
+    for command in [
+        format!("bash -c 'echo hi' {}", script.display()),
+        format!("bash {}", inside.display()),
+        format!("bash {}", unnamed.display()),
+        format!("bash {}", hidden.display()),
+        format!("bash {}/../scratch/check.sh", scratch.workspace().display()),
+        "bash $SCRIPT".to_owned(),
+    ] {
+        assert_eq!(scratch.grant(&command), None, "{command}");
     }
 }
