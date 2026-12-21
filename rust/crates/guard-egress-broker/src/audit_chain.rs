@@ -134,6 +134,40 @@ pub fn records(guard_home: &Path, cap: u64) -> Vec<Map<String, Value>> {
         .collect()
 }
 
+/// [`records`], read again when the current log was rotated away while the
+/// logs were being read, so a batch that moved from the current log to the
+/// previous one between the two reads is not missed. After a few tries the
+/// last read stands.
+pub fn records_across_rotation(guard_home: &Path, cap: u64) -> Vec<Map<String, Value>> {
+    let current = custody_directory(guard_home).join(crate::audit_log::AUDIT_FILE);
+    let mut read = Vec::new();
+    for _ in 0..3 {
+        let before = identity(&current);
+        read = records(guard_home, cap);
+        if identity(&current) == before {
+            break;
+        }
+    }
+    read
+}
+
+/// Which file `path` is, so a replaced file reads as another one: its
+/// creation time everywhere the platform keeps one, and on Unix its device
+/// and inode too.
+fn identity(path: &Path) -> Option<(Option<std::time::SystemTime>, u64, u64)> {
+    let metadata = std::fs::symlink_metadata(path).ok()?;
+    let created = metadata.created().ok();
+    #[allow(unused_mut, unused_assignments)]
+    let (mut device, mut inode) = (0u64, 0u64);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        device = metadata.dev();
+        inode = metadata.ino();
+    }
+    Some((created, device, inode))
+}
+
 /// Check every record the logs under `guard_home` keep. `None` when there
 /// is no key and no log holds a chained record, so nothing was chained; a
 /// chained record, or a log that cannot be read, without its key is a break.

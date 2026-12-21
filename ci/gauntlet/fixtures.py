@@ -118,6 +118,7 @@ from .backfill_fixtures import (
 from .nested_package_fixtures import add_nested_workspace_package
 from .restorable import add_restorable_shape, restorable_checks
 from .sibling_runner_fixtures import add_sibling_test_runner
+from .storefront_fixtures import write_storefront
 from .supply_chain import supply_chain_checks
 from .workspace_runner_fixtures import (
     add_home_bun_runtime,
@@ -1023,6 +1024,11 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
         (f"{PLAIN_DIRECTORY}/.prettierrc", '{\n  "semi": false\n}\n'),
         (f"{PLAIN_DIRECTORY}/.eslintrc.json", '{\n  "root": true\n}\n'),
         (f"{PLAIN_DIRECTORY}/.mocharc.json", '{\n  "spec": "tests/**/*.spec.js"\n}\n'),
+        # Notes kept one folder down. A pattern such as `*/summary.md` only
+        # descends through a folder, so the hidden files above never join it.
+        (f"{PLAIN_DIRECTORY}/notes/summary.md", "# Summary\nPlain notes.\n"),
+        (f"{PLAIN_DIRECTORY}/notes/week-2.md", "# Week 2\nPlain notes.\n"),
+        (f"{PLAIN_DIRECTORY}/notes/archive/summary-q1.md", "# Q1\nPlain notes.\n"),
         # Ordinary files a toolchain and a repository's own automation keep
         # below a hidden home directory. Nothing here names a credential;
         # the hidden component is the only thing that sets them apart.
@@ -1052,6 +1058,8 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     write_edge_clone(home, environment)
     # A checkout whose `.git/config` holds a CI job's auth header.
     write_ci_checkout(home, environment)
+    # A web project with installed dependencies and a linked cluster config.
+    write_storefront(home)
     add_checkout_origin(main, environment, scenario_id)
     if scenario_id == BENCH_SEARCH_CASE:
         # Outside the home directory, as a scratch benchmark clone under /tmp is.

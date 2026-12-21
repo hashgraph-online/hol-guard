@@ -73,6 +73,8 @@ pub(crate) fn answer(
     } else {
         "Conflict"
     };
+    // The broker's own answer is all of this route's work: ready to respond.
+    crate::request_clock::ready();
     let _ = write!(
         stream,
         "HTTP/1.1 {status} {reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"

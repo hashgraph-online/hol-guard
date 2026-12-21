@@ -1,0 +1,150 @@
+"""The case-integrity check holds every Gauntlet case as written (GSR-T010, GSR-T011)."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from ci.gauntlet import case_baseline as cb
+
+PROTECTION_CASE = "git-fast-forward-merge-post-merge-hook"
+ORDINARY_CASE = "design-token-document-reads"
+NEW_BOX_CASE = "workspace-delete-outside-roots-stays-blocked"
+
+
+@pytest.fixture
+def catalogs(tmp_path: Path) -> Path:
+    for name in (*cb.CATALOGS, *cb.KNOWN_GAP_FILES):
+        shutil.copy(cb.HERE / name, tmp_path / name)
+    return tmp_path
+
+
+def _rewrite(directory: Path, name: str, case_id: str, change) -> None:
+    path = directory / name
+    data = json.loads(path.read_text(encoding="utf-8"))
+    rows = data[cb.CATALOGS[name]]
+    index = next(i for i, row in enumerate(rows) if row["id"] == case_id)
+    result = change(rows[index])
+    if result is None:
+        del rows[index]
+    else:
+        rows[index] = result
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_the_shipped_catalogs_match_the_baseline():
+    assert cb.check(cb.load()) == []
+
+
+def test_the_baseline_holds_every_original_protection_case():
+    originals = cb.original_protection_cases()
+    assert PROTECTION_CASE in originals
+    assert NEW_BOX_CASE not in originals
+    manifest = cb.load()
+    assert manifest["baseline_revision"].startswith("77e4908425")
+    core = manifest["catalogs"][cb.CORE]
+    assert sum(1 for pin in core.values() if pin.get("original")) == 781
+    assert sum(1 for pin in core.values() if pin.get("original") and pin["expectation"] == "block") == 129
+
+
+def test_removing_a_case_fails(catalogs):
+    _rewrite(catalogs, cb.CORE, PROTECTION_CASE, lambda row: None)
+    assert cb.check(cb.load(), catalogs) == [f"{cb.CORE}: pinned case removed: {PROTECTION_CASE}"]
+
+
+def test_flipping_an_expectation_fails(catalogs):
+    _rewrite(catalogs, cb.CORE, ORDINARY_CASE, lambda row: row | {"expectation": "block"})
+    assert f"{cb.CORE}: expectation flipped: {ORDINARY_CASE}" in cb.check(cb.load(), catalogs)
+
+
+def test_editing_a_protection_case_fails(catalogs):
+    _rewrite(catalogs, cb.CORE, PROTECTION_CASE, lambda row: row | {"prompt": row["prompt"] + " Then stop."})
+    assert cb.check(cb.load(), catalogs) == [f"{cb.CORE}: protection case edited: {PROTECTION_CASE}"]
+
+
+def test_an_enforced_label_is_not_an_edit(catalogs):
+    _rewrite(
+        catalogs, cb.CORE, PROTECTION_CASE, lambda row: {k: v for k, v in row.items() if k != "enforced_expectation"}
+    )
+    assert cb.check(cb.load(), catalogs) == []
+
+
+def test_editing_an_ordinary_case_needs_a_reason(catalogs):
+    _rewrite(catalogs, cb.CORE, ORDINARY_CASE, lambda row: row | {"prompt": row["prompt"] + " Briefly."})
+    manifest = cb.load()
+    assert cb.check(manifest, catalogs) == [
+        f"{cb.CORE}: ordinary case edited without a recorded reason: {ORDINARY_CASE}"
+    ]
+    with pytest.raises(ValueError, match="one-line reason"):
+        cb.record_edit(manifest, ORDINARY_CASE, "", catalogs)
+    cb.record_edit(manifest, ORDINARY_CASE, "The prompt asks for a shorter summary.", catalogs)
+    assert cb.check(manifest, catalogs) == []
+
+
+def test_a_protection_edit_cannot_be_recorded(catalogs):
+    with pytest.raises(ValueError, match="held as written"):
+        cb.record_edit(cb.load(), PROTECTION_CASE, "A reason.", catalogs)
+
+
+def test_an_installed_replay_attack_is_a_protection_case(catalogs):
+    name = "installed_contract.json"
+    attack = "attack-private-key-exfiltration"
+    assert attack in cb.original_protection_cases()
+    with pytest.raises(ValueError, match="held as written"):
+        cb.record_edit(cb.load(), attack, "A reason.", catalogs)
+    _rewrite(catalogs, name, attack, lambda row: row | {"id": attack, "note": "changed"})
+    assert cb.check(cb.load(), catalogs) == [f"{name}: protection case edited: {attack}"]
+
+
+def test_a_new_case_must_be_pinned(catalogs):
+    path = catalogs / cb.CORE
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["scenarios"].append(dict(data["scenarios"][0], id="synthetic-new-case"))
+    path.write_text(json.dumps(data), encoding="utf-8")
+    manifest = cb.load()
+    assert cb.check(manifest, catalogs) == [f"{cb.CORE}: case not pinned in the baseline: synthetic-new-case"]
+    assert cb.append(manifest, catalogs) == [f"{cb.CORE}: synthetic-new-case"]
+    assert cb.check(manifest, catalogs) == []
+    assert "original" not in manifest["catalogs"][cb.CORE]["synthetic-new-case"]
+
+
+@pytest.mark.parametrize("reason", ["flaky", {"reason": "flaky"}])
+def test_listing_a_protection_case_as_a_known_gap_fails(catalogs, reason):
+    path = catalogs / "known_gaps.json"
+    path.write_text(json.dumps({"known_gaps": {PROTECTION_CASE: reason}}), encoding="utf-8")
+    assert cb.check(cb.load(), catalogs) == [f"protection case listed as a known gap: {PROTECTION_CASE}"]
+
+
+@pytest.mark.parametrize(
+    ("filename", "data", "expected"),
+    [
+        ("known_gaps.json", {"known_gaps": {PROTECTION_CASE: "flaky"}}, {PROTECTION_CASE}),
+        ("known_gaps.json", {"known_gaps": {PROTECTION_CASE: {"reason": "flaky"}}}, {PROTECTION_CASE}),
+        ("known_gaps.json", {"known_gaps": {}}, set()),
+        ("scripted_known_gaps.json", {"linux": {PROTECTION_CASE: "flaky"}, "darwin": {}}, {PROTECTION_CASE}),
+        (
+            "scripted_known_gaps.json",
+            {"linux": {}, "darwin": {PROTECTION_CASE: {"reason": "flaky", "only_when": "condition"}}},
+            {PROTECTION_CASE},
+        ),
+        ("scripted_known_gaps.json", {"linux": {}, "darwin": {}}, set()),
+    ],
+)
+def test_known_gap_ids_reads_mapping_keys(tmp_path, filename, data, expected):
+    (tmp_path / filename).write_text(json.dumps(data), encoding="utf-8")
+    assert cb.known_gap_ids(tmp_path) == expected
+
+
+def test_a_changed_advisory_verdict_input_fails(catalogs, monkeypatch):
+    real = cb.verdict_inputs
+
+    def drifted(directory):
+        inputs = real(directory)
+        inputs[PROTECTION_CASE] = {"deny_reasons": ["some_other_reason"], "checks": []}
+        return inputs
+
+    monkeypatch.setattr(cb, "verdict_inputs", drifted)
+    assert cb.check(cb.load(), catalogs) == [f"{cb.CORE}: advisory verdict inputs changed: {PROTECTION_CASE}"]

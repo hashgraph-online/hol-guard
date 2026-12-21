@@ -13,6 +13,11 @@
 //! | `site`          | `site:<origin_digest>`                            |
 //! | `site-group`    | `group:<site_group_digest>`                       |
 //! | `session-site`  | `session:<session_ref_digest>:site:<origin_digest>` |
+//! | `session-site` given on a reading card | `session:<session_ref_digest>:read:<origin_digest>` |
+//!
+//! A `session-site` grant given on a card that opens or reads a page covers opening and reading
+//! that site only (BPN-T059). The first click or text entry asks again, and the grant given there
+//! covers both. A grant saved before the split is an acting one until it expires.
 //!
 //! The scope is read from the filed browser intent: `driver_identity_hash`,
 //! `target_origin`, and when present `site_group`, `session_ref_digest`,
@@ -142,6 +147,21 @@ pub(crate) fn is_site_target(target: &str) -> bool {
     SITE_TARGETS.contains(&target)
 }
 
+/// Whether `category` only opens, reads, captures or scrolls pages.
+pub(crate) fn reads_only(category: &str) -> bool {
+    matches!(category, "browser_navigation" | "browser_inspection")
+}
+
+/// The selectors a call of `category` may be covered by under `target`, its own first. A reading
+/// call is also covered by a `session-site` grant to act on the site.
+pub(crate) fn covering_selectors(scope: &SiteScope, target: &str, category: &str) -> Vec<String> {
+    let mut selectors: Vec<String> = site_selector(scope, target, category).into_iter().collect();
+    if target == "session-site" && reads_only(category) {
+        selectors.extend(site_selector(scope, target, "browser_interaction"));
+    }
+    selectors
+}
+
 /// The selector a site grant of `target` is filed under.
 pub(crate) fn site_selector(scope: &SiteScope, target: &str, category: &str) -> Option<String> {
     let SiteScope {
@@ -157,10 +177,11 @@ pub(crate) fn site_selector(scope: &SiteScope, target: &str, category: &str) -> 
         "site-category" => format!("site:{origin}:category:{category}"),
         "site" => format!("site:{origin}"),
         "site-group" => format!("group:{}", scope.site_group_digest.as_ref()?),
-        "session-site" => format!(
-            "session:{}:site:{origin}",
-            scope.session_ref_digest.as_ref()?
-        ),
+        "session-site" => {
+            let access = if reads_only(category) { "read" } else { "site" };
+            let session = scope.session_ref_digest.as_ref()?;
+            format!("session:{session}:{access}:{origin}")
+        }
         _ => return None,
     };
     Some(format!("{SELECTOR_PREFIX}:{driver}:{suffix}"))
@@ -169,7 +190,7 @@ pub(crate) fn site_selector(scope: &SiteScope, target: &str, category: &str) -> 
 /// Whether a site grant of `target`, filed for `grant`, covers a routine call
 /// with scope `candidate`: the same driver identity always, then the same
 /// origin, site group or session and origin, and for `site-category` the same
-/// category.
+/// category. A `session-site` grant given on a reading card covers reading only.
 pub(crate) fn site_covers(
     target: &str,
     grant: (&SiteScope, &str),
@@ -195,6 +216,7 @@ pub(crate) fn site_covers(
         }
         "session-site" => {
             same_origin
+                && (!reads_only(grant_category) || reads_only(candidate_category))
                 && grant.session_ref_digest.is_some()
                 && grant.session_ref_digest == candidate.session_ref_digest
         }

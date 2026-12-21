@@ -15,10 +15,14 @@ use chrono::{DateTime, Duration, NaiveDate, SecondsFormat, Utc};
 use guard_command::harness_delivery as delivery;
 use serde_json::{json, Value};
 
+#[path = "friction_metrics_broker.rs"]
+mod broker;
 #[path = "friction_metrics_health.rs"]
 mod health;
 #[path = "friction_metrics_query.rs"]
 mod query;
+#[path = "friction_metrics_stages.rs"]
+mod stages;
 
 pub(crate) use health::contained_runs as contained_run_health;
 pub(crate) use health::friction_report;
@@ -187,10 +191,19 @@ fn execute(options: &Options, now: DateTime<Utc>, out: &mut dyn Write, err: &mut
     let Some(path) = store_path(options) else {
         return unavailable(out, err, options.json, "guard_store_unavailable");
     };
-    let report = match query::collect(&path, &window) {
+    let mut report = match query::collect(&path, &window) {
         Ok(counts) => report(&counts, &window, &options.exclude),
         Err(code) => return unavailable(out, err, options.json, code),
     };
+    // `--db` names a store that may come from another install: the live
+    // broker log under `--guard-home` would then be a different install's.
+    let broker_home = options
+        .guard_home
+        .as_deref()
+        .filter(|_| options.db.is_none())
+        .map(std::path::Path::new);
+    report["inWindow"]["brokerRequests"] =
+        broker::to_json(broker_home, &window.since, &window.until);
     if options.json {
         let _ = writeln!(out, "{report}");
     } else {
@@ -334,6 +347,7 @@ fn report(counts: &query::Counts, window: &Window, exclude: &[String]) -> Value 
                     "p95": counts.contained_runs.duration_p95_ms,
                 },
                 "unfinished": counts.contained_runs.unfinished,
+                "stageTimings": stages::to_json(&counts.contained_runs.stages),
                 "denials": {
                     "capturedRuns": counts.contained_runs.captured,
                     "runsWithDenials": counts.contained_runs.with_denials,
@@ -454,6 +468,7 @@ Box-induced failures: {} of {} runs with captured denials (rate {})\n",
         runs["denials"]["capturedRuns"],
         number(&runs["denials"]["boxInducedFailureRate"]),
     ));
+    text.push_str(&stages::render(&runs["stageTimings"]));
     for (label, key) in [("operation", "byOperation"), ("path", "byPath")] {
         let classes = breakdown(&runs["denials"][key]);
         if !classes.is_empty() {
@@ -465,6 +480,9 @@ Box-induced failures: {} of {} runs with captured denials (rate {})\n",
         text.push_str(&format!(
             "Network denials in box-induced failures, by client: {clients}\n"
         ));
+    }
+    if !win["brokerRequests"].is_null() {
+        text.push_str(&broker::render(&win["brokerRequests"]));
     }
     text.push_str("\nAsk families:\n");
     for row in win["askFamilies"].as_array().into_iter().flatten() {

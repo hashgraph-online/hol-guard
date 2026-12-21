@@ -25,6 +25,7 @@ from .output_cases import OUTPUT_ORACLE
 from .parallel import Lease, run_scheduled, terminate_as_exit, validate_jobs
 from .repeat_cases import REPEAT_ORACLE
 from .search_cases import SEARCH_ORACLE
+from .shim_launch_case import SHIM_LAUNCH_CASES, SHIM_LAUNCH_HARNESSES
 from .source_identity import source_identity
 from .task_brief_cases import TASK_BRIEF_ORACLE
 
@@ -100,6 +101,7 @@ def lane_catalog(harness: str, catalog: tuple[Scenario, ...] | None = None) -> t
         for s in (load_catalog() if catalog is None else catalog)
         if s.oracle not in OMP_TOOL_ORACLES
         and (s.id not in BROKER_CASES or harness in GATE_HARNESSES)
+        and (s.id not in SHIM_LAUNCH_CASES or harness in SHIM_LAUNCH_HARNESSES)
         and (s.id not in OMP_READ_SYNTAX_CASES or harness == "omp")
         and s.id not in POST_WRITE_NOTICE_CASES.get(harness, frozenset())
         and (s.oracle != "native-tools" or set(s.required_tools) <= tools)

@@ -322,6 +322,31 @@ mod tests {
     }
 
     #[test]
+    fn short_opcode_runs_only_the_pure_projection() {
+        let input = json!({"schema": SCHEMA, "blocked": false, "launched": true,
+            "dry_run": false, "authority_error": false, "repair_guidance": false,
+            "custom_outcome": false, "approval_url": false, "review_hint": false,
+            "rerun_command": false, "diff_command": false, "approvals_command": false,
+            "artifacts": []})
+        .to_string();
+        let request = json!({"op": "run_presentation", "payload": input});
+        let reply = crate::hook_launch_cli::run_command(std::io::Cursor::new(
+            serde_json::to_vec(&request).unwrap(),
+        ))
+        .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&reply).unwrap(),
+            project(input.as_bytes()).unwrap()
+        );
+
+        let invalid = json!({"op": "run_presentation", "payload": input, "command": ["unused"]});
+        assert!(crate::hook_launch_cli::run_command(std::io::Cursor::new(
+            serde_json::to_vec(&invalid).unwrap()
+        ))
+        .is_err());
+    }
+
+    #[test]
     fn blocked_dry_run_projects_replacement_and_ordered_guidance() {
         let result = project_fixture(
             true,

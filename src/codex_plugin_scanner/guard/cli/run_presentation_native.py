@@ -8,11 +8,12 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from ..native_runtime import _run_native_process, native_runtime_status
+from ..codex_hook_launch_runtime import hook_processes_contained, native_launcher_call
+from ..native_runtime import native_runtime_status
 
 _SCHEMA = "guard.run-presentation.v1"
 _FEATURE = "guard-run-presentation-v1"
-_COMMAND = "guard-run-presentation"
+_OP = "run_presentation"
 _LIMIT = 256 * 1024
 _MAX_ROWS = 512
 _MAX_FIELDS = 32
@@ -152,8 +153,7 @@ def _row_at(artifacts: list[dict[str, object]], index: Any) -> dict[str, object]
     return artifacts[index]
 
 
-def _reply(payload: dict[str, object], artifacts: list[dict[str, object]], output: str) -> RunPresentation:
-    reply = json.loads(output)
+def _reply(payload: dict[str, object], artifacts: list[dict[str, object]], reply: object) -> RunPresentation:
     if (
         not isinstance(reply, dict)
         or reply.get("schema") != _SCHEMA
@@ -228,8 +228,10 @@ def native_run_presentation(payload: dict[str, object], artifacts: list[dict[str
         return None
     deadline = time.monotonic() + 1.0
     try:
-        status = native_runtime_status(deadline_monotonic=deadline)
-    except (OSError, subprocess.TimeoutExpired) as error:
+        # Presentation must never start a shared capability probe. The authority
+        # path may already have verified this identity; a cold cache stays legacy.
+        status = native_runtime_status(deadline_monotonic=deadline, cached_only=True)
+    except (OSError, RecursionError, subprocess.TimeoutExpired, TypeError, ValueError) as error:
         raise RunPresentationUnavailableError("run presentation capability lookup failed") from error
     if (
         not status.available
@@ -239,23 +241,26 @@ def native_run_presentation(payload: dict[str, object], artifacts: list[dict[str
         or _FEATURE not in status.capabilities.features
     ):
         return None
-    timeout = deadline - time.monotonic()
-    if timeout <= 0:
+    if time.monotonic() >= deadline:
         raise RunPresentationUnavailableError("run presentation capability deadline expired")
     try:
-        output = _run_native_process(
-            status.identity.path,
-            (_COMMAND, "--stdin"),
-            input_text=wire,
-            timeout_seconds=timeout,
-            output_limit=_LIMIT,
-            bounded_input_deadline=deadline,
+        # A pending shared quarantine still refuses native presentation. This
+        # pure short opcode executes in the launcher itself (no child is
+        # spawned), so its reply timeout cannot introduce an unknown child.
+        if not hook_processes_contained(deadline_monotonic=deadline):
+            return None
+        output = native_launcher_call(
+            {"op": _OP, "payload": wire},
+            launcher=status.identity.path,
+            deadline=deadline,
         )
-    except (OSError, subprocess.TimeoutExpired) as error:
+    except (OSError, RecursionError, subprocess.TimeoutExpired, TypeError, ValueError) as error:
         raise RunPresentationUnavailableError("native run presentation transport failed") from error
     if output is None:
         raise RunPresentationUnavailableError("native run presentation did not return an answer")
     try:
+        if len(json.dumps(output, separators=(",", ":"))) > _LIMIT:
+            raise ValueError("oversized run presentation")
         return _reply(payload, artifacts, output)
     except (KeyError, RecursionError, TypeError, ValueError) as error:
         raise RunPresentationUnavailableError("native run presentation returned an invalid answer") from error

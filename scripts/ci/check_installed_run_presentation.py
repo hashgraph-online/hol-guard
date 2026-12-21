@@ -7,10 +7,13 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from codex_plugin_scanner.guard import codex_hook_launch_runtime, native_runtime
 from codex_plugin_scanner.guard.cli import render
 from codex_plugin_scanner.guard.cli import run_presentation_native as native
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status
@@ -80,17 +83,19 @@ def main() -> None:
     }
     allowed = {"harness": "fixture-harness", "launched": True, "launch_command": ["fixture-only-command"]}
     payloads = [blocked_dry, blocked_live, refused, clean_dry, allowed]
-    transport = native._run_native_process
+    transport = native.native_launcher_call
     observed: list[object] = []
 
-    def observe(program: Path, args: tuple[str, ...], **kwargs: Any) -> str | None:
-        assert program.resolve() == identity.path.resolve() and args == ("guard-run-presentation", "--stdin")
-        wire = kwargs["input_text"]
+    def observe(operation: Mapping[str, object], **kwargs: Any) -> dict[str, object] | None:
+        assert kwargs["launcher"].resolve() == identity.path.resolve()
+        assert set(operation) == {"op", "payload"} and operation["op"] == "run_presentation"
+        wire = operation["payload"]
+        assert isinstance(wire, str)
         assert all(key not in wire for key in ("fixture", "/fixture", "example.invalid", "hol-guard run"))
         facts = json.loads(wire)
         assert facts["schema"] == "guard.run-presentation.v1"
         observed.append(facts)
-        return transport(program, args, **kwargs)
+        return transport(operation, **kwargs)
 
     def forbidden(*_args: object, **_kwargs: object) -> Any:
         raise AssertionError("verified native receipt unexpectedly entered legacy run presentation")
@@ -101,7 +106,9 @@ def main() -> None:
             render.emit_guard_payload("run", payload, False, legacy)
         actual = io.StringIO()
         with (
-            patch.object(native, "_run_native_process", observe),
+            patch.object(native, "native_launcher_call", observe),
+            patch.object(native_runtime, "_run_native_process", forbidden),
+            patch.object(codex_hook_launch_runtime, "_exchange", forbidden),
             patch.object(render, "_build_run_steps", forbidden),
             patch.object(render, "_summarize_run_artifacts", forbidden),
         ):
@@ -116,19 +123,20 @@ def main() -> None:
         expected = io.StringIO()
         with patch.object(render, "native_run_presentation", return_value=None):
             render.emit_guard_payload("run", payload, False, expected)
-        for failure in (None, "{", OSError("private transport failure"), subprocess.TimeoutExpired("fixture", 1)):
+        for failure in (None, {}, OSError("private transport failure"), subprocess.TimeoutExpired("fixture", 1)):
             attempted: list[object] = []
 
             def unavailable(
-                program: Path,
-                args: tuple[str, ...],
+                operation: Mapping[str, object],
                 *,
-                _failure: str | Exception | None = failure,
+                _failure: dict[str, object] | Exception | None = failure,
                 _attempted: list[object] = attempted,
                 **kwargs: Any,
-            ) -> str | None:
-                assert program.resolve() == identity.path.resolve() and args == ("guard-run-presentation", "--stdin")
-                wire = kwargs["input_text"]
+            ) -> dict[str, object] | None:
+                assert kwargs["launcher"].resolve() == identity.path.resolve()
+                assert set(operation) == {"op", "payload"} and operation["op"] == "run_presentation"
+                wire = operation["payload"]
+                assert isinstance(wire, str)
                 assert all(term not in wire for term in ("fixture", "/fixture", "example.invalid", "hol-guard run"))
                 _attempted.append(json.loads(wire))
                 if isinstance(_failure, Exception):
@@ -136,11 +144,39 @@ def main() -> None:
                 return _failure
 
             output = io.StringIO()
-            with patch.object(native, "_run_native_process", unavailable):
+            with patch.object(native, "native_launcher_call", unavailable):
                 render.emit_guard_payload("run", payload, False, output)
             text = output.getvalue()
             assert len(attempted) == 1 and text == expected.getvalue()
             assert title in text and diagnostic in text and "private transport failure" not in text
+
+        for failure in (
+            RecursionError("private status failure"),
+            ValueError("private status failure"),
+            TypeError("private status failure"),
+        ):
+            output = io.StringIO()
+            with (
+                patch.object(native, "native_runtime_status", side_effect=failure),
+                patch.object(native, "native_launcher_call", forbidden),
+            ):
+                render.emit_guard_payload("run", payload, False, output)
+            text = output.getvalue()
+            assert text == expected.getvalue()
+            assert title in text and diagnostic in text and "private status failure" not in text
+
+        # Cold capability cache never probes; a previous unresolved survivor
+        # also refuses the optional pure projection without altering the latch.
+        for capability, contained in ((replace(status, available=False, compatible=False), True), (status, False)):
+            output = io.StringIO()
+            with (
+                patch.object(native, "native_runtime_status", return_value=capability) as lookup,
+                patch.object(native, "hook_processes_contained", return_value=contained),
+                patch.object(native, "native_launcher_call", forbidden),
+            ):
+                render.emit_guard_payload("run", payload, False, output)
+            assert lookup.call_args.kwargs["cached_only"] is True
+            assert output.getvalue() == expected.getvalue()
 
 
 if __name__ == "__main__":

@@ -74,6 +74,7 @@ from .outbox_cases import OUTBOX_CASES, SECRET_CASE, outbox_route_proved, stage_
 from .outbox_cases import OUTPUTS as OUTBOX_OUTPUTS
 from .package_verdict_cases import HOSTS as PACKAGE_HOSTS
 from .package_verdict_cases import (
+    LENT_CASES,
     PACKAGE_CASES,
     package_files,
     package_output,
@@ -401,7 +402,7 @@ def stage_broker_case(
     }
     stage_package_case(scenario_id, gate)
     policy.stage_policy_case(guard_home, scenario_id)
-    if scenario_id in CREDENTIAL_CASES | OUTBOX_CASES | REVIEW_CASES | CONTAINER_CASES and home is None:
+    if scenario_id in CREDENTIAL_CASES | OUTBOX_CASES | REVIEW_CASES | CONTAINER_CASES | LENT_CASES and home is None:
         raise ValueError("a credential or outbox case needs the fixture home")
     staged: dict[str, str] = {}
     if scenario_id in REVIEW_CASES and home is not None:
@@ -427,6 +428,11 @@ def stage_broker_case(
             _stage_credential(workspace, home, remote)
             _renew_config_digest(workspace, protected)
             gate["credentials"] = [API_FAMILY if scenario_id in API_CASES else CREDENTIAL_FAMILY]
+    if scenario_id in LENT_CASES and home is not None:
+        # The registry the download asks gets a synthetic token the broker lends.
+        with (home / ".npmrc").open("a", encoding="utf-8", newline="\n") as handle:
+            handle.write(REGISTRY_CONFIG)
+        gate["credentials"] = [REGISTRY_FAMILY]
     stage_container_case(scenario_id, gate)
     if scenario_id == AUDIT_LOCKED_CASE:
         _lock_audit_store(guard_home)

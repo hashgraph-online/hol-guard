@@ -17,6 +17,9 @@ use serde_json::Value;
 
 use crate::caps::{SCRIPT_HASHES_PER_TARGET, TRACKED_FRAMES_PER_TARGET, TRACKED_TARGETS};
 
+/// The URL Chromium commits for its own error page. A web page cannot navigate to it.
+const ERROR_PAGE: &str = "chrome-error://";
+
 #[derive(Debug, Default)]
 struct Target {
     /// The main frame's origin, `None` while unknown or opaque.
@@ -25,6 +28,9 @@ struct Target {
     /// The driver turned the `Page` domain off, so navigations go unreported until the browser
     /// reports a main-frame navigation again.
     blind: bool,
+    /// The main frame shows the browser's own error page for a load that did not complete. It
+    /// holds no site's content, so it has no origin.
+    error_page: bool,
     main_frame: Option<String>,
     frames: HashMap<String, Frame>,
     /// Execution context id -> frame id, and whether it is the frame's page world.
@@ -75,6 +81,13 @@ impl Tracker {
             .insert(target_id.to_owned(), Target::default());
         tracker.own_target = Some(target_id.to_owned());
         tracker
+    }
+
+    /// The page `session_id` shows is the browser's own error page, and no navigation is under
+    /// way that could replace it.
+    pub fn error_page(&self, session_id: Option<&str>) -> bool {
+        self.target(session_id)
+            .is_some_and(|target| target.error_page && !target.navigating && !target.blind)
     }
 
     /// The origin a command in `scope` acts on, or `None` when it has no site.
@@ -201,6 +214,7 @@ impl Tracker {
                 if frame.get("parentId").is_none() {
                     target.main_frame = Some(frame_id.to_owned());
                     target.origin = origin(url);
+                    target.error_page = url.starts_with(ERROR_PAGE);
                     target.navigating = false;
                     target.scripts.clear();
                     target.scripts_overflowed = false;

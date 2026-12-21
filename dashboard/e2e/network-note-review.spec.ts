@@ -11,13 +11,25 @@ test("a note keeps its sending device through roster changes and invalidates a c
   let address = "uaid:aid:first";
   let app = "opencode";
   const writes: string[] = [];
+  let added = false;
+  await page.route("**/v1/agent-network/agents", route => {
+    if (route.request().method() === "POST") {
+      expect(route.request().postDataJSON()).toEqual({ network_id: "alpha", device_ref: "device:" + "e".repeat(64), local_app: "opencode" });
+      added = true;
+      return route.fulfill({ json: { state: "local", network_id: "alpha", agent_id: "local-test" } });
+    }
+    return route.fulfill({ json: { recovery_required: false, items: added ? [{
+      agent_id: "local-test", network_id: "alpha", state: "local", provider: "opencode", display_name: "This device", fingerprint_prefix: "",
+    }] : [] } });
+  });
   await page.route("**/v1/settings", route => route.fulfill({ json: { ...defaultSettingsPayload, settings: {
     ...defaultSettingsPayload.settings, network_alpha_eligible: true, experimental_agent_networks_enabled: true,
     approval_gate: { enabled: true, configured: true, fail_closed: false, cooldown_active: false },
   } } }));
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: 1, desktop_apps: ["muse"], enrollment_auth: "cloud_dpop_v1",
-    local_networks: [{ network_id: "alpha", display_name: "Design", mls_epoch: epoch,
+    enrollment_provisioned: false,
+    local_networks: [{ network_id: "alpha", display_name: "Design", mls_epoch: epoch, device_enrollment_ref: "device:" + "e".repeat(64),
       context_recipients: [{ key_id: sender, uaid: address }, { key_id: "peer", uaid: "uaid:aid:peer-" + epoch }] }],
   } }));
   const note = { package_id: "note-1", revision: 1, disclosure_class: "summary", expires_at: "2099-01-01T00:00:00Z" };
@@ -44,6 +56,16 @@ test("a note keeps its sending device through roster changes and invalidates a c
   });
   await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("list", { name: "Local Clusters" }).getByRole("button", { name: "Design" }).click();
+  await page.getByRole("button", { name: "Add an agent" }).click();
+  await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeFocused();
+  await expect(page.getByText(/Cloud registration isn’t active/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Get registration quote" })).toHaveCount(0);
+  expect(added).toBe(false);
+  await expect(page.getByRole("button", { name: "Add OpenCode" })).toBeEnabled();
+  await page.getByRole("button", { name: "Add OpenCode" }).press("Enter");
+  await page.getByRole("button", { name: /Review notes for Design project/ }).press("Enter");
+  await expect(page.getByLabel("CIGAR project", { exact: true }).last()).toHaveValue("second");
+  expect(writes).toEqual([]);
   await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Agents" }).click();
   await page.getByRole("button", { name: "View in Guard" }).press("Enter");
   await expect(page.getByText("Shared draft")).toHaveCount(0);

@@ -168,9 +168,12 @@ pub(super) fn around<T>(
     linked_git: &serde_json::Value,
     run: impl FnOnce() -> Result<T, Failure>,
 ) -> Result<T, Failure> {
+    use guard_command::contained_stage_clock::{self as clock, Stage};
     let Some(keeper) = keeper else {
         return run();
     };
+    // Taking the snapshots prepares the box; settling them tears it down.
+    let preparing = clock::start(Stage::Profile);
     let mut snapshots = vec![keeper.snapshot(root)?];
     if let Some((common, scope)) =
         guard_command::restricted_pytest::linked_git_journal_scope(linked_git)
@@ -187,7 +190,9 @@ pub(super) fn around<T>(
             }
         }
     }
+    drop(preparing);
     let ran = run();
+    let settling = clock::start(Stage::Teardown);
     let mut settled = Ok(());
     for snapshot in snapshots {
         let result = Keeper::settle(snapshot);
@@ -195,6 +200,7 @@ pub(super) fn around<T>(
             settled = result;
         }
     }
+    drop(settling);
     let value = ran?;
     settled.map(|()| value)
 }
