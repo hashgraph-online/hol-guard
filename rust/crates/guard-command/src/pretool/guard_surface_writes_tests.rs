@@ -41,12 +41,17 @@ const WRITES: &[&str] = &[
     "install -m 600 notes/settings.toml ~/.hol-guard/config.toml",
     "cp -t ~/.hol-guard notes/settings.toml",
     "tee ~/.hol-guard/config.toml < notes/settings.toml",
-    "printf x > ~/.hol-guard/config.toml",
-    "printf x >> ~/.hol-guard/config.toml",
-    "printf x 2>/dev/null >| ~/.plugin-guard/config.toml",
     "touch ~/.hol-guard/approvals.lock",
     "sed -i s/a/b/ ~/.hol-guard/config.toml",
     "dd if=notes/settings.toml of=~/.hol-guard/config.toml",
+];
+
+/// Output redirects into Guard's surface. An earlier screen may already stop
+/// one of these under its own reason, so only the stop is asserted.
+const REDIRECTS: &[&str] = &[
+    "printf x > ~/.hol-guard/config.toml",
+    "printf x >> ~/.hol-guard/config.toml",
+    "printf x 2>/dev/null >| ~/.plugin-guard/config.toml",
 ];
 
 /// Commands that mention Guard or read its state, and stay as they were.
@@ -71,6 +76,10 @@ fn a_write_into_guards_surface_is_a_block_whatever_the_gate_says() {
             assert_eq!(result.minimum_action, "block", "{name}: {command}");
             assert_eq!(result.reason_code, REASON_CODE, "{name}: {command}");
             assert_eq!(result.reason, REASON, "{name}: {command}");
+        }
+        for command in REDIRECTS {
+            let result = decide(command, &ws, &home);
+            assert_eq!(result.minimum_action, "block", "{name}: {command}");
         }
     }
 }

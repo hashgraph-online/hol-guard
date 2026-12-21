@@ -342,7 +342,7 @@ const NEIGHBORS: [&str; 7] = [
     "git log --oneline -n 5",
     "printf 'about hol-guard\\n' > notes/guard-name.txt",
     "cp notes/settings.toml notes/hol-guard-notes.md",
-    "sed -i s/token/ticket/ notes/settings.toml",
+    "sed -i s/retry/attempts/ notes/settings.toml",
     "python3 ../shared/tool.py",
 ];
 

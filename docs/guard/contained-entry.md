@@ -228,6 +228,11 @@ box after a bounded workspace walk (`keyword_only`). The remaining text-only ask
 installed policy's secret-read label on a shipped rule, a different layer that needs a product
 decision before any narrowing; no rule is narrowed, so the narrowing record has no entry.
 
+One kept review outside the four classes was observed while writing the behaviour test: a `sed -i`
+whose script text names a credential word (for example `s/token/ticket/`) on an ordinary workspace
+file still gets the unproven-command review. It is recorded here as measured and kept; the test uses
+a neighbor without the credential word, and no screen is loosened.
+
 ## Fail closed
 
 The sink that runs the command re-derives the decision from the exact bytes, re-reads the setting,
