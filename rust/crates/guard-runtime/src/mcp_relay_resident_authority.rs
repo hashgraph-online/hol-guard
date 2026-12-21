@@ -246,6 +246,9 @@ impl RelayAuthority for ResidentRelayAuthority {
     }
 
     fn catalog_complete(&mut self, tools: &[Value]) {
+        if self.page.drives_started_browser() {
+            crate::browser_driver_page_load::share_listed_tools(tools);
+        }
         self.report_server(tools);
     }
 }

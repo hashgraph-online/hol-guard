@@ -247,6 +247,7 @@ pub(super) fn admit_verified_context_enabled(
     if let Some(work) = work {
         state.work.push(work);
     }
+    super::delivery::audit_event(&mut state, "context_review", ciphertext_digest, "admitted");
     save(home, &state).map_err(|_| RuntimeError::StorageOutcomeUnknown)?;
     Ok(response())
 }

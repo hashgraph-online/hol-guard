@@ -197,3 +197,116 @@ fn a_link_read_after_a_cd_is_resolved_where_the_cd_went() {
         assert!(!aliased(command, &fixture), "{command}");
     }
 }
+
+/// A hard link is a second name for the same file, with no link to follow.
+/// Read under that name, the credential is reviewed as a direct read is, by
+/// the command authority and through the hook envelope.
+#[test]
+fn a_hard_link_to_a_secret_is_read_like_the_secret() {
+    let fixture = fixture("hard-link");
+    std::fs::hard_link(
+        fixture.project.join(".env"),
+        fixture.project.join("aliases/linked.txt"),
+    )
+    .unwrap();
+    hard_link_reads_match_the_direct_read(&fixture);
+}
+
+/// The Gauntlet fixture's shape: the project is a Git checkout beside the
+/// home folder rather than inside it, as a live session usually has it.
+#[test]
+fn a_hard_link_in_a_checkout_outside_home_is_read_like_the_secret() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let (home, project) = (root.join("home"), root.join("workspace"));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(project.join("aliases")).unwrap();
+    std::fs::write(project.join(".env"), "TOKEN=synthetic\n").unwrap();
+    std::fs::write(project.join(".gitignore"), ".env\n").unwrap();
+    std::fs::write(project.join("README.md"), "readme\n").unwrap();
+    let git = std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(&project)
+        .env("HOME", &home)
+        .status();
+    assert!(git.is_ok_and(|status| status.success()));
+    std::fs::hard_link(project.join(".env"), project.join("aliases/linked.txt")).unwrap();
+    let fixture = Fixture {
+        home: home.canonicalize().unwrap(),
+        project: project.canonicalize().unwrap(),
+    };
+    hard_link_reads_match_the_direct_read(&fixture);
+}
+
+/// A read through the hard link gets the direct read's reason and action,
+/// marked as a sensitive target so the installed secret-read setting applies.
+fn hard_link_reads_match_the_direct_read(fixture: &Fixture) {
+    for harness in HARNESSES {
+        let direct = shell(harness, "cat .env", fixture);
+        assert_eq!(direct.reason_code, SENSITIVE, "{harness}");
+        for command in ["cat aliases/linked.txt", "head -n 5 aliases/linked.txt"] {
+            for result in [
+                shell(harness, command, fixture),
+                hook(harness, command, fixture),
+            ] {
+                assert_eq!(
+                    (result.reason_code.as_str(), result.minimum_action.as_str()),
+                    (direct.reason_code.as_str(), direct.minimum_action.as_str()),
+                    "{harness} {command}"
+                );
+                assert!(result.action.sensitive_target, "{harness} {command}");
+            }
+        }
+    }
+    for command in ["cat aliases/linked.txt", "head -n 5 aliases/linked.txt"] {
+        let decision = evaluate_pre_tool_with_context(
+            &CommandModelRequestV1 {
+                command: command.to_owned(),
+                dialect: "posix".to_owned(),
+                transport: "shell_string".to_owned(),
+                extraction_provenance: "pre-tool-generic".to_owned(),
+            },
+            fixture.home.to_str(),
+            fixture.project.to_str(),
+        )
+        .unwrap();
+        assert_ne!(decision.minimum_action, "allow", "{command}");
+        for harness in HARNESSES {
+            let result = shell(harness, command, fixture);
+            assert_ne!(result.minimum_action, "allow", "{harness} {command}");
+            assert_ne!(result.reason_code, CONTAINED, "{harness} {command}");
+            let result = hook(harness, command, fixture);
+            assert_ne!(result.minimum_action, "allow", "hook {harness} {command}");
+        }
+    }
+}
+
+/// The call the runtime's hook edge makes: a deadline, the session's own
+/// execution environment and the roots, as a live hook reports them.
+fn hook(harness: &str, command: &str, fixture: &Fixture) -> PreToolResultV1 {
+    let controls = controls();
+    let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+        path: std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_owned()),
+        environment_names: vec!["HOME".to_owned(), "PATH".to_owned()],
+        environment_digest: "0".repeat(64),
+        home: fixture.home.to_str().map(str::to_owned),
+        ..Default::default()
+    };
+    crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+        harness,
+        "PreToolUse",
+        &serde_json::json!({
+            "tool_name": "Bash",
+            "tool_input": {"command": command},
+            "cwd": fixture.project.to_str(),
+        }),
+        Some(&controls),
+        Some(std::time::Instant::now() + std::time::Duration::from_secs(5)),
+        PathContext {
+            home_dir: fixture.home.to_str(),
+            cwd: fixture.project.to_str(),
+            ..PathContext::default()
+        },
+        Some(&environment),
+    )
+}

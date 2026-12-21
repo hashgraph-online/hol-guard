@@ -24,10 +24,12 @@ const MAX_INDEX_BYTES: u64 = 64 * 1024 * 1024;
 /// A `.git` pointer file names one directory.
 const MAX_DOT_GIT_BYTES: u64 = 4096;
 const MAX_ANCESTORS: usize = 64;
+#[path = "tracked_index_blobs.rs"]
+pub(crate) mod blobs;
 #[path = "tracked_listing_names.rs"]
 pub(in crate::pretool) mod listing;
 #[path = "tracked_credential_names.rs"]
-pub(super) mod names;
+pub(crate) mod names;
 #[path = "tracked_store_directories.rs"]
 mod stores;
 #[path = "tracked_scan_verdicts.rs"]
@@ -404,6 +406,11 @@ fn png_chunk(bytes: &[u8]) -> Option<(&[u8; 4], &[u8], &[u8])> {
 
 /// The index of the repository at `directory`, or a linked worktree's own.
 pub(in crate::pretool) fn read_index(directory: &Path) -> Option<HashSet<Vec<u8>>> {
+    parse_index(&read_index_bytes(directory)?)
+}
+
+/// The bytes of the index [`read_index`] reads.
+fn read_index_bytes(directory: &Path) -> Option<Vec<u8>> {
     let dot_git = directory.join(".git");
     let git_dir = if std::fs::symlink_metadata(&dot_git).ok()?.is_dir() {
         dot_git
@@ -437,10 +444,7 @@ pub(in crate::pretool) fn read_index(directory: &Path) -> Option<HashSet<Vec<u8>
         .take(MAX_INDEX_BYTES + 1)
         .read_to_end(&mut bytes)
         .ok()?;
-    if bytes.len() as u64 > MAX_INDEX_BYTES {
-        return None;
-    }
-    parse_index(&bytes)
+    (bytes.len() as u64 <= MAX_INDEX_BYTES).then_some(bytes)
 }
 
 fn be32(bytes: &[u8], at: usize) -> Option<u32> {
@@ -449,48 +453,7 @@ fn be32(bytes: &[u8], at: usize) -> Option<u32> {
 
 /// Entry paths of a version 2, 3 or 4 index. Anything else is unproven.
 fn parse_index(bytes: &[u8]) -> Option<HashSet<Vec<u8>>> {
-    if bytes.get(..4)? != b"DIRC" {
-        return None;
-    }
-    let version = be32(bytes, 4)?;
-    let count = be32(bytes, 8)? as usize;
-    if !(2..=4).contains(&version) || count > bytes.len() {
-        return None;
-    }
-    let mut names = HashSet::with_capacity(count);
-    let mut at = 12_usize;
-    let mut previous: Vec<u8> = Vec::new();
-    for _ in 0..count {
-        let flags = u16::from_be_bytes(bytes.get(at + 60..at + 62)?.try_into().ok()?);
-        let mut fixed = 62;
-        if version >= 3 && flags & 0x4000 != 0 {
-            fixed += 2;
-        }
-        let name_at = at + fixed;
-        if version == 4 {
-            let mut strip = 0_usize;
-            let mut cursor = name_at;
-            loop {
-                let byte = *bytes.get(cursor)?;
-                cursor += 1;
-                strip = (strip << 7) | usize::from(byte & 0x7f);
-                if byte & 0x80 == 0 {
-                    break;
-                }
-                strip = strip.checked_add(1)?;
-            }
-            let end = cursor + bytes.get(cursor..)?.iter().position(|byte| *byte == 0)?;
-            previous.truncate(previous.len().checked_sub(strip)?);
-            previous.extend_from_slice(&bytes[cursor..end]);
-            names.insert(previous.clone());
-            at = end + 1;
-        } else {
-            let end = name_at + bytes.get(name_at..)?.iter().position(|byte| *byte == 0)?;
-            names.insert(bytes[name_at..end].to_vec());
-            at += (fixed + (end - name_at) + 8) & !7;
-        }
-    }
-    Some(names)
+    blobs::parse_entries(bytes).map(|entries| entries.into_iter().map(|(name, _)| name).collect())
 }
 
 // The fixture commits a link, so it builds where links do.

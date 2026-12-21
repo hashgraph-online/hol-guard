@@ -101,6 +101,9 @@ impl CompiledNativeCommandControls {
                 !crate::pretool::fixed_command_floor(model)
                     && !crate::pretool::names_guard_from_start(model, context)
                     && !crate::pretool::protected_checkout_destination(model, context)
+                    // A link reaches the secret under an ordinary name; an
+                    // Allow for the program is not an Allow for the secret.
+                    && !crate::pretool::secret_aliases::names_secret_alias(model, context)
                     && !crate::shell_secret_read_stdin_search::lone_home_dotpath_search(
                         model,
                         context.home_dir,

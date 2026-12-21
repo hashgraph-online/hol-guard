@@ -13,6 +13,10 @@ pub(crate) fn register_agent(home: &Path, body: &Value) -> (u16, Value) {
 }
 
 pub(super) fn register_enabled(home: &Path, body: &Value) -> (u16, Value) {
+    #[cfg(feature = "agent_network_mls")]
+    if body.get("local_app").is_some() {
+        return add_local_app(home, body);
+    }
     let Some(network_id) = bounded_ascii(body.get("network_id"), 256) else {
         return (400, json!({"error":"validation_failed"}));
     };
@@ -124,6 +128,67 @@ pub(super) fn register_enabled(home: &Path, body: &Value) -> (u16, Value) {
     )
 }
 
+// A local app uses this device's membership. It is never a trusted sender,
+// an executable path, a project permission, or a separate relay identity.
+#[cfg(feature = "agent_network_mls")]
+fn add_local_app(home: &Path, body: &Value) -> (u16, Value) {
+    let Some((network, reference, app)) = (|| {
+        let network = bounded_ascii(body.get("network_id"), 128)?;
+        let reference = bounded_ascii(body.get("device_ref"), 71)?;
+        let app = bounded_ascii(body.get("local_app"), 64)?;
+        let app = guard_command::harness_identity::canonical_harness_id(&app)?;
+        (body.as_object()?.len() == 3).then_some((network, reference, app))
+    })() else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let _lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut state = load(home);
+    if network_status::device_reference(&state, &network).as_ref() != Some(&reference)
+        || mls_lifecycle::restore_group(&state, &network).is_err()
+    {
+        return (409, json!({"error":"network_selection_changed"}));
+    }
+    let receipt = |id: &str, duplicate: bool| {
+        json!({
+            "agent_id":id, "network_id":network, "state":"local", "deduplicated":duplicate
+        })
+    };
+    if let Some(existing) = state
+        .agents
+        .iter()
+        .find(|a| a.network_id == network && a.provider == app && a.state == "local")
+    {
+        return (200, receipt(&existing.agent_id, true));
+    }
+    if state.agents.len() >= 256 {
+        return (429, json!({"error":"agent_quota"}));
+    }
+    let id = format!(
+        "local-{}",
+        hex::encode(crate::encrypted_secret_store::random_bytes(16))
+    );
+    let timestamp = now();
+    state.agents.push(AgentRecord {
+        agent_id: id.clone(),
+        network_id: network.clone(),
+        display_name: "This device".into(),
+        provider: app.into(),
+        fingerprint_sha256: String::new(),
+        capability_digest: String::new(),
+        public_key: None,
+        state: "local".into(),
+        registered_at: timestamp.clone(),
+        last_seen_at: timestamp,
+    });
+    audit_event(&mut state, "local_app_added", &id, "local");
+    if let Err(error) = save(home, &state) {
+        return (500, json!({"error":error}));
+    }
+    (201, receipt(&id, false))
+}
+
 pub(crate) fn list_agents(home: &Path) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
@@ -196,7 +261,7 @@ pub(super) fn review_enabled(
         else {
             return (404, json!({"error":"not_found"}));
         };
-        if agent.state == "revoked" {
+        if agent.state == "revoked" || (agent.state == "local" && action != "revoke") {
             return (409, json!({"error":"agent_state_conflict"}));
         }
         if next == "paired" {
@@ -215,8 +280,12 @@ pub(super) fn review_enabled(
                 return (409, json!({"error":"fingerprint_mismatch"}));
             }
         }
-        agent.state = next.into();
-        agent.last_seen_at = now();
+        if agent.state == "local" {
+            state.agents.retain(|item| item.agent_id != agent_id);
+        } else {
+            agent.state = next.into();
+            agent.last_seen_at = now();
+        }
     }
     audit_event(&mut state, "member_reviewed", agent_id, next);
     if let Err(error) = save(home, &state) {
@@ -228,15 +297,47 @@ pub(super) fn review_enabled(
     )
 }
 
-pub(crate) fn list_audit(home: &Path) -> (u16, Value) {
+pub(crate) fn list_audit(home: &Path, proof: bool) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
     let state = load(home);
-    (
-        200,
-        json!({"items":state.audit,"plaintext":false,"recovery_required":state.recovery.required}),
-    )
+    let mut body =
+        json!({"items":state.audit,"plaintext":false,"recovery_required":state.recovery.required});
+    if proof && !state.recovery.required && !state.audit.is_empty() {
+        let Some(signature) = audit_proof(&state) else {
+            return (503, json!({"error":"audit_proof_unavailable"}));
+        };
+        body["proof"] = signature;
+    }
+    (200, body)
+}
+
+// Authenticate a bounded local snapshot. Neither the caller nor a peer supplies
+// the bytes to sign. Verify against a previously pinned device public key.
+pub(super) fn audit_proof(state: &State) -> Option<Value> {
+    let key = super::core::invite_key_pair(&state.device_secret)?;
+    let codec = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let mut bytes = b"hol-cluster-audit/v1\0".to_vec();
+    let rows: Vec<_> = state
+        .audit
+        .iter()
+        .map(|item| {
+            [
+                &item.event_id,
+                &item.action,
+                &item.target_digest,
+                &item.outcome,
+                &item.at,
+            ]
+        })
+        .collect();
+    serde_json::to_writer(&mut bytes, &rows).ok()?;
+    Some(json!({
+        "schema":"hol-cluster-audit/v1",
+        "public_key":codec.encode(key.public_key().as_ref()),
+        "signature":codec.encode(key.sign(&bytes).as_ref()),
+    }))
 }
 
 pub(crate) fn recovery(home: &Path, action: Option<&str>) -> (u16, Value) {
@@ -348,5 +449,8 @@ pub(crate) fn transition_context(
     }
     proposal.state = next_state.into();
     proposal.content_key = None;
+    if let Some(digest) = reviewed {
+        audit_event(state, "context_review", digest, next_state);
+    }
     Ok(())
 }

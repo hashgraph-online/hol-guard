@@ -367,12 +367,37 @@ impl Packages {
         integrity: &Integrity,
         now: OffsetDateTime,
     ) -> Decision {
+        self.decide_bytes(host, artifact, Some(integrity), now)
+    }
+
+    /// The decision for an artifact before anything is fetched, for a route
+    /// that cannot hand the broker the served bytes. A pin or a clean verdict
+    /// for the name and version passes; a bad verdict, an advisory or no
+    /// verdict decides as it would for any bytes.
+    pub fn decide_unfetched(
+        &self,
+        host: &str,
+        artifact: &Artifact,
+        now: OffsetDateTime,
+    ) -> Decision {
+        self.decide_bytes(host, artifact, None, now)
+    }
+
+    fn decide_bytes(
+        &self,
+        host: &str,
+        artifact: &Artifact,
+        integrity: Option<&Integrity>,
+        now: OffsetDateTime,
+    ) -> Decision {
         let verdict = self.verdicts.get(artifact);
         if matches!(verdict, Some(Verdict::Bad { .. })) || self.advisories.refuses(artifact) {
             return Decision::Blocked(Blocked::Verdict);
         }
         if let Some(pins) = self.pins.get(artifact) {
-            return if pins.iter().any(|pinned| integrity.matches(pinned)) {
+            return if integrity
+                .is_none_or(|integrity| pins.iter().any(|pinned| integrity.matches(pinned)))
+            {
                 Decision::Pass
             } else {
                 Decision::Blocked(Blocked::PinMismatch)
@@ -387,7 +412,7 @@ impl Packages {
                 published,
                 approved,
             }) => {
-                if !integrity.matches(known) {
+                if integrity.is_some_and(|integrity| !integrity.matches(known)) {
                     Decision::Held(HoldReason::Different)
                 } else if *approved
                     || published

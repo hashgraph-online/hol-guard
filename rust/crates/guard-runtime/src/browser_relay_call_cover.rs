@@ -23,13 +23,15 @@ use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 use guard_contracts::BrowserVerbV1;
 use serde_json::{Map, Value};
 
-use crate::browser_relay_call_rules::{covers, is_setup, CallScope};
+use crate::browser_relay_call_rules::{acts, covers, is_setup, CallScope};
 
 /// The longest a cover stays open when its call is never answered. A page wait or a long script
 /// may run for minutes, and every command it sends in that time belongs to it.
 const CALL_TTL: Duration = Duration::from_secs(600);
 /// The most covers open at once; the oldest is dropped past it.
 const MAX_CALLS: usize = 16;
+/// The most sites one call keeps for the pages it moved to.
+const MAX_ARRIVED: usize = 8;
 
 /// Which covers the MCP relay in this process opens for the calls it allows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -115,6 +117,30 @@ impl Calls {
         CallAnswer::Ask
     }
 
+    /// An armed call that acts on the page was allowed on `site`, so a form that page sends
+    /// within its own site belongs to that action.
+    pub(crate) fn acts_on(&mut self, site: &str, now: Instant) -> bool {
+        self.expire(now);
+        self.open.iter().any(|call| {
+            call.armed && acts(call.scope.verb) && call.scope.origin.as_deref() == Some(site)
+        })
+    }
+
+    /// An approved top-level load took the page to `site` while the armed calls ran, so the page
+    /// they report on is there now.
+    pub(crate) fn arrive(&mut self, site: &str) {
+        for call in self.open.iter_mut().filter(|call| call.armed) {
+            let arrived = &mut call.scope.arrived;
+            if arrived.iter().any(|known| known == site) {
+                continue;
+            }
+            if arrived.len() >= MAX_ARRIVED {
+                arrived.remove(0);
+            }
+            arrived.push(site.to_owned());
+        }
+    }
+
     fn expire(&mut self, now: Instant) {
         self.open
             .retain(|call| now.saturating_duration_since(call.opened) < CALL_TTL);
@@ -159,6 +185,7 @@ impl ProbeCover {
             verb: BrowserVerbV1::Read,
             destination: None,
             origin: None,
+            arrived: Vec::new(),
         };
         let mut calls = lock(shared());
         calls.open(&key, scope, Instant::now());
@@ -205,6 +232,7 @@ fn call_scope(package: &str, params: &Map<String, Value>, origin: Option<String>
             .and_then(Value::as_str)
             .map(str::to_owned),
         origin,
+        arrived: Vec::new(),
     }
 }
 

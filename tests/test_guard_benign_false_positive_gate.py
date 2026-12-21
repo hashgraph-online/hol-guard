@@ -117,6 +117,8 @@ _FIXED_TOOLS = {
     "web_search": "web_search",
     # Claude Code starts a subagent with a written brief; the brief is prompt text.
     "agent": "Agent",
+    # Claude Code's and Qoder's worktree switch: `path` enters one that exists, `name` creates one.
+    "enter_worktree": "EnterWorktree",
     # Claude Code's and Qoder's task board: display text, task ids and a status.
     "task_create": "TaskCreate",
     "task_update": "TaskUpdate",

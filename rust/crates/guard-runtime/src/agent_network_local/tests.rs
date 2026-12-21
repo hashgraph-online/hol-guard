@@ -11,6 +11,37 @@ use tempfile::tempdir;
 
 #[cfg(feature = "agent_network_mls")]
 #[test]
+fn adding_a_local_app_is_idempotent_and_never_grants_a_sender_key() {
+    use super::agents::{register_enabled, review_enabled};
+    let dir = tempdir().unwrap();
+    let home = dir.path();
+    let (_, created) = create_enabled(home, &json!({"display_name":"Lab"}));
+    let id = created["network_id"].as_str().unwrap();
+    let reference = network_status::device_reference(&load(home), id).unwrap();
+    let mut input = json!({"device_ref":reference, "network_id":id, "local_app":"claude-code"});
+    let (status, added) = register_enabled(home, &input);
+    assert_eq!(status, 201);
+    let agent = added["agent_id"].as_str().unwrap();
+    input["local_app"] = json!("claude");
+    assert_eq!(register_enabled(home, &input).1["agent_id"], agent);
+    let state = load(home);
+    assert_eq!(state.agents.len(), 1);
+    assert_eq!(state.agents[0].state, "local");
+    assert!(state.agents[0].public_key.is_none());
+    assert!(state.enrollments.is_empty());
+    for action in ["approve", "pause"] {
+        assert_eq!(review_enabled(home, agent, action, &json!({})).0, 409);
+    }
+    input["device_ref"] = json!("device:stale");
+    assert_eq!(register_enabled(home, &input).0, 409);
+    input["local_app"] = json!("../unknown");
+    assert_eq!(register_enabled(home, &input).0, 400);
+    assert_eq!(review_enabled(home, agent, "revoke", &json!({})).0, 200);
+    assert!(load(home).agents.is_empty());
+}
+
+#[cfg(feature = "agent_network_mls")]
+#[test]
 fn pairing_retry_requires_the_original_identity_and_a_live_registration() {
     use super::agents::{register_enabled, review_enabled};
     let dir = tempdir().unwrap();
@@ -341,6 +372,46 @@ fn hook_effect_submit_receive_handoff_is_restart_safe_and_terminal() {
     );
     save(dir.path(), &restored).unwrap();
     assert_eq!(load(dir.path()).hook_effects[0].state, "received");
+}
+
+#[test]
+fn audit_proof_binds_the_ordered_snapshot_to_the_local_device() {
+    let mut state = fresh();
+    audit_event(&mut state, "context_send", "opaque", "approved");
+    audit_event(&mut state, "context_send", "opaque", "cancelled");
+    let proof = super::agents::audit_proof(&state).unwrap();
+    let codec = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let pinned = invite_public_key(&state.device_secret).unwrap();
+    assert_eq!(proof["public_key"], pinned);
+    let key = UnparsedPublicKey::new(&ED25519, codec.decode(pinned).unwrap());
+    let sig = codec.decode(proof["signature"].as_str().unwrap()).unwrap();
+    let verify = |items: &[AuditRecord]| {
+        let mut message = b"hol-cluster-audit/v1\0".to_vec();
+        let rows: Vec<_> = items
+            .iter()
+            .map(|r| json!([r.event_id, r.action, r.target_digest, r.outcome, r.at]))
+            .collect();
+        serde_json::to_writer(&mut message, &rows).unwrap();
+        key.verify(&message, &sig).is_ok()
+    };
+    assert!(verify(&state.audit));
+    assert!(!verify(&state.audit[..1]));
+    state.audit.reverse();
+    assert!(!verify(&state.audit));
+    state.audit.reverse();
+    state.audit[0].outcome = "cancelled".into();
+    assert!(!verify(&state.audit));
+    state
+        .audit
+        .resize(MAX_AUDIT_RECORDS, state.audit[0].clone());
+    for _ in 0..2 {
+        audit_event(&mut state, "context_send", "opaque", "approved");
+    }
+    assert_eq!(state.audit.len(), MAX_AUDIT_RECORDS);
+    assert_ne!(
+        state.audit[MAX_AUDIT_RECORDS - 2].event_id,
+        state.audit[MAX_AUDIT_RECORDS - 1].event_id
+    );
 }
 
 #[test]

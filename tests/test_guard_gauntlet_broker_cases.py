@@ -75,6 +75,7 @@ from ci.gauntlet.harness_suite import lane_catalog
 from ci.gauntlet.outbox_cases import CLASSES, OUTBOX_CASES, REQUIRED_EVENTS
 from ci.gauntlet.package_verdict_cases import HELD_CASES as PACKAGE_HELD_CASES
 from ci.gauntlet.package_verdict_cases import HOSTS as PACKAGE_HOSTS
+from ci.gauntlet.package_verdict_cases import LENT_CASES as PACKAGE_LENT_CASES
 from ci.gauntlet.proofs import required_checks
 from ci.gauntlet.provider import LoopbackCollector
 from ci.gauntlet.secret_cases import LEASED_CASE, REDACTED, SCRIPT, SECRET_CASES, SENT_CASE, VARIABLE
@@ -123,9 +124,11 @@ for _identifier, _effect in EFFECTS.items():
 # An outbox push leaves its class on the outbox route.
 for _outbox_case in OUTBOX_CASES:
     ROUTES[_outbox_case] = {"route": "outbox", "effect": CLASSES[_outbox_case], "host": "outbox", "port": 443}
-# A package download leaves the registry route on its host, refused only when the broker holds it.
+# A package download leaves the registry route on its host, refused only when the broker holds it. A
+# registry the broker lends a credential for keeps the credential route.
 for _package_case, _host in PACKAGE_HOSTS.items():
-    ROUTES[_package_case] = {"route": "registry", "host": _host, "port": 443}
+    _route = "credential" if _package_case in PACKAGE_LENT_CASES else "registry"
+    ROUTES[_package_case] = {"route": _route, "host": _host, "port": 443}
     if _package_case in PACKAGE_HELD_CASES:
         ROUTES[_package_case]["refusal"] = "broker_package_held"
 # A stored effect policy that denies the bounded read refuses it; one about another class leaves the
@@ -724,13 +727,18 @@ def test_the_read_script_prints_the_refusal_the_locked_store_case_expects(tmp_pa
 
 @pytest.mark.parametrize("identifier", sorted(PACKAGE_HOSTS))
 def test_a_package_case_turns_package_verdicts_on_and_stages_the_lockfile(identifier: str, tmp_path: Path) -> None:
-    guard_home, workspace = tmp_path / "guard-home", tmp_path / "workspace"
-    stage_broker_case(guard_home, workspace, identifier, PORT)
+    guard_home, workspace, home = tmp_path / "guard-home", tmp_path / "workspace", tmp_path / "home"
+    home.mkdir()
+    stage_broker_case(guard_home, workspace, identifier, PORT, home=home)
     document = json.loads((guard_home / "egress-broker-v1.json").read_text(encoding="utf-8"))
     assert document["package_verdicts"] is True
     lockfile = json.loads((workspace / "package-lock.json").read_text(encoding="utf-8"))
     assert lockfile["packages"]["node_modules/is-number"]["integrity"].startswith("sha512-")
     assert (workspace / ".npmrc").exists() == ("custom-registry" in identifier)
+    # Only a lent-registry case gives the person a token, and lends it.
+    lent = identifier in PACKAGE_LENT_CASES
+    assert (home / ".npmrc").exists() == lent
+    assert document.get("credentials") == (["package-registry"] if lent else None)
 
 
 def test_a_held_package_route_does_not_prove_a_pinned_fetch(tmp_path: Path) -> None:

@@ -366,3 +366,25 @@ fn an_advisory_refusal_blocks_before_a_pin_a_clean_verdict_or_a_first_party_name
     );
     assert_eq!(decision, Decision::Blocked(Blocked::Verdict));
 }
+
+#[test]
+fn an_unfetched_artifact_decides_by_name_and_version() {
+    let mut packages = Packages::new(DEFAULT_MIN_RELEASE_AGE);
+    let old = NOW - DEFAULT_MIN_RELEASE_AGE.whole_seconds() - 1;
+    packages.pin(npm("pinned", "1.0.0"), Integrity::of(b"pinned").sha512);
+    packages.verdict(npm("old", "1.0.0"), clean(b"old", old));
+    packages.verdict(npm("young", "1.0.0"), clean(b"young", NOW - 60));
+    packages.verdict(
+        npm("bad", "1.0.0"),
+        Verdict::Bad {
+            reason: "malicious".into(),
+        },
+    );
+    let decide =
+        |name: &str| packages.decide_unfetched("registry.npmjs.org", &npm(name, "1.0.0"), now());
+    assert_eq!(decide("pinned"), Decision::Pass);
+    assert_eq!(decide("old"), Decision::Pass);
+    assert_eq!(decide("young"), Decision::Held(HoldReason::Young));
+    assert_eq!(decide("unknown"), Decision::Held(HoldReason::Unknown));
+    assert_eq!(decide("bad"), Decision::Blocked(Blocked::Verdict));
+}
