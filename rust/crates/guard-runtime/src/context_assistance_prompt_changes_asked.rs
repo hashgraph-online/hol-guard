@@ -19,8 +19,8 @@ pub(super) fn about_changes(prompt: &str) -> bool {
             && !denied(&words, at)
     }) || (words.windows(2)).any(|pair| pair == ["this", "session"])
         || last_push(&words)
-        || super::reworded::came_in(&words)
         || batch(prompt, &words)
+        || (super::reworded::came_in(&words) && about_others(prompt))
 }
 
 /// Whether `prompt` is about someone else's change or a failure.
@@ -34,9 +34,12 @@ pub(super) fn about_others(prompt: &str) -> bool {
         || batch(prompt, &words)
 }
 
-/// Whether `prompt` says several commits are in: "after two merges".
+/// Whether `prompt` says several commits are in ("after two merges") and
+/// does not ask for some ("split this into two commits").
 fn batch(prompt: &str, words: &[&str]) -> bool {
-    super::reworded::arrived(words) && super::newest::several(prompt)
+    super::reworded::arrived(words)
+        && !super::reworded::requested(words)
+        && super::newest::several(prompt)
 }
 
 /// Words that lead into a last-push phrase, so a "not" before them still

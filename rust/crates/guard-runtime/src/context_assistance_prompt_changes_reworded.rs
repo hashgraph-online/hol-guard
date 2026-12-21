@@ -6,7 +6,7 @@
 //! it no longer copies") is not taken for a report.
 
 /// Words that say work came in from someone.
-const CAME_IN: [&str; 9] = [
+const CAME_IN: [&str; 8] = [
     "merged",
     "landed",
     "shipped",
@@ -15,7 +15,6 @@ const CAME_IN: [&str; 9] = [
     "modified",
     "edited",
     "touched",
-    "prs",
 ];
 /// Words that, beside a count of commits, say they are already in, not
 /// asked for: "after two merges", not "split this into two commits".
@@ -64,6 +63,11 @@ const DID: [&str; 7] = [
     "edited",
     "modified",
 ];
+/// Words that, before a count of commits, ask for them: "split the fix into
+/// two changes".
+const REQUEST: [&str; 9] = [
+    "into", "as", "split", "squash", "make", "add", "write", "do", "create",
+];
 /// Words that make what follows a goal, not a report: "so it no longer
 /// copies", "make sure the build does not break".
 const GOAL: [&str; 8] = [
@@ -98,10 +102,11 @@ pub(super) fn arrived(words: &[&str]) -> bool {
 /// "the latest commit", or "one commit" once it is in. The writer's own
 /// ("my last commit") is not someone else's.
 fn named(words: &[&str]) -> bool {
+    let arrived = arrived(words);
     (words.windows(2).enumerate()).any(|(at, pair)| {
         PIECE.contains(&pair[1])
             && (matches!(pair[0], "last" | "latest" | "recent")
-                || (matches!(pair[0], "one" | "single") && arrived(words)))
+                || (matches!(pair[0], "one" | "single") && arrived))
             && !super::asked::denied(words, at)
             && !(at > 0 && words[at - 1] == "my")
     })
@@ -112,15 +117,18 @@ pub(super) fn stopped(words: &[&str]) -> bool {
     let next = |at: usize| words.get(at).copied().unwrap_or("");
     let before = |at: usize, by: usize| &words[at.saturating_sub(by)..at];
     let any = |part: &[&str], of: &[&str]| part.iter().any(|word| of.contains(word));
+    let since = any(words, &["after", "since"]);
     (words.iter().enumerate()).any(|(at, word)| match *word {
-        "breaks" | "breaking" | "busted" | "breakage" | "outage" => true,
-        "stopped" | "stops" | "quit" => {
-            next(at + 1).ends_with("ing") || next(at + 2).ends_with("ing")
-        }
+        "busted" | "breakage" | "outage" => true,
+        // Not "a breaking change", which a release note describes.
+        "breaking" => !next(at + 1).starts_with("change"),
+        // Not "the crash reporter", a feature.
+        "breaks" | "crashes" | "crashed" | "crashing" => !any(before(at, 6), &GOAL),
+        "stopped" | "quit" => next(at + 1).ends_with("ing") || next(at + 2).ends_with("ing"),
         "longer" => before(at, 1) == ["no"] && !any(before(at, 5), &GOAL),
-        "started" => any(words, &["after", "since"]),
+        "started" => since,
         word if RUNS.contains(&word) => any(before(at, 3), &NEVER) && !any(before(at, 6), &GOAL),
-        word => word.starts_with("crash"),
+        _ => false,
     })
 }
 
@@ -135,7 +143,7 @@ pub(super) fn counted(words: &[&str]) -> bool {
             return words[..at].ends_with(&["more", "than"])
                 && (PIECE.contains(&next(at + 1)) || next(at + 1) == "push");
         }
-        if !MANY.contains(word) && !number(word) {
+        if (!MANY.contains(word) && !number(word)) || asks(words, at) {
             return false;
         }
         (after(at, 4).iter()).any(|word| PIECES.contains(word) || *word == "pushed")
@@ -154,6 +162,16 @@ pub(super) fn counted(words: &[&str]) -> bool {
         })
         .count();
     counts || someone > 1
+}
+
+/// Whether the prompt asks for commits or changes to be made.
+pub(super) fn requested(words: &[&str]) -> bool {
+    (words.iter().enumerate()).any(|(at, word)| PIECES.contains(word) && asks(words, at))
+}
+
+/// Whether one of the three words before the one `at` asks for it.
+fn asks(words: &[&str], at: usize) -> bool {
+    (words[at.saturating_sub(3)..at].iter()).any(|word| REQUEST.contains(word))
 }
 
 /// A count from 2 to 99, so a year, line or issue number is not one.
