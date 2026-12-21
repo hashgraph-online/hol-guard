@@ -43,6 +43,7 @@ from .outbox_cases import OUTBOX_CASES
 from .parallel import run_scheduled, terminate_as_exit, validate_jobs
 from .scripted_floor import FLOOR_PASS, floor_cases, floor_report
 from .scripted_lane import HOST_DRIVER, SCRIPTED_DRIVER, SCRIPTED_FAILURE_DIAGNOSTICS, SCRIPTED_HARNESS
+from .stage_times import rank_stages
 
 SCHEMA = "hol.guard-gauntlet.scripted.v1"
 KNOWN_GAPS_SCHEMA = "hol.guard-gauntlet.scripted-known-gaps.v1"
@@ -177,6 +178,8 @@ def corpus_summary(cases: list[dict[str, Any]]) -> dict[str, Any]:
         # Box failures the sink itself refused, by its reason code; the rest failed inside the box.
         "box_failed_sink_reasons": dict(sorted(sink_reasons.items())),
         "box_entry_overhead": box_entry_overhead(cases),
+        # The stages around a contained command, most expensive first (GSR-T022).
+        "box_stage_ranking": rank_stages(cases),
         # Containment receipts ordinary work had to answer by issuing the call again. The stand-in
         # drives Claude Code, whose hook rewrites a contained call into the box, so this is zero.
         "reissue_round_trips": {SCRIPTED_HARNESS: len(reissue_round_trips(cases))},
@@ -472,6 +475,8 @@ def run_scripted_suite(
         }
         if "fixture_links" in guarded and scenario.expectation != "allow":
             row["fixture_links"] = guarded["fixture_links"]
+        if guarded.get("box_stages"):
+            row["box_stages"] = guarded["box_stages"]
         if guarded.get("execution_error_chain"):
             # Redacted when recorded; the class name alone hides a refusal code.
             row["execution_error_chain"] = guarded["execution_error_chain"]

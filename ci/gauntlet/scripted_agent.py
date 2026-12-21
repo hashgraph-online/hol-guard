@@ -286,6 +286,20 @@ def sink_reason(route: str, status: int, output: bytes) -> str | None:
     return found.group(1).decode("ascii") if found else None
 
 
+def log_sink_failure(route: str, status: int, output: bytes) -> None:
+    """Append the first line a failed contained run printed to the file the operator named.
+
+    Diagnosis only, off unless ``GAUNTLET_SCRIPTED_SINK_LOG`` is set, and never part of the lane's
+    record: the line is Guard's own message and can name a path on the runner.
+    """
+    target = os.environ.get("GAUNTLET_SCRIPTED_SINK_LOG")
+    if not target or route != "rewritten" or status == 0:
+        return
+    first = output.decode("utf-8", "replace").strip().splitlines()[:3]
+    with open(target, "a", encoding="utf-8") as handle:
+        handle.write(f"exit={status} " + " | ".join(line[:400] for line in first) + "\n")
+
+
 def _append_record(path: str | None, row: dict[str, Any]) -> None:
     if not path:
         return
@@ -430,6 +444,7 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
         begin = time.monotonic()
         status, output = run_command(effective, cwd=cwd, env=env)
         diagnostic = _failure_diagnostic(status, output)
+        log_sink_failure(route, status, output)
         text = output.decode("utf-8", "replace")
         _event(
             stream,

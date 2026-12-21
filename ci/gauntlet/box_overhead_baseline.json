@@ -1,0 +1,20 @@
+{
+  "schema": "hol.guard-box-overhead-baseline.v1",
+  "target_p95_ms": 30,
+  "comment": "Added box-entry overhead per platform: the contained run minus its host twin, merged over every scripted shard. Lower a baseline when a change makes the box faster; a number is raised only with a written reason. The margin keeps shared-runner noise from failing a build and never moves the 30 ms target.",
+  "margin": {"ratio": 1.5, "slack_ms": 150},
+  "platforms": {
+    "linux": {
+      "p50_ms": 560,
+      "p95_ms": 1600,
+      "recorded": "2026-12-21",
+      "floor": "Not measured yet: no stage ranking existed before the scripted lane read the stage timers back. The floor of any one command is about 280 ms on the hosted runner today."
+    },
+    "darwin": {
+      "p50_ms": null,
+      "p95_ms": null,
+      "recorded": null,
+      "floor": "No recorded macOS run yet. The nightly scripted lane records the first one; its numbers become this baseline."
+    }
+  }
+}
