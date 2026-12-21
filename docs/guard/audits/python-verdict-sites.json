@@ -246,17 +246,6 @@
       "note": "Decodes a signed one-time cloud decision."
     },
     {
-      "file": "src/codex_plugin_scanner/guard/runtime/extension_directory_operations.py",
-      "func": "_default_action",
-      "root": "none",
-      "reading": "presentation",
-      "actions": [
-        "block",
-        "review"
-      ],
-      "note": "Describes what an extension rule does for `scripts/export_extension_directory.py`; nothing in the runtime calls it."
-    },
-    {
       "file": "src/codex_plugin_scanner/guard/runtime/local_cli_commands.py",
       "func": "local_cli_command_state",
       "root": "direct-cli",

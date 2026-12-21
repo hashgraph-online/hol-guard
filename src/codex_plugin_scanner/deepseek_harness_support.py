@@ -301,7 +301,16 @@ def _exports_apply(source: str) -> bool:
 
 
 def validate_dsh_package(package: NormalizedPackage) -> DshValidation:
-    """Validate shared DSH metadata, bundle assets, and Cordis runtime surface."""
+    """Validate the complete DSH package through the verified native runtime."""
+
+    from .deepseek_harness_native import native_validation
+
+    projected = native_validation(package)
+    return _validate_dsh_package_compat(package) if projected is None else DshValidation(*projected)
+
+
+def _validate_dsh_package_compat(package: NormalizedPackage) -> DshValidation:
+    """Compatibility oracle for older/no-runtime wheels and oversized inputs."""
 
     manifest = package.raw_manifest
     name = manifest.get("name")

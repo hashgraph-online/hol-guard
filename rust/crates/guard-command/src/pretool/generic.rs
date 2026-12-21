@@ -289,6 +289,8 @@ mod github;
 mod tools;
 #[path = "generic_web_fetch.rs"]
 mod web_fetch;
+#[path = "generic_write_preview.rs"]
+mod write_preview;
 pub(in crate::pretool) use tools::{executable_is_package_tool, installs_from_registry};
 pub(in crate::pretool) use web_fetch::plain_public_url;
 
@@ -1307,6 +1309,7 @@ fn evaluate_envelope(
         );
     }
     result = content_reviews::review_written_content(result, payload);
+    write_preview::add_preview(&mut result, payload, &signals.path_values);
     if harness == "omp"
         && signals.tool_name.as_deref() == Some("edit")
         && result.reason_code == "native_file_write_review"

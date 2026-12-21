@@ -148,6 +148,7 @@ pub(crate) fn preview(
     let reason = match reason {
         HoldReason::Unknown => "Held: Guard has no verdict for this version yet",
         HoldReason::Young => "Held: this version was published less than 72 hours ago",
+        HoldReason::YoungPackage => "Held: this package was created less than 72 hours ago",
         HoldReason::Different => "Held: the registry served other bytes than the reviewed ones",
     };
     let scripts = match (scripts, artifact.ecosystem) {

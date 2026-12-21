@@ -630,6 +630,7 @@
       "src/pretool/generic_tracked_names.rs",
       "src/pretool/generic_web_fetch.rs",
       "src/pretool/generic_web_read_selectors.rs",
+      "src/pretool/generic_write_preview.rs",
       "src/pretool/glob_brace_alternatives.rs",
       "src/pretool/listing_leaf_glob.rs",
       "src/pretool/listing_shared_root_glob.rs",
