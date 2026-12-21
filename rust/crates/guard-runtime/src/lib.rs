@@ -989,6 +989,7 @@ mod restricted_backend;
 mod runtime_output;
 mod runtime_output_directory;
 mod sandbox_mode_cli;
+mod sandbox_switch_cli;
 #[allow(dead_code)]
 mod secret_audit;
 mod secret_broker;
