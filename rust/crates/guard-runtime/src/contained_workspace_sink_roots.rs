@@ -18,6 +18,7 @@ use super::Arguments;
 use crate::codex_hook_bridge_direct::STATE_DIRECTORY;
 use crate::contained_root_grant::{admitted, candidates, granted_in};
 use crate::local_store_read::STORE_FILE_NAME;
+use crate::protect_guidance::terminal_safe;
 use guard_command::local_supply_chain::Timestamp;
 
 /// How long the sink waits for the resident to queue the reviews.
@@ -85,11 +86,17 @@ const NAMED_FOLDERS: usize = 3;
 
 /// The one sentence a failed run tells the agent about the folders Guard asked the user to
 /// allow: it names the folder and the two choices the user has. A protected location is never
-/// among `roots`, because `candidates` admits none.
+/// among `roots`, because `candidates` admits none. A folder's name is not Guard's text, so a
+/// control or other unprintable character in it shows as `?`: it cannot restyle the terminal or
+/// start a line of its own.
 pub(super) fn sentence(roots: &[String]) -> Option<String> {
     let (first, rest) = roots.split_first()?;
-    let mut named = vec![first.as_str()];
-    named.extend(rest.iter().take(NAMED_FOLDERS - 1).map(String::as_str));
+    let mut named = vec![terminal_safe(first)];
+    named.extend(
+        rest.iter()
+            .take(NAMED_FOLDERS - 1)
+            .map(|root| terminal_safe(root)),
+    );
     let more = roots.len().saturating_sub(NAMED_FOLDERS);
     let tail = if more > 0 {
         format!(" and {more} more")

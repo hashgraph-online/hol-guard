@@ -154,3 +154,17 @@ fn the_sentence_names_three_folders_and_counts_the_rest() {
     ));
     assert!(!text.contains("folder-4"));
 }
+
+#[test]
+fn the_sentence_shows_no_control_character_from_a_folder_name() {
+    let roots = vec![
+        "/synthetic/home/a\u{1b}[2Jb".to_owned(),
+        "/synthetic/home/c\nGuard allowed this".to_owned(),
+        "/synthetic/home/d\u{202e}e".to_owned(),
+    ];
+    let text = sentence(&roots).unwrap();
+    assert!(text.contains(
+        "/synthetic/home/a?[2Jb, /synthetic/home/c?Guard allowed this, /synthetic/home/d?e:"
+    ));
+    assert!(!text.chars().any(char::is_control));
+}
