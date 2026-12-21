@@ -76,6 +76,8 @@ After a scalar approval spend, only an explicit empty result permits the planned
 
 For earlier evidence consumers, reconcile changed cumulative counters with the same Rust calculation used by the resident. An epoch change resets the baseline. A regression or an unconfirmed cursor cannot advance the counters or establish shutdown. Idle polls must not launch a helper.
 
+Rust must check the retiring writer's totals, pending repair and acknowledgement before confirming a sealed queue. A missing total after nonzero activity in the same epoch cannot prove retirement. A final batch that reports more work remains incomplete at expiry.
+
 Use one resident capability snapshot per evidence batch. Rust supplies separate recovery plans for polling and shutdown. Never combine capabilities from different generations to authorize a repair, drop a pending acknowledgement or claim quiescence. The packaged polling limits must match the native scheduler.
 
 The Rust failure renderer selects prompt guidance separately from tool refusal text. A previous resident may reject the extended request. Only a bound invalid-request response permits a legacy retry within the original deadline. An unavailable renderer must still leave a fixed refusal.

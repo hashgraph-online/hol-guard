@@ -91,7 +91,7 @@ class ResidentEvidenceDrain:
                 return True
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                return handoff_complete
+                return False
             if not more:
                 # The resident may still be committing a page or waiting for a
                 # producer reservation, or the fatal ACK may need another poll.
@@ -228,16 +228,20 @@ class ResidentEvidenceDrain:
             self.failures += 1
             return False, None
         pages, count, more, failed, decoded = batch
+        failure = decoded.get("failure")
+        self.last_failure = failure if isinstance(failure, str) else None
         if resident_owns_recovery:
             self._pending_store_fatal = None
             self._store_fatal_ack = None
         elif native_health_transition:
             if not self._apply_health_transition(decoded, deadline_monotonic, native_health, ack):
+                # A partial transition cannot certify retirement or advance the cursor.
                 self.failures += 1
+                if shutdown:
+                    self._consumer_quiesced = False
+                return more, None
         else:
             self._apply_legacy_health_reply(decoded, ack, check)
-        failure = decoded.get("failure")
-        self.last_failure = failure if isinstance(failure, str) else None
         next_wait_seconds = None
         if native_observation:
             observed = decoded.get("observation")
@@ -280,7 +284,7 @@ class ResidentEvidenceDrain:
             if not isinstance(identifier, str):
                 return False
         if recover:
-            if not isinstance(fatal, dict) or not isinstance(fatal.get("id"), str):
+            if not isinstance(fatal, dict) or identifier is None or fatal.get("id") != identifier:
                 return False
             with suppress(Exception):
                 self._recover_writer_store(

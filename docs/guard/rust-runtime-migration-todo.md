@@ -63,6 +63,7 @@ Deliver the remaining work in [PR #10628](https://github.com/hashgraph-online/ho
 - [ ] Verify the final candidate with focused parity tests, installed-runtime and platform checks, mixed-version Watch retirement before sidecar publication and a source and package audit for remaining Python hook implementations. At `dc80c1cd87`, 434 installed tests passed, 1,294 modules matched source, all 27 routes used the resident and evidence remained ordered across upgrade and restart.
 - [x] Recheck grouped connector approval wording. The hosted native gate passed at `c7507473e3` after Rust supplied the setup reason directly on queue readback.
 - [x] Reconcile changed totals from older consumers in Rust. Eight Rust tests and 96 Python evidence tests passed, including regression, epoch change, lost replies and refusal of mismatched cursors.
+- [x] Require Rust to check cumulative totals and writer health before accepting a legacy seal. Reject a mismatched repair instruction and preserve an unfinished batch at the shutdown deadline. Passed 88 Rust and 103 Python tests.
 - [x] Verify the installed evidence helper with an earlier runtime selected. At `6107a06b0b`, the helper applied only the new counts, rejected a regression, and reset the baseline on epoch rollover. An unchanged cursor needed no time on the helper deadline. All 1,294 modules matched source, 27 routes used the resident, and six handoffs preserved the previous selection. Activities stayed ordered after shutdown and across restart.
 - [ ] Complete the review loop on the combined candidate and verify the merged result.
 
@@ -96,7 +97,8 @@ Fresh setup with the older runtime forced from the start remains open.
 It still expects two retired Python files. Keep the integrity checks intact.
 The stable package created its own installation successfully. A second
 build with different bytes and the same package version correctly refused
-reauthentication. Verify an upgrade between distinct package versions.
+reauthentication. The distinct-version upgrade above passed through the
+native install adapter. Interactive removal still needs final verification.
 
 The remaining production paths to verify and retire in this pull request are:
 

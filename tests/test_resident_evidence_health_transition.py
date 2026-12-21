@@ -137,6 +137,26 @@ def test_consumer_repair_requires_an_exact_native_check_and_ack(tmp_path: Path) 
     assert drain._pending_store_fatal is None
 
 
+@pytest.mark.parametrize("pending", [None, {"epoch": "e1", "id": "replacement"}])
+def test_partial_repair_cannot_certify_shutdown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pending) -> None:
+    executable = tmp_path / "runtime"
+    host = _host(tmp_path)
+    host.policy_snapshot_publisher = _publisher(executable, native_consumer=True)
+    repairs = []
+    host.activity_writer = SimpleNamespace(recover_drain_store_fatal=repairs.append)
+    clock = [0.0]
+    monkeypatch.setattr(resident_evidence_drain, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    def client(**_kwargs):
+        clock[0] = 2.0
+        return _observed_batch(pending, recover=True, quiesced=True, store_fatal={"id": "original"})
+
+    drain = ResidentEvidenceDrain(host, transport=lambda: (executable, client))
+    assert not drain.stop(timeout_seconds=1.0)
+    assert drain.failures == 1
+    assert not repairs
+
+
 def test_consumer_repair_does_not_start_after_shutdown_deadline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

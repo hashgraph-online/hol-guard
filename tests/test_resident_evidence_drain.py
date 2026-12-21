@@ -103,6 +103,19 @@ def test_resident_drain_shutdown_uses_the_remaining_budget_for_another_batch(
     assert drain.records == 2
 
 
+def test_expiry_cannot_complete_an_unfinished_batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [0.0]
+    monkeypatch.setattr(resident_evidence_drain, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    def client(**_kwargs):
+        clock[0] = 1.0
+        return _batch(record_count=1, more=True)
+
+    drain = ResidentEvidenceDrain(_host(tmp_path), transport=lambda: (tmp_path / "runtime", client))
+    assert not drain.stop(timeout_seconds=1.0)
+    assert drain.records == 1
+
+
 def test_resident_drain_does_not_record_page_contents_in_python(tmp_path: Path) -> None:
     received: list[object] = []
 
