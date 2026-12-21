@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from .guard.mdm.runtime_request import runtime_answer
 from .guard.native_process_stop_scope import native_process_stop_requested
-from .path_support import is_safe_relative_path, read_text_file_within_root
+from .path_support import read_text_file_within_root
 
 if TYPE_CHECKING:
     from .ecosystems.types import NormalizedPackage
@@ -169,13 +169,45 @@ def _preflight(package: NormalizedPackage) -> tuple[str, set[str]] | None:
     return serialized, candidates
 
 
+def _root_identity(root: Path) -> tuple[Path, int, int]:
+    resolved = root.resolve(strict=True)
+    metadata = resolved.stat()
+    if not stat.S_ISDIR(metadata.st_mode):
+        raise NativeDshValidationError(_ERROR)
+    return resolved, metadata.st_dev, metadata.st_ino
+
+
 def _regular_path(root: Path, path: str) -> bool:
+    """Observe a selected path without conflating an I/O refusal with absence."""
     try:
-        if not path or not is_safe_relative_path(root, path, require_exists=True):
+        root_before = _root_identity(root)
+        candidate = Path(path)
+        if not path or candidate.is_absolute():
             return False
-        return stat.S_ISREG((root / path).lstat().st_mode)
+        target = root / candidate
+        try:
+            resolved = target.resolve(strict=True)
+        except (FileNotFoundError, NotADirectoryError):
+            # Missing leaves or non-directory ancestors are known negatives,
+            # but a disappeared or replaced package root is not.
+            regular = False
+        else:
+            try:
+                resolved.relative_to(root_before[0])
+            except ValueError:
+                regular = False
+            else:
+                # Resolve succeeded. A subsequent lstat failure, including
+                # disappearance, means the observation became incomplete.
+                metadata = target.lstat()
+                regular = stat.S_ISREG(metadata.st_mode)
+                if target.resolve(strict=True) != resolved:
+                    raise NativeDshValidationError(_ERROR)
+        if _root_identity(root) != root_before:
+            raise NativeDshValidationError(_ERROR)
+        return regular
     except (OSError, RuntimeError, ValueError):
-        return False
+        raise NativeDshValidationError(_ERROR) from None
 
 
 def _read_runtime(root: Path, path: str) -> str:
