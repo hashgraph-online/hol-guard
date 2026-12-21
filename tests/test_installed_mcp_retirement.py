@@ -14,9 +14,17 @@ from zipfile import ZipFile
 
 import pytest
 
+try:
+    import tomllib
+except ImportError:
+    import tomli as tomllib
+
 import codex_plugin_scanner
 from codex_plugin_scanner.guard.cli import commands_mcp_relay_launch as launch
+from codex_plugin_scanner.guard.cli.install_commands import apply_managed_install
+from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from codex_plugin_scanner.guard.local_cli_trust import utc_now
 from codex_plugin_scanner.guard.native_runtime import _manifest_for_bundled_identity, native_runtime_status
 from codex_plugin_scanner.guard.store import GuardStore
 from tests import benign_fp_gate_mcp as mcp_gate
@@ -192,6 +200,67 @@ def test_windows_installed_mcp_session_watchdog_retires_child(tmp_path: Path, mo
     assert _exits_soon(int(marker.read_text()))
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="historical same-v1 runtime artifact is Linux x86_64")
+def test_installed_managed_reinstall_rebinds_saved_v1_launcher(
+    installed_mcp_environment: tuple[mcp_gate.McpFixture, HookWorker],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rebind an existing direct configuration through the real managed install transaction."""
+    _assert_installed_wheel()
+    fixture, worker = installed_mcp_environment
+    older = Path(os.environ["HOL_GUARD_MCP_PRE_RELAY_BINARY"]).resolve()
+    caps = json.loads(subprocess.check_output([str(older), "capabilities", "--json"], timeout=20))
+    assert caps["build_sha"] == _PRE_RELAY_SOURCE
+    assert "mcp-stdio-relay-v1" in caps["features"] and launch.RELAY_FEATURE not in caps["features"]
+    current = native_runtime_status()
+    assert current.identity and current.capabilities and launch.RELAY_FEATURE in current.capabilities.features
+    lookup = mcp_gate.McpCase("saved-v1-lookup", "echo-ready", "lookup", {"query": "status"}, "allow")
+    current_argv = mcp_gate._relay_command(lookup, fixture)
+    assert current_argv[1] == "mcp-relay" and current_argv[3:6] == ["-m", "codex_plugin_scanner.cli", "guard"]
+    config = fixture.home / ".codex" / "config.toml"
+    config.write_text(
+        'model = "fixture-model"\n'
+        "[mcp_servers.echo-ready]\n"
+        f"command = {json.dumps(str(older))}\n"
+        f"args = {json.dumps(current_argv[1:])}\n"
+        "[mcp_servers.unrelated-remote]\n"
+        'url = "https://example.invalid/mcp"\n',
+        encoding="utf-8",
+    )
+    original = tomllib.loads(config.read_text(encoding="utf-8"))
+    assert original["mcp_servers"]["echo-ready"]["command"] == str(older)
+    context = HarnessContext(
+        home_dir=fixture.home,
+        workspace_dir=fixture.worktree,
+        guard_home=fixture.guard_home,
+        home_override_explicit=True,
+        workspace_override_explicit=True,
+    )
+    result = apply_managed_install("install", "codex", False, context, worker.store, str(fixture.worktree), utc_now())
+    assert result["managed_install"]["active"] is True
+    rebound = tomllib.loads(config.read_text(encoding="utf-8"))
+    assert rebound["model"] == original["model"]
+    assert rebound["mcp_servers"]["unrelated-remote"] == original["mcp_servers"]["unrelated-remote"]
+    stored = rebound["mcp_servers"]["echo-ready"]
+    assert Path(stored["command"]).resolve() == current.identity.path.resolve()
+    assert stored["args"][0] == "mcp-relay"
+    assert stored["args"][2:] == current_argv[3:]
+
+    # Invoke the newly saved actual command, not a constructed CLI that could
+    # conceal a failed reinstall or an unrebound launcher.
+    def saved_launch(case: mcp_gate.McpCase, given_fixture: mcp_gate.McpFixture) -> list[str]:
+        assert case.server == "echo-ready" and given_fixture == fixture
+        return [stored["command"], *stored["args"]]
+
+    monkeypatch.setattr(mcp_gate, "_relay_command", saved_launch)
+    review = mcp_gate.McpCase("saved-v1-summarize", "echo-ready", "summarize", {"query": "status"}, "review")
+    with mcp_gate.review_posture(worker), evidence_drained(worker):
+        for case in (lookup, review):
+            response, rows, identity = mcp_gate.replay(case, fixture, worker)
+            failure = mcp_gate.mcp_failure(case, response, rows, identity)
+            assert failure is None, (case.case_id, failure)
+
+
 def test_installed_old_same_v1_relay_refuses_before_child_start(tmp_path: Path) -> None:
     """The pinned historical relay really advertises v1, but can hand off to the retired Python proxy."""
     _assert_installed_wheel()
@@ -235,3 +304,36 @@ def test_installed_old_same_v1_relay_refuses_before_child_start(tmp_path: Path) 
     assert result.returncode == 1
     assert "hol-guard repair" in result.stderr
     assert not sentinel.exists() and not result.stdout
+    # A saved direct launcher is not routed through the current CLI at
+    # startup. Give the actual old native relay a missing fresh Guard
+    # directory: its lane facts cannot be canonicalized and that historical
+    # gate deterministically execs the original Python argv before spawning
+    # the server. The argv points at this candidate, not an older Core.
+    missing_home = home / "direct-guard-not-created"
+    saved_config = home / ".codex" / "config.toml"
+    saved_config.parent.mkdir(exist_ok=True)
+    saved_args = [
+        "mcp-relay",
+        sys.executable,
+        *(f"--guard-home={missing_home}" if arg.startswith("--guard-home=") else arg for arg in command[2:]),
+    ]
+    saved_config.write_text(
+        f"[mcp_servers.synthetic]\ncommand = {json.dumps(str(older))}\nargs = {json.dumps(saved_args)}\n",
+        encoding="utf-8",
+    )
+    saved = tomllib.loads(saved_config.read_text(encoding="utf-8"))["mcp_servers"]["synthetic"]
+    # No checkout or user-site import can accidentally service the handoff.
+    direct_env = {**env, "PYTHONPATH": "", "PYTHONNOUSERSITE": "1"}
+    direct = subprocess.run(
+        [saved["command"], *saved["args"]],
+        input="",
+        capture_output=True,
+        text=True,
+        env=direct_env,
+        cwd=workspace,
+        timeout=35,
+    )
+    assert direct.returncode == 1
+    assert "python proxy: mcp_relay_facts_unavailable" in direct.stderr
+    assert "hol-guard repair" in direct.stderr
+    assert not sentinel.exists() and not direct.stdout

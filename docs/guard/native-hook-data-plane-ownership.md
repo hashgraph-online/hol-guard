@@ -66,18 +66,32 @@ Rust raw envelope
 ### Native MCP relay and retired Python bridge
 
 The native relay owns the MCP tool-call session, authority, decisions and
-receipts. The earlier Python relay entrypoints and their six supporting
+receipts. The earlier Python relay implementations and their six supporting
 modules are absent from the installed package; their historical operation
-drivers live only in the test checkout. The installed CLI dispatches to a
-verified no-Python-handoff relay. The installer writes a direct native
-launcher only for the new no-handoff capability; otherwise it retains the
-CLI argv. The preceding stable 3.62.0 wheel already had the native-only relay
-and remains usable when its verified release manifest, runtime identity and
-capabilities agree. An older v1-only relay may exec a removed Python proxy,
-so an unverified older relay refuses with the existing repair instructions
-instead of being launched. The current and previous stable installed cases
-exercise real allowed and held tool calls; the older historical runtime case
-must fail before its synthetic server starts.
+drivers live only in the test checkout. The installed CLI proxy commands
+remain as launchers for a verified no-Python-handoff relay. The installer
+writes a direct native launcher only for the new no-handoff capability;
+otherwise it retains the CLI argv. The preceding stable 3.62.0 wheel already
+had the native-only relay and remains usable when its verified release
+manifest, runtime identity and capabilities agree. The current CLI refuses
+to launch an unverified older v1-only relay with the repair instructions.
+
+An already saved direct launch pointing at a different, older Guard
+installation is outside the current CLI's launch gate. Updating the Python
+package cannot revoke an external historical executable or a retained
+older frozen Core. Before restarting a harness with such a saved launch,
+rebind the managed install to the current runtime (run `hol-guard install
+<harness>` from the current installation and complete its normal approval
+if requested). A routine repair can refresh managed artifacts it identifies
+as stale, but a healthy hook check alone is not proof every saved MCP
+launcher was rebound. Confirm the saved command is the newly selected
+native runtime or the current CLI. The installed regression exercises that
+explicit managed-install transaction, preserving unrelated configuration, and
+launches the rebound command for a real allowed call and a held call.
+It also tests an older saved direct launch whose historical relay hands off
+to the current installed Python CLI: the CLI refuses before the synthetic
+server starts. This does not claim that an arbitrary retained older
+installation refuses its own historical entrypoints.
 
 ### Scoped extension-control reads (temporary exception)
 
