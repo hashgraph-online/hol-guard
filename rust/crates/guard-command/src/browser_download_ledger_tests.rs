@@ -171,6 +171,29 @@ fn the_ledger_keeps_one_record_per_path_and_drops_the_oldest() {
 }
 
 #[test]
+fn a_site_filling_the_ledger_drops_its_own_records_not_another_sites() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let kept_file = home.join("setup-tool.pkg");
+    fs::write(&kept_file, b"x").unwrap();
+    record(home, &entry(&kept_file, 1)).unwrap();
+    for index in 0..(MAX_ENTRIES + 3) {
+        let path = home.join(format!("flood-{index}"));
+        fs::write(&path, b"x").unwrap();
+        let flood = DownloadRecord {
+            site: Some("https://other.example.test".to_owned()),
+            ..entry(&path, 1)
+        };
+        record(home, &flood).unwrap();
+    }
+    let kept = read(home);
+    assert_eq!(kept.len(), MAX_ENTRIES);
+    assert_eq!(kept[0].path, kept_file);
+    assert_eq!(kept[1].path, home.join("flood-4"));
+    assert!(find(home, &kept_file).is_some());
+}
+
+#[test]
 fn without_a_ledger_nothing_is_read() {
     let root = tempfile::tempdir().unwrap();
     let parsed = parse_shell_command(

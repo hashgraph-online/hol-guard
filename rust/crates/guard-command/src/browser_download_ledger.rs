@@ -18,7 +18,8 @@ use crate::is_plain_cd_target;
 
 /// The ledger file in the Guard home, one JSON object per line.
 pub const LEDGER_FILE: &str = "browser-downloads.v1.jsonl";
-/// The most downloads the ledger remembers; the oldest drop first.
+/// The most downloads the ledger remembers. Records whose file is gone go first, then the
+/// oldest record of the site with the most records, so one site cannot push out another's.
 const MAX_ENTRIES: usize = 256;
 /// A ledger larger than this is not read.
 const MAX_LEDGER_BYTES: u64 = 512 * 1024;
@@ -173,6 +174,46 @@ fn read(guard_home: &Path) -> Vec<DownloadRecord> {
         .collect()
 }
 
+/// Drops records until at most `MAX_ENTRIES` remain: first the oldest whose file is gone or has
+/// changed size, since those match nothing, then the oldest of the site holding the most records.
+fn trim(entries: &mut Vec<DownloadRecord>) {
+    let excess = entries.len().saturating_sub(MAX_ENTRIES);
+    if excess == 0 {
+        return;
+    }
+    let mut stale = 0;
+    entries.retain(|known| {
+        let live = fs::metadata(&known.path).is_ok_and(|meta| meta.len() == known.size);
+        if live || stale == excess {
+            return true;
+        }
+        stale += 1;
+        false
+    });
+    while entries.len() > MAX_ENTRIES {
+        let mut counts: Vec<(Option<&str>, usize)> = Vec::new();
+        for known in entries.iter() {
+            let site = known.site.as_deref();
+            match counts.iter_mut().find(|(seen, _)| *seen == site) {
+                Some((_, count)) => *count += 1,
+                None => counts.push((site, 1)),
+            }
+        }
+        let mut busiest = counts[0];
+        for candidate in &counts[1..] {
+            if candidate.1 > busiest.1 {
+                busiest = *candidate;
+            }
+        }
+        let busiest = busiest.0.map(str::to_owned);
+        let index = entries
+            .iter()
+            .position(|known| known.site == busiest)
+            .unwrap_or(0);
+        entries.remove(index);
+    }
+}
+
 /// Adds `entry` to the ledger in `guard_home`, replacing an older record of the same path.
 /// Writers take turns through a lock file, so two downloads finishing together both stay.
 pub fn record(guard_home: &Path, entry: &DownloadRecord) -> io::Result<()> {
@@ -185,9 +226,9 @@ pub fn record(guard_home: &Path, entry: &DownloadRecord) -> io::Result<()> {
     let mut entries = read(guard_home);
     entries.retain(|known| known.path != entry.path);
     entries.push(entry.clone());
-    let skip = entries.len().saturating_sub(MAX_ENTRIES);
+    trim(&mut entries);
     let mut text = String::new();
-    for known in &entries[skip..] {
+    for known in &entries {
         text.push_str(&known.to_line());
         text.push('\n');
     }
