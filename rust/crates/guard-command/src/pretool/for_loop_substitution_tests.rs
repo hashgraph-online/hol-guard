@@ -142,7 +142,7 @@ fn a_substitution_the_written_word_could_change_keeps_its_review() {
         "for f in a b; do echo \"x: $(cat <&3 $f)\"; done",
         "for f in a b; do echo \"x: $(cat $f*)\"; done",
         "for f in a b; do echo \"x: $(cat ~/$f)\"; done",
-        "for f in a b; do echo \"x: $(cat ${f:-y})\"; done",
+        "for f in a b; do echo \"x: $(cat ${f:=y})\"; done",
         // An unclosed substitution.
         "for f in a b; do echo \"x: $(cat $f\"; done",
         // A substitution in command or redirect position.
