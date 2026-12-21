@@ -90,9 +90,10 @@ These remain even where a pair is enforced. Each row names what narrows it.
   harness's own allowed file writes, reviews of instruction, hook and attribute file edits show a
   bounded preview, and the registry twins, measured package, git and MCP reviews and the host UI
   tool decision are recorded in
-  [network, packages and tools](network-packages-tools-decisions.md). Not built: journaling for a
-  call the daemon path answers, running a stdio MCP server in the box (a product decision), and live
-  lane evidence. Harnesses without a profile stay capped, as [harness profiles](harness-profiles.md)
+  [network, packages and tools](network-packages-tools-decisions.md). A locally configured stdio MCP server
+  runs in the workspace box where contained entry is on and the box is available, and starts as
+  before elsewhere. Not built: journaling for a call the daemon path answers, and live lane
+  evidence. Harnesses without a profile stay capped, as [harness profiles](harness-profiles.md)
   states.
 
 ## Testing

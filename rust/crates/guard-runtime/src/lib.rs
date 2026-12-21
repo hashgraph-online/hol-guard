@@ -1172,6 +1172,7 @@ mod mcp_registry_setup;
 mod mcp_relay;
 mod mcp_relay_args;
 mod mcp_relay_authority;
+mod mcp_relay_box;
 mod mcp_relay_browser_managed;
 mod mcp_relay_browser_page;
 mod mcp_relay_browser_probe_report;

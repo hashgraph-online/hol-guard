@@ -153,8 +153,10 @@ pub(crate) fn spawn(args: &RelayArgs, launch: &Launch) -> Result<LiveChild, Stri
         .get("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from);
+    // The server's own command, or the box launcher around it (GSR-T065).
+    let argv = crate::mcp_relay_box::argv(args, launch);
     let (session, process) = LiveMcpSession::spawn(
-        &launch.argv,
+        &argv,
         Some(&launch.child_env),
         home.as_deref(),
         Some(&launch.cwd),

@@ -110,7 +110,22 @@ tier. None of them is a Gauntlet case, so none adds a baseline pin.
 The most repeated tool was reviewed 10 times, then 6, 3, 2, 2, 1 and 1. This is not a friction
 family, and Always allow already binds the arguments, so the review does not repeat for the same call.
 
-Not built: running a stdio MCP server inside the box. A server the MCP relay spawns would need a box
-profile, a network allowance and a credential route of its own, and which servers get one is a
-product decision. Until that is made, a relay-spawned server runs as it does today and keeps its
-review.
+Built: a locally configured stdio MCP server runs in the workspace box. The relay starts it through
+the `sandbox envelope` launcher the harness session envelope already uses, with the verified server
+command after `--`, when all of these hold: contained entry is on for the server's harness, the box
+is available (Linux with the box), the server starts in its workspace and the workspace is not the
+home folder. Nothing is added for the server. It gets the workspace as its writable root, the
+network only through the egress broker and no home folder or credential file, and the environment
+variables its own configuration declares (`--pass-env`, one per declared name that has a value;
+Guard's own variables are refused). No root, route or credential is granted for it.
+
+Everything else is unchanged. The relay decides every tool call before it reaches the server, so a
+remote tool keeps its first-use review and no approval binding widens. Where the box is not
+available (Windows, Linux without the box, macOS outside the strict provider) or contained entry is
+off, which is every harness until a person turns it on, the server starts exactly as before.
+Harnesses outside the contained entry list start as before too. Tests cover the gate truth table,
+the launcher argv, the declared-environment filter, a remote server never being boxed, the
+unchanged launch with contained entry off, and the launcher's `--pass-env` parsing.
+
+The repeat-review count is recorded and is below the friction-family level, so no further change
+follows from it.

@@ -1,0 +1,127 @@
+//! Where a locally configured stdio MCP server runs (GSR-T065).
+//!
+//! A server the person configured locally runs in the workspace box when
+//! contained entry is on for its harness and the box is available: the relay
+//! starts the same `sandbox envelope` launcher a harness session uses, with
+//! the verified server command after `--`. The box is the one contained
+//! commands already run in: the workspace as its only writable root, the
+//! network only through the egress broker, and no home folder or credential
+//! file. The server gets the environment its own configuration declares and
+//! nothing more; no root, route or credential is added for it.
+//!
+//! Nothing else about a call changes. The relay still decides every tool
+//! call before it reaches the server, so a remote tool keeps its first-use
+//! review and no approval binding widens. Where the box is not available
+//! (Windows, Linux without the box, macOS outside the strict provider,
+//! contained entry off) the server starts exactly as it did before.
+
+use std::path::Path;
+
+use crate::mcp_relay_args::RelayArgs;
+use crate::mcp_relay_launch::Launch;
+
+/// What the decision to box one launch rests on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Facts {
+    /// The relay starts this server itself, as a local stdio process.
+    pub(crate) local: bool,
+    /// The platform's launcher runs a box around a command with its stdio.
+    pub(crate) linux: bool,
+    /// Contained entry is on for the server's harness.
+    pub(crate) entry_on: bool,
+    /// The workspace box can start on this machine.
+    pub(crate) box_available: bool,
+    /// The server starts in its workspace, which is not the home folder.
+    pub(crate) at_workspace: bool,
+}
+
+/// Whether the server is launched in the box. Every fact must hold.
+pub(crate) fn in_box(facts: &Facts) -> bool {
+    facts.local && facts.linux && facts.entry_on && facts.box_available && facts.at_workspace
+}
+
+/// The launcher's argv for `server`: the runtime's `sandbox envelope` with
+/// the declared environment names, then the server command.
+pub(crate) fn boxed_argv(
+    runtime: &str,
+    guard_home: &Path,
+    harness: &str,
+    declared: &[String],
+    server: &[String],
+) -> Vec<String> {
+    let mut argv = vec![
+        runtime.to_owned(),
+        "sandbox".to_owned(),
+        "envelope".to_owned(),
+        "--guard-home".to_owned(),
+        guard_home.to_string_lossy().into_owned(),
+        "--harness".to_owned(),
+        harness.to_owned(),
+    ];
+    for name in declared {
+        argv.push("--pass-env".to_owned());
+        argv.push(name.clone());
+    }
+    argv.push("--".to_owned());
+    argv.extend(server.iter().cloned());
+    argv
+}
+
+/// The names the server's configuration declares that it was given a value
+/// for.
+fn declared(args: &RelayArgs, launch: &Launch) -> Vec<String> {
+    args.server_env_keys
+        .iter()
+        .filter(|name| launch.child_env.contains_key(*name))
+        .cloned()
+        .collect()
+}
+
+fn at_workspace(args: &RelayArgs, launch: &Launch) -> bool {
+    let Some(workspace) = args.workspace.as_deref() else {
+        return false;
+    };
+    let (Ok(workspace), Ok(cwd)) = (
+        std::fs::canonicalize(workspace),
+        std::fs::canonicalize(&launch.cwd),
+    ) else {
+        return false;
+    };
+    let home = std::env::var_os("HOME").and_then(|home| std::fs::canonicalize(home).ok());
+    workspace == cwd && home.as_deref() != Some(workspace.as_path())
+}
+
+fn facts(args: &RelayArgs, launch: &Launch) -> Facts {
+    Facts {
+        local: matches!(args.transport.as_str(), "stdio" | "local"),
+        linux: cfg!(target_os = "linux"),
+        entry_on: guard_command::contained_entry::enabled(Some(&args.guard_home), args.harness),
+        box_available: guard_command::pretool::workspace_sandbox_available(),
+        at_workspace: at_workspace(args, launch),
+    }
+}
+
+/// The argv to spawn for `launch`: the server's own, or the box launcher
+/// around it.
+pub(crate) fn argv(args: &RelayArgs, launch: &Launch) -> Vec<String> {
+    if !in_box(&facts(args, launch)) {
+        return launch.argv.clone();
+    }
+    let Some(runtime) = std::env::current_exe()
+        .ok()
+        .and_then(|runtime| runtime.into_os_string().into_string().ok())
+    else {
+        return launch.argv.clone();
+    };
+    boxed_argv(
+        &runtime,
+        &args.guard_home,
+        args.harness,
+        &declared(args, launch),
+        &launch.argv,
+    )
+}
+
+#[cfg(all(test, unix))]
+#[path = "mcp_relay_box_tests.rs"]
+mod tests;

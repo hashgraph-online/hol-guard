@@ -1,0 +1,144 @@
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use super::*;
+use crate::mcp_relay_args::parse;
+
+fn all() -> Facts {
+    Facts {
+        local: true,
+        linux: true,
+        entry_on: true,
+        box_available: true,
+        at_workspace: true,
+    }
+}
+
+fn relay_args(extra: &[&str]) -> RelayArgs {
+    let mut argv: Vec<String> = [
+        "python",
+        "guard",
+        "codex-mcp-proxy",
+        "--guard-home=/guard/home",
+        "--server-name=files",
+        "--config-path=/project/config.toml",
+        "--command=/opt/example-server/bin/server",
+    ]
+    .iter()
+    .map(|token| (*token).to_owned())
+    .collect();
+    argv.extend(extra.iter().map(|token| (*token).to_owned()));
+    parse(&argv).unwrap()
+}
+
+fn launch(args: &RelayArgs, child_env: &[(&str, &str)]) -> Launch {
+    let mut argv = vec![args.command.clone()];
+    argv.extend(args.args.iter().cloned());
+    Launch {
+        argv,
+        launch_env: BTreeMap::new(),
+        child_env: child_env
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect(),
+        identity: serde_json::Value::Null,
+        cwd: PathBuf::from("/project"),
+    }
+}
+
+#[test]
+fn a_local_server_is_boxed_only_when_every_fact_holds() {
+    assert!(in_box(&all()));
+    let off: [fn(&mut Facts); 5] = [
+        |facts| facts.local = false,
+        |facts| facts.linux = false,
+        |facts| facts.entry_on = false,
+        |facts| facts.box_available = false,
+        |facts| facts.at_workspace = false,
+    ];
+    for turn_off in off {
+        let mut facts = all();
+        turn_off(&mut facts);
+        assert!(!in_box(&facts), "{facts:?} boxed a launch");
+    }
+}
+
+#[test]
+fn a_boxed_server_starts_through_the_launcher_with_its_own_command_last() {
+    let args = relay_args(&["--arg=--root", "--arg=/data"]);
+    let launch = launch(&args, &[]);
+    let argv = boxed_argv(
+        "/opt/guard/runtime",
+        Path::new("/guard/home"),
+        "codex",
+        &[],
+        &launch.argv,
+    );
+    assert_eq!(
+        argv,
+        [
+            "/opt/guard/runtime",
+            "sandbox",
+            "envelope",
+            "--guard-home",
+            "/guard/home",
+            "--harness",
+            "codex",
+            "--",
+            "/opt/example-server/bin/server",
+            "--root",
+            "/data",
+        ]
+    );
+}
+
+#[test]
+fn only_the_environment_the_server_declares_is_passed() {
+    let args = relay_args(&[
+        "--server-env-key=EXAMPLE_API_KEY",
+        "--server-env-key=EXAMPLE_UNSET",
+    ]);
+    let launch = launch(
+        &args,
+        &[
+            ("EXAMPLE_API_KEY", "synthetic"),
+            ("PATH", "/usr/bin"),
+            ("AMBIENT_SECRET", "ambient"),
+        ],
+    );
+    let names = declared(&args, &launch);
+    assert_eq!(names, ["EXAMPLE_API_KEY"]);
+    let argv = boxed_argv(
+        "/opt/guard/runtime",
+        Path::new("/guard/home"),
+        "codex",
+        &names,
+        &launch.argv,
+    );
+    let passed: Vec<&str> = argv
+        .windows(2)
+        .filter(|pair| pair[0] == "--pass-env")
+        .map(|pair| pair[1].as_str())
+        .collect();
+    assert_eq!(passed, ["EXAMPLE_API_KEY"]);
+}
+
+#[test]
+fn a_remote_server_is_never_started_in_the_box() {
+    let args = relay_args(&["--transport=http"]);
+    assert_eq!(args.transport, "http");
+    let facts = Facts {
+        local: matches!(args.transport.as_str(), "stdio" | "local"),
+        ..all()
+    };
+    assert!(!in_box(&facts));
+}
+
+#[test]
+fn with_contained_entry_off_the_server_starts_as_it_did_before() {
+    // The Guard home names no gate, so contained entry is off and the launch
+    // is the server's own command, whatever the platform.
+    let args = relay_args(&["--arg=--root"]);
+    let launch = launch(&args, &[]);
+    assert_eq!(argv(&args, &launch), launch.argv);
+}
