@@ -16,11 +16,12 @@
 //!   A listed `http` site covers its `https` pages, because sites upgrade; the reverse asks.
 //! - A step Watch mode only observed adds nothing: nobody allowed it.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use guard_browser_relay::targets::origin;
+use guard_command::browser_local_reach::{reach, Reach};
 use guard_command::browser_provider_switches::{browser_protection_mode, BrowserProtectionMode};
 use guard_command::public_suffix::registrable_domain;
 use guard_contracts::{BrowserAutomationIntentV1, BrowserIntentV1, McpToolPolicySubjectV1};
@@ -46,6 +47,8 @@ const READ_TTL: Duration =
 struct Site {
     secure: bool,
     name: String,
+    /// On the open web, not this computer or its local network (BPN-T066).
+    public: bool,
 }
 
 impl Site {
@@ -62,7 +65,12 @@ impl Site {
             _ => authority,
         };
         let name = registrable_domain(host).unwrap_or_else(|| authority.to_owned());
-        Some(Self { secure, name })
+        let public = reach(url) == Some(Reach::Public);
+        Some(Self {
+            secure,
+            name,
+            public,
+        })
     }
 
     /// Whether listing `self` lets `other` be read.
@@ -84,12 +92,18 @@ type Key = (String, String);
 struct Sessions {
     sites: BTreeMap<Key, VecDeque<(Site, Instant)>>,
     order: VecDeque<Key>,
+    /// Sessions that opened a public site. Unlike the read list this does not age out with
+    /// `READ_TTL` or the per-session site limit; it leaves only with its session (BPN-T066).
+    public: BTreeSet<Key>,
 }
 
 impl Sessions {
     fn add(&mut self, key: &Key, site: Site, now: Instant) {
         self.order.retain(|held| held != key);
         self.order.push_back(key.clone());
+        if site.public {
+            self.public.insert(key.clone());
+        }
         let sites = self.sites.entry(key.clone()).or_default();
         sites.retain(|(held, _)| *held != site);
         sites.push_back((site, now));
@@ -99,8 +113,13 @@ impl Sessions {
         while self.order.len() > MAX_SESSIONS {
             if let Some(oldest) = self.order.pop_front() {
                 self.sites.remove(&oldest);
+                self.public.remove(&oldest);
             }
         }
+    }
+
+    fn opened_public(&self, key: &Key) -> bool {
+        self.public.contains(key)
     }
 
     fn covers(&self, key: &Key, site: &Site, now: Instant) -> bool {
@@ -150,6 +169,19 @@ impl OpenedSite {
 fn key(subject: &McpToolPolicySubjectV1) -> Option<Key> {
     let session = subject.noise_session.as_deref()?;
     valid_session(session).then(|| (session.to_owned(), subject.harness.clone()))
+}
+
+/// Whether the session of `noise_session` and `harness` has opened a public site (BPN-T066).
+pub(crate) fn opened_public_site(noise_session: Option<&str>, harness: &str) -> bool {
+    let Some(session) = noise_session.filter(|session| valid_session(session)) else {
+        return false;
+    };
+    let key = (session.to_owned(), harness.to_owned());
+    SESSIONS.lock().is_ok_and(|sessions| {
+        sessions
+            .as_ref()
+            .is_some_and(|sessions| sessions.opened_public(&key))
+    })
 }
 
 /// Whether the session's read list answers the review of `subject`.

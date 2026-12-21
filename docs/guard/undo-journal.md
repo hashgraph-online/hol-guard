@@ -23,8 +23,9 @@ the local dashboard.
 ## What is kept
 
 - Every file, link and directory a sandboxed command creates, changes or deletes in the workspace.
-  In a linked worktree this includes the refs, reflogs, objects and worktree entry in the shared
-  Git directory, under the same call as the workspace. Earlier content is kept as
+  In a linked worktree this includes the refs, reflogs and worktree entry in the shared Git
+  directory, under the same call as the workspace. On macOS its objects are sealed instead (see
+  [Git objects on macOS](#git-objects-on-macos)). Earlier content is kept as
   a copy-on-write clone where the filesystem supports it, and as a bounded copy otherwise.
 - Repository metadata: refs, reflogs, stashes and the objects they reach, so a deleted branch or a
   cleared stash comes back with its history.
@@ -33,6 +34,31 @@ the local dashboard.
   Installation inputs beside them, such as `.yarn/patches/` or Terraform's local state, are kept.
 
 Records are kept for 14 days and within a size budget; the oldest go first.
+
+### Git objects on macOS
+
+A repository's object store can hold tens of thousands of files and gigabytes of packs, more than
+the journal could copy before a command starts. On macOS the sandbox seals it instead: a command may
+add objects, as a commit or a fetch does, but cannot remove, rewrite, rename or change the mode of
+an existing loose object, pack, pack index, reverse index or bitmap, or remove the directories that
+hold them. This applies to the workspace's own `.git` and to a linked worktree's shared one. Since
+no object a command started with can be lost, the journal does not copy them, and a deleted branch
+still comes back with its history. The seal covers the object files, not the directories around
+them: a loose object directory keeps its mode in the journal, and so does any entry in it that is
+not a regular file named for a hex object id. The seal names paths, so an object with a second
+hard-linked name can be rewritten through that name; the journal keeps such an object like any
+other file and restores it. What a run adds under `.git/objects`, including a new object directory
+and any non-hex file in it, is the run's own: undo leaves it, as it leaves new objects, and Git
+ignores names that are not object ids.
+
+Two consequences:
+
+- `git gc`, `git repack -d` and `git prune` in a sandboxed command cannot delete objects. They warn,
+  or fail, and the repository keeps every object. Run them outside the sandbox.
+- Remote-tracking refs (`refs/remotes/`) and their reflogs are not kept. A fetch can restore the
+  current remote-tracking refs from the remote, but it cannot rebuild the reflog history behind
+  them: if a command deletes those entries, undo does not bring them back and the history is lost.
+  Local branches, tags, `HEAD`, `packed-refs` and their reflogs are kept as before.
 
 ## When Guard holds a command instead
 

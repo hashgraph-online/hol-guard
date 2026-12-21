@@ -16,7 +16,7 @@ const ROUTINE_QUIETER: &str = "Nothing to change for this part: under the defaul
      not ask on its own. When the call asked, another reason listed here caused it, or a browser \
      tool policy you set to review did.";
 
-const TEXTS: [(&str, WhyText); 12] = [
+const TEXTS: [(&str, WhyText); 15] = [
     (
         "browser_navigation",
         WhyText {
@@ -101,6 +101,33 @@ const TEXTS: [(&str, WhyText); 12] = [
         },
     ),
     (
+        "browser_change",
+        WhyText {
+            why: "The step changes the browser itself, not one page: an extension, the profile, \
+                 a passkey authenticator, certificate errors, the proxy, the download folder, \
+                 a page's security rules or headers sent with every request.",
+            quieter: "None. No grant covers a change to the browser. Choose Always allow on the \
+                 card to keep this exact change.",
+        },
+    ),
+    (
+        "browser_local_after_public",
+        WhyText {
+            why: "The step opens an address on this computer or its local network after the \
+                 session opened a page on the open web, which could have steered it there.",
+            quieter: "None. No grant covers it. A session that only opens local pages is not \
+                 asked.",
+        },
+    ),
+    (
+        "browser_cloud_metadata",
+        WhyText {
+            why: "The address is a cloud metadata service, which hands out this machine's cloud \
+                 credentials.",
+            quieter: "None. Guard asks every time. Check it yourself and answer the card.",
+        },
+    ),
+    (
         "browser_special_address",
         WhyText {
             why: "The address is not an ordinary web page: a private file on this computer, a \
@@ -138,6 +165,9 @@ mod tests {
             guard_command::browser_step_kind::HIGH_STAKES_STEP_CATEGORY,
             guard_command::browser_lookalike::LOOKALIKE_CATEGORY,
             guard_command::browser_address::SPECIAL_ADDRESS_CATEGORY,
+            guard_command::browser_change::BROWSER_CHANGE_CATEGORY,
+            guard_command::browser_local_reach::LOCAL_AFTER_PUBLIC_CATEGORY,
+            guard_command::browser_local_reach::CLOUD_METADATA_CATEGORY,
         ];
         let browser = guard_command::mcp_tool_risk::risk_category_names()
             .iter()

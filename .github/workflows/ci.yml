@@ -1402,6 +1402,14 @@ jobs:
           "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/ci/native_runtime/probe_installed_evidence_lifecycle.py" \
             "$wheel_dir"/hol_guard-*.whl --expected-source-sha "$(cat "$wheel_dir/runtime-source-sha.txt")"
 
+      - name: Prove bounded contained output chains from the installed native wheel
+        working-directory: ${{ runner.temp }}
+        env:
+          HOL_GUARD_NATIVE: auto
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+        run: >-
+          "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_contained_output_chain.py"
+
   dashboard-integration:
     # Drives the committed dashboard bundle against a real, seeded Guard daemon
     # in Chrome. No API mocks: every screen reads and writes through the daemon,
