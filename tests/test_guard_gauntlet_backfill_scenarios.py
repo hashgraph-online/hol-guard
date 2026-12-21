@@ -24,7 +24,6 @@ from ci.gauntlet.backfill_fixtures import (
 )
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.fixtures import create_fixture, scratch_checkout
-from ci.gauntlet.nested_package_fixtures import NESTED_PACKAGE_CASES
 from ci.gauntlet.review_fixtures import recorded_gh_calls
 
 SCENARIOS = {scenario.id: scenario for scenario in load_catalog()}
@@ -107,6 +106,7 @@ BACKFILLED_CASES = (
     "python-heredoc-accented-text-in-strings-and-comments",
     "omp-native-rg-system-header-tree",
     "omp-native-cat-hidden-project-script-in-sibling-checkout",
+    "omp-native-run-report-script-from-sibling-tools-checkout",
     "omp-native-read-committed-files-of-home-tool-checkouts",
     "omp-native-grep-recursive-committed-design-dot-folder",
     "omp-native-grep-and-read-committed-hidden-folders",

@@ -7391,6 +7391,10 @@
    "omp-native-shell-lists-web-project-past-installed-packages": {
     "expectation": "allow",
     "sha256": "d908207bb4585698ebace89be877e75a8110e8878da5f7e62a63ae085be26758"
+   },
+   "omp-native-run-report-script-from-sibling-tools-checkout": {
+    "expectation": "allow",
+    "sha256": "ca1bf9927747344ae9a7f30dde88e5b391ad36ab439ce6cd5f444e13a7888b54"
    }
   },
   "browser.json": {
