@@ -734,6 +734,7 @@ pub mod restricted_command;
 #[cfg(unix)]
 pub mod restricted_pytest;
 pub mod resume_template;
+pub mod rung2_offer;
 pub mod safe_decode;
 #[cfg(unix)]
 pub mod sandbox;
