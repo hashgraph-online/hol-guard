@@ -183,10 +183,20 @@ const UNAVAILABLE: &str = "guard_store_unavailable";
 const QUERY_FAILED: &str = "guard_store_query_failed";
 
 /// Open the store read-only and collect every count.
+#[cfg(test)]
 pub(in crate::friction_metrics_cli) fn collect(
     path: &Path,
     window: &Window,
 ) -> Result<Counts, &'static str> {
+    collect_path_with(path, window, |_| Ok(())).map(|(counts, ())| counts)
+}
+
+/// [`collect`], with `extra` read in the same transaction as the counts.
+pub(in crate::friction_metrics_cli) fn collect_path_with<T>(
+    path: &Path,
+    window: &Window,
+    extra: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+) -> Result<(Counts, T), &'static str> {
     if !path.is_file() {
         return Err(UNAVAILABLE);
     }
@@ -195,13 +205,24 @@ pub(in crate::friction_metrics_cli) fn collect(
     connection
         .pragma_update(None, "query_only", true)
         .map_err(|_| UNAVAILABLE)?;
-    collect_from(&connection, window).map_err(|_| QUERY_FAILED)
+    collect_with(&connection, window, extra).map_err(|_| QUERY_FAILED)
 }
 
+#[cfg(test)]
 pub(in crate::friction_metrics_cli) fn collect_from(
     connection: &Connection,
     window: &Window,
 ) -> rusqlite::Result<Counts> {
+    collect_with(connection, window, |_| Ok(())).map(|(counts, ())| counts)
+}
+
+/// Every count for `window`, and whatever `extra` reads, from one snapshot of
+/// the store: pruning between two reads cannot make them disagree.
+pub(in crate::friction_metrics_cli) fn collect_with<T>(
+    connection: &Connection,
+    window: &Window,
+    extra: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+) -> rusqlite::Result<(Counts, T)> {
     // One read transaction, so every count comes from the same snapshot and
     // the totals agree with each other while Guard keeps writing. It only
     // reads: it is dropped, and so rolled back, at the end.
@@ -333,7 +354,8 @@ pub(in crate::friction_metrics_cli) fn collect_from(
         events_from: events_from(connection)?,
     };
     counts.contained_runs = contained_runs(connection, since, until)?;
-    Ok(counts)
+    let extra = extra(connection)?;
+    Ok((counts, extra))
 }
 
 /// See [`Retained::asks_pruned_to`]. The order is maintenance's own.

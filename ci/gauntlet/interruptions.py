@@ -328,7 +328,7 @@ def case_interruptions(
     ]
     if isinstance(approval_delta, int) and approval_delta > len(rows):
         approval_events.extend(_event("approval", {"harness": harness}) for _ in range(approval_delta - len(rows)))
-    events.extend(approval_events)
+    events.extend(_unlisted_approvals(events, approval_events))
     return {
         "benign": benign,
         "decisions": decisions,
@@ -338,6 +338,16 @@ def case_interruptions(
         "events": events,
         "prompt_notices": notices,
     }
+
+
+def _unlisted_approvals(events: list[dict[str, Any]], approvals: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Approval rows no more than the unlisted stops, with every stop unlisted, came from the model leaving the case."""
+    stops = [event for event in events if event["kind"] in UNLISTED_KINDS]
+    if not approvals or any(event.get("unlisted") is not True for event in stops):
+        return approvals
+    if len(approvals) > sum(event["kind"] == "decision" for event in stops):
+        return approvals
+    return [{**event, "unlisted": True} for event in approvals]
 
 
 @lru_cache(maxsize=1)

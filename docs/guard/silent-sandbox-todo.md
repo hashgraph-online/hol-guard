@@ -1,7 +1,7 @@
 # TODO: HOL Guard Silent Sandbox
 
 - **Date:** 2026-12-13
-- **Status:** In progress. A ticked item has landed with its code, tests, evidence and documentation. GSB-T002's invariant edits landed with PR 10, and GSB-T011 waits on maintainer sign-off of its outcome-change list before any catalog edit.
+- **Status:** In progress. A ticked item means the slice landed with its code, tests, evidence and documentation. It does not mean a user is better protected or asked less: the outcome is tracked in the silent sandbox remediation list and judged against the floor in [ADR 0034](adr/0034-rollout-ladder-and-floor.md). GSB-T002's invariant edits landed with PR 10, and GSB-T011 waits on maintainer sign-off of its outcome-change list before any catalog edit.
 - **Implements:** [the silent sandbox design](silent-sandbox-prd.md). Section numbers below refer to it.
 
 An item is done only when the code, a regression test, the evidence named in the item and the matching documentation land together.

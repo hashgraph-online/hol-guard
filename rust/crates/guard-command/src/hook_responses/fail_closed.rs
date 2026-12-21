@@ -99,6 +99,36 @@ pub fn response(
         .cloned()
         .ok_or("native_hook_render_invalid")
 }
+
+/// A failed queue write has no approval or original verdict to deliver.
+pub fn review_queue_failed(harness: &str) -> Result<Map<String, Value>, &'static str> {
+    let mut verdict = contract()["review_queue_failed"]
+        .as_object()
+        .cloned()
+        .ok_or("native_hook_render_invalid")?;
+    for (key, value) in [
+        ("decision", "deny"),
+        ("minimum_action", "block"),
+        ("policy_action", "block"),
+    ] {
+        verdict.insert(key.to_owned(), Value::String(value.to_owned()));
+    }
+    Ok(super::pre_tool(harness, &verdict))
+}
+
+/// Deny the expired attempt without spending its pending approval.
+pub fn kept_for_retry(harness: &str) -> Result<Map<String, Value>, &'static str> {
+    let retry = &contract()["kept_for_retry"];
+    let text = |key: &str| retry[key].as_str().ok_or("native_hook_render_invalid");
+    response(
+        harness,
+        "PreToolUse",
+        text("reason")?,
+        text("reason_code")?,
+        None,
+    )
+}
+
 /// Render the fixed PreToolUse deny for a verdict whose native response could
 /// not be delivered. An allowed verdict is denied with the generic renderer
 /// reason because the action was blocked by the missing response itself.

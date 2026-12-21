@@ -13,6 +13,10 @@ use std::io::{BufRead, Read, Write};
 #[path = "listing_metadata.rs"]
 mod listing_metadata;
 
+#[cfg(not(guard_source_bootstrap))]
+#[path = "authoring_kit.rs"]
+mod authoring_kit;
+
 #[path = "install_connect_guide.rs"]
 mod install_connect_guide;
 
@@ -133,7 +137,10 @@ pub fn is_command(arguments: &[String]) -> bool {
         return false;
     };
     #[cfg(not(guard_source_bootstrap))]
-    if operation == "extension-discovery" {
+    if matches!(
+        operation,
+        "extension-discovery" | "authoring-kit-projection"
+    ) {
         return arguments.len() == 1;
     }
     match operation {
@@ -177,6 +184,18 @@ fn run(arguments: &[String], pointer: &mut String) -> Result<Value, &'static str
             .read_to_end(&mut bytes)
             .map_err(|_| "command_source_input_read_failed")?;
         return evaluate(&bytes);
+    }
+    #[cfg(not(guard_source_bootstrap))]
+    if arguments == ["authoring-kit-projection"] {
+        let mut bytes = Vec::new();
+        std::io::stdin()
+            .take(MAX_SOURCE_INPUT_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "command_source_input_read_failed")?;
+        if bytes.len() > MAX_SOURCE_INPUT_BYTES {
+            return Err("command_source_bytes_invalid");
+        }
+        return authoring_kit::evaluate(&bytes);
     }
     if arguments == ["bundle-compatibility"] {
         return crate::bundle_metadata::compatibility_stream();

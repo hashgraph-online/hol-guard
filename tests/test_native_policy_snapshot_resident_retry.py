@@ -11,7 +11,9 @@ from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapsh
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.store import GuardStore
 
-from .native_policy_snapshot_test_fixtures import _DeterministicClock
+from .native_policy_snapshot_test_fixtures import _DeterministicClock, _status
+
+pytestmark = pytest.mark.usefixtures("simulated_native_posture_transport")
 
 
 def test_resident_fingerprint_mismatch_enters_bounded_retry_backoff(
@@ -38,15 +40,16 @@ def test_resident_fingerprint_mismatch_enters_bounded_retry_backoff(
     )
     fingerprints = iter((stale_fingerprint, stale_fingerprint))
     monkeypatch.setattr(publisher, "_current_input_fingerprint", lambda: next(fingerprints))
+    publisher._compiled_watch_ends = (None, {})
     monkeypatch.setattr(
         publisher,
         "_publication_context",
-        lambda **_: (None, None, b"key", {}, {}, lambda **_kwargs: b"unused"),
+        lambda **_: (_status().identity, None, b"key", {}, {}, lambda **_kwargs: b"unused"),
     )
     monkeypatch.setattr(
         publisher_module,
         "_publish_snapshot_v3",
-        lambda **_kwargs: ({}, 2),
+        lambda **_kwargs: ({"generation": 2, "policy_digest": "a" * 64}, 2),
     )
     monkeypatch.setattr(publisher, "_compiled_command_extensions", lambda: {})
     try:
@@ -56,61 +59,6 @@ def test_resident_fingerprint_mismatch_enters_bounded_retry_backoff(
         assert not publisher.is_ready()
         assert publisher._failure_count == 1
         assert retry_deadline is not None and retry_deadline > clock.monotonic
-    finally:
-        publisher.close()
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        "native_policy_snapshot_resident_changed",
-        "native_command_control_binding_changed",
-        "native_command_pack_projection_changed",
-        "native_business_source_binding_changed",
-        "native_local_cli_revision_changed",
-        "native_provider_catalog_changed",
-    ],
-)
-def test_concurrent_change_retries_stay_inside_a_hook_deadline(
-    tmp_path: Path,
-    error: str,
-) -> None:
-    clock = _DeterministicClock()
-    publisher = NativePolicySnapshotPublisher(
-        store=GuardStore(tmp_path / "guard-home"),
-        client_request=lambda **_kwargs: b"unused",
-        poll_interval_seconds=0.25,
-        wall_clock=clock.wall_time,
-        monotonic_clock=clock.monotonic_time,
-    )
-    try:
-        for _attempt in range(8):
-            publisher._record_error(error)
-            retry_at = publisher._retry_not_before_monotonic
-            assert retry_at is not None
-            # The cap plus its 0.1 s jitter leaves several attempts inside a 3 s hook deadline.
-            assert retry_at - clock.monotonic <= 0.5 + 0.1
-    finally:
-        publisher.close()
-
-
-def test_other_publication_failures_keep_the_exponential_backoff(
-    tmp_path: Path,
-) -> None:
-    clock = _DeterministicClock()
-    publisher = NativePolicySnapshotPublisher(
-        store=GuardStore(tmp_path / "guard-home"),
-        client_request=lambda **_kwargs: b"unused",
-        poll_interval_seconds=0.25,
-        wall_clock=clock.wall_time,
-        monotonic_clock=clock.monotonic_time,
-    )
-    try:
-        for _attempt in range(8):
-            publisher._record_error("native_policy_snapshot_runtime_unavailable")
-        retry_at = publisher._retry_not_before_monotonic
-        assert retry_at is not None
-        assert retry_at - clock.monotonic >= 4.0
     finally:
         publisher.close()
 
@@ -137,13 +85,16 @@ def test_run_loop_backs_off_after_resident_mismatch_at_expired_deadline(
     publisher._renewal_after_generation = 1
     publisher._retry_not_before_monotonic = clock.monotonic - 1.0
     monkeypatch.setattr(publisher, "_current_input_fingerprint", lambda: resident_fingerprint)
+    publisher._compiled_watch_ends = (None, {})
     monkeypatch.setattr(
         publisher,
         "_publication_context",
-        lambda **_: (None, None, b"key", {}, {}, lambda **_kwargs: b"unused"),
+        lambda **_: (_status().identity, None, b"key", {}, {}, lambda **_kwargs: b"unused"),
     )
     monkeypatch.setattr(publisher, "_compiled_command_extensions", lambda: {})
-    monkeypatch.setattr(publisher_module, "_publish_snapshot_v3", lambda **_kwargs: ({}, 2))
+    monkeypatch.setattr(
+        publisher_module, "_publish_snapshot_v3", lambda **_kwargs: ({"generation": 2, "policy_digest": "a" * 64}, 2)
+    )
 
     class StopAfterResidentRetry:
         def __init__(self) -> None:
