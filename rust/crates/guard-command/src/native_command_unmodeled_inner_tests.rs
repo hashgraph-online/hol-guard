@@ -341,7 +341,10 @@ fn a_here_string_descriptor_is_not_an_argument() {
 fn leading_comment_lines_are_skipped_before_the_command() {
     use super::without_leading_comments;
     for (text, expected) in [
-        ("# note\nssh web-1 <<'EOF'\nuptime\nEOF", "ssh web-1 <<'EOF'\nuptime\nEOF"),
+        (
+            "# note\nssh web-1 <<'EOF'\nuptime\nEOF",
+            "ssh web-1 <<'EOF'\nuptime\nEOF",
+        ),
         ("# note\n\n  # more\nnohup ssh web-1", "nohup ssh web-1"),
         ("# note\nssh web-1 <<< 'uptime'", "ssh web-1 <<< 'uptime'"),
         ("ssh web-1 # trailing", "ssh web-1 # trailing"),
