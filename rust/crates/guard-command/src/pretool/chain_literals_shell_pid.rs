@@ -10,7 +10,8 @@
 //! anywhere else, in single quotes, after an escape, glued to other text or
 //! subscripted as zsh's `$PPID[1]`, is left as written and stays opaque.
 //! A command with a here-document is left whole, since its body is not
-//! shell words.
+//! shell words, and so is one with arithmetic expansion, whose operands Bash
+//! evaluates as expressions rather than reading them as words.
 
 use super::git_value::command_before;
 use crate::read_only_fanout::process::{selects_by_id, PROCESS_ID};
@@ -20,7 +21,11 @@ const MAX_COMMAND_CHARS: usize = 4096;
 /// The command with each process-id use in a `ps -p` slot written as the
 /// stand-in; `None` when there is none.
 pub(crate) fn project(command: &str) -> Option<String> {
-    if command.len() > MAX_COMMAND_CHARS || !command.contains('$') || command.contains("<<") {
+    if command.len() > MAX_COMMAND_CHARS
+        || !command.contains('$')
+        || command.contains("<<")
+        || command.contains("$((")
+    {
         return None;
     }
     let chars: Vec<char> = command.chars().collect();

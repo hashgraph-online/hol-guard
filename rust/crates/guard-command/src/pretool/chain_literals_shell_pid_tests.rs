@@ -56,6 +56,8 @@ fn a_shell_process_id_anywhere_else_stays_as_written() {
         "/tmp/ps -p $PPID",
         "sh -c 'ps -p $PPID'",
         "cat <<EOF\nps -p $PPID\nEOF",
+        "echo $(( $(ps -o ppid= -p $PPID) ))",
+        "n=$(( $(ps -o ppid= -p $$) + 1 ))",
     ] {
         assert_eq!(project(command), None, "{command}");
     }
