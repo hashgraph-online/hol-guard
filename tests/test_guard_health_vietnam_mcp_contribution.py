@@ -31,6 +31,7 @@ _CATALOG_LOOKUPS = (
     "recommend_clinical_tools",
     "get_clinical_methodology",
     "get_health_quiz_methodology",
+    "search_medical_directory",
     "search_healthcare_jobs",
     "get_career_knowledge_graph",
 )
