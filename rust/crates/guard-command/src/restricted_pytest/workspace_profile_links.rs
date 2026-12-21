@@ -307,21 +307,9 @@ fn withheld(
     }
     // Second pass, only when one was found: every name of those files,
     // package trees included.
-    let mut names: BTreeMap<FileId, BTreeSet<PathBuf>> = BTreeMap::new();
-    for root in &roots {
-        // A name this pass misses leaves a count short, which refuses.
-        walk(root, bounds, &|_, _| false, |path, _, entry| {
-            if entry.link {
-                return;
-            }
-            if let Stat::File(metadata) = (entry.metadata)() {
-                let id = (metadata.dev(), metadata.ino());
-                if linked.contains_key(&id) || ordinary.contains_key(&id) {
-                    names.entry(id).or_default().insert(path.to_path_buf());
-                }
-            }
-        })?;
-    }
+    let mut names = every_name(&roots, bounds, |id| {
+        linked.contains_key(id) || ordinary.contains_key(id)
+    })?;
     let mut found = Vec::new();
     for (id, count) in &linked {
         let named = names.get(id).map(BTreeSet::len).unwrap_or(0);
@@ -355,6 +343,38 @@ fn withheld(
     found.extend(unaccounted);
     found.extend(named);
     Ok(found)
+}
+
+/// Every name under `roots` of the files `wanted` picks. The names of a file
+/// outside the roots cannot be checked against its link count, so a walk that
+/// lost sight of a directory is not used: it is repeated once from the start,
+/// and a tree still changing then refuses.
+fn every_name(
+    roots: &[PathBuf],
+    bounds: Bounds,
+    wanted: impl Fn(&FileId) -> bool,
+) -> Result<BTreeMap<FileId, BTreeSet<PathBuf>>, RestrictedPytestError> {
+    for _ in 0..2 {
+        let mut names: BTreeMap<FileId, BTreeSet<PathBuf>> = BTreeMap::new();
+        let mut stable = true;
+        for root in roots {
+            stable &= walk(root, bounds, &|_, _| false, |path, _, entry| {
+                if entry.link {
+                    return;
+                }
+                if let Stat::File(metadata) = (entry.metadata)() {
+                    let id = (metadata.dev(), metadata.ino());
+                    if wanted(&id) {
+                        names.entry(id).or_default().insert(path.to_path_buf());
+                    }
+                }
+            })?;
+        }
+        if stable {
+            return Ok(names);
+        }
+    }
+    Err(unfound())
 }
 
 /// Records a linked protected file with the most links any look at it saw, so

@@ -252,3 +252,68 @@ fn a_credential_named_file_that_cannot_be_inspected_refuses_the_box() {
     assert_eq!(result, Err(LINKED_PROTECTED_REASON_CODE.to_owned()));
     let _ = fs::remove_dir_all(&root);
 }
+
+/// A directory the box withholds by name may have held files whose second
+/// names survive it, so losing it refuses at once.
+#[test]
+fn a_credential_directory_that_vanishes_unread_refuses_the_box() {
+    let root = workspace("race-credential-directory");
+    let directory = "notes/brand-github-token.txt";
+    fs::create_dir_all(root.join(directory)).unwrap();
+    fs::write(root.join(directory).join("entry"), "synthetic\n").unwrap();
+    on_entry(move |root, relative| {
+        if relative == directory {
+            let _ = fs::remove_dir_all(root.join(directory));
+        }
+    });
+    let result = found(&root);
+    done();
+    assert_eq!(result, Err(LINKED_PROTECTED_REASON_CODE.to_owned()));
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Searches a root whose `.env` links to a file outside it that also has an
+/// ordinary name inside, in `m0`. The first walk is left alone; from the
+/// second on, the directory holding that name is renamed when it is listed,
+/// `times` times in all.
+fn found_with_alias_moving(name: &str, times: usize) -> (PathBuf, Result<Vec<PathBuf>, String>) {
+    let root = workspace(name);
+    let outside = root.with_extension("outside");
+    fs::write(&outside, "synthetic\n").unwrap();
+    fs::create_dir_all(root.join("m0")).unwrap();
+    fs::hard_link(&outside, root.join("m0/plain.txt")).unwrap();
+    std::os::unix::fs::symlink(&outside, root.join(".env")).unwrap();
+    let (mut first_walk, mut moves) = (true, 0);
+    on_entry(move |root, relative| {
+        if relative != format!("m{moves}") || moves == times {
+            return;
+        }
+        if first_walk {
+            first_walk = false;
+            return;
+        }
+        moves += 1;
+        fs::rename(root.join(relative), root.join(format!("m{moves}"))).unwrap();
+    });
+    let result = found(&root);
+    done();
+    let _ = fs::remove_file(&outside);
+    (root, result)
+}
+
+/// The other names of a file outside the root cannot be counted, so a name
+/// lost while they are collected is looked for again.
+#[test]
+fn an_alias_moved_while_names_are_collected_is_found_again() {
+    let (root, result) = found_with_alias_moving("race-names", 1);
+    let names = result.unwrap();
+    assert!(names.contains(&root.join("m1/plain.txt")), "{names:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn an_alias_still_moving_while_names_are_collected_refuses_the_box() {
+    let (root, result) = found_with_alias_moving("race-names-moving", 2);
+    assert_eq!(result, Err(LINKED_PROTECTED_REASON_CODE.to_owned()));
+    let _ = fs::remove_dir_all(&root);
+}

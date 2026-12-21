@@ -41,7 +41,9 @@ pub(super) struct Entry<'a> {
 /// it may survive unseen, and the search refuses. A directory removed after
 /// it was queued may have been renamed, not deleted, and its new name was
 /// never listed, so the walk goes on but reports `false`: the caller must
-/// not trust what it found and may walk again.
+/// not trust what it found and may walk again. A directory that stays gone on
+/// the second walk leaves the tree a search begun after its removal would
+/// see, so the box runs with what that walk found.
 pub(super) fn walk(
     root: &Path,
     bounds: Bounds,
@@ -57,7 +59,11 @@ pub(super) fn walk(
             Ok(entries) => entries,
             // Removed after its parent was listed. The root itself must be
             // there: it was resolved before the search began.
+            // One the box withholds by name refuses, like a file so named.
             Err(error) if gone(&error) && !relative.is_empty() => {
+                if sensitive(&relative, package) {
+                    return Err(unfound());
+                }
                 stable = false;
                 continue;
             }
