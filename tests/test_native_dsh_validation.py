@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -258,8 +259,8 @@ def test_runtime_source_changed_after_descriptor_read_is_refused(
         return value
 
     monkeypatch.setattr(native, "read_text_file_within_root", changed)
-    validation = native.native_validation(package)
-    assert validation is not None and not validation.runtime_ok
+    with pytest.raises(native.NativeDshValidationError):
+        native.native_validation(package)
 
 
 def test_scoped_cancellation_never_falls_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -304,3 +305,89 @@ def test_scanner_selected_failure_is_incomplete(tmp_path: Path, monkeypatch: pyt
     assert len(checks) == 4
     assert all(not check.passed and not check.completed and check.points == 0 for check in checks)
     assert all(not check.findings and "unavailable" in check.message for check in checks)
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_native_integer_limit_selects_compatibility_before_dispatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sign: int
+) -> None:
+    # The native parser has a fixed 4300-digit cap even when the interpreter
+    # accepts larger integers. Exercise both decimal magnitudes and signs.
+    get_limit = getattr(sys, "get_int_max_str_digits", None)
+    set_limit = getattr(sys, "set_int_max_str_digits", None)
+    original = get_limit() if get_limit is not None else None
+    if set_limit is not None:
+        set_limit(0)
+    try:
+        within = _package(tmp_path, unused={"number": sign * (10**4300 - 1)})
+        outside = _package(tmp_path, unused={"number": sign * 10**4300})
+        assert native._preflight(within) is not None
+        assert native._preflight(outside) is None
+
+        def unexpected_native(*_args: object, **_kwargs: object) -> None:
+            pytest.fail("oversized integer entered the native operation")
+
+        monkeypatch.setattr(native, "runtime_answer", unexpected_native)
+        assert support.validate_dsh_package(outside) == support._validate_dsh_package_compat(outside)
+    finally:
+        if set_limit is not None and original is not None:
+            set_limit(original)
+
+
+@pytest.mark.parametrize("target_kind", ["missing", "directory"])
+def test_a_genuinely_missing_or_nonregular_runtime_is_a_completed_negative(tmp_path: Path, target_kind: str) -> None:
+    _require_native()
+    package = _package(tmp_path, main="missing.js")
+    if target_kind == "directory":
+        (tmp_path / "missing.js").mkdir()
+    validation = native.native_validation(package)
+    assert validation is not None and validation.runtime_required and not validation.runtime_ok
+
+
+@pytest.mark.parametrize("failure", ["read_error", "mutated"])
+def test_selected_read_refusal_never_finishes_or_retries_python(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    source_path = tmp_path / "index.js"
+    source_path.write_text("export const apply = 1", encoding="utf-8")
+    package = _package(tmp_path, main="index.js")
+    phases: list[str] = []
+
+    def plan(_feature: str, _command: str, request: Callable[[], str], **_kwargs: object) -> dict[str, object]:
+        phase = json.loads(request())["phase"]
+        phases.append(phase)
+        assert phase == "plan"
+        return {
+            "schema": native._SCHEMA,
+            "phase": "plan",
+            "plan": {
+                "metadata_ok": True,
+                "bundle_ok": True,
+                "patches": ["patch.yml"],
+                "runtime_path": "index.js",
+                "runtime_required": True,
+            },
+        }
+
+    read = native.read_text_file_within_root
+
+    def refused(root: Path, target: Path, **kwargs: object) -> str:
+        if failure == "read_error":
+            raise OSError("fixture read refused")
+        value = read(root, target, max_bytes=int(str(kwargs["max_bytes"])))
+        source_path.write_text("ordinary changed fixture", encoding="utf-8")
+        return value
+
+    def unexpected_legacy(_package: object) -> None:
+        pytest.fail("selected read refusal retried Python")
+
+    monkeypatch.setattr(native, "runtime_answer", plan)
+    monkeypatch.setattr(native, "read_text_file_within_root", refused)
+    monkeypatch.setattr(support, "_validate_dsh_package_compat", unexpected_legacy)
+    with pytest.raises(native.NativeDshValidationError):
+        support.validate_dsh_package(package)
+    assert phases == ["plan"]
+    source_path.write_text("export const apply = 1", encoding="utf-8")
+    checks = run_deepseek_harness_checks(package)
+    assert all(not check.completed and not check.findings for check in checks)
+    assert phases == ["plan", "plan"]

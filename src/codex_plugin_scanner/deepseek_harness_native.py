@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import stat
 import time
-from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
@@ -23,6 +22,9 @@ _MAX_MANIFEST = 128 * 1024
 _MAX_SOURCE = 256 * 1024
 _MAX_PATHS = 4096
 _MAX_JSON_DEPTH = 64
+# guard-runtime-pyjson counts decimal digits, excluding the sign. Comparing
+# to this exact bound avoids str() and Python's configurable integer limit.
+_MAX_INT_EXCLUSIVE = 10**4300
 _MAX_WIRE = 5 * 1024 * 1024
 _MAX_OUTPUT = 1024 * 1024
 _LIFETIME = 10.0
@@ -107,6 +109,9 @@ def _bounded_json_shape(value: object) -> bool:
             stack.extend((item, depth + 1) for item in current.values())
         elif type(current) is list:
             stack.extend((item, depth + 1) for item in current)
+        elif type(current) is int:
+            if abs(current) >= _MAX_INT_EXCLUSIVE:
+                return False
         elif current is not None and type(current) not in (str, int, float, bool):
             return False
     return True
@@ -268,10 +273,13 @@ def native_validation(package: NormalizedPackage) -> NativeDshValidation | None:
     facts = [{"path": path, "regular": _regular_path(package.root_path, path)} for path in cast(list[str], paths)]
     source: str | None = None
     if plan["runtime_required"] and isinstance(runtime_path, str) and _regular_path(package.root_path, runtime_path):
-        with suppress(OSError, UnicodeError, RuntimeError, ValueError):
+        try:
             # Read the same checked descriptor, not a path reopened by the
-            # runtime. If the preflight size or path changes, refuse that read.
+            # runtime. A refusal after observing a regular file is incomplete
+            # evidence, never a completed negative export verdict.
             source = _read_runtime(package.root_path, runtime_path)
+        except (OSError, UnicodeError, RuntimeError, ValueError):
+            raise NativeDshValidationError(_ERROR) from None
     response = request(
         {
             **base,

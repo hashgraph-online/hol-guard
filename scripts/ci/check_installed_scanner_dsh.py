@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
 import tempfile
 from collections.abc import Callable
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
 from codex_plugin_scanner import deepseek_harness_native, deepseek_harness_support
+from codex_plugin_scanner.cli import main as scanner_main
 from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
 from codex_plugin_scanner.models import ScanOptions, ScanResult
 from codex_plugin_scanner.scanner import scan_plugin
@@ -84,6 +87,38 @@ def main() -> None:
             verify = verify_plugin(root, online=False)
             assert not verify.verify_pass and len(verify.cases) == 4
             assert all(not case.passed and case.classification == "unavailable" for case in verify.cases)
+
+            # A scan-only gate cannot publish a high partial score even when
+            # severity and score policies would otherwise permit it.
+            output = root / "must-not-write.json"
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                assert (
+                    scanner_main(
+                        [
+                            "scan",
+                            str(root),
+                            "--ecosystem",
+                            "deepseek-harness",
+                            "--format",
+                            "json",
+                            "--output",
+                            str(output),
+                            "--min-score",
+                            "0",
+                            "--fail-on-severity",
+                            "none",
+                            "--cisco-skill-scan",
+                            "off",
+                            "--cisco-mcp-scan",
+                            "off",
+                        ]
+                    )
+                    == 2
+                )
+            assert not output.exists()
+            assert "Native DeepSeek Harness validation unavailable" in stderr.getvalue()
+            assert '"score":' not in stdout.getvalue()
 
 
 if __name__ == "__main__":
