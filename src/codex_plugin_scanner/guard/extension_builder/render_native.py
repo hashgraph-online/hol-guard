@@ -10,6 +10,7 @@ from .review import DEFAULT_GUIDANCE, Review
 
 COMMAND_SOURCE_SCHEMA = "guard.command-extension-source.v1"
 COMMAND_FIXTURE_SCHEMA = "guard.command-extension-fixtures.v1"
+DEFAULT_EXTENSION_DESCRIPTION = "Conservative operation knowledge compiled from a contributor inventory."
 
 
 def contribution_path(metadata: Metadata) -> str:
