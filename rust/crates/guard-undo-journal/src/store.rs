@@ -11,7 +11,6 @@
 //! restore is still using, and any staging directory it finds then belongs
 //! to a writer that is gone.
 
-use std::collections::HashSet;
 use std::fs::{self, DirBuilder, File};
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -173,79 +172,6 @@ impl Journal {
             .create(&writer.blobs)
             .map_err(unavailable("cannot create a call record"))?;
         Ok(writer)
-    }
-
-    /// Every session, each with its calls oldest first. A call whose record
-    /// does not parse is skipped, never guessed at, and so is every member of
-    /// a group expiry has begun to remove.
-    pub fn sessions(&self) -> Result<Vec<Session>> {
-        self.sessions_with(&self.expired_groups()?)
-    }
-
-    /// Every session, with the members of groups whose markers are in
-    /// `hidden` left out.
-    pub(crate) fn sessions_with(&self, hidden: &HashSet<String>) -> Result<Vec<Session>> {
-        let mut sessions = Vec::new();
-        for entry in fs::read_dir(&self.sessions).map_err(unavailable("cannot read the journal"))? {
-            let entry = entry.map_err(unavailable("cannot read the journal"))?;
-            let Some(digest) = entry.file_name().to_str().map(str::to_owned) else {
-                continue;
-            };
-            if !is_digest(&digest) {
-                continue;
-            }
-            let calls = self.records_in(&digest, hidden)?;
-            if !calls.is_empty() {
-                sessions.push(Session { digest, calls });
-            }
-        }
-        sessions.sort_by(|a, b| a.calls[0].call.cmp(&b.calls[0].call));
-        Ok(sessions)
-    }
-
-    pub(crate) fn calls_in(&self, digest: &str) -> Result<Vec<CallRecord>> {
-        self.records_in(digest, &self.expired_groups()?)
-    }
-
-    fn records_in(&self, digest: &str, hidden: &HashSet<String>) -> Result<Vec<CallRecord>> {
-        let dir = self.sessions.join(digest);
-        let mut calls = Vec::new();
-        let listing = match fs::read_dir(&dir) {
-            Ok(listing) => listing,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(calls),
-            Err(_) => return Err(JournalError::Unavailable("cannot read the journal")),
-        };
-        for entry in listing {
-            let entry = entry.map_err(unavailable("cannot read the journal"))?;
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else { continue };
-            if name.starts_with('.') {
-                continue;
-            }
-            if let Some(record) = read_record(&dir.join(name)) {
-                let expiring = record
-                    .group
-                    .as_ref()
-                    .is_some_and(|group| hidden.contains(&crate::expiring::marker(group)));
-                if record.call == name && !expiring {
-                    calls.push(record);
-                }
-            }
-        }
-        calls.sort_by(|a, b| a.call.cmp(&b.call));
-        Ok(calls)
-    }
-
-    /// The session digest and record of one call.
-    pub fn find_call(&self, call: &str) -> Result<Option<(String, CallRecord)>> {
-        Ok(self.sessions()?.into_iter().find_map(|session| {
-            let digest = session.digest;
-            session
-                .calls
-                .into_iter()
-                .find(|record| record.call == call)
-                .map(|record| (digest, record))
-        }))
     }
 
     /// The blob file of a kept regular file.
@@ -443,12 +369,6 @@ impl Drop for CallWriter {
     }
 }
 
-fn read_record(dir: &Path) -> Option<CallRecord> {
-    let text = fs::read(dir.join(RECORD)).ok()?;
-    let record: CallRecord = serde_json::from_slice(&text).ok()?;
-    (record.schema == CALL_SCHEMA).then_some(record)
-}
-
 /// Creates `path` owner-only, or checks an existing one is a directory this
 /// user owns, and narrows it to owner-only.
 pub(crate) fn owner_only_dir(path: &Path) -> Result<()> {
@@ -488,6 +408,9 @@ pub(crate) fn now_secs() -> u64 {
         .map(|elapsed| elapsed.as_secs())
         .unwrap_or(0)
 }
+
+#[path = "store_records.rs"]
+mod records;
 
 #[path = "store_view.rs"]
 mod view;
