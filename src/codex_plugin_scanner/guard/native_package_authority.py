@@ -214,7 +214,23 @@ def package_intent_parse_native(
         timeout_seconds=timeout_seconds,
         deadline_monotonic=deadline_monotonic,
     )
-    return _intent_from_response(response, require_answer=require_answer)
+    intent = _intent_from_response(response, require_answer=require_answer)
+    if require_answer:
+        # The Rust request type omits absent optionals when hashing. An
+        # explicit no-intent answer is authority only for this exact command.
+        try:
+            request_sha256 = "sha256:" + _canonical_request_sha256(
+                {key: value for key, value in request.items() if value is not None}
+            )
+        except (TypeError, ValueError) as error:
+            raise NativePackageIntentUnavailableError("native_package_intent_malformed") from error
+        if (
+            response is None
+            or response.get("request_id") != request["request_id"]
+            or response.get("request_sha256") != request_sha256
+        ):
+            raise NativePackageIntentUnavailableError("native_package_intent_unbound")
+    return intent
 
 
 def package_intent_extract_native(
