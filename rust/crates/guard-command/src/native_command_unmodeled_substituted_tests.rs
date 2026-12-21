@@ -112,9 +112,10 @@ fn a_file_named_dash_is_a_file_feed_not_a_descriptor_closure() {
         let (action, rules) = rule_ids(&controls, command);
         assert!(
             action == "block"
-                || rules
-                    .iter()
-                    .any(|id| id == "command.remote.ssh.stdin-execution"),
+                || (action == "review"
+                    && rules
+                        .iter()
+                        .any(|id| id == "command.remote.ssh.stdin-execution")),
             "{command}: {action} {rules:?}"
         );
     }
