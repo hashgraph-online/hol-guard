@@ -11,7 +11,6 @@
 //! restore is still using, and any staging directory it finds then belongs
 //! to a writer that is gone.
 
-use std::collections::HashSet;
 use std::fs::{self, DirBuilder, File};
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -27,10 +26,16 @@ use crate::{unavailable, JournalError, Result};
 
 const RECORD: &str = "record.json";
 const BLOBS: &str = "blobs";
-const STAGING_PREFIX: &str = ".staging-";
+pub(crate) const STAGING_PREFIX: &str = ".staging-";
 const LOCK: &str = "lock";
 const RESTORE_LOCK: &str = "restore.lock";
 const RECORD_SCRATCH: &str = ".record.json.new";
+
+#[path = "store_retirement.rs"]
+mod retirement;
+#[cfg(test)]
+use retirement::mark_retired;
+use retirement::retire_published_call;
 
 /// An opened journal.
 #[derive(Clone, Debug)]
@@ -83,37 +88,6 @@ impl Journal {
     /// holds a pin.
     pub(crate) fn try_sweep(&self) -> Result<Option<Sweep>> {
         Sweep::try_take(&self.lock)
-    }
-
-    /// Removes the staging directories of writers that are gone. Only a
-    /// [`Sweep`] proves no writer is live, so it is required.
-    pub(crate) fn remove_staging(&self, _sweep: &Sweep) -> Result<usize> {
-        let mut removed = 0;
-        for entry in fs::read_dir(&self.sessions).map_err(unavailable("cannot read the journal"))? {
-            let entry = entry.map_err(unavailable("cannot read the journal"))?;
-            let Some(digest) = entry.file_name().to_str().map(str::to_owned) else {
-                continue;
-            };
-            if !is_digest(&digest) {
-                continue;
-            }
-            let session = self.sessions.join(&digest);
-            let Ok(listing) = fs::read_dir(&session) else {
-                continue;
-            };
-            for call in listing.flatten() {
-                let name = call.file_name();
-                let staged = name
-                    .to_str()
-                    .and_then(|name| name.strip_prefix(STAGING_PREFIX))
-                    .is_some_and(is_call_id);
-                if staged && fs::remove_dir_all(call.path()).is_ok() {
-                    removed += 1;
-                }
-            }
-            let _ = fs::remove_dir(session);
-        }
-        Ok(removed)
     }
 
     pub(crate) fn sessions_dir(&self) -> &Path {
@@ -175,93 +149,16 @@ impl Journal {
         Ok(writer)
     }
 
-    /// Every session, each with its calls oldest first. A call whose record
-    /// does not parse is skipped, never guessed at, and so is every member of
-    /// a group expiry has begun to remove.
-    pub fn sessions(&self) -> Result<Vec<Session>> {
-        self.sessions_with(&self.expired_groups()?)
-    }
-
-    /// Every session, with the members of groups whose markers are in
-    /// `hidden` left out.
-    pub(crate) fn sessions_with(&self, hidden: &HashSet<String>) -> Result<Vec<Session>> {
-        let mut sessions = Vec::new();
-        for entry in fs::read_dir(&self.sessions).map_err(unavailable("cannot read the journal"))? {
-            let entry = entry.map_err(unavailable("cannot read the journal"))?;
-            let Some(digest) = entry.file_name().to_str().map(str::to_owned) else {
-                continue;
-            };
-            if !is_digest(&digest) {
-                continue;
-            }
-            let calls = self.records_in(&digest, hidden)?;
-            if !calls.is_empty() {
-                sessions.push(Session { digest, calls });
-            }
-        }
-        sessions.sort_by(|a, b| a.calls[0].call.cmp(&b.calls[0].call));
-        Ok(sessions)
-    }
-
-    pub(crate) fn calls_in(&self, digest: &str) -> Result<Vec<CallRecord>> {
-        self.records_in(digest, &self.expired_groups()?)
-    }
-
-    fn records_in(&self, digest: &str, hidden: &HashSet<String>) -> Result<Vec<CallRecord>> {
-        let dir = self.sessions.join(digest);
-        let mut calls = Vec::new();
-        let listing = match fs::read_dir(&dir) {
-            Ok(listing) => listing,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(calls),
-            Err(_) => return Err(JournalError::Unavailable("cannot read the journal")),
-        };
-        for entry in listing {
-            let entry = entry.map_err(unavailable("cannot read the journal"))?;
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else { continue };
-            if name.starts_with('.') {
-                continue;
-            }
-            if let Some(record) = read_record(&dir.join(name)) {
-                let expiring = record
-                    .group
-                    .as_ref()
-                    .is_some_and(|group| hidden.contains(&crate::expiring::marker(group)));
-                if record.call == name && !expiring {
-                    calls.push(record);
-                }
-            }
-        }
-        calls.sort_by(|a, b| a.call.cmp(&b.call));
-        Ok(calls)
-    }
-
-    /// The session digest and record of one call.
-    pub fn find_call(&self, call: &str) -> Result<Option<(String, CallRecord)>> {
-        Ok(self.sessions()?.into_iter().find_map(|session| {
-            let digest = session.digest;
-            session
-                .calls
-                .into_iter()
-                .find(|record| record.call == call)
-                .map(|record| (digest, record))
-        }))
-    }
-
-    /// The blob file of a kept regular file.
-    pub(crate) fn blob(&self, digest: &str, call: &str, blob: &str) -> Option<PathBuf> {
-        let plain = !blob.is_empty() && blob.bytes().all(|byte| byte.is_ascii_digit());
-        (plain && is_digest(digest) && is_call_id(call))
-            .then(|| self.sessions.join(digest).join(call).join(BLOBS).join(blob))
-    }
-
     pub(crate) fn remove_call(&self, digest: &str, call: &str) -> Result<()> {
         if !is_digest(digest) || !is_call_id(call) {
             return Err(JournalError::Unavailable("cannot remove a call record"));
         }
         let session = self.sessions.join(digest);
-        fs::remove_dir_all(session.join(call))
-            .map_err(unavailable("cannot remove a call record"))?;
+        if !retire_published_call(&session.join(call))? {
+            return Err(JournalError::Unavailable(
+                "a retired call still needs cleanup",
+            ));
+        }
         let _ = fs::remove_dir(session);
         Ok(())
     }
@@ -373,15 +270,19 @@ impl CallWriter {
         Ok(())
     }
 
-    /// Writes the record and publishes the call. A call that kept nothing
-    /// leaves nothing behind and returns `None`. A published call that fails
-    /// here keeps the record [`CallWriter::publish`] wrote.
+    /// Writes the record and publishes the call. A complete call that kept
+    /// nothing leaves nothing behind and returns `None`. A published but
+    /// provisional call can keep an empty record: the unfinished walk
+    /// cannot claim that the run changed nothing. A published call that
+    /// fails here keeps the record [`CallWriter::publish`] wrote.
     pub fn commit(mut self) -> Result<Option<String>> {
-        if self.record.entries.is_empty() {
+        if self.record.entries.is_empty() && !(self.published && self.record.provisional) {
             if self.published {
                 self.committed = true;
-                fs::remove_dir_all(&self.done)
-                    .map_err(unavailable("cannot remove a call record"))?;
+                // A complete, empty snapshot changed nothing. Its atomic
+                // retirement is the logical commit; deferred cleanup cannot
+                // make this no-change settle an error.
+                let _ = retire_published_call(&self.done)?;
                 if let Some(session) = self.done.parent() {
                     let _ = fs::remove_dir(session);
                 }
@@ -406,13 +307,26 @@ impl CallWriter {
     /// Removes the call, published or not: the run it guarded never
     /// started, so its record would only restore over later edits.
     pub(crate) fn discard(mut self) -> Result<()> {
+        // A published snapshot can be selected for restore; hold that
+        // planning gate until it is no longer in the published namespace.
+        let _gate = self.published.then(|| self.restore_gate()).transpose()?;
         self.committed = true;
-        let dir = if self.published {
-            &self.done
+        if self.published {
+            if !retire_published_call(&self.done)? {
+                return Err(JournalError::Unavailable(
+                    "a retired call still needs cleanup",
+                ));
+            }
         } else {
-            &self.staging
-        };
-        fs::remove_dir_all(dir).map_err(unavailable("cannot remove a call record"))?;
+            self.discard_dir(&self.staging);
+            if self
+                .staging
+                .try_exists()
+                .map_err(unavailable("cannot remove a call record"))?
+            {
+                return Err(JournalError::Unavailable("cannot remove a call record"));
+            }
+        }
         if let Some(session) = self.done.parent() {
             let _ = fs::remove_dir(session);
         }
@@ -441,12 +355,6 @@ impl Drop for CallWriter {
             let _ = fs::remove_dir_all(&self.staging);
         }
     }
-}
-
-fn read_record(dir: &Path) -> Option<CallRecord> {
-    let text = fs::read(dir.join(RECORD)).ok()?;
-    let record: CallRecord = serde_json::from_slice(&text).ok()?;
-    (record.schema == CALL_SCHEMA).then_some(record)
 }
 
 /// Creates `path` owner-only, or checks an existing one is a directory this
@@ -489,8 +397,15 @@ pub(crate) fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
+#[path = "store_records.rs"]
+mod records;
+
 #[path = "store_view.rs"]
 mod view;
+
+#[path = "store_trees.rs"]
+mod kept_trees;
+pub(crate) use kept_trees::BlobRef;
 
 #[cfg(test)]
 #[path = "store_tests.rs"]

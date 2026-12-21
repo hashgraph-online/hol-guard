@@ -13,14 +13,13 @@
 //! so a root that cannot be kept leaves all of them as they are.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::File;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::PathBuf;
 
 use crate::at;
 use crate::capture::{keep_for_restore, leaf_of, Depth, Named};
 use crate::record::{components, decode, CallRecord, Origin, Prior};
-use crate::store::{CallWriter, Journal};
+use crate::store::{BlobRef, CallWriter, Journal};
 use crate::{Budget, JournalError, Result};
 
 /// What to restore.
@@ -51,7 +50,7 @@ pub struct Restored {
 struct Target {
     prior: Prior,
     /// Where a kept file's bytes live.
-    blob: Option<PathBuf>,
+    blob: Option<BlobRef>,
     /// A directory a later call in the selection found missing and
     /// created again: what is in it now was made after the earliest state,
     /// so the whole tree is replaced by that state, not merged into.
@@ -63,6 +62,15 @@ pub fn restore(journal: &Journal, selection: &Selection, budget: Budget) -> Resu
     let _gate = journal.restore_gate()?;
     let _pin = journal.pin()?;
     let (digest, plan) = plan(journal, selection)?;
+    if plan
+        .values()
+        .flat_map(|root| root.targets.values())
+        .any(|target| matches!(target.prior, Prior::File { .. }) && target.blob.is_none())
+    {
+        return Err(JournalError::Unavailable(
+            "an unsupported undo blob prevents a complete restore",
+        ));
+    }
     let group = crate::store::new_call_id()?;
     // Open and keep every root before writing any. A writer dropped before
     // its commit leaves nothing behind, so a root that cannot be opened or
@@ -134,22 +142,35 @@ fn plan(journal: &Journal, selection: &Selection) -> Result<(String, Plan)> {
     let not_found = JournalError::Unavailable("nothing in the journal matches");
     let digest = match selection {
         Selection::Call(call) => {
-            let (digest, record) = journal.find_call(call)?.ok_or(not_found)?;
+            let (digest, record) = journal.find_call_for_restore(call)?.ok_or(not_found)?;
             match &record.group {
                 // One record of a restore's group: undo every root it wrote.
+                // Re-read its full session and require the chosen member
+                // still belongs to the group before building the plan.
                 Some(group) => {
-                    for member in journal.calls_in(&digest)? {
+                    let records = journal.calls_for_restore(&digest)?;
+                    if !records
+                        .iter()
+                        .any(|member| member.call == *call && member.group.as_ref() == Some(group))
+                    {
+                        return Err(JournalError::Unavailable(
+                            "the selected undo group changed during planning",
+                        ));
+                    }
+                    for member in &records {
                         if member.group.as_ref() == Some(group) {
-                            add(journal, &digest, &member, &mut plan, |_, _| true);
+                            add(journal, &digest, member, &mut plan, |_, _| true);
                         }
                     }
                 }
+                // A supported standalone call has no group membership
+                // to discover. Unrelated history cannot change its plan.
                 None => add(journal, &digest, &record, &mut plan, |_, _| true),
             }
             digest
         }
         Selection::Session(digest) => {
-            for record in journal.calls_in(digest)? {
+            for record in journal.calls_for_restore(digest)? {
                 add(journal, digest, &record, &mut plan, |_, _| true);
             }
             if plan.is_empty() {
@@ -163,7 +184,7 @@ fn plan(journal: &Journal, selection: &Selection) -> Result<(String, Plan)> {
             let root_hex = crate::record::encode(root.as_os_str().as_encoded_bytes());
             let path_hex = crate::record::encode(path);
             let mut newest: Option<(String, CallRecord)> = None;
-            for session in journal.sessions()? {
+            for session in journal.sessions_for_restore()? {
                 for record in session.calls {
                     let holds = record.root == root_hex
                         && record.entries.iter().any(|kept| kept.path == path_hex);
@@ -308,25 +329,26 @@ fn apply(root_fd: BorrowedFd<'_>, targets: &BTreeMap<Vec<u8>, Target>, restored:
             }
         };
         let leaf = leaf_of(path);
-        let done = match &target.prior {
-            Prior::Dir { mode } => {
-                let made = at::ensure_dir(parent.as_fd(), leaf, *mode | 0o700).is_ok();
-                if made {
-                    modes.push((path, *mode));
+        let done =
+            match &target.prior {
+                Prior::Dir { mode } => {
+                    let made = at::ensure_dir(parent.as_fd(), leaf, *mode | 0o700).is_ok();
+                    if made {
+                        modes.push((path, *mode));
+                    }
+                    made
                 }
-                made
-            }
-            Prior::Link { target: link } => decode(link)
-                .is_some_and(|link| at::replace_link(parent.as_fd(), leaf, &link).is_ok()),
-            Prior::File { mode, .. } => target
-                .blob
-                .as_ref()
-                .and_then(|blob| File::open(blob).ok())
-                .is_some_and(|mut source| {
-                    at::replace_file(parent.as_fd(), leaf, &mut source, *mode).is_ok()
-                }),
-            Prior::Absent => true,
-        };
+                Prior::Link { target: link } => decode(link)
+                    .is_some_and(|link| at::replace_link(parent.as_fd(), leaf, &link).is_ok()),
+                Prior::File { mode, .. } => target
+                    .blob
+                    .as_ref()
+                    .and_then(BlobRef::open)
+                    .is_some_and(|mut source| {
+                        at::replace_file(parent.as_fd(), leaf, &mut source, *mode).is_ok()
+                    }),
+                Prior::Absent => true,
+            };
         if done {
             restored.paths += 1;
         } else {
@@ -404,3 +426,7 @@ impl Opened {
 #[cfg(test)]
 #[path = "restore_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "restore_preflight_tests.rs"]
+mod preflight_tests;

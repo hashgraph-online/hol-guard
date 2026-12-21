@@ -3,12 +3,19 @@ import { openNetwork } from "./network-enrollment-fixtures";
 
 const device = "device:" + "a".repeat(64);
 
-async function openPicker(page: Page) {
+async function openPicker(page: Page, pauseOnLoad = false) {
   await openNetwork(page);
-  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
-    enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 1,
-    local_networks: [{ network_id: "alpha", display_name: "Labs", mls_epoch: 1, device_enrollment_ref: device }],
-  } }));
+  let paused = false;
+  await page.route("**/v1/agent-network/status", async route => {
+    if (pauseOnLoad && !paused) {
+      paused = true;
+      await page.clock.pauseAt(new Date("2026-01-01T00:01:00Z"));
+    }
+    return route.fulfill({ json: {
+      enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 1,
+      local_networks: [{ network_id: "alpha", display_name: "Labs", mls_epoch: 1, device_enrollment_ref: device }],
+    } });
+  });
   let release!: () => void;
   const delayed = new Promise<void>(resolve => { release = resolve; });
   await page.route("**/v1/swarm", async route => {
@@ -30,13 +37,17 @@ async function openPicker(page: Page) {
   return { add, release };
 }
 
-test("save an app while discovery is pending", async ({ page }) => {
-  const { add, release } = await openPicker(page);
+test("joining cannot pull focus back to Overview during an app save", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+  const { add, release } = await openPicker(page, true);
+  const saves: unknown[] = [];
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
   const item = { network_id: "alpha", agent_id: "local-test", state: "local", provider: "codex",
     display_name: "This device", fingerprint_prefix: "" };
-  const saves: unknown[] = [];
-  await page.route("**/v1/agent-network/agents", route => {
+  await page.route("**/v1/agent-network/agents", async route => {
     if (route.request().method() === "POST") {
+      await pending;
       saves.push(route.request().postDataJSON());
       return route.fulfill({ status: 201, json: item });
     }
@@ -44,11 +55,17 @@ test("save an app while discovery is pending", async ({ page }) => {
   });
   const heading = page.getByRole("heading", { name: "Codex", exact: true });
   try {
+    // Switch sections before the delayed Overview announcement, then hold the save through it.
+    await page.clock.runFor(40);
     await add.press("Enter");
+    await expect(add).toBeDisabled();
+    await page.clock.runFor(200);
+    finish();
     await expect(heading).toBeFocused();
     await expect(page.getByText("Added here", { exact: true })).toBeVisible();
     expect(saves).toEqual([{ network_id: "alpha", device_ref: device, local_app: "codex" }]);
   } finally {
+    finish();
     release();
   }
   await expect(page.getByRole("button", { name: "Add Cursor", exact: true })).toBeVisible();

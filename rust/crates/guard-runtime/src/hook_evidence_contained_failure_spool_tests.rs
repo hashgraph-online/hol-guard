@@ -11,6 +11,7 @@ fn failure(reason_code: &str) -> SpooledFailure {
             cause: Some("resident_ack_timeout".to_owned()),
             direct_defer: None,
             authority_elapsed_ms: Some(31_000),
+            message_digest: None,
         },
         failure_id: None,
     }

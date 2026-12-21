@@ -90,11 +90,26 @@ These remain even where a pair is enforced. Each row names what narrows it.
 - No pair has passed the enforcement gate. Turning off the ask for unproven commands waits for an
   external review (GSB-T232), the gate itself (GSB-T233), a week of measured use (GSB-T236) and a
   live enforced-mode Gauntlet run per claimed pair (GSB-T237).
-- Package verdicts are off by default until the verdict feed is built. A registry the broker lends
-  a credential to keeps its credential route, and its downloads are not judged yet.
+- Package verdicts are off by default. Packages are decided without a clean-verdict feed
+  ([ADR 0034](adr/0034-package-verdict-feed.md)): a lockfile pin, Guard's own names and a person's
+  approval decide what passes, the public npm registry's own dates name a release held as too new,
+  and the signed supply-chain bundle decides what is refused. A Python artifact with no pin, no matching approved verdict and no first-party name is still
+  held as unknown, and no review names a confirmed publisher. A registry the broker lends a
+  credential to is never read for dates, so an unpinned artifact from it stays held as unknown even
+  where the same artifact from the public npm registry would be named as too new or old enough.
 - A held package install becomes a review bound to the exact bytes the registry served. Always
-  allow covers those bytes only. The review does not yet show the publisher or whether the
-  package runs install scripts (GSB-T182).
+  allow covers those bytes only. The review says whether the package runs install scripts, and
+  shows the publisher only as the author the package names for itself.
+
+- Built-in tools and the network (GSR slices R5 and R6): the resident hook lane journals a
+  harness's own allowed file writes, reviews of instruction, hook and attribute file edits show a
+  bounded preview, and the registry twins, measured package, git and MCP reviews and the host UI
+  tool decision are recorded in
+  [network, packages and tools](network-packages-tools-decisions.md). A locally configured stdio MCP server
+  runs in the workspace box where contained entry is on and the box is available, and starts as
+  before elsewhere. Not built: journaling for a call the daemon path answers, and live lane
+  evidence. Harnesses without a profile stay capped, as [harness profiles](harness-profiles.md)
+  states.
 
 ## Testing
 
