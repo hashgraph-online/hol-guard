@@ -4,6 +4,7 @@
     "reason": "HOL Guard ran out of time on this attempt. Your Allow once is kept unused; retry the same action.",
     "reason_code": "native_review_approval_kept_for_retry"
   },
+  "package_block_reason": "HOL Guard blocked this package install.",
   "review_queue_failed": {
     "reason": "HOL Guard could not record this review for approval.",
     "reason_code": "native_review_queue_failed"
@@ -586,6 +587,60 @@
     "before": "pre_tool"
   },
   "envelopes": {
+    "package_block": {
+      "pi": {
+        "decision": "deny",
+        "reason": "$reason",
+        "policy_action": "block",
+        "reason_code": "$reason_code",
+        "prompted": false,
+        "model_output_action": "block",
+        "notice": "warning"
+      },
+      "omp": {
+        "decision": "deny",
+        "reason": "$reason",
+        "policy_action": "block",
+        "reason_code": "$reason_code",
+        "prompted": false,
+        "model_output_action": "block",
+        "notice": "warning"
+      },
+      "grok": {
+        "decision": "deny",
+        "reason": "$reason",
+        "policy_action": "block",
+        "reason_code": "$reason_code",
+        "prompted": false,
+        "hookSpecificOutput": {
+          "hookEventName": "PreToolUse",
+          "permissionDecision": "deny",
+          "permissionDecisionReason": "$reason"
+        }
+      },
+      "openclaw": {
+        "decision": "deny",
+        "reason": "$reason",
+        "policy_action": "block",
+        "reason_code": "$reason_code",
+        "prompted": false,
+        "hookSpecificOutput": {
+          "hookEventName": "PreToolUse",
+          "permissionDecision": "deny",
+          "permissionDecisionReason": "$reason"
+        }
+      },
+      "*": {
+        "policy_action": "block",
+        "reason_code": "$reason_code",
+        "prompted": false,
+        "hookSpecificOutput": {
+          "hookEventName": "PreToolUse",
+          "permissionDecision": "deny",
+          "permissionDecisionReason": "$reason"
+        }
+      }
+    },
     "pre_tool": {
       "grok": {
         "decision": "deny",

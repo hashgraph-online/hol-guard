@@ -34,7 +34,7 @@ def _load_contract() -> dict[str, Any]:
     envelopes = document.get("envelopes")
     if not isinstance(envelopes, dict) or any(
         not isinstance(envelopes.get(kind), dict) or not isinstance(envelopes[kind].get("*"), dict)
-        for kind in _ENVELOPE_KINDS
+        for kind in (*_ENVELOPE_KINDS, "package_block")
     ):
         raise ValueError("hook_fail_closed_envelopes_contract_invalid: envelopes")
     for key in ("defaults", "events", "event_prefixes"):
@@ -130,6 +130,12 @@ def fail_closed_pre_tool(
             return rendered
 
     return _envelope("pre_tool", harness, reason=reason, reason_code=reason_code)
+
+
+def package_block(harness: str, reason: str | None, reason_code: str) -> dict[str, object]:
+    """Deliver the fixed package denial without another resident call."""
+    message = reason if reason and reason.strip() else _CONTRACT["package_block_reason"]
+    return _envelope("package_block", harness, reason=message, reason_code=reason_code)
 
 
 def render_review_queue_failure(harness: str, *, guard_home: Path, deadline: float | None) -> dict[str, object]:
