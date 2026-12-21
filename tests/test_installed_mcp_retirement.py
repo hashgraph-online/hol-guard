@@ -26,6 +26,7 @@ import codex_plugin_scanner
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard.cli import commands_mcp_relay_launch as launch
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from codex_plugin_scanner.guard.mcp_discovery_client import DiscoveredHarnessMcpServer, discover_harness_mcp_servers
 from codex_plugin_scanner.guard.native_command_control_binding import load_native_command_program_metadata
 from codex_plugin_scanner.guard.native_runtime import _manifest_for_bundled_identity, native_runtime_status
 from codex_plugin_scanner.guard.store import GuardStore
@@ -406,7 +407,31 @@ def test_installed_managed_reinstall_rebinds_saved_v1_launcher(
         assert payload.get("status") != "current", "reconciliation shortcut did not run a transaction"
         return payload
 
+    def discovered_ready_connection() -> DiscoveredHarnessMcpServer:
+        server = mcp_gate._identity(lookup, fixture)
+        matches = [
+            candidate
+            for candidate in discover_harness_mcp_servers(
+                home_dir=fixture.home,
+                guard_home=fixture.guard_home,
+                workspace_dir=fixture.worktree,
+            )
+            if candidate.harness == "codex" and candidate.server_identity.identity_hash == server.identity_hash
+        ]
+        assert len(matches) == 1
+        match = matches[0]
+        connection = match.connection_identity
+        assert connection is not None
+        assert match.identity.identity_hash == connection.identity_hash
+        return match
+
     install()
+    before_connection = discovered_ready_connection()
+    # The real installer observed a scoped connection, so an administrator
+    # grants that exact identity, never the legacy shared server hash. Set
+    # the grant before the old-launcher/reinstall transition.
+    mcp_gate.allow_ready_server(worker.store, before_connection.server_identity, connection=before_connection.identity)
+    mcp_gate.assert_ready_connection_grant(worker.store, before_connection.server_identity, before_connection.identity)
     active = tomllib.loads(config.read_text(encoding="utf-8"))
     previous_bytes = config.read_bytes()
     saved = active["mcp_servers"]["echo-ready"]
@@ -421,6 +446,16 @@ def test_installed_managed_reinstall_rebinds_saved_v1_launcher(
     assert original["mcp_servers"]["echo-ready"]["command"] == str(older)
     assert any(row["harness"] == "codex" and row["active"] for row in worker.store.list_managed_installs())
     install()
+    after_connection = discovered_ready_connection()
+    assert after_connection.identity == before_connection.identity
+    assert after_connection.connection_identity == before_connection.connection_identity
+    assert after_connection.server_identity == before_connection.server_identity
+    # Reinstall must keep the same exact tool grant; the call driver must
+    # not seed a new one after repair and conceal lost state.
+    mcp_gate.assert_ready_connection_grant(worker.store, after_connection.server_identity, after_connection.identity)
+    legacy_id = f"local-cli.mcp-{after_connection.server_identity.identity_hash[:8]}"
+    assert after_connection.identity.cli_id != legacy_id
+    assert worker.store.read_local_cli_grant(legacy_id) is None
     rebound = tomllib.loads(config.read_text(encoding="utf-8"))
     assert rebound["model"] == original["model"]
     assert rebound["mcp_servers"]["unrelated-remote"] == original["mcp_servers"]["unrelated-remote"]
@@ -439,9 +474,15 @@ def test_installed_managed_reinstall_rebinds_saved_v1_launcher(
     review = mcp_gate.McpCase("saved-v1-summarize", "echo-ready", "summarize", {"query": "status"}, "review")
     with mcp_gate.review_posture(worker), evidence_drained(worker):
         for case in (lookup, review):
-            response, rows, identity = mcp_gate.replay(case, fixture, worker)
+            response, rows, identity = mcp_gate.replay(
+                case, fixture, worker, existing_ready_connection=after_connection.identity
+            )
             failure = mcp_gate.mcp_failure(case, response, rows, identity)
-            assert failure is None, (case.case_id, failure)
+            error = response.get("error")
+            data = error.get("data", {}) if isinstance(error, dict) else {}
+            reason_code = data.get("guardReasonCode") if isinstance(data, dict) else None
+            assert failure is None, (case.case_id, reason_code, len(rows), failure)
+    assert worker.store.read_local_cli_grant(legacy_id) is None
 
 
 def test_installed_old_same_v1_relay_refuses_before_child_start(tmp_path: Path) -> None:

@@ -93,7 +93,7 @@ installation is outside the current CLI's launch gate. Updating the Python
 package cannot revoke an external historical executable or a retained
 older frozen Core. Before restarting a harness with such a saved launch,
 rebind the managed install to the current runtime by running
-`hol-guard install <harness> --home <existing-user-home> --guard-home <existing-guard-home> --workspace <existing-workspace>`
+`hol-guard install "<harness>" --home "<existing-user-home>" --guard-home "<existing-guard-home>" --workspace "<existing-workspace>"`
 from the current installation, naming the actual existing locations and
 completing its normal approval if requested. The explicit locations ensure
 this command uses the managed installation transaction rather than the

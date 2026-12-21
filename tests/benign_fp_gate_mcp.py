@@ -210,31 +210,43 @@ def _relay_command(case: McpCase, fixture: McpFixture) -> list[str]:
     return [binary, RELAY_COMMAND, sys.executable, *argv]
 
 
-def allow_ready_server(store: GuardStore, identity: McpServerIdentity) -> None:
-    """Record the local admin's allow for one tool of ``echo-ready`` through the store's grant API."""
-    cli = UnlistedCliIdentity(
-        cli_id=f"local-cli.mcp-{identity.identity_hash[:8]}",
-        name=READY_SERVER,
-        kind="executable",
-        identity_hash=identity.identity_hash,
-        example_label=READY_SERVER,
-    )
+def allow_ready_server(
+    store: GuardStore,
+    identity: McpServerIdentity,
+    *,
+    connection: UnlistedCliIdentity | None = None,
+) -> None:
+    """Record the local admin's exact allow and review with the store's grant API."""
     seen_at = utc_now()
-    store.record_local_cli_observation(
-        cli,
-        seen_at=seen_at,
-        surface="mcp",
-        server_identity_hash=identity.identity_hash,
-        server_command=identity.command,
-        server_args_hash=identity.args_hash,
-        help_status="ok",
-    )
+    if connection is None:
+        # The standalone fixture has no installed configured observation.
+        cli = UnlistedCliIdentity(
+            cli_id=f"local-cli.mcp-{identity.identity_hash[:8]}",
+            name=READY_SERVER,
+            kind="executable",
+            identity_hash=identity.identity_hash,
+            example_label=READY_SERVER,
+        )
+        store.record_local_cli_observation(
+            cli,
+            seen_at=seen_at,
+            surface="mcp",
+            server_identity_hash=identity.identity_hash,
+            server_command=identity.command,
+            server_args_hash=identity.args_hash,
+            help_status="ok",
+        )
+    else:
+        # A managed install already discovered this connection. Do not write
+        # the old unscoped server hash or replace the installed observation.
+        cli = connection
+        _assert_ready_connection_observation(store, identity, cli)
     definitions = tuple(_TOOLS)
     store.replace_local_cli_commands(
         cli.cli_id,
         tuple(LocalCliCommand(tool["name"], tool["name"], tool["name"], tool["description"]) for tool in definitions),
         mcp_catalog=McpCatalogResult(tools=definitions, complete=True),
-        identity_hash=identity.identity_hash,
+        identity_hash=cli.identity_hash,
         seen_at=seen_at,
     )
     store.upsert_local_cli_grant(
@@ -244,6 +256,34 @@ def allow_ready_server(store: GuardStore, identity: McpServerIdentity) -> None:
         updated_at=seen_at,
         command_states={READY_TOOL: "allow", "summarize": "review"},
     )
+
+
+def _assert_ready_connection_observation(
+    store: GuardStore, server: McpServerIdentity, connection: UnlistedCliIdentity
+) -> None:
+    observed = store.find_local_mcp_observation(
+        server_identity_hash=connection.identity_hash,
+        command=server.command,
+        args_hash=server.args_hash,
+    )
+    assert observed is not None and connection.identity_hash != server.identity_hash
+    assert observed["cli_id"] == connection.cli_id
+    assert observed["identity_hash"] == connection.identity_hash
+    assert observed["server_identity_hash"] == server.identity_hash
+    assert observed["server_command"] == server.command
+    assert observed["server_args_hash"] == server.args_hash
+
+
+def assert_ready_connection_grant(
+    store: GuardStore, server: McpServerIdentity, connection: UnlistedCliIdentity
+) -> None:
+    """Validate the scoped existing grant without adding or changing it."""
+    _assert_ready_connection_observation(store, server, connection)
+    grant = store.read_local_cli_grant(connection.cli_id)
+    assert grant is not None
+    assert grant["identity_hash"] == connection.identity_hash and grant["state"] == "allowed"
+    states = store.read_local_cli_command_states(connection.cli_id)
+    assert states.get(READY_TOOL) == "allow" and states.get("summarize") == "review"
 
 
 def _messages(case: McpCase) -> list[dict[str, Any]]:
@@ -409,7 +449,13 @@ def _republish(worker: HookWorker, key: str = "policy_digest") -> None:
         time.sleep(0.05)
 
 
-def replay(case: McpCase, fixture: McpFixture, worker: HookWorker) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
+def replay(
+    case: McpCase,
+    fixture: McpFixture,
+    worker: HookWorker,
+    *,
+    existing_ready_connection: UnlistedCliIdentity | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
     """Run one call through the relay: its answer, the approval rows it queued and the server's identity hash."""
     store = worker.store
     unwired = unwired_state(case.state)
@@ -418,7 +464,10 @@ def replay(case: McpCase, fixture: McpFixture, worker: HookWorker) -> tuple[dict
     provision_native_verifier_key_for_store(store)
     identity = _identity(case, fixture)
     if case.server == READY_SERVER:
-        allow_ready_server(store, identity)
+        if existing_ready_connection is None:
+            allow_ready_server(store, identity)
+        else:
+            assert_ready_connection_grant(store, identity, existing_ready_connection)
     command = _relay_command(case, fixture)
     before = row_counts(store)
     regenerate = partial(_republish, worker, "generation")
