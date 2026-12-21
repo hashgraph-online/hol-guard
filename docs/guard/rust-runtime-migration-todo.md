@@ -128,7 +128,10 @@ The remaining production paths to verify and retire in this pull request are:
   Rust acknowledgement rules to legacy replies. All 7,500 sampled combinations
   matched the previous cursor updates. Exercise the installed plan
   across replacement before retiring those paths.
-  Rust now orders the writer calls for outstanding receipts and activity.
+  Rust now selects the worker receipt route and orders the writer calls for
+  outstanding receipts and activity. Check the installed split and combined
+  writers on a containment outage. Verify that deferred prompts and completed
+  tools never create command activity at settlement.
   Recheck `resident_evidence_edge.py` transport against the installed
   program, including a bound refusal and an oversized split submission.
   `native_policy_snapshot_workspace_readiness.py` still matches exact ancestor
