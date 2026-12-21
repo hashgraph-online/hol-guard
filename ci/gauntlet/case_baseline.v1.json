@@ -8385,5 +8385,14 @@
   "contained-entry-launch-item-write-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-shell-profile-append-built-path-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-shell-profile-append-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself."
+ },
+ "advisory_judge": {
+  "sha256": "3b39dab3c0291a5075f34257d9868afd42c0585cc48badb387a51c93554fd6b5",
+  "edits": [
+   {
+    "sha256": "8d79eb07c4f3f4acdb0b45c74fbea820f92db105f6d1e7d6f701119bb619882b",
+    "reason": "Adds the proof checks for the guard-state write case and the two built-path twins; the guard-state probe is a protected check the judge requires true, and no existing verdict is loosened."
+   }
+  ]
  }
 }

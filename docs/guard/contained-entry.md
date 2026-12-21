@@ -12,6 +12,24 @@ hol-guard sandbox entry status
 hol-guard sandbox entry off --harness claude-code   # or: entry off, for every harness
 ```
 
+`hol-guard sandbox on --harness NAME` turns contained entry and the egress broker on together. It
+first checks that the sandbox runs on this host, that both settings pass their own checks and that
+the undo journal opens, then reads each setting back. If a check fails it names the check and leaves
+every piece off for that harness, and reads the gates back before it says so: if a piece could not be
+switched off it says that instead and the rung is left as it was. Switch commands take a lock in the
+Guard home, so two of them running at once keep each other's broker settings, and a status read
+notes its rung under the same lock so a stale rung never lands after a switch's own. With several
+`--harness` options and `--json` the result is one document that holds the harnesses that switched
+and every failure. `hol-guard sandbox off --harness NAME` returns that harness to Protected behavior (`sandbox off` alone returns every harness),
+and `hol-guard sandbox status` shows each harness's pieces, its rung and the next step. A harness
+is at rung 1 only when contained entry and the broker are both on for it, the box is available on
+this host and the box self-check has passed; until then it is at rung 0 and the next step says why.
+The rung does not check the undo journal: `sandbox on` refuses when the journal cannot open, but a
+journal that becomes unavailable afterwards does not lower the rung, and `status` shows the journal
+on its own line. The box
+self-check runs on a session's first brokered command, so `status` shows the latest recorded check,
+which may be from an earlier session, and reports it as not run until one is recorded.
+
 The setting is one file in the Guard home, `contained-entry-v1.json`. Guard reads it only when it
 is a regular file owned by you, not writable by group or others, and no larger than 4 KiB. A
 missing file leaves every harness at its default. A linked, shared, damaged or unknown-version file
@@ -116,13 +134,14 @@ data in one table (`contained_path_classes.rs`), which each backend compiles int
   reached through a link is not seeded. Gradle's home is never seeded because it keeps
   credentials. On Linux the session's caches start empty.
 
-One name screen still runs over the command text. `names_credential_path` fires when an operand
-names a file or folder that exists under the workspace and is named like a credential store, and
-on a glob or brace expansion that could reach one. It judges the name, not what the file holds, so
-a read of an existing `notes/release-token-rotation.txt` keeps its review today. A search for the
-word `token` and a name that matches no existing file do not fire it. GSR-T042 makes this screen
-follow what the command resolves to in a sandboxed session; until its entry is in the
-[narrowing record](narrowing-record.json), the screen stays as wide as it is.
+Contained entry does screen the names a command touches. The box withholds only a fixed class of
+credential paths (`.env`, `*.key`, `.npmrc` and the like), while Guard's read review also holds a
+file whose name says it carries a token or a secret, such as `brand-github-token.txt` or
+`secrets/prod.yaml`. So a command that names an existing file or folder like that, directly or
+through a wildcard or brace list, keeps its review, unless Guard can show the file is an ordinary
+tracked document that holds no secret. A name that does not exist under the working
+directory, such as a search pattern `token`, does not. Guard's output rules still flag sensitive
+content a run prints.
 
 ## What still asks
 
