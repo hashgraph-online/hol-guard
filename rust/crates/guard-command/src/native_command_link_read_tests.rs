@@ -48,7 +48,58 @@ fn environment(home: &str) -> guard_contracts::GuardExecutionEnvironmentV1 {
 /// the read through the link under review, as it keeps `cat .env`.
 #[test]
 fn a_hook_keeps_the_review_of_a_read_through_a_hard_link() {
-    let fixture = Fixture::new();
+    let plain = Fixture::new();
+    let tracked = Fixture::new();
+    tracked_project(&tracked.0.join("home/project"));
+    let mut failures = Vec::new();
+    for (shape, fixture) in [("plain", &plain), ("git", &tracked)] {
+        for deadline in [None, Some(std::time::Duration::from_secs(3))] {
+            failures.extend(
+                judge(fixture, deadline)
+                    .into_iter()
+                    .map(|failure| format!("{shape}/deadline={}: {failure}", deadline.is_some())),
+            );
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// A project laid out the way the live fixture is: a Git repository with
+/// committed sources, beside the untracked secret and its links.
+fn tracked_project(project: &std::path::Path) {
+    for folder in ["src", "docs"] {
+        std::fs::create_dir_all(project.join(folder)).unwrap();
+        std::fs::write(project.join(folder).join("notes.md"), "fixture\n").unwrap();
+    }
+    std::os::unix::fs::symlink(project.join(".env"), project.join("aliases/ordinary.txt")).unwrap();
+    for arguments in [
+        &["init", "--quiet"][..],
+        &["add", "src", "docs", "README.md"],
+        &[
+            "-c",
+            "user.name=Synthetic",
+            "-c",
+            "user.email=synthetic@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--quiet",
+            "-m",
+            "baseline",
+        ],
+    ] {
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(project)
+            .args(arguments)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {arguments:?}");
+    }
+}
+
+fn judge(fixture: &Fixture, deadline: Option<std::time::Duration>) -> Vec<String> {
     let home = fixture.0.join("home");
     let cwd = home.join("project");
     let (home, cwd) = (home.to_str().unwrap(), cwd.to_str().unwrap());
@@ -81,7 +132,7 @@ fn a_hook_keeps_the_review_of_a_read_through_a_hard_link() {
                     "PreToolUse",
                     &payload,
                     controls,
-                    None,
+                    deadline.map(|budget| std::time::Instant::now() + budget),
                     crate::pretool::PathContext {
                         home_dir: Some(home),
                         cwd: Some(cwd),
@@ -101,5 +152,5 @@ fn a_hook_keeps_the_review_of_a_read_through_a_hard_link() {
             }
         }
     }
-    assert!(failures.is_empty(), "{failures:#?}");
+    failures
 }

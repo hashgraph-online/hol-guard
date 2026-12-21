@@ -336,7 +336,7 @@ fn search_reaches_credential_file(
     // path to the same file, so a search that may reach one keeps the review.
     if roots
         .iter()
-        .any(|root| reaches_linked_secret(root, &cwd, home))
+        .any(|root| reaches_linked_secret(root, &cwd, home, &segment.arguments, name == "rg"))
     {
         return true;
     }
@@ -383,18 +383,26 @@ pub(in crate::pretool) fn searches_a_linked_secret(
         };
         search_roots(&segment.arguments, rg, &cwd)
             .iter()
-            .any(|root| reaches_linked_secret(root, &cwd, home))
+            .any(|root| reaches_linked_secret(root, &cwd, home, &segment.arguments, rg))
     })
 }
 
 /// The most entries the hard-link scan reads before its review stays.
 const MAX_LINK_SCAN_ENTRIES: usize = 20_000;
 
-/// Whether a file below `root` may be another name of a credential. Every
-/// file is counted, ignored or not, and a scan that cannot finish answers
-/// `true`, since only a finished scan proves no such name is reached.
+/// Whether a file below `root` that the search may open is another name of
+/// a credential. Every such file is counted, ignored or not, and a scan that
+/// cannot finish answers `true`, since only a finished scan proves no such
+/// name is reached. An `rg` that lists names only, or whose globs leave a
+/// file out, does not open it.
 #[cfg(unix)]
-fn reaches_linked_secret(root: &Path, cwd: &Path, home: Option<&str>) -> bool {
+fn reaches_linked_secret(
+    root: &Path,
+    cwd: &Path,
+    home: Option<&str>,
+    arguments: &[String],
+    rg: bool,
+) -> bool {
     use std::os::unix::fs::MetadataExt;
     let stop = crate::pretool::search_scope_budget::submission_walk_stop();
     let mut pending = vec![root.to_path_buf()];
@@ -423,7 +431,9 @@ fn reaches_linked_secret(root: &Path, cwd: &Path, home: Option<&str>) -> bool {
                 let Ok(metadata) = entry.metadata() else {
                     return true;
                 };
-                if metadata.nlink() >= 2 {
+                if metadata.nlink() >= 2
+                    && (!rg || search_args::rg_opens(arguments, &entry.path(), root, cwd))
+                {
                     linked.insert((metadata.dev(), metadata.ino()));
                 }
             }
@@ -433,7 +443,13 @@ fn reaches_linked_secret(root: &Path, cwd: &Path, home: Option<&str>) -> bool {
 }
 
 #[cfg(not(unix))]
-fn reaches_linked_secret(_root: &Path, _cwd: &Path, _home: Option<&str>) -> bool {
+fn reaches_linked_secret(
+    _root: &Path,
+    _cwd: &Path,
+    _home: Option<&str>,
+    _arguments: &[String],
+    _rg: bool,
+) -> bool {
     false
 }
 
