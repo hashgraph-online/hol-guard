@@ -11,7 +11,7 @@
       "p50_ms": 560,
       "p95_ms": 1600,
       "recorded": "2026-12-21",
-      "floor": "Stage medians on one hosted-runner shard (35 contained runs): decision 99 ms, protected-name search 57, profile preparation 45, teardown 19, root and grant checks 12, spawn 5, cache seeding 0.1, sink receipt under 1, about 236 ms in all; added overhead over the host twin was 276 ms at p50 and 1215 ms at p95. The floor is above the 30 ms target. The decision stage is the resident's round trip and the protected-name search is not cached or shortened (ADR 0035)."
+      "floor": "Stage medians on one hosted-runner shard (35 contained runs, measured with a cached-receipt prototype that was rejected; the receipt is asked again after planning, so the sink receipt stage costs about one decision round trip now): decision 99 ms, protected-name search 57, profile preparation 45, teardown 19, root and grant checks 12, spawn 5, cache seeding 0.1, sink receipt under 1 with the prototype, about 236 ms in all; added overhead over the host twin was 276 ms at p50 and 1215 ms at p95. The floor is above the 30 ms target. The decision stage is the resident's round trip and the protected-name search is not cached or shortened (ADR 0035)."
     },
     "darwin": {
       "p50_ms": null,
