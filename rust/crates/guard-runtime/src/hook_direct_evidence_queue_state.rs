@@ -1,6 +1,8 @@
 //! In-memory direct hook evidence bookkeeping and legacy cursor authority.
 
-use super::{QueuedRecord, MAX_QUEUED_BYTES, MAX_QUEUED_RECORDS, MAX_RECORD_BYTES};
+use super::{
+    DirectActivityProgress, QueuedRecord, MAX_QUEUED_BYTES, MAX_QUEUED_RECORDS, MAX_RECORD_BYTES,
+};
 use serde_json::Value;
 use std::collections::{BTreeSet, VecDeque};
 
@@ -110,6 +112,7 @@ impl QueueState {
             record,
             native,
             activity,
+            activity_progress: DirectActivityProgress::default(),
         });
     }
 
@@ -135,6 +138,12 @@ impl QueueState {
         queued.record = record;
         self.bytes = (self.bytes - queued.bytes).saturating_add(bytes);
         queued.bytes = bytes;
+    }
+
+    pub(super) fn mark_activity_progress(&mut self, seq: u64, progress: DirectActivityProgress) {
+        if let Some(queued) = self.records.iter_mut().find(|queued| queued.seq == seq) {
+            queued.activity_progress = progress;
+        }
     }
 
     /// Add `markers` to the queued record `seq`, if it is still queued.

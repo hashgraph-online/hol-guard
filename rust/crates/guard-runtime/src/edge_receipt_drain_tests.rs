@@ -303,5 +303,9 @@ fn the_resident_settles_an_activity_the_writer_refuses_instead_of_retrying_it() 
     assert_eq!(queue.pending_len(), 0);
     assert_eq!(receipts_accepted(&home), json!(1));
     assert_eq!(activities_accepted(&home), json!(0));
+    assert_eq!(
+        writer(&home, json!({"action": "stats"}))["payload"]["dropped"],
+        json!(1)
+    );
     writer(&home, json!({"action": "stop", "timeout_seconds": 10.0}));
 }

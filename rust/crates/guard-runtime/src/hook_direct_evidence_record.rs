@@ -34,7 +34,9 @@ use guard_command::local_supply_chain::Timestamp;
 use serde_json::{json, Value};
 
 use super::{DirectEvidenceQueue, Paged, RECEIPT_VALID};
-use crate::edge_receipt::{DIRECT_ACTIVITY_RECORDED, DIRECT_RECEIPT_RECORDED};
+use crate::edge_receipt::{
+    DirectActivityProgress, DIRECT_ACTIVITY_RECORDED, DIRECT_RECEIPT_RECORDED,
+};
 use crate::hook_direct::CONNECTOR_NOTICE_FIELD;
 
 /// The writer took the fence window this record's wait reports.
@@ -76,9 +78,7 @@ fn fence_wait_ms(record: &Value) -> Option<u64> {
 }
 
 fn receipt_pending(paged: &Paged) -> bool {
-    flagged(&paged.record, RECEIPT_VALID)
-        && (!flagged(&paged.record, DIRECT_RECEIPT_RECORDED)
-            || (paged.activity && !flagged(&paged.record, DIRECT_ACTIVITY_RECORDED)))
+    flagged(&paged.record, RECEIPT_VALID) && !flagged(&paged.record, DIRECT_RECEIPT_RECORDED)
 }
 
 /// Whether the binding capture still wants this record: a checked Codex
@@ -96,7 +96,9 @@ fn capture_pending(paged: &Paged, capturing: bool) -> bool {
 /// but it does not block that acknowledgement once its receipt is written.
 pub(super) fn needs_work(paged: &Paged, guard_home: &str) -> bool {
     receipt_pending(paged)
-        || (paged.activity && !flagged(&paged.record, DIRECT_ACTIVITY_RECORDED))
+        || paged
+            .activity_progress
+            .pending(&paged.record, paged.activity)
         || fence_wait_ms(&paged.record).is_some()
         || capture_pending(paged, capture_marker_present(Path::new(guard_home)))
 }
@@ -165,19 +167,6 @@ fn submit_fence_window(writer: &RuntimeHookEvidenceWriter, waited_ms: u64) -> bo
     writer.submit_guard_event(POLICY_SOURCE_FENCE_WINDOW_EVENT, payload, &ended_at)
 }
 
-/// Offer a record's command activity to the writer once. The drain is the
-/// activity's last stop, so a refusal settles it the same way an acceptance
-/// does: the writer refuses metadata its journal would reject on recovery and
-/// drops what it cannot queue, and neither changes on a retry. Keeping the
-/// record pending instead would stop every later page and, at shutdown, keep
-/// the resident from ever confirming it had drained.
-fn settle_activity(
-    writer: &guard_command::hook_evidence_writer::RuntimeHookEvidenceWriter,
-    record: &Value,
-) {
-    let _ = crate::edge_receipt::submit_activity(writer, record);
-}
-
 /// Record the receipts, the activity the bound daemon allowed, the fence
 /// waits and the Codex captures that the paged records still leave to the
 /// daemon, and mark them on the page and in the queue. Returns the store
@@ -214,45 +203,41 @@ pub(super) fn leftovers(
     }
     let recorded = crate::hook_evidence_writer_op::record_drained(home, source, |writer| {
         let mut marks = Vec::new();
+        let mut activity_marks = Vec::new();
         for paged in paged.iter().filter(|paged| pending(paged)) {
             let mut recorded = Vec::new();
-            let mut activity_recorded = flagged(&paged.record, DIRECT_ACTIVITY_RECORDED);
+            let mut receipt_taken = flagged(&paged.record, DIRECT_RECEIPT_RECORDED);
             if fence_wait_ms(&paged.record)
                 .is_some_and(|waited| submit_fence_window(writer, waited))
             {
                 recorded.push(FENCE_WAIT_RECORDED);
             }
             if receipt_pending(paged) {
-                let mut receipt_taken = flagged(&paged.record, DIRECT_RECEIPT_RECORDED);
-                if !receipt_taken {
-                    receipt_taken = paged
-                        .record
-                        .get("receipt")
-                        .and_then(Value::as_object)
-                        .is_some_and(|receipt| writer.submit_native_decision_receipt(receipt));
-                    if receipt_taken {
-                        recorded.push(DIRECT_RECEIPT_RECORDED);
-                    }
-                }
-                // The activity cites the receipt, so it follows one the writer took.
-                if receipt_taken && paged.activity && !activity_recorded {
-                    settle_activity(writer, &paged.record);
-                    activity_recorded = true;
-                    recorded.push(DIRECT_ACTIVITY_RECORDED);
+                receipt_taken = paged
+                    .record
+                    .get("receipt")
+                    .and_then(Value::as_object)
+                    .is_some_and(|receipt| writer.submit_native_decision_receipt(receipt));
+                if receipt_taken {
+                    recorded.push(DIRECT_RECEIPT_RECORDED);
                 }
             }
-            // Emergency-safe and other receipt-less direct answers carry no
-            // receipt, but a bound daemon may still have asked the resident
-            // to record their command activity. Keep that activity native as
-            // well instead of handing the page to a Python recorder.
-            if paged.activity
-                && !activity_recorded
-                && (!flagged(&paged.record, RECEIPT_VALID)
-                    || !paged.record.get("receipt").is_some_and(Value::is_object)
-                    || flagged(&paged.record, DIRECT_RECEIPT_RECORDED))
+            // Receipt authority precedes activity. A transient refusal keeps
+            // it pending without a false recorded marker. The independent
+            // discovery step, if any, is remembered only in the native queue.
+            if paged
+                .activity_progress
+                .pending(&paged.record, paged.activity)
+                && (receipt_taken
+                    || !flagged(&paged.record, RECEIPT_VALID)
+                    || !paged.record.get("receipt").is_some_and(Value::is_object))
             {
-                settle_activity(writer, &paged.record);
-                recorded.push(DIRECT_ACTIVITY_RECORDED);
+                let mut progress = paged.activity_progress;
+                if crate::edge_receipt::submit_direct_activity(writer, &paged.record, &mut progress)
+                {
+                    recorded.push(DIRECT_ACTIVITY_RECORDED);
+                }
+                activity_marks.push((paged.seq, progress));
             }
             if capture_pending(paged, capturing)
                 && Instant::now() < capture_deadline
@@ -262,11 +247,12 @@ pub(super) fn leftovers(
             }
             marks.push((paged.seq, recorded));
         }
-        marks
+        (marks, activity_marks)
     });
     mark(queue, paged, &noticed);
-    let (marks, fatal) = recorded?;
+    let ((marks, activity_marks), fatal) = recorded?;
     mark(queue, paged, &marks);
+    mark_activity(queue, paged, &activity_marks);
     Some(fatal)
 }
 
@@ -315,7 +301,7 @@ pub(super) fn settled(paged: &Paged, capturing: bool) -> bool {
     if !paged.activity {
         return !record.get("receipt").is_some_and(Value::is_object);
     }
-    flagged(record, DIRECT_ACTIVITY_RECORDED)
+    !paged.activity_progress.pending(record, paged.activity)
         && (event == POST_TOOL_USE
             || flagged(record, super::notice::NOTICE_RAISED)
             || record.get(CONNECTOR_NOTICE_FIELD).is_none())
@@ -333,6 +319,23 @@ fn mark(queue: &DirectEvidenceQueue, paged: &mut [Paged], marks: &[(u64, Vec<&st
             for marker in recorded {
                 fields.insert((*marker).to_owned(), Value::Bool(true));
             }
+        }
+    }
+}
+
+/// Native-only completion facts, never serialized as a wire acknowledgement.
+fn mark_activity(
+    queue: &DirectEvidenceQueue,
+    paged: &mut [Paged],
+    marks: &[(u64, DirectActivityProgress)],
+) {
+    let mut state = queue.state.lock().ok();
+    for &(seq, progress) in marks {
+        if let Some(state) = state.as_mut() {
+            state.mark_activity_progress(seq, progress);
+        }
+        if let Some(page) = paged.iter_mut().find(|paged| paged.seq == seq) {
+            page.activity_progress = progress;
         }
     }
 }

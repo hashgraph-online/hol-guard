@@ -155,6 +155,14 @@ pub(crate) fn drain(
     mcp_relay_receipt::write_detached(home, peeked.settled, queue.unwritten());
     let mut paged = peeked.records;
     let store_fatal = record_page(queue, home, writer_source, &mut paged)?;
+    if paged.iter().any(|item| {
+        item.activity_progress
+            .partial_post(&item.record, item.activity)
+    }) {
+        // An older page consumer cannot acknowledge just discovery. Keep the
+        // partially admitted answer in the native queue for a later retry.
+        return Err(UNHANDLED.to_owned());
+    }
     drop(recording);
     let sequences: Vec<u64> = paged.iter().map(|paged| paged.seq).collect();
     let records: Vec<Value> = paged.into_iter().map(|paged| paged.record).collect();
