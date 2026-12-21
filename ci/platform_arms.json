@@ -2315,6 +2315,14 @@
    "body": "359010a434f6"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "Windows has no O_NOFOLLOW or O_NONBLOCK open flags and no named-pipe file type reachable through a path open, so the arm refuses a link or any non-regular file by its link metadata before the open, and the caller still judges the opened handle as a regular file and bounds the read.",
+   "file": "rust/crates/guard-runtime/src/guard_store_org_rules.rs",
+   "item": "fn open_regular(path: &Path) -> Option<std::fs::File>",
+   "cfg": "not(unix)",
+   "body": "10843ee7978b"
+  },
+  {
    "file": "rust/crates/guard-runtime/src/guard_store_write_cache.rs",
    "item": "fn file_key(_store_path: &Path) -> Option<FileKey>",
    "verdict": "windows-unsupported",
