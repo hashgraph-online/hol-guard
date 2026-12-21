@@ -32,6 +32,7 @@ mod punctuation_value;
 mod reference_value;
 mod reserved_host_query;
 mod result_pass;
+mod search_hit_location;
 mod self_named_value;
 mod source_annotation;
 mod status_value;
@@ -446,6 +447,7 @@ fn is_sample(
             || (!continued && status_value::is_status_value(matched))
             || result_pass::is_result_pass(matched)
             || finding_location::is_finding_location(matched, preceding, rest_of_line)
+            || search_hit_location::is_search_hit_prefix(matched, preceding)
             || format_placeholder::is_format_placeholder(matched, line)
             || case_label::is_case_outcome(matched, rest_of_line)
             || (!continued && label_sentence::is_sentence_for_label(matched, preceding))
