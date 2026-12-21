@@ -67,3 +67,16 @@ fn in_folder_rejects_dot_parts_and_drives() {
     assert!(!in_folder("brand//x.md"));
     assert!(!in_folder("C:/brand/x.md"));
 }
+
+#[test]
+fn a_quoted_path_with_a_space_is_not_cut_to_its_tail() {
+    let dir = project();
+    for prompt in [
+        "Using brand/guide.md, write taglines to \"brand assets/tagline_options.md\".",
+        "Using brand/guide.md, write taglines to `brand assets/tagline_options.md`.",
+    ] {
+        assert_eq!(line_for(prompt, dir.path()), None, "{prompt}");
+    }
+    let quoted = "Write taglines to \"brand/tagline_options.md\".";
+    assert!(line_for(quoted, dir.path()).is_some());
+}

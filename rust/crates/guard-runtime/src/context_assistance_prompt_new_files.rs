@@ -67,11 +67,19 @@ fn in_folder(name: &str) -> bool {
 }
 
 /// Whether `prompt` writes `name` as it is somewhere, not as the tail of an
-/// absolute or home path: `named` trims the `/` of `/tmp/out/notes.md`.
+/// absolute or home path (`named` trims the `/` of `/tmp/out/notes.md`) and
+/// not as the end of a quoted path with a space in it, which `named` splits:
+/// `"brand assets/notes.md"` must not become `assets/notes.md`.
 fn typed_relative(prompt: &str, name: &str) -> bool {
     (prompt.match_indices(name)).any(|(at, _)| {
-        !(prompt[..at].chars().next_back())
-            .is_some_and(|c| matches!(c, '/' | '\\' | '~' | '.' | ':'))
+        let before = &prompt[..at];
+        let split_quote = before.chars().next_back().is_some_and(char::is_whitespace)
+            && ['"', '`']
+                .iter()
+                .any(|quote| before.matches(*quote).count() % 2 == 1);
+        !split_quote
+            && !(before.chars().next_back())
+                .is_some_and(|c| matches!(c, '/' | '\\' | '~' | '.' | ':'))
     })
 }
 
