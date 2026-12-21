@@ -7,8 +7,9 @@
 //! children would be rewritten without that proof. The rustup proxy that
 //! starts rustfmt must only be able to pick an official toolchain. rustfmt's
 //! own configuration files select formatting options and run no code. With
-//! `--check` nothing is written, so `rustfmt_check_children` decides which
-//! children it may read instead.
+//! `--check` or `--emit stdout` nothing is written, so `rustfmt_check_children`
+//! decides which children it may read instead, and a run on standard input
+//! names no file at all.
 
 use std::io::Read;
 
@@ -16,35 +17,50 @@ const MAX_TARGETS: usize = 16;
 const MAX_SOURCE_BYTES: u64 = 1024 * 1024;
 const EDITIONS: [&str; 4] = ["2015", "2018", "2021", "2024"];
 
-pub(super) fn safe_rustfmt_arguments(
-    arguments: &[String],
-    context: super::PathContext<'_>,
-) -> bool {
+/// What one `rustfmt` invocation names: the files it formats and whether it
+/// writes them back.
+struct Invocation<'a> {
+    targets: Vec<&'a str>,
+    writes: bool,
+}
+
+/// `--check` and `--emit stdout` print instead of writing, and with no file
+/// operand rustfmt formats its standard input to standard output. A leading
+/// `+name` is rustup's toolchain selector, admitted only for a name rustup
+/// will not link to a local directory.
+fn invocation(arguments: &[String]) -> Option<Invocation<'_>> {
     let mut targets = Vec::new();
-    let mut check_only = false;
+    let mut prints = false;
+    let mut selector = false;
     let mut index = 0;
     while let Some(argument) = arguments.get(index) {
         match argument.as_str() {
-            "--check" => check_only = true,
+            "--check" => prints = true,
             "-l" | "--files-with-diff" | "-q" | "--quiet" => {}
-            "--edition" => {
+            "--edition" | "--emit" => {
                 index += 1;
-                if !arguments
-                    .get(index)
-                    .is_some_and(|edition| EDITIONS.contains(&edition.as_str()))
-                {
-                    return false;
+                let value = arguments.get(index)?;
+                if !option_value(argument, value, &mut prints) {
+                    return None;
                 }
             }
             _ => {
-                if let Some(edition) = argument.strip_prefix("--edition=") {
-                    if !EDITIONS.contains(&edition) {
-                        return false;
+                if let Some((name, value)) = argument
+                    .split_once('=')
+                    .filter(|(name, _)| matches!(*name, "--edition" | "--emit"))
+                {
+                    if !option_value(name, value, &mut prints) {
+                        return None;
                     }
-                } else if argument.starts_with(['-', '+']) {
-                    // rustup reads a leading `+name` as a toolchain selector,
-                    // even when a file of that name exists.
-                    return false;
+                } else if let Some(toolchain) = argument.strip_prefix('+') {
+                    // rustup reads `+name` only as the first word, and reads
+                    // it as a toolchain even when a file of that name exists.
+                    if index != 0 || !super::rust_toolchain::official_channel(toolchain) {
+                        return None;
+                    }
+                    selector = true;
+                } else if argument.starts_with('-') {
+                    return None;
                 } else {
                     targets.push(argument.as_str());
                 }
@@ -52,40 +68,95 @@ pub(super) fn safe_rustfmt_arguments(
         }
         index += 1;
     }
-    (1..=MAX_TARGETS).contains(&targets.len())
-        && super::rust_toolchain::rustfmt_proxy_is_official(context)
-        && targets.iter().all(|target| {
+    let writes = !prints && !targets.is_empty();
+    // A rewrite keeps the default toolchain the settings proof read.
+    (targets.len() <= MAX_TARGETS && !(writes && selector))
+        .then_some(Invocation { targets, writes })
+}
+
+fn option_value(name: &str, value: &str, prints: &mut bool) -> bool {
+    match name {
+        "--edition" => EDITIONS.contains(&value),
+        _ if value == "stdout" => {
+            *prints = true;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// A `rustfmt` step the proof admits. A rewrite has to be the whole command.
+/// A run that only prints may follow other printing runs: none of them
+/// writes, so nothing before it can swap the files its proof screened. A run
+/// on standard input names no file at all, so it may stand anywhere a pipe or
+/// an input redirect (projected as one) feeds it.
+pub(super) fn admitted(
+    model: &crate::CanonicalCommandV1,
+    segment: &crate::CommandSegmentV1,
+    context: super::PathContext<'_>,
+) -> bool {
+    let Some(invocation) = invocation(&segment.arguments) else {
+        return false;
+    };
+    let placed = if invocation.targets.is_empty() {
+        segment.pipeline_index > 0
+    } else if invocation.writes {
+        model.segments.len() == 1
+    } else {
+        only_printing_runs_before(model, segment)
+    };
+    placed && invocation_proven(&invocation, context)
+}
+
+/// The argument proof alone, without the step's place in the command.
+#[cfg(test)]
+pub(super) fn safe_rustfmt_arguments(
+    arguments: &[String],
+    context: super::PathContext<'_>,
+) -> bool {
+    invocation(arguments).is_some_and(|invocation| invocation_proven(&invocation, context))
+}
+
+fn invocation_proven(invocation: &Invocation<'_>, context: super::PathContext<'_>) -> bool {
+    super::rust_toolchain::rustfmt_proxy_is_official(context)
+        && invocation.targets.iter().all(|target| {
             target.ends_with(".rs")
                 && super::safe_reads::bounded_native_file_write_target(
                     target,
                     context.home_dir,
                     context.cwd,
                 )
-                && source_without_child_modules(target, context.cwd, check_only)
+                && source_without_child_modules(target, context.cwd, !invocation.writes)
         })
 }
 
-/// `rustfmt --check` as the first step of a chain. Nothing runs before it, so
-/// the files its proof screened are the files it reads, and it writes none of
-/// them. A rewrite (no `--check`) still has to be the whole command.
-pub(super) fn leading_check(
+/// Every step before this one is a `rustfmt` run that writes no file, and no
+/// stage runs beside it in a pipe, where it could swap a file mid-read.
+fn only_printing_runs_before(
     model: &crate::CanonicalCommandV1,
     segment: &crate::CommandSegmentV1,
 ) -> bool {
+    let Some(position) = model
+        .segments
+        .iter()
+        .position(|candidate| candidate.span == segment.span)
+    else {
+        return false;
+    };
     segment.pipeline_index == 0
         && model
             .segments
-            .first()
-            .is_some_and(|first| first.span == segment.span)
-        // A piped next stage starts with the check and could swap the file it reads.
-        && model
-            .segments
-            .get(1)
+            .get(position + 1)
             .is_none_or(|next| next.pipeline_index == 0)
-        && segment
-            .arguments
-            .iter()
-            .any(|argument| argument == "--check")
+        && model.segments[..position].iter().all(|earlier| {
+            earlier.pipeline_index == 0
+                && !earlier.text.contains('>')
+                && earlier
+                    .executable
+                    .as_deref()
+                    .is_some_and(|program| super::executable_basename(program) == "rustfmt")
+                && invocation(&earlier.arguments).is_some_and(|run| !run.writes)
+        })
 }
 
 /// An in-place format refuses any out-of-line child, which it would rewrite
