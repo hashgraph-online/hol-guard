@@ -101,11 +101,65 @@ pub(super) fn collect(root: &Path, limit: usize, deadline: Instant) -> Result<Va
     ))
 }
 
-#[allow(clippy::unnecessary_cast)]
+/// Where one top-level subtree of a system folder began, so a subtree that would push the walk past
+/// its entry budget can be dropped whole instead of failing the folder.
+struct Checkpoint {
+    visited: usize,
+    grants: usize,
+    inserted: usize,
+}
+
+/// Forgets everything the walk added since `mark` and leaves only the root frame on the stack.
+fn roll_back(
+    mark: Checkpoint,
+    stack: &mut Vec<Frame>,
+    visited: &mut usize,
+    buffered: &mut usize,
+    grants: &mut Vec<Grant>,
+    candidates: &mut Candidates,
+    inserted: &mut Vec<(String, PathBuf)>,
+) {
+    stack.truncate(1);
+    *visited = mark.visited;
+    *buffered = stack[0].names.len();
+    grants.truncate(mark.grants);
+    for (name, parent) in inserted.drain(mark.inserted..) {
+        if let Some(parents) = candidates.get_mut(&name) {
+            parents.remove(&parent);
+            if parents.is_empty() {
+                candidates.remove(&name);
+            }
+        }
+    }
+}
+
 pub(super) fn collect_with_candidates(
     root: &Path,
     limit: usize,
     deadline: Instant,
+) -> Result<(Vec<Grant>, Candidates)> {
+    walk(root, limit, deadline, false)
+}
+
+/// Discovery for a system library folder. A top-level subtree that would push the walk past
+/// `limit` is left ungranted as a whole, so a program cannot read a file in it, instead of the
+/// run failing for every command. Granting less never widens what the box can read. The
+/// workspace and the runtime folders a program needs still use `collect_with_candidates`, which
+/// fails when it cannot grant everything.
+pub(super) fn collect_system_with_candidates(
+    root: &Path,
+    limit: usize,
+    deadline: Instant,
+) -> Result<(Vec<Grant>, Candidates)> {
+    walk(root, limit, deadline, true)
+}
+
+#[allow(clippy::unnecessary_cast)]
+fn walk(
+    root: &Path,
+    limit: usize,
+    deadline: Instant,
+    skip_oversize_subtrees: bool,
 ) -> Result<(Vec<Grant>, Candidates)> {
     if !root.is_absolute() || limit == 0 || limit > MAX_ENTRIES {
         return Err("Invalid Linux workspace discovery boundary.");
@@ -135,18 +189,39 @@ pub(super) fn collect_with_candidates(
     let mut visited = 0;
     let mut grants = Vec::new();
     let mut candidates = Candidates::new();
-    while let Some(frame) = stack.last_mut() {
+    let mut inserted: Vec<(String, PathBuf)> = Vec::new();
+    let mut checkpoint: Option<Checkpoint> = None;
+    loop {
+        let top_level = stack.len() == 1;
+        let Some(frame) = stack.last_mut() else {
+            break;
+        };
         if Instant::now() >= deadline {
             return Err(TIME_BUDGET);
         }
         let Some(owned) = frame.names.next() else {
             stack.pop();
+            if stack.len() == 1 {
+                checkpoint = None;
+            }
             continue;
         };
         let name = owned.as_c_str();
         buffered -= 1;
         visited += 1;
         if visited > limit {
+            if let Some(mark) = checkpoint.take() {
+                roll_back(
+                    mark,
+                    &mut stack,
+                    &mut visited,
+                    &mut buffered,
+                    &mut grants,
+                    &mut candidates,
+                    &mut inserted,
+                );
+                continue;
+            }
             return Err(ENTRY_BUDGET);
         }
         let path = frame
@@ -169,6 +244,7 @@ pub(super) fn collect_with_candidates(
                 .entry(text.to_owned())
                 .or_default()
                 .insert(frame.path.clone());
+            inserted.push((text.to_owned(), frame.path.clone()));
         }
         if kind == libc::S_IFLNK {
             continue;
@@ -180,9 +256,38 @@ pub(super) fn collect_with_candidates(
                 metadata.st_dev as u64,
                 metadata.st_ino as u64,
             )?;
-            let frame = Frame::new(path, file, limit - visited - buffered, deadline)?;
-            buffered += frame.names.len();
-            stack.push(frame);
+            let mark = Checkpoint {
+                visited,
+                grants: grants.len(),
+                inserted: inserted.len(),
+            };
+            let child_frame = match Frame::new(path, file, limit - visited - buffered, deadline) {
+                Ok(child_frame) => child_frame,
+                Err(ENTRY_BUDGET) if skip_oversize_subtrees => {
+                    if !top_level {
+                        if let Some(mark) = checkpoint.take() {
+                            roll_back(
+                                mark,
+                                &mut stack,
+                                &mut visited,
+                                &mut buffered,
+                                &mut grants,
+                                &mut candidates,
+                                &mut inserted,
+                            );
+                            continue;
+                        }
+                        return Err(ENTRY_BUDGET);
+                    }
+                    continue;
+                }
+                Err(message) => return Err(message),
+            };
+            buffered += child_frame.names.len();
+            if skip_oversize_subtrees && top_level {
+                checkpoint = Some(mark);
+            }
+            stack.push(child_frame);
         } else if kind == libc::S_IFREG && metadata.st_nlink == 1 {
             grants.push((path, metadata.st_dev as u64, metadata.st_ino as u64));
         }

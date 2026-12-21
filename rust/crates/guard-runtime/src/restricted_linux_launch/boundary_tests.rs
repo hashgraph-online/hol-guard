@@ -174,3 +174,52 @@ fn ordinary_source_is_admitted_without_reading_credential_data() {
     let metadata = fs::metadata(&source).unwrap();
     assert_eq!(grants, vec![(source, metadata.dev(), metadata.ino())]);
 }
+
+fn oversize_tree(root: &Path, subtrees: usize, files: usize) {
+    fs::create_dir(root.join("small")).unwrap();
+    fs::write(root.join("small/a.py"), "ordinary source").unwrap();
+    for subtree in 0..subtrees {
+        let directory = root.join(format!("big/d{subtree}"));
+        fs::create_dir_all(&directory).unwrap();
+        for file in 0..files {
+            fs::write(directory.join(format!("f{file}.py")), "ordinary source").unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_system_folder_drops_a_subtree_over_budget_instead_of_failing_the_run() {
+    for (subtrees, files) in [(1, 25), (10, 5)] {
+        let (_directory, root) = root();
+        oversize_tree(&root, subtrees, files);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        assert_eq!(
+            paths::collect_with_candidates(&root, 20, deadline).unwrap_err(),
+            "Linux workspace discovery exceeds its entry budget.",
+            "the workspace and runtime folders still fail when they cannot grant everything"
+        );
+        let (grants, candidates) =
+            paths::collect_system_with_candidates(&root, 20, deadline).unwrap();
+        let metadata = fs::metadata(root.join("small/a.py")).unwrap();
+        assert_eq!(
+            grants,
+            vec![(root.join("small/a.py"), metadata.dev(), metadata.ino())],
+            "only the subtree inside the budget is granted"
+        );
+        assert_eq!(
+            candidates.keys().collect::<Vec<_>>(),
+            vec!["a.py"],
+            "a dropped subtree leaves no loader candidate behind"
+        );
+    }
+}
+
+#[test]
+fn a_system_folder_inside_its_budget_grants_every_subtree() {
+    let (_directory, root) = root();
+    oversize_tree(&root, 2, 3);
+    let (grants, _) =
+        paths::collect_system_with_candidates(&root, 100, Instant::now() + Duration::from_secs(5))
+            .unwrap();
+    assert_eq!(grants.len(), 1 + 2 * 3);
+}

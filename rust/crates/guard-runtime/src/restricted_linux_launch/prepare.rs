@@ -43,6 +43,8 @@ const FILES: &[&str] = &[
     "/etc/resolv.conf",
     "/etc/services",
 ];
+/// Entries one discovery walk may visit.
+const ENTRY_LIMIT: usize = 240_000;
 const PROFILES: &[&str] = &[
     "pytest-readonly-v2",
     "node-test-readonly-v1",
@@ -72,9 +74,14 @@ fn index(
     root: &Path,
     indexed: &mut BTreeMap<PathBuf, (u64, u64)>,
     candidates: &mut super::paths::Candidates,
+    system: bool,
     deadline: Instant,
 ) -> Result<()> {
-    let (grants, discovered) = super::paths::collect_with_candidates(root, 240_000, deadline)?;
+    let (grants, discovered) = if system {
+        super::paths::collect_system_with_candidates(root, ENTRY_LIMIT, deadline)?
+    } else {
+        super::paths::collect_with_candidates(root, ENTRY_LIMIT, deadline)?
+    };
     for (name, parents) in discovered {
         candidates.entry(name).or_default().extend(parents);
     }
@@ -167,7 +174,13 @@ pub(super) fn argv_with_system(
         .collect();
     let mut indexed = BTreeMap::new();
     let mut candidates = super::paths::Candidates::new();
-    index(&input.workspace, &mut indexed, &mut candidates, deadline)?;
+    index(
+        &input.workspace,
+        &mut indexed,
+        &mut candidates,
+        false,
+        deadline,
+    )?;
     let mut list_roots = vec![input.workspace.clone()];
     let mut discovery: Vec<_> = system_roots
         .iter()
@@ -183,7 +196,8 @@ pub(super) fn argv_with_system(
         if root.starts_with(&input.workspace) || discovered.iter().any(|p| root.starts_with(p)) {
             continue;
         }
-        index(&root, &mut indexed, &mut candidates, deadline)?;
+        let system = system_roots.contains(&root);
+        index(&root, &mut indexed, &mut candidates, system, deadline)?;
         list_roots.push(root.clone());
         mounts.push(root.clone());
         discovered.push(root);
