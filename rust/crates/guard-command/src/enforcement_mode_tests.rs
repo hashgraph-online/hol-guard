@@ -240,3 +240,45 @@ fn a_harness_with_no_profile_gets_no_cap_line() {
     assert!(!label.reasons.contains(&HOOK_FAILS_OPEN_REASON));
     assert_eq!(rung_cap_line(&label), None);
 }
+
+/// GSR-T076 (S9): the label follows the pieces in force, including when one
+/// fails after the session started. Each piece that fails takes the label off
+/// `enforced` and names itself as the one reason, and the label returns when
+/// the piece does.
+#[test]
+fn the_label_follows_each_piece_that_fails_mid_session_and_comes_back_with_it() {
+    let whole = evidence(HarnessPlatform::Macos, SelfCheck::Passed);
+    let label = |seen: ModeEvidence| resolve_against("claude-code", seen, &QUALIFIED);
+    assert_eq!(label(whole).mode, EnforcementMode::Enforced);
+
+    let failures: [(ModeEvidence, &str); 3] = [
+        (
+            ModeEvidence {
+                self_check: SelfCheck::Failed,
+                ..whole
+            },
+            "box_self_check_failed",
+        ),
+        (
+            ModeEvidence {
+                box_available: false,
+                ..whole
+            },
+            "box_unavailable",
+        ),
+        (
+            ModeEvidence {
+                envelope_in_force: false,
+                ..whole
+            },
+            HOOK_FAILS_OPEN_REASON,
+        ),
+    ];
+    for (broken, reason) in failures {
+        let held = label(broken);
+        assert_eq!(held.mode, EnforcementMode::Advisory, "{reason}");
+        assert_eq!(held.reasons, vec![reason]);
+        // The piece returns and the label returns with it, from the same inputs.
+        assert_eq!(label(whole).mode, EnforcementMode::Enforced, "{reason}");
+    }
+}
