@@ -658,6 +658,7 @@ def main() -> int:
                     universal_output=universal_output,
                     stage_sidecar=stage_sidecar,
                     stage_release_line=stage_release_line,
+                    coverage_presentation=coverage,
                 )
             except (NativeActionReportError, NativeContributorReviewUnavailableError) as error:
                 print(str(error), file=sys.stderr)

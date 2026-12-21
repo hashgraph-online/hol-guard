@@ -212,7 +212,7 @@ def test_package_component_names_are_not_serialized_into_public_json() -> None:
     assert "components" not in package_payload
 
 
-def test_full_coverage_report_falls_back_only_before_selection(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_full_coverage_report_and_hostless_guidance(monkeypatch: pytest.MonkeyPatch) -> None:
     from types import SimpleNamespace
 
     from codex_plugin_scanner import guard_coverage_bridge as coverage
@@ -246,7 +246,52 @@ def test_full_coverage_report_falls_back_only_before_selection(monkeypatch: pyte
         return {"schema": coverage._REPORT_SCHEMA, "report": {"bridge": expected}}
 
     monkeypatch.setattr(runtime_request, "runtime_answer", rejected)
-    assert coverage.build_guard_coverage_presentation(result) is None
+
+    def unexpected_legacy(_result):
+        pytest.fail("selected runtime must not use the compatibility projection")
+
+    monkeypatch.setattr(coverage, "_build_guard_coverage_bridge_compat", unexpected_legacy)
+    assert coverage.build_guard_coverage_presentation(result) == (expected, markdown, text)
+
+
+@pytest.mark.parametrize("fault", ["refusal", "malformed", "deep"])
+def test_selected_hostless_failure_keeps_setup_only(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner import guard_coverage_bridge as coverage
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    def fail(feature, _command, request, **_kwargs):
+        assert feature == coverage._REPORT_FEATURE
+        assert request() is not None
+        if fault == "deep":
+            raise RecursionError
+        if fault == "malformed":
+            return {"schema": coverage._REPORT_SCHEMA, "report": {"bridge": None}}
+        return None
+
+    def unexpected_legacy(_result):
+        pytest.fail("selected runtime must not use the compatibility projection")
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", fail)
+    monkeypatch.setattr(coverage, "_build_guard_coverage_bridge_compat", unexpected_legacy)
+    mcp = SimpleNamespace(ecosystem="mcp", components=("mcp_files",))
+    skill = SimpleNamespace(ecosystem="skill", components=("skills",))
+    hostless = SimpleNamespace(ecosystems=("mcp", "skill"), packages=(mcp, skill))
+    presentation = coverage.build_guard_coverage_presentation(hostless)
+    assert presentation is not None
+    assert presentation.bridge["detectedSurfaces"] == ["mcp_tool", "prompt"]
+    assert presentation.bridge["harnesses"] == []
+    assert "check the coverage matrix for the host that loads it" in presentation.bridge["boundary"]
+    assert "Install Guard locally" in "\n".join(presentation.markdown)
+    assert "Install Guard locally" in "\n".join(presentation.text)
+    codex = SimpleNamespace(ecosystem="codex", components=("skills",))
+    for result in (
+        SimpleNamespace(ecosystems=("codex",), packages=(codex,)),
+        SimpleNamespace(ecosystems=("codex", "mcp"), packages=(codex, mcp)),
+        SimpleNamespace(ecosystems=("mcp",), packages=(codex, mcp)),
+    ):
+        assert coverage.build_guard_coverage_presentation(result) is None
 
 
 def test_installed_native_coverage_report_matches_compatibility_forms(monkeypatch: pytest.MonkeyPatch) -> None:

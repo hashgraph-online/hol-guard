@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Sequence
+from enum import Enum
 from functools import lru_cache
 from importlib.resources import files
 from typing import Any, NamedTuple, cast
@@ -402,135 +402,24 @@ _REPORT_SCHEMA = "guard.scanner-guard-coverage-report.v2"
 _REPORT_FEATURE = "native-scanner-guard-coverage-report-v2"
 
 
+class _CoverageUnset(Enum):
+    VALUE = "unset"
+
+
+COVERAGE_UNSET = _CoverageUnset.VALUE
+CoverageInput = CoveragePresentation | None | _CoverageUnset
+
+
 def build_guard_coverage_presentation(result: ScanResult) -> CoveragePresentation | None:
-    """Produce all three public forms, only falling back before native selection."""
-    from .guard.mdm.runtime_request import runtime_answer
+    """Produce all three public forms from one projection."""
+    from .guard_coverage_report import build_presentation
 
-    ecosystems = _detected_surfaces_by_ecosystem(result.packages)
-    detected = sorted({surface for surfaces in ecosystems.values() for surface in surfaces})
-    if not detected:
-        return None
-    selections = [
-        (harness, surfaces)
-        for ecosystem in result.ecosystems
-        if (harness := _ECOSYSTEM_HARNESSES.get(ecosystem)) is not None and (surfaces := ecosystems.get(ecosystem))
-    ]
-    hostless = any(ecosystems.get(name) for name in _HOST_AGNOSTIC_ECOSYSTEMS)
-    if not selections and not hostless:
-        return None
-    selected = False
+    return build_presentation(result)
 
-    def mask(surfaces: Sequence[str]) -> int:
-        return sum(1 << _NATIVE_SURFACES.index(surface) for surface in surfaces)
 
-    def request() -> dict[str, object] | None:
-        nonlocal selected
-        selected = True
-        if len(selections) > 64:
-            return None
-        return {
-            "schema": _REPORT_SCHEMA,
-            "harnesses": [
-                {"harness": _NATIVE_HARNESSES.index(harness), "mask": mask(surfaces)}
-                for harness, surfaces in selections
-            ],
-            "detected": mask(detected),
-            "hostless": hostless,
-        }
-
-    try:
-        reply = runtime_answer(
-            _REPORT_FEATURE,
-            "scanner-guard-coverage-report",
-            request,
-            output_limit=512 * 1024,
-            deadline=time.monotonic() + 5.0,
-            bounded_input=True,
-        )
-    except (OSError, ValueError, RuntimeError, TypeError):
-        return None
-    if not selected and reply is None:
-        bridge = _build_guard_coverage_bridge_compat(result)
-        if bridge is None:
-            return None
-        return CoveragePresentation(bridge, guard_coverage_markdown_lines(bridge), guard_coverage_text_lines(bridge))
-    if reply is None or set(reply) != {"schema", "report"} or reply["schema"] != _REPORT_SCHEMA:
-        return None
-    report = reply["report"]
-    if not isinstance(report, dict) or set(report) != {"bridge", "markdown", "text"}:
-        return None
-    bridge, markdown, text = (report[key] for key in ("bridge", "markdown", "text"))
-    if not isinstance(bridge, dict) or set(bridge) != {
-        "schemaVersion",
-        "detectedSurfaces",
-        "harnesses",
-        "boundary",
-        "coverageUrl",
-        "installUrl",
-    }:
-        return None
-    if (
-        bridge["schemaVersion"] != GUARD_COVERAGE_BRIDGE_SCHEMA
-        or bridge["detectedSurfaces"] != detected
-        or bridge["coverageUrl"] != GUARD_CLAIMS_URL
-        or bridge["installUrl"] != GUARD_INSTALL_URL
-        or bridge["boundary"] != _coverage_boundary(hostless)
-    ):
-        return None
-    rows = bridge["harnesses"]
-    if not isinstance(rows, list) or len(rows) > len(selections) or (not rows and not hostless):
-        return None
-    ordered_rows: list[dict[str, object]] = []
-    remaining = iter(selections)
-    for row in rows:
-        if not isinstance(row, dict) or set(row) != {
-            "harness",
-            "displayName",
-            "coverage",
-            "coverageUrl",
-            "installUrl",
-        }:
-            return None
-        match = next(((name, surfaces) for name, surfaces in remaining if name == row["harness"]), None)
-        if match is None:
-            return None
-        name, surfaces = match
-        coverage = _checked_rows(row["coverage"], surfaces)
-        if (
-            row["displayName"] != _DISPLAY_NAMES[name]
-            or row["coverageUrl"] != GUARD_CLAIMS_URL
-            or row["installUrl"] != GUARD_INSTALL_URL
-            or not coverage
-        ):
-            return None
-        ordered_rows.append(
-            {
-                "harness": row["harness"],
-                "displayName": row["displayName"],
-                "coverage": coverage,
-                "coverageUrl": row["coverageUrl"],
-                "installUrl": row["installUrl"],
-            }
-        )
-    if any(
-        not isinstance(lines, list)
-        or not lines
-        or len(lines) > 512
-        or any(not isinstance(line, str) or len(line) > 2048 or "\n" in line or "\r" in line for line in lines)
-        for lines in (markdown, text)
-    ):
-        return None
-    # The public JSON CLI has a stable field order, while the native JSON map
-    # may order its keys differently. Keep the validated native values.
-    ordered_bridge: dict[str, object] = {
-        "schemaVersion": bridge["schemaVersion"],
-        "detectedSurfaces": bridge["detectedSurfaces"],
-        "harnesses": ordered_rows,
-        "boundary": bridge["boundary"],
-        "coverageUrl": bridge["coverageUrl"],
-        "installUrl": bridge["installUrl"],
-    }
-    return CoveragePresentation(ordered_bridge, markdown, text)
+def resolve_coverage_presentation(result: ScanResult, value: CoverageInput) -> CoveragePresentation | None:
+    """Distinguish a deferred projection from an explicit unavailable result."""
+    return build_guard_coverage_presentation(result) if isinstance(value, _CoverageUnset) else value
 
 
 def build_guard_coverage_bridge(result: ScanResult) -> dict[str, object] | None:
