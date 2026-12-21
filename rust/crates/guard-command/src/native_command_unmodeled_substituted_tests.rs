@@ -97,3 +97,38 @@ fn closing_standard_input_feeds_no_script() {
         );
     }
 }
+
+#[test]
+fn a_file_named_dash_is_a_file_feed_not_a_descriptor_closure() {
+    let controls = controls(serde_json::json!([]), false);
+    for command in [
+        "ssh web-1 < - > out.txt",
+        "nohup ssh web-1 \"bash -s $(echo prod)\" < -",
+        "ssh web-1 \"bash -s $(echo prod)\" 0<>- > out.txt",
+    ] {
+        let (action, rules) = rule_ids(&controls, command);
+        assert_ne!(action, "allow", "{command}");
+        assert!(
+            rules
+                .iter()
+                .any(|id| id == "command.remote.ssh.stdin-execution"),
+            "{command}: {rules:?}"
+        );
+    }
+}
+
+#[test]
+fn literal_dash_and_descriptor_closure_are_distinct() {
+    use super::fed_from_a_file;
+    for command in ["ssh web-1 < -", "ssh web-1 0<>-", "ssh web-1 <&- < -"] {
+        assert!(fed_from_a_file(command), "{command}");
+    }
+    for command in [
+        "ssh web-1 <&-",
+        "ssh web-1 < - 0<&-",
+        "ssh web-1 < - 0>&-",
+        "ssh web-1 < - </dev/null",
+    ] {
+        assert!(!fed_from_a_file(command), "{command}");
+    }
+}

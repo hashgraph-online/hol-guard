@@ -260,11 +260,18 @@ fn fed_from_a_file(text: &str) -> bool {
     else {
         return false;
     };
-    let target = text[start..end]
-        .trim_start_matches(|c: char| c.is_ascii_digit())
-        .trim_start_matches(['<', '>', '&'])
-        .trim();
-    !matches!(target, "-" | "/dev/null")
+    let redirect = text[start..end].trim_start_matches(|c: char| c.is_ascii_digit());
+    // "< -" opens a literal file named "-", whereas "<&-" and "0>&-"
+    // close descriptor zero. Preserve the conservative modeling for other
+    // descriptor redirects, which may still feed a remote command.
+    if let Some(target) = redirect
+        .strip_prefix("<&")
+        .or_else(|| redirect.strip_prefix(">&"))
+    {
+        return !matches!(target.trim(), "-" | "/dev/null");
+    }
+    let target = redirect.trim_start_matches(['<', '>', '&']).trim();
+    target != "/dev/null"
 }
 
 fn exact_model(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
