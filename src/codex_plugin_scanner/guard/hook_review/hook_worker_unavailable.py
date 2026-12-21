@@ -150,13 +150,13 @@ def unavailable_event_response(
             missing_worker=expired,
         )
 
-    # The packaged Rust activity list uses the same canonical event as the
-    # resident. An earlier reply needs no second render or payload transfer.
+    # Rust orders each recorded group by absent, false and true pending stamps.
     stamps = native or {}
     pending = stamps.get("post_tool_activity_pending")
-    if not isinstance(pending, bool):
-        pending = event in plan["activity"]
-    if stamps.get("activity_recorded") is not True and pending:
+    pending_slot = 1 + int(pending) if isinstance(pending, bool) else 0
+    index = 3 * int(stamps.get("activity_recorded") is True) + pending_slot
+    routes = plan["outage_activity"]
+    if routes.get(event, routes["*"])[index]:
         worker._record_post_tool_activity(harness=harness, payload=payload, event=event)
     delivery = current_outage_response(stamps, event_name=event, deadline=deadline)
     if delivery is not None:

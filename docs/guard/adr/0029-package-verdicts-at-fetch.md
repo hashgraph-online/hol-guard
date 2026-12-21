@@ -97,17 +97,29 @@ age check, so only a dependency with no supported lockfile pin is held: a new de
 upgrade to a fresh release, or an existing dependency the lockfile does not pin. An approved verdict
 skips it too, so a person who needs a same-day release can let it through.
 
+A release's age does not have to come from a verdict. When an npm artifact from the public npm
+registry has no pin and no verdict, the broker reads the registry's own package document for it, on
+a connection of its own and never through the box, once per artifact. The document can only tighten
+and never releases: a version or package younger than the minimum age is held as young, bytes other
+than the document lists are held as different, and an artifact the document dates as old enough is
+still held as unknown, because age alone is not a clean verdict. A document that is missing,
+unreadable or from any other host leaves the artifact held as unknown, as before. The lookup runs
+only after the order above has found nothing to decide with ([ADR 0034](0034-package-verdict-feed.md)).
+
 ### Why it is off by default
 
-With an empty verdict cache every package a lockfile does not pin is held. The gate flag stays off
-until the verdict feed fills the cache, so a fresh install does not raise a review for every
+With an empty verdict cache every package a lockfile does not pin is held, whatever its age: the
+registry's own dates only name a release held as too new and never release one. Nothing waits for a
+verdict feed ([ADR 0034](0034-package-verdict-feed.md)); the gate flag stays off until the review
+volume of unpinned packages has been measured, so a fresh install does not raise a review for every
 unpinned package.
 
 ## Consequences
 
 - An install of a pinned dependency tree is silent and checked.
 - A new or upgraded dependency is held until a verdict says it is clean and old enough, or the
-  person approves it.
+  person approves it. A release the registry's own document dates as too new is named as too new;
+  one it dates as old enough is still held as unknown.
 - The broker reads each artifact into memory, up to its `max_web_read_response` setting (64 MiB by
   default). An artifact over that limit is refused. This is a broker setting, not the session's
   web-read budget, which limits what goes up to a host rather than what comes back.
@@ -128,7 +140,9 @@ fetch held.
 ## Open work
 
 - Clean verdicts. The supply-chain bundle names what to refuse, not the integrity or publish time of
-  what is safe, so `package-verdicts-v1.json` still holds only the person's approvals until a feed
-  that names both fills it.
+  what is safe, so `package-verdicts-v1.json` still holds only the person's approvals. Packages are
+  decided without a feed ([ADR 0034](0034-package-verdict-feed.md)); the registry's own document
+  names why an npm release is held as too new, and releases nothing.
+- The registry document for Python artifacts, which needs the index host rather than the file host.
 - Showing the publisher on the review card, which waits on that feed.
 - Judging downloads from a host the broker lends a git or other non-registry credential for.

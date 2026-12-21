@@ -149,6 +149,10 @@ pub(crate) fn project(request: &[u8]) -> Result<Value, String> {
     if query.schema != SCHEMA || query.harnesses.len() > 64 {
         return Err("invalid scanner Guard coverage request".into());
     }
+    Ok(json!({"schema": SCHEMA, "coverage": coverage(&query)?}))
+}
+
+fn coverage(query: &Request) -> Result<Vec<Vec<Surface<'static>>>, String> {
     static CONTRACT: OnceLock<Option<Document>> = OnceLock::new();
     let document = CONTRACT
         .get_or_init(|| {
@@ -159,7 +163,7 @@ pub(crate) fn project(request: &[u8]) -> Result<Value, String> {
         .as_ref()
         .ok_or("invalid bundled scanner Guard coverage contract")?;
     let mut rows = Vec::new();
-    for item in query.harnesses {
+    for item in &query.harnesses {
         let name = HARNESS
             .get(usize::from(item.harness))
             .ok_or("invalid scanner Guard harness")?;
@@ -184,12 +188,163 @@ pub(crate) fn project(request: &[u8]) -> Result<Value, String> {
             .collect::<Vec<_>>();
         rows.push(coverage);
     }
-    Ok(json!({"schema": SCHEMA, "coverage": rows}))
+    Ok(rows)
+}
+
+pub(crate) const REPORT_COMMAND: &str = "scanner-guard-coverage-report";
+pub(crate) const REPORT_FEATURE: &str = "native-scanner-guard-coverage-report-v2";
+const REPORT_SCHEMA: &str = "guard.scanner-guard-coverage-report.v2";
+const BRIDGE_SCHEMA: &str = "guard-coverage-bridge.v1";
+const MATRIX: &str =
+    "https://github.com/hashgraph-online/hol-guard/blob/main/docs/guard/harness-claims.md";
+const INSTALL: &str =
+    "https://github.com/hashgraph-online/hol-guard/blob/main/docs/guard/get-started.md";
+const DISPLAY: [&str; 5] = [
+    "Claude Code",
+    "Codex",
+    "Gemini CLI",
+    "Kimi Code",
+    "OpenCode",
+];
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReportRequest {
+    schema: String,
+    harnesses: Vec<Query>,
+    detected: u8,
+    hostless: bool,
+}
+
+pub(crate) fn project_report(request: &[u8]) -> Result<Value, String> {
+    if request.len() > 4096 {
+        return Err("invalid scanner Guard coverage report request".into());
+    }
+    let query: ReportRequest = serde_json::from_slice(request)
+        .map_err(|_| "invalid scanner Guard coverage report request")?;
+    if query.schema != REPORT_SCHEMA
+        || query.harnesses.len() > 64
+        || (query.detected >> SURFACES.len()) != 0
+        || query
+            .harnesses
+            .iter()
+            .any(|h| h.mask & !query.detected != 0)
+    {
+        return Err("invalid scanner Guard coverage report request".into());
+    }
+    let request = Request {
+        schema: SCHEMA.to_owned(),
+        harnesses: query.harnesses,
+    };
+    let rows = coverage(&request)?;
+    let detected: Vec<_> = SURFACES
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (name, _))| (query.detected & (1 << i) != 0).then_some(*name))
+        .collect();
+    let harnesses: Vec<_> = request
+        .harnesses
+        .iter()
+        .zip(rows)
+        .filter(|(_, rows)| !rows.is_empty())
+        .collect();
+    if detected.is_empty() || (harnesses.is_empty() && !query.hostless) {
+        return Ok(json!({"schema": REPORT_SCHEMA, "report": null}));
+    }
+    let mut boundary = "This is a static mapping from scanned package surfaces to Guard's declared coverage. It does not prove that Guard is installed, that the host version is supported, or that a live action was blocked.".to_owned();
+    if query.hostless {
+        boundary.push_str(" For a standalone MCP server, Agent Skill, or portable plugin, check the coverage matrix for the host that loads it.");
+    }
+    let names = detected.join(", ");
+    let mut markdown = vec![
+        "## Guard coverage context".into(),
+        "".into(),
+        format!("Detected runtime surfaces: **{names}**"),
+        "".into(),
+        boundary.clone(),
+        "".into(),
+    ];
+    let mut text = vec![
+        "Guard coverage context:".into(),
+        format!("  Detected runtime surfaces: {names}"),
+        format!("  {boundary}"),
+    ];
+    let mut bridge_harnesses = Vec::new();
+    for (item, rows) in harnesses {
+        let index = usize::from(item.harness);
+        let display = DISPLAY[index];
+        markdown.push(format!("- **{display}**"));
+        for row in &rows {
+            let mut claim_text = row
+                .claims
+                .iter()
+                .map(|c| {
+                    let actions = if c.actions.is_empty() {
+                        "no actions listed".to_owned()
+                    } else {
+                        c.actions.join(", ")
+                    };
+                    format!("{} ({}; {actions})", c.event, c.mode)
+                })
+                .collect::<Vec<_>>()
+                .join("; ");
+            if claim_text.is_empty() {
+                claim_text.push_str("no matching event claim");
+            }
+            markdown.push(format!(
+                "  - `{}`: **{}** via {claim_text}",
+                row.surface, row.status
+            ));
+            text.push(format!(
+                "  - {display} / {}: {} via {claim_text}",
+                row.surface, row.status
+            ));
+        }
+        bridge_harnesses.push(json!({
+            "harness": HARNESS[index], "displayName": display, "coverage": rows,
+            "coverageUrl": MATRIX, "installUrl": INSTALL,
+        }));
+    }
+    markdown.extend([
+        format!("- [View the Guard coverage matrix]({MATRIX})"),
+        format!("- [Install Guard locally]({INSTALL})"),
+    ]);
+    text.extend([
+        format!("  Coverage matrix: {MATRIX}"),
+        format!("  Install Guard locally: {INSTALL}"),
+        "".into(),
+    ]);
+    let bridge = json!({
+        "schemaVersion": BRIDGE_SCHEMA, "detectedSurfaces": detected,
+        "harnesses": bridge_harnesses, "boundary": boundary,
+        "coverageUrl": MATRIX, "installUrl": INSTALL,
+    });
+    Ok(
+        json!({"schema": REPORT_SCHEMA, "report": {"bridge": bridge, "markdown": markdown, "text": text}}),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn complete_report_preserves_hostless_copy_and_output_shapes() {
+        let output = project_report(br#"{"schema":"guard.scanner-guard-coverage-report.v2","harnesses":[],"detected":1,"hostless":true}"#).unwrap();
+        let report = &output["report"];
+        assert_eq!(report["bridge"]["detectedSurfaces"], json!(["mcp_tool"]));
+        assert_eq!(report["bridge"]["harnesses"], json!([]));
+        assert!(report["bridge"]["boundary"]
+            .as_str()
+            .unwrap()
+            .ends_with("check the coverage matrix for the host that loads it."));
+        assert_eq!(
+            report["markdown"][2],
+            "Detected runtime surfaces: **mcp_tool**"
+        );
+        assert_eq!(report["text"][1], "  Detected runtime surfaces: mcp_tool");
+        assert!(project_report(br#"{"schema":"guard.scanner-guard-coverage-report.v2","harnesses":[{"harness":1,"mask":2}],"detected":1,"hostless":false}"#).is_err());
+    }
 
     #[test]
     fn static_claim_order_and_missing_surfaces() {
