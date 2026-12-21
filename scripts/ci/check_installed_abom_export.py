@@ -11,10 +11,15 @@ import subprocess
 import sys
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any
 from tempfile import mkdtemp
 from types import SimpleNamespace
 from unittest.mock import patch
 from zipfile import ZipFile
+
+if TYPE_CHECKING:
+    from codex_plugin_scanner.guard.codex_hook_launch_runtime import BoundedHookProcessResult
 
 
 def _console(console: Path, home: Path, *options: str, expected: int = 0) -> str:
@@ -356,45 +361,85 @@ def _check_mcp_surface_trust(root: Path, home: Path, features: tuple[str, ...]) 
     assert calls == ["aibom_mcp_surface_trust_claims"]
 
 
-def _cleanup_fixture_residents(root: Path, executable: Path) -> None:
-    from codex_plugin_scanner.guard.config import resolve_guard_home
-    from codex_plugin_scanner.guard.native_resident_client import (
-        close_native_resident_clients,
-        retire_native_resident_for_update,
+def _stop_diagnostics(result: BoundedHookProcessResult) -> str:
+    from codex_plugin_scanner.guard.native_approval_errors import FINITE_FAILURE_CODES
+
+    # Only fixed native codes and transport facts, never raw stdout/stderr,
+    # command arguments, process identities or paths.
+    code = result.stderr.strip()
+    if code not in FINITE_FAILURE_CODES and code != "native_resident_supervisor_exit_pending":
+        code = "unclassified" if code else "none"
+    return (
+        f"exit={result.returncode} timeout={result.timed_out} "
+        f"containment_failed={result.containment_failed} capture_incomplete={result.capture_incomplete} "
+        f"output_limit={result.output_limit_exceeded} code={code}"
     )
+
+
+def _fixture_generation_count(state_dir: Path) -> str:
+    from codex_plugin_scanner.guard.native_resident_client import _state_files
+
+    try:
+        return str(len(_state_files(state_dir, strict=True)))
+    except (OSError, RuntimeError):
+        return "unknown"
+
+
+def _cleanup_fixture_residents(root: Path, executable: Path) -> None:
+    from codex_plugin_scanner.guard import native_resident_client
+    from codex_plugin_scanner.guard.config import resolve_guard_home
+    from codex_plugin_scanner.guard.native_runtime import _isolated_environment
 
     root = root.resolve()
     if Path.home().resolve() != root:
         raise RuntimeError("ABOM cleanup requires its temporary HOME")
     homes = {
-        root / "guard",
-        root / "aibom-small" / "aibom-guard",
-        root / "aibom-large" / "aibom-guard",
-        resolve_guard_home(),
+        (root / "guard").resolve(): "abom",
+        (root / "aibom-small" / "aibom-guard").resolve(): "aibom-small",
+        (root / "aibom-large" / "aibom-guard").resolve(): "aibom-large",
     }
-    allowed = {"COMSPEC", "HOME", "LANG", "PATHEXT", "SYSTEMROOT", "TEMP", "TMPDIR", "USERPROFILE", "WINDIR"}
-    environment = {key: value for key, value in os.environ.items() if key in allowed or key.upper().startswith("LC_")}
+    homes.setdefault(resolve_guard_home().resolve(), "default")
+    # Reuse the exact runtime launch isolation, including its platform
+    # trusted CRT path on Windows; do not inherit the caller's full environment.
+    environment = _isolated_environment()
     failures: list[str] = []
-    for home in sorted(homes):
-        home = home.resolve()
+    for home, label in sorted(homes.items()):
         if not home.is_relative_to(root) or home == root:
             raise RuntimeError("ABOM fixture cleanup found a Guard home outside its temporary root")
         state_dir = home / "native-runtime"
         if state_dir.is_symlink():
-            failures.append("linked runtime state")
+            failures.append(f"{label}: linked runtime state")
             continue
         try:
-            if not close_native_resident_clients(home):
-                failures.append("client stop")
+            if not native_resident_client.close_native_resident_clients(home):
+                failures.append(f"{label}: client stop")
                 continue
-            if state_dir.is_dir() and not retire_native_resident_for_update(
-                executable=executable,
-                guard_home=home,
-                environment=environment,
-            ):
-                failures.append("resident stop")
+            if not state_dir.is_dir():
+                continue
+            before = _fixture_generation_count(state_dir)
+            observations: list[str] = []
+            launch = native_resident_client.run_isolated_hook_process
+
+            def observe(command: Sequence[str], **kwargs: Any) -> BoundedHookProcessResult:
+                result = launch(command, **kwargs)
+                if tuple(command[:4]) == (str(executable), "resident-stop", "--state-dir", str(state_dir)):
+                    observations.append(_stop_diagnostics(result))
+                return result
+
+            # Observe the actual authenticated teardown, without changing its
+            # authorization rules, deadline or launch/containment behavior.
+            with patch.object(native_resident_client, "run_isolated_hook_process", observe):
+                stopped = native_resident_client.retire_native_resident_for_update(
+                    executable=executable,
+                    guard_home=home,
+                    environment=environment,
+                )
+            if not stopped:
+                after = _fixture_generation_count(state_dir)
+                detail = "; ".join(observations) or "no matching stop result"
+                failures.append(f"{label}: resident stop ({before}->{after} generations; {detail})")
         except (OSError, RuntimeError, ValueError) as error:
-            failures.append(type(error).__name__)
+            failures.append(f"{label}: {type(error).__name__}")
     if failures:
         raise RuntimeError(f"ABOM fixture native teardown was not confirmed: {', '.join(failures)}")
 

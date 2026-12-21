@@ -132,3 +132,66 @@ def test_main_closes_fixture_before_removal_on_failed_proof(
     assert calls == ["cleanup"]
     assert os.environ["HOME"] == str(tmp_path / "unrelated-home")
     assert os.environ["USERPROFILE"] == str(tmp_path / "unrelated-profile")
+
+
+def test_cleanup_reports_bounded_stop_failure_without_leaking_runtime_text(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "fixture"
+    guard = root / "guard"
+    state = guard / "native-runtime"
+    generation = state / "resident-v3-synthetic" / "generation-1.json"
+    generation.parent.mkdir(parents=True)
+    generation.write_text("{}")
+    executable = tmp_path / "verified-runtime"
+    monkeypatch.setenv("HOME", str(root))
+    monkeypatch.setenv("USERPROFILE", str(root))
+    monkeypatch.setenv("TMP", str(root))
+    monkeypatch.setenv("PRIVATE_FIXTURE", "synthetic-private-value")
+    monkeypatch.setattr(config, "resolve_guard_home", lambda: root / ".hol-guard")
+    monkeypatch.setattr(native_resident_client, "close_native_resident_clients", lambda _home: True)
+    calls = []
+
+    def launch(command, **kwargs):
+        calls.append(command)
+        assert command == (str(executable), "resident-stop", "--state-dir", str(state), "--retire-clients")
+        return SimpleNamespace(
+            returncode=2,
+            timed_out=False,
+            containment_failed=False,
+            capture_incomplete=False,
+            output_limit_exceeded=False,
+            stderr="native_resident_client_retirement_failed",
+        )
+
+    def retire(**kwargs):
+        assert kwargs["environment"]["TMP"] == str(root)
+        assert "PRIVATE_FIXTURE" not in kwargs["environment"]
+        native_resident_client.run_isolated_hook_process(
+            (str(executable), "resident-stop", "--state-dir", str(state), "--retire-clients"),
+            environment=kwargs["environment"],
+        )
+        return False
+
+    monkeypatch.setattr(native_resident_client, "run_isolated_hook_process", launch)
+    monkeypatch.setattr(native_resident_client, "retire_native_resident_for_update", retire)
+    with pytest.raises(RuntimeError, match="abom: resident stop") as exc:
+        probe._cleanup_fixture_residents(root, executable)
+    assert len(calls) == 1
+    assert "1->1 generations" in str(exc.value)
+    assert "native_resident_client_retirement_failed" in str(exc.value)
+    assert str(root) not in str(exc.value)
+    assert generation.exists()
+    assert native_resident_client.run_isolated_hook_process is launch
+    result = SimpleNamespace(
+        returncode=None,
+        timed_out=True,
+        containment_failed=True,
+        capture_incomplete=True,
+        output_limit_exceeded=False,
+        stderr="native_resident_synthetic-private-value",
+    )
+    detail = probe._stop_diagnostics(result)
+    assert "code=unclassified" in detail and "containment_failed=True" in detail
+    assert "synthetic-private-value" not in detail
