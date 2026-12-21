@@ -118,8 +118,14 @@ def describe_store(guard_home: Path) -> str:
             counts = connection.execute(
                 "select event_name, count(*) from guard_events group by event_name order by 2 desc limit 12"
             ).fetchall()
+            failed = connection.execute(
+                "select payload_json from guard_events where event_name='contained_run_failed' limit 2"
+            ).fetchall()
         finally:
             connection.close()
     except sqlite3.Error as error:
         return f"store=unreadable {type(error).__name__}"
-    return "store=ok " + ", ".join(f"{name}:{count}" for name, count in counts)
+    line = "store=ok " + ", ".join(f"{name}:{count}" for name, count in counts)
+    for (payload,) in failed:
+        line += "\n  failed: " + str(payload)[:900]
+    return line
