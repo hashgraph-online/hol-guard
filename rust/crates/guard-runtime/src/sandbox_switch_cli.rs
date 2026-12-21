@@ -10,8 +10,9 @@
 //! `sandbox entry off` records) and the broker off for it. The journal has no
 //! switch of its own; it applies to every contained run.
 //!
-//! `status` only reads. It reports the pieces, the rung (ADR 0034) and the
-//! one next thing that stops the next rung. The box self-check runs inside
+//! `status` changes no setting. It reports the pieces, the rung (ADR 0034) and
+//! the one next thing that stops the next rung, and notes a rung that has
+//! moved since the rung timeline's last line (the box self-check passing). The box self-check runs inside
 //! the sink on a session's first brokered contained run, so `status` cannot
 //! run it standalone; when it has not run, the next step says how it runs.
 
@@ -21,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use guard_command::contained_entry::{self, HARNESSES};
 use guard_command::enforcement_mode;
-use guard_egress_broker::{gate as broker, policy::Profile};
+use guard_egress_broker::gate as broker;
 use serde_json::{json, Value};
 
 use crate::rung_timeline;
@@ -204,62 +205,74 @@ pub(crate) fn execute(
     err: &mut dyn Write,
 ) -> i32 {
     let harnesses = named(options);
+    let home = &options.guard_home;
     match options.action {
         Action::Status => {
             let rows: Vec<Value> = harnesses
                 .iter()
-                .map(|harness| status_row(&options.guard_home, host, harness))
+                .map(|harness| status_row(home, host, harness))
                 .collect();
+            // A rung that changed since the last line, such as the box
+            // self-check passing, is noted here.
+            rows.iter().zip(&harnesses).for_each(|(row, harness)| {
+                note_rung_change(home, harness, row["rung"].as_u64().unwrap_or(0))
+            });
             emit(options, out, "ok", &rows);
             0
         }
-        Action::Off => match turn_off(&options.guard_home, &harnesses) {
+        Action::Off => match gates::turn_off(home, &harnesses) {
             Ok(()) => {
-                harnesses
-                    .iter()
-                    .for_each(|name| record_rung(&options.guard_home, name, 0));
+                harnesses.iter().for_each(|name| record_rung(home, name, 0));
                 let rows: Vec<Value> = harnesses
                     .iter()
-                    .map(|harness| status_row(&options.guard_home, host, harness))
+                    .map(|harness| status_row(home, host, harness))
                     .collect();
                 emit(options, out, "ok", &rows);
                 0
             }
             Err(piece) => {
-                failure(options, out, err, "error", piece, None, false);
+                let failures = [Failure {
+                    piece,
+                    harness: None,
+                    off: false,
+                }];
+                report_failures(options, out, err, "error", &[], &failures);
                 1
             }
         },
         Action::On => {
-            let mut code = 0;
-            let mut rows = Vec::new();
+            let (mut rows, mut failures) = (Vec::new(), Vec::new());
             for harness in &harnesses {
-                match turn_on(&options.guard_home, host, harness) {
+                match gates::turn_on(home, host, harness) {
                     Ok(()) => {
-                        let row = status_row(&options.guard_home, host, harness);
-                        record_rung(
-                            &options.guard_home,
-                            harness,
-                            row["rung"].as_u64().unwrap_or(1),
-                        );
+                        let row = status_row(home, host, harness);
+                        record_rung(home, harness, row["rung"].as_u64().unwrap_or(0));
                         rows.push(row);
                     }
                     Err(piece) => {
                         // Fail closed: nothing stays on for this harness.
-                        let _ = withdraw(&options.guard_home, harness);
-                        record_rung(&options.guard_home, harness, 0);
-                        // Read it back: a gate that could not be rewritten is not off.
-                        let off = broker::enabled(&options.guard_home, harness).is_none()
-                            && !contained_entry::enabled(Some(&options.guard_home), harness);
-                        failure(options, out, err, "refused", piece, Some(harness), off);
-                        code = 1;
+                        let _ = gates::withdraw(home, harness);
+                        // Read it back: a gate that could not be rewritten is
+                        // not off, and the rung is only reset once it is.
+                        let off = broker::enabled(home, harness).is_none()
+                            && !contained_entry::enabled(Some(home), harness);
+                        if off {
+                            record_rung(home, harness, 0);
+                        }
+                        failures.push(Failure {
+                            piece,
+                            harness: Some(harness.clone()),
+                            off,
+                        });
                     }
                 }
             }
-            if code == 0 {
+            if failures.is_empty() {
                 emit(options, out, "ok", &rows);
+                return 0;
             }
-            code
+            report_failures(options, out, err, "refused", &rows, &failures);
+            1
         }
     }
 }
@@ -270,113 +283,35 @@ fn record_rung(home: &Path, harness: &str, rung: u64) {
     rung_timeline::append(home, harness, u8::try_from(rung).unwrap_or(0));
 }
 
-/// Check every piece, change the gates, and read each back. The first check
-/// that fails is returned and nothing past it runs.
-fn turn_on(home: &Path, host: &Host, harness: &str) -> Result<(), Piece> {
-    if !host.box_available {
-        return Err(Piece::Box);
+/// Note the rung only when it differs from the timeline's latest line for the
+/// harness, so a rung reached without a switch command is still recorded once.
+fn note_rung_change(home: &Path, harness: &str, rung: u64) {
+    if u64::from(rung_timeline::latest(home, harness)) != rung {
+        record_rung(home, harness, rung);
     }
-    // Checks that change nothing come first.
-    contained_entry::effective(home).ok_or(Piece::ContainedEntry)?;
-    let current = existing_broker_gate(home)?;
-    journal_opens(home).then_some(()).ok_or(Piece::Journal)?;
-    let mut gate = match current {
-        Some(gate) => gate,
-        None => broker::Gate::new(BTreeSet::new(), Profile::default(), BTreeSet::new())
-            .ok_or(Piece::Broker)?,
+}
+
+/// Note every harness whose rung has moved since the timeline's last line:
+/// the box self-check passing lifts a harness that was switched on, and a
+/// failing one drops it. Best effort, run when a metrics report is read.
+pub(crate) fn note_rungs(home: &Path) {
+    let host = Host {
+        box_available: guard_command::pretool::workspace_sandbox_available(),
     };
-    gate.harnesses.insert(harness.to_owned());
-    broker::write(home, &gate).map_err(|_| Piece::Broker)?;
-    if broker::enabled(home, harness).is_none() {
-        return Err(Piece::Broker);
-    }
-    contained_entry::update(home, |current| {
-        let mut next = current.clone();
-        next.harnesses.insert(harness.to_owned());
-        next.declined.remove(harness);
-        Some(next)
-    })
-    .map_err(|_| Piece::ContainedEntry)?;
-    if !contained_entry::enabled(Some(home), harness) {
-        return Err(Piece::ContainedEntry);
-    }
-    Ok(())
+    note_rungs_for(home, &host);
 }
 
-/// The broker gate, `None` when no file is there, and an error when a file
-/// is there that `read` rejects, since writing over it would drop its
-/// settings.
-fn existing_broker_gate(home: &Path) -> Result<Option<broker::Gate>, Piece> {
-    match std::fs::symlink_metadata(broker::gate_path(home)) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        _ => broker::read(home).map(Some).ok_or(Piece::Broker),
-    }
-}
-
-/// Take `harness` out of both gates without recording a decline, so a refused
-/// `on` leaves every piece off for it.
-fn withdraw(home: &Path, harness: &str) -> Result<(), Piece> {
-    let broker_result = match existing_broker_gate(home) {
-        Ok(Some(mut gate)) => {
-            if gate.harnesses.remove(harness) {
-                broker::write(home, &gate).map_err(|_| Piece::Broker)
-            } else {
-                Ok(())
-            }
+fn note_rungs_for(home: &Path, host: &Host) {
+    for harness in HARNESSES {
+        // Nothing is on and nothing was recorded: the rung is 0 and stays 0.
+        if !contained_entry::enabled(Some(home), harness)
+            && rung_timeline::latest(home, harness) == 0
+        {
+            continue;
         }
-        Ok(_) => Ok(()),
-        Err(piece) => Err(piece),
-    };
-    let entry_result = contained_entry::update(home, |current| {
-        let mut next = current.clone();
-        next.harnesses.remove(harness).then_some(next)
-    })
-    .map(|_| ())
-    .map_err(|_| Piece::ContainedEntry);
-    broker_result.and(entry_result)
-}
-
-/// Contained entry off with a recorded decline, and the broker off, for each
-/// harness. A Guard home that is not there has nothing to change.
-fn turn_off(home: &Path, harnesses: &[String]) -> Result<(), Piece> {
-    if std::fs::symlink_metadata(home)
-        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-    {
-        return Ok(());
+        let row = status_row(home, host, harness);
+        note_rung_change(home, harness, row["rung"].as_u64().unwrap_or(0));
     }
-    let named: BTreeSet<&str> = harnesses.iter().map(String::as_str).collect();
-    if let Some(mut gate) = existing_broker_gate(home)? {
-        let before = gate.harnesses.len();
-        gate.harnesses
-            .retain(|harness| !named.contains(harness.as_str()));
-        if gate.harnesses.len() != before {
-            broker::write(home, &gate).map_err(|_| Piece::Broker)?;
-        }
-    }
-    contained_entry::update(home, |current| {
-        let mut next = current.clone();
-        next.harnesses
-            .retain(|harness| !named.contains(harness.as_str()));
-        next.declined
-            .extend(named.iter().map(|harness| (*harness).to_owned()));
-        Some(next)
-    })
-    .map_err(|_| Piece::ContainedEntry)?;
-    Ok(())
-}
-
-/// The undo journal opens and lists its sessions. It exists on Unix only, so
-/// no other host passes; the box check refuses those hosts first anyway.
-#[cfg(unix)]
-fn journal_opens(home: &Path) -> bool {
-    guard_undo_journal::store::Journal::open(home)
-        .and_then(|journal| journal.sessions().map(|_| ()))
-        .is_ok()
-}
-
-#[cfg(not(unix))]
-fn journal_opens(_home: &Path) -> bool {
-    false
 }
 
 fn journal_ready(home: &Path) -> bool {
@@ -444,41 +379,62 @@ fn write_text(out: &mut dyn Write, rows: &[Value]) -> std::io::Result<()> {
     Ok(())
 }
 
-fn failure(
+/// One refused check: the piece, the harness it was for, and whether every
+/// piece is read back as off for it.
+struct Failure {
+    piece: Piece,
+    harness: Option<String>,
+    off: bool,
+}
+
+fn failure_json(failure: &Failure) -> Value {
+    json!({
+        "failed_check": failure.piece.code(),
+        "harness": failure.harness,
+        "every_piece_off": failure.off,
+    })
+}
+
+/// One result for the whole invocation: with `--json` a single document that
+/// holds the harnesses that did switch and every failure, the first failure's
+/// fields at the top level.
+fn report_failures(
     options: &Options,
     out: &mut dyn Write,
     err: &mut dyn Write,
     status: &str,
-    piece: Piece,
-    harness: Option<&String>,
-    off: bool,
+    rows: &[Value],
+    failures: &[Failure],
 ) {
-    let _ = if options.json {
-        writeln!(
-            out,
-            "{}",
-            json!({
-                "schema": SCHEMA,
-                "status": status,
-                "failed_check": piece.code(),
-                "harness": harness,
-                "every_piece_off": off,
-            })
-        )
-    } else {
-        let left = match (status == "refused", off) {
+    if options.json {
+        let mut body = failure_json(&failures[0]);
+        body["schema"] = json!(SCHEMA);
+        body["status"] = json!(status);
+        body["harnesses"] = json!(rows);
+        body["failures"] = failures.iter().map(failure_json).collect();
+        let _ = writeln!(out, "{body}");
+        return;
+    }
+    if !rows.is_empty() {
+        let _ = write_text(out, rows);
+    }
+    for failure in failures {
+        let left = match (status == "refused", failure.off) {
             (true, true) => " Nothing is on for that harness.",
             (true, false) => " A piece could not be switched off; run `hol-guard sandbox off`.",
             _ => "",
         };
-        writeln!(
+        let _ = writeln!(
             err,
             "hol-guard sandbox: check failed ({}): {}.{left}",
-            piece.code(),
-            piece.sentence()
-        )
-    };
+            failure.piece.code(),
+            failure.piece.sentence()
+        );
+    }
 }
+
+#[path = "sandbox_switch_gates.rs"]
+mod gates;
 
 #[path = "sandbox_switch_next.rs"]
 mod next;

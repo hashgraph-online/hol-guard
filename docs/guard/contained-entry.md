@@ -15,8 +15,14 @@ hol-guard sandbox entry off --harness claude-code   # or: entry off, for every h
 `hol-guard sandbox on --harness NAME` turns contained entry and the egress broker on together. It
 first checks that the sandbox runs on this host, that both settings pass their own checks and that
 the undo journal opens, then reads each setting back. If a check fails it names the check and leaves
-every piece off for that harness. `hol-guard sandbox off --harness NAME` returns that harness to Protected behavior (`sandbox off` alone returns every harness),
-and `hol-guard sandbox status` shows each harness's pieces, its rung and the next step. The box
+every piece off for that harness, and reads the gates back before it says so: if a piece could not be
+switched off it says that instead and the rung is left as it was. Switch commands take a lock in the
+Guard home, so two of them running at once keep each other's broker settings. With several
+`--harness` options and `--json` the result is one document that holds the harnesses that switched
+and every failure. `hol-guard sandbox off --harness NAME` returns that harness to Protected behavior (`sandbox off` alone returns every harness),
+and `hol-guard sandbox status` shows each harness's pieces, its rung and the next step. A harness
+is at rung 1 only when every piece is on and the box self-check has passed on this host; until then
+it is at rung 0 and the next step says why. The box
 self-check runs on a session's first brokered command, so `status` shows the latest recorded check,
 which may be from an earlier session, and reports it as not run until one is recorded.
 

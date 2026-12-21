@@ -26,11 +26,15 @@ hol-guard metrics --until 2026-12-13 --exclude-harness example-rig
   (rung 0) and on (rung 1 and above) as two numbers, and the same at each rung. Receipts and asks
   carry no rung and their records are hash-committed, so the rung of a harness at a time comes from
   the rung timeline, `rung-timeline-v1.jsonl` in the Guard home. `hol-guard sandbox on` and `off`
-  append a line to it (a harness name, a rung and a time). The window is cut at each of a harness's
-  lines, so every call and ask falls in exactly one rung. A harness with no line counts as off,
-  which includes one turned on with `sandbox entry on` or by another route: only the switch verbs
-  write the timeline. `--exclude-harness` applies here too. The dashboard's friction read carries
-  the same field.
+  append a line to it (a harness name, a rung and a time), and so does a `sandbox status` or a
+  metrics read that finds a harness's rung has moved, such as the box self-check passing (rung 1
+  needs it) or failing. A transition is therefore noted when it is next read, never earlier. The
+  window is cut at each of a harness's lines, so every call and ask falls in exactly one rung. A
+  harness with no line counts as off, which includes one turned on only with `sandbox entry on`
+  until a read notes it. The file stays small: past 512 KiB it drops lines that repeat a rung and
+  keeps the newest 5,000 changes, with one carry-in line per harness so no rung is lost.
+  `--exclude-harness` applies here too. The dashboard's friction read carries the same field. The
+  split and the counts it sits beside are read in one database transaction, so they agree.
 
 - **All time, before `--until`:** asks, the share never answered (still pending, or expired with no
   answer), and answers by allow and block.
@@ -198,16 +202,21 @@ The store prunes receipts, asks and activity on its own schedules, so a 30-day w
 partly covered and `windowFullyRetained` is `false`. `hol-guard metrics --snapshot` writes one line
 per finished UTC day to `metrics-snapshots-v1.jsonl` in the Guard home, for each of the last 90 days
 the store still holds completely: a day, and per harness and rung the tool calls and asks. A day is
-skipped when the store no longer holds it, so a snapshot is never a partial count. Counts of a
-finished day only add up and never change, so a line is written once, and nothing prunes the file
-but a cap of 3,660 days.
+skipped when the store no longer holds it, so a snapshot is never a partial count: the store must
+still hold a receipt and a resolved ask older than the day, because an empty table cannot show
+whether maintenance emptied it. A day is saved an hour after it ends, so a write that was already
+waiting for the store has landed. The counts and that check are read in one database transaction.
+Counts of a finished day only add up and never change, so a line is written once, and nothing
+prunes the file but a cap of 3,660 days.
 
 `hol-guard metrics --from-snapshots --days 30` reports that window from the lines alone. Its
 `retention` block gives `daysExpected`, `daysHeld` and `windowFullyRetained`, which is `true` only
 when every day of the window is held.
 
-No schedule is needed: the first time the metrics report is read on a new day, whether by
-`hol-guard metrics` or by the dashboard's interruptions panel, it saves the finished days it has not
-yet saved, from the same store. A failure to save never changes the report. `--snapshot` does the same
-on demand and prints what it wrote. A day the store pruned before any read had saved it cannot be
+No schedule is needed: the first time the metrics report is read on a new day (an hour after it
+starts), whether by `hol-guard metrics` or by the dashboard's interruptions panel, it saves the
+finished days it has not yet saved, from the same store. It makes one pass a UTC day, noted in
+`metrics-snapshot-attempt-v1.txt`, even when nothing could be saved, so repeated reads do not
+repeat the work. A failure to save never changes the report. `--snapshot` does the same on demand,
+at any time, and prints what it wrote. A day the store pruned before any read had saved it cannot be
 recovered, so the first read on a machine saves at most the days still held.

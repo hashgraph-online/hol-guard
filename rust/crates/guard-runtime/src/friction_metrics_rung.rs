@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use rusqlite::{params, Connection, OpenFlags};
+use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
 use super::{number, per_thousand, Window};
@@ -155,26 +155,6 @@ pub(super) fn report_split(
     split(connection, &entries, &window.since, &window.until)
         .map(|split| to_json(&split, exclude))
         .unwrap_or(Value::Null)
-}
-
-/// [`report_split`] over its own read-only handle on the store file.
-pub(super) fn from_store(
-    db: &Path,
-    home: Option<&Path>,
-    window: &Window,
-    exclude: &[String],
-) -> Value {
-    let Some(home) = home else {
-        return Value::Null;
-    };
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let Ok(connection) = Connection::open_with_flags(db, flags) else {
-        return Value::Null;
-    };
-    if connection.pragma_update(None, "query_only", true).is_err() {
-        return Value::Null;
-    }
-    report_split(&connection, home, window, exclude)
 }
 
 pub(super) fn render(split: &Value) -> String {

@@ -205,10 +205,6 @@ fn execute(options: &Options, now: DateTime<Utc>, out: &mut dyn Write, err: &mut
     let Some(path) = store_path(options) else {
         return unavailable(out, err, options.json, "guard_store_unavailable");
     };
-    let mut report = match query::collect(&path, &window) {
-        Ok(counts) => report(&counts, &window, &options.exclude),
-        Err(code) => return unavailable(out, err, options.json, code),
-    };
     // `--db` names a store that may come from another install: the live
     // broker log under `--guard-home` would then be a different install's.
     let broker_home = options
@@ -217,11 +213,25 @@ fn execute(options: &Options, now: DateTime<Utc>, out: &mut dyn Write, err: &mut
         .filter(|_| options.db.is_none())
         .map(std::path::Path::new);
     if let Some(home) = broker_home {
+        crate::sandbox_switch_cli::note_rungs(home);
+    }
+    // The rung split is read in the same transaction as the counts, so the
+    // two agree while Guard keeps writing.
+    let (counts, by_rung) = match query::collect_path_with(&path, &window, |connection| {
+        Ok(broker_home.map_or(serde_json::Value::Null, |home| {
+            rung::report_split(connection, home, &window, &options.exclude)
+        }))
+    }) {
+        Ok(read) => read,
+        Err(code) => return unavailable(out, err, options.json, code),
+    };
+    let mut report = report(&counts, &window, &options.exclude);
+    if let Some(home) = broker_home {
         snapshot::keep(&path, home, now);
     }
     report["inWindow"]["brokerRequests"] =
         broker::to_json(broker_home, &window.since, &window.until);
-    report["inWindow"]["byRung"] = rung::from_store(&path, broker_home, &window, &options.exclude);
+    report["inWindow"]["byRung"] = by_rung;
     if options.json {
         let _ = writeln!(out, "{report}");
     } else {

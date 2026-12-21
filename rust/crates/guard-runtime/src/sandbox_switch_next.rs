@@ -5,9 +5,10 @@ use guard_command::enforcement_mode::{ModeLabel, SelfCheck};
 
 use super::Host;
 
-/// The rung this harness stands on (ADR 0034). Rung 1 is "on by command": it
-/// says every piece is on and the box has not failed its check; the floor
-/// evidence for that build is held in CI, not read here.
+/// The rung this harness stands on (ADR 0034). Rung 1 is "on by command" with
+/// the box self-check passed on this host: every piece being on is not enough,
+/// so a harness whose check has not run, or has failed, stays at rung 0. The
+/// floor evidence for that build is held in CI, not read here.
 pub(super) fn rung(
     harness: &str,
     entry: bool,
@@ -22,7 +23,7 @@ pub(super) fn rung(
     if entry && contained_entry::on_by_default(harness) {
         return 3;
     }
-    u8::from(entry && broker_on && host.box_available && self_check != SelfCheck::Failed)
+    u8::from(entry && broker_on && host.box_available && self_check == SelfCheck::Passed)
 }
 
 /// The single thing that stops the next rung.
@@ -45,8 +46,9 @@ pub(super) fn next_step(
             "the box self-check failed on this host; run: hol-guard sandbox off --harness {harness}"
         ),
         SelfCheck::Unrun => {
-            "the box self-check has not run: it runs on the first brokered command of the next \
-session for this harness, so run one command there, then read this report again"
+            "the box self-check has not run, so this stays at rung 0 until it passes: it runs on \
+the first brokered command of the next session for this harness, so run one command there, \
+then read this report again"
                 .into()
         }
         SelfCheck::Passed if rung < 3 => {

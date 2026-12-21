@@ -52,7 +52,8 @@ fn on_turns_entry_and_broker_on_together_and_off_returns_both() {
     assert_eq!(row["contained_entry"], true);
     assert_eq!(row["broker"], true);
     assert_eq!(row["journal"], "ready");
-    assert_eq!(row["rung"], 1);
+    // Every piece on is not rung 1: the box self-check has not passed yet.
+    assert_eq!(row["rung"], 0);
     assert_eq!(row["self_check"], "unrun");
     assert!(row["next"]
         .as_str()
@@ -177,8 +178,97 @@ fn on_and_off_leave_a_line_each_in_the_rung_timeline() {
         .collect();
     assert_eq!(
         rungs,
-        vec![("codex".to_owned(), 1), ("codex".to_owned(), 0)]
+        vec![("codex".to_owned(), 0), ("codex".to_owned(), 0)]
     );
+}
+
+fn self_check_record(home: &Path, name: &str, checked_at: u64, passed: bool) {
+    let directory = home.join("egress-broker/self-check");
+    std::fs::create_dir_all(&directory).unwrap();
+    let body = serde_json::json!({
+        "schema": "guard-egress-self-check.v1",
+        "checked_at": checked_at,
+        "harness": "codex",
+        "passed": passed,
+        "probes": [],
+    });
+    std::fs::write(directory.join(name), body.to_string()).unwrap();
+}
+
+fn codex_timeline(home: &Path) -> Vec<u8> {
+    crate::rung_timeline::read(home)
+        .into_iter()
+        .filter(|entry| entry.harness == "codex")
+        .map(|entry| entry.rung)
+        .collect()
+}
+
+#[test]
+fn rung_one_needs_the_self_check_and_is_noted_once_it_passes() {
+    let home = tempfile::tempdir().unwrap();
+    run(home.path(), &["on", "--harness", "codex"], true);
+    assert_eq!(codex_timeline(home.path()), vec![0]);
+    // Reading the report before the check passes adds nothing.
+    let (_, report, _) = run(home.path(), &["status", "--harness", "codex"], true);
+    assert_eq!(report["harnesses"][0]["rung"], 0);
+    assert_eq!(codex_timeline(home.path()), vec![0]);
+
+    self_check_record(home.path(), "a.json", 10, true);
+    let (_, report, _) = run(home.path(), &["status", "--harness", "codex"], true);
+    assert_eq!(report["harnesses"][0]["rung"], 1);
+    assert_eq!(codex_timeline(home.path()), vec![0, 1]);
+    // The same rung read again is not noted again.
+    run(home.path(), &["status", "--harness", "codex"], true);
+    assert_eq!(codex_timeline(home.path()), vec![0, 1]);
+
+    // A later failed check takes it back down, which a metrics read also notes.
+    self_check_record(home.path(), "b.json", 20, false);
+    super::note_rungs_for(
+        home.path(),
+        &Host {
+            box_available: true,
+        },
+    );
+    assert_eq!(codex_timeline(home.path()), vec![0, 1, 0]);
+}
+
+#[test]
+fn a_refused_multi_harness_on_reports_one_json_document() {
+    let home = tempfile::tempdir().unwrap();
+    let (code, report, _) = run(
+        home.path(),
+        &["on", "--harness", "codex", "--harness", "omp"],
+        false,
+    );
+    assert_eq!(code, 1);
+    assert_eq!(report["status"], "refused");
+    assert_eq!(report["failed_check"], "sandbox_unavailable");
+    let failures = report["failures"].as_array().unwrap();
+    assert_eq!(failures.len(), 2);
+    assert!(failures
+        .iter()
+        .all(|failure| failure["every_piece_off"] == true));
+    assert_eq!(report["harnesses"].as_array().unwrap().len(), 0);
+}
+
+#[test]
+fn concurrent_switch_commands_keep_each_others_broker_settings() {
+    for _ in 0..25 {
+        let home = tempfile::tempdir().unwrap();
+        std::thread::scope(|scope| {
+            for harness in ["codex", "omp"] {
+                let path = home.path();
+                scope.spawn(move || {
+                    let (code, _, _) = run(path, &["on", "--harness", harness], true);
+                    assert_eq!(code, 0);
+                });
+            }
+        });
+        for harness in ["codex", "omp"] {
+            assert!(broker::enabled(home.path(), harness).is_some());
+            assert!(contained_entry::enabled(Some(home.path()), harness));
+        }
+    }
 }
 
 #[test]

@@ -24,9 +24,16 @@ use super::{per_thousand, query, rung, store_time, Options, Window, SCHEMA};
 use crate::rung_timeline;
 
 pub(crate) const FILE: &str = "metrics-snapshots-v1.jsonl";
+/// The UTC day of the last automatic pass, so a pass that saves nothing is
+/// still not repeated by every read of that day.
+const ATTEMPT_FILE: &str = "metrics-snapshot-attempt-v1.txt";
 
 /// How many finished days back a snapshot run looks.
 const HORIZON_DAYS: i64 = 90;
+/// A receipt is stamped before it waits for the store's write gate, so a
+/// finished day is snapshotted only this long after it ends: later than any
+/// write that was already waiting.
+const FINALIZE_GRACE_MINUTES: i64 = 60;
 /// The most days the file keeps.
 const MAX_DAYS: usize = 3_660;
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
@@ -113,21 +120,19 @@ fn save(home: &Path, held: &Held) -> std::io::Result<()> {
         .map_err(|error| error.error)
 }
 
-/// True when the store still holds every table back to before `since`, and
-/// holds receipts at all: an empty store proves nothing about the day.
+/// True when the store still holds every table back to before `since`. An
+/// empty table proves nothing: a store with no receipts, or whose approvals
+/// maintenance may have emptied, cannot show the day was ever held, so a
+/// retained receipt and a retained resolved ask older than the day are both
+/// needed.
 fn complete(retained: &Retained, since: &str) -> bool {
-    retained
-        .receipts_from
-        .as_deref()
-        .is_some_and(|from| from <= since)
-        && [
-            &retained.asks_pruned_to,
-            &retained.activity_from,
-            &retained.events_from,
-        ]
-        .into_iter()
-        .flatten()
-        .all(|oldest| oldest.as_str() <= since)
+    let reaches = |oldest: &Option<String>| oldest.as_deref().is_some_and(|from| from <= since);
+    reaches(&retained.receipts_from)
+        && reaches(&retained.asks_pruned_to)
+        && [&retained.activity_from, &retained.events_from]
+            .into_iter()
+            .flatten()
+            .all(|oldest| oldest.as_str() <= since)
 }
 
 /// What a snapshot run did.
@@ -167,14 +172,20 @@ pub(super) fn write(db: &Path, home: &Path, now: DateTime<Utc>) -> Result<Writte
             until: store_time(start + Duration::days(1)),
             days: 1,
         };
-        let counts =
-            query::collect_from(&connection, &window).map_err(|_| "guard_store_query_failed")?;
+        // A day ends before its last write may have landed.
+        if start + Duration::days(1) + Duration::minutes(FINALIZE_GRACE_MINUTES) > now {
+            continue;
+        }
+        // The retention check and the counts it certifies come from one
+        // snapshot of the store, so pruning cannot lower a certified day.
+        let (counts, split) = query::collect_with(&connection, &window, |connection| {
+            rung::split(connection, &entries, &window.since, &window.until)
+        })
+        .map_err(|_| "guard_store_query_failed")?;
         if !complete(&counts.retained, &window.since) {
             incomplete += 1;
             continue;
         }
-        let split = rung::split(&connection, &entries, &window.since, &window.until)
-            .map_err(|_| "guard_store_query_failed")?;
         let rows = split
             .into_iter()
             .map(|((harness, rung), (calls, asks))| Row {
@@ -198,16 +209,41 @@ pub(super) fn write(db: &Path, home: &Path, now: DateTime<Utc>) -> Result<Writte
 }
 
 /// Keep the snapshots current as a side effect of reading the report, so no
-/// one has to schedule `--snapshot`: at most one pass a day, none at all once
-/// yesterday is held, and a failure never reaches the report it rode along on.
+/// one has to schedule `--snapshot`: at most one pass a UTC day, whether or
+/// not it saved anything, none once yesterday is held, and none until the
+/// finished day is past its grace. A failure never reaches the report it rode
+/// along on. `--snapshot` stays available to retry.
 pub(super) fn keep(db: &Path, home: &Path, now: DateTime<Utc>) {
+    let today = now.date_naive();
+    let ended = today.and_hms_opt(0, 0, 0).map(|time| time.and_utc());
+    if ended.is_none_or(|ended| now < ended + Duration::minutes(FINALIZE_GRACE_MINUTES)) {
+        return;
+    }
+    let today = today.format("%Y-%m-%d").to_string();
+    let marker = home.join(ATTEMPT_FILE);
+    if std::fs::read_to_string(&marker).is_ok_and(|text| text.trim() == today) {
+        return;
+    }
     let yesterday = (now.date_naive() - Duration::days(1))
         .format("%Y-%m-%d")
         .to_string();
     if read_held(home).contains_key(&yesterday) {
         return;
     }
+    // A home that cannot record the attempt cannot hold a snapshot either.
+    if !note_attempt(home, &today) {
+        return;
+    }
     let _ = write(db, home, now);
+}
+
+fn note_attempt(home: &Path, day: &str) -> bool {
+    tempfile::NamedTempFile::new_in(home)
+        .and_then(|mut file| {
+            writeln!(file, "{day}")?;
+            file.persist(home.join(ATTEMPT_FILE)).map_err(|e| e.error)
+        })
+        .is_ok()
 }
 
 /// The report for `window` read from the days held under `home`. The window

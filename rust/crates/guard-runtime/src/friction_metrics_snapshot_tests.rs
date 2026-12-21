@@ -48,7 +48,17 @@ fn ask(c: &Connection, id: &str, at: &str) {
     .expect("ask");
 }
 
-/// A store whose oldest receipt is from 2025-12-01 and that holds two calls
+fn resolved_ask(c: &Connection, id: &str, at: &str) {
+    c.execute(
+        "insert into approval_requests (request_id, harness, status, created_at)
+         values (?1, 'harness-a', 'resolved', ?2)",
+        params![id, at],
+    )
+    .expect("resolved ask");
+}
+
+/// A store whose oldest receipt and oldest resolved ask are from 2025-12-01,
+/// and that holds two calls
 /// and one ask on each of 2026-01-03 to 2026-01-09, with the sandbox switched
 /// on for `harness-a` at the start of 2026-01-05.
 fn seeded() -> (tempfile::TempDir, std::path::PathBuf) {
@@ -56,6 +66,7 @@ fn seeded() -> (tempfile::TempDir, std::path::PathBuf) {
     let db = home.path().join("guard.db");
     let c = store(&db);
     call(&c, "old", "2025-12-01T10:00:00.000001+00:00");
+    resolved_ask(&c, "old-ask", "2025-12-01T10:00:00.000001+00:00");
     for day in 3..=9 {
         let at = format!("2026-01-{day:02}T10:00:00.000001+00:00");
         call(&c, &format!("c{day}a"), &at);
@@ -200,4 +211,88 @@ fn a_named_store_is_never_merged_into_the_guard_home_history() {
     let said: Value = serde_json::from_slice(&out).expect("json");
     assert_eq!(said["code"], "snapshot_reads_the_guard_home_store");
     assert!(read_held(home.path()).is_empty());
+}
+
+#[test]
+fn an_empty_approvals_table_does_not_certify_a_day() {
+    let (home, db) = seeded();
+    // Maintenance emptied the resolved asks while older receipts remain.
+    Connection::open(&db)
+        .expect("open")
+        .execute(
+            "delete from approval_requests where status != 'pending'",
+            [],
+        )
+        .expect("prune asks");
+    let done = write(&db, home.path(), now()).expect("write");
+    assert_eq!((done.written, done.held), (0, 0));
+    assert!(read_held(home.path()).is_empty());
+}
+
+#[test]
+fn a_day_is_snapshotted_only_after_its_grace_has_passed() {
+    let (home, db) = seeded();
+    let just_after_midnight = Utc.with_ymd_and_hms(2026, 1, 10, 0, 30, 0).unwrap();
+    write(&db, home.path(), just_after_midnight).expect("write");
+    let held = read_held(home.path());
+    assert!(held.contains_key("2026-01-08"));
+    assert!(!held.contains_key("2026-01-09"));
+    keep(&db, home.path(), just_after_midnight);
+    assert!(!home.path().join(super::ATTEMPT_FILE).exists());
+    write(&db, home.path(), now()).expect("write later");
+    assert!(read_held(home.path()).contains_key("2026-01-09"));
+}
+
+#[test]
+fn a_pass_that_saves_nothing_is_not_repeated_the_same_day() {
+    let home = tempfile::tempdir().expect("home");
+    let db = home.path().join("guard.db");
+    let c = store(&db);
+    // Only today's calls: no finished day can be certified.
+    call(&c, "today", "2026-01-10T10:00:00.000001+00:00");
+    keep(&db, home.path(), now());
+    assert!(read_held(home.path()).is_empty());
+    // History that would now certify the days arrives, but the day's pass is spent.
+    call(&c, "old", "2025-12-01T10:00:00.000001+00:00");
+    resolved_ask(&c, "old-ask", "2025-12-01T10:00:00.000001+00:00");
+    keep(&db, home.path(), now());
+    assert!(read_held(home.path()).is_empty());
+    // The next day tries again, and `--snapshot` can always retry.
+    keep(&db, home.path(), now() + chrono::Duration::days(1));
+    assert!(!read_held(home.path()).is_empty());
+}
+
+#[test]
+fn the_counts_and_the_retention_check_read_one_snapshot_of_the_store() {
+    let (_home, db) = seeded();
+    // The Guard store is in WAL mode, where a reader keeps its snapshot while a
+    // writer commits.
+    Connection::open(&db)
+        .expect("open")
+        .pragma_update(None, "journal_mode", "wal")
+        .expect("wal");
+    let connection = Connection::open(&db).expect("open");
+    let window = Window {
+        since: "2026-01-05T00:00:00.000000+00:00".to_owned(),
+        until: "2026-01-06T00:00:00.000000+00:00".to_owned(),
+        days: 1,
+    };
+    // A change committed after the counts were read cannot show up in `extra`.
+    let (counts, later) = super::query::collect_with(&connection, &window, |c| {
+        Connection::open(&db)
+            .expect("writer")
+            .execute("delete from native_hook_decision_receipts", [])
+            .expect("prune");
+        c.query_row(
+            "select count(*) from native_hook_decision_receipts",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+    })
+    .expect("collect");
+    assert_eq!(
+        counts.retained.receipts_from.as_deref().map(|t| &t[..10]),
+        Some("2025-12-01")
+    );
+    assert_eq!(later, 15);
 }

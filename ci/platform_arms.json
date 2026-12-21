@@ -3357,7 +3357,7 @@
   {
    "verdict": "windows-unsupported",
    "note": "The undo journal is Unix only, so off Unix the switch cannot confirm a journal and reports the undo_journal_unavailable check as failed. The box check refuses those hosts first, so the switch never turns anything on there. The sandbox switch tests are Unix only for the same reason.",
-   "file": "rust/crates/guard-runtime/src/sandbox_switch_cli.rs",
+   "file": "rust/crates/guard-runtime/src/sandbox_switch_gates.rs",
    "item": "fn journal_opens(_home: &Path) -> bool",
    "cfg": "not(unix)",
    "body": "a454fd70f14d"
