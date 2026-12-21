@@ -61,25 +61,29 @@ use regex::RegexSet;
 use super::{invalid, protected_patterns};
 use crate::contained_stage_clock::{self as clock, Stage};
 use crate::restricted_command::RestrictedPytestError;
+use crate::restricted_pytest::WORKSPACE_SEARCH_REASON_CODES;
 
 /// Reason code for a protected file whose other names could not all be found.
-pub(super) const LINKED_PROTECTED_REASON_CODE: &str = "workspace_contained_protected_file_linked";
+pub(super) const LINKED_PROTECTED_REASON_CODE: &str = WORKSPACE_SEARCH_REASON_CODES[0];
 /// Reason code for a workspace too large to search.
-pub(super) const LINK_CHECK_BUDGET_REASON_CODE: &str = "workspace_contained_link_check_budget";
+pub(super) const LINK_CHECK_BUDGET_REASON_CODE: &str = WORKSPACE_SEARCH_REASON_CODES[1];
 /// The most directory entries one root's search reads.
-const MAX_ENTRIES: usize = 250_000;
-/// The longest one root's search may take.
-const MAX_WALK: Duration = Duration::from_millis(1_500);
+const MAX_ENTRIES: usize = 600_000;
+/// The longest one root's search may take. The run waits for it, not the hook,
+/// and an ordinary repository finishes long before. A repository with a few
+/// hundred thousand entries on a busy machine needs several seconds, and
+/// refusing it sends every command there back to review.
+const MAX_WALK: Duration = Duration::from_millis(8_000);
 /// Reason code for a workspace with more credential-named files than the box
 /// withholds by name.
-pub(super) const CREDENTIAL_NAMES_REASON_CODE: &str = "workspace_contained_credential_names_budget";
+pub(super) const CREDENTIAL_NAMES_REASON_CODE: &str = WORKSPACE_SEARCH_REASON_CODES[2];
 /// The most other names the box withholds.
 const MAX_ALIASES: usize = 64;
 /// The most credential-named files the box withholds by name.
 const MAX_CREDENTIAL_NAMES: usize = 256;
 /// Reason code for a workspace with more files linked from outside it than
 /// the box withholds by name.
-pub(super) const MULTI_LINK_REASON_CODE: &str = "workspace_contained_multi_link_budget";
+pub(super) const MULTI_LINK_REASON_CODE: &str = WORKSPACE_SEARCH_REASON_CODES[3];
 /// The most names of files linked from outside the roots the box withholds.
 const MAX_UNACCOUNTED: usize = 256;
 /// A stand-in root, so the root-anchored protected patterns compile without

@@ -141,7 +141,7 @@ const PLAN_FIELDS: [&str; 20] = [
     "capabilities",
 ];
 /// The reasons a restricted-execution operation may fail with by name.
-const NATIVE_REASONS: [&str; 18] = [
+const NATIVE_REASONS: [&str; 22] = [
     "node_test_restricted_invalid_command",
     "node_test_restricted_sandbox_unavailable",
     "vitest_restricted_invalid_command",
@@ -160,6 +160,10 @@ const NATIVE_REASONS: [&str; 18] = [
     "node_build_invalid_output",
     "package_test_invalid_command",
     "workspace_contained_write_denied",
+    guard_command::restricted_pytest::WORKSPACE_SEARCH_REASON_CODES[0],
+    guard_command::restricted_pytest::WORKSPACE_SEARCH_REASON_CODES[1],
+    guard_command::restricted_pytest::WORKSPACE_SEARCH_REASON_CODES[2],
+    guard_command::restricted_pytest::WORKSPACE_SEARCH_REASON_CODES[3],
 ];
 const MAX_NATIVE_MESSAGE_CHARACTERS: usize = 4096;
 /// Preparing a run indexes the trees it may read; on a loaded host that can

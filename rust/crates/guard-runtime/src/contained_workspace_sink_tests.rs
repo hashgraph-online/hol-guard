@@ -538,3 +538,16 @@ fn an_overlay_root_holds_only_the_layers_its_run_needs() {
     drop(linked);
     assert!(!path.exists());
 }
+
+/// A refused workspace search must name itself. Reported as `invalid_reply` it
+/// reads as a broken runtime, and nobody can tell what to change.
+#[test]
+fn a_refused_workspace_search_keeps_its_reason() {
+    for reason in guard_command::restricted_pytest::WORKSPACE_SEARCH_REASON_CODES {
+        let reply = serde_json::json!({"reason_code": reason, "message": "not run"});
+        assert_eq!(
+            super::envelope(reply),
+            Err(super::Failure::new(reason, "not run".to_owned())),
+        );
+    }
+}

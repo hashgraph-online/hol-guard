@@ -23,6 +23,16 @@ pub const PYTEST_INVALID_COMMAND_REASON_CODE: &str = "pytest_restricted_invalid_
 pub const PYTEST_INVALID_WORKSPACE_REASON_CODE: &str = "pytest_restricted_invalid_workspace";
 pub const PYTEST_EXTERNAL_PYTHONPATH_REASON_CODE: &str = "pytest_restricted_external_pythonpath";
 
+/// Refusals of the search for protected files that composes a workspace box,
+/// in the order the constants below name them. A sink that forwards a plan's
+/// refusal must pass each through, or the reason is lost.
+pub const WORKSPACE_SEARCH_REASON_CODES: [&str; 4] = [
+    "workspace_contained_protected_file_linked",
+    "workspace_contained_link_check_budget",
+    "workspace_contained_credential_names_budget",
+    "workspace_contained_multi_link_budget",
+];
+
 /// `RestrictedPytestBackend` (:37).
 pub type RestrictedPytestBackend = &'static str;
 
