@@ -164,8 +164,9 @@ pub(crate) fn drain(
     }) {
         // A legacy page cannot acknowledge partial discovery or take over a
         // native activity refused earlier in this sequence. Let the resident
-        // retry it before issuing a cursor.
-        return Err(UNHANDLED.to_owned());
+        // retry it before issuing a cursor, but still surface an observed
+        // store fault so the legacy writer client can recover it.
+        return blocked_legacy_page(queue, store_fatal);
     }
     drop(recording);
     let sequences: Vec<u64> = paged.iter().map(|paged| paged.seq).collect();
@@ -184,6 +185,30 @@ pub(crate) fn drain(
     )?;
     queue.note_page_issued(peeked.through)?;
     Ok(encoded)
+}
+
+/// A health-only wire page cannot acknowledge any evidence. Older readers
+/// accept an empty record list and absent cursor, report the fatal, and stop
+/// this wake; the resident retains every unfinished record for another poll.
+fn blocked_legacy_page(
+    queue: &DirectEvidenceQueue,
+    store_fatal: Option<Value>,
+) -> Result<Vec<u8>, String> {
+    if !store_fatal.as_ref().is_some_and(Value::is_object) {
+        return Err(UNHANDLED.to_owned());
+    }
+    encode(
+        json!({
+            "schema": "guard-hook-direct-evidence.v1",
+            "epoch": queue.epoch,
+            "records": [],
+            "sequences": [],
+            "remaining": queue.pending_len(),
+            "through": null,
+            "counters": queue.counters.snapshot(),
+        }),
+        store_fatal,
+    )
 }
 
 fn acknowledge<'a>(
