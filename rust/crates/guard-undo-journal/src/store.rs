@@ -27,7 +27,7 @@ use crate::{unavailable, JournalError, Result};
 
 const RECORD: &str = "record.json";
 const BLOBS: &str = "blobs";
-const STAGING_PREFIX: &str = ".staging-";
+pub(crate) const STAGING_PREFIX: &str = ".staging-";
 const LOCK: &str = "lock";
 const RESTORE_LOCK: &str = "restore.lock";
 const RECORD_SCRATCH: &str = ".record.json.new";
@@ -248,13 +248,6 @@ impl Journal {
         }))
     }
 
-    /// The blob file of a kept regular file.
-    pub(crate) fn blob(&self, digest: &str, call: &str, blob: &str) -> Option<PathBuf> {
-        let plain = !blob.is_empty() && blob.bytes().all(|byte| byte.is_ascii_digit());
-        (plain && is_digest(digest) && is_call_id(call))
-            .then(|| self.sessions.join(digest).join(call).join(BLOBS).join(blob))
-    }
-
     pub(crate) fn remove_call(&self, digest: &str, call: &str) -> Result<()> {
         if !is_digest(digest) || !is_call_id(call) {
             return Err(JournalError::Unavailable("cannot remove a call record"));
@@ -380,11 +373,7 @@ impl CallWriter {
         if self.record.entries.is_empty() {
             if self.published {
                 self.committed = true;
-                fs::remove_dir_all(&self.done)
-                    .map_err(unavailable("cannot remove a call record"))?;
-                if let Some(session) = self.done.parent() {
-                    let _ = fs::remove_dir(session);
-                }
+                self.discard_dir(&self.done);
             }
             return Ok(None);
         }
@@ -412,9 +401,10 @@ impl CallWriter {
         } else {
             &self.staging
         };
-        fs::remove_dir_all(dir).map_err(unavailable("cannot remove a call record"))?;
-        if let Some(session) = self.done.parent() {
-            let _ = fs::remove_dir(session);
+        let dir = dir.clone();
+        self.discard_dir(&dir);
+        if dir.exists() {
+            return Err(JournalError::Unavailable("cannot remove a call record"));
         }
         Ok(())
     }
@@ -491,6 +481,10 @@ pub(crate) fn now_secs() -> u64 {
 
 #[path = "store_view.rs"]
 mod view;
+
+#[path = "store_trees.rs"]
+mod kept_trees;
+pub(crate) use kept_trees::BlobRef;
 
 #[cfg(test)]
 #[path = "store_tests.rs"]

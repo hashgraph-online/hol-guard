@@ -142,6 +142,18 @@ impl<'a> Capture<'a> {
         Ok(())
     }
 
+    pub(crate) fn check_time(&self) -> Result<()> {
+        if self.started.elapsed() > self.budget.time {
+            return Err(JournalError::OverBudget(Limit::Time));
+        }
+        Ok(())
+    }
+
+    /// Whether files can be cloned into the journal, not copied.
+    pub(crate) fn clones(&self) -> bool {
+        self.clones
+    }
+
     pub(crate) fn rebuildable_ancestor(&self, parts: &[&[u8]]) -> bool {
         if !self.exclusions {
             return false;
