@@ -968,6 +968,8 @@ jobs:
           uv pip install --python .venv/bin/python --no-deps --force-reinstall native-dist/*.whl
           source scripts/ci/native-proof-environment.sh
           .venv/bin/python ci/native_runtime/probe_native_default_auto.py --json native-default-auto.json
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY=1 .venv/bin/python -I ci/native_runtime/probe_installed_evidence_lifecycle.py \
+            native-dist/*.whl --expected-source-sha "$(git rev-parse HEAD)"
           .venv/bin/python ci/native_runtime/probe_installed_pi_output.py --json installed-pi-output.json
           .venv/bin/python -I ci/native_runtime/probe_installed_native_extensions.py --release-assets installed-bundle-assets --json installed-native-extensions.json
           .venv/bin/python -I ci/native_runtime/probe_installed_native_prompt.py --expected-source-sha "$(git rev-parse HEAD)" --json installed-native-prompt.json
@@ -1442,6 +1444,8 @@ jobs:
         run: |
           source scripts/ci/native-proof-environment.sh
           .venv/bin/python ci/native_runtime/probe_native_default_auto.py --json native-default-auto.json
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY=1 .venv/bin/python -I ci/native_runtime/probe_installed_evidence_lifecycle.py \
+            native-dist/*.whl --expected-source-sha "$(git rev-parse HEAD)"
       - name: Prove installed Pi bridge
         if: matrix.proof == 'pi'
         run: |

@@ -4176,7 +4176,7 @@ function NetworkWorkspace(props) {
   const selectedNetwork = statusUnavailable ? void 0 : savedNetwork;
   function tabRef(value) {
     if (value === "context") return contextTab;
-    if (value === "swarm" && selectedNetwork) return focusNetworkName;
+    if (value === "swarm" && selectedNetwork && activeTab === value) return focusNetworkName;
     return void 0;
   }
   const defaultTab = routeNetworkId ? "swarm" : props.enrollmentAgent !== void 0 && route === "/clusters" ? "agents" : "activity";
