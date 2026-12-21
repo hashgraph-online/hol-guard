@@ -74,6 +74,18 @@ pub(super) fn respond(
             crate::agent_network_local::status(config.guard_home(), local_dashboard);
         return Some((status, body, caller.cors_origin, true));
     }
+    if request.path == "/v1/agent-network/audit" {
+        let proof = !hosted
+            && local.is_some_and(|addr| addr.ip().is_loopback())
+            && super::session_allows(request, &config.token, caller.cors_origin.as_deref())
+            && query_value(request.query, "proof")
+                .ok()
+                .flatten()
+                .as_deref()
+                == Some("1");
+        let (status, body) = crate::agent_network_local::list_audit(config.guard_home(), proof);
+        return Some((status, body, caller.cors_origin, true));
+    }
     if request.path == "/v1/agent-network/membership-updates" {
         let network_id = query_value(request.query, "network_id")
             .ok()
@@ -248,10 +260,6 @@ pub(super) fn route(
         }
         "/v1/agent-network/agents" => {
             let (status, body) = crate::agent_network_local::list_agents(config.guard_home());
-            Some((status, body))
-        }
-        "/v1/agent-network/audit" => {
-            let (status, body) = crate::agent_network_local::list_audit(config.guard_home());
             Some((status, body))
         }
         "/v1/agent-network/recovery" => {

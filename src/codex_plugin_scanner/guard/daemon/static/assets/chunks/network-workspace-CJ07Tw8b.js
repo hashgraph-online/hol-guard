@@ -62,7 +62,7 @@ function sectionCopy(tab, inNetwork) {
     return ["Work requests", detail];
   }
   if (tab === "policies") return ["Admission policy", "Choose who may join, what may be shared, and which actions require approval."];
-  return ["Local audit", "Receipts contain decisions and digests without conversation content."];
+  return ["Decisions on this device", "History covers all your Clusters on this device. Matching references identify the same encrypted item. Message contents stay private."];
 }
 function ambiguousLabels(labels2) {
   const key = (label2) => label2.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
@@ -1241,6 +1241,7 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, network, dev
     ...detected ?? [],
     ...projects?.map((p) => p.app) ?? []
   ].map(normalizeHarnessSlug).filter(isConnectableAppHarness));
+  if (!attached.has(manual)) choices.delete(manual);
   const others = SUPPORTED_APP_SLUGS.filter((app) => !choices.has(app));
   const selected = others.find((app) => app === manual) ?? "";
   async function add(app, name) {
@@ -4568,20 +4569,8 @@ function NetworkWorkspace(props) {
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4 space-y-3", children: rosterState === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Loading agents…" }) : rosterState !== "ready" ? null : roster.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: routeNetworkId ? "No agents in this Cluster yet." : "No agents on this device yet." }) : roster.map((agent) => /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkAgentRecord, { agent, change: changeAgent, cluster: clusterNames.get(agent.network_id) }, JSON.stringify([agent.network_id, agent.agent_id, agent.fingerprint_prefix, agent.state]))) })
     ] }) : null,
-    activeTab === "audit" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-6", "aria-live": "polite", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "space-y-3", children: audit.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: "No local Cluster audit events yet." }) : audit.map((event) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-slate-200 p-4", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-medium text-brand-dark", children: [
-          event.action,
-          " · ",
-          event.outcome
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-xs text-slate-500", children: [
-          "Target digest ",
-          event.target_digest.slice(0, 12),
-          "… · ",
-          event.at
-        ] })
-      ] }, event.event_id)) }),
+    activeTab === "audit" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-4 sm:p-6", "aria-live": "polite", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ClusterHistory, { items: audit }),
       recovery?.required ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-medium text-amber-900", children: "Local Cluster recovery is required." }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-amber-800", children: "Verify the encrypted state before resuming member activity." }),
@@ -4593,6 +4582,46 @@ function NetworkWorkspace(props) {
       ] }) : null
     ] }) : null,
     !firstUse && !showMembershipFirst && membership
+  ] });
+}
+const decisionLabels = /* @__PURE__ */ new Map([
+  ["context_send:approved", "Approved for sending"],
+  ["context_send:cancelled", "Cancelled before sending"],
+  ["context_review:admitted", "Accepted into a project"],
+  ["context_review:rejected", "Declined"],
+  ["context_review:reported", "Reported"],
+  ["local_app_added:local", "Added an app on this device"],
+  ["network_joined:joined", "Joined a Cluster"],
+  ["member_reviewed:revoked", "Removed an agent"],
+  ["member_reviewed:paired", "Paired an agent"],
+  ["member_reviewed:paused", "Paused an agent"],
+  ["runtime_registered:pending_pairing", "Registered an agent for pairing"],
+  ["recovery_acknowledged:ready", "Acknowledged recovery"]
+]);
+function ClusterHistory({ items }) {
+  const [limit, setLimit] = reactExports.useState(25);
+  if (!items.length) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "No local Cluster audit events yet." });
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { className: "divide-y divide-slate-200 text-sm", children: items.slice(-limit).reverse().map((event, index) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "py-3 first:pt-0", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap justify-between gap-x-4 gap-y-1", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-medium text-brand-dark", children: decisionLabels.get(event.action + ":" + event.outcome) ?? "Cluster update" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("time", { className: "text-slate-600", dateTime: event.at, children: new Date(event.at).toLocaleString() })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-1 text-slate-600", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer py-1", children: [
+          "Reference ",
+          event.target_digest.slice(0, 12),
+          "…"
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "block break-all", children: event.target_digest }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "break-all", children: [
+          event.action,
+          " · ",
+          event.outcome
+        ] })
+      ] })
+    ] }, event.event_id + index)) }),
+    items.length > limit && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setLimit(limit + 25), children: "Show older decisions" })
   ] });
 }
 export {

@@ -4,6 +4,56 @@ import { defaultSettingsPayload, freeStateSnapshot } from "./fixture-states";
 import { enrollFixture, openNetwork, runtimeId } from "./network-enrollment-fixtures";
 import { PROTECTION_CHECK_IDS } from "../src/protection-health";
 
+test("a late app scan preserves the selected app and keyboard focus", async ({ page }) => {
+  await openNetwork(page);
+  const device = "device:" + "a".repeat(64);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 1,
+    local_networks: [{ network_id: "alpha", display_name: "Labs", mls_epoch: 1, device_enrollment_ref: device }],
+  } }));
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/v1/swarm", async route => {
+    await delayed;
+    await route.fulfill({ json: {
+      schema: "guard-swarm-snapshot.v1", epoch: "one", observed_at_ms: 1, agents: [],
+      adapters: ["codex", "cursor"].map(id => ({ id, label: id, installed: true, launch_supported: true, detail: "" })),
+      discovery: { state: "ready", limited: false, detail: "" },
+    } });
+  });
+  await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
+  await page.getByRole("button", { name: "Add an agent" }).click();
+  const choice = page.getByRole("combobox", { name: /Choose your app|Add another app/ });
+  await choice.selectOption("codex");
+  const add = page.getByRole("button", { name: "Add Codex", exact: true });
+  await add.focus();
+  release();
+  await expect(page.getByRole("button", { name: "Add Cursor", exact: true })).toBeVisible();
+  await expect(choice).toHaveValue("codex");
+  await expect(add).toBeFocused();
+});
+
+test("device history shows recent decisions first and reveals full references on demand", async ({ page }) => {
+  const { openTab } = await openNetwork(page);
+  const items = Array.from({ length: 26 }, (_, i) => ({
+    event_id: String(i), at: "2026-01-01T01:00:00Z", target_digest: "a".repeat(64),
+    action: "context_send", outcome: i ? "cancelled" : "approved",
+  }));
+  await page.route("**/agent-network/audit", route => route.fulfill({ json: { items, recovery_required: false } }));
+  await openTab("Audit");
+  await expect(page.getByText("Cancelled before sending")).toHaveCount(25);
+  await expect(page.getByText("Approved for sending")).toHaveCount(0);
+  await page.getByRole("button", { name: "Show older decisions" }).press("Enter");
+  const oldest = page.getByRole("listitem").filter({ hasText: "Approved for sending" });
+  await expect(oldest.locator("code")).toBeHidden();
+  await oldest.locator("summary").press("Enter");
+  await expect(oldest.locator("code")).toHaveText("a".repeat(64));
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 812 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+});
+
 test("device selection and removal stay scoped when session discovery is unavailable", async ({ page }) => {
   const { openTab } = await openNetwork(page);
   const networks = ["Design", "Research"].map((display_name, i) => ({

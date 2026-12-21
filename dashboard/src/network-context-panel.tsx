@@ -66,6 +66,9 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, netwo
     .filter(a => a.network_id === network && a.state === "local").map(a => a.provider));
   const choices = new Set([...attached, ...apps?.map(a => a.harness) ?? [], ...detected ?? [],
     ...projects?.map(p => p.app) ?? []].map(normalizeHarnessSlug).filter(isConnectableAppHarness));
+  // Discovery can finish while someone is choosing an app. Keep their
+  // selection and the focused Add button until the roster confirms it.
+  if (!attached.has(manual)) choices.delete(manual);
   const others = SUPPORTED_APP_SLUGS.filter(app => !choices.has(app));
   const selected = others.find(app => app === manual) ?? "";
   async function add(app: string, name: string) {

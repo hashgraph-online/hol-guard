@@ -497,7 +497,46 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       <input aria-label="Agent id" placeholder="Agent id" value={agentForm.agent_id} onChange={(event) => setAgentForm((form) => ({ ...form, agent_id: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Display name" placeholder="Display name" value={agentForm.display_name} onChange={(event) => setAgentForm((form) => ({ ...form, display_name: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Provider" placeholder="Provider" value={agentForm.provider} onChange={(event) => setAgentForm((form) => ({ ...form, provider: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Fingerprint sha256" placeholder="Fingerprint SHA-256" value={agentForm.fingerprint_sha256} onChange={(event) => setAgentForm((form) => ({ ...form, fingerprint_sha256: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Capability digest" placeholder="Capability digest" value={agentForm.capability_digest} onChange={(event) => setAgentForm((form) => ({ ...form, capability_digest: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Public key" placeholder="Public key, base64url" value={agentForm.public_key} onChange={(event) => setAgentForm((form) => ({ ...form, public_key: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><div className="sm:col-span-2 flex justify-end"><ActionButton disabled={!canRegister || Object.values(agentForm).some((value) => !value.trim())} onClick={pairAgent}>{pairing ? "Registering…" : "Register securely"}</ActionButton></div></fieldset> : null}</div><div className="mt-4 space-y-3">{rosterState === 'loading' ? <p role="status">Loading agents…</p> : rosterState !== 'ready' ? null : roster.length === 0 ? <p className="text-sm text-slate-500">{routeNetworkId ? "No agents in this Cluster yet." : "No agents on this device yet."}</p> : roster.map(agent => (
         <NetworkAgentRecord key={JSON.stringify([agent.network_id, agent.agent_id, agent.fingerprint_prefix, agent.state])} agent={agent} change={changeAgent} cluster={clusterNames.get(agent.network_id)} />
       ))}</div></section> : null}
-    {activeTab === 'audit' ? <section className="rounded-2xl border border-brand-dark/10 bg-white p-6" aria-live="polite"><div className="space-y-3">{audit.length === 0 ? <p className="text-sm text-slate-500">No local Cluster audit events yet.</p> : audit.map((event) => <div key={event.event_id} className="rounded-xl border border-slate-200 p-4"><p className="font-medium text-brand-dark">{event.action} · {event.outcome}</p><p className="mt-1 text-xs text-slate-500">Target digest {event.target_digest.slice(0, 12)}… · {event.at}</p></div>)}</div>{recovery?.required ? <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4"><p className="font-medium text-amber-900">Local Cluster recovery is required.</p><p className="mt-1 text-sm text-amber-800">Verify the encrypted state before resuming member activity.</p><ActionButton variant="quiet" onClick={() => void acknowledgeAgentNetworkRecovery().then(value => { collectionRequests.current.recovery++; setRecovery(value); refreshNetworkStatus(); })}>Acknowledge recovery</ActionButton></div> : null}</section> : null}
+    {activeTab === 'audit' ? <section className="rounded-2xl border border-brand-dark/10 bg-white p-4 sm:p-6" aria-live="polite">
+      <ClusterHistory items={audit} />
+      {recovery?.required ? <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4"><p className="font-medium text-amber-900">Local Cluster recovery is required.</p><p className="mt-1 text-sm text-amber-800">Verify the encrypted state before resuming member activity.</p><ActionButton variant="quiet" onClick={() => void acknowledgeAgentNetworkRecovery().then(value => { collectionRequests.current.recovery++; setRecovery(value); refreshNetworkStatus(); })}>Acknowledge recovery</ActionButton></div> : null}</section> : null}
     {!firstUse && !showMembershipFirst && membership}
   </div>;
+}
+
+const decisionLabels = new Map([
+  ["context_send:approved", "Approved for sending"],
+  ["context_send:cancelled", "Cancelled before sending"],
+  ["context_review:admitted", "Accepted into a project"],
+  ["context_review:rejected", "Declined"],
+  ["context_review:reported", "Reported"],
+  ["local_app_added:local", "Added an app on this device"],
+  ["network_joined:joined", "Joined a Cluster"],
+  ["member_reviewed:revoked", "Removed an agent"],
+  ["member_reviewed:paired", "Paired an agent"],
+  ["member_reviewed:paused", "Paused an agent"],
+  ["runtime_registered:pending_pairing", "Registered an agent for pairing"],
+  ["recovery_acknowledged:ready", "Acknowledged recovery"],
+]);
+
+function ClusterHistory({ items }: { items: AgentNetworkAuditRecord[] }) {
+  const [limit, setLimit] = useState(25);
+  if (!items.length) return <p className="text-sm text-slate-600">No local Cluster audit events yet.</p>;
+  return <>
+    <ol className="divide-y divide-slate-200 text-sm">
+      {items.slice(-limit).reverse().map((event, index) =>
+        <li key={event.event_id + index} className="py-3 first:pt-0">
+          <div className="flex flex-wrap justify-between gap-x-4 gap-y-1">
+            <strong className="font-medium text-brand-dark">{decisionLabels.get(event.action + ":" + event.outcome) ?? "Cluster update"}</strong>
+            <time className="text-slate-600" dateTime={event.at}>{new Date(event.at).toLocaleString()}</time>
+          </div>
+          <details className="mt-1 text-slate-600">
+            <summary className="cursor-pointer py-1">Reference {event.target_digest.slice(0, 12)}…</summary>
+            <code className="block break-all">{event.target_digest}</code>
+            <p className="break-all">{event.action} · {event.outcome}</p>
+          </details>
+        </li>)}
+    </ol>
+    {items.length > limit && <ActionButton variant="quiet" onClick={() => setLimit(limit + 25)}>Show older decisions</ActionButton>}
+  </>;
 }
