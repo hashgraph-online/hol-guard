@@ -64,8 +64,9 @@ fn a_sealed_snapshot_leaves_the_object_store_out_of_its_budget() {
         .marks
         .contains_key(b".git/refs/heads/main".as_slice()));
     assert!(snapshot.marks.contains_key(b".git/objects/info".as_slice()));
+    assert!(snapshot.marks.contains_key(b".git/objects/a0".as_slice()));
     for left_out in [
-        ".git/objects/a0",
+        ".git/objects/a0/00000000000000000000000000000000000000",
         ".git/objects/pack/pack-0123abcd.pack",
         ".git/refs/remotes",
         ".git/logs/refs/remotes",
@@ -115,6 +116,61 @@ fn a_sealed_run_that_adds_objects_records_only_the_refs_it_moved() {
 }
 
 #[test]
+fn a_sealed_run_that_changes_what_the_seal_does_not_cover_is_undone() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let git = root.path().join(".git");
+    repository(&git, 2);
+    fs::write(git.join("objects/a0/notes.txt"), "notes\n").unwrap();
+    fs::set_permissions(git.join("objects/a0"), fs::Permissions::from_mode(0o755)).unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let snapshot = Snapshot::take_sealed(writer, Budget::default()).unwrap();
+    // The seal protects the object files, not the directory's mode or an
+    // entry beside them, so the run can change both and a new object too.
+    fs::write(git.join("objects/a0/notes.txt"), "changed\n").unwrap();
+    fs::write(git.join("objects/a0/11"), "blob").unwrap();
+    fs::set_permissions(git.join("objects/a0"), fs::Permissions::from_mode(0o705)).unwrap();
+    let call = snapshot.settle().unwrap().unwrap();
+    let paths = kept(&journal, &call);
+    assert!(paths.contains(&".git/objects/a0".to_owned()), "{paths:?}");
+    assert!(paths.contains(&".git/objects/a0/notes.txt".to_owned()));
+    assert!(paths.iter().all(|path| !path.ends_with("/11")));
+    restore(&journal, &Selection::Call(call), Budget::default()).unwrap();
+    let mode = fs::metadata(git.join("objects/a0"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o755);
+    assert_eq!(
+        fs::read_to_string(git.join("objects/a0/notes.txt")).unwrap(),
+        "notes\n"
+    );
+    assert!(git.join("objects/a0/11").exists());
+}
+
+#[test]
+fn a_sealed_run_that_deletes_an_unsealed_entry_in_an_object_directory_gets_it_back() {
+    let home = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let git = root.path().join(".git");
+    repository(&git, 1);
+    fs::write(git.join("objects/a0/notes.txt"), "notes\n").unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let snapshot = Snapshot::take_sealed(writer, Budget::default()).unwrap();
+    fs::remove_file(git.join("objects/a0/notes.txt")).unwrap();
+    let call = snapshot.settle().unwrap().unwrap();
+    assert_eq!(kept(&journal, &call), [".git/objects/a0/notes.txt"]);
+    restore(&journal, &Selection::Call(call), Budget::default()).unwrap();
+    assert_eq!(
+        fs::read_to_string(git.join("objects/a0/notes.txt")).unwrap(),
+        "notes\n"
+    );
+}
+
+#[test]
 fn a_sealed_snapshot_keeps_a_nested_repository_whole() {
     let home = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
@@ -126,6 +182,9 @@ fn a_sealed_snapshot_keeps_a_nested_repository_whole() {
     assert!(snapshot
         .marks
         .contains_key(b"vendor/lib/.git/objects/a0".as_slice()));
+    assert!(snapshot.marks.contains_key(
+        b"vendor/lib/.git/objects/a0/00000000000000000000000000000000000000".as_slice()
+    ));
 }
 
 #[test]

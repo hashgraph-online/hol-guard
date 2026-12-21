@@ -32,6 +32,7 @@ _PROBE_FEATURE = "native-sqlite-store-probe-v1"
 _RECOVERY_FEATURE = "native-sqlite-store-recovery-v1"
 _RECOVERY_SCHEMA_FEATURE = "native-sqlite-store-recovery-schema-v1"
 _EVIDENCE_RECOVERY_FEATURE = "native-sqlite-evidence-recovery-v1"
+_EVIDENCE_RECOVERY_SCRATCH_FEATURE = "native-sqlite-evidence-recovery-scratch-v1"
 _PROBE_TIMEOUT_SECONDS = 10.0
 _PROBE_STATES: dict[object, SQLiteStoreProbe] = {state: state for state in ("fatal", "healthy", "io", "unknown")}
 
@@ -225,6 +226,7 @@ def recover_sqlite_evidence_notice(
             if _EVIDENCE_RECOVERY_FEATURE not in features:
                 return None
             selected = True
+            native_staging = _EVIDENCE_RECOVERY_SCRATCH_FEATURE in features
             staged = None
             with sqlite_operation_deadline(deadline):
                 if sqlite_connect_timeout_seconds() <= 0:
@@ -232,20 +234,21 @@ def recover_sqlite_evidence_notice(
                 try:
                     with hold_storage_gate(home, exclusive=False):
                         close_idle_store_connections(path)
-                        # Keep the scratch directory owned by the caller across a helper timeout.
-                        with suppress(OSError):
-                            directory = stack.enter_context(TemporaryDirectory(prefix="sqlite-recovery-", dir=home))
-                            staged = str(Path(directory) / "guard.db")
                 except StorageQuarantinePendingError:
                     # An existing journal can resume without spare space for a new stage.
-                    pending_journal = True
+                    pending_journal = not native_staging
                     close_idle_store_connections(path)
+                if not pending_journal:
+                    # The caller cleans up the scratch directory even if it kills the helper.
+                    with suppress(OSError):
+                        directory = stack.enter_context(TemporaryDirectory(prefix="sqlite-recovery-", dir=home))
+                        staged = directory if native_staging else str(Path(directory) / "guard.db")
                 wait = sqlite_connect_timeout_seconds()
             if wait <= 0:
                 return None
             return {
                 "schema": "sqlite-store-probe.v1",
-                "op": "recover_evidence",
+                "op": "recover_evidence_with_scratch" if native_staging else "recover_evidence",
                 "path": str(path),
                 "guard_home": str(home),
                 "staged": staged,
@@ -265,6 +268,7 @@ def recover_sqlite_evidence_notice(
             retry_key = answer.get("store_key")
             if isinstance(retry_key, str) and retry_key and time.monotonic() < deadline:
                 store_key = retry_key
+                pending_journal = False
                 answer = send()
     return selected, answer
 

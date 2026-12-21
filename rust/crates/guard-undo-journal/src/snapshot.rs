@@ -21,9 +21,7 @@
 //! refs out.
 
 use std::collections::{HashMap, HashSet};
-use std::ffi::OsStr;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use nix::sys::stat::FileStat;
@@ -32,7 +30,7 @@ use crate::at::{self, Kind};
 use crate::capture::{list, Capture};
 use crate::catalog::Catalog;
 use crate::git_seal::GitSeal;
-use crate::record::{components, decode, encode, Prior};
+use crate::record::{decode, encode, Prior};
 use crate::store::CallWriter;
 use crate::tree_plan::Plan;
 use crate::trees;
@@ -187,12 +185,14 @@ impl Snapshot {
     ) -> Result<Snapshot> {
         let root = writer.root().to_path_buf();
         let root_fd = at::open_root(&root).map_err(unavailable("cannot open a writable root"))?;
-        let root_ino = nix::sys::stat::fstat(root_fd.as_fd())
-            .map_err(unavailable("cannot open a writable root"))?
-            .st_ino;
+        let root_stat = nix::sys::stat::fstat(root_fd.as_fd())
+            .map_err(unavailable("cannot open a writable root"))?;
         let mut marks = HashMap::new();
         let mut excluded = HashSet::new();
-        let mut plan = Plan::new(root_ino);
+        let mut plan = Plan::new(root_stat.st_ino);
+        if at::mode(&root_stat) & 0o700 != 0o700 {
+            plan.partial(&[]);
+        }
         if scope.is_some() {
             plan.partial(&[]);
         }
@@ -281,10 +281,19 @@ impl Snapshot {
     /// the run changed. `None` when it changed nothing. Settling never holds:
     /// the run has already happened, so an entry this walk cannot judge is
     /// kept. When settling fails, the full snapshot stays published. A walk
-    /// that could not read the whole root keeps the record provisional: what
-    /// it could not judge is still restorable, but not known to be changed.
-    pub fn settle(mut self) -> Result<Option<String>> {
+    /// that could not read the whole root keeps its record provisional,
+    /// including an empty record when every captured entry was judged
+    /// unchanged. An unobserved new path cannot be restored as absent.
+    pub fn settle(self) -> Result<Option<String>> {
         let (now, complete) = self.current();
+        self.settle_against(now, complete)
+    }
+
+    fn settle_against(
+        mut self,
+        now: HashMap<Vec<u8>, Mark>,
+        complete: bool,
+    ) -> Result<Option<String>> {
         if !complete {
             self.writer.keep_provisional();
         }
@@ -323,17 +332,14 @@ impl Snapshot {
             .collect();
         // A tree that stays holds its unchanged files too: they go, so the
         // journal keeps no more than the record counts.
-        let drop_blobs: Vec<PathBuf> = drop_blobs
-            .iter()
-            .map(|blob| self.writer.blob_path(blob))
-            .chain(unchanged_in_trees.iter().filter_map(|blob| {
-                let (tree, inner) = trees::parse(blob)?;
-                let inner = inner.filter(|inner| components(inner).is_some())?;
-                kept_trees
-                    .contains(tree)
-                    .then(|| self.writer.blob_path(tree).join(OsStr::from_bytes(&inner)))
+        let drop_blobs: Vec<String> = drop_blobs
+            .into_iter()
+            .chain(unchanged_in_trees.into_iter().filter(|blob| {
+                trees::parse(blob)
+                    .is_some_and(|(tree, inner)| inner.is_some() && kept_trees.contains(tree))
             }))
             .collect();
+        let blobs_dir = self.writer.blobs_dir().to_path_buf();
         let mut created: Vec<&Vec<u8>> = now
             .keys()
             .filter(|path| {
@@ -352,14 +358,15 @@ impl Snapshot {
         let session = writer.session_dir();
         let call = writer.commit()?;
         if call.is_some() {
-            // Only once the trimmed record is in place, and no restore that
-            // planned from the full snapshot is still applying it: until then
-            // that snapshot names these copies.
-            for blob in drop_blobs {
-                let _ = std::fs::remove_file(blob);
-            }
-            for tree in drop_trees {
-                trees::discard_dir(&tree, &session);
+            // No restore that planned from the full snapshot is still
+            // applying it. Also make the replacement record durable before
+            // removing copies that the old record would need after a crash.
+            if remove_trimmed_blobs(&blobs_dir, &drop_blobs, |dir| {
+                std::fs::File::open(dir)?.sync_all()
+            }) {
+                for tree in drop_trees {
+                    trees::discard_dir(&tree, &session);
+                }
             }
         }
         drop(gate);
@@ -399,6 +406,7 @@ impl Snapshot {
         // and remote-tracking refs are not recorded as created either.
         let mut skip = |parent: &Path, name: &[u8], path: &[u8], kind: Kind| {
             seal.left_out(path, kind)
+                || seal.is_loose_directory(path, kind) && !marks.contains_key(path)
                 || exclusions
                     && kind == Kind::Dir
                     && !marks.get(path).is_some_and(|mark| mark.kind == Kind::Dir)
@@ -458,6 +466,26 @@ fn walk(
         }
     }
     Ok(())
+}
+
+/// The old record may survive a failed directory sync after a rename. Keep
+/// the old copies in that case; expiry can reclaim them with the call. The
+/// record's atomic logical replacement has already succeeded.
+fn remove_trimmed_blobs(
+    blobs: &Path,
+    names: &[String],
+    sync_record_dir: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> bool {
+    let Some(dir) = blobs.parent() else {
+        return false;
+    };
+    if sync_record_dir(dir).is_err() {
+        return false;
+    }
+    for name in names {
+        let _ = trees::prune_file(blobs, name);
+    }
+    true
 }
 
 #[cfg(test)]

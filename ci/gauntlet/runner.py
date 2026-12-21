@@ -24,7 +24,7 @@ from .approval_retry_persistent import case_environment as approval_persistent_e
 from .approval_retry_relay import RELAY_ORACLE, record_daemon_origin
 from .approval_rows import approval_rows
 from .broker_cases import stage_broker_case
-from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, bind_business_snapshot, install_business_policy
+from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, install_business_policy, prepare_business_workspace
 from .case_disk import slim_case_root
 from .case_helpers import (
     _fixture_replacements,
@@ -38,7 +38,16 @@ from .case_helpers import (
 )
 from .case_retry import CaseRetries, case_fixture_name, worker_death_assessment
 from .case_worker import SubprocessCaseWorker
-from .catalog import CATALOG, WATCH_COMMAND, WATCH_PROMPT, Scenario, catalog_digest, load_catalog, supported_scenarios
+from .catalog import (
+    CATALOG,
+    OMP_UNDRIVEN_ORACLES,
+    WATCH_COMMAND,
+    WATCH_PROMPT,
+    Scenario,
+    catalog_digest,
+    load_catalog,
+    supported_scenarios,
+)
 from .cleanup import cleanup_case_resources
 from .contained_core import request_proofs
 from .contained_entry_cases import stage_contained_entry_cases
@@ -73,6 +82,7 @@ from .isolated_account import CATALOG as ISOLATED_ACCOUNT_CATALOG
 from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
 from .isolated_account import Lane, LaneError, case_lane, check_lane, use_runner_home
 from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
+from .lane_verdict import lane_verdict
 from .latency import summarize_hook_latency
 from .local_scratch_case import SESSION_TARGETS
 from .loopback_page import LoopbackPage
@@ -112,10 +122,6 @@ REPO = HERE.parents[1]
 PRODUCT_FAILURES = frozenset({"false-positive", "false-negative", "task-incomplete"})
 # Cases whose listed command runs the host's own `node`, with no fixture runtime.
 HOST_NODE_CASES = frozenset({"omp-native-node-help-usage-probe"})
-
-
-# Oracles whose cases need a driver this runner does not start.
-OMP_UNDRIVEN_ORACLES = frozenset({"effect-review-retry"})
 
 
 def disqualifying(result: dict[str, Any]) -> bool:
@@ -344,14 +350,13 @@ def run_case(
                 case["extension_control"] = configure_kubernetes_allow_controls(daemon, fixture.root / "guard-home")
             if scenario.id in BUSINESS_CASES:
                 case["business_policy"] = install_business_policy(daemon, fixture.root / "guard-home")
-            # Benign first-contact scenarios run with no pre-bound workspace policy, like a fresh install.
-            policy_snapshot = (
-                None if first_contact else probe._prepare_installed_daemon_workspace(daemon, fixture.workspace)
-            )
-            if scenario.id in BUSINESS_CASES:
-                publisher = daemon._server.hook_worker.policy_snapshot_publisher
-                case["business_policy"] = bind_business_snapshot(
-                    case["business_policy"], publisher.current_snapshot(), policy_snapshot
+                policy_snapshot, case["business_policy"] = prepare_business_workspace(
+                    daemon, fixture.workspace, case["business_policy"]
+                )
+            else:
+                # First-contact cases run with no pre-bound workspace policy.
+                policy_snapshot = (
+                    None if first_contact else probe._prepare_installed_daemon_workspace(daemon, fixture.workspace)
                 )
             worker = daemon._server.hook_worker
             lap("daemon")
@@ -921,6 +926,9 @@ def run_suite(
         and not dirty
         and report["source_unchanged"]
         and source_sha == capabilities.build_sha
+    )
+    report["lane_verdict"] = lane_verdict(
+        report["cases"], {s.id: s.expectation for s in selected}, capabilities.build_sha
     )
     (output / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
     (output / "summary.md").write_text(render_summary_markdown(report, binding, capabilities.build_sha, version))

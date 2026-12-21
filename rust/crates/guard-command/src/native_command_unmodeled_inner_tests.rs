@@ -3,7 +3,7 @@
 use super::super::tests::controls;
 use super::program_text;
 
-fn rule_ids(
+pub(super) fn rule_ids(
     controls: &super::CompiledNativeCommandControls,
     command: &str,
 ) -> (String, Vec<String>) {
@@ -335,35 +335,6 @@ fn a_here_string_descriptor_is_not_an_argument() {
         without_here_string("git push --force origin\u{a0}1<<< x main"),
         None
     );
-}
-
-#[test]
-fn leading_comment_lines_are_skipped_before_the_command() {
-    use super::without_leading_comments;
-    for (text, expected) in [
-        (
-            "# note\nssh web-1 <<'EOF'\nuptime\nEOF",
-            "ssh web-1 <<'EOF'\nuptime\nEOF",
-        ),
-        ("# note\n\n  # more\nnohup ssh web-1", "nohup ssh web-1"),
-        ("# note\nssh web-1 <<< 'uptime'", "ssh web-1 <<< 'uptime'"),
-        ("ssh web-1 # trailing", "ssh web-1 # trailing"),
-    ] {
-        assert_eq!(without_leading_comments(text), expected, "{text:?}");
-    }
-}
-
-#[test]
-fn a_remote_login_fed_after_a_leading_comment_is_never_allowed() {
-    let controls = controls(serde_json::json!([]), false);
-    for command in [
-        "# note\nssh web-1 <<'EOF'\nuptime\nEOF",
-        "# note\n\n  # more\nnohup ssh web-1 <<'E'\nuptime\nE",
-        "# note\nssh web-1 <<< 'uptime'",
-    ] {
-        let (action, _) = rule_ids(&controls, command);
-        assert_ne!(action, "allow", "{command}");
-    }
 }
 
 #[test]

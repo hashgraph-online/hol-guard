@@ -5,6 +5,15 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from bundled_harness_names import prime
+from codex_plugin_scanner.guard.runtime.command_activity_contract import (
+    ActivityLatencyBucket,
+    CommandActivityEvidence,
+    CommandExecutionStatus,
+    CommandHookPhase,
+    CommandProofLevel,
+    CorrelationKind,
+)
+from codex_plugin_scanner.guard.runtime.effect_contract import EffectKind
 from command_activity_factories import (
     at,
     evidence_a,
@@ -16,17 +25,7 @@ from command_activity_factories import (
     replace,
     shadow_for,
 )
-
-from codex_plugin_scanner.guard.runtime.command_activity_contract import (
-    ActivityLatencyBucket,
-    CommandActivityEvidence,
-    CommandExecutionStatus,
-    CommandHookPhase,
-    CommandProofLevel,
-    CorrelationKind,
-)
-from codex_plugin_scanner.guard.runtime.command_shadow_evaluation import CommandShadowCohort
-from codex_plugin_scanner.guard.runtime.effect_contract import EffectKind
+from scripts.ci.command_shadow_oracle import CommandShadowCohort
 
 prime()
 REQUEST = CorrelationKind.REQUEST

@@ -14,6 +14,10 @@ use super::*;
 const LOOSE: &str = "objects/ab/cdef0123456789";
 #[cfg(target_os = "macos")]
 const PACK: &str = "objects/pack/pack-0123abcd.pack";
+/// Changes a mode through the program's own system call. The box refuses to
+/// run `chmod`, so a refusal of that command proves nothing about the seal.
+#[cfg(target_os = "macos")]
+const CHMOD: &str = "/usr/bin/perl -e 'chmod(0600, $ARGV[0]) or exit 1'";
 #[cfg(target_os = "macos")]
 const INDEX: &str = "objects/pack/pack-0123abcd.idx";
 
@@ -68,7 +72,7 @@ fn assert_sealed(root: &Path, input: &Input, git: &Path) {
     for script in [
         format!("rm -f '{g}/{LOOSE}'"),
         format!("printf x > '{g}/{LOOSE}'"),
-        format!("chmod 644 '{g}/{LOOSE}'"),
+        format!("{CHMOD} '{g}/{LOOSE}'"),
         format!("mv '{g}/{LOOSE}' '{g}/objects/ab/moved'"),
         format!("printf x > '{g}/objects/ab/new' && mv '{g}/objects/ab/new' '{g}/{LOOSE}'"),
         format!("mv '{g}/objects/ab' '{g}/objects/moved'"),
@@ -77,14 +81,27 @@ fn assert_sealed(root: &Path, input: &Input, git: &Path) {
         format!("rm -f '{g}/{PACK}'"),
         format!("rm -f '{g}/{INDEX}'"),
         format!("printf x > '{g}/{PACK}'"),
-        format!("rm -f '{g}/OBJECTS/AB/CDEF0123456789'"),
     ] {
         assert!(
             !workspace_profile_tests::contained(&input.workspace, &profile, &script),
             "{script}"
         );
     }
+    // The seal matches path names without regard to case, which a
+    // case-insensitive volume needs to name the same file in capitals. A
+    // case-sensitive volume names no file there, so the check is skipped.
+    if git.join("OBJECTS/AB/CDEF0123456789").exists() {
+        let script = format!("rm -f '{g}/OBJECTS/AB/CDEF0123456789'");
+        assert!(
+            !workspace_profile_tests::contained(&input.workspace, &profile, &script),
+            "{script}"
+        );
+    }
     for script in [
+        // A helper that changes a mode on a file the seal does not cover,
+        // so the refusals above come from the seal and not from a missing
+        // `chmod`.
+        format!("{CHMOD} '{g}/refs/heads/main'"),
         format!("mkdir '{g}/objects/cd' && printf x > '{g}/objects/cd/tmp_obj' && mv '{g}/objects/cd/tmp_obj' '{g}/objects/cd/0123'"),
         format!("printf x > '{g}/objects/pack/tmp_pack' && mv '{g}/objects/pack/tmp_pack' '{g}/objects/pack/pack-4567.pack'"),
         format!("printf x > '{g}/objects/pack/pack-4567.keep' && rm '{g}/objects/pack/pack-4567.keep'"),
@@ -147,16 +164,20 @@ fn the_seal_comes_after_every_rule_that_allows_writing_the_repository() {
         .rposition(|line| line.starts_with("(allow file-write*"))
         .unwrap();
     for git in [
-        "/[wW]/[pP][rR][oO][jJ]/[.][gG][iI][tT]/",
-        "/[wW]/[mM][aA][iI][nN]/[.][gG][iI][tT]/",
+        "/[wW]/[pP][rR][oO][jJ]/[.][gG][iI][tT]",
+        "/[wW]/[mM][aA][iI][nN]/[.][gG][iI][tT]",
     ] {
-        let seal = lines
+        // Two file rules and four directory rules: every one of them
+        // must come after the last write allow.
+        let seals: Vec<usize> = lines
             .iter()
-            .position(|line| {
-                line.starts_with("(deny file-write-unlink file-write-data file-write-mode")
-                    && line.contains(git)
-            })
-            .unwrap_or_else(|| panic!("{git}"));
-        assert!(seal > last_allow, "{git}");
+            .enumerate()
+            .filter(|(_, line)| line.starts_with("(deny file-write-unlink") && line.contains(git))
+            .map(|(index, _)| index)
+            .collect();
+        assert!(seals.len() >= 6, "{git}: {seals:?}");
+        for index in seals {
+            assert!(index > last_allow, "{git}: {}", lines[index]);
+        }
     }
 }

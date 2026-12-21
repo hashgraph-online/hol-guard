@@ -261,6 +261,27 @@ fn a_read_only_directory_is_kept_file_by_file() {
     }
 }
 
+/// The root of a full capture keeps the same clone restriction as its children.
+#[test]
+fn a_read_only_root_is_kept_file_by_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let journal = Journal::open(home.path()).unwrap();
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o555)).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default());
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o755)).unwrap();
+    let snapshot = snapshot.unwrap();
+    let kept = blobs(&journal, snapshot.call());
+    assert_eq!(tree_of(&kept["README.md"]), None, "{kept:?}");
+    if clones(&root, &home) {
+        assert!(tree_of(&kept["src/lib.rs"]).is_some(), "{kept:?}");
+    }
+    assert_eq!(snapshot.settle().unwrap(), None);
+    assert!(journal.sessions().unwrap().is_empty());
+}
+
 /// A directory with no file under it is not cloned: no kept file would name
 /// that tree, so nothing would remove it.
 #[test]
@@ -287,4 +308,39 @@ fn a_directory_without_files_is_not_cloned() {
         .filter(|entry| entry.as_ref().unwrap().file_type().unwrap().is_dir())
         .count();
     assert_eq!(on_disk, named.len(), "{kept:?}");
+}
+
+#[test]
+fn a_staging_clone_must_match_every_planned_entry() {
+    use crate::capture::Capture;
+    use crate::record::encode;
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let journal = Journal::open(home.path()).unwrap();
+    let mut writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let clone = writer.blobs_dir().join("t0");
+    fs::create_dir_all(clone.join("sub")).unwrap();
+    fs::write(clone.join("sub/file"), "abc").unwrap();
+    std::os::unix::fs::symlink("sub/file", clone.join("link")).unwrap();
+    let capture = Capture::new(&mut writer, root.path(), Budget::default()).unwrap();
+    let mut plan = super::Plan::new(0);
+    plan.dir(b"sub", 0, Prior::Dir { mode: 0o755 });
+    plan.file(b"sub/file", 0o644, 3);
+    plan.link(
+        b"link",
+        Prior::Link {
+            target: encode(b"sub/file"),
+        },
+    );
+    let trees = std::collections::HashMap::from([(Vec::new(), "t0".to_owned())]);
+    assert!(plan.verify_trees(&capture, &trees).is_ok());
+    fs::write(clone.join("unplanned"), "extra").unwrap();
+    assert!(plan.verify_trees(&capture, &trees).is_err());
+    fs::remove_file(clone.join("unplanned")).unwrap();
+    fs::write(clone.join("sub/file"), "wrong length").unwrap();
+    assert!(plan.verify_trees(&capture, &trees).is_err());
+    fs::remove_file(clone.join("sub/file")).unwrap();
+    assert!(plan.verify_trees(&capture, &trees).is_err());
+    std::os::unix::fs::symlink("elsewhere", clone.join("sub/file")).unwrap();
+    assert!(plan.verify_trees(&capture, &trees).is_err());
 }

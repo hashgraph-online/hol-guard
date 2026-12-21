@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 
 use nix::fcntl::{openat, OFlag, AT_FDCWD};
 use nix::sys::stat::Mode;
+use nix::unistd::{unlinkat, UnlinkatFlags};
 
 use crate::at;
 use crate::record::{components, decode, encode};
@@ -80,6 +81,28 @@ pub(crate) fn open(blobs: &Path, name: &str) -> Option<File> {
     let parent = at::open_parent(tree.as_fd(), &parts).ok()??;
     let leaf = parts.last()?;
     at::open_file(parent.as_fd(), leaf).ok()
+}
+
+/// Removes a kept blob through a verified parent directory descriptor. The
+/// tree and every nested parent must be real directories, not links from
+/// workspace contents that changed after the snapshot walk. The final unlink
+/// never follows a leaf link either.
+pub(crate) fn prune_file(blobs: &Path, name: &str) -> Option<()> {
+    let (head, inner) = parse(name)?;
+    let flags = OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC | OFlag::O_DIRECTORY;
+    let blobs = openat(AT_FDCWD, blobs, flags, Mode::empty()).ok()?;
+    let Some(inner) = inner else {
+        return unlinkat(blobs.as_fd(), head, UnlinkatFlags::NoRemoveDir).ok();
+    };
+    let tree = at::open_dir(blobs.as_fd(), head.as_bytes()).ok()?;
+    let parts = components(&inner)?;
+    let parent = at::open_parent(tree.as_fd(), &parts).ok()??;
+    unlinkat(
+        parent.as_fd(),
+        at::name(parts.last()?),
+        UnlinkatFlags::NoRemoveDir,
+    )
+    .ok()
 }
 
 /// Clones the directory open at `source` to `target`, in one call. `false`

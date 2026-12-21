@@ -6,8 +6,8 @@ import pytest
 
 from codex_plugin_scanner.guard import native_policy_snapshot as api
 from codex_plugin_scanner.guard.native_business_policy_floor import native_policy_authority_floor_mac
-from codex_plugin_scanner.guard.native_policy_snapshot_authority import _authority_snapshot_v3
 from codex_plugin_scanner.guard.native_policy_snapshot_codec import _canonical_json_bytes_v3, _digest_v3
+from tests.python_oracles.native_policy_snapshot_authority import _authority_snapshot_v3
 
 
 @pytest.mark.parametrize("case", ["matching", "mismatched", "omitted-binding", "null-floor"])

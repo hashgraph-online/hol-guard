@@ -27,6 +27,10 @@ pub(in crate::daemon_edge) mod readiness;
 #[path = "daemon_edge_library_evidence.rs"]
 mod evidence;
 pub(super) use evidence::Dispatch as EvidenceDispatch;
+#[path = "daemon_edge_library_legacy.rs"]
+pub(crate) mod legacy;
+
+const FRAMED_LIBRARY_ENV: &str = "HOL_GUARD_LIBRARY_EVIDENCE_FRAMING";
 
 /// How long one call may take: an approval may wait on the approval gate.
 pub(in crate::daemon_edge) const CALL_TIMEOUT: Duration = Duration::from_secs(120);
@@ -140,22 +144,15 @@ impl Resident {
         call: Vec<u8>,
         deadline: Instant,
     ) -> Option<mpsc::Receiver<Vec<u8>>> {
-        let size = call.len();
         let (sender, receiver) = mpsc::channel();
         self.pending
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_mut()?
             .insert(id, sender);
-        let room = self
-            .queued_bytes
-            .fetch_add(size, Ordering::SeqCst)
-            .saturating_add(size)
-            <= MAX_QUEUED_BYTES;
-        if room && self.input.send(Queued { id, deadline, call }).is_ok() {
+        if self.send(Queued { id, deadline, call }) {
             return Some(receiver);
         }
-        self.queued_bytes.fetch_sub(size, Ordering::SeqCst);
         if let Some(pending) = self
             .pending
             .lock()
@@ -165,6 +162,20 @@ impl Resident {
             pending.remove(&id);
         }
         None
+    }
+
+    fn send(&self, call: Queued) -> bool {
+        let size = call.call.len();
+        let room = self
+            .queued_bytes
+            .fetch_add(size, Ordering::SeqCst)
+            .saturating_add(size)
+            <= MAX_QUEUED_BYTES;
+        if room && self.input.send(call).is_ok() {
+            return true;
+        }
+        self.queued_bytes.fetch_sub(size, Ordering::SeqCst);
+        false
     }
 
     fn stop(&self) {
@@ -340,16 +351,31 @@ fn start_resident_with_evidence_timeout(
     let (argv, guard_home, cwd) = config.cli()?;
     let (program, prefix) = argv.split_first()?;
     let mut command = Command::new(program);
-    command
-        .args(prefix)
-        .args(serve_args(guard_home))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+    command.args(prefix).args(serve_args(guard_home));
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }
     isolate_group(&mut command);
+    let evidence = config
+        .evidence_dispatch
+        .get_or_init(|| EvidenceDispatch::start(guard_home, config.store_source()))
+        .clone();
+    spawn_library(command, evidence, evidence_timeout, 1, |_, _| true, || {})
+}
+
+fn spawn_library(
+    mut command: Command,
+    evidence: EvidenceDispatch,
+    evidence_timeout: Duration,
+    next_id: u64,
+    mut forward: impl FnMut(u64, &[u8]) -> bool + Send + 'static,
+    on_exit: impl FnOnce() + Send + 'static,
+) -> Option<Arc<Resident>> {
+    command
+        .env(FRAMED_LIBRARY_ENV, "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
     let mut child = command.spawn().ok()?;
     let (Some(input), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         stop(child);
@@ -392,14 +418,10 @@ fn start_resident_with_evidence_timeout(
         input: lines,
         queued_bytes,
         pending,
-        next_id: AtomicU64::new(1),
+        next_id: AtomicU64::new(next_id),
         #[cfg(any(unix, windows))]
         workspace_publication: Mutex::default(),
     });
-    let evidence = config
-        .evidence_dispatch
-        .get_or_init(|| EvidenceDispatch::start(guard_home, config.store_source()))
-        .clone();
     let evidence_origin = Arc::downgrade(&resident);
     thread::spawn(move || {
         let mut lines = BufReader::new(stdout);
@@ -424,6 +446,8 @@ fn start_resident_with_evidence_timeout(
                 .and_then(|pending| pending.remove(&id));
             if let Some(waiter) = waiter {
                 let _ = waiter.send(line);
+            } else if !forward(id, &line) {
+                break;
             }
         }
         // Dropping every waiter's sender tells it the process is gone.
@@ -431,6 +455,7 @@ fn start_resident_with_evidence_timeout(
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
+        on_exit();
     });
     Some(resident)
 }

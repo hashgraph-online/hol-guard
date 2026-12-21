@@ -297,15 +297,47 @@ pub(super) fn review_enabled(
     )
 }
 
-pub(crate) fn list_audit(home: &Path) -> (u16, Value) {
+pub(crate) fn list_audit(home: &Path, proof: bool) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
     let state = load(home);
-    (
-        200,
-        json!({"items":state.audit,"plaintext":false,"recovery_required":state.recovery.required}),
-    )
+    let mut body =
+        json!({"items":state.audit,"plaintext":false,"recovery_required":state.recovery.required});
+    if proof && !state.recovery.required && !state.audit.is_empty() {
+        let Some(signature) = audit_proof(&state) else {
+            return (503, json!({"error":"audit_proof_unavailable"}));
+        };
+        body["proof"] = signature;
+    }
+    (200, body)
+}
+
+// Authenticate a bounded local snapshot. Neither the caller nor a peer supplies
+// the bytes to sign. Verify against a previously pinned device public key.
+pub(super) fn audit_proof(state: &State) -> Option<Value> {
+    let key = super::core::invite_key_pair(&state.device_secret)?;
+    let codec = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let mut bytes = b"hol-cluster-audit/v1\0".to_vec();
+    let rows: Vec<_> = state
+        .audit
+        .iter()
+        .map(|item| {
+            [
+                &item.event_id,
+                &item.action,
+                &item.target_digest,
+                &item.outcome,
+                &item.at,
+            ]
+        })
+        .collect();
+    serde_json::to_writer(&mut bytes, &rows).ok()?;
+    Some(json!({
+        "schema":"hol-cluster-audit/v1",
+        "public_key":codec.encode(key.public_key().as_ref()),
+        "signature":codec.encode(key.sign(&bytes).as_ref()),
+    }))
 }
 
 pub(crate) fn recovery(home: &Path, action: Option<&str>) -> (u16, Value) {
@@ -417,5 +449,8 @@ pub(crate) fn transition_context(
     }
     proposal.state = next_state.into();
     proposal.content_key = None;
+    if let Some(digest) = reviewed {
+        audit_event(state, "context_review", digest, next_state);
+    }
     Ok(())
 }

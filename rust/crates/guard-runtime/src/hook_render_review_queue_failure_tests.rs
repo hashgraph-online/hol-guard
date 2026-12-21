@@ -36,6 +36,9 @@ fn review_queue_failure_matches_the_previous_pretool_deny() {
         assert_eq!(actual.status, "ok", "{harness}");
         let payload = actual.payload.unwrap();
         let response = &payload["response"];
+        let standalone = json!({"kind": "review_queue_failed", "harness": harness});
+        let bytes = serde_json::to_vec(&standalone).unwrap();
+        assert_eq!(&unavailable_event::cli(&bytes).unwrap(), response);
         assert_eq!(
             response,
             &expected.payload.unwrap()["response"],
@@ -43,6 +46,16 @@ fn review_queue_failure_matches_the_previous_pretool_deny() {
         );
         assert!(response.get("approval_request_id").is_none());
         assert!(response.get("approval_url").is_none());
+    }
+}
+
+#[test]
+fn standalone_queue_failure_accepts_no_verdict_or_approval() {
+    let mut request = json!({"kind": "review_queue_failed", "harness": "codex"});
+    for key in ["verdict", "approval_url", "payload", "reason"] {
+        request[key] = json!("unexpected");
+        assert!(unavailable_event::cli(&serde_json::to_vec(&request).unwrap()).is_err());
+        request.as_object_mut().unwrap().remove(key);
     }
 }
 

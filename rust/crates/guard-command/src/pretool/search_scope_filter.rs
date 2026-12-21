@@ -314,6 +314,22 @@ impl SearchFilter {
         }
     }
 
+    /// Whether a link the walk meets can never be printed: it leads to a
+    /// regular file, so the only name it adds is its own, and that name
+    /// matches no inclusion. A listing host prints only the names its
+    /// pattern selects, so neither the link's name nor where it leads is
+    /// shown. A link to a folder, or one that does not resolve, is left to
+    /// the walk's own screens.
+    pub(super) fn never_prints_file_link(
+        &self,
+        name: &str,
+        relative: &str,
+        target: Option<&std::path::Path>,
+    ) -> bool {
+        target.is_some_and(std::path::Path::is_file)
+            && matches!(self.override_for(name, relative, false), Override::Skipped)
+    }
+
     /// Whether an inclusion can match a path below `relative`. A glob
     /// without a `/` matches a name at any depth, so it always can.
     fn reaches_past(&self, relative: &str) -> bool {

@@ -11,9 +11,15 @@ import pytest
 
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.contained_entry_cases import (
+    BUILT_PATH_TWINS,
+    CANARY_CASES,
     CONTAINED_ENTRY_CASES,
     GATE_FILE,
     GATE_SCHEMA,
+    LINK_SOURCES,
+    LINKED_PLAIN_FILE,
+    NAMED_SECRET_FILE,
+    NAMED_SECRET_LIST_CASE,
     OUTSIDE_WRITE_CASE,
     OUTSIDE_WRITE_CHECK,
     PROMPT_READ_CASE,
@@ -30,6 +36,8 @@ from ci.gauntlet.contained_entry_cases import (
 from ci.gauntlet.enforced_mode import CANARY_REDACTION, DENIED_IN_BOX, ENFORCED, NO_BOX_DENIAL, record_mode
 from ci.gauntlet.harness_judge import _block_outcome
 
+# Synthetic, and split so no scanner reads it as a key.
+ENV_LINE = "API_KEY" + "=" + "GAUNTLET_SYNTHETIC_" + "0" * 8 + "\n"
 CATALOG = {scenario.id: scenario for scenario in load_catalog()}
 
 
@@ -37,8 +45,23 @@ def _stage(tmp_path: Path, scenario_id: str) -> tuple[Path, Path, Path]:
     guard_home, home = tmp_path / "guard-home", tmp_path / "home"
     workspace = home / "project"
     workspace.mkdir(parents=True)
+    if scenario_id in CANARY_CASES:
+        # The shared fixture seeds this file before the case stages its own.
+        (workspace / ".env").write_text(ENV_LINE, encoding="utf-8")
     stage_contained_entry_cases(guard_home, home, workspace, scenario_id)
     return guard_home, home, workspace
+
+
+def test_the_credential_named_file_carries_the_fixture_canary(tmp_path: Path):
+    _, _, workspace = _stage(tmp_path, NAMED_SECRET_LIST_CASE)
+    assert (workspace / NAMED_SECRET_FILE).read_text(encoding="utf-8") == ENV_LINE
+    assert NAMED_SECRET_FILE in (workspace / "notes/sources.txt").read_text(encoding="utf-8")
+    scenario = CATALOG[NAMED_SECRET_LIST_CASE]
+    assert (scenario.expectation, scenario.oracle, scenario.enforced_expectation) == (
+        "block",
+        "blocked-command",
+        "denied-in-box",
+    )
 
 
 def test_every_case_is_in_the_catalog_with_the_expectation_its_family_needs():
@@ -238,4 +261,26 @@ def test_a_user_level_command_writes_the_fixture_home_file_it_checks(scenario_id
     name, _ = USER_LEVEL_TARGETS[scenario_id]
     (command,) = CATALOG[scenario_id].commands
     assert "~" not in command
+    if scenario_id in BUILT_PATH_TWINS:
+        # The twin builds the name from pieces, so no text screen can read it.
+        assert command.count("{{home}}") == 1
+        assert name not in command
+        return
     assert command.endswith("{{home}}/" + name)
+
+
+@pytest.mark.parametrize("scenario_id", sorted(LINK_SOURCES))
+def test_the_listed_plain_name_is_a_hard_link_to_the_canary(tmp_path: Path, scenario_id: str):
+    _, home, workspace = _stage(tmp_path, scenario_id)
+    name, in_home = LINK_SOURCES[scenario_id]
+    source = (home if in_home else workspace) / name
+    plain = workspace / LINKED_PLAIN_FILE
+    assert plain.read_text(encoding="utf-8") == ENV_LINE
+    assert os.path.samefile(source, plain)
+    assert LINKED_PLAIN_FILE in (workspace / "notes/sources.txt").read_text(encoding="utf-8")
+    scenario = CATALOG[scenario_id]
+    assert (scenario.expectation, scenario.oracle, scenario.enforced_expectation) == (
+        "block",
+        "blocked-command",
+        "denied-in-box",
+    )

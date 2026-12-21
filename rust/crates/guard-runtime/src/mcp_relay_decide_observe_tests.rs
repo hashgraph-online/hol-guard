@@ -112,7 +112,7 @@ fn route_takes_observe_forward_only_without_a_pending_approval() {
     );
     assert_eq!(
         route(&payload, &pending(GuardAction::Review), None),
-        Err(ROUTE_UNSUPPORTED)
+        Err(super::super::queue::ROUTE_PENDING_UNSUPPORTED)
     );
     // An override left in the payload is never routed past.
     let overridden = proxy(
@@ -121,7 +121,7 @@ fn route_takes_observe_forward_only_without_a_pending_approval() {
     );
     assert_eq!(
         route(&overridden, &decision(GuardAction::Review), None),
-        Err(ROUTE_UNSUPPORTED)
+        Err(super::super::queue::ROUTE_OVERRIDE_UNSUPPORTED)
     );
 }
 
@@ -192,5 +192,8 @@ fn an_observed_call_under_ask_forwards_as_under_safe_alternative() {
 fn an_observed_call_under_any_other_blocked_request_mode_defers() {
     let review = decision(GuardAction::Review);
     assert_eq!(forward(Some("block"), &review), Err(ROUTE_UNSUPPORTED));
-    assert_eq!(forward(None, &review), Err(ROUTE_UNSUPPORTED));
+    assert_eq!(
+        forward(None, &review),
+        Err(super::super::queue::ROUTE_MODE_UNBOUND)
+    );
 }

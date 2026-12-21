@@ -43,14 +43,18 @@ add objects, as a commit or a fetch does, but cannot remove, rewrite, rename or 
 an existing loose object, pack, pack index, reverse index or bitmap, or remove the directories that
 hold them. This applies to the workspace's own `.git` and to a linked worktree's shared one. Since
 no object a command started with can be lost, the journal does not copy them, and a deleted branch
-still comes back with its history.
+still comes back with its history. The seal covers the object files, not the directories around
+them: a loose object directory keeps its mode in the journal, and so does any entry in it that is
+not a regular file named for a hex object id.
 
 Two consequences:
 
 - `git gc`, `git repack -d` and `git prune` in a sandboxed command cannot delete objects. They warn,
   or fail, and the repository keeps every object. Run them outside the sandbox.
-- Remote-tracking refs (`refs/remotes/`) and their reflogs are not kept. A fetch rebuilds them from
-  the remote. Local branches, tags, `HEAD`, `packed-refs` and their reflogs are kept as before.
+- Remote-tracking refs (`refs/remotes/`) and their reflogs are not kept. A fetch can restore the
+  current remote-tracking refs from the remote, but it cannot rebuild the reflog history behind
+  them: if a command deletes those entries, undo does not bring them back and the history is lost.
+  Local branches, tags, `HEAD`, `packed-refs` and their reflogs are kept as before.
 
 ## When Guard holds a command instead
 
