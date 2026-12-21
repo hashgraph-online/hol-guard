@@ -224,9 +224,10 @@ fn run_launched(
 }
 
 fn host_not_started(label: &str, error: &std::io::Error) -> Failure {
-    Failure::new(
+    Failure::at_site(
         SANDBOX_UNAVAILABLE,
-        format!("{label} could not start: {error}"),
+        format!("{label} could not start"),
+        error,
     )
 }
 
