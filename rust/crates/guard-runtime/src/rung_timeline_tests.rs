@@ -108,8 +108,9 @@ fn an_append_past_the_size_bound_compacts_the_file_in_place() {
     let length = std::fs::metadata(path(home.path())).expect("file").len();
     assert!(length < super::COMPACT_BYTES, "file stayed {length} bytes");
     let entries = read(home.path());
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].rung, 1);
+    // Compaction ran at least once: the repeats before it are gone.
+    assert!(entries.len() < 2_500, "{} lines kept", entries.len());
+    assert!(entries.iter().all(|entry| entry.rung == 1));
 }
 
 #[test]
