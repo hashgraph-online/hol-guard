@@ -153,12 +153,14 @@ impl Snapshot {
     ) -> Result<Snapshot> {
         let root = writer.root().to_path_buf();
         let root_fd = at::open_root(&root).map_err(unavailable("cannot open a writable root"))?;
-        let root_ino = nix::sys::stat::fstat(root_fd.as_fd())
-            .map_err(unavailable("cannot open a writable root"))?
-            .st_ino;
+        let root_stat = nix::sys::stat::fstat(root_fd.as_fd())
+            .map_err(unavailable("cannot open a writable root"))?;
         let mut marks = HashMap::new();
         let mut excluded = HashSet::new();
-        let mut plan = Plan::new(root_ino);
+        let mut plan = Plan::new(root_stat.st_ino);
+        if at::mode(&root_stat) & 0o700 != 0o700 {
+            plan.partial(&[]);
+        }
         if scope.is_some() {
             plan.partial(&[]);
         }

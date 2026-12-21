@@ -261,6 +261,27 @@ fn a_read_only_directory_is_kept_file_by_file() {
     }
 }
 
+/// The root of a full capture keeps the same clone restriction as its children.
+#[test]
+fn a_read_only_root_is_kept_file_by_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let journal = Journal::open(home.path()).unwrap();
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o555)).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default());
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o755)).unwrap();
+    let snapshot = snapshot.unwrap();
+    let kept = blobs(&journal, snapshot.call());
+    assert_eq!(tree_of(&kept["README.md"]), None, "{kept:?}");
+    if clones(&root, &home) {
+        assert!(tree_of(&kept["src/lib.rs"]).is_some(), "{kept:?}");
+    }
+    assert_eq!(snapshot.settle().unwrap(), None);
+    assert!(journal.sessions().unwrap().is_empty());
+}
+
 /// A directory with no file under it is not cloned: no kept file would name
 /// that tree, so nothing would remove it.
 #[test]

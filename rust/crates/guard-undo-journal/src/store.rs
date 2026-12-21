@@ -374,7 +374,11 @@ impl CallWriter {
             if self.published {
                 self.committed = true;
                 self.discard_dir(&self.done);
-                if self.done.exists() {
+                if self
+                    .done
+                    .try_exists()
+                    .map_err(unavailable("cannot remove a call record"))?
+                {
                     return Err(JournalError::Unavailable("cannot remove a call record"));
                 }
             }
@@ -406,7 +410,10 @@ impl CallWriter {
         };
         let dir = dir.clone();
         self.discard_dir(&dir);
-        if dir.exists() {
+        if dir
+            .try_exists()
+            .map_err(unavailable("cannot remove a call record"))?
+        {
             return Err(JournalError::Unavailable("cannot remove a call record"));
         }
         Ok(())
