@@ -1,4 +1,4 @@
-use super::input_sources;
+use super::{input_sources, simple_commands};
 
 #[test]
 fn only_plain_standard_input_redirects_are_sources() {
@@ -24,5 +24,19 @@ fn a_source_the_command_also_writes_is_not_a_source() {
     assert_eq!(
         input_sources("python3 x.py < /s/in.txt > /s/out.txt"),
         ["/s/in.txt"]
+    );
+}
+
+#[test]
+fn simple_commands_split_at_list_and_pipe_operators_only() {
+    assert_eq!(
+        simple_commands("python3 x.py < /s/a 2>&1 | head; wc -l <&3 && echo 'a;b'"),
+        [
+            "python3 x.py < /s/a 2>&1 ",
+            " head",
+            " wc -l <&3 ",
+            "",
+            " echo 'a;b'"
+        ]
     );
 }

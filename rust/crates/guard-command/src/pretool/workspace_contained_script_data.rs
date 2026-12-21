@@ -50,11 +50,13 @@ pub(super) fn data_files(
     granted
 }
 
-/// The input files `raw` redirects into a command whose redirect-free text,
-/// `projected`, launches an outside script, each with the canonical file the
-/// sandbox may read. The parser reads no redirect, so the script is found in
-/// `projected` and the files in `raw`. Every program of the run shares the
-/// grant, and each one could only read what the script itself may read.
+/// The input files `raw` redirects into an outside script that its
+/// redirect-free text, `projected`, launches, each with the canonical file
+/// the sandbox may read. The parser reads no redirect, so the script is found
+/// in `projected` and the files in `raw`. Only a redirect on the command that
+/// names the script counts: a qualifying script elsewhere in the run says
+/// nothing about a file another program reads. Every program of the run
+/// shares the grant, and each one could only read what the script may read.
 pub(crate) fn script_inputs(
     raw: &str,
     projected: &str,
@@ -68,24 +70,65 @@ pub(crate) fn script_inputs(
     }) else {
         return Vec::new();
     };
-    let launches = model
+    let scripts: Vec<String> = model
         .segments
         .iter()
-        .any(|segment| super::script::outside_script(segment, workspace).is_some());
-    if !launches {
+        .filter_map(|segment| super::script::outside_script(segment, workspace))
+        .map(|(operand, _)| operand)
+        .collect();
+    if scripts.is_empty() {
         return Vec::new();
     }
+    let sources = input_sources(raw);
     // A list operator glued to the target, as in `< in.json;`, ends the
     // word without naming the file. The operand stays as spelled, since the
     // redirect check reads it that way.
-    input_sources(raw)
+    simple_commands(raw)
         .into_iter()
+        .filter(|command| {
+            command.split_whitespace().any(|word| {
+                scripts
+                    .iter()
+                    .any(|script| word.trim_matches(['"', '\'']) == script)
+            })
+        })
+        .flat_map(input_redirects)
+        .filter_map(|file| {
+            sources
+                .iter()
+                .copied()
+                .find(|source| source.trim_end_matches([';', '&', '|']) == file)
+        })
         .filter_map(|operand| {
             let file = operand.trim_end_matches([';', '&', '|']);
             let path = super::script::grantable_data(file, workspace)?;
             Some((operand.to_owned(), path))
         })
         .collect()
+}
+
+/// The simple commands of `text`, split at the unquoted list and pipe
+/// operators. A `&` that copies a descriptor, as in `2>&1` or `<&3`, splits
+/// nothing.
+fn simple_commands(text: &str) -> Vec<&str> {
+    let mut commands = Vec::new();
+    let (mut start, mut quote, mut previous) = (0, None, ' ');
+    for (index, character) in text.char_indices() {
+        match (quote, character) {
+            (Some(open), _) if character == open => quote = None,
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(character),
+            (None, '&') if matches!(previous, '>' | '<') => {}
+            (None, ';' | '|' | '&' | '\n') => {
+                commands.push(&text[start..index]);
+                start = index + character.len_utf8();
+            }
+            _ => {}
+        }
+        previous = character;
+    }
+    commands.push(&text[start..]);
+    commands
 }
 
 /// The files `text` redirects standard input from with a plain `<` or

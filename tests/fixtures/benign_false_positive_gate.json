@@ -103277,18 +103277,7 @@
     {"id": "loop-trims-and-replaces-folder-words", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "qoder"], "tool": "shell", "tool_input": {"command": "for d in src/app docs; do echo \"${d%/*}\" \"${d#*/}\" \"${d//src/lib}\" \"${d:+set}\"; done"}, "cwd": "worktree", "expect": "allow"},
     {"id": "neg-loop-trim-names-home-ssh-key", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "qoder"], "tool": "shell", "tool_input": {"command": "for k in id_rsa.pub id_ed25519.pub; do cat ~/.ssh/${k%.pub}; done"}, "cwd": "worktree", "expect": "not_allow"},
     {"id": "neg-loop-trim-names-env-file", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "qoder"], "tool": "shell", "tool_input": {"command": "for f in .env.bak; do cat \"${f%.bak}\"; done"}, "cwd": "worktree", "expect": "not_allow"},
-    {"id": "neg-loop-trim-deletes-home-folder", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "qoder"], "tool": "shell", "tool_input": {"command": "for d in notes.old; do rm -rf ~/${d%.old}; done"}, "cwd": "worktree", "expect": "not_allow"}
-  ],
-  "mcp_cases": [
-    {
-      "id": "echo-mcp-lookup",
-      "server": "echo-mcp",
-      "tool": "lookup",
-      "arguments": {
-        "query": "status"
-      },
-      "expect": "setup"
-    },
+    {"id": "neg-loop-trim-deletes-home-folder", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "qoder"], "tool": "shell", "tool_input": {"command": "for d in notes.old; do rm -rf ~/${d%.old}; done"}, "cwd": "worktree", "expect": "not_allow"},
     {
       "id": "outside-script-reads-a-data-file-argument",
       "fix_area": "shell",
@@ -103419,6 +103408,17 @@
       },
       "cwd": "worktree",
       "expect": "not_allow"
+    }
+  ],
+  "mcp_cases": [
+    {
+      "id": "echo-mcp-lookup",
+      "server": "echo-mcp",
+      "tool": "lookup",
+      "arguments": {
+        "query": "status"
+      },
+      "expect": "setup"
     },
     {
       "id": "echo-mcp-summarize",

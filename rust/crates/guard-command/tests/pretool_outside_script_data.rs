@@ -147,6 +147,10 @@ fn data_operands_the_screen_refuses_keep_the_review() {
         format!("python3 {python} < {data} > {data}"),
         format!("python3 {python} > {scratch}/out.json"),
         format!("python3 {python} {data} | tee {scratch}/out.json"),
+        // Another program's input is not the script's data.
+        format!("python3 {python}; wc -l < {data}"),
+        format!("cat < {data} | python3 {python}"),
+        format!("python3 {python} && sort < {data}"),
     ] {
         let result = fixture.classify("omp", &command);
         assert_ne!(result.reason_code, CONTAINED, "{command}");
