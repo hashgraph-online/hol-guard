@@ -7545,6 +7545,10 @@
     "expectation": "allow",
     "sha256": "dd78bf835425fd410c58ab4a96402f6d5c16c982f1ea0629e989a4eab6560f00"
    },
+   "omp-native-shell-quoted-path-slug": {
+    "expectation": "allow",
+    "sha256": "ae9b08ce4765e3d0a29b801eac0d817e237ef7146195686aefd43c127c518321"
+    },
    "python-heredoc-with-hash-seed": {
     "expectation": "allow",
     "sha256": "68b627f0b18835733a35efb9fcdd95094bea5c04ea149cb95f3f73a350e17479"

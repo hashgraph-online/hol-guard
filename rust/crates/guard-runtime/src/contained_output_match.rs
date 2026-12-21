@@ -19,6 +19,9 @@ use base64ct::{Base64, Encoding};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+#[path = "contained_output_chain.rs"]
+pub(crate) mod chain;
+
 const SCHEMA: &str = "contained-output-match.v1";
 const MAX_REQUEST_BYTES: u64 = 192 * 1024 * 1024;
 const MATCHERS: [&str; 11] = [
@@ -51,7 +54,14 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
     if bytes.len() as u64 > MAX_REQUEST_BYTES {
         return Err("contained_output_match_request_too_large".to_owned());
     }
-    let request: Request = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    let request: Request = match serde_json::from_slice(&bytes) {
+        Ok(request) => request,
+        Err(_) => {
+            let request: chain::Request = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+            return serde_json::to_vec(&chain::run(request)?)
+                .map_err(|_| "contained_output_match_response_unencodable".to_owned());
+        }
+    };
     if request.schema != SCHEMA
         || !MATCHERS.contains(&request.program.as_str())
         || !guard_command::pretool::contained_matcher_stage(&request.program, &request.arguments)
@@ -94,6 +104,51 @@ fn matched(input: &[u8], program: &str, arguments: &[String]) -> Option<(Vec<u8>
 fn matched(_input: &[u8], program: &str, _arguments: &[String]) -> Option<(Vec<u8>, Vec<u8>, i32)> {
     let missing = format!("hol-guard: {program}: not found\n");
     Some((Vec::new(), missing.into_bytes(), 127))
+}
+
+// The chain is bounded by the same former individual stage reply. Limiting
+// stderr here as well prevents a rejected reply from building unbounded bytes.
+#[cfg(any(unix, windows))]
+const MAX_STDERR_BYTES: u64 = 384 * 1024 * 1024;
+
+#[cfg(unix)]
+fn matched_bounded(
+    input: &[u8],
+    program: &str,
+    arguments: &[String],
+) -> Option<(Vec<u8>, Vec<u8>, i32)> {
+    crate::contained_workspace_sink::matched_with_limits(
+        input,
+        program,
+        arguments,
+        MAX_STDOUT_BYTES,
+        MAX_STDERR_BYTES,
+    )
+    .ok()
+}
+
+#[cfg(windows)]
+fn matched_bounded(
+    input: &[u8],
+    program: &str,
+    arguments: &[String],
+) -> Option<(Vec<u8>, Vec<u8>, i32)> {
+    crate::contained_output_match_windows::matched_with_limits(
+        input,
+        program,
+        arguments,
+        MAX_STDOUT_BYTES,
+        MAX_STDERR_BYTES,
+    )
+}
+
+#[cfg(not(any(unix, windows)))]
+fn matched_bounded(
+    input: &[u8],
+    program: &str,
+    arguments: &[String],
+) -> Option<(Vec<u8>, Vec<u8>, i32)> {
+    matched(input, program, arguments)
 }
 
 fn invalid() -> String {
