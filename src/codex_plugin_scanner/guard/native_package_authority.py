@@ -33,11 +33,11 @@ from .native_package_authority_wire import (
     _artifact_from_wire as _artifact_from_wire,
 )
 from .native_package_authority_wire import (
-    _evaluation_from_view as _evaluation_from_view,
-)
-from .native_package_authority_wire import (
     _bound_intent_from_response,
     _intent_from_response,
+)
+from .native_package_authority_wire import (
+    _evaluation_from_view as _evaluation_from_view,
 )
 from .native_resident_client import native_resident_client_request
 from .native_runtime import _isolated_environment, native_runtime_status
