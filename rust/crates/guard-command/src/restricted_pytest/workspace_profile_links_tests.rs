@@ -26,6 +26,25 @@ pub(super) fn found(root: &Path) -> Result<Vec<PathBuf>, String> {
 }
 
 #[test]
+fn the_search_is_timed_as_the_protected_name_stage_and_changes_nothing() {
+    let (_guard, root) = workspace();
+    fs::hard_link(root.join(".env"), root.join("aliases/linked.txt")).unwrap();
+    clock::reset();
+    let first = found(&root);
+    let timed = clock::snapshot();
+    assert_eq!(timed.get(Stage::ProtectedNames).count, 1);
+    assert_eq!(timed.timed().count(), 1);
+    clock::reset();
+    assert_eq!(found(&root), first);
+    let names = first.unwrap();
+    assert!(
+        names.contains(&root.join("aliases/linked.txt")),
+        "{names:?}"
+    );
+    assert!(names.contains(&root.join(".env")), "{names:?}");
+}
+
+#[test]
 fn a_workspace_without_linked_protected_files_withholds_nothing_more() {
     let (_guard, root) = workspace();
     // Ordinary files may share an inode; only a protected name counts.

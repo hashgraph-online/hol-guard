@@ -23,6 +23,7 @@ use crate::hook_evidence_writer_op::{
     },
     HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA,
 };
+use guard_command::contained_stage_clock as stage_clock;
 use guard_command::local_supply_chain::Timestamp;
 
 /// How long the sink waits for the resident to take the record.
@@ -70,6 +71,7 @@ pub(crate) fn run(args: &[String]) -> i32 {
 /// [`run`], recording a failure through `send`, which reports whether the
 /// resident took the record.
 pub(super) fn run_with(args: &[String], send: impl FnOnce(&Path, &[u8], Instant) -> bool) -> i32 {
+    stage_clock::reset();
     let signals = super::process::Signals::install();
     let Some(arguments) = Arguments::parse(args) else {
         return print(&Failure::unauthorized(), None);
@@ -149,6 +151,7 @@ fn finished(arguments: &Arguments, seen: &Seen, code: i32, started: Instant, tag
         crate::contained_denial_collector::now_ms(),
         tagged,
     );
+    let record = record.with_stages(stage_clock::snapshot());
     let _ = run::record(&arguments.guard_home, &record);
 }
 

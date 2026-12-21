@@ -59,6 +59,7 @@ use std::time::{Duration, Instant};
 use regex::RegexSet;
 
 use super::{invalid, protected_patterns};
+use crate::contained_stage_clock::{self as clock, Stage};
 use crate::restricted_command::RestrictedPytestError;
 
 /// Reason code for a protected file whose other names could not all be found.
@@ -106,6 +107,7 @@ const BOUNDS: Bounds = Bounds {
 pub(in crate::restricted_pytest) fn linked_protected_aliases(
     roots: &[&Path],
 ) -> Result<Vec<PathBuf>, RestrictedPytestError> {
+    let _timer = clock::start(Stage::ProtectedNames);
     let mut patterns = protected_patterns(Path::new(PLACEHOLDER_ROOT))?;
     // Git configuration and hooks are write-protected, and a second name
     // would let the box rewrite what host Git later runs.

@@ -315,8 +315,8 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
             // and `$((cat id) | sh)` is a pipeline.
             //
             // A substitution inside the arithmetic is read only when it is a
-            // clock reading (see `clock`): its output is digits, never a
-            // subscript that would run a command of its own.
+            // clock reading or a count (see `clock`): its output is digits,
+            // never a subscript that would run a command of its own.
             let mut read_the_clock = false;
             let arithmetic = match chars.get(index + 2) {
                 Some(&'(') => Some(
@@ -324,15 +324,14 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                         Some(close) => close,
                         None => {
                             read_the_clock = true;
-                            clock::clock_arithmetic_close(&chars, index)?
+                            clock::number_arithmetic_close(&chars, index, &mut programs, |count| {
+                                inner_programs(count, flow)
+                            })?
                         }
                     },
                 ),
                 _ => None,
             };
-            if read_the_clock {
-                programs.insert("date".to_owned());
-            }
             let close = match arithmetic {
                 Some(close) => close,
                 None => closing_parenthesis(&chars, index + 2)?,

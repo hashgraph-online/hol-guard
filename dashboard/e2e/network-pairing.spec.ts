@@ -26,7 +26,7 @@ test("request creation waits for relay pairing and starts with the connected add
   });
   await page.getByText("Browse Clusters", { exact: true }).click();
   await button("Join a Cluster").click();
-  await page.getByText("Connect a relay for automatic membership updates").click();
+  await page.getByText("Set up automatic updates with a pairing code (optional)").click();
   await page.getByLabel("One-time relay pairing code").fill("hol_pair_" + "X".repeat(32));
   await button("Connect relay").click();
   await expect(button("Create join request")).toBeDisabled();
@@ -50,7 +50,7 @@ test("connecting a relay invalidates the previous join request copy", async ({ p
   await button("Copy join request").click();
   const copied = page.getByText("Copied.", { exact: true });
   await expect(copied).toBeVisible();
-  await page.getByText("Connect a relay for automatic membership updates").click();
+  await page.getByText("Set up automatic updates with a pairing code (optional)").click();
   await page.getByLabel("One-time relay pairing code").fill("hol_pair_" + "X".repeat(32));
   await button("Connect relay").click();
   await expect(page.getByTestId("request-code").first()).toHaveText(requestCode(relay_uaid));
@@ -146,7 +146,12 @@ test("discarding an invite ignores a file read that finishes after reopening", a
   await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("button", { name: "Join a Cluster", exact: true }).click();
   const open = page.getByRole("button", { name: "I already have an invite" });
-  await open.click();
+  const create = page.getByRole("button", { name: "Create join request" });
+  await create.focus();
+  await page.keyboard.press("Tab");
+  await expect(open).toBeFocused();
+  await open.press("Enter");
+  await expect(page.getByRole("region", { name: "Check the owner’s invite" })).toBeFocused();
   await page.evaluate(() => {
     const read = File.prototype.arrayBuffer;
     File.prototype.arrayBuffer = async function () {
@@ -158,6 +163,7 @@ test("discarding an invite ignores a file read that finishes after reopening", a
   await page.locator('input[type="file"]').setInputFiles(file("discarded"));
   await expect(page.getByText("Reading on this device…")).toBeVisible();
   await page.getByRole("button", { name: "Stop and discard" }).click();
+  await expect(open).toBeFocused();
   await open.click();
   await page.getByText("Paste text instead").click();
   const input = page.getByRole("textbox", { name: "Invite from the owner" });

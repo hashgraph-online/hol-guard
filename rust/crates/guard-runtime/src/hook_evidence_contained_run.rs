@@ -20,10 +20,12 @@
 //! resident did not take in time is. A finished copy waits a few seconds
 //! first, so the denials the box logged for the run reach the collector
 //! before the event is written. The record holds a run id, the harness, the
-//! containment kind, the exit code and its class, the duration, and when the
-//! run started and was saved. It never holds the command, a path or any
-//! output; the event adds the run's denial counts by class.
+//! containment kind, the exit code and its class, the duration, how long each
+//! stage around the command took (a count and microseconds per stage), and
+//! when the run started and was saved. It never holds the command, a path or
+//! any output; the event adds the run's denial counts by class.
 
+use guard_command::contained_stage_clock::StageTimes;
 use guard_command::hook_evidence_writer::{
     RuntimeHookEvidenceSettlement, CONTAINED_RUN_FINISHED_EVENT,
 };
@@ -72,6 +74,10 @@ pub(crate) struct ContainedRun {
     /// its denials counted, so its capture is `unavailable`, never zero.
     #[serde(default)]
     pub(crate) denial_tagged: bool,
+    /// How long each step before and after the command took: counts and
+    /// microseconds per stage, nothing else. Empty until the command exits.
+    #[serde(default, skip_serializing_if = "StageTimes::is_empty")]
+    pub(crate) stages: StageTimes,
 }
 
 /// What an exit code says about how the command ended.
@@ -119,7 +125,14 @@ impl ContainedRun {
             saved_ms: started_ms,
             sink_pid: Some(std::process::id()),
             denial_tagged: false,
+            stages: StageTimes::default(),
         }
+    }
+
+    /// This run with the stage timers its sink read when the command ended.
+    pub(crate) fn with_stages(mut self, stages: StageTimes) -> Self {
+        self.stages = stages;
+        self
     }
 
     /// This run, ended with `exit_code` after `duration_ms`, saved at
@@ -181,6 +194,9 @@ impl ContainedRun {
         event.insert("exit_code".to_owned(), json!(self.exit_code));
         event.insert("exit_class".to_owned(), json!(self.class()));
         event.insert("duration_ms".to_owned(), json!(self.duration_ms));
+        if !self.stages.is_empty() {
+            event.insert("stages".to_owned(), json!(self.stages));
+        }
         event.insert("denial_capture".to_owned(), json!(capture.source));
         let denials = capture.denials.as_ref();
         event.insert(
