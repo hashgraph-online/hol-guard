@@ -171,6 +171,8 @@ export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequir
   }
 
   function showSendError(failure: unknown, approved: AgentNetworkContextApproval | null) {
+    // An attempted send can stop being cancelable even if its response was lost.
+    if (approved) onOutboxChange?.();
     if (approved && failure instanceof AgentNetworkContextApprovalStaleError) {
       finish(approved);
       resetSend();
@@ -267,7 +269,6 @@ export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequir
       const delivery = { binding: exact, recipient_uaid: chosen.uaid, message_id: packet.message_id };
       setReceipt(delivery);
       setReview(null);
-      onOutboxChange?.();
       await deliver(delivery, true);
     } catch (failure) {
       showSendError(failure, exact);

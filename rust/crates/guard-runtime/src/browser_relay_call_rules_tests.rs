@@ -7,6 +7,7 @@ fn scope(verb: Verb) -> CallScope {
         verb,
         destination: None,
         origin: Some(SITE.to_owned()),
+        arrived: Vec::new(),
     }
 }
 
@@ -20,6 +21,7 @@ fn command(method: &str) -> CommandFacts {
         params_digest: "ab".repeat(32),
         page_site: Some(SITE.to_owned()),
         input_release: false,
+        error_page: false,
     }
 }
 
@@ -260,6 +262,31 @@ fn page_scripts_and_reads_stay_on_the_calls_pages() {
         ..scope(Verb::Navigate)
     };
     assert!(covers(&navigate, &arrived));
+}
+
+#[test]
+fn a_refused_move_leaves_an_error_page_the_call_may_read() {
+    for method in [
+        "Runtime.evaluate",
+        "Runtime.callFunctionOn",
+        "Accessibility.getFullAXTree",
+    ] {
+        let mut read = command(method);
+        read.page_site = None;
+        assert!(
+            !covers(&scope(Verb::Click), &read),
+            "unknown page: {method}"
+        );
+        read.error_page = true;
+        assert!(covers(&scope(Verb::Click), &read), "error page: {method}");
+    }
+    let mut input = command("Input.dispatchMouseEvent");
+    input.page_site = None;
+    input.error_page = true;
+    assert!(
+        !covers(&scope(Verb::Click), &input),
+        "input stays on the call's site"
+    );
 }
 
 #[test]

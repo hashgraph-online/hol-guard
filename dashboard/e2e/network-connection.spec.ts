@@ -379,11 +379,15 @@ for (const unavailable of [false, true]) test(`an earlier delivery stays separat
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 3,
       context_recipients: [{ key_id: "peer", uaid: "uaid:aid:peer" }],
-      pending_context_sends: pending ? [{ message_id: "previous", state: unavailable ? "approved" : "accepted", recipient_uaid: earlier, binding }] : [] }],
+      pending_context_sends: pending ? [{ message_id: "previous", state: unavailable ? "approved" : "accepted",
+        can_cancel: unavailable && stale, recipient_uaid: earlier, binding }] : [] }],
   } }));
   await page.route("**/v1/agent-network/hooks/effect", route => {
     expect(route.request().postDataJSON()).toEqual({ effect: "Submit", binding });
-    if (unavailable) return route.fulfill({ status: 503, json: {} });
+    if (unavailable) {
+      stale = false;
+      return route.fulfill({ status: 503, json: {} });
+    }
     if (stale) {
       stale = false;
       return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { message_id: "draft", state: "peer_verified" } } });
@@ -393,6 +397,7 @@ for (const unavailable of [false, true]) test(`an earlier delivery stays separat
   });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const action = unavailable ? "Resume delivery" : "Check delivery";
+  if (unavailable) await expect(page.getByRole("button", { name: "Cancel send" })).toBeVisible();
   await page.getByRole("button", { name: action }).press("Enter");
   if (unavailable) await expect(page.getByText(/couldn’t confirm the send/)).toBeVisible();
   else {
@@ -402,6 +407,7 @@ for (const unavailable of [false, true]) test(`an earlier delivery stays separat
   }
   const receipt = page.getByRole("status").filter({ hasText: unavailable ? "Waiting for send confirmation" : "Delivery verified" });
   await expect(receipt).toContainText(earlier);
+  await expect(page.getByRole("button", { name: "Cancel send" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Delivery details" })).toBeFocused();
   await expect(receipt).not.toContainText("uaid:aid:peer");
   let refreshes = 0;

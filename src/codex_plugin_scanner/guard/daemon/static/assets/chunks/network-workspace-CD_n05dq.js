@@ -893,6 +893,7 @@ function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequired, rec
     onOutboxChange?.();
   }
   function showSendError(failure, approved) {
+    if (approved) onOutboxChange?.();
     if (approved && failure instanceof AgentNetworkContextApprovalStaleError) {
       finish(approved);
       resetSend();
@@ -986,7 +987,6 @@ function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequired, rec
       const delivery = { binding: exact, recipient_uaid: chosen.uaid, message_id: packet.message_id };
       setReceipt(delivery);
       setReview(null);
-      onOutboxChange?.();
       await deliver(delivery, true);
     } catch (failure) {
       showSendError(failure, exact);

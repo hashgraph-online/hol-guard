@@ -890,15 +890,15 @@ transcript in the pull request (after BP-T052).
     block saved for the site still outranks it. The live case `browser-quiet-read-only-tools` now
     navigates before it reads.
   - Still open:
-    - The filed intent does not carry `site_group` yet.
-    - A page that navigates itself after the navigation's answer (a timed redirect) is not seen
-      by the Claude Code hook until the next call that may change the page.
+    - A page that navigates itself after the navigation's answer (a timed redirect) is held before
+      it loads when Guard starts the browser (BPN-T058). Claude Code starts its drivers without the
+      relay, so its hook still sees the move only at the next call that may change the page
+      (BPN-T054a).
     - Hook pass-through trusts the launch the harness declares. A harness that has not reloaded
       its configuration since Guard wrapped the server still runs the unwrapped server until it
       restarts, so a pass-through read there reaches no relay.
-    - Hook pass-through to the relay honors only grants saved under the hook's driver identity. A
-      grant saved from a relay review is keyed to the relay's launch identity, so the hook keeps
-      its review for it until the two identities are matched.
+  - Closed by BPN-T059: a site grant saved from a relay review now also answers the same agent's
+    hook, and the other way round (`browser_agent_site_grants.rs`).
   - R-SELF and deny memory come first in the order (BP-T064).
 - [x] **BP-T066** Burst coalescing: pending browser rows from one session on one origin within the
   review window render as one card with a count and a step list; resolving with a grant resolves
