@@ -75,6 +75,7 @@ mod named_reads;
 #[cfg(not(unix))]
 mod named_reads {
     use crate::CommandSegmentV1;
+    use std::borrow::Cow;
     use std::path::{Path, PathBuf};
     pub(super) const MAX_FILES: usize = 0;
     pub(super) fn grantable(_: &str, _: &str, _: &Path) -> Option<PathBuf> {
@@ -82,6 +83,14 @@ mod named_reads {
     }
     pub(super) fn files(_: &CommandSegmentV1, _: &str, _: &Path) -> Vec<PathBuf> {
         Vec::new()
+    }
+    pub(super) fn respelled<'a>(
+        segment: Cow<'a, CommandSegmentV1>,
+        _: &str,
+        _: &Path,
+        _: &str,
+    ) -> Cow<'a, CommandSegmentV1> {
+        segment
     }
 }
 #[path = "workspace_contained_package.rs"]
@@ -344,10 +353,16 @@ pub(crate) fn command_shape(
             .as_ref()
             .map(|(operand, _)| operand.as_str())
             .or_else(|| walked_move.then(|| segment.arguments[0].as_str()));
+        let spelled = named_reads::respelled(
+            status::spelled(model, index),
+            name,
+            workspace,
+            &model.normalized_text,
+        );
         if (NETWORK_CLIENTS.contains(&name)
             && !(name == "rsync" && super::rsync_local::local_copy_segment(segment)))
             || reach::reaches_outside(
-                &status::spelled(model, index),
+                &spelled,
                 name,
                 workspace,
                 temp_fixed,
@@ -372,7 +387,7 @@ pub(crate) fn command_shape(
             }
         }
         if script.is_none() {
-            named.extend(named_reads::files(segment, name, workspace));
+            named.extend(named_reads::files(&spelled, name, workspace));
         }
         if PRIVILEGE_DENY.contains(&name)
             && !(name == "chmod" && chmod::plain_mode(&segment.arguments))

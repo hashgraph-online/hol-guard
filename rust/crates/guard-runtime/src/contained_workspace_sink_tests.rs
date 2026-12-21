@@ -552,18 +552,24 @@ fn a_refused_workspace_search_keeps_its_reason() {
     }
 }
 
-/// A granted file swapped, linked or rewritten between the check and the run
-/// stops the run.
+/// A granted file swapped or linked between the check and the run stops the
+/// run; one that only grew, or a granted directory that gained a file, does
+/// not.
 #[test]
 fn a_granted_file_that_changed_before_the_run_is_refused() {
     use super::plan_check::{pin_for_test, reads_unchanged};
     let directory = tempfile::tempdir().unwrap();
     let file = directory.path().join("granted.log");
     let other = directory.path().join("other.log");
+    let third = directory.path().join("third.log");
     std::fs::write(&file, "one").unwrap();
     std::fs::write(&other, "two").unwrap();
     let pinned = pin_for_test(&file);
+    let folder = pin_for_test(directory.path());
+    std::fs::write(&file, "one\nmore\n").unwrap();
+    std::fs::write(&third, "new").unwrap();
     assert!(reads_unchanged(&pinned));
+    assert!(reads_unchanged(&folder));
     std::fs::rename(&other, &file).unwrap();
     assert!(!reads_unchanged(&pinned));
     let pinned = pin_for_test(&file);
@@ -572,4 +578,33 @@ fn a_granted_file_that_changed_before_the_run_is_refused() {
     std::fs::remove_file(&file).unwrap();
     std::os::unix::fs::symlink(&other, &file).unwrap();
     assert!(!reads_unchanged(&pinned));
+}
+
+/// A granted home file opens under the private home by the same relative path.
+#[test]
+fn a_granted_home_file_is_linked_into_the_private_home() {
+    use super::plan_check::{link_home_reads, pin_for_test};
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let home = root.join("home");
+    let private_home = root.join("private-home");
+    std::fs::create_dir_all(home.join("notes")).unwrap();
+    std::fs::create_dir_all(&private_home).unwrap();
+    std::fs::write(home.join("notes/run.txt"), "one").unwrap();
+    std::fs::write(root.join("outside.txt"), "two").unwrap();
+    link_home_reads(
+        &private_home,
+        &home,
+        &pin_for_test(&home.join("notes/run.txt")),
+    );
+    link_home_reads(
+        &private_home,
+        &home,
+        &pin_for_test(&root.join("outside.txt")),
+    );
+    assert_eq!(
+        std::fs::read_to_string(private_home.join("notes/run.txt")).unwrap(),
+        "one"
+    );
+    assert_eq!(std::fs::read_dir(&private_home).unwrap().count(), 1);
 }

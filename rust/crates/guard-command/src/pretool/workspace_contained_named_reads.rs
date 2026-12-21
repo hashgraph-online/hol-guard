@@ -12,10 +12,14 @@
 //! owns, with one name, under the account home or a temporary directory. It
 //! passes the prompt-read screens (no hidden component, not Guard's home, no
 //! credential name, nothing in the box's secret class) and its content must
-//! be bounded text that holds no credential. Home paths written `~` or
-//! `$HOME` get no grant: in the box those name a private home.
+//! be bounded text that holds no credential.
+//!
+//! `~/`, `$HOME/` and `${HOME}/` are read as the account home. In the box they
+//! expand to a private home, so the launcher links each granted file there
+//! under the same relative path.
 
 use crate::CommandSegmentV1;
+use std::borrow::Cow;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
@@ -90,9 +94,69 @@ pub(super) fn grantable(program: &str, operand: &str, workspace: &Path) -> Optio
     (!super::super::literal_secrets::holds_literal_secret(text)).then_some(canonical)
 }
 
+/// `segment` with each home-relative operand that earns a grant written as
+/// the file it names, so the reach check reads what the shell will open.
+/// `full_command` is the whole command: once it assigns or unsets `HOME`, no
+/// home path in it means the account home.
+pub(super) fn respelled<'a>(
+    segment: Cow<'a, CommandSegmentV1>,
+    program: &str,
+    workspace: &Path,
+    full_command: &str,
+) -> Cow<'a, CommandSegmentV1> {
+    // `stat` would report the launcher's link rather than the file.
+    if program == "stat" || rebinds_home(full_command) {
+        return segment;
+    }
+    let Some(home) = crate::workspace_roots::host_home_directory() else {
+        return segment;
+    };
+    let mut spelled = segment;
+    for index in 0..spelled.arguments.len() {
+        let written = spelled.arguments[index].clone();
+        let Some(rest) = ["~/", "$HOME/", "${HOME}/"]
+            .iter()
+            .find_map(|prefix| written.strip_prefix(prefix))
+        else {
+            continue;
+        };
+        let target = home.join(rest);
+        let Some(target) = target.to_str() else {
+            continue;
+        };
+        // Only a file spelled as it is, so the link stands where the shell looks.
+        if grantable(program, target, workspace).is_some_and(|found| found == Path::new(target))
+            && !target.contains([' ', '\t', '\'', '"'])
+        {
+            let segment = spelled.to_mut();
+            segment.text = segment.text.replace(&written, target);
+            segment.arguments[index] = target.to_owned();
+        }
+    }
+    spelled
+}
+
+/// Whether `command` names `HOME` other than by expanding it.
+fn rebinds_home(command: &str) -> bool {
+    command
+        .match_indices("HOME")
+        .any(|(at, _)| !(command[..at].ends_with('$') || command[..at].ends_with("${")))
+}
+
+/// Whether an option hands the program another program to run.
+fn runs_a_program(program: &str, arguments: &[String]) -> bool {
+    program == "rg"
+        && arguments
+            .iter()
+            .any(|argument| argument.starts_with("--pre") || argument.starts_with("--hostname-bin"))
+}
+
 /// The files `segment` names that the sandbox may read, without repeats.
 pub(super) fn files(segment: &CommandSegmentV1, program: &str, workspace: &Path) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
+    if runs_a_program(program, &segment.arguments) {
+        return found;
+    }
     for argument in &segment.arguments {
         let value = match argument.split_once('=') {
             Some((option, value)) if option.starts_with('-') => value,

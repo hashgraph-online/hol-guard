@@ -497,6 +497,11 @@ fn run_workspace_contained(
         )
     })?;
     signals.clean_up(private.path.clone());
+    plan_check::link_home_reads(
+        &private.path.join("home"),
+        &authority.arguments.home,
+        &plan.pinned_reads,
+    );
     grant::link_state(&private.path, expected.as_ref(), &plan.capabilities)?;
     let egress = egress::open(authority.arguments, payload, &root);
     let session = payload

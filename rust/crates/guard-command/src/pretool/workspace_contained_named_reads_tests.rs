@@ -127,3 +127,70 @@ fn startup_files_and_folders_get_no_grant() {
     let folder = scratch.path("project");
     assert_eq!(grantable("cat", folder.to_str().unwrap(), &workspace), None);
 }
+
+/// A scratch folder directly in the account home, removed on drop.
+fn home_folder() -> (tempfile::TempDir, PathBuf, String) {
+    let home = crate::workspace_roots::host_home_directory().unwrap();
+    let folder = tempfile::Builder::new()
+        .prefix("named-reads-home")
+        .tempdir_in(&home)
+        .unwrap();
+    let name = folder.path().file_name().unwrap().to_str().unwrap();
+    let relative = format!("{name}/notes.txt");
+    let file = folder.path().join("notes.txt");
+    std::fs::write(&file, "one line\n").unwrap();
+    (folder, file, relative)
+}
+
+#[test]
+fn a_home_relative_spelling_is_granted_the_account_home_file() {
+    let scratch = Scratch::new();
+    let workspace = workspace(&scratch);
+    let (_folder, file, relative) = home_folder();
+    for command in [
+        format!("cat ~/{relative}"),
+        format!("grep -n line \"$HOME/{relative}\""),
+        format!("head -n 1 ${{HOME}}/{relative}"),
+    ] {
+        assert_eq!(
+            grants(&command, &workspace),
+            Some(vec![file.clone()]),
+            "{command}"
+        );
+    }
+    for command in [
+        format!("HOME=/tmp; cat ~/{relative}"),
+        format!("unset HOME; cat \"$HOME/{relative}\""),
+        format!("stat ~/{relative}"),
+        format!("cat ~/{relative} > ~/{relative}.copy"),
+        format!("rm ~/{relative}"),
+    ] {
+        assert_eq!(grants(&command, &workspace), None, "{command}");
+    }
+}
+
+#[test]
+fn a_named_file_is_never_handed_to_a_program_to_run() {
+    let scratch = Scratch::new();
+    let workspace = workspace(&scratch);
+    let program = scratch.file("filter.sh", "cat\n");
+    let shown = program.display();
+    for command in [
+        format!("rg --pre {shown} needle notes.txt"),
+        format!("rg --pre={shown} needle notes.txt"),
+        format!("rg --hostname-bin={shown} needle notes.txt"),
+    ] {
+        assert_eq!(grants(&command, &workspace), None, "{command}");
+    }
+    // `jq` reads its filter and its slurped input as data.
+    let filter = scratch.file("filter.jq", ".name\n");
+    let data = scratch.file("data.json", "{\"name\": \"x\"}\n");
+    let command = format!(
+        "jq -f {} --slurpfile extra {} . package.json",
+        filter.display(),
+        data.display()
+    );
+    let mut expected = vec![data, filter];
+    expected.sort();
+    assert_eq!(grants(&command, &workspace), Some(expected), "{command}");
+}

@@ -134,29 +134,27 @@ pub(super) fn validated_plan(
     })
 }
 
-/// One granted file: its path and which bytes stood there.
+/// One granted path: what stood there when the plan was checked.
 pub(super) struct Pinned {
     path: PathBuf,
-    identity: Option<[i64; 8]>,
+    identity: Option<[u64; 4]>,
 }
 
-/// Device, inode, link count, size and the change times, never through a link.
-/// A file swapped, linked or rewritten since changes at least one of them.
-fn identity(path: &Path) -> Option<[i64; 8]> {
+/// Device, inode, file type and, for a file, its link count, never through a
+/// link. A file swapped, replaced by a link or given a second name changes one
+/// of them. Writes into the same file do not: a live log stays readable, and
+/// whoever can rewrite it can already read what it is given to read.
+fn identity(path: &Path) -> Option<[u64; 4]> {
     use std::os::unix::fs::MetadataExt;
     let metadata = std::fs::symlink_metadata(path).ok()?;
-    metadata.file_type().is_file().then(|| {
-        [
-            metadata.dev() as i64,
-            metadata.ino() as i64,
-            metadata.nlink() as i64,
-            metadata.size() as i64,
-            metadata.mtime(),
-            metadata.mtime_nsec(),
-            metadata.ctime(),
-            metadata.ctime_nsec(),
-        ]
-    })
+    // A directory grant gains names as ordinary work goes on.
+    let names = if metadata.is_file() {
+        metadata.nlink()
+    } else {
+        0
+    };
+    let kind = u64::from(metadata.mode()) & 0o170_000;
+    Some([metadata.dev(), metadata.ino(), kind, names])
 }
 
 fn pin(roots: &Value) -> Vec<Pinned> {
@@ -177,11 +175,30 @@ pub(super) fn pin_for_test(path: &Path) -> Vec<Pinned> {
     pin(&serde_json::json!([path]))
 }
 
-/// Whether every granted file is still the one the plan was checked with.
+/// Whether every granted path is still the one the plan was checked with.
 pub(super) fn reads_unchanged(pinned: &[Pinned]) -> bool {
     pinned
         .iter()
-        .all(|read| read.identity.is_some() && identity(&read.path) == read.identity)
+        .all(|read| identity(&read.path) == read.identity)
+}
+
+/// Links each granted file under the account home into the private home at
+/// the same relative path, so `~/name` and `$HOME/name` open it in the box.
+/// Called before anything runs there, so no run has placed a link on the way.
+/// A link that cannot be made only leaves the command unable to find the file.
+pub(super) fn link_home_reads(private_home: &Path, home: &Path, pinned: &[Pinned]) {
+    for read in pinned.iter().filter(|read| read.path.is_file()) {
+        let Ok(relative) = read.path.strip_prefix(home) else {
+            continue;
+        };
+        let link = private_home.join(relative);
+        let Some(parent) = link.parent() else {
+            continue;
+        };
+        if std::fs::create_dir_all(parent).is_ok() {
+            let _ = std::os::unix::fs::symlink(&read.path, &link);
+        }
+    }
 }
 
 /// The plan grants read access to exactly the scripts outside the workspace
