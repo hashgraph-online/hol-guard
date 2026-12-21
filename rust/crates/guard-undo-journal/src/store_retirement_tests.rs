@@ -214,3 +214,25 @@ fn a_failed_retired_sync_does_not_block_unrelated_expiry_or_forget_group_markers
     assert!(!retired.exists());
     assert!(journal.expired_groups().unwrap().is_empty());
 }
+
+#[test]
+fn discard_reports_deferred_cleanup_without_republishing_a_never_run_snapshot() {
+    let (_home, _root, journal, snapshot, public) = fixture();
+    let before = record_bytes(&public);
+    let call = snapshot.call().to_owned();
+    let retired = public.with_file_name(format!("{RETIRED_PREFIX}{call}"));
+    let error = with_faults(
+        Faults {
+            fail_sync_at: Some(1),
+            ..Faults::default()
+        },
+        || snapshot.discard(),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("still needs cleanup"));
+    assert_eq!(record_bytes(&retired), before);
+    assert!(!public.exists());
+    assert!(journal.find_call_for_restore(&call).unwrap().is_none());
+    expire_at(&journal, Retention::default(), crate::store::now_secs()).unwrap();
+    assert!(!retired.exists());
+}
