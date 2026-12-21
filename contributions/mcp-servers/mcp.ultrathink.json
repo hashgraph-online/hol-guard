@@ -219,7 +219,7 @@
   "saferAlternatives": [
     "Test the keyless 5-asset free sandbox first (NVDA/AAPL/MSFT/GOOGL/TSLA, bitcoin/eth/fed/ai, SOL/USDC/WETH, mistral/sap/spotify, eurocompliancestudio.com) with no API key or wallet attached; /mcp never settles x402 payments directly.",
     "Keep document-upload tools (invoice XML, Shopify CSV, EUDR polygons, CBAM/GPSR/CPSC/BFSG/DPP inputs) on Review and never transmit confidential invoices, IBANs, supplier files, or personal data without explicit approval.",
-    "Keep safe_web_extract, substack_archive, and unlisted tools ('other') on Review so third-party web text and newly added tools are inspected before entering agent context.",
+    "Keep safe_web_extract, substack_archive, and unlisted tools ('other') on Review so you approve each extraction or unlisted tool call before it runs; in Claude Code, MCP results are scanned after delivery.",
     "Financial, token-safety, and compliance outputs are automated public-data signals, not investment or legal advice; verify filings and regulations independently."
   ]
 }
