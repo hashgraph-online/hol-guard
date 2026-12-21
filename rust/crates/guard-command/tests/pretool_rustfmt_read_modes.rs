@@ -60,3 +60,37 @@ fn printing_rustfmt_runs_are_allowed_in_every_spelling() {
         ],
     );
 }
+
+/// The intrinsic review survives the envelope with a risk reason, rather than
+/// becoming the overridable generic non-recognition reason.
+#[test]
+fn explicit_rustfmt_selector_retains_its_risk_floor() {
+    let (space, _cleanup) = space("rustfmt-selector-floor");
+    let project = space.project.display();
+    write(&space.project.join("src/lib.rs"), "pub fn one() {}\n");
+    let lib = format!("{project}/src/lib.rs");
+    let commands = [
+        format!("rustfmt +1.89 --edition 2021 --emit stdout {lib}"),
+        format!("rustfmt +stable --check {lib}"),
+        format!("rustfmt +stable --version"),
+        format!("rustfmt --check +stable {lib}"),
+        format!("rustfmt --check {lib}; rustfmt +stable --emit stdout {lib}"),
+    ];
+    for harness in ["codex", "claude-code"] {
+        for command in &commands {
+            let result = decide_stamped(&space, harness, command);
+            assert_eq!(
+                result.minimum_action, "review",
+                "{harness} `{command}`: {}",
+                result.reason_code
+            );
+            assert_eq!(
+                result.reason_code,
+                "native_rustfmt_toolchain_selector_review"
+            );
+            assert_eq!(result.decision, "deny");
+        }
+        let result = decide_stamped(&space, harness, &format!("rustfmt --check {lib}"));
+        assert_eq!(result.decision, "allow");
+    }
+}

@@ -223,6 +223,13 @@ mod tests {
         // it lifts like the generic review rather than running the allowed
         // program in a sandbox with no network or home reads.
         assert!(grant_lifts(Some("native_command_review_required")));
+        // A recognized rustfmt proxy does not prove the toolchain it would
+        // select or install. The user may approve this individual action,
+        // but recognising the executable cannot settle that risk.
+        let selector = Some("native_rustfmt_toolchain_selector_review");
+        assert!(!is_non_recognition(selector));
+        assert!(!grant_lifts(selector));
+        assert!(!grant_answers_review(selector));
         assert!(grant_lifts(Some(
             "native_workspace_containment_executable_outside_roots"
         )));

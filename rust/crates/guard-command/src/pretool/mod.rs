@@ -549,6 +549,7 @@ pub(crate) fn fixed_command_floor(model: &CanonicalCommandV1) -> bool {
             .segments
             .iter()
             .any(crate::command_compatibility::git_runs_configured_program)
+        || rustfmt_writes::has_toolchain_selector(model)
         || reaches_guard(model)
         || ps::sensitive_exfiltration(model, sensitive_command, exfiltration_command)
         || model.segments.iter().any(selects_secret_outside_message)
@@ -1761,6 +1762,18 @@ fn evaluate_single_command(
             "require-reapproval",
             "native_privileged_wrapper_reapproval",
             "HOL Guard requires fresh approval for the privileged execution context.",
+        ));
+    }
+    // An explicit toolchain selector is not merely an unrecognised CLI.
+    // Even a read-only formatter may fetch and install a missing toolchain.
+    // Keep the review outside the generic reason that connector recognition,
+    // extension permissions and exact Cloud rules can automatically lift.
+    if rustfmt_writes::has_toolchain_selector(&model) {
+        return Ok(pretool_decision(
+            model,
+            "review",
+            rustfmt_writes::TOOLCHAIN_SELECTOR_REVIEW,
+            "HOL Guard requires review because rustfmt requests an explicit toolchain whose installed formatter has not been verified.",
         ));
     }
     if bun_eval::exact_safe_command(&model, context, execution_environment) {

@@ -17,6 +17,20 @@ const MAX_TARGETS: usize = 16;
 const MAX_SOURCE_BYTES: u64 = 1024 * 1024;
 const EDITIONS: [&str; 4] = ["2015", "2018", "2021", "2024"];
 
+// An explicit rustup selector may install a toolchain or select an unverified
+// formatter. Recognition of the rustfmt program does not establish that its
+// selected toolchain is present or official.
+pub(super) const TOOLCHAIN_SELECTOR_REVIEW: &str = "native_rustfmt_toolchain_selector_review";
+
+pub(super) fn has_toolchain_selector(model: &crate::CanonicalCommandV1) -> bool {
+    model.segments.iter().any(|segment| {
+        segment.executable.as_deref().is_some_and(|program| {
+            let basename = super::executable_basename(program);
+            basename.eq_ignore_ascii_case("rustfmt") || basename.eq_ignore_ascii_case("rustfmt.exe")
+        }) && segment.arguments.iter().any(|arg| arg.starts_with('+'))
+    })
+}
+
 /// What one `rustfmt` invocation names: the files it formats and whether it
 /// writes them back.
 struct Invocation<'a> {
@@ -269,7 +283,12 @@ mod tests {
             let words: Vec<String> = arguments.split_whitespace().map(str::to_owned).collect();
             assert!(invocation(&words).is_none(), "{arguments}");
         }
-        for arguments in ["--check lib.rs", "--emit stdout lib.rs", "--check", "--emit stdout"] {
+        for arguments in [
+            "--check lib.rs",
+            "--emit stdout lib.rs",
+            "--check",
+            "--emit stdout",
+        ] {
             let words: Vec<String> = arguments.split_whitespace().map(str::to_owned).collect();
             assert!(!invocation(&words).expect(arguments).writes, "{arguments}");
         }
