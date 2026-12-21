@@ -162,8 +162,10 @@ fn withheld(
     // Files outside the roots, reached through a protected link, whose other
     // names may sit inside them. Their names outside cannot all be counted.
     let mut outside: BTreeSet<FileId> = BTreeSet::new();
-    // Credential-named files no pattern covers, each with the root it is in.
+    // Credential-named files no pattern covers, each with the root it is in,
+    // and every linked file a walk saw under such a name.
     let mut named: BTreeSet<(PathBuf, &Path)> = BTreeSet::new();
+    let mut named_links: BTreeMap<PathBuf, BTreeMap<FileId, u64>> = BTreeMap::new();
     let mut attempts = 0;
     let mut ordinary = loop {
         // Ordinary files with more than one link, outside package trees,
@@ -208,6 +210,13 @@ fn withheld(
                     if credentials && !entry.link && !in_git && credential_named(root, screened) {
                         named.insert((path.to_path_buf(), root.as_path()));
                         flagged = true;
+                        if let Stat::File(metadata) = (entry.metadata)() {
+                            if metadata.nlink() > 1 {
+                                let links = named_links.entry(path.to_path_buf()).or_default();
+                                let id = (metadata.dev(), metadata.ino());
+                                keep_count(links, id, metadata.nlink());
+                            }
+                        }
                     }
                     // In a package tree only protected names are examined; a
                     // store links the rest on purpose, and the second pass
@@ -289,14 +298,24 @@ fn withheld(
     for name in &named {
         match std::fs::metadata(name) {
             Ok(metadata) if metadata.nlink() > 1 => {
-                linked
-                    .entry((metadata.dev(), metadata.ino()))
-                    .or_insert(metadata.nlink());
+                let id = (metadata.dev(), metadata.ino());
+                keep_count(&mut linked, id, metadata.nlink());
             }
             Ok(_) => {}
             // Gone or unreadable before its links were counted: it may have
             // a second name nothing else found.
             Err(_) => return Err(unfound()),
+        }
+    }
+    // A file that has since lost its credential name was never cleared by the
+    // check above, which read whatever holds that name now. Its other names
+    // are withheld too.
+    for (path, links) in named_links {
+        let now = std::fs::metadata(&path).ok().map(|m| (m.dev(), m.ino()));
+        for (id, count) in links {
+            if named.contains(&path) || now != Some(id) {
+                keep_count(&mut linked, id, count);
+            }
         }
     }
     // An ordinary file whose names were all seen, none of them protected,
@@ -347,8 +366,8 @@ fn withheld(
 
 /// Every name under `roots` of the files `wanted` picks. The names of a file
 /// outside the roots cannot be checked against its link count, so a walk that
-/// lost sight of a directory is not used: it is repeated once from the start,
-/// and a tree still changing then refuses.
+/// lost sight of a directory, or met a file it could not identify, is not
+/// used: it is repeated once from the start, and then refuses.
 fn every_name(
     roots: &[PathBuf],
     bounds: Bounds,
@@ -356,21 +375,25 @@ fn every_name(
 ) -> Result<BTreeMap<FileId, BTreeSet<PathBuf>>, RestrictedPytestError> {
     for _ in 0..2 {
         let mut names: BTreeMap<FileId, BTreeSet<PathBuf>> = BTreeMap::new();
-        let mut stable = true;
+        let (mut stable, mut identified) = (true, true);
         for root in roots {
             stable &= walk(root, bounds, &|_, _| false, |path, _, entry| {
                 if entry.link {
                     return;
                 }
-                if let Stat::File(metadata) = (entry.metadata)() {
-                    let id = (metadata.dev(), metadata.ino());
-                    if wanted(&id) {
-                        names.entry(id).or_default().insert(path.to_path_buf());
+                match (entry.metadata)() {
+                    Stat::File(metadata) => {
+                        let id = (metadata.dev(), metadata.ino());
+                        if wanted(&id) {
+                            names.entry(id).or_default().insert(path.to_path_buf());
+                        }
                     }
+                    Stat::Gone => {}
+                    Stat::Unreadable => identified = false,
                 }
             })?;
         }
-        if stable {
+        if stable && identified {
             return Ok(names);
         }
     }

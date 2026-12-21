@@ -317,3 +317,58 @@ fn an_alias_still_moving_while_names_are_collected_refuses_the_box() {
     assert_eq!(result, Err(LINKED_PROTECTED_REASON_CODE.to_owned()));
     let _ = fs::remove_dir_all(&root);
 }
+
+/// The first look reads a credential-named file whose other name is in a
+/// package tree, then a new file takes its place and an unrelated directory
+/// vanishes. The second look sees one link, and only the first knows that
+/// the old file is still there under the package's name.
+#[test]
+fn a_credential_named_file_replaced_between_two_looks_refuses_the_box() {
+    let root = workspace("race-retry-credential");
+    queue(&root);
+    let name = "brand-github-token.txt";
+    let replacement = root.with_extension("replacement");
+    fs::write(&replacement, "synthetic\n").unwrap();
+    fs::write(root.join(name), "synthetic\n").unwrap();
+    fs::create_dir_all(root.join("node_modules/pkg")).unwrap();
+    fs::hard_link(root.join(name), root.join("node_modules/pkg/index.js")).unwrap();
+    on_entry(move |root, relative| {
+        if relative.contains('/') {
+            let _ = fs::rename(&replacement, root.join(name));
+            clear_queued(root);
+        }
+    });
+    let result = found(&root);
+    done();
+    assert_eq!(result, Err(LINKED_PROTECTED_REASON_CODE.to_owned()));
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// While names are collected, a file that cannot be read may be one more
+/// name of a file the box withholds.
+#[test]
+fn an_entry_that_cannot_be_read_while_names_are_collected_refuses_the_box() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = workspace("race-names-unreadable");
+    let directory = root.join("node_modules/pkg");
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(directory.join("index.js"), "x\n").unwrap();
+    fs::write(root.join(".env"), "SYNTHETIC=placeholder\n").unwrap();
+    fs::hard_link(root.join(".env"), root.join("notes/plain.txt")).unwrap();
+    // Open each time the folder is met, so it can be listed, and closed
+    // before the file in it is read.
+    on_entry(|root, relative| {
+        let mode = match relative {
+            "node_modules/pkg" => 0o755,
+            "node_modules/pkg/index.js" => 0o000,
+            _ => return,
+        };
+        let mode = fs::Permissions::from_mode(mode);
+        fs::set_permissions(root.join("node_modules/pkg"), mode).unwrap();
+    });
+    let result = found(&root);
+    done();
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(result, Err(LINKED_PROTECTED_REASON_CODE.to_owned()));
+    let _ = fs::remove_dir_all(&root);
+}
