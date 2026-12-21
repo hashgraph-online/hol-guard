@@ -400,9 +400,11 @@ def main(args: Any) -> int:
                 # candidate against a catalog that changed mid-run rejects a passing run for a
                 # case the candidate never touched.
                 from .catalog import load_catalog
+                from .interruptions import pin_trusted_catalog
                 from .verify import verify_report
 
                 trusted_catalog = load_catalog()
+                pin_trusted_catalog(trusted_catalog)
                 # The wheel build and every cargo case link through the host's SDK.
                 macos_sdk = ensure_linkable_macos_sdk(os.environ)
             if macos_sdk:

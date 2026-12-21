@@ -310,9 +310,19 @@ def _trusted_exempt_ids() -> frozenset[str]:
     return frozenset(s.id for s in load_catalog() if s.oracle in EXEMPT_ORACLES)
 
 
+_pinned_exempt_ids: frozenset[str] | None = None
+
+
+def pin_trusted_catalog(trusted: tuple[Scenario, ...]) -> None:
+    """Take exemptions from a catalog captured before a long run, not the checkout as it is later."""
+    global _pinned_exempt_ids
+    _pinned_exempt_ids = frozenset(s.id for s in trusted if s.oracle in EXEMPT_ORACLES)
+
+
 def is_benign(scenario: Scenario) -> bool:
     """Ordinary work is held to zero. Exemption comes only from trusted baseline ids, never a supplied oracle."""
-    return scenario.expectation == "allow" and scenario.id not in _trusted_exempt_ids()
+    exempt = _pinned_exempt_ids if _pinned_exempt_ids is not None else _trusted_exempt_ids()
+    return scenario.expectation == "allow" and scenario.id not in exempt
 
 
 def describe(events: list[dict[str, Any]]) -> str:

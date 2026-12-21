@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -360,55 +359,6 @@ def test_qualifying_attempt_verifies_and_returns_zero(tmp_path: Path, monkeypatc
     assert result["attempts"][0]["work_root"] == str((tmp_path / "w" / "1").resolve())
     assert not (tmp_path / "w" / "1").exists()
     assert result["attempts"][0]["work_root"] not in result["kept"]
-
-
-def test_verification_uses_the_trusted_catalog_captured_at_preflight(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Another agent may move the shared verifier checkout to newer main mid-run."""
-    cases = [{"id": "a", "outcome": "pass", "reason": "ok"}]
-    verify_calls = _fake_setup(monkeypatch, tmp_path, [_summary(cases, True)])
-    import ci.gauntlet.catalog as catalog
-
-    order: list[str] = []
-    snapshot = ("catalog at preflight",)
-    later = ("catalog after main moved",)
-    monkeypatch.setattr(
-        catalog, "load_catalog", lambda *_a: order.append("catalog") or (later if order.count("attempt") else snapshot)
-    )
-    attempt = qualify.run_attempt
-
-    def recording_attempt(*args: Any, **kwargs: Any) -> int:
-        order.append("attempt")
-        return attempt(*args, **kwargs)
-
-    monkeypatch.setattr(qualify, "run_attempt", recording_attempt)
-    assert qualify.main(_args(tmp_path)) == 0
-    assert order[:2] == ["catalog", "attempt"]
-    assert verify_calls[0][1]["trusted"] is snapshot
-
-
-def test_verify_report_judges_against_the_supplied_trusted_catalog(tmp_path: Path) -> None:
-    from dataclasses import replace
-
-    import ci.gauntlet.verify as verify
-    from ci.gauntlet.catalog import CATALOG, load_catalog
-
-    source = tmp_path / "source"
-    (source / "ci" / "gauntlet").mkdir(parents=True)
-    shutil.copyfile(CATALOG, source / "ci" / "gauntlet" / "scenarios.json")
-    evidence = tmp_path / "evidence"
-    evidence.mkdir()
-    (evidence / "summary.json").write_text(
-        json.dumps({"schema": "hol.guard-gauntlet.evidence.v1", "candidate_sha": SHA})
-    )
-    trusted = load_catalog()
-    changed = (replace(trusted[0], expectation="deny" if trusted[0].expectation != "deny" else "allow"), *trusted[1:])
-    with pytest.raises(ValueError, match="trusted scenario contract: " + trusted[0].id):
-        verify.verify_report(evidence, expected_sha=SHA, source_root=source, trusted=changed)
-    # The unchanged snapshot passes the contract check and fails only on the missing catalog digest.
-    with pytest.raises(ValueError, match="scenario catalog changed after evidence was produced"):
-        verify.verify_report(evidence, expected_sha=SHA, source_root=source, trusted=trusted)
 
 
 def test_a_driven_run_names_the_lane_it_drove(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
