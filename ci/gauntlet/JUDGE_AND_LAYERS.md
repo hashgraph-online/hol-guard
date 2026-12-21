@@ -4,7 +4,7 @@ Two checks that sit beside the case baseline described in the [Gauntlet README](
 
 ## The judge pin
 
-The advisory judge that turns a run into a verdict is pinned too: the manifest holds a digest of the functions that decide which calls target a case, which writes count, how a block is read and which checks a case requires. A change to one of them fails the same test until you record a one-line reason, which is a visible edit to the manifest for review:
+The advisory judge that turns a run into a verdict is pinned too: the manifest holds a digest of the functions that decide which calls target a case, which writes count, how a block is read and which checks a case requires. That covers both runners: the harness judge (`harness_judge`, `enforced_mode.box_block_outcome`, `proofs`) and the OMP runner's verdict, `evidence.assess_case` with the `evidence` functions it reads to decide (`reconcile`, `_assess_observed`, the extension-permission, guard-stop, file-write, misspelled-read, benign-exit, missing-program and virtual-URI checks). `JUDGE_FUNCTIONS` in `case_baseline.py` is the exact list. A change to one of them fails the same test until you record a one-line reason, which is a visible edit to the manifest for review:
 
 ```sh
 python -m ci.gauntlet.case_baseline judge "Why the judge changed."

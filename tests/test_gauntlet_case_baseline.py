@@ -184,6 +184,11 @@ def test_the_outcome_checks_are_part_of_the_judge_pin():
     assert {"assess_harness_case", "_outcome", "_tokens", "box_block_outcome"} <= pinned
 
 
+def test_the_omp_runner_verdict_is_part_of_the_judge_pin():
+    pinned = set(cb.JUDGE_FUNCTIONS)
+    assert {("evidence", "assess_case"), ("evidence", "_assess_observed"), ("evidence", "reconcile")} <= pinned
+
+
 def test_an_unpinned_judge_fails(catalogs):
     manifest = cb.load()
     del manifest["advisory_judge"]

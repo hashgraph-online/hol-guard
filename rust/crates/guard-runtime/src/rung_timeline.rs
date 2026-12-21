@@ -102,7 +102,12 @@ fn lock(home: &Path) -> Option<std::fs::File> {
 /// [`KEEP_ENTRIES`] without the oldest ones, leaving each harness one carry-in
 /// line at the cut. Best effort: a file that cannot be rewritten is left as it is.
 fn compact(home: &Path) {
-    let entries = condensed(read(home));
+    // A timeline that cannot be read is left alone, never rewritten from
+    // what looks like an empty history.
+    let Ok(entries) = try_read(home) else {
+        return;
+    };
+    let entries = condensed(entries);
     let mut text = String::new();
     for entry in &entries {
         text.push_str(&format!("{}\n", line_of(entry)));
@@ -156,12 +161,17 @@ fn condensed(entries: Vec<Entry>) -> Vec<Entry> {
 
 /// Every well-formed line, oldest first. Lines that do not parse are skipped.
 pub(crate) fn read(home: &Path) -> Vec<Entry> {
+    try_read(home).unwrap_or_default()
+}
+
+/// [`read`], with a file that is there and cannot be read reported as an error.
+fn try_read(home: &Path) -> std::io::Result<Vec<Entry>> {
     let file = path(home);
     if !std::fs::symlink_metadata(&file).is_ok_and(|metadata| metadata.is_file()) {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let mut text = String::new();
-    let read = std::fs::File::open(&file).and_then(|mut handle| {
+    std::fs::File::open(&file).and_then(|mut handle| {
         // A file past the cap keeps its newest lines: the first, partial,
         // line of the tail is dropped.
         let length = handle.metadata()?.len();
@@ -178,13 +188,10 @@ pub(crate) fn read(home: &Path) -> Vec<Entry> {
                 .unwrap_or_default();
         }
         Ok(())
-    });
-    if read.is_err() {
-        return Vec::new();
-    }
+    })?;
     let mut entries: Vec<Entry> = text.lines().filter_map(parse_line).collect();
     entries.sort_by(|a, b| a.at.cmp(&b.at));
-    entries
+    Ok(entries)
 }
 
 /// The rung of `harness` at its latest line, 0 when it has none.

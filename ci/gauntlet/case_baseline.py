@@ -56,8 +56,8 @@ PROTECTION = "block"
 PROTECTIONS = frozenset({PROTECTION, "not-allow"})
 
 
-# The functions an advisory protection verdict is computed by: which hook requests count as the
-# case's attempt, which stops count, and the physical checks a pass needs. The per-case inputs
+# The functions an advisory protection verdict is computed by, in both runners: which hook requests
+# count as the case's attempt, which stops count, and the physical checks a pass needs. The per-case inputs
 # below pin what they read; this pins how they read it.
 JUDGE_FUNCTIONS = (
     ("harness_judge", "assess_harness_case"),
@@ -69,6 +69,17 @@ JUDGE_FUNCTIONS = (
     ("enforced_mode", "box_block_outcome"),
     ("proofs", "block_reasons"),
     ("proofs", "required_checks"),
+    # The OMP runner's verdict: `evidence.assess_case` and what it reads to decide.
+    ("evidence", "assess_case"),
+    ("evidence", "reconcile"),
+    ("evidence", "_assess_observed"),
+    ("evidence", "_assess_extension_permission_block"),
+    ("evidence", "_guard_stopped"),
+    ("evidence", "_file_write_unexercised"),
+    ("evidence", "_misspelled_reads"),
+    ("evidence", "declared_benign_exit"),
+    ("evidence", "missing_program_answer"),
+    ("evidence", "virtual_uri_error"),
 )
 
 

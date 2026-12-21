@@ -125,3 +125,25 @@ fn a_file_past_the_read_cap_still_shows_its_newest_lines() {
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].rung, 2);
 }
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_timeline_is_not_rewritten_by_compaction() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().expect("home");
+    let file = path(home.path());
+    let line =
+        "{\"at\":\"2026-01-01T00:00:00.000000+00:00\",\"harness\":\"harness-a\",\"rung\":1}\n";
+    std::fs::write(&file, line.repeat(8_000)).expect("write");
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o200)).expect("mode");
+    // A process that may read it anyway (root) cannot show the case.
+    if std::fs::File::open(&file).is_ok() {
+        return;
+    }
+    let before = std::fs::metadata(&file).expect("file").len();
+    assert!(append_at(home.path(), "harness-a", 0, Utc::now()));
+    let after = std::fs::metadata(&file).expect("file").len();
+    assert!(after > before, "history was replaced: {before} -> {after}");
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).expect("mode");
+    assert!(read(home.path()).len() >= 8_000);
+}

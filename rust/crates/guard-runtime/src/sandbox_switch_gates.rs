@@ -1,10 +1,12 @@
 //! The gate changes behind `hol-guard sandbox on` and `off`.
 //!
-//! Each change reads a gate, edits it and writes it back, so each runs under
-//! one lock in the Guard home: two switch commands for different harnesses
-//! cannot both read the same broker gate and then replace one another's
-//! write. Contained entry has its own lock inside `contained_entry::update`;
-//! the order is always this lock first, so the two never wait on each other.
+//! Each change reads a gate, edits it and writes it back, so the caller holds
+//! [`hold`] across it: two switch commands for different harnesses cannot both
+//! read the same broker gate and then replace one another's write. The caller
+//! keeps the lock through the rung it notes afterwards and through a status
+//! read and its note, so recorded rungs follow the order of the changes.
+//! Contained entry has its own lock inside `contained_entry::update`; the order
+//! is always this lock first, so the two never wait on each other.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -16,8 +18,9 @@ use super::{Host, Piece};
 
 const LOCK_FILE: &str = ".sandbox-switch.lock";
 
-/// Hold the switch lock until the returned file is dropped.
-fn lock(home: &Path) -> std::io::Result<std::fs::File> {
+/// Hold the switch lock until the returned file is dropped. The gate
+/// functions below expect it to be held.
+pub(super) fn hold(home: &Path) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
@@ -36,7 +39,6 @@ pub(super) fn turn_on(home: &Path, host: &Host, harness: &str) -> Result<(), Pie
     if !host.box_available {
         return Err(Piece::Box);
     }
-    let _lock = lock(home).map_err(|_| Piece::Broker)?;
     // Checks that change nothing come first.
     contained_entry::effective(home).ok_or(Piece::ContainedEntry)?;
     let current = existing_broker_gate(home)?;
@@ -77,7 +79,6 @@ fn existing_broker_gate(home: &Path) -> Result<Option<broker::Gate>, Piece> {
 /// Take `harness` out of both gates without recording a decline, so a refused
 /// `on` leaves every piece off for it.
 pub(super) fn withdraw(home: &Path, harness: &str) -> Result<(), Piece> {
-    let _lock = lock(home).map_err(|_| Piece::Broker)?;
     let broker_result = match existing_broker_gate(home) {
         Ok(Some(mut gate)) => {
             if gate.harnesses.remove(harness) {
@@ -106,7 +107,6 @@ pub(super) fn turn_off(home: &Path, harnesses: &[String]) -> Result<(), Piece> {
     {
         return Ok(());
     }
-    let _lock = lock(home).map_err(|_| Piece::Broker)?;
     let named: BTreeSet<&str> = harnesses.iter().map(String::as_str).collect();
     if let Some(mut gate) = existing_broker_gate(home)? {
         let before = gate.harnesses.len();

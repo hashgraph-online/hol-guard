@@ -208,42 +208,60 @@ pub(crate) fn execute(
     let home = &options.guard_home;
     match options.action {
         Action::Status => {
+            // A rung that changed since the last line, such as the box
+            // self-check passing, is noted with the read that saw it.
             let rows: Vec<Value> = harnesses
                 .iter()
-                .map(|harness| status_row(home, host, harness))
+                .map(|harness| observe(home, host, harness))
                 .collect();
-            // A rung that changed since the last line, such as the box
-            // self-check passing, is noted here.
-            rows.iter().zip(&harnesses).for_each(|(row, harness)| {
-                note_rung_change(home, harness, row["rung"].as_u64().unwrap_or(0))
-            });
             emit(options, out, "ok", &rows);
             0
         }
-        Action::Off => match gates::turn_off(home, &harnesses) {
-            Ok(()) => {
-                harnesses.iter().for_each(|name| record_rung(home, name, 0));
-                let rows: Vec<Value> = harnesses
-                    .iter()
-                    .map(|harness| status_row(home, host, harness))
-                    .collect();
-                emit(options, out, "ok", &rows);
-                0
+        Action::Off => {
+            let held = gates::hold(home);
+            let missing = held
+                .as_ref()
+                .err()
+                .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+            let result = if held.is_ok() || missing {
+                gates::turn_off(home, &harnesses)
+            } else {
+                Err(Piece::Broker)
+            };
+            match result {
+                Ok(()) => {
+                    harnesses.iter().for_each(|name| record_rung(home, name, 0));
+                    let rows: Vec<Value> = harnesses
+                        .iter()
+                        .map(|harness| status_row(home, host, harness))
+                        .collect();
+                    emit(options, out, "ok", &rows);
+                    0
+                }
+                Err(piece) => {
+                    let failures = [Failure {
+                        piece,
+                        harness: None,
+                        off: false,
+                    }];
+                    report_failures(options, out, err, "error", &[], &failures);
+                    1
+                }
             }
-            Err(piece) => {
-                let failures = [Failure {
-                    piece,
-                    harness: None,
-                    off: false,
-                }];
-                report_failures(options, out, err, "error", &[], &failures);
-                1
-            }
-        },
+        }
         Action::On => {
             let (mut rows, mut failures) = (Vec::new(), Vec::new());
             for harness in &harnesses {
-                match gates::turn_on(home, host, harness) {
+                // Held through the rung noted below, so a concurrent change
+                // cannot reorder its line ahead of this one.
+                let held = gates::hold(home);
+                // An unavailable box is refused first, before anything is read.
+                let result = if held.is_ok() || !host.box_available {
+                    gates::turn_on(home, host, harness)
+                } else {
+                    Err(Piece::Broker)
+                };
+                match result {
                     Ok(()) => {
                         let row = status_row(home, host, harness);
                         record_rung(home, harness, row["rung"].as_u64().unwrap_or(0));
@@ -251,7 +269,9 @@ pub(crate) fn execute(
                     }
                     Err(piece) => {
                         // Fail closed: nothing stays on for this harness.
-                        let _ = gates::withdraw(home, harness);
+                        if held.is_ok() {
+                            let _ = gates::withdraw(home, harness);
+                        }
                         // Read it back: a gate that could not be rewritten is
                         // not off, and the rung is only reset once it is.
                         let off = broker::enabled(home, harness).is_none()
@@ -303,6 +323,10 @@ pub(crate) fn note_rungs(home: &Path) {
 
 fn note_rungs_for(home: &Path, host: &Host) {
     for harness in HARNESSES {
+        // The read and its note happen under the switch lock, or not at all.
+        let Ok(_held) = gates::hold(home) else {
+            return;
+        };
         // Nothing is on and nothing was recorded: the rung is 0 and stays 0.
         if !contained_entry::enabled(Some(home), harness)
             && rung_timeline::latest(home, harness) == 0
@@ -312,6 +336,18 @@ fn note_rungs_for(home: &Path, host: &Host) {
         let row = status_row(home, host, harness);
         note_rung_change(home, harness, row["rung"].as_u64().unwrap_or(0));
     }
+}
+
+/// A status row whose rung is noted under the switch lock: a status read that
+/// paused while a switch changed the gates would otherwise append a stale rung
+/// after the switch's own. Without the lock the row is shown and not noted.
+fn observe(home: &Path, host: &Host, harness: &str) -> Value {
+    let held = gates::hold(home).ok();
+    let row = status_row(home, host, harness);
+    if held.is_some() {
+        note_rung_change(home, harness, row["rung"].as_u64().unwrap_or(0));
+    }
+    row
 }
 
 fn journal_ready(home: &Path) -> bool {
