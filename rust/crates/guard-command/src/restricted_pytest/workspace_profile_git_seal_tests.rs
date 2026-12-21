@@ -4,15 +4,20 @@
 //! that holds them. This holds for the workspace's own `.git` and for a
 //! linked worktree's shared one.
 
+#[cfg(target_os = "macos")]
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::*;
 
+#[cfg(target_os = "macos")]
 const LOOSE: &str = "objects/ab/cdef0123456789";
+#[cfg(target_os = "macos")]
 const PACK: &str = "objects/pack/pack-0123abcd.pack";
+#[cfg(target_os = "macos")]
 const INDEX: &str = "objects/pack/pack-0123abcd.idx";
 
+#[cfg(target_os = "macos")]
 fn repository(git: &Path) {
     for directory in ["objects/ab", "objects/pack", "objects/info", "refs/heads"] {
         fs::create_dir_all(git.join(directory)).unwrap();
@@ -23,6 +28,7 @@ fn repository(git: &Path) {
     fs::write(git.join("refs/heads/main"), "main\n").unwrap();
 }
 
+#[cfg(target_os = "macos")]
 fn scratch(name: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("guard-wp-seal-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
@@ -45,6 +51,7 @@ fn input(root: &Path, linked_git: Option<super::super::workspace_linked::LinkedG
     }
 }
 
+#[cfg(target_os = "macos")]
 /// Every write the seal must refuse to `git`, and the additions a commit or a
 /// fetch makes, which it must still allow.
 fn assert_sealed(root: &Path, input: &Input, git: &Path) {
