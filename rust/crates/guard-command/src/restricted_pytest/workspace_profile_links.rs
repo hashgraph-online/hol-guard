@@ -28,7 +28,12 @@
 //! workspace name linked into one of them is still caught, because its link
 //! count cannot be matched by the names the search finds. Every other
 //! directory is read completely: one that cannot be listed, or an entry whose
-//! kind cannot be read, refuses the box instead of being passed over.
+//! kind cannot be read, refuses the box instead of being passed over. A
+//! directory or file that another process removes while the search runs is
+//! gone, not hidden, so it is passed over: what is no longer there has no name
+//! the box could use. The search already races every process on the host,
+//! which can add or remove a name the moment it ends, so a vanished entry
+//! weakens nothing.
 //!
 //! The search is bounded. A workspace too large to search within the bounds
 //! refuses the box as well, so a name is never missed because the search
@@ -54,8 +59,10 @@ pub(super) const LINKED_PROTECTED_REASON_CODE: &str = "workspace_contained_prote
 pub(super) const LINK_CHECK_BUDGET_REASON_CODE: &str = "workspace_contained_link_check_budget";
 /// The most directory entries one root's search reads.
 const MAX_ENTRIES: usize = 250_000;
-/// The longest one root's search may take.
-const MAX_WALK: Duration = Duration::from_millis(1_500);
+/// The longest one root's search may take. The entry count bounds the size
+/// of a tree; this only stops a search the host has slowed too far, and it
+/// runs when the command starts, not while the hook decides.
+const MAX_WALK: Duration = Duration::from_secs(5);
 /// The most other names the box withholds.
 const MAX_ALIASES: usize = 64;
 /// A stand-in root, so the root-anchored protected patterns compile without
@@ -64,6 +71,16 @@ const PLACEHOLDER_ROOT: &str = "/w";
 
 /// One file, by device and inode.
 type FileId = (u64, u64);
+
+/// What reading one entry's metadata found.
+enum Stat {
+    /// A regular file.
+    File(std::fs::Metadata),
+    /// Removed since its directory was listed.
+    Gone,
+    /// Present, but not readable as a regular file.
+    Unreadable,
+}
 
 /// The bounds one search runs within.
 #[derive(Clone, Copy)]
@@ -142,11 +159,11 @@ fn aliases(
                 }
             } else {
                 match metadata() {
-                    Some(metadata) if metadata.nlink() > 1 => {
+                    Stat::File(metadata) if metadata.nlink() > 1 => {
                         linked.insert((metadata.dev(), metadata.ino()), metadata.nlink());
                     }
-                    Some(_) => {}
-                    None => unreadable = true,
+                    Stat::File(_) | Stat::Gone => {}
+                    Stat::Unreadable => unreadable = true,
                 }
             }
         })?;
@@ -164,7 +181,7 @@ fn aliases(
             if link {
                 return;
             }
-            if let Some(metadata) = metadata() {
+            if let Stat::File(metadata) = metadata() {
                 let id = (metadata.dev(), metadata.ino());
                 if linked.contains_key(&id) {
                     names.entry(id).or_default().insert(path.to_path_buf());
@@ -222,24 +239,39 @@ pub(in crate::restricted_pytest) fn alias_ancestors(
 /// package store links vendored files on purpose. Nor is `.git/objects`,
 /// whose objects a local clone links. A directory that cannot be listed, or
 /// an entry that cannot be read, refuses: the search may not pass over a
-/// protected file it could not see.
+/// protected file it could not see. One removed while the search runs is
+/// passed over, since nothing is left to see.
 fn walk(
     root: &Path,
     bounds: Bounds,
-    mut visit: impl FnMut(&Path, &str, bool, &dyn Fn() -> Option<std::fs::Metadata>),
+    mut visit: impl FnMut(&Path, &str, bool, &dyn Fn() -> Stat),
 ) -> Result<(), RestrictedPytestError> {
     let started = Instant::now();
     let mut seen = 0usize;
     let mut pending = vec![(root.to_path_buf(), String::new())];
     while let Some((directory, relative)) = pending.pop() {
-        let entries = std::fs::read_dir(&directory).map_err(|_| unfound())?;
+        let entries = match std::fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            // Removed after its parent was listed. The root itself must be
+            // there: it was resolved before the search began.
+            Err(error) if gone(&error) && !relative.is_empty() => continue,
+            Err(_) => return Err(unfound()),
+        };
         for entry in entries {
             seen += 1;
             if seen > bounds.entries || started.elapsed() > bounds.time {
                 return Err(budget());
             }
-            let entry = entry.map_err(|_| unfound())?;
-            let kind = entry.file_type().map_err(|_| unfound())?;
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) if gone(&error) => continue,
+                Err(_) => return Err(unfound()),
+            };
+            let kind = match entry.file_type() {
+                Ok(kind) => kind,
+                Err(error) if gone(&error) => continue,
+                Err(_) => return Err(unfound()),
+            };
             // Matched as text; a name that is not text keeps every character
             // it can, and a protected suffix such as `/.env` stays intact.
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -258,13 +290,25 @@ fn walk(
             }
             if kind.is_file() || kind.is_symlink() {
                 let full = entry.path();
-                visit(&full, &path, kind.is_symlink(), &|| {
-                    entry.metadata().ok().filter(|m| m.is_file())
-                });
+                visit(
+                    &full,
+                    &path,
+                    kind.is_symlink(),
+                    &|| match entry.metadata() {
+                        Ok(metadata) if metadata.is_file() => Stat::File(metadata),
+                        Err(error) if gone(&error) => Stat::Gone,
+                        _ => Stat::Unreadable,
+                    },
+                );
             }
         }
     }
     Ok(())
+}
+
+/// An entry removed after its directory was listed.
+fn gone(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::NotFound
 }
 
 fn unfound() -> RestrictedPytestError {
