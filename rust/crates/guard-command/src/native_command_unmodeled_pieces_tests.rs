@@ -293,3 +293,21 @@ fn a_local_program_fed_after_a_line_keeps_its_refusal() {
         assert_eq!(rule_ids(&controls, &command).0, "block", "{command}");
     }
 }
+
+#[test]
+fn a_rule_two_pieces_match_is_reported_once() {
+    // The evidence contract rejects a batch that names a rule twice, which
+    // left these scripts with no answer at all instead of a review.
+    let controls = controls(serde_json::json!([]), false);
+    for command in [
+        "git -c user.name=Agent commit -F - <<'MSG'\nfix: retry\nMSG\nrm -rf build",
+        "cd app && python3 - <<'EOF'\nimport json\nprint(json.dumps({}))\nEOF\ngit add -A",
+        "f=$(grep -rln export app | head -1); sed -i.bak 's/a/b/' \"$f\"; rm -f \"$f\"",
+        "pkill -f job || true\nssh web-1 'bash -s' <<'R'\nuptime\nR",
+    ] {
+        let (action, rules) = rule_ids(&controls, command);
+        assert_eq!(action, "review", "{command}");
+        let unique: std::collections::BTreeSet<_> = rules.iter().collect();
+        assert_eq!(unique.len(), rules.len(), "{command}: {rules:?}");
+    }
+}

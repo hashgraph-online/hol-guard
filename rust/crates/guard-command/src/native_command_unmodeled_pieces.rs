@@ -95,13 +95,23 @@ pub(super) fn merge(
     batch: &mut NativeCommandObservationBatchV1,
     observed: NativeCommandObservationBatchV1,
 ) {
+    // The evidence contract names each rule and each permission once, and
+    // rejects the whole batch otherwise, so the first match of a rule stands.
     for observation in observed.observations {
-        if !batch.observations.contains(&observation) {
+        if !batch
+            .observations
+            .iter()
+            .any(|kept| kept.rule_id == observation.rule_id)
+        {
             batch.observations.push(observation);
         }
     }
     for observation in observed.permission_observations {
-        if !batch.permission_observations.contains(&observation) {
+        if !batch
+            .permission_observations
+            .iter()
+            .any(|kept| kept.permission_id == observation.permission_id)
+        {
             batch.permission_observations.push(observation);
         }
     }
