@@ -29,6 +29,35 @@ fn plan(kind: &str, deadline: f64, wall: f64) -> Result<Value, String> {
 }
 
 #[test]
+fn repair_claim_binds_the_calculated_window_once() {
+    let mut request = json!({
+        "op": "publication_repair_authorize", "kind": "repair",
+        "grant_id": format!("window-{}", crate::unique_nanos::unique_nanos()),
+        "subject": "repair", "owner_operation_id": "op", "owner_pid": 42,
+        "expires_at": EXPIRES, "deadline": 300.0, "now": 100.0, "wall": EXPIRES_EPOCH,
+    });
+    assert!(ask(request.clone())
+        .unwrap_err()
+        .contains("deadline_exceeded"));
+    request["wall"] = json!(EXPIRES_EPOCH - 120.0);
+    request["retirement"] = json!(500.0);
+    assert!(ask(request.clone())
+        .unwrap_err()
+        .contains("authorization_invalid"));
+    request.as_object_mut().unwrap().remove("retirement");
+    assert_eq!(ask(request.clone()).unwrap(), json!(160.0));
+    assert!(ask(request.clone())
+        .unwrap_err()
+        .contains("authorization_claimed"));
+    request["op"] = json!("publication_repair_claim_check");
+    assert!(ask(request.clone())
+        .unwrap_err()
+        .contains("authorization_invalid"));
+    request["deadline"] = json!(160.0);
+    assert_eq!(ask(request).unwrap(), Value::Null);
+}
+
+#[test]
 fn a_deadline_must_be_a_number_still_ahead() {
     assert!(deadline(json!(10.5), 10.0).is_ok());
     for (value, now) in [

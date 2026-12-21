@@ -141,6 +141,7 @@ mod windows_tests {
     use fs2::FileExt;
     use guard_runtime_windows_process::exact_handle_file_id;
     use std::fs::{self, OpenOptions};
+    use std::io::{self, Write};
     use std::os::windows::fs::OpenOptionsExt;
 
     #[test]
@@ -197,6 +198,42 @@ mod windows_tests {
         fs::remove_file(&path).unwrap();
         fs::create_dir(&path).unwrap();
         assert!(!held(&base, &lease));
+    }
+
+    #[test]
+    fn windows_readiness_lease_command_releases_on_publisher_eof() {
+        struct Observe<'a> {
+            state: &'a Path,
+            response: Vec<u8>,
+        }
+
+        impl Write for Observe<'_> {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.response.write(bytes)
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                let lease = serde_json::from_slice(&self.response).unwrap();
+                assert!(held(self.state, &lease));
+                Ok(())
+            }
+        }
+
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let base = root.join("native-runtime");
+        let directory = base.join(DIRECT_LANE_ACK_DIRECTORY);
+        assert!(!base.exists());
+        assert!(!directory.exists());
+        let mut output = Observe {
+            state: &base,
+            response: Vec::new(),
+        };
+        crate::windows_hook_readiness_lease::run(&root, io::empty(), &mut output).unwrap();
+        let lease: WindowsWorkspaceReadinessLease =
+            serde_json::from_slice(&output.response).unwrap();
+        assert!(!held(&base, &lease));
+        assert_eq!(fs::read_dir(directory).unwrap().count(), 0);
     }
 }
 

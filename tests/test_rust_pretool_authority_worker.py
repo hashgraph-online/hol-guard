@@ -250,7 +250,7 @@ def test_hook_worker_fails_closed_when_forced_native_is_missing(
 
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.hook_review.hook_worker.native_worker_event_route",
-        lambda *_args, **_kwargs: ("PreToolUse", None),
+        lambda *_args, **_kwargs: ("PreToolUse", None, None),
     )
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
@@ -441,11 +441,25 @@ def test_hook_worker_leaves_permission_requests_to_the_harness_prompt(
         assert result == {"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}
 
 
+@pytest.mark.parametrize("projection", ["settled", "earlier", "changed", "wrong_event"])
 def test_hook_worker_uses_rust_for_permission_lifecycle(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    projection: str,
 ) -> None:
     calls: list[dict[str, object]] = []
+    projected: dict[str, object] = {"worker_route": "permission_passthrough"}
+    if projection != "earlier":
+        reply: dict[str, object] = {
+            "hookSpecificOutput": {"hookEventName": "Stop" if projection == "wrong_event" else "PermissionRequest"}
+        }
+        if projection == "changed":
+            reply["decision"] = "allow"
+        projected["worker_response"] = reply
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_hook_availability._native_availability",
+        lambda *_args, **_kwargs: projected,
+    )
 
     def native_lifecycle(**kwargs: object) -> dict[str, object]:
         calls.append(kwargs)
@@ -474,4 +488,7 @@ def test_hook_worker_uses_rust_for_permission_lifecycle(
         event_name="PermissionRequest",
     )
     assert result == {"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}
-    assert calls and calls[0]["lifecycle_only"] is True
+    if projection == "settled":
+        assert not calls
+    else:
+        assert len(calls) == 1 and calls[0]["lifecycle_only"] is True

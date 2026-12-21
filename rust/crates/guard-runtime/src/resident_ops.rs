@@ -158,6 +158,7 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::HookPayloadFacts(request) => {
                 crate::hook_payload_facts_op::evaluate(&request)
             }
+            ResidentOperationV1::HookReviewAdmissionPlan(request) => encode_response(&request.answer()),
             ResidentOperationV1::HookReviewBinding(request) => {
                 crate::hook_review_binding_op::evaluate(&request)
             }

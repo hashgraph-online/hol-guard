@@ -14,17 +14,9 @@ from .native_policy_snapshot_codec import (
 )
 from .native_policy_snapshot_constants import (
     _PUBLISH_TIMEOUT_SECONDS,
-    _RUST_SNAPSHOT_STATE_NAME,
-    NATIVE_RUNTIME_STATE_DIRECTORY,
-    POLICY_SNAPSHOT_AUTHORITY_MAX_BYTES,
     NativePolicySnapshotError,
 )
-from .native_policy_snapshot_harness_postures import (
-    binding_with_harness_postures,
-    read_harness_postures_sidecar,
-)
-from .native_policy_snapshot_storage import _read_v3_snapshot_file
-from .native_runtime import _run_native_process, native_runtime_status
+from .native_runtime import _run_native_process, native_bundled_helper_status, native_runtime_status
 from .store_policy_integrity_key_mint import _vault_backed
 
 logger = logging.getLogger(__name__)
@@ -85,8 +77,16 @@ def _read_acked_binding(store: object, guard_home: Path) -> dict[str, object] | 
     status = native_runtime_status(deadline_monotonic=deadline)
     identity = status.identity if status.available and status.compatible else None
     features = status.capabilities.features if status.capabilities is not None else ()
+    if identity is None or _ACKED_BINDING_FEATURE not in features:
+        # Older selected runtimes can leave an ACK that the installed Rust
+        # helper understands. This does not change resident selection.
+        status = native_bundled_helper_status(deadline_monotonic=deadline)
+        identity = status.identity if status.available and status.compatible else None
+        features = status.capabilities.features if status.capabilities is not None else ()
+    if identity is None or _ACKED_BINDING_FEATURE not in features:
+        return None
     home_payload = {"guard_home": str(guard_home.absolute())}
-    if identity is not None and _VAULT_ACKED_BINDING_FEATURE in features:
+    if _VAULT_ACKED_BINDING_FEATURE in features:
         secret_store = getattr(store, "_policy_integrity_secret_store", None)
         mirrored = _mirrored_vault(guard_home, secret_store)
         if mirrored or _vault_backed(guard_home, secret_store):
@@ -108,13 +108,11 @@ def _read_acked_binding(store: object, guard_home: Path) -> dict[str, object] | 
     verifier_key = _store_verifier_key(store)
     if verifier_key is None:
         return None
-    if identity is None or _ACKED_BINDING_FEATURE not in features:
-        return _read_legacy_acked_binding(store, guard_home, verifier_key)
     result = _native_binding_response(
         identity.path,
         "policy-snapshot-acked-binding",
         {**home_payload, "verifier_key": list(verifier_key)},
-        _binding_deadline(),
+        deadline,
     )
     return result if isinstance(result, dict) else None
 
@@ -131,36 +129,3 @@ def _native_binding_response(path: Path, command: str, payload: dict[str, object
         bounded_input_deadline=deadline,
     )
     return _strict_json_loads_v3(output.encode("utf-8")) if output is not None else None
-
-
-def _read_legacy_acked_binding(store: object, guard_home: Path, verifier_key: bytes) -> dict[str, object] | None:
-    cached = _read_v3_snapshot_file(
-        guard_home / NATIVE_RUNTIME_STATE_DIRECTORY / _RUST_SNAPSHOT_STATE_NAME,
-        verifier_key=verifier_key,
-        maximum_bytes=POLICY_SNAPSHOT_AUTHORITY_MAX_BYTES,
-    )
-    if cached is None:
-        return None
-    snapshot, _payload = cached
-    generation = snapshot.get("generation")
-    expires_at_ms = snapshot.get("expires_at_ms")
-    digest = snapshot.get("policy_digest")
-    identity = snapshot.get("runtime_identity")
-    mode = snapshot.get("mode")
-    if isinstance(generation, bool) or not isinstance(generation, int) or generation <= 0:
-        return None
-    if not isinstance(expires_at_ms, int) or expires_at_ms <= int(time.time() * 1_000):
-        return None
-    if not isinstance(digest, str) or not isinstance(identity, str) or not isinstance(mode, str):
-        return None
-    binding: dict[str, object] = {
-        "generation": generation,
-        "policy_digest": digest,
-        "runtime_identity": identity,
-        "mode": mode,
-    }
-    if "command_extensions" in snapshot:
-        binding["command_extensions_bound"] = True
-    return binding_with_harness_postures(
-        binding, read_harness_postures_sidecar(store, generation=generation, policy_digest=digest)
-    )
