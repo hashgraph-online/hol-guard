@@ -71,7 +71,10 @@ pub(crate) fn run(args: &[String]) -> i32 {
 
 /// [`run`], recording a failure through `send`, which reports whether the
 /// resident took the record.
-pub(super) fn run_with(args: &[String], send: impl FnOnce(&Path, &[u8], Instant) -> bool) -> i32 {
+pub(super) fn run_with(
+    args: &[String],
+    mut send: impl FnMut(&Path, &[u8], Instant) -> bool,
+) -> i32 {
     stage_clock::reset();
     let signals = super::process::Signals::install();
     let Some(arguments) = Arguments::parse(args) else {
@@ -114,10 +117,19 @@ pub(super) fn run_with(args: &[String], send: impl FnOnce(&Path, &[u8], Instant)
     }
     let occurred_at = Timestamp::now_utc().isoformat();
     seen.failure_id = new_failure_id();
-    seen.diagnosis.message_digest = Some(message_digest(&failure.message));
+    seen.diagnosis.message_digest = Some(message_digest(failure.digest_text()));
     let state_base = arguments.guard_home.join(STATE_DIRECTORY);
-    let recorded = request(&arguments, &seen, &failure)
-        .is_some_and(|body| send(&state_base, &body, Instant::now() + RECORD_BUDGET));
+    let deadline = Instant::now() + RECORD_BUDGET;
+    let mut recorded =
+        request(&arguments, &seen, &failure).is_some_and(|body| send(&state_base, &body, deadline));
+    if !recorded {
+        // An older resident refuses a diagnosis field it does not know, so
+        // the record is offered once more without the digest, inside the
+        // same budget. Both copies share the failure id, so they count once.
+        seen.diagnosis.message_digest = None;
+        recorded = request(&arguments, &seen, &failure)
+            .is_some_and(|body| send(&state_base, &body, deadline));
+    }
     let note = if recorded {
         recording_note(true)
     } else {
@@ -167,7 +179,13 @@ fn save(arguments: &Arguments, seen: &Seen, failure: &Failure, occurred_at: Stri
             kind: seen.kind.as_deref().unwrap_or(UNAUTHORIZED_KIND).to_owned(),
             reason_code: failure.reason.clone(),
             exit_code: failure.exit_code,
-            diagnosis: seen.diagnosis.clone(),
+            // An older resident sharing this home reads saved records with
+            // unknown fields refused and deletes them, so the saved copy
+            // leaves out the message digest only the live request carries.
+            diagnosis: Diagnosis {
+                message_digest: None,
+                ..seen.diagnosis.clone()
+            },
             failure_id: seen.failure_id.clone(),
         },
     )
@@ -217,6 +235,20 @@ pub(super) fn request(arguments: &Arguments, seen: &Seen, failure: &Failure) -> 
         "request": request,
     }))
     .ok()
+}
+
+impl Failure {
+    /// A failure whose message is `site: detail`, where only `site` is fixed.
+    pub(super) fn at_site(reason: &str, site: String, detail: impl std::fmt::Display) -> Self {
+        let mut failure = Self::new(reason, format!("{site}: {detail}"));
+        failure.site = Some(site);
+        failure
+    }
+
+    /// The text a diagnosis digests: the fixed site when there is one.
+    fn digest_text(&self) -> &str {
+        self.site.as_deref().unwrap_or(&self.message)
+    }
 }
 
 /// Whether the resident's reply says it queued the event.

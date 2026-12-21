@@ -198,6 +198,9 @@ pub(crate) struct Failure {
     reason: String,
     message: String,
     exit_code: i32,
+    /// The fixed part of `message` when the rest is operating-system error
+    /// text, so one stop site keeps one digest whatever the error was.
+    site: Option<String>,
 }
 
 impl Failure {
@@ -210,6 +213,7 @@ impl Failure {
             reason: reason.to_owned(),
             message: message.into(),
             exit_code,
+            site: None,
         }
     }
 

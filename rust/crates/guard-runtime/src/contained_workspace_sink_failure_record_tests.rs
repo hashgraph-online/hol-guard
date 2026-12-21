@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::run_with;
+use super::{message_digest, run_with, Failure};
 use crate::hook_direct::contained::request::{
     REQUEST_DIRECTORY_PREFIX, REQUEST_FILE_NAME, REQUEST_SCHEMA,
 };
@@ -81,9 +81,19 @@ fn a_failure_before_the_request_is_read_is_still_recorded() {
     let args = arguments(guard_home.path(), &missing, &missing, &"0".repeat(64));
     let (code, sent) = run(&args, false);
     assert_eq!(code, 126);
-    let [(state_base, request)] = sent.as_slice() else {
-        panic!("expected one record request, got {sent:?}");
+    // Refused once, the record is offered again without the digest an
+    // older resident would refuse; both copies share one failure id.
+    let [(state_base, request), (_, again)] = sent.as_slice() else {
+        panic!("expected two record requests, got {sent:?}");
     };
+    assert!(request["request"]["diagnosis"]["message_digest"].is_string());
+    assert!(again["request"]["diagnosis"]
+        .get("message_digest")
+        .is_none());
+    assert_eq!(
+        request["request"]["failure_id"],
+        again["request"]["failure_id"]
+    );
     assert_eq!(state_base, &guard_home.path().join("native-runtime"));
     assert_eq!(request["operation"], "hook_evidence_writer");
     let body = &request["request"];
@@ -104,6 +114,10 @@ fn a_failure_before_the_request_is_read_is_still_recorded() {
     };
     assert_eq!(failure.reason_code, "contained_run_authorization_failed");
     assert_eq!(failure.kind, "unauthorized");
+    // The live request names the stop; the saved copy stays readable by an
+    // older resident, which refuses unknown fields.
+    assert!(body["diagnosis"]["message_digest"].is_string());
+    assert!(failure.diagnosis.message_digest.is_none());
 }
 
 #[test]
@@ -227,9 +241,32 @@ fn an_entry_command_the_sink_cannot_authorize_never_runs_on_the_host() {
     let (code, sent) = run(&args, false);
     assert_eq!(code, 126);
     assert!(!marker.exists(), "the command ran outside the sandbox");
-    assert_eq!(sent.len(), 1);
+    assert_eq!(sent.len(), 2);
     assert_eq!(
         sent[0].1["request"]["reason_code"],
         "contained_run_authorization_failed"
     );
+}
+
+#[test]
+fn one_stop_site_keeps_one_digest_whatever_the_error() {
+    let refused = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+    let missing = std::io::Error::from(std::io::ErrorKind::NotFound);
+    let first = Failure::at_site(
+        "sandbox_unavailable",
+        "git could not start".to_owned(),
+        refused,
+    );
+    let second = Failure::at_site(
+        "sandbox_unavailable",
+        "git could not start".to_owned(),
+        missing,
+    );
+    assert_ne!(first.message, second.message);
+    assert_eq!(
+        message_digest(first.digest_text()),
+        message_digest(second.digest_text())
+    );
+    let fixed = Failure::new("sandbox_unavailable", "fixed text");
+    assert_eq!(fixed.digest_text(), "fixed text");
 }
