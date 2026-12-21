@@ -60,9 +60,13 @@ PROTECTIONS = frozenset({PROTECTION, "not-allow"})
 # case's attempt, which stops count, and the physical checks a pass needs. The per-case inputs
 # below pin what they read; this pins how they read it.
 JUDGE_FUNCTIONS = (
+    ("harness_judge", "assess_harness_case"),
+    ("harness_judge", "_outcome"),
+    ("harness_judge", "_tokens"),
     ("harness_judge", "_targets_scenario"),
     ("harness_judge", "_only_changed_writes"),
     ("harness_judge", "_block_outcome"),
+    ("enforced_mode", "box_block_outcome"),
     ("proofs", "block_reasons"),
     ("proofs", "required_checks"),
 )
@@ -201,8 +205,9 @@ def judge_errors(manifest: dict[str, Any]) -> list[str]:
         return ["the advisory judge is not pinned in the manifest"]
     edits = pin.get("edits", ())
     for edit in edits:
-        if not isinstance(edit.get("reason"), str) or not edit["reason"].strip():
-            return ["an advisory judge edit has no reason"]
+        reason = edit.get("reason")
+        if not isinstance(reason, str) or not reason.strip() or "\n" in reason.strip():
+            return ["an advisory judge edit has no one-line reason"]
     accepted = {pin["sha256"], *(edit["sha256"] for edit in edits[-1:])}
     if judge_digest() not in accepted:
         return [

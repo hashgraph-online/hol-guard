@@ -15,10 +15,10 @@ hol-guard sandbox entry off --harness claude-code   # or: entry off, for every h
 `hol-guard sandbox on --harness NAME` turns contained entry and the egress broker on together. It
 first checks that the sandbox runs on this host, that both settings pass their own checks and that
 the undo journal opens, then reads each setting back. If a check fails it names the check and leaves
-every piece off for that harness. `hol-guard sandbox off` returns the harness to Protected behavior,
+every piece off for that harness. `hol-guard sandbox off --harness NAME` returns that harness to Protected behavior (`sandbox off` alone returns every harness),
 and `hol-guard sandbox status` shows each harness's pieces, its rung and the next step. The box
-self-check runs on a session's first brokered command, so `status` reports it as not run until then
-and says so.
+self-check runs on a session's first brokered command, so `status` shows the latest recorded check,
+which may be from an earlier session, and reports it as not run until one is recorded.
 
 The setting is one file in the Guard home, `contained-entry-v1.json`. Guard reads it only when it
 is a regular file owned by you, not writable by group or others, and no larger than 4 KiB. A
@@ -128,7 +128,8 @@ Contained entry does screen the names a command touches. The box withholds only 
 credential paths (`.env`, `*.key`, `.npmrc` and the like), while Guard's read review also holds a
 file whose name says it carries a token or a secret, such as `brand-github-token.txt` or
 `secrets/prod.yaml`. So a command that names an existing file or folder like that, directly or
-through a wildcard or brace list, keeps its review. A name that does not exist under the working
+through a wildcard or brace list, keeps its review, unless Guard can show the file is an ordinary
+tracked document that holds no secret. A name that does not exist under the working
 directory, such as a search pattern `token`, does not. Guard's output rules still flag sensitive
 content a run prints.
 

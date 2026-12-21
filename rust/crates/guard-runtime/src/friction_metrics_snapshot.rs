@@ -312,6 +312,16 @@ pub(super) fn execute(
         };
         return 0;
     }
+    // A store named by `--db` may come from another install, and its days would
+    // be written into this home's history.
+    if options.db.is_some() {
+        return super::unavailable(
+            out,
+            err,
+            options.json,
+            "snapshot_reads_the_guard_home_store",
+        );
+    }
     let Some(db) = super::store_path(options) else {
         return super::unavailable(out, err, options.json, "guard_store_unavailable");
     };

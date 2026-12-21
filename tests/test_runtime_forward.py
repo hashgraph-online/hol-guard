@@ -419,7 +419,6 @@ def test_undo_restore_forwards_its_action_and_target(monkeypatch, prerequisite, 
     assert calls[0][4:] == ["restore", "--path", "docs/example.txt", "--json"]
 
 
-
 def test_effects_summary_forwards_its_action_and_session(monkeypatch, prerequisite, tmp_path: Path) -> None:
     from codex_plugin_scanner.cli import _build_parser
     from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
@@ -439,6 +438,7 @@ def test_effects_summary_forwards_its_action_and_session(monkeypatch, prerequisi
     assert calls[0][1] == "effects"
     assert calls[0][2:4] == ["--guard-home", str(tmp_path)]
     assert calls[0][4:] == ["summary", "--session", "s1", "--json"]
+
 
 def _metrics(argv: list[str], monkeypatch: pytest.MonkeyPatch) -> tuple[list[list[str]], int, io.StringIO]:
     from codex_plugin_scanner.cli import _build_parser
@@ -602,6 +602,8 @@ def test_metrics_forwards_snapshot_switches_in_order(monkeypatch, prerequisite, 
         )
         assert run_guard_command(args, output_stream=io.StringIO()) == 0
     assert all(call[1] == "metrics" for call in calls)
+    assert all(isinstance(part, str) and part for call in calls for part in call)
+    assert all(call.count(switch) == 1 for switch, call in zip(("--snapshot", "--from-snapshots"), calls, strict=True))
     assert [switch in call for switch, call in zip(("--snapshot", "--from-snapshots"), calls, strict=True)] == [
         True,
         True,

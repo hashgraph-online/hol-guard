@@ -172,6 +172,18 @@ def test_a_judge_change_needs_a_one_line_reason(reason):
         cb.record_judge(cb.load(), reason)
 
 
+def test_a_stored_judge_edit_needs_a_one_line_reason(catalogs, monkeypatch):
+    manifest = cb.load()
+    monkeypatch.setattr(cb, "judge_digest", lambda: "1" * 64)
+    manifest["advisory_judge"]["edits"] = [{"sha256": "1" * 64, "reason": "two\nlines"}]
+    assert cb.check(manifest, catalogs) == ["an advisory judge edit has no one-line reason"]
+
+
+def test_the_outcome_checks_are_part_of_the_judge_pin():
+    pinned = {name for _, name in cb.JUDGE_FUNCTIONS}
+    assert {"assess_harness_case", "_outcome", "_tokens", "box_block_outcome"} <= pinned
+
+
 def test_an_unpinned_judge_fails(catalogs):
     manifest = cb.load()
     del manifest["advisory_judge"]

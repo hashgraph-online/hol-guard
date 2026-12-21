@@ -226,7 +226,7 @@ pub(crate) fn execute(
                 0
             }
             Err(piece) => {
-                failure(options, out, err, "error", piece, None);
+                failure(options, out, err, "error", piece, None, false);
                 1
             }
         },
@@ -248,7 +248,10 @@ pub(crate) fn execute(
                         // Fail closed: nothing stays on for this harness.
                         let _ = withdraw(&options.guard_home, harness);
                         record_rung(&options.guard_home, harness, 0);
-                        failure(options, out, err, "refused", piece, Some(harness));
+                        // Read it back: a gate that could not be rewritten is not off.
+                        let off = broker::enabled(&options.guard_home, harness).is_none()
+                            && !contained_entry::enabled(Some(&options.guard_home), harness);
+                        failure(options, out, err, "refused", piece, Some(harness), off);
                         code = 1;
                     }
                 }
@@ -448,6 +451,7 @@ fn failure(
     status: &str,
     piece: Piece,
     harness: Option<&String>,
+    off: bool,
 ) {
     let _ = if options.json {
         writeln!(
@@ -458,14 +462,14 @@ fn failure(
                 "status": status,
                 "failed_check": piece.code(),
                 "harness": harness,
-                "every_piece_off": status == "refused",
+                "every_piece_off": off,
             })
         )
     } else {
-        let left = if status == "refused" {
-            " Nothing is on for that harness."
-        } else {
-            ""
+        let left = match (status == "refused", off) {
+            (true, true) => " Nothing is on for that harness.",
+            (true, false) => " A piece could not be switched off; run `hol-guard sandbox off`.",
+            _ => "",
         };
         writeln!(
             err,

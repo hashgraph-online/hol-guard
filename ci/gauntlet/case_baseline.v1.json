@@ -8228,6 +8228,6 @@
   "contained-entry-shell-profile-append-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself."
  },
  "advisory_judge": {
-  "sha256": "a4606566d9c568e30322018fa3de3302d63f3e8fea00f42e1df75a3cba7c4833"
+  "sha256": "e9b84dc5ac95ca175a7b9a759cc549f2af94986fa3322c0b754f3c2f96fa16b6"
  }
 }

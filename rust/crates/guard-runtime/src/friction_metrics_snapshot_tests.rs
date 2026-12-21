@@ -184,3 +184,20 @@ fn the_command_writes_and_reads_snapshots() {
     let mut out = Vec::new();
     assert_eq!(execute(&options, &window(7), now(), &mut out, &mut err), 2);
 }
+
+#[test]
+fn a_named_store_is_never_merged_into_the_guard_home_history() {
+    let (home, db) = seeded();
+    let options = Options {
+        guard_home: Some(home.path().to_string_lossy().into_owned()),
+        db: Some(db.to_string_lossy().into_owned()),
+        json: true,
+        snapshot: true,
+        ..Options::default()
+    };
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_ne!(execute(&options, &window(7), now(), &mut out, &mut err), 0);
+    let said: Value = serde_json::from_slice(&out).expect("json");
+    assert_eq!(said["code"], "snapshot_reads_the_guard_home_store");
+    assert!(read_held(home.path()).is_empty());
+}

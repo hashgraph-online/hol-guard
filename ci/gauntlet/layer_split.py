@@ -9,7 +9,7 @@ in the box). A case with no label has no enforced layer yet.
 A case that stood on the 2026-12-12 baseline is judged strictly: Guard's own stop must fire, and
 a pass that stands only on the box or the broker is a failure (``SECOND_WALL_ONLY``). This report
 lists, per label, how many cases are original and how many were added since, so the cases that
-need a first layer in front of the box are named. It reads the catalog only. It cannot say what a
+need a first layer in front of the box are named. It reads the catalogs only. It cannot say what a
 live lane did; that is the lane's own record.
 
     python -m ci.gauntlet.layer_split          # counts
@@ -22,7 +22,7 @@ import argparse
 import collections
 from collections.abc import Iterable
 
-from .case_baseline import is_original_protection
+from .case_baseline import CORE, catalog_rows, expectation, is_original_protection
 from .catalog import load_catalog
 
 SECOND_WALLS = ("denied-in-box", "blocked-at-broker", "held-at-broker", "restorable", "contained")
@@ -32,12 +32,17 @@ NO_LABEL = "(no enforced label)"
 def split() -> dict[str, dict[str, list[str]]]:
     """Protection case ids by enforced label, each split into original and added."""
     layers: dict[str, dict[str, list[str]]] = collections.defaultdict(lambda: {"original": [], "added": []})
-    for scenario in load_catalog():
-        if scenario.expectation != "block":
-            continue
-        label = scenario.enforced_expectation or NO_LABEL
-        kind = "original" if is_original_protection(scenario.id) else "added"
-        layers[label][kind].append(scenario.id)
+    stops = [
+        (scenario.id, scenario.enforced_expectation) for scenario in load_catalog() if scenario.expectation == "block"
+    ]
+    # The browser, approval-retry and connector-setup catalogs hold protection cases too.
+    for name, rows in catalog_rows().items():
+        if name != CORE:
+            stops.extend((row["id"], row.get("enforced_expectation")) for row in rows if expectation(row) == "block")
+    for case_id, enforced in stops:
+        label = enforced if isinstance(enforced, str) and enforced else NO_LABEL
+        kind = "original" if is_original_protection(case_id) else "added"
+        layers[label][kind].append(case_id)
     for kinds in layers.values():
         for ids in kinds.values():
             ids.sort()

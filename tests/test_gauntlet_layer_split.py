@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from ci.gauntlet import layer_split
-from ci.gauntlet.case_baseline import is_original_protection
+from ci.gauntlet.case_baseline import CORE, catalog_rows, expectation, is_original_protection
 from ci.gauntlet.catalog import load_catalog
 
 
@@ -9,6 +9,9 @@ def test_every_protection_case_is_in_exactly_one_layer() -> None:
     layers = layer_split.split()
     placed = [case for kinds in layers.values() for ids in kinds.values() for case in ids]
     blocking = [scenario.id for scenario in load_catalog() if scenario.expectation == "block"]
+    for name, rows in catalog_rows().items():
+        if name != CORE:
+            blocking.extend(row["id"] for row in rows if expectation(row) == "block")
     assert sorted(placed) == sorted(blocking)
     assert len(placed) == len(set(placed))
 
