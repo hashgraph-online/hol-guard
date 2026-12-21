@@ -68,21 +68,17 @@ pub(super) fn respond(
     if request.path == "/v1/network/status" {
         return network::status().map(|(status, body)| (status, body, caller.cors_origin, true));
     }
+    let local_dashboard = !hosted && local.is_some_and(|addr| addr.ip().is_loopback());
     if request.path == "/v1/agent-network/status" {
-        let local_dashboard = !hosted && local.is_some_and(|addr| addr.ip().is_loopback());
         let (status, body) =
             crate::agent_network_local::status(config.guard_home(), local_dashboard);
         return Some((status, body, caller.cors_origin, true));
     }
     if request.path == "/v1/agent-network/audit" {
-        let proof = !hosted
-            && local.is_some_and(|addr| addr.ip().is_loopback())
-            && super::session_allows(request, &config.token, caller.cors_origin.as_deref())
-            && query_value(request.query, "proof")
-                .ok()
-                .flatten()
-                .as_deref()
-                == Some("1");
+        let requested = query_value(request.query, "proof").ok().flatten();
+        let proof = local_dashboard
+            && requested.as_deref() == Some("1")
+            && super::session_allows(request, &config.token, caller.cors_origin.as_deref());
         let (status, body) = crate::agent_network_local::list_audit(config.guard_home(), proof);
         return Some((status, body, caller.cors_origin, true));
     }

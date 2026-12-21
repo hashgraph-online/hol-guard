@@ -8,7 +8,7 @@ export function sectionCopy(tab: string, inNetwork: boolean) {
     return ["Work requests", detail];
   }
   if (tab === "policies") return ["Admission policy", "Choose who may join, what may be shared, and which actions require approval."];
-  return ["Decisions on this device", "History covers all your Clusters on this device. Matching references identify the same encrypted item. Message contents stay private."];
+  return ["Decisions on this device", "History covers all your Clusters on this device. Use references to match decisions about the same agent or shared note. Message contents stay private."];
 }
 
 // Compare what a person sees, keeping the original names and routing IDs intact.

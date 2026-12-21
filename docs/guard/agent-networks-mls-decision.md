@@ -37,4 +37,4 @@ To verify a snapshot, use a local dashboard session to request `GET /v1/agent-ne
 2. Serialize the array of rows as compact UTF-8 JSON. Prefix it with the ASCII bytes of `hol-cluster-audit/v1` and one zero byte.
 3. Decode `proof.public_key` and `proof.signature` as unpadded base64url. Compare the raw public key with the pinned key, then verify the Ed25519 signature over the prefixed bytes.
 
-The signature authenticates the ordered rows at export. It cannot prove freshness, completeness beyond the last 4,096 events or who operated the device. Existing histories may predate context receipts.
+The signature authenticates the ordered rows at export. It cannot prove freshness, completeness or who operated the device. At most 4,096 events are retained. Even recent decisions can be absent when a proposal lacks a verified source and the review omits the ciphertext digest. Existing histories may predate context receipts.

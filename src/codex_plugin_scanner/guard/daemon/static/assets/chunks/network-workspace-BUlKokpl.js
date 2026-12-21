@@ -1,9 +1,19 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-BUViq5sN.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-femxdyKo.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-C9Wmbtiu.js","assets/chunks/folder-picker-CR_QiE1K.js","assets/chunks/swarm-workspace-maR1U0Do.js"])))=>i.map(i=>d[i]);
-import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, B as Badge, r as reactExports, o as harnessDisplayName, p as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, q as fetchWithGuardAuth, S as SettingsSaveProofModal, s as prepareAgentNetworkContext, t as ask, v as submitAgentNetworkHookEffect, w as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, x as fetchSettings, y as previewAgentNetworkContext, z as updateAgentNetworkContextProposal, C as normalizeHarnessSlug, D as isConnectableAppHarness, E as registerAgentNetworkAgent, F as lazyWorkspace, e as HiMiniComputerDesktop, G as createAgentNetworkJoinRequest, I as prepareAgentNetworkInvite, J as applyAgentNetworkMembershipUpdate, K as connectAgentNetworkRelay, L as refreshAgentNetworkKeys, M as listAgentNetworkMembershipUpdates, a as HiMiniCommandLine, N as fetchAgentNetworkStatus, O as fetchAgentNetworkContextProposals, P as fetchAgentNetworkAgents, Q as fetchAgentNetworkAudit, R as fetchAgentNetworkRecovery, U as NetworkUnavailable, W as WorkspacePageHeader, V as HiMiniBeaker, X as SectionLabel, Y as acknowledgeAgentNetworkRecovery, Z as createAgentNetwork, $ as updateAgentNetworkAgent } from "../guard-dashboard.js";
+import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, B as Badge, o as harnessDisplayName, p as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, q as fetchWithGuardAuth, S as SettingsSaveProofModal, s as prepareAgentNetworkContext, t as ask, v as submitAgentNetworkHookEffect, w as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, x as fetchSettings, y as previewAgentNetworkContext, z as updateAgentNetworkContextProposal, C as normalizeHarnessSlug, D as isConnectableAppHarness, E as registerAgentNetworkAgent, F as lazyWorkspace, e as HiMiniComputerDesktop, G as createAgentNetworkJoinRequest, I as prepareAgentNetworkInvite, J as applyAgentNetworkMembershipUpdate, K as connectAgentNetworkRelay, L as refreshAgentNetworkKeys, M as listAgentNetworkMembershipUpdates, a as HiMiniCommandLine, N as fetchAgentNetworkStatus, O as fetchAgentNetworkContextProposals, P as fetchAgentNetworkAgents, Q as fetchAgentNetworkAudit, R as fetchAgentNetworkRecovery, U as NetworkUnavailable, W as WorkspacePageHeader, V as HiMiniBeaker, X as SectionLabel, Y as acknowledgeAgentNetworkRecovery, Z as createAgentNetwork, $ as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QY0PYv0B.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-BX0XeV-7.js";
 import { r as readSwarm, e as enrollmentRef } from "./api-Cg5mW65z.js";
 import { Q as QRCode } from "./index-so4A_ymv.js";
+function focusNetworkName(node) {
+  if (!node) return;
+  const timer = window.setTimeout(() => {
+    if (node.isConnected && document.activeElement === document.body) node.focus();
+  }, 120);
+  return () => window.clearTimeout(timer);
+}
+function focusSetupError(node) {
+  if (node && document.activeElement === document.body) node.focus();
+}
 function NetworkStart({ navigate }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "grid items-center gap-4 py-3 sm:py-8 lg:grid-cols-2 lg:gap-8 lg:py-16", "aria-labelledby": "network-start", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mx-auto w-full max-w-[25rem] lg:order-last", "aria-hidden": "true", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { viewBox: "0 0 400 210", className: "w-full text-brand-blue", fill: "none", strokeLinejoin: "round", strokeLinecap: "round", children: [
@@ -52,6 +62,53 @@ function NetworkStart({ navigate }) {
     ] })
   ] });
 }
+const decisionLabels = /* @__PURE__ */ new Map([
+  ["context_send:approved", "Approved for sending"],
+  ["context_send:cancelled", "Cancelled before sending"],
+  ["context_review:admitted", "Accepted into a project"],
+  ["context_review:rejected", "Declined"],
+  ["context_review:reported", "Reported"],
+  ["local_app_added:local", "Added an app on this device"],
+  ["network_joined:joined", "Joined a Cluster"],
+  ["member_reviewed:revoked", "Removed an agent"],
+  ["member_reviewed:paired", "Paired an agent"],
+  ["member_reviewed:paused", "Paused an agent"],
+  ["runtime_registered:pending_pairing", "Registered an agent for pairing"],
+  ["recovery_acknowledged:ready", "Acknowledged recovery"]
+]);
+function ClusterHistory({ items }) {
+  const [limit, setLimit] = reactExports.useState(25);
+  if (!items.length) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "No local Cluster audit events yet." });
+  const occurrences = /* @__PURE__ */ new Map();
+  const rows = items.slice(-limit).reverse().map((event) => {
+    const id = event.event_id + ":" + event.at;
+    const count = occurrences.get(id) ?? 0;
+    occurrences.set(id, count + 1);
+    return { event, key: id + ":" + count };
+  });
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { className: "divide-y divide-slate-200 text-sm", children: rows.map(({ event, key }) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "py-3 first:pt-0", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap justify-between gap-x-4 gap-y-1", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-medium text-brand-dark", children: decisionLabels.get(event.action + ":" + event.outcome) ?? "Cluster update" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("time", { className: "text-slate-600", dateTime: event.at, children: new Date(event.at).toLocaleString() })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-1 text-slate-600", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer py-1", children: [
+          "Reference ",
+          event.target_digest.slice(0, 12),
+          "…"
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "block break-all", children: event.target_digest }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "break-all", children: [
+          event.action,
+          " · ",
+          event.outcome
+        ] })
+      ] })
+    ] }, key)) }),
+    items.length > limit && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setLimit(limit + 25), children: "Show older decisions" })
+  ] });
+}
 function sectionCopy(tab, inNetwork) {
   if (tab === "activity") return ["Encrypted activity, at a glance", "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states."];
   if (tab === "agents") return ["Your agents", "Choose an app or manage the agents you’ve added."];
@@ -62,7 +119,7 @@ function sectionCopy(tab, inNetwork) {
     return ["Work requests", detail];
   }
   if (tab === "policies") return ["Admission policy", "Choose who may join, what may be shared, and which actions require approval."];
-  return ["Decisions on this device", "History covers all your Clusters on this device. Matching references identify the same encrypted item. Message contents stay private."];
+  return ["Decisions on this device", "History covers all your Clusters on this device. Use references to match decisions about the same agent or shared note. Message contents stay private."];
 }
 function ambiguousLabels(labels2) {
   const key = (label2) => label2.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
@@ -4053,16 +4110,6 @@ function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd }) {
     ] }, current.agent_id + ":" + current.fingerprint_prefix)
   ] });
 }
-function focusNetworkName(node) {
-  if (!node) return;
-  const timer = window.setTimeout(() => {
-    if (node.isConnected && document.activeElement === document.body) node.focus();
-  }, 120);
-  return () => window.clearTimeout(timer);
-}
-function focusSetupError(node) {
-  if (node && document.activeElement === document.body) node.focus();
-}
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
 const setupListeners = /* @__PURE__ */ new Set();
@@ -4582,46 +4629,6 @@ function NetworkWorkspace(props) {
       ] }) : null
     ] }) : null,
     !firstUse && !showMembershipFirst && membership
-  ] });
-}
-const decisionLabels = /* @__PURE__ */ new Map([
-  ["context_send:approved", "Approved for sending"],
-  ["context_send:cancelled", "Cancelled before sending"],
-  ["context_review:admitted", "Accepted into a project"],
-  ["context_review:rejected", "Declined"],
-  ["context_review:reported", "Reported"],
-  ["local_app_added:local", "Added an app on this device"],
-  ["network_joined:joined", "Joined a Cluster"],
-  ["member_reviewed:revoked", "Removed an agent"],
-  ["member_reviewed:paired", "Paired an agent"],
-  ["member_reviewed:paused", "Paused an agent"],
-  ["runtime_registered:pending_pairing", "Registered an agent for pairing"],
-  ["recovery_acknowledged:ready", "Acknowledged recovery"]
-]);
-function ClusterHistory({ items }) {
-  const [limit, setLimit] = reactExports.useState(25);
-  if (!items.length) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "No local Cluster audit events yet." });
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { className: "divide-y divide-slate-200 text-sm", children: items.slice(-limit).reverse().map((event, index) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "py-3 first:pt-0", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap justify-between gap-x-4 gap-y-1", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-medium text-brand-dark", children: decisionLabels.get(event.action + ":" + event.outcome) ?? "Cluster update" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("time", { className: "text-slate-600", dateTime: event.at, children: new Date(event.at).toLocaleString() })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-1 text-slate-600", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer py-1", children: [
-          "Reference ",
-          event.target_digest.slice(0, 12),
-          "…"
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "block break-all", children: event.target_digest }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "break-all", children: [
-          event.action,
-          " · ",
-          event.outcome
-        ] })
-      ] })
-    ] }, event.event_id + index)) }),
-    items.length > limit && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setLimit(limit + 25), children: "Show older decisions" })
   ] });
 }
 export {

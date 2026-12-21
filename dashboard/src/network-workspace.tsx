@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { GuardCloudUserProfile } from "./guard-types";
 import { HiMiniBeaker } from "react-icons/hi2";
-import { NetworkStart } from "./network-start";
+import { NetworkStart, focusNetworkName, focusSetupError } from "./network-start";
+import { ClusterHistory } from "./network-history";
 import { networkLabels, sectionCopy } from "./network-choice-labels";
 import { NetworkAgentRecord } from "./network-agent-record";
 import { ActionButton, Badge, SectionLabel } from "./approval-center-primitives";
@@ -16,18 +17,6 @@ import { WorkspacePageHeader } from "./workspace-page-header";
 import { ClusterSecurity, keyStatus, NetworkDiagnostics } from "./network-diagnostics";
 import { NetworkSwarm } from "./network-swarm";
 import { NetworkProfiles, useEnrollmentScope } from "./network-profiles";
-
-// Let the new label reach the accessibility tree before moving focus.
-function focusNetworkName(node: HTMLElement | null) {
-  if (!node) return;
-  const timer = window.setTimeout(() => {
-    if (node.isConnected && document.activeElement === document.body) node.focus();
-  }, 120);
-  return () => window.clearTimeout(timer);
-}
-function focusSetupError(node: HTMLParagraphElement | null) {
-  if (node && document.activeElement === document.body) node.focus();
-}
 
 // The lazy workspace can remount while a save is in flight. Only its current
 // instance may react to completion. No membership or credentials are retained.
@@ -502,41 +491,4 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       {recovery?.required ? <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4"><p className="font-medium text-amber-900">Local Cluster recovery is required.</p><p className="mt-1 text-sm text-amber-800">Verify the encrypted state before resuming member activity.</p><ActionButton variant="quiet" onClick={() => void acknowledgeAgentNetworkRecovery().then(value => { collectionRequests.current.recovery++; setRecovery(value); refreshNetworkStatus(); })}>Acknowledge recovery</ActionButton></div> : null}</section> : null}
     {!firstUse && !showMembershipFirst && membership}
   </div>;
-}
-
-const decisionLabels = new Map([
-  ["context_send:approved", "Approved for sending"],
-  ["context_send:cancelled", "Cancelled before sending"],
-  ["context_review:admitted", "Accepted into a project"],
-  ["context_review:rejected", "Declined"],
-  ["context_review:reported", "Reported"],
-  ["local_app_added:local", "Added an app on this device"],
-  ["network_joined:joined", "Joined a Cluster"],
-  ["member_reviewed:revoked", "Removed an agent"],
-  ["member_reviewed:paired", "Paired an agent"],
-  ["member_reviewed:paused", "Paused an agent"],
-  ["runtime_registered:pending_pairing", "Registered an agent for pairing"],
-  ["recovery_acknowledged:ready", "Acknowledged recovery"],
-]);
-
-function ClusterHistory({ items }: { items: AgentNetworkAuditRecord[] }) {
-  const [limit, setLimit] = useState(25);
-  if (!items.length) return <p className="text-sm text-slate-600">No local Cluster audit events yet.</p>;
-  return <>
-    <ol className="divide-y divide-slate-200 text-sm">
-      {items.slice(-limit).reverse().map((event, index) =>
-        <li key={event.event_id + index} className="py-3 first:pt-0">
-          <div className="flex flex-wrap justify-between gap-x-4 gap-y-1">
-            <strong className="font-medium text-brand-dark">{decisionLabels.get(event.action + ":" + event.outcome) ?? "Cluster update"}</strong>
-            <time className="text-slate-600" dateTime={event.at}>{new Date(event.at).toLocaleString()}</time>
-          </div>
-          <details className="mt-1 text-slate-600">
-            <summary className="cursor-pointer py-1">Reference {event.target_digest.slice(0, 12)}…</summary>
-            <code className="block break-all">{event.target_digest}</code>
-            <p className="break-all">{event.action} · {event.outcome}</p>
-          </details>
-        </li>)}
-    </ol>
-    {items.length > limit && <ActionButton variant="quiet" onClick={() => setLimit(limit + 25)}>Show older decisions</ActionButton>}
-  </>;
 }
