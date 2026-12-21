@@ -54,7 +54,7 @@ Deliver the remaining work in [PR #10628](https://github.com/hashgraph-online/ho
 - [ ] Verify the final candidate with focused parity tests, installed-runtime and platform checks, mixed-version Watch retirement before sidecar publication and a source and package audit for remaining Python hook implementations. At `dc80c1cd87`, 434 installed tests passed, 1,294 modules matched source, all 27 routes used the resident and evidence remained ordered across upgrade and restart.
 - [x] Recheck grouped connector approval wording. The hosted native gate passed at `c7507473e3` after Rust supplied the setup reason directly on queue readback.
 - [x] Reconcile changed totals from older consumers in Rust. Eight Rust tests and 96 Python evidence tests passed, including regression, epoch change, lost replies and refusal of mismatched cursors.
-- [ ] Verify changed and idle counters with the installed bundled helper and the earlier runtime selected.
+- [x] Verify the installed evidence helper with an earlier runtime selected. At `6107a06b0b`, the helper applied only the new counts, rejected a regression, and reset the baseline on epoch rollover. An unchanged cursor needed no time on the helper deadline. All 1,294 modules matched source, 27 routes used the resident, and six handoffs preserved the previous selection. Activities stayed ordered after shutdown and across restart.
 - [ ] Complete the review loop on the combined candidate and verify the merged result.
 
 At `c7507473e3`, 992 installed checks passed. The 1,294 packaged modules
