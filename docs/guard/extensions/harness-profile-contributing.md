@@ -35,7 +35,7 @@ A profile describes the harness. It never grants anything:
 
 A profile never moves a harness to enforced on its own. Enforcement needs the
 harness and platform pair to pass its conformance run and join
-`QUALIFIED_PAIRS`, which is a separate maintainer change.
+`ENFORCED_PAIRS`, which is a separate maintainer change.
 
 ## Write the profile
 

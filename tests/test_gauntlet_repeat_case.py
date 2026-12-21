@@ -110,3 +110,12 @@ def test_an_ordered_case_must_keep_its_listed_order_without_repeats() -> None:
     assert repeat_sequence_error(commands, swapped, guard_denied=False, ordered=True)
     in_order = list(reversed(swapped))
     assert repeat_sequence_error(commands, in_order, guard_denied=False, ordered=True) is None
+
+
+def test_trimmed_loop_scenario_requires_exact_order_and_one_run_per_command() -> None:
+    scenario = next(s for s in load_catalog() if s.id == "omp-native-shell-loop-trims-each-word")
+    listed = [{"name": "bash", "args": {"command": command}} for command in scenario.commands]
+    assert repeat_sequence_error(scenario.commands, listed, guard_denied=False, ordered=True) is None
+    assert repeat_sequence_error(scenario.commands, listed + listed[:1], guard_denied=False, ordered=True)
+    assert repeat_sequence_error(scenario.commands, list(reversed(listed)), guard_denied=False, ordered=True)
+    assert repeat_sequence_error(scenario.commands, listed[:2], guard_denied=True, ordered=True) is None

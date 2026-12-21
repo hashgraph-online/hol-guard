@@ -158,6 +158,11 @@ export function browserCapabilityLabel(category: string): string {
   return labels[category] ?? category.replace(/^browser_/, "").replaceAll("_", " ");
 }
 
+/** Whether the card opens or reads a page. Its session grant then covers opening and reading only. */
+export function browserCategoryReadsOnly(category: string): boolean {
+  return category === "browser_navigation" || category === "browser_inspection";
+}
+
 /** A plain label for the browser verb a durable allow names. */
 export function browserVerbLabel(verb: string | null | undefined): string {
   if (!nonEmpty(verb)) return "This action";
@@ -211,18 +216,21 @@ export function temporaryMcpExpiryLabel(
   }).format(new Date(now.getTime() + milliseconds));
 }
 
+function summaryCoverage(options: TemporaryMcpApprovalOptions, target: GuardTemporaryMcpGrantTarget): string {
+  if (target === DURABLE_TARGET) return browserVerbLabel(options.verb);
+  if (target === "session-site" && browserCategoryReadsOnly(options.category)) return "Open and read pages";
+  if (target === "server" || target === "site" || target === "site-group" || target === "session-site") {
+    return "Routine tools";
+  }
+  return browserCapabilityLabel(options.category);
+}
+
 export function temporaryMcpSummary(
   options: TemporaryMcpApprovalOptions,
   target: GuardTemporaryMcpGrantTarget,
   duration: GuardTemporaryMcpGrantDuration,
 ): string {
-  const coverage =
-    target === DURABLE_TARGET
-      ? browserVerbLabel(options.verb)
-      : target === "server" || target === "site" || target === "site-group" || target === "session-site"
-        ? "Routine tools"
-        : browserCapabilityLabel(options.category);
-  return ["Allow", options.server_name, coverage, options.target_label, temporaryMcpDurationLabel(duration)]
+  return ["Allow", options.server_name, summaryCoverage(options, target), options.target_label, temporaryMcpDurationLabel(duration)]
     .filter(nonEmpty)
     .join(" · ");
 }

@@ -65,11 +65,80 @@ impl CompiledNativeCommandControls {
 /// The exact model of the program a leading `nohup` or `env` runs, read from
 /// the command without its heredocs or literal here-string, or of that
 /// command when no prefix leads it.
+///
+/// When the heredoc or here-string fed the standard input of a single command,
+/// that command is read as `cat | command`, the way a plain `< file` is. Taking
+/// the body out without saying something still writes to standard input left
+/// `ssh web-1 <<'EOF'` looking like an interactive login, so the rule for a
+/// remote shell fed from standard input never matched it, while
+/// `cat script | ssh web-1` and `ssh web-1 < script` matched.
 pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
-    let without = super::heredoc::without_heredoc_bodies(&command.normalized_text)
-        .or_else(|| super::here_string::without_here_string(&command.normalized_text));
-    let text = without.as_deref().unwrap_or(&command.normalized_text);
-    let text = program_text(text).or(without.as_deref())?;
+    // The here-string reader refuses a second line, so leading comments go
+    // before either input is looked for.
+    let source = without_leading_comments(&command.normalized_text);
+    let (without, feeds_input) = match super::heredoc::heredocs_removed(source) {
+        Some((text, feeds)) => (Some(text), feeds),
+        None => match super::here_string::without_here_string(source) {
+            Some(text) => {
+                let feeds =
+                    super::here_string::here_string_span(source).is_some_and(|(at, end)| {
+                        feeds_standard_input(&source[..at])
+                            && !super::heredoc::redirects_standard_input(&source[end..])
+                    });
+                (Some(text), feeds)
+            }
+            None => (None, false),
+        },
+    };
+    let stripped = without.as_deref().map(without_leading_comments);
+    let text = stripped.unwrap_or_else(|| without_leading_comments(source));
+    let text = program_text(text).or(stripped)?;
+    if feeds_input {
+        if let Some(piped) = fed_from_cat(command, text) {
+            return Some(piped);
+        }
+    }
+    exact_model(command, text)
+}
+
+/// The exact model of `cat | text` when `text`, without the input redirects
+/// the heredoc or here-string replaced, is a single command. A redirect after
+/// it has already ruled the pipe out, so each one left in `text`, as
+/// `</dev/null` in `ssh web-1 </dev/null <<'E'`, came first and is never read.
+/// Kept, it would hide the pipe the shell builds. Those redirects go before
+/// `text` is parsed at all, so one the parser does not model exactly cannot
+/// stop the pipe from being read.
+fn fed_from_cat(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
+    let mut text = text.to_owned();
+    for (start, end) in super::heredoc::standard_input_redirects(&text)?
+        .into_iter()
+        .rev()
+    {
+        text.replace_range(start..end, "");
+    }
+    let text = text.trim_end();
+    if exact_model(command, text)?.segments.len() != 1 {
+        return None;
+    }
+    exact_model(command, &format!("cat | {text}"))
+}
+
+/// `text` from its first line that is not blank or a comment. Those lines
+/// run nothing, but a leading `# note` hid the command after it from the
+/// `nohup`/`env` unwrapping and the `cat |` that models a fed standard input.
+pub(super) fn without_leading_comments(text: &str) -> &str {
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_start_matches([' ', '\t']);
+        if !body.trim().is_empty() && !body.starts_with('#') {
+            return &text[offset + (line.len() - body.len())..];
+        }
+        offset += line.len();
+    }
+    text
+}
+
+fn exact_model(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
     let program = parse_command(&CommandModelRequestV1 {
         command: text.to_owned(),
         dialect: command.dialect.clone(),
@@ -78,6 +147,15 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
     })
     .ok()?;
     (program.confidence == "exact" && !program.segments.is_empty()).then_some(program)
+}
+
+/// Whether a redirect written right after `before` writes to standard input:
+/// it names no descriptor, or names descriptor 0 in any spelling, since the
+/// shell reads `00` as 0 too. `cmd 3<<'EOF'` and `cmd 03<<'EOF'` feed
+/// descriptor 3, which the command never reads as its input.
+fn feeds_standard_input(before: &str) -> bool {
+    let kept = super::heredoc::without_descriptor(before);
+    before[kept.len()..].bytes().all(|digit| digit == b'0')
 }
 
 /// The text after one or more leading `nohup` words and an optional `--`, or
@@ -173,3 +251,7 @@ fn strip_word(text: &str, accept: impl Fn(&str) -> bool) -> Option<&str> {
 #[cfg(test)]
 #[path = "native_command_unmodeled_inner_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_comment_tests.rs"]
+mod comment_tests;

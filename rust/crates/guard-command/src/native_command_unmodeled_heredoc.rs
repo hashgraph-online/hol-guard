@@ -355,10 +355,20 @@ fn reads_as_substitution(prefix: &str) -> bool {
 /// newline is refused too. The shell splits words only on spaces and tabs,
 /// so a character such as a no-break space stays inside a word or delimiter
 /// where Rust's notion of whitespace would end it.
+#[cfg(test)]
 pub(super) fn without_heredoc_bodies(text: &str) -> Option<String> {
+    heredocs_removed(text).map(|(shell, _)| shell)
+}
+
+/// The command text with every heredoc taken out, as described for
+/// `without_heredoc_bodies`, plus whether every heredoc it removed wrote to
+/// standard input: its `<<` names no descriptor, or descriptor 0 in any
+/// spelling such as `00`. `cmd 3<<'EOF'` feeds descriptor 3 instead.
+pub(super) fn heredocs_removed(text: &str) -> Option<(String, bool)> {
     if !text.contains("<<") || text.chars().any(unusual_whitespace) {
         return None;
     }
+    let mut all_standard_input = true;
     let mut out = Vec::new();
     let mut lines = text.split('\n');
     while let Some(line) = lines.next() {
@@ -390,12 +400,119 @@ pub(super) fn without_heredoc_bodies(text: &str) -> Option<String> {
                 break;
             }
         }
-        out.push(format!(
-            "{}{trailing}",
-            without_descriptor(before).trim_end()
-        ));
+        let kept = without_descriptor(before);
+        all_standard_input &= before[kept.len()..].bytes().all(|digit| digit == b'0')
+            && !redirects_standard_input(trailing);
+        out.push(format!("{}{trailing}", kept.trim_end()));
     }
-    Some(out.join("\n"))
+    Some((out.join("\n"), all_standard_input))
+}
+
+/// Whether `tail`, the rest of a command line after a heredoc or here-string,
+/// redirects standard input again. The shell applies redirects left to right,
+/// so in `ssh web-1 <<'E' </dev/null` the heredoc is replaced and never read,
+/// while in `ssh web-1 </dev/null <<'E'` the heredoc wins. A tail this cannot
+/// read counts as a redirect, which leaves the command to the review floor.
+pub(super) fn redirects_standard_input(tail: &str) -> bool {
+    standard_input_redirects(tail).is_none_or(|spans| !spans.is_empty())
+}
+
+/// Byte spans of the unquoted redirects of standard input in `text`: a `<`,
+/// `<>` or `<&` on descriptor 0, or an explicit `0>`, `0>>` or `0>&`, from
+/// its descriptor digits through its target word. `None` when a target is not a plain word or a `<` cannot be
+/// read. A `<(` process substitution is an argument, not a redirect.
+pub(super) fn standard_input_redirects(text: &str) -> Option<Vec<(usize, usize)>> {
+    let bytes = text.as_bytes();
+    let mut spans = Vec::new();
+    let mut quote = None;
+    let mut escaped = false;
+    // Whether the next byte starts a shell word: true after an unquoted,
+    // unescaped blank or operator, false after an escaped or quoted byte, so
+    // `key\ #part` stays one word while `;#x` starts a comment.
+    let mut word_start = true;
+    let mut index = 0;
+    while index < bytes.len() {
+        let current = bytes[index];
+        index += 1;
+        let starts_word = word_start;
+        if escaped {
+            escaped = false;
+            word_start = false;
+            continue;
+        }
+        word_start = quote.is_none()
+            && matches!(
+                current,
+                b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'(' | b')' | b'<' | b'>'
+            );
+        match (quote, current) {
+            (Some(open), _) if current == open => quote = None,
+            (Some(b'"'), b'\\') => escaped = true,
+            (Some(_), _) => {}
+            (None, b'\\') => escaped = true,
+            (None, b'\'' | b'"') => quote = Some(current),
+            // A `#` that starts a word comments out the rest of the line, so
+            // `ssh web-1 <<'E' # not </dev/null` still reads the heredoc.
+            (None, b'#') if starts_word => {
+                while bytes.get(index).is_some_and(|&byte| byte != b'\n') {
+                    index += 1;
+                }
+            }
+            (None, b'<' | b'>') => {
+                let at = index - 1;
+                match (current, bytes.get(index)) {
+                    (b'<', Some(b'(')) => continue,
+                    (b'<', Some(b'<')) => return None,
+                    _ => {}
+                }
+                let digits = text[..at]
+                    .bytes()
+                    .rev()
+                    .take_while(u8::is_ascii_digit)
+                    .count();
+                let word_start = at - digits;
+                // Digits only name a descriptor when they are the whole word
+                // before the operator; `a0<x` is the argument `a0` and fd 0.
+                let names_descriptor = digits > 0
+                    && (word_start == 0 || matches!(bytes[word_start - 1], b' ' | b'\t'));
+                let zero = text[word_start..at].bytes().all(|digit| digit == b'0');
+                // `<` with no descriptor reads descriptor 0; `>` with none
+                // writes standard output, and only an explicit `0>`, as in
+                // `0>&-`, takes descriptor 0 from the heredoc.
+                // The `&` of `2>&1` or `|` of `>|` is part of the operator, not
+                // a command separator.
+                if matches!(bytes.get(index), Some(b'>' | b'&' | b'|')) {
+                    index += 1;
+                }
+                if (names_descriptor && !zero) || (current == b'>' && !names_descriptor) {
+                    continue;
+                }
+                while matches!(bytes.get(index), Some(b' ' | b'\t')) {
+                    index += 1;
+                }
+                let target = index;
+                while let Some(&byte) = bytes.get(index) {
+                    match byte {
+                        b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'<' | b'>' | b'(' | b')' => {
+                            break
+                        }
+                        b'\'' | b'"' | b'\\' | b'$' | b'`' => return None,
+                        _ => index += 1,
+                    }
+                }
+                if index == target {
+                    return None;
+                }
+                spans.push((if names_descriptor { word_start } else { at }, index));
+            }
+            // A separator ends the simple command. Redirects after it, as in
+            // `ssh web-1 <<'E'; cat </dev/null`, belong to the next command
+            // and leave the heredoc on the remote login's standard input.
+            (None, b';' | b'&' | b'|' | b'\n' | b'(' | b')') => break,
+            _ => {}
+        }
+    }
+    Some(spans)
 }
 
 /// `before` without the file descriptor a heredoc names right before its

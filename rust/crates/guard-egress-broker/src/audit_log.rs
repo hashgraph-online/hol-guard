@@ -30,7 +30,7 @@ use crate::audit_chain;
 use crate::custody::{create_private, custody_directory, private_directory};
 
 pub const AUDIT_FILE: &str = "audit.jsonl";
-pub(crate) const PREVIOUS_FILE: &str = "audit.1.jsonl";
+pub const PREVIOUS_FILE: &str = "audit.1.jsonl";
 pub const MAX_AUDIT_BYTES: u64 = 4 * 1024 * 1024;
 
 pub struct FileAudit {

@@ -23,6 +23,7 @@ use crate::limits::{Deadline, Slot};
 pub use crate::policy::refusal_text;
 use crate::policy::{self, Refusal, Route};
 use crate::request::{read_head, Head};
+use crate::request_clock;
 use crate::resolve::Resolve;
 use crate::session::{presented_key, Session};
 use crate::splice::splice;
@@ -249,7 +250,7 @@ fn accept_loop(listener: TcpListener, shared: Arc<Shared>, stop: Arc<AtomicBool>
             })
             .is_ok();
         if !admitted {
-            busy(&mut stream, &shared, "");
+            busy(&mut stream, &shared, "", None);
             continue;
         }
         let worker_shared = shared.clone();
@@ -287,7 +288,7 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
     // smaller pool, and must send its whole head before the deadline.
     let Some(unidentified) = Slot::take(&shared.unidentified, shared.config.max_unidentified)
     else {
-        busy(&mut stream, shared, "");
+        busy(&mut stream, shared, "", None);
         return;
     };
     // One admission deadline from the moment the slot is held: waiting for
@@ -299,7 +300,14 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
     // admission deadline, as it must for any other read.
     match crate::database_lend::opens(&stream, left().min(shared.config.idle)) {
         Some(true) => {
-            let outcome = crate::database_lend::serve(stream, shared, unidentified, left());
+            request_clock::start();
+            let mut outcome = crate::database_lend::serve(stream, shared, unidentified, left());
+            // A sign-in that never named its session is untimed, like any
+            // other unidentified connection.
+            let timed = request_clock::finish(outcome.refusal.is_some());
+            if !outcome.session.is_empty() {
+                outcome.setup_us = timed;
+            }
             shared.audit.record(&outcome);
             return;
         }
@@ -324,27 +332,31 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
             return;
         }
     };
+    request_clock::start();
     let Some(session) = identify(shared, &head) else {
         let _ = respond(&mut stream, 407, Refusal::ProxyIdentity);
         anonymous(Refusal::ProxyIdentity);
         return;
     };
     let Some(_held) = Slot::take(&session.connections, shared.config.max_per_session) else {
-        busy(&mut stream, shared, &session.id);
+        busy(
+            &mut stream,
+            shared,
+            &session.id,
+            request_clock::finish(true),
+        );
         return;
     };
     // A lent value is refused wherever it appears in what the broker reads:
     // a `CONNECT` authority, a plain request's target or any header.
     if session.context.credentials.known().found_in_head(&head) {
         let _ = respond(&mut stream, 403, Refusal::KnownSecret);
-        shared.audit.record(&session.stamped(audit::refusal_event(
-            &session.id,
-            Refusal::KnownSecret,
-            None,
-        )));
+        let mut event = audit::refusal_event(&session.id, Refusal::KnownSecret, None);
+        event.setup_us = request_clock::finish(true);
+        shared.audit.record(&session.stamped(event));
         return;
     }
-    let outcome = if head.method == "CONNECT" {
+    let mut outcome = if head.method == "CONNECT" {
         connect(stream, shared, &session, &head, rest)
     } else if head.target.starts_with('/') {
         // Origin form: the box's container client, sent here as its engine.
@@ -352,18 +364,19 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
     } else {
         terminate::plain(stream, shared, &session, &head, rest)
     };
+    outcome.setup_us = request_clock::finish(outcome.refusal.is_some());
     shared.audit.record(&session.stamped(outcome));
 }
 
 /// Answer `503` and close: the broker, the unidentified pool or the
 /// session's own share is full.
-fn busy(stream: &mut TcpStream, shared: &Shared, session: &str) {
+fn busy(stream: &mut TcpStream, shared: &Shared, session: &str, setup_us: Option<u64>) {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
     let _ = respond(stream, 503, Refusal::Busy);
     let _ = stream.shutdown(Shutdown::Both);
-    shared
-        .audit
-        .record(&audit::refusal_event(session, Refusal::Busy, None));
+    let mut event = audit::refusal_event(session, Refusal::Busy, None);
+    event.setup_us = setup_us;
+    shared.audit.record(&event);
 }
 
 /// The session whose token a database client presented as its password.
@@ -468,6 +481,9 @@ pub(crate) fn open_upstream(
     // unreachable addresses holds its places for one connect timeout, not
     // one per address.
     audit::admit(shared.audit.as_ref(), &session.id, route, destination)?;
+    // The broker's own work is done: what follows is the lookup and the
+    // connection, which are the network's time (GSR-T059).
+    request_clock::ready();
     let deadline = std::time::Instant::now() + shared.config.connect_timeout;
     let addresses: Vec<SocketAddr> = if destination.host.is_local() {
         destination

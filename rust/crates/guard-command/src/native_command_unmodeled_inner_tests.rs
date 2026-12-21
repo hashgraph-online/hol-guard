@@ -3,7 +3,7 @@
 use super::super::tests::controls;
 use super::program_text;
 
-fn rule_ids(
+pub(super) fn rule_ids(
     controls: &super::CompiledNativeCommandControls,
     command: &str,
 ) -> (String, Vec<String>) {
@@ -335,4 +335,121 @@ fn a_here_string_descriptor_is_not_an_argument() {
         without_here_string("git push --force origin\u{a0}1<<< x main"),
         None
     );
+}
+
+#[test]
+fn a_heredoc_or_here_string_into_a_remote_login_is_stdin_execution() {
+    let controls = controls(serde_json::json!([]), false);
+    for command in [
+        "ssh web-1 <<'EOF'\nuptime\nEOF",
+        "ssh web-1 <<EOF\nuptime\nEOF",
+        "ssh web-1 0<<'EOF'\nuptime\nEOF",
+        "nohup ssh web-1 <<'EOF'\nuptime\nEOF",
+        "ssh web-1 <<< uptime",
+        "ssh web-1 0<<< 'sudo reboot'",
+        "ssh web-1 00<<'EOF'\nuptime\nEOF",
+        "ssh web-1 00<<< uptime",
+        // An input redirect before the heredoc or here-string is replaced by it.
+        "ssh web-1 </dev/null <<'EOF'\nuptime\nEOF",
+        "ssh web-1 0< /dev/null <<< uptime",
+        "env -i ssh web-1 <<< uptime",
+    ] {
+        let (action, rules) = rule_ids(&controls, command);
+        assert_ne!(action, "allow", "{command}");
+        assert!(
+            rules
+                .iter()
+                .any(|id| id == "command.remote.ssh.stdin-execution"),
+            "{command}: {rules:?}"
+        );
+    }
+}
+
+#[test]
+fn input_on_another_descriptor_or_a_closed_stdin_is_not_stdin_execution() {
+    let controls = controls(serde_json::json!([]), false);
+    for command in [
+        "ssh web-1 3<<'EOF'\nuptime\nEOF",
+        "ssh web-1 3<<< uptime",
+        "ssh web-1 03<<< uptime",
+        "ssh -n web-1 <<< uptime",
+        // An input redirect after the heredoc or here-string replaces it.
+        "ssh web-1 <<'EOF' </dev/null\nuptime\nEOF",
+        "ssh web-1 <<< uptime </dev/null",
+        "ssh web-1 <<< uptime 0<&-",
+        "cat > notes.md <<'EOF'\nssh web-1\nEOF",
+    ] {
+        let (_, rules) = rule_ids(&controls, command);
+        assert!(
+            !rules
+                .iter()
+                .any(|id| id == "command.remote.ssh.stdin-execution"),
+            "{command}: {rules:?}"
+        );
+    }
+}
+
+#[test]
+fn only_a_real_input_redirect_after_the_input_replaces_it() {
+    use super::super::heredoc::redirects_standard_input;
+    for tail in [
+        " </dev/null",
+        " 0<&-",
+        " 00< in.txt",
+        " <>log",
+        "x0<in",
+        " 0>&-",
+        " 0>/dev/null",
+        " 0>>file",
+        " 00>|out",
+        // An escaped or quoted `#` does not start a comment.
+        " key\\ #part </dev/null",
+        " \\;#x </dev/null",
+        " '#' </dev/null",
+    ] {
+        assert!(redirects_standard_input(tail), "{tail:?}");
+    }
+    for tail in [
+        "",
+        " # not </dev/null",
+        "\t#0<&-",
+        " 3< in.txt",
+        " 2>/dev/null",
+        " >out.log",
+        " >>out.log",
+        " 1>&2",
+        "x0>out",
+        " '<x'",
+        " \"0< y\"",
+        " <(true)",
+        " a#b",
+        // An operator ends the word before it, so `#` after one is a comment.
+        " ;#x </dev/null",
+        " |#x 0<&-",
+        "#x <in",
+        // A redirect after a separator belongs to the next command.
+        "; cat </dev/null",
+        " && cat <in.txt",
+        " | cat 0<&-",
+        " & cat </dev/null",
+        "\ncat </dev/null",
+    ] {
+        assert!(!redirects_standard_input(tail), "{tail:?}");
+    }
+}
+
+#[test]
+fn the_operator_characters_of_a_redirect_do_not_end_the_command() {
+    use super::super::heredoc::redirects_standard_input;
+    for tail in [" 2>&1 </dev/null", " >|out </dev/null", " 2>&1 0<&-"] {
+        assert!(redirects_standard_input(tail), "{tail:?}");
+    }
+}
+
+#[test]
+fn a_later_command_redirecting_its_own_input_leaves_the_heredoc_on_the_login() {
+    let (_, feeds) =
+        super::super::heredoc::heredocs_removed("ssh web-1 <<'EOF' ; cat </dev/null\nuptime\nEOF")
+            .expect("plain heredoc");
+    assert!(feeds);
 }

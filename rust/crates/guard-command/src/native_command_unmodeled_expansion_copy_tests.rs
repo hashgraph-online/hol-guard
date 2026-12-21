@@ -22,7 +22,6 @@ fn copying_one_inert_expansion_reaches_review() {
         "for l in src/a.rs src/b.rs; do d=${l%/*}; ls \"$d\"; done",
         "for l in src/a.rs src/b.rs; do n=${#l}; echo \"$n\"; done",
         "for l in a b; do v=${l:-none}; echo \"$v\"; done",
-        "for l in src/a.rs src/b.rs; do echo ${l##*/}; done",
         "for l in src/a.rs src/b.rs; do j=${l%% *}; echo \"$j\"; done",
     ] {
         let (action, code) = decision(&controls, command);
@@ -40,6 +39,8 @@ fn copying_a_trim_of_a_bound_literal_allows() {
         "REF=abc123:refs/heads/main; SHA=${REF%%:*}; echo \"$SHA\"",
         "SHA=abc123:refs/heads/main; st=${SHA%%:*}; echo \"$st\"",
         "SHA=abc123:refs/heads/main; SHA=${SHA#*:}; echo \"$SHA\"",
+        // A loop prints the trimmed word it writes out for each pass.
+        "for l in src/a.rs src/b.rs; do echo ${l##*/}; done",
     ] {
         assert_eq!(decision(&controls, command).0, "allow", "{command}");
     }

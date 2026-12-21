@@ -28,8 +28,11 @@ export function useNameSelection(checking: boolean) {
 
 // Choosing a work name copies a label into the publication preview. It grants
 // no profile access and never sends a profile identifier with the registration.
-export function useRegistrationName() {
-  const [manual, setManual] = useState("");
+export function useRegistrationName(suggestion = "") {
+  const [manual, setManual] = useState(() => {
+    const value = suggestion.trim();
+    return value.length <= 80 && !/[@\p{Cc}\p{Bidi_Control}]/u.test(value) ? value : "";
+  });
   const [page, setPage] = useState<DeviceProfilePage>();
   const [selected, select] = useState("");
   const [message, setMessage] = useState("");

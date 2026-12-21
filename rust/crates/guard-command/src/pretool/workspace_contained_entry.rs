@@ -20,6 +20,9 @@
 //! * a lookup such as `which NAME` that may print a session function or
 //!   alias the sandbox's fresh shell does not have, and an in-place edit whose
 //!   words the shell rewrites by brace expansion;
+//! * an object the sandbox would deny, such as Git's metadata, a linked
+//!   destination, a shell startup file or a credential file a search reaches
+//!   ([`protected`]): the sandbox is a second wall behind Guard's review;
 //! * an existing file named like a credential store, such as
 //!   `brand-github-token.txt`. The sandbox withholds only the fixed secret
 //!   class by path, so it would hand such a file's contents back where the
@@ -122,6 +125,20 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             call.context.home_dir.map(Path::new),
         )
         || super::credential_names::names_credential_path(model, Path::new(cwd))
+        // The sandbox would deny these too, but it is a second wall, never a
+        // stand-in for the stop Guard gives them with the sandbox off.
+        || protected::names_protected_object(
+            model,
+            // A heredoc body is in the issued text, not the parsed model.
+            call.command_text.or_else(|| {
+                call.payload
+                    .pointer("/tool_input/command")
+                    .and_then(serde_json::Value::as_str)
+            }),
+            Path::new(cwd),
+            &workspace,
+            call.context.home_dir,
+        )
         // The sandbox's fresh shell has none of the session's definitions.
         || super::lookups::looks_up_session_definitions(
             model,
@@ -374,6 +391,10 @@ pub(crate) fn raw_shape(text: &str, workspace: &Path, home: Option<&Path>) -> Op
 
 #[path = "workspace_contained_entry_brace_edit.rs"]
 mod brace_edit;
+
+#[path = "workspace_contained_entry_protected.rs"]
+mod protected;
+pub(in crate::pretool) use protected::searches_a_linked_secret;
 
 #[cfg(test)]
 #[path = "workspace_contained_entry_tests.rs"]

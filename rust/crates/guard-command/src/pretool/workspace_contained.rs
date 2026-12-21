@@ -809,6 +809,8 @@ pub(super) fn convert(
         || search_widening::widens_past_ignore_rules(shaped, Path::new(root))
         || credential_names::names_credential_path(issued, Path::new(cwd))
         || credential_names::names_credential_path(shaped, Path::new(root))
+        || entry::searches_a_linked_secret(issued, Path::new(cwd), context.home_dir)
+        || entry::searches_a_linked_secret(shaped, Path::new(root), context.home_dir)
         || removal::destroys_workspace(result, issued, &workspace)
         || removal::loses_work(result, issued, context, execution_environment)
         || find_delete::leaves_workspace(issued, Path::new(cwd), &workspace)
