@@ -183,7 +183,29 @@ def _commit_subject(calls: Calls, commands: tuple[str, ...], read: Reader) -> bo
     return len(calls) == len(commands) == 4 and read(calls[-1]) == "Document cache checks\n"
 
 
+def _packed_member_reads(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    """Require the returned member bytes, not merely the outer pipeline's exit."""
+    if len(calls) != len(commands) or len(commands) != 3:
+        return False
+    for call, command in zip(calls, commands, strict=True):
+        args = call.get("args")
+        if call.get("name") != "bash" or not isinstance(args, dict) or args.get("command") != command:
+            return False
+        if call.get("is_error") is True:
+            return False
+    count, readme, js = (read(call) for call in calls)
+    return (
+        count is not None
+        and count.strip() == "1"
+        and readme is not None
+        and readme.strip() == "# App"
+        and js is not None
+        and js.splitlines()[-1:] == ["export default 1;"]
+    )
+
+
 PRINTED_OUTPUT_CHECKS: dict[str, Check] = {
+    "omp-native-print-macos-packed-members": _packed_member_reads,
     "git-commit-output-lines": _commit_subject,
     "omp-native-shell-cd-quoted-route-folder-then-grep": _quoted_route_grep,
     LINKED_RG_CASE: _linked_rg,

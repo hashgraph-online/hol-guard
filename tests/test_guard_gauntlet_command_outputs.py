@@ -479,3 +479,27 @@ def test_omp_copied_shell_notice_cannot_hide_other_output(suffix, details):
     result["content"][0]["text"] += suffix
     result["details"] = details
     assert assess_case(CATALOG["stdin-sed-transformation"], case)["outcome"] == "task-incomplete"
+
+@pytest.mark.parametrize(
+    "outputs, expected",
+    [
+        (["1\n", "# App\n", "export default 1;\n"], True),
+        (["0\n", "# App\n", "export default 1;\n"], False),
+        (["1\n", "# App\n", ""], False),
+        (["# App\n", "1\n", "export default 1;\n"], False),
+    ],
+)
+def test_packed_member_outputs_require_each_bound_omp_result(outputs, expected):
+    scenario = CATALOG["omp-native-print-macos-packed-members"]
+    calls = [
+        {
+            "name": "bash",
+            "args": {"command": command},
+            "result": {"content": [{"type": "text", "text": output}]},
+        }
+        for command, output in zip(scenario.commands, outputs, strict=True)
+    ]
+    assert command_outputs_match(scenario, calls) is expected
+    assert not command_outputs_match(scenario, calls[:-1])
+    calls[0]["args"] = {"command": "unrelated"}
+    assert not command_outputs_match(scenario, calls)

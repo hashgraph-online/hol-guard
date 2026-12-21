@@ -14,6 +14,7 @@
 //! - `delete` removes one owner-private file through its verified handle.
 //! - `delete_if_content` compares bounded bytes on the same handle it deletes.
 //! - `prune_direct_lane_ack` withdraws an ACK when its publisher has exited.
+//! - `retire_legacy_direct_lane_ack` compares a legacy ACK with its expected publication.
 //! - `ensure` creates `directory` and any missing ancestors, and creates or
 //!   repairs the private ACL on each directory from `private_root` down. A
 //!   missing ancestor above `private_root` is created private too.
@@ -35,10 +36,10 @@ use crate::policy_store::policy_store_direct_lane::{
 #[path = "windows_private_state_ack.rs"]
 mod ack;
 
-#[cfg(windows)]
-pub(crate) use ack::prune_stopped_ack_for_home;
 pub(crate) use ack::windows_owner_is_gone;
-use ack::{prune_direct_lane_ack, wait_for_windows_owner_exit};
+#[cfg(windows)]
+pub(crate) use ack::{prepare_direct_lane_ack, prune_stopped_ack_for_home, PREPARE_ACK_FEATURE};
+use ack::{prune_direct_lane_ack, retire_legacy_direct_lane_ack, wait_for_windows_owner_exit};
 
 const SCHEMA: &str = "windows-private-state.v1";
 pub(crate) const COMPARE_DELETE_FEATURE: &str = "native-windows-private-state-compare-delete-v1";
@@ -46,13 +47,16 @@ pub(crate) const DIRECT_LANE_ACK_OWNER_FEATURE: &str = "native-windows-direct-la
 #[cfg(windows)]
 pub(crate) const STOPPED_ACK_PRUNE_FEATURE: &str =
     "native-windows-stopped-direct-lane-ack-prune-v1";
+#[cfg(windows)]
+pub(crate) const LEGACY_ACK_RETIREMENT_FEATURE: &str =
+    "native-windows-legacy-direct-lane-ack-retirement-v1";
 /// Above the business-source record bound (one 1 MiB document plus its envelope).
 const MAX_CONTENT_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_REQUEST_BYTES: u64 = 2 * MAX_CONTENT_BYTES;
 const MAX_NAME_CHARS: usize = 200;
 const MAX_PATH_CHARS: usize = 32_767;
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Request {
     schema: String,
@@ -68,6 +72,8 @@ pub(crate) struct Request {
     content_b64: Option<String>,
     #[serde(default)]
     evidence_publication: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    legacy_ack_target: Option<ack::LegacyAckTarget>,
 }
 
 /// The file operations the answers are built from.
@@ -185,6 +191,7 @@ fn invalid() -> String {
 fn answer<S: PrivateStore>(request: &Request, store: &S) -> Result<Value, String> {
     if request.schema != SCHEMA
         || request.evidence_publication.is_some()
+        || (request.op != "retire_legacy_direct_lane_ack" && request.legacy_ack_target.is_some())
         || !is_absolute(&request.directory)
         || request
             .private_root
@@ -253,6 +260,24 @@ fn answer<S: PrivateStore>(request: &Request, store: &S) -> Result<Value, String
         "delete" if request.content_b64.is_none() && request.maximum_bytes.is_none() => store
             .delete(directory, name, private_root, None)
             .map(|deleted| json!({ "deleted": deleted })),
+        "retire_legacy_direct_lane_ack"
+            if request.content_b64.is_none()
+                && request.maximum_bytes.is_none()
+                && request.private_root.is_some()
+                && name == DIRECT_LANE_ACK_FILE_NAME
+                && fold(directory)
+                    == format!(
+                        r"{}\native-runtime\{DIRECT_LANE_ACK_DIRECTORY}",
+                        fold(private_root)
+                    ) =>
+        {
+            let target = request.legacy_ack_target.as_ref().ok_or_else(invalid)?;
+            if !target.valid() {
+                return Err(invalid());
+            }
+            retire_legacy_direct_lane_ack(store, directory, private_root, target)
+                .map(|deleted| json!({ "deleted": deleted }))
+        }
         "prune_direct_lane_ack" | "prune_stopped_direct_lane_ack"
             if request.content_b64.is_none()
                 && request.maximum_bytes.is_none()

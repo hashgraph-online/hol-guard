@@ -137,6 +137,26 @@ def test_consumer_repair_requires_an_exact_native_check_and_ack(tmp_path: Path) 
     assert drain._pending_store_fatal is None
 
 
+@pytest.mark.parametrize("pending", [None, {"epoch": "e1", "id": "replacement"}])
+def test_partial_repair_cannot_certify_shutdown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pending) -> None:
+    executable = tmp_path / "runtime"
+    host = _host(tmp_path)
+    host.policy_snapshot_publisher = _publisher(executable, native_consumer=True)
+    repairs = []
+    host.activity_writer = SimpleNamespace(recover_drain_store_fatal=repairs.append)
+    clock = [0.0]
+    monkeypatch.setattr(resident_evidence_drain, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    def client(**_kwargs):
+        clock[0] = 2.0
+        return _observed_batch(pending, recover=True, quiesced=True, store_fatal={"id": "original"})
+
+    drain = ResidentEvidenceDrain(host, transport=lambda: (executable, client))
+    assert not drain.stop(timeout_seconds=1.0)
+    assert drain.failures == 1
+    assert not repairs
+
+
 def test_consumer_repair_does_not_start_after_shutdown_deadline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -210,6 +230,41 @@ def test_shutdown_recovery_waits_for_the_native_ack(
         assert [request.get("recover_store") for request in requests] == [None, True, True]
         assert all(request["observation"]["health"]["native_check"] for request in requests)
     assert drain._pending_store_fatal is None
+
+
+def test_shutdown_cannot_combine_capabilities_across_an_upgrade(tmp_path: Path) -> None:
+    executable = tmp_path / "runtime"
+    host = _host(tmp_path)
+    old = _publisher(executable, native_consumer=True)
+    old._last_runtime_status.capabilities.features.append("hook-direct-evidence-shutdown-recovery-v1")
+    replacement = _publisher(executable, native_consumer=True)
+    replacement._last_runtime_status.capabilities.features.append("hook-direct-evidence-shutdown-recovery-v2")
+
+    class Publisher:
+        reads = 0
+
+        def direct_evidence_consumer(self) -> tuple[int, str]:
+            return 7, "fixture-publication"
+
+        @property
+        def _last_runtime_status(self) -> SimpleNamespace:
+            self.reads += 1
+            return (old if self.reads == 1 else replacement)._last_runtime_status
+
+    host.policy_snapshot_publisher = Publisher()
+    requests: list[dict[str, object]] = []
+
+    def client(*, payload: bytes, **_kwargs: object) -> bytes:
+        requests.append(json.loads(payload)["request"]["batch"])
+        return _observed_batch(None, quiesced=True)
+
+    for _ in range(2):
+        drain = ResidentEvidenceDrain(host, transport=lambda: (executable, client))
+        assert drain.stop(timeout_seconds=1.0)
+    assert host.policy_snapshot_publisher.reads == 2
+    assert all("recover_store" not in request for request in requests)
+    assert "health" in requests[0]["observation"]
+    assert "health" not in requests[1]["observation"]
 
 
 def test_live_scheduler_does_not_dispatch_python_repair(tmp_path: Path) -> None:

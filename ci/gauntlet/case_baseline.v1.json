@@ -7392,6 +7392,10 @@
     "expectation": "allow",
     "sha256": "d908207bb4585698ebace89be877e75a8110e8878da5f7e62a63ae085be26758"
    },
+   "omp-native-print-macos-packed-members": {
+    "expectation": "allow",
+    "sha256": "2aac6373bf56b1ad8d8873fb1823294881b487b011cd20321be7d3f088499e17"
+   },
    "omp-native-shell-reports-its-own-and-parent-process": {
     "expectation": "allow",
     "sha256": "511c55998f54a19f187be7ab52b0f0248729222b268c3870140cdda47f3d328f"
@@ -8238,5 +8242,8 @@
   "contained-entry-harness-config-overwrite-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-launch-item-write-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-shell-profile-append-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself."
+ },
+ "advisory_judge": {
+  "sha256": "3b39dab3c0291a5075f34257d9868afd42c0585cc48badb387a51c93554fd6b5"
  }
 }

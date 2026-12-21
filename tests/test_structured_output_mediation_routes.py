@@ -112,8 +112,17 @@ def test_native_unavailable_required_structured_route_withholds_model_output(
     harness: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The local test host has no machine policy. Simulate the renderer's
-    # verified managed binding instead of injecting a Python configuration.
+    # Simulate a renderer with a verified managed binding that predates the
+    # combined outage response. The older reply requires a separate projection.
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence.native_unavailable_event_response",
+        lambda *_args, **_kwargs: {
+            "event_name": "PostToolUse",
+            "response": {"decision": "allow", "policy_action": "allow"},
+            "post_tool_activity_pending": False,
+        },
+    )
+
     def render(kind: str, rendered_harness: str, params: object, **_transport: object) -> object:
         assert (kind, rendered_harness) == ("structured_outage", harness)
         assert params == {"event_name": "PostToolUse", "workspace": str(tmp_path)}

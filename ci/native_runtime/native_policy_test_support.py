@@ -13,20 +13,25 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from codex_plugin_scanner.guard.native_policy_snapshot import get_native_policy_snapshot_publisher
-from codex_plugin_scanner.guard.native_policy_snapshot_constants import (
-    POLICY_SNAPSHOT_UNRECOVERABLE_ERRORS,
-    TRANSIENT_PUBLICATION_ERRORS,
-)
+from codex_plugin_scanner.guard.native_policy_snapshot_constants import POLICY_SNAPSHOT_UNRECOVERABLE_ERRORS
 from codex_plugin_scanner.guard.store import GuardStore
 
-_STARTUP_ERROR_CODES = (
-    POLICY_SNAPSHOT_UNRECOVERABLE_ERRORS
-    | TRANSIENT_PUBLICATION_ERRORS
-    | {
-        "native_policy_snapshot_expired",
-        "native_policy_snapshot_publish_failed",
-    }
-)
+# Limit hosted diagnostics to known codes even if a publisher sends other text.
+_STARTUP_ERROR_CODES = POLICY_SNAPSHOT_UNRECOVERABLE_ERRORS | {
+    "native_policy_snapshot_expired",
+    "native_policy_snapshot_publish_failed",
+    "native_policy_snapshot_resident_changed",
+    "native_approval_authority_busy",
+    "native_resident_restart_budget_busy",
+    "native_command_control_mutation_in_progress",
+    "native_command_control_authority_not_current",
+    "native_command_control_binding_changed",
+    "native_command_pack_projection_changed",
+    "native_business_source_mutation_in_progress",
+    "native_business_source_binding_changed",
+    "native_local_cli_revision_changed",
+    "native_provider_catalog_changed",
+}
 
 
 def _publisher_startup_error(publisher: object) -> str:
