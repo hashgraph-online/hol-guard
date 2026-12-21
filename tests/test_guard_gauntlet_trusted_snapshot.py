@@ -79,3 +79,6 @@ def test_verify_report_judges_against_the_supplied_trusted_catalog(tmp_path: Pat
     # The unchanged snapshot passes the contract check and fails only on the missing catalog digest.
     with pytest.raises(ValueError, match="scenario catalog changed after evidence was produced"):
         verify.verify_report(evidence, expected_sha=SHA, source_root=source, trusted=trusted)
+    # A direct caller's snapshot also fixes the exemptions recomputed assessments use.
+    exempt = next(s for s in trusted if s.oracle in EXEMPT_ORACLES)
+    assert interruptions.is_benign(exempt) is False

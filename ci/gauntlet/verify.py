@@ -23,6 +23,7 @@ from .interruptions import (
     known_gap_report,
     load_known_gaps,
     observation_interruptions,
+    pin_trusted_catalog,
     stale_gaps,
     summarize_interruptions,
 )
@@ -422,6 +423,9 @@ def verify_report(
         catalog_path = repo / "ci/gauntlet/scenarios.json"
         catalog_hash = digest_file(catalog_path)
         expected = load_catalog(catalog_path)
+    if trusted is not None:
+        # Recomputed assessments must take exemptions from the same snapshot.
+        pin_trusted_catalog(trusted)
     retain_trusted_cases(expected, trusted if trusted is not None else load_catalog())
     expected = supported_scenarios(expected, report.get("platform"))
     if report.get("catalog_sha256") != catalog_hash:
