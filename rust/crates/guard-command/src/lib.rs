@@ -36,6 +36,7 @@ pub mod browser_card_provider;
 mod browser_card_site;
 pub mod browser_card_text;
 pub mod browser_cdp_methods;
+pub mod browser_change;
 pub mod browser_download_ledger;
 pub mod browser_driver_compile;
 pub mod browser_driver_enablement;
@@ -45,6 +46,7 @@ pub mod browser_first_party_drivers;
 pub mod browser_guard_origin;
 pub mod browser_hook_mcp;
 pub(crate) mod browser_launch_args;
+pub mod browser_local_reach;
 pub mod browser_lookalike;
 pub(crate) mod browser_loopback_quiet;
 pub mod browser_mcp_intent;
@@ -732,6 +734,7 @@ pub mod restricted_command;
 #[cfg(unix)]
 pub mod restricted_pytest;
 pub mod resume_template;
+pub mod rung2_offer;
 pub mod safe_decode;
 #[cfg(unix)]
 pub mod sandbox;

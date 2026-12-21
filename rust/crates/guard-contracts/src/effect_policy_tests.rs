@@ -311,3 +311,54 @@ fn an_unattended_host_keeps_held_classes_held_whatever_the_file_says() {
         EffectPolicyOutcome::Denied
     );
 }
+
+const POLICY_JSON: &str = r#"{
+    "schemaVersion": "guard.effect-policy.v1",
+    "id": "example.policy",
+    "source": "local",
+    "rules": [
+        {"id": "deny-reads", "classes": ["web.read.bounded"], "outcome": "denied"}
+    ]
+}"#;
+
+#[test]
+fn a_policy_cannot_name_a_harness_a_tool_or_a_command() {
+    let accepted: Result<EffectPolicyV1, _> = serde_json::from_str(POLICY_JSON);
+    assert!(accepted.is_ok());
+    for (field, value) in [
+        ("harness", "\"claude-code\""),
+        ("tool", "\"Bash\""),
+        ("command", "\"git push\""),
+    ] {
+        let on_policy = POLICY_JSON.replacen('{', &format!("{{\"{field}\": {value},"), 1);
+        assert!(serde_json::from_str::<EffectPolicyV1>(&on_policy).is_err());
+        let on_rule = POLICY_JSON.replacen(
+            "\"id\": \"deny-reads\",",
+            &format!("\"id\": \"deny-reads\", \"{field}\": {value},"),
+            1,
+        );
+        assert!(serde_json::from_str::<EffectPolicyV1>(&on_rule).is_err());
+    }
+}
+
+/// GSR-T098: one policy file gives the same decision for every class on every
+/// harness. The resolver takes no harness, so three harnesses that load the
+/// same file compile the same set and read the same outcome for each class.
+#[test]
+fn one_policy_file_gives_the_same_decisions_for_three_harnesses() {
+    let registry = EffectRegistry::built_in();
+    let per_harness: Vec<Vec<EffectPolicyOutcome>> = ["claude-code", "codex", "qoder"]
+        .iter()
+        .map(|_harness| {
+            let loaded: EffectPolicyV1 = serde_json::from_str(POLICY_JSON).expect("policy file");
+            let set = compile(&[loaded]).expect("compiles");
+            registry
+                .classes()
+                .map(|class| outcome(&set, class.id.as_str(), Some(TARGET)))
+                .collect()
+        })
+        .collect();
+    assert!(per_harness[0].contains(&EffectPolicyOutcome::Denied));
+    assert_eq!(per_harness[0], per_harness[1]);
+    assert_eq!(per_harness[1], per_harness[2]);
+}

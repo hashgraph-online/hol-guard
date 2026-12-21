@@ -30,6 +30,7 @@
 //! before the page leaves, as the `record` module describes, and a record
 //! that leaves the daemon nothing to record is then left off the page.
 
+use crate::edge_receipt::DirectActivityProgress;
 use crate::hook_direct_counters::DirectHookCounters;
 use serde::Deserialize;
 use serde_json::Value;
@@ -71,6 +72,7 @@ struct QueuedRecord {
     native: bool,
     /// The bound daemon let the resident record this answer's activity.
     activity: bool,
+    activity_progress: DirectActivityProgress,
 }
 
 /// A queued record copied onto a page.
@@ -78,6 +80,7 @@ struct Paged {
     seq: u64,
     record: Value,
     activity: bool,
+    activity_progress: DirectActivityProgress,
 }
 
 /// What one drain request takes from the queue.
@@ -259,12 +262,12 @@ impl DirectEvidenceQueue {
     /// when its write is refused or the marked record would not fit; the
     /// drain then submits that evidence itself, which the writer dedupes for a
     /// receipt. The drain records this answer's activity only with `activity`.
-    pub(crate) fn try_offer_recorded(
+    pub(crate) fn try_offer_recorded_with_progress(
         &self,
         mut record: Value,
         markers: &[&str],
         activity: bool,
-        record_evidence: impl FnOnce(&Value) -> usize,
+        record_evidence: impl FnOnce(&Value, bool) -> (usize, DirectActivityProgress),
     ) -> Result<(), Value> {
         let Ok(encoded) = serde_json::to_vec(&record) else {
             return Err(record);
@@ -286,10 +289,19 @@ impl DirectEvidenceQueue {
         if !state.holds(bytes) {
             return Err(unmarked(record, markers));
         }
-        let recorded = if marked_bytes <= MAX_RECORD_BYTES && state.holds(marked_bytes) {
-            record_evidence(&record).min(markers.len())
+        let (recorded, progress) = if marked_bytes <= MAX_RECORD_BYTES && state.holds(marked_bytes)
+        {
+            // A later fast answer may not overtake an earlier retained activity.
+            // This check shares the sequence-admission lock with the push.
+            let activity_allowed = !state.records.iter().any(|queued| {
+                queued
+                    .activity_progress
+                    .orders_activity(&queued.record, queued.activity)
+            });
+            let (count, progress) = record_evidence(&record, activity_allowed);
+            (count.min(markers.len()), progress)
         } else {
-            0
+            (0, DirectActivityProgress::default())
         };
         if recorded > 0 {
             // Its receipt is already written. The queue holds the record
@@ -303,6 +315,11 @@ impl DirectEvidenceQueue {
             let record = unmarked(record, markers);
             let native = crate::mcp_relay_receipt::is_plain(&record);
             state.append(record, bytes, native, activity);
+        }
+        // A refused receipt may still establish native evidence ownership.
+        // Keep progress even when no recorded marker was emitted.
+        if let Some(queued) = state.records.back_mut() {
+            queued.activity_progress = progress;
         }
         Ok(())
     }
@@ -362,6 +379,7 @@ impl DirectEvidenceQueue {
                 seq: record.seq,
                 record: record.record.clone(),
                 activity: record.activity,
+                activity_progress: record.activity_progress,
             })
             .collect();
         Peeked {
@@ -376,12 +394,26 @@ impl DirectEvidenceQueue {
         }
     }
 
+    #[cfg(test)]
     fn note_page_issued(&self, through: Option<u64>) -> Result<(), String> {
+        self.note_legacy_page_issued(through, &[])
+    }
+
+    /// Commit the cursor and legacy exposure together, after successful
+    /// encoding and before releasing the recording lock. A later native
+    /// source cannot assume what the consumer did with an issued page.
+    fn note_legacy_page_issued(&self, through: Option<u64>, exposed: &[u64]) -> Result<(), String> {
         if let Some(through) = through {
-            self.state
+            let mut state = self
+                .state
                 .lock()
-                .map_err(|_| "direct_hook_evidence_unhandled".to_owned())?
-                .note_issued(through)?;
+                .map_err(|_| "direct_hook_evidence_unhandled".to_owned())?;
+            state.note_issued(through)?;
+            for queued in &mut state.records {
+                if exposed.contains(&queued.seq) {
+                    queued.activity_progress.legacy_exposed = true;
+                }
+            }
         }
         Ok(())
     }
@@ -424,6 +456,7 @@ impl DirectEvidenceQueue {
                     seq: next.seq,
                     record: next.record.clone(),
                     activity: next.activity,
+                    activity_progress: next.activity_progress,
                 });
             }
             scanned += 1;
