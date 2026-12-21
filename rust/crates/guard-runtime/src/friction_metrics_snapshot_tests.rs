@@ -2,7 +2,7 @@ use chrono::{TimeZone, Utc};
 use rusqlite::{params, Connection};
 use serde_json::Value;
 
-use super::{execute, read_held, report, write, FILE};
+use super::{execute, keep, read_held, report, write, FILE};
 use crate::friction_metrics_cli::{Options, Window};
 use crate::rung_timeline::append_at;
 
@@ -89,6 +89,30 @@ fn only_days_the_store_holds_completely_are_written_and_each_once() {
     let again = write(&db, home.path(), now()).expect("write again");
     assert_eq!((again.written, again.held), (0, 39));
     assert!(home.path().join(FILE).is_file());
+}
+
+#[test]
+fn reading_the_report_keeps_the_snapshots_current_without_a_schedule() {
+    let (home, db) = seeded();
+    keep(&db, home.path(), now());
+    assert_eq!(read_held(home.path()).len(), 39);
+    // The store prunes and gains a call on the 10th; the next day's read adds the
+    // 10th and nothing already held is lost.
+    let c = Connection::open(&db).expect("open");
+    c.execute(
+        "delete from native_hook_decision_receipts where recorded_at < '2026-01-08'",
+        [],
+    )
+    .expect("prune");
+    call(&c, "c10", "2026-01-10T10:00:00.000001+00:00");
+    drop(c);
+    let next = now() + chrono::Duration::days(1);
+    keep(&db, home.path(), next);
+    assert_eq!(read_held(home.path()).len(), 40);
+    // A day already covered is not queried again: a deleted store changes nothing.
+    std::fs::remove_file(&db).expect("remove");
+    keep(&db, home.path(), next);
+    assert_eq!(read_held(home.path()).len(), 40);
 }
 
 #[test]

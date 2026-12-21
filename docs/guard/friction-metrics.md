@@ -204,5 +204,10 @@ but a cap of 3,660 days.
 
 `hol-guard metrics --from-snapshots --days 30` reports that window from the lines alone. Its
 `retention` block gives `daysExpected`, `daysHeld` and `windowFullyRetained`, which is `true` only
-when every day of the window is held. Run `--snapshot` at least once every 90 days, daily to keep
-no gaps. Nothing runs it for you yet.
+when every day of the window is held.
+
+No schedule is needed: the first time the metrics report is read on a new day, whether by
+`hol-guard metrics` or by the dashboard's interruptions panel, it saves the finished days it has not
+yet saved, from the same store. A failure to save never changes the report. `--snapshot` does the same
+on demand and prints what it wrote. A day the store pruned before any read had saved it cannot be
+recovered, so the first read on a machine saves at most the days still held.

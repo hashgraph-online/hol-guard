@@ -216,6 +216,9 @@ fn execute(options: &Options, now: DateTime<Utc>, out: &mut dyn Write, err: &mut
         .as_deref()
         .filter(|_| options.db.is_none())
         .map(std::path::Path::new);
+    if let Some(home) = broker_home {
+        snapshot::keep(&path, home, now);
+    }
     report["inWindow"]["brokerRequests"] =
         broker::to_json(broker_home, &window.since, &window.until);
     report["inWindow"]["byRung"] = rung::from_store(&path, broker_home, &window, &options.exclude);

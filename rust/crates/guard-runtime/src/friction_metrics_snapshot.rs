@@ -197,6 +197,19 @@ pub(super) fn write(db: &Path, home: &Path, now: DateTime<Utc>) -> Result<Writte
     })
 }
 
+/// Keep the snapshots current as a side effect of reading the report, so no
+/// one has to schedule `--snapshot`: at most one pass a day, none at all once
+/// yesterday is held, and a failure never reaches the report it rode along on.
+pub(super) fn keep(db: &Path, home: &Path, now: DateTime<Utc>) {
+    let yesterday = (now.date_naive() - Duration::days(1))
+        .format("%Y-%m-%d")
+        .to_string();
+    if read_held(home).contains_key(&yesterday) {
+        return;
+    }
+    let _ = write(db, home, now);
+}
+
 /// The report for `window` read from the days held under `home`. The window
 /// is whole UTC days: it ends at the start of the day `window.until` falls on.
 pub(super) fn report(home: &Path, window: &Window, exclude: &[String]) -> Value {
