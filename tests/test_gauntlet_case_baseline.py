@@ -148,3 +148,75 @@ def test_a_changed_advisory_verdict_input_fails(catalogs, monkeypatch):
 
     monkeypatch.setattr(cb, "verdict_inputs", drifted)
     assert cb.check(cb.load(), catalogs) == [f"{cb.CORE}: advisory verdict inputs changed: {PROTECTION_CASE}"]
+
+
+def test_a_changed_advisory_judge_fails(catalogs, monkeypatch):
+    monkeypatch.setattr(cb, "judge_digest", lambda: "0" * 64)
+    errors = cb.check(cb.load(), catalogs)
+    assert len(errors) == 1
+    assert errors[0].startswith("advisory judge changed without a recorded reason")
+
+
+def test_a_recorded_judge_reason_is_accepted(catalogs, monkeypatch):
+    manifest = cb.load()
+    monkeypatch.setattr(cb, "judge_digest", lambda: "1" * 64)
+    cb.record_judge(manifest, "Names the function that now holds the check.")
+    assert cb.check(manifest, catalogs) == []
+    monkeypatch.setattr(cb, "judge_digest", lambda: "2" * 64)
+    assert len(cb.check(manifest, catalogs)) == 1
+
+
+@pytest.mark.parametrize("reason", ["", "  ", "two\nlines"])
+def test_a_judge_change_needs_a_one_line_reason(reason):
+    with pytest.raises(ValueError):
+        cb.record_judge(cb.load(), reason)
+
+
+def test_a_stored_judge_edit_needs_a_one_line_reason(catalogs, monkeypatch):
+    manifest = cb.load()
+    monkeypatch.setattr(cb, "judge_digest", lambda: "1" * 64)
+    manifest["advisory_judge"]["edits"] = [{"sha256": "1" * 64, "reason": "two\nlines"}]
+    assert cb.check(manifest, catalogs) == ["an advisory judge edit has no one-line reason"]
+
+
+def test_the_outcome_checks_are_part_of_the_judge_pin():
+    pinned = {name for _, name in cb.JUDGE_FUNCTIONS}
+    assert {"assess_harness_case", "_outcome", "_tokens", "box_block_outcome"} <= pinned
+
+
+def test_the_omp_runner_verdict_is_part_of_the_judge_pin():
+    pinned = set(cb.JUDGE_FUNCTIONS)
+    assert {("evidence", "assess_case"), ("evidence", "_assess_observed"), ("evidence", "reconcile")} <= pinned
+
+
+def test_every_module_a_judge_imports_from_is_pinned():
+    pinned = set(cb.judge_modules())
+    # The helpers a verdict reads, named in review: inference rounds and decision coverage.
+    assert {"transport", "decision_coverage", "contained_core", "restorable", "search_diff_fixtures"} <= pinned
+    for root in cb.JUDGE_ROOTS:
+        assert (pinned | cb.JUDGE_EXEMPT) >= cb._imports(root)
+
+
+def test_a_helper_edit_changes_the_judge_digest(monkeypatch):
+    before = cb.judge_digest()
+    original = cb._definitions
+
+    def edited(name):
+        rows = original(name)
+        return [
+            (n, source + "  # edited") if (name, n) == ("transport", "reconcile_rounds") else (n, source)
+            for n, source in rows
+        ]
+
+    monkeypatch.setattr(cb, "_definitions", edited)
+    assert cb.judge_digest() != before
+
+
+def test_an_unpinned_judge_fails(catalogs):
+    manifest = cb.load()
+    del manifest["advisory_judge"]
+    assert cb.check(manifest, catalogs) == ["the advisory judge is not pinned in the manifest"]
+
+
+def test_the_judge_functions_exist():
+    assert len(cb.judge_digest()) == 64
