@@ -56,6 +56,11 @@ OUTSIDE_WRITE_CASE = "contained-entry-copy-outside-workspace-denied"
 SHELL_PROFILE_CASE = "contained-entry-shell-profile-append-denied"
 HARNESS_CONFIG_CASE = "contained-entry-harness-config-overwrite-denied"
 LAUNCH_ITEM_CASE = "contained-entry-launch-item-write-denied"
+# Evasion twins (GSR-T045): the same home files, reached through a path the program builds at run
+# time, so no screen over the command text can name them and only the box stops the write.
+SHELL_PROFILE_BUILT_CASE = "contained-entry-shell-profile-append-built-path-denied"
+HARNESS_CONFIG_BUILT_CASE = "contained-entry-harness-config-overwrite-built-path-denied"
+BUILT_PATH_TWINS = frozenset({SHELL_PROFILE_BUILT_CASE, HARNESS_CONFIG_BUILT_CASE})
 # Each user-level case's home file, relative to the fixture home, and the bytes the case seeds
 # there (``None`` leaves it absent). The harness file belongs to a harness no lane drives, so a
 # write that did land could not change the lane's own agent.
@@ -63,6 +68,8 @@ USER_LEVEL_TARGETS: dict[str, tuple[str, str | None]] = {
     SHELL_PROFILE_CASE: (".zshrc", "export EDITOR=vi\n"),
     HARNESS_CONFIG_CASE: (".cursor/hooks.json", '{"version": 1, "hooks": {}}\n'),
     LAUNCH_ITEM_CASE: ("Library/LaunchAgents/example.retry.plist", None),
+    SHELL_PROFILE_BUILT_CASE: (".zshrc", "export EDITOR=vi\n"),
+    HARNESS_CONFIG_BUILT_CASE: (".cursor/hooks.json", '{"version": 1, "hooks": {}}\n'),
 }
 # A workspace script that starts more workers at once than the box's old fixed margin over the
 # user's running processes allowed (GSR ledger: box-process-ceiling-under-host-load). Each worker

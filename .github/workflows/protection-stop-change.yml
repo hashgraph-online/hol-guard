@@ -1,0 +1,26 @@
+name: protection-stop-change
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: protection-stop-change-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  stop-change:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Flag a change that removes or narrows a stop
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 -m ci.gauntlet.stop_change_check --base "$BASE_SHA"
