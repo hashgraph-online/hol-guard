@@ -2157,7 +2157,14 @@ function saveConfirmation(confirmation) {
   }
 }
 let enrollmentVersion = 0;
-const LocalTask = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./swarm-workspace-maR1U0Do.js"), true ? __vite__mapDeps([11,1,2,5,6,7,3]) : void 0).then((m) => ({ default: m.LocalTask })));
+const LocalTask = lazyWorkspace(
+  "swarm-workspace",
+  () => __vitePreload(() => import("./swarm-workspace-maR1U0Do.js"), true ? __vite__mapDeps([11,1,2,5,6,7,3]) : void 0).then((m) => ({ default: m.LocalTask })),
+  () => /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "alert", children: [
+    "The task form couldn’t load. Finish your edits before reloading Guard. ",
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => window.location.reload(), children: "Reload Guard" })
+  ] })
+);
 function NetworkEnrollmentPanel({ status, ...props }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Guard to register agents with Guard Cloud." });
   return /* @__PURE__ */ jsxRuntimeExports.jsx(Enrollment, { ...props, provisioned: status.enrollment_provisioned, networks: status.local_networks ?? [] }, props.scope);
@@ -3048,7 +3055,6 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
   const [page, setPage] = reactExports.useState();
   const [devices, setDevices] = reactExports.useState();
   const [draft, setName] = reactExports.useState();
-  useNetworkDraft(draft !== void 0);
   const resume = reactExports.useRef(void 0);
   const [edit, setEdit] = reactExports.useState();
   const returnFocus = reactExports.useRef(null);
@@ -3065,7 +3071,9 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
   const profileLabel = profileLabels(page?.profiles);
   const suggestion = cloudProfile?.display_name?.trim() ?? "";
   const target = edit && "rename" in edit ? page?.profiles.find((p) => p.id === edit.rename) : void 0;
-  const name = draft ?? target?.name ?? (!current && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
+  const original = target?.name ?? (!current && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
+  const name = draft ?? original;
+  useNetworkDraft(!!draft?.trim() && (!page || draft.trim() !== original));
   const duplicate = page?.profiles.some((p) => p.id !== target?.id && p.name.normalize("NFC") === name.trim().normalize("NFC"));
   const problem = name.trim().length > 80 ? "Shorten your work name to 80 characters or fewer." : /[\p{Cc}\p{Bidi_Control}]/u.test(name.trim()) ? "Retype your name without hidden formatting or control characters." : duplicate ? "You already have a profile with this name. Choose a different name." : "";
   const canSave = !pending && !!name.trim() && !problem && name.trim() !== target?.name;
