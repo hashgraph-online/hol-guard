@@ -494,7 +494,8 @@ impl Read for Prefixed {
             self.offset += count;
             return Ok(count);
         }
-        self.stream.read(buffer)
+        // Waiting for the box to send is the client's time, not the broker's.
+        crate::request_clock::waiting(|| self.stream.read(buffer))
     }
 }
 

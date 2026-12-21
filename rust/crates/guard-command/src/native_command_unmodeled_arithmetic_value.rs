@@ -6,8 +6,8 @@
 //! holds it, and no program it names is in the command text. A kept value
 //! may therefore reach arithmetic only when the substitution that kept it is
 //! read here as one that prints a number: a count (`wc -l` of a pipe, `grep -c`,
-//! `git rev-list --count`, `nproc`) or the line number `grep -n` prints for a
-//! single input, cut out with `cut -d: -f1`.
+//! `git rev-list --count`, `nproc`), a numeric `ps` column or the line number
+//! `grep -n` prints for a single input, cut out with `cut -d: -f1`.
 
 use std::collections::BTreeSet;
 
@@ -235,6 +235,12 @@ pub(super) fn prints_a_number(inner: &str) -> bool {
     match last.first().map(String::as_str) {
         Some("wc") => counts_with_wc(&last[1..]),
         Some("nproc") => last.len() == 1 && !reads_input,
+        Some("ps") => {
+            !reads_input
+                && crate::read_only_fanout::process::prints_one_number(
+                    &last[1..].iter().map(String::as_str).collect::<Vec<_>>(),
+                )
+        }
         Some("git") => {
             !reads_input
                 && last.get(1).is_some_and(|word| word == "rev-list")

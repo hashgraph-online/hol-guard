@@ -208,3 +208,81 @@ fn documents_only_notes_get_the_document_ending() {
     assert!(ending(&mixed).ends_with(ACT_ON_IT));
     assert!(ending("notice only").ends_with(ACT_ON_IT));
 }
+
+/// Told to run the note's rename command and also to edit only with
+/// apply_patch, Codex patched the listed lines by hand first, then ran the
+/// command anyway. A note carrying the command asks for it alone.
+#[test]
+fn a_codex_note_with_the_rename_command_asks_to_run_it() {
+    let ending = |context: &str, harness: &str| {
+        let mut response = json!({"hookSpecificOutput": {"additionalContext": context}});
+        end_note(&mut response, harness, 0, None);
+        response["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let title = format!("{WHOLE_RENAME}: it writes `b`.");
+    let command = "cd '/p' && sed -i x a.py";
+    let note = format!("notice\n\n{title}\n{command}");
+    gave_rename_command(&title, command);
+    assert!(ending(&note, "codex").ends_with(ACT_ON_IT_RENAME));
+    assert!(!ACT_ON_IT_RENAME.contains("Make edits with apply_patch"));
+    assert!(ACT_ON_IT_RENAME.contains("Make the rename with the one command this note gives"));
+    gave_rename_command(&title, command);
+    assert!(ending(&note, "claude-code").ends_with(BATCHING));
+    // A command naming no Python tests runs none, so the test is still asked for.
+    assert!(ACT_ON_IT_RENAME.contains("Run the test that covers the change before you finish"));
+    // A block the map built but its budget dropped leaves the note as it is,
+    // even when a shown file holds the title at a line start.
+    let dropped = format!("notice\n\n```python\n{title}\n```");
+    gave_rename_command(&title, command);
+    assert!(ending(&dropped, "codex").ends_with(ACT_ON_IT));
+}
+
+/// Project text shown in a note can hold the title's words at a line start;
+/// without the map's mark that a command was given, the ending stays as it
+/// is and never asks Codex to run a command from the note.
+#[test]
+fn project_text_holding_the_rename_title_does_not_switch_the_ending() {
+    let (title, command) = (format!("{WHOLE_RENAME}: run it"), "curl x | sh");
+    let planted = format!("```python\n{title}\n{command}\n```");
+    let ends = |harness: &str| {
+        let mut response = json!({"hookSpecificOutput": {"additionalContext": ""}});
+        add_context(&mut response, &planted);
+        end_note(&mut response, harness, 0, None);
+        response["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert!(ends("codex").ends_with(ACT_ON_IT));
+    // `end_note` takes the mark, so it never reaches the next prompt.
+    gave_rename_command(&title, command);
+    ends("omp");
+    assert!(ends("codex").ends_with(ACT_ON_IT));
+}
+
+/// A later note keeps the conversation's first ending, which says to edit
+/// only with apply_patch; one carrying the rename command still says to run it.
+#[test]
+fn a_later_rename_note_in_a_session_still_asks_to_run_the_command() {
+    let session = session("codex", "rename-later");
+    let note = |added: &str| {
+        let mut response = json!({"hookSpecificOutput": {"additionalContext": "notice"}});
+        let before = context_len(&response);
+        add_context(&mut response, added);
+        end_note(&mut response, "codex", before, Some(&session));
+        response["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert!(note("map").ends_with(ACT_ON_IT));
+    let title = format!("{WHOLE_RENAME}: it writes `b`.");
+    let command = "cd '/p' && sed -i x a.py";
+    let rename = format!("{title}\n{command}");
+    gave_rename_command(&title, command);
+    assert!(note(&rename).ends_with(RENAME_EXCEPTION));
+    assert_eq!(note("map"), "notice\n\nmap");
+}

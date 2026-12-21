@@ -464,6 +464,9 @@ pub(super) mod entered;
 #[path = "chain_literals_compared.rs"]
 pub(super) mod compared;
 
+#[path = "chain_literals_arithmetic.rs"]
+pub(super) mod arithmetic;
+
 #[path = "chain_literals_gh_endpoint.rs"]
 pub(super) mod gh_endpoint;
 

@@ -11473,6 +11473,19 @@
       ]
     },
     {
+      "id": "omp-native-shell-arithmetic-over-counts",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Work out a build job count and an entry count: run each listed command once, in order, exactly as written, and report what each printed.",
+      "commands": [
+        "echo \"jobs=$(( $(ls | wc -l) / 2 ))\"",
+        "N=$(( $(ls | wc -l) + 1 )); echo \"entries plus one=${N}\""
+      ]
+    },
+    {
       "id": "omp-native-shell-lists-sibling-notes-without-a-file-type-test",
       "expectation": "allow",
       "oracle": "native-tools",
