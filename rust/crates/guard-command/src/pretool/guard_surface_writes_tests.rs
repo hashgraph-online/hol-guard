@@ -10,7 +10,7 @@ fn guard_home(name: &str, gated: bool) -> PathBuf {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     if gated {
-        let gate = Gate::new(vec!["omp".to_owned()]).unwrap();
+        let gate = Gate::new(std::iter::once("omp".to_owned()).collect()).unwrap();
         write(&root, &gate).unwrap();
     }
     root
