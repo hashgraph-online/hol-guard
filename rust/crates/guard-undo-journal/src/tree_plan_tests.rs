@@ -337,6 +337,11 @@ fn a_staging_clone_must_match_every_planned_entry() {
     fs::write(clone.join("unplanned"), "extra").unwrap();
     assert!(plan.verify_trees(&capture, &trees).is_err());
     fs::remove_file(clone.join("unplanned")).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    let mode = fs::metadata(clone.join("sub/file")).unwrap().permissions();
+    fs::set_permissions(clone.join("sub/file"), fs::Permissions::from_mode(0o200)).unwrap();
+    assert!(plan.verify_trees(&capture, &trees).is_err());
+    fs::set_permissions(clone.join("sub/file"), mode).unwrap();
     fs::write(clone.join("sub/file"), "wrong length").unwrap();
     assert!(plan.verify_trees(&capture, &trees).is_err());
     fs::remove_file(clone.join("sub/file")).unwrap();
