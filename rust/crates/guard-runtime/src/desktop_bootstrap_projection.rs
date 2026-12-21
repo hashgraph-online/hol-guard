@@ -222,8 +222,8 @@ pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
             "Guard is active and this machine is protected.",
         )
     };
-    let approvals: Vec<_> = r.approvals.iter().enumerate().take(MAX_DISPLAY).filter_map(|(index, row)| {
-        row.id.then(|| json!({"index": index, "risk": risk(row.risk), "summary": "A protected local action needs your decision."}))
+    let approvals: Vec<_> = r.approvals.iter().enumerate().take(MAX_DISPLAY).filter(|(_, row)| row.id).map(|(index, row)| {
+        json!({"index": index, "risk": risk(row.risk), "summary": "A protected local action needs your decision."})
     }).collect();
     let oldest = if r.has_oldest {
         None
@@ -241,11 +241,9 @@ pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
             .filter(|today| **today)
             .count() as i64
     });
-    let receipts: Vec<_> = r.receipts.iter().enumerate().take(MAX_DISPLAY).filter_map(|(index, row)| {
-        row.id.then(|| {
-            let decision = decision(row.decision);
-            json!({"index": index, "decision": decision, "summary": format!("Local Guard recorded a {decision} decision.")})
-        })
+    let receipts: Vec<_> = r.receipts.iter().enumerate().take(MAX_DISPLAY).filter(|(_, row)| row.id).map(|(index, row)| {
+        let decision = decision(row.decision);
+        json!({"index": index, "decision": decision, "summary": format!("Local Guard recorded a {decision} decision.")})
     }).collect();
     let ([blocked, approved], latest) = if let Some(summary) = r.receipt_summary {
         (summary, None)
@@ -295,6 +293,26 @@ mod tests {
 
     fn run(input: &Value) -> Result<Value, String> {
         project(&serde_json::to_vec(input).unwrap())
+    }
+
+    #[test]
+    fn short_opcode_runs_only_the_pure_projection() {
+        let payload = input().to_string();
+        let request = json!({"op": "desktop_bootstrap_projection", "payload": payload});
+        let reply = crate::hook_launch_cli::run_command(std::io::Cursor::new(
+            serde_json::to_vec(&request).unwrap(),
+        ))
+        .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&reply).unwrap(),
+            project(payload.as_bytes()).unwrap()
+        );
+
+        let invalid = json!({"op": "desktop_bootstrap_projection", "payload": payload, "command": ["unused"]});
+        assert!(crate::hook_launch_cli::run_command(std::io::Cursor::new(
+            serde_json::to_vec(&invalid).unwrap()
+        ))
+        .is_err());
     }
 
     #[test]

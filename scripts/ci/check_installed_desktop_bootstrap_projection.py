@@ -17,6 +17,11 @@ from codex_plugin_scanner.guard.cli import desktop_bootstrap_native as native
 from codex_plugin_scanner.guard.native_runtime import NativeRuntimeStatus, native_runtime_status
 from codex_plugin_scanner.guard.native_runtime_request_scope import native_status_request_scope
 
+# Independent of native._BUDGET: caller wait is fixed at 150 ms. Allow only
+# 50 ms for scheduler wakeup and the tiny compatibility fixture on hosted CI.
+_PRESENTATION_BUDGET_SECONDS = 0.15
+_SCHEDULING_MARGIN_SECONDS = 0.05
+
 
 def cases() -> list[desktop.DesktopProjectionInputs]:
     status: dict[str, object] = {
@@ -117,6 +122,7 @@ def _malformed_replies(answer: str) -> list[dict[str, object]]:
 
 
 def _assert_slow_fallback(values: desktop.DesktopProjectionInputs, expected: dict[str, object]) -> None:
+    assert native._BUDGET == _PRESENTATION_BUDGET_SECONDS
     entered = threading.Event()
     release = threading.Event()
 
@@ -128,7 +134,8 @@ def _assert_slow_fallback(values: desktop.DesktopProjectionInputs, expected: dic
         try:
             start = time.monotonic()
             assert desktop.build_desktop_bootstrap_payload(**values) == expected
-            assert time.monotonic() - start < 1.0
+            elapsed = time.monotonic() - start
+            assert elapsed < _PRESENTATION_BUDGET_SECONDS + _SCHEDULING_MARGIN_SECONDS, elapsed
             assert entered.is_set()
             assert desktop.build_desktop_bootstrap_payload(**values) == expected
             assert blocked.call_count == 1
