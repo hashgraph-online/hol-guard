@@ -4,6 +4,8 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 ## Hook migration completion
 
+- [ ] Verify cold replacement under the earlier daemon on the final candidate. At `f85466bf45` all 1,294 installed modules matched, 27 of 27 routes used the resident, and 319 tests passed with each runtime. After interrupting the inner library, one older-daemon run returned `daemon_hook_deadline_exhausted`. An isolated repeat preserved both verdicts and persisted two distinct activities. Keep the original deadline and require `output_scan_allow` before and after replacement.
+
 - [x] Recheck the installed shutdown probe after the Rust daemon drains pending submissions. At `99e02fc4bd`, the final tool after restart remained unconfirmed on macOS despite 271 passing checks with each resident. At `f85466bf45`, four consecutive installed runs each used six native requests, confirmed two activities at shutdown and three after restart, and preserved linked evidence. The probe waits for worker initialization before sampling routes. It never polls for evidence before shutdown.
 
 [PR #10628](https://github.com/hashgraph-online/hol-guard/pull/10628) merged at `9e37581716`. Combine the remaining hook changes and installed lifecycle verification in [PR #10707](https://github.com/hashgraph-online/hol-guard/pull/10707). Group migration and review fixes into locally tested commits and push them together to reduce hosted check runs. Verify the final candidate before merging.
