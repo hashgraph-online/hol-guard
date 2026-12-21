@@ -107,12 +107,31 @@ fn open_regular(path: &Path) -> Option<std::fs::File> {
         .ok()
 }
 
-#[cfg(not(unix))]
+/// Windows has no `O_NOFOLLOW`. `FILE_FLAG_OPEN_REPARSE_POINT` opens a final
+/// link or junction itself instead of its target, and the opened handle's
+/// attributes then say it is one, so a link swapped in after any earlier check
+/// is refused on the handle rather than followed.
+#[cfg(windows)]
 fn open_regular(path: &Path) -> Option<std::fs::File> {
-    if !std::fs::symlink_metadata(path).ok()?.is_file() {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .ok()?;
+    if file.metadata().ok()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return None;
     }
-    std::fs::File::open(path).ok()
+    Some(file)
+}
+
+/// No no-follow open exists elsewhere: nothing is read, so no rule releases.
+#[cfg(not(any(unix, windows)))]
+fn open_regular(_path: &Path) -> Option<std::fs::File> {
+    None
 }
 
 /// The audit event names the rule and its signing key, and the class, key
