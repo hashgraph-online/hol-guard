@@ -2,9 +2,8 @@
 //!
 //! Agents routinely write a scratch script to a temporary directory and run
 //! it. Such a launch is workspace work once its source is read and found to
-//! need neither the network nor a credential store, or, for a shell script,
-//! once it is a plain file: the sandbox still bounds every effect, and it is
-//! granted read access to that one file. The grant is
+//! need neither the network nor a credential store: the sandbox still bounds
+//! every effect, and it is granted read access to that one file. The grant is
 //! never a directory, never a symbolic link, and never a path the secret-path
 //! screen names or that sits below a hidden directory, apart from a tool
 //! folder directly below home that the read screen already opens.
@@ -28,36 +27,10 @@ pub(super) fn outside_script(
     segment: &CommandSegmentV1,
     workspace: &Path,
 ) -> Option<(String, PathBuf)> {
-    let Some((language, operand)) = script_content::launched_script(segment) else {
-        return outside_shell_script(segment, workspace);
-    };
+    let (language, operand) = script_content::launched_script(segment)?;
     let canonical = grantable(language, operand, workspace)?;
     script_content::clean_within(language, &canonical, workspace)
         .then(|| (operand.to_owned(), canonical))
-}
-
-/// The operand and canonical file of a shell script `segment` runs
-/// (`bash /tmp/check.sh`) when it lies outside `workspace`, on the same
-/// file terms as a Python or Node script. A shell script is not read for its
-/// effects: the sandbox bounds every command it runs exactly as it bounds a
-/// script kept in the workspace, and the grant only lets the shell read the
-/// file it was told to run. A script that posts a credential is still refused
-/// before containment is considered.
-fn outside_shell_script(segment: &CommandSegmentV1, workspace: &Path) -> Option<(String, PathBuf)> {
-    let operand = crate::parser_wrappers::file_shell_script(
-        &segment.text,
-        segment.executable.as_deref(),
-        &segment.arguments,
-    )?;
-    if !matches!(
-        Path::new(operand).extension()?.to_str()?,
-        "sh" | "bash" | "zsh"
-    ) {
-        return None;
-    }
-    let canonical = grantable_file(operand, workspace)
-        .or_else(|| home::home_tool_script(operand, workspace))?;
-    Some((operand.to_owned(), canonical))
 }
 
 /// The operand and canonical file of the message file `git commit -F <file>`
