@@ -37,7 +37,9 @@ from codex_plugin_scanner.guard.native_runtime import (
 )
 from codex_plugin_scanner.guard.store import GuardStore
 from scripts.native_probe_receipts import (
+    installed_route_identities,
     receipt_corpus_is_complete,
+    verify_installed_route_identities,
     wait_for_receipt_corpus,
     wait_for_route_corpus,
 )
@@ -352,6 +354,8 @@ def _installed_hook_corpus(root: Path) -> dict[str, object]:
     reason_codes: dict[str, int] = {}
     route_receipts: list[dict[str, str]] = []
     routes = _ownership_routes()
+    expected_routes = installed_route_identities(routes)
+    expected = len(expected_routes)
     daemon.start()
     mode_invariants: dict[str, dict[str, object]] = {}
     worker_stats = evidence_stats = None
@@ -371,9 +375,10 @@ def _installed_hook_corpus(root: Path) -> dict[str, object]:
             },
         )
         _exercise_installed_routes(daemon, guard_home, workspace, routes, route_receipts, reason_codes)
+        verify_installed_route_identities(route_receipts, expected_routes)
         worker_stats = wait_for_route_corpus(
             daemon._server.hook_worker.metrics,
-            expected=len(route_receipts),
+            expected=expected,
             timeout_seconds=45.0 if os.name == "nt" else 5.0,
         )
         writer = daemon._server.runtime_hook_evidence_writer
@@ -381,19 +386,16 @@ def _installed_hook_corpus(root: Path) -> dict[str, object]:
         # own PostToolUse requests, which write receipts of their own. A busy
         # store sends records through the writer's retry backoff on any
         # platform; the wait ends as soon as the corpus is durable.
-        evidence_stats = wait_for_receipt_corpus(writer, expected=len(route_receipts), timeout_seconds=45.0)
+        evidence_stats = wait_for_receipt_corpus(writer, expected=expected, timeout_seconds=45.0)
         mode_invariants = _exercise_mode_invariants(daemon, guard_home, workspace)
     finally:
         daemon.stop()
     if not isinstance(worker_stats, Mapping) or not isinstance(evidence_stats, Mapping):
         raise RuntimeError("native_default_auto_probe_failed: hook corpus stats missing")
-    expected = len(route_receipts)
     observed_routes_raw = worker_stats["routes"]
     if not isinstance(observed_routes_raw, dict):
         raise RuntimeError(f"native_default_auto_probe_failed: invalid route metrics: {worker_stats}")
     observed_routes = cast(dict[str, int], observed_routes_raw)
-    _require(expected > 0, "installed hook corpus is empty")
-    _require(expected == 23, {"expected": expected, "routes": routes})
     _require(sum(observed_routes.values()) == expected, worker_stats)
     _require(observed_routes.get("native_resident") == expected, worker_stats)
     _require(receipt_corpus_is_complete(evidence_stats, expected=expected), evidence_stats)

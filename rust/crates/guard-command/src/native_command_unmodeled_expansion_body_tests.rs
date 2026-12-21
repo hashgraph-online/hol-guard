@@ -23,6 +23,11 @@ fn value_forms_are_inert() {
         "echo ${ITEMS[12]}",
         "echo ${ITEMS[@]} ${ITEMS[*]}",
         "echo ${#ITEMS[@]}",
+        // A replacement with a literal pattern and word.
+        "echo ${NAME/a/b}",
+        "echo ${NAME//docs/notes}",
+        r#"echo "${PWD//\//_}""#,
+        "echo ${NAME/#v/} ${NAME/%.md/.txt}",
     ] {
         assert!(expansions_are_inert(text), "{text}");
     }
@@ -49,8 +54,20 @@ fn evaluating_forms_are_not_inert() {
         // Assignment changes shell state, PATH included.
         "echo ${PATH:=/tmp/tools}",
         "echo ${PATH=/tmp/tools}",
-        // Replacement expands its replacement word.
-        "echo ${NAME/a/b}",
+        // A replacement whose pattern or word still holds an expansion.
+        "echo ${NAME/a/$(id)}",
+        "echo ${NAME//$(id)/b}",
+        "echo ${NAME/#a/`id`}",
+        "echo ${NAME/%a/${X@P}}",
+        "echo ${NAME/a/<(printf probe)}",
+        "echo ${NAME//<(printf probe)/b}",
+        "echo ${NAME/a/>(cat)}",
+        "echo ${NAME:-<(printf probe)}",
+        // A quote or escaped brace can hide the actual end of the operand.
+        r#"echo ${NAME/a/'a}b'}"#,
+        r#"echo ${NAME/a/a\}b}"#,
+        r#"echo ${NAME/a/"a}b"}"#,
+        r#"echo ${NAME/a/a\\}b}"#,
         // A word that still holds an expansion runs it there.
         "echo ${NAME:-$(id)}",
         "echo ${NAME:-`id`}",
@@ -113,4 +130,67 @@ fn a_command_between_nested_operand_quotes_is_never_allowed() {
     // scan alike, so the safe echo it prints stays allowed.
     let (action, code) = decision(&controls, r#"echo "${x:-'a'}""#);
     assert_eq!(action, "allow", "{code}");
+}
+
+/// A replacement with a literal pattern and word substitutes text and runs
+/// nothing, so the command it sits in reaches a review with Allow once and
+/// Always allow, as the same command with a trimming form does. Each of these
+/// blocked outright with no approval to give.
+#[test]
+fn a_literal_replacement_reaches_review_instead_of_a_block() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "echo ${HOME//a/b}",
+        "echo ${PWD//\\//_}",
+        "echo ${PWD//src/lib}",
+        "echo ${HOME/#\\/Users/~}",
+        "echo ${PWD/%\\/src/}",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_ne!(
+            code, "native_command_extension_evaluation_failed",
+            "{command}"
+        );
+        assert_eq!(action, "review", "{command}: {code}");
+    }
+}
+
+/// A replacement whose pattern or word runs a command keeps the block.
+#[test]
+fn a_replacement_that_runs_a_command_keeps_its_block() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "echo ${HOME//a/$(id)}",
+        "echo ${HOME//`id`/b}",
+        "echo ${HOME/a/${X@P}}",
+        "echo ${HOME/a/<(printf probe)}",
+        "echo ${HOME//<(printf probe)/b}",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_eq!(action, "block", "{command}: {code}");
+    }
+}
+
+/// A replacement in a value the command names a step earlier is written out,
+/// so the step is judged on the name it really reads.
+#[test]
+fn a_replacement_in_a_bound_literal_is_judged_on_its_result() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "f=docs/guide.md; echo ${f//docs/notes}",
+        "b=feature/login-form; echo ${b//\\//-}",
+        "f=README.md; wc -l ${f/%.md/.txt} ${f/#READ/}",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_eq!(action, "allow", "{command}: {code}");
+    }
+    for command in [
+        "f=notes.txt; cat ${f/notes.txt/.env}",
+        // An ambient case-insensitive shell could select a different file.
+        "f=NOTES.txt; cat ${f/notes.txt/.env}",
+        "f=src; rm -rf ${f//src/.git}",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_ne!(action, "allow", "{command}: {code}");
+    }
 }

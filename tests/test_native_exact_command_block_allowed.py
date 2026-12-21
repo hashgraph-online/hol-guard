@@ -136,10 +136,40 @@ def test_allowed_exact_command_check_fail_closes_when_resident_facts_are_missing
         workspace=None,
         edge_hint=True,
     )
-    assert result == NativeExactCommandBlockResult(None, False, False)
+    assert result == NativeExactCommandBlockResult(None, False, False, "native_payload_facts_unavailable")
 
 
-@pytest.mark.parametrize("lookup", [None, ("document", {"value": None, "needs_lookup": False})])
+@pytest.mark.parametrize(
+    "lookup",
+    [
+        None,
+        ("document", {"value": None, "needs_lookup": False}),
+        ("document", {"value": None, "needs_lookup": True, "facts_available": True, "command_available": True}),
+        *[
+            (
+                "document",
+                {
+                    "value": None,
+                    "needs_lookup": False,
+                    "facts_available": facts,
+                    "command_available": command,
+                    "completion": "continue",
+                },
+            )
+            for facts, command in [(False, True), (True, False)]
+        ],
+        (
+            "document",
+            {
+                "value": None,
+                "needs_lookup": False,
+                "facts_available": True,
+                "command_available": True,
+                "completion": "block",
+            },
+        ),
+    ],
+)
 def test_failed_lookup_after_identifying_the_command_denies_the_call(store, monkeypatch, lookup) -> None:
     preflight = {"needs_lookup": True, "facts_available": True, "command_available": True}
     replies = iter([("document", preflight), lookup])
@@ -154,6 +184,7 @@ def test_failed_lookup_after_identifying_the_command_denies_the_call(store, monk
         payload={"tool_name": "Bash", "tool_input": {"command": _BLOCKED}},
         native_result={"action": {"action_type": "command"}},
         workspace=None,
+        edge_hint=True,
     )
     assert result.facts_available and result.command_available
     assert result.response is not None

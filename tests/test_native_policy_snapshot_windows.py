@@ -13,6 +13,7 @@ import codex_plugin_scanner.guard.native_policy_snapshot as snapshot_module
 import codex_plugin_scanner.guard.native_policy_snapshot_windows_acl as windows_acl
 import codex_plugin_scanner.guard.native_policy_snapshot_windows_state as windows_state
 import codex_plugin_scanner.guard.native_policy_snapshot_windows_support as windows_support
+from tests.python_oracles.native_policy_snapshot_storage import _read_v3_snapshot_file
 
 __test__ = False
 
@@ -244,7 +245,7 @@ def test_windows_cache_read_rejects_ancestor_reparse_before_open(
     )
 
     with pytest.raises(snapshot_module.NativePolicySnapshotError, match="cache_invalid"):
-        snapshot_module._read_v3_snapshot_file(Path("C:/Guard/snapshot.json"))
+        _read_v3_snapshot_file(Path("C:/Guard/snapshot.json"))
 
 
 def test_windows_directory_binding_fails_closed_on_reparse_parent(

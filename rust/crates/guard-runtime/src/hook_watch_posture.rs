@@ -57,6 +57,9 @@ pub(crate) const VAULT_ACKED_BINDING_FEATURE: &str =
     "native-policy-snapshot-acked-binding-vault-v1";
 pub(crate) const POSTURE_COMMIT_COMMAND: &str = "policy-snapshot-commit-postures";
 pub(crate) const POSTURE_COMMIT_FEATURE: &str = "native-policy-snapshot-commit-postures-v1";
+pub(crate) const POSTURE_RETIREMENT_PLAN_COMMAND: &str = "policy-snapshot-plan-posture-retirement";
+pub(crate) const POSTURE_RETIREMENT_PLAN_FEATURE: &str =
+    "native-policy-snapshot-plan-posture-retirement-v1";
 pub(crate) const POSTURE_RESIDENT_CONFIRMATION_FEATURE: &str =
     "native-policy-snapshot-resident-confirmation-v1";
 
@@ -109,6 +112,24 @@ impl PublicationPostures {
             .any(|(name, value)| &previous[name] != value);
         changed.then_some(generation)
     }
+}
+
+pub(crate) fn plan_posture_retirement(input: &[u8]) -> Result<Value, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Request {
+        guard_home: PathBuf,
+        postures: PublicationPostures,
+    }
+
+    let request: Request = serde_json::from_slice(input)
+        .map_err(|_| "native_policy_snapshot_posture_request_invalid".to_owned())?;
+    if !request.guard_home.is_absolute() {
+        return Err("native_policy_snapshot_posture_home_invalid".to_owned());
+    }
+    Ok(serde_json::json!({
+        "retire_after_generation": request.postures.generation_to_retire(&request.guard_home),
+    }))
 }
 
 /// True only when the signed state under `guard_home` proves that

@@ -12,6 +12,20 @@ fn probe_fields() -> Value {
 }
 
 #[test]
+fn attaches_only_a_settled_observation_to_the_final_reply() {
+    let mut reply = json!({"continue": false});
+    attach(&mut reply, Some(&json!({"observation": null})));
+    assert_eq!(reply, json!({"continue": false}));
+
+    let observation = json!({"request_id": REQUEST});
+    attach(&mut reply, Some(&json!({"observation": observation})));
+    assert_eq!(
+        reply,
+        json!({"continue": false, "guard_transition_observation": observation})
+    );
+}
+
+#[test]
 fn only_a_complete_canonical_probe_is_read() {
     assert_eq!(probe(&payload(probe_fields())), Some((OPERATION, REQUEST)));
     assert_eq!(probe(&json!({"hook_event_name": "PreToolUse"})), None);

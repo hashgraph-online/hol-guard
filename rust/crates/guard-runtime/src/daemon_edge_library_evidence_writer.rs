@@ -93,7 +93,10 @@ pub(super) enum Outcome {
     Split([Vec<u8>; 2]),
     /// No request was delivered. The compatibility path may submit it.
     Forward,
-    /// The native writer handled it, or may have handled it before losing its reply.
+    /// A bound reply affirmed that the writer queued this submission.
+    Accepted,
+    /// Not confirmed queued: refusal, recovery delegated, or an uncertain reply.
+    /// Never use this outcome to release linked activity or retry the receipt.
     Complete,
     Recover(Fatal),
 }
@@ -242,6 +245,9 @@ impl Writer {
             },
             Err(error) if error == EVIDENCE_SUBMISSION_UNCERTAIN => {
                 self.record_failure(EVIDENCE_SUBMISSION_UNCERTAIN)
+            }
+            Err(error) if error == "native_resident_owner_busy" => {
+                split_post_tool(call).map_or(Outcome::Forward, Outcome::Split)
             }
             Err(_) => Outcome::Forward,
         }
@@ -453,9 +459,13 @@ fn reply_outcome(reply: &[u8], request_id: &str, digest: &str) -> Result<Outcome
     if fatal["recovery_owner"] == "resident" && fatal["store_key"].is_string() {
         return Ok(Outcome::Complete);
     }
-    Ok(serde_json::from_value(fatal.clone())
-        .map(Outcome::Recover)
-        .unwrap_or(Outcome::Complete))
+    if let Ok(fatal) = serde_json::from_value(fatal.clone()) {
+        return Ok(Outcome::Recover(fatal));
+    }
+    if fatal.is_null() && reply["payload"]["queued"] == true {
+        return Ok(Outcome::Accepted);
+    }
+    Ok(Outcome::Complete)
 }
 
 #[cfg(test)]

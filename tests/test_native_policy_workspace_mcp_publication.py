@@ -19,7 +19,13 @@ def test_workspace_publication_reads_observed_mcp_from_the_bound_store(monkeypat
     features = (client.POLICY_EFFECTIVE_FEATURE, client.POLICY_WORKSPACE_MCP_PUBLICATION_FEATURE)
     reply = {
         **_PUBLISHED,
-        "views": {**_PUBLISHED["views"], "publication_settings": {"structured_output": None, "watch_ends": None}},
+        "views": {
+            **_PUBLISHED["views"],
+            "publication_settings": {
+                "structured_output": None,
+                "watch_ends": {"protection_posture": None, "harnesses": {}},
+            },
+        },
     }
     seen = _install(monkeypatch, reply, status=_status(features=features))
     store = cast("GuardStore", SimpleNamespace(guard_home=tmp_path, path=tmp_path / "guard.db"))
