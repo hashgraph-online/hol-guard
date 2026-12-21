@@ -20,6 +20,7 @@ use crate::caps::TRACKED_TARGETS;
 use crate::command::{
     params_digest, CommandFacts, RelayDecider, RelayDecision, MAX_DESTINATION_BYTES, NEW_TAB,
 };
+use crate::downloads::Downloads;
 use crate::frame::Sender;
 use crate::message::Message;
 use crate::pump::{Reader, Stop, Writer};
@@ -99,12 +100,21 @@ pub(crate) struct PageGate {
     next_id: u64,
     /// The gate is still covering the tabs that were open when it connected.
     attaching: bool,
+    /// The holding folder's downloads, decided here until the driver hears them itself.
+    downloads: Option<Arc<Downloads>>,
 }
 
 impl PageGate {
     /// Attaches to every tab of the browser behind `stream`, an open browser socket. `None` when
-    /// any open tab could not be covered.
-    pub(crate) fn attach(stream: TcpStream, leftover: Vec<u8>) -> Option<Self> {
+    /// any open tab could not be covered. With `downloads`, it first sends every download to the
+    /// holding folder those settings name (BPN-T062): Chrome follows the last connection that
+    /// chose, so the gate chooses before the driver can send a command, and `None` when the
+    /// browser refuses.
+    pub(crate) fn attach(
+        stream: TcpStream,
+        leftover: Vec<u8>,
+        downloads: Option<Value>,
+    ) -> Option<Self> {
         let writer = Writer::new(stream.try_clone().ok()?, true);
         let reader = Reader::new(
             stream,
@@ -119,6 +129,7 @@ impl PageGate {
             opening: HashMap::new(),
             next_id: 0,
             attaching: true,
+            downloads: None,
         };
         let params = json!({
             "autoAttach": true,
@@ -126,13 +137,27 @@ impl PageGate {
             "flatten": true,
             "filter": [{"type": "page"}, {"type": "tab", "exclude": true}, {"exclude": true}],
         });
+        let holding = match downloads {
+            Some(behavior) => Some(
+                gate.send(crate::downloads::DOWNLOAD_BEHAVIOR, behavior, None)
+                    .ok()?,
+            ),
+            None => None,
+        };
         let attached = gate.send("Target.setAutoAttach", params, None).ok()?;
         // No decider runs yet, so a load that starts while the gate attaches is failed.
         let mut refuse = RefuseLoads;
         let mut listed = false;
-        while !listed || !gate.opening.is_empty() {
+        let mut held = holding.is_none();
+        while !listed || !held || !gate.opening.is_empty() {
             let message = gate.next_message().ok()?;
-            if message.get("id").and_then(Value::as_u64) == Some(attached) {
+            let id = message.get("id").and_then(Value::as_u64);
+            if id.is_some() && id == holding {
+                message.get("result")?;
+                held = true;
+                continue;
+            }
+            if id == Some(attached) {
                 message.get("result")?;
                 listed = true;
                 continue;
@@ -146,6 +171,13 @@ impl PageGate {
     /// A handle that ends [`PageGate::run`] from another thread.
     pub(crate) fn socket(&self) -> std::io::Result<TcpStream> {
         self.reader.socket()
+    }
+
+    /// Decides the downloads only this connection hears (BPN-T062): those that finish before the
+    /// driver chooses a folder of its own.
+    pub(crate) fn with_downloads(mut self, downloads: Option<Arc<Downloads>>) -> Self {
+        self.downloads = downloads;
+        self
     }
 
     /// Decides page loads until the connection ends or the browser breaks the protocol.
@@ -216,7 +248,12 @@ impl PageGate {
                 let session = message.get("sessionId").and_then(Value::as_str);
                 self.paused(params, session, decider)
             }
-            _ => Ok(()),
+            _ => {
+                if let Some(downloads) = &self.downloads {
+                    downloads.observe_gate(message);
+                }
+                Ok(())
+            }
         }
     }
 

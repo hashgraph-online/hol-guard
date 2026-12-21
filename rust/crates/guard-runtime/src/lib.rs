@@ -151,6 +151,7 @@ mod browser_relay_call_rules;
 mod browser_relay_cli;
 mod browser_relay_cover;
 mod browser_relay_decider;
+mod browser_relay_download;
 mod browser_report_prompt_command;
 mod browser_routes;
 mod browser_session_schema;

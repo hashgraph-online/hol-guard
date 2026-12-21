@@ -7045,6 +7045,10 @@
       border-color: var(--color-blue-200);
     }
 
+    .hover\:border-blue-500:hover {
+      border-color: var(--color-blue-500);
+    }
+
     .hover\:border-brand-blue:hover, .hover\:border-brand-blue\/20:hover {
       border-color: var(--brand-blue);
     }
@@ -7946,6 +7950,10 @@
 
   .focus-visible\:outline-offset-2:focus-visible {
     outline-offset: 2px;
+  }
+
+  .focus-visible\:outline-blue-700:focus-visible {
+    outline-color: var(--color-blue-700);
   }
 
   .focus-visible\:outline-brand-attention:focus-visible {
