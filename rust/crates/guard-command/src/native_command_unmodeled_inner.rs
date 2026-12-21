@@ -75,8 +75,7 @@ impl CompiledNativeCommandControls {
 pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
     // The here-string reader refuses a second line, so leading comments go
     // before either input is looked for.
-    let written = without_leading_comments(&command.normalized_text);
-    let source = without_trailing_background(written);
+    let source = without_leading_comments(&command.normalized_text);
     let (without, feeds_input) = match super::heredoc::heredocs_removed(source) {
         Some((text, feeds)) => (Some(text), feeds),
         None => match super::here_string::without_here_string(source) {
@@ -94,7 +93,10 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
     let stripped = without
         .as_deref()
         .map(|text| without_trailing_background(without_leading_comments(text)));
-    let text = stripped.unwrap_or_else(|| without_leading_comments(source));
+    // The heredoc is read first: its closing line may itself end in `&`.
+    let written = source;
+    let source = without_trailing_background(written);
+    let text = stripped.unwrap_or(source);
     let Some(text) = program_text(text).or(stripped) else {
         return without_output(command, source)
             .or_else(|| substituted(command, source))
@@ -120,7 +122,7 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
         .chain(inert.as_deref().map(|inert| (inert, true)))
     {
         if feeds_input || (substitutes && fed_from_a_file(text)) {
-            let piped = if feeds_input && feeds_the_first_command(source) {
+            let piped = if feeds_input && feeds_the_first_command(written) {
                 piped_from_cat(command, text)
             } else {
                 fed_from_cat(command, text)
@@ -175,9 +177,21 @@ fn feeds_the_first_command(source: &str) -> bool {
 /// `text` without the `&` that ends it. Running a job in the background
 /// changes only whether the shell waits for it, yet the parser leaves the job
 /// unmodelled, so the review of `ssh web-1 uptime > out.log 2>&1 &` named no
-/// rule. An `&` that is escaped or part of `&&`, `|&` or `>&` is kept.
+/// rule. An `&` that is escaped or part of `&&`, `|&` or `>&` is kept, and a
+/// comment after the `&` goes with it.
 fn without_trailing_background(text: &str) -> &str {
-    match text.trim_end().strip_suffix('&') {
+    let code = match super::pieces::logical_line(text) {
+        Some(line)
+            if text[line.end..].lines().all(|rest| {
+                let rest = rest.trim_start();
+                rest.is_empty() || rest.starts_with('#')
+            }) =>
+        {
+            &text[..line.code_end]
+        }
+        _ => text,
+    };
+    match code.trim_end().strip_suffix('&') {
         Some(job) if !job.ends_with(['&', '|', '>', '<', '\\']) => job.trim_end(),
         _ => text,
     }

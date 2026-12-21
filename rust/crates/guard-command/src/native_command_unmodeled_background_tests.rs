@@ -35,7 +35,9 @@ fn execution_disabled() -> serde_json::Value {
     }])
 }
 
-const BACKGROUNDED: [&str; 7] = [
+const BACKGROUNDED: [&str; 9] = [
+    "ssh web-1 uptime 2>&1 & # note",
+    "ssh web-1 uptime > out.log 2>&1 &\n# note",
     "ssh web-1 uptime 2>&1 &",
     "ssh web-1 uptime 2>&1&",
     "ssh web-1 uptime >&2 &",
@@ -71,6 +73,7 @@ fn a_heredoc_script_piped_or_backgrounded_is_fed_on_standard_input() {
         "ssh web-1 'bash -s' <<'EOF' | tail -5\nuptime\nEOF",
         "ssh web-1 'bash -s' <<'EOF' 2>&1 | tail -5\nuptime\nEOF",
         "ssh web-1 'bash -s' <<'EOF' &\nuptime\nEOF",
+        "ssh web-1 'bash -s' <<'E&'\nuptime\nE&",
     ] {
         let (action, rules) = decide(serde_json::json!([]), command);
         assert_eq!(action, "review", "{command}: {rules:?}");
@@ -89,7 +92,17 @@ fn a_heredoc_on_a_later_command_does_not_feed_the_remote_one() {
 fn only_a_background_operator_is_dropped() {
     let strip = super::without_trailing_background;
     assert_eq!(strip("ssh web-1 uptime 2>&1 &"), "ssh web-1 uptime 2>&1");
-    for kept in ["a &&", "a |&", "a >&", "a \\&", "a & b", "a"] {
+    assert_eq!(strip("a & # note"), "a");
+    for kept in [
+        "echo 'a # b &'",
+        "a # b &",
+        "a &&",
+        "a |&",
+        "a >&",
+        "a \\&",
+        "a & b",
+        "a",
+    ] {
         assert_eq!(strip(kept), kept);
     }
 }
