@@ -76,7 +76,7 @@ the file stays the only way to change a rule.
   to load; a prefix selector simply does not relax the classes it cannot.
 - On a host whose broker gate sets `"unattended": true`, no rule in this file relaxes a class whose
   default is held. Nobody there sees the concrete effect, so only a mission grant issued ahead of
-  time, a saved Always allow, or a signed organization rule (not yet available) releases one.
+  time, a saved Always allow, or a signed organization rule (see [mission grants](mission-grants.md#release-by-a-signed-organization-rule)) releases one.
   Tightening rules, and rules over classes that already pass, apply as usual.
 - A denied tier is never relaxed, and an HTTP crossing nobody pinned is never left held: a held
   outcome there becomes a refusal, because there is nobody to lend the request to. A push is
