@@ -598,6 +598,12 @@ pub(super) fn run() -> Result<(), String> {
             let response = local_risk_report::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        [command, flag]
+            if command == crate::scanner_dsh_validation::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_dsh_validation::project(&bytes)?)
+        }
         [command, flag] if command == scanner_manifest_validation::COMMAND && flag == "--stdin" => {
             let response = scanner_manifest_validation::run(io::stdin().lock())
                 .map_err(|error| error.to_string())?;

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ..deepseek_harness_native import NativeDshValidationError
 from ..deepseek_harness_support import dsh_runtime_scan_message, validate_dsh_package
 from ..ecosystems.types import NormalizedPackage
 from ..models import CheckResult, Finding, Severity
@@ -31,7 +32,25 @@ def _result(name: str, passed: bool, message: str, rule_id: str, description: st
 def run_deepseek_harness_checks(package: NormalizedPackage) -> tuple[CheckResult, ...]:
     """Validate a native DSH package and its Cordis bundle declaration."""
 
-    validation = validate_dsh_package(package)
+    try:
+        validation = validate_dsh_package(package)
+    except NativeDshValidationError:
+        return tuple(
+            CheckResult(
+                name=name,
+                passed=False,
+                points=0,
+                max_points=5,
+                message="Native DeepSeek Harness validation unavailable; no validation decision was returned.",
+                completed=False,
+            )
+            for name in (
+                "DSH package metadata",
+                "DSH bundle declaration",
+                "DSH bundle paths",
+                "DSH Cordis runtime entry point",
+            )
+        )
     return (
         _result(
             "DSH package metadata",
