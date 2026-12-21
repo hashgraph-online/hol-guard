@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-BUViq5sN.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-femxdyKo.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-DBSbqTNJ.js","assets/chunks/folder-picker-CR_QiE1K.js","assets/chunks/swarm-workspace-maR1U0Do.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-BUViq5sN.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-femxdyKo.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-XjAEinwL.js","assets/chunks/folder-picker-CR_QiE1K.js","assets/chunks/swarm-workspace-maR1U0Do.js"])))=>i.map(i=>d[i]);
 import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, B as Badge, r as reactExports, o as harnessDisplayName, p as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, q as fetchWithGuardAuth, S as SettingsSaveProofModal, s as prepareAgentNetworkContext, t as ask, v as submitAgentNetworkHookEffect, w as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, x as fetchSettings, y as previewAgentNetworkContext, z as updateAgentNetworkContextProposal, C as normalizeHarnessSlug, D as isConnectableAppHarness, E as registerAgentNetworkAgent, F as lazyWorkspace, e as HiMiniComputerDesktop, G as createAgentNetworkJoinRequest, I as prepareAgentNetworkInvite, J as applyAgentNetworkMembershipUpdate, K as connectAgentNetworkRelay, L as refreshAgentNetworkKeys, M as listAgentNetworkMembershipUpdates, a as HiMiniCommandLine, N as fetchAgentNetworkStatus, O as fetchAgentNetworkContextProposals, P as fetchAgentNetworkAgents, Q as fetchAgentNetworkAudit, R as fetchAgentNetworkRecovery, U as NetworkUnavailable, W as WorkspacePageHeader, V as HiMiniBeaker, X as SectionLabel, Y as acknowledgeAgentNetworkRecovery, Z as createAgentNetwork, $ as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QY0PYv0B.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-BX0XeV-7.js";
@@ -1223,14 +1223,18 @@ function matchesSource(review, proposal) {
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DBSbqTNJ.js"), true ? __vite__mapDeps([9,1,2,10]) : void 0));
-function LocalAgentProjects({ choose, setup, refresh, apps, roster, network, device, detected }) {
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-XjAEinwL.js"), true ? __vite__mapDeps([9,1,2,10]) : void 0));
+function LocalAgentProjects({ choose, setup, refresh, apps, roster, refreshing, network, device, detected }) {
   const [projects, setProjects] = reactExports.useState();
   const [manual, setManual] = reactExports.useState("");
   const focusProject = reactExports.useRef("");
   const [pending, setPending] = reactExports.useState("");
   const [notice, setNotice] = reactExports.useState("");
-  const attached = new Set(roster?.filter((a) => a.network_id === network && a.state === "local").map((a) => a.provider));
+  const lastReady = reactExports.useRef([]);
+  reactExports.useEffect(() => {
+    if (!refreshing) lastReady.current = roster ?? [];
+  }, [refreshing, roster]);
+  const attached = new Set((refreshing ? lastReady.current : roster)?.filter((a) => a.network_id === network && a.state === "local").map((a) => a.provider));
   const choices = new Set([
     ...attached,
     ...apps?.map((a) => a.harness) ?? [],
@@ -1288,6 +1292,7 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, network, dev
           "button",
           {
             type: "button",
+            disabled: !roster,
             className: "block min-h-11 break-all text-left font-medium text-blue-700 underline",
             ref: (node) => {
               if (node && focusProject.current === scope.scope_id) {
@@ -1308,6 +1313,7 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, network, dev
             app,
             name,
             settings: setup,
+            refreshing: !roster,
             ready: (scope) => {
               focusProject.current = scope.scope_id;
               setProjects((previous) => [...previous ?? [], scope]);
@@ -4511,7 +4517,14 @@ function NetworkWorkspace(props) {
           initialAgent: props.enrollmentAgent,
           scope: routeNetworkId ?? void 0,
           status,
-          selection: selectedNetwork && { choose: openContext, setup: () => props.onNavigate("/cigar?section=runtime"), apps: props.localApps, roster: rosterState === "ready" ? roster : void 0, refresh: () => setRosterRevision((v) => v + 1) },
+          selection: selectedNetwork && {
+            choose: openContext,
+            setup: () => props.onNavigate("/cigar?section=runtime"),
+            apps: props.localApps,
+            roster: rosterState === "ready" ? roster : void 0,
+            refreshing: rosterState === "loading",
+            refresh: () => setRosterRevision((v) => v + 1)
+          },
           checks: props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp },
           onNavigate: props.onNavigate
         },

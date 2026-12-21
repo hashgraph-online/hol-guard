@@ -1,12 +1,13 @@
-import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, f as fetchContextAssistance, x as fetchSettings, c1 as grantContextWorkspace, l as listContextWorkspaces } from "../guard-dashboard.js";
+import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, f as fetchContextAssistance, x as fetchSettings, c1 as grantContextWorkspace, l as listContextWorkspaces, c3 as ContextAssistanceApiError } from "../guard-dashboard.js";
 import { F as FolderPickerDialog } from "./folder-picker-CR_QiE1K.js";
-function ProjectSetup({ app, name, settings, ready }) {
+function ProjectSetup({ app, name, settings, ready, refreshing }) {
   const request = reactExports.useRef(null);
   const restoreFocus = reactExports.useRef(false);
   const [gate, setGate] = reactExports.useState(null);
   const [step, setStep] = reactExports.useState("idle");
   const [path, setPath] = reactExports.useState("");
   const [help, setHelp] = reactExports.useState("");
+  const [proofError, setProofError] = reactExports.useState(null);
   reactExports.useEffect(() => () => request.current?.abort(), []);
   function cancel() {
     restoreFocus.current = true;
@@ -39,12 +40,16 @@ function ProjectSetup({ app, name, settings, ready }) {
   }
   const receipt = reactExports.useRef(null);
   async function save(proof) {
-    if (!path || step !== "review" && step !== "proof" && step !== "unknown") return;
-    setStep("saving");
+    if (refreshing || !path || step !== "review" && step !== "proof" && step !== "unknown") return;
+    setProofError(null);
+    setStep(step === "proof" ? "approving" : "saving");
     request.current = new AbortController();
     const { signal } = request.current;
     try {
-      if (step !== "unknown") receipt.current = await grantContextWorkspace(path, [], proof, signal, app);
+      if (step !== "unknown") {
+        receipt.current = null;
+        receipt.current = await grantContextWorkspace(path, [], proof, signal, app);
+      }
       const grant = receipt.current;
       const scopes = await listContextWorkspaces(signal);
       if (signal.aborted) return;
@@ -57,8 +62,13 @@ function ProjectSetup({ app, name, settings, ready }) {
         cancel();
         return;
       }
-    } catch {
+    } catch (error) {
       if (signal.aborted) return;
+      if (step === "proof" && !receipt.current && error instanceof ContextAssistanceApiError && error.code.includes("approval_gate")) {
+        setProofError(error.message);
+        setStep("proof");
+        return;
+      }
     }
     setStep("unknown");
   }
@@ -66,29 +76,32 @@ function ProjectSetup({ app, name, settings, ready }) {
   const detail = "This lets " + name + " use Guard’s safety facts for this folder. No files are selected. You review notes before sharing.";
   if (step === "unknown") return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t confirm project access. Check the project list before trying again." }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => void save(), children: "Refresh projects" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: refreshing, onClick: () => void save(), children: "Refresh projects" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: settings, children: "Open CIGAR settings" })
   ] });
-  if (step === "review" || step === "proof" || step === "saving") return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 py-2", children: [
+  if (step === "review" || step === "proof" || step === "approving" || step === "saving") return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 py-2", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all font-semibold", dir: "auto", children: path }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: detail }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { autoFocus: true, disabled: step !== "review", onClick: () => gate?.enabled ? setStep("proof") : void save(), children: label }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { autoFocus: true, disabled: refreshing || step !== "review", onClick: () => gate?.enabled ? setStep("proof") : void save(), children: label }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: step !== "review", variant: "quiet", onClick: cancel, children: "Cancel project setup" })
     ] }),
     step === "saving" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking project access…" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       SettingsSaveProofModal,
       {
-        open: step === "proof",
+        open: step === "proof" || step === "approving",
         mode: "verify-save",
         gate,
         title: label,
         detail: path + " · " + detail,
         confirmLabel: label,
-        error: null,
-        pending: step === "saving",
-        onCancel: () => setStep("review"),
+        error: proofError,
+        pending: refreshing || step === "approving",
+        onCancel: () => {
+          setProofError(null);
+          setStep("review");
+        },
         onConfirm: (credentials) => void save(credentials)
       }
     )
@@ -102,7 +115,7 @@ function ProjectSetup({ app, name, settings, ready }) {
       ActionButton,
       {
         variant: "quiet",
-        disabled: step !== "idle",
+        disabled: refreshing || step !== "idle",
         onClick: () => void start(),
         ref: (node) => {
           if (node && restoreFocus.current) {

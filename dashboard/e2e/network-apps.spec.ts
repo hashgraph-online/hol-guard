@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { freeStateSnapshot } from "./fixture-states";
+import { defaultSettingsPayload, freeStateSnapshot } from "./fixture-states";
 import { enrollFixture, openNetwork, runtimeId } from "./network-enrollment-fixtures";
 import { PROTECTION_CHECK_IDS } from "../src/protection-health";
 
@@ -26,8 +26,13 @@ test("device selection and removal stay scoped when session discovery is unavail
   })).toBeVisible();
 });
 
-test("a closed app can open a private project for review without sharing files or starting a task", async ({ page }) => {
+for (const gated of [false, true]) test("a closed app can open a private project without sharing files or starting a task, approval " + gated, async ({ page }) => {
   const { calls } = await openNetwork(page);
+  if (gated) await page.route("**/v1/settings", route => route.fulfill({ json: {
+    ...defaultSettingsPayload,
+    settings: { ...defaultSettingsPayload.settings, network_alpha_eligible: true, experimental_agent_networks_enabled: true,
+      approval_gate: { enabled: true, configured: true, cooldown_seconds: 0, totp_enabled: false } },
+  } }));
   await page.setViewportSize({ width: 375, height: 812 });
   const ready = JSON.parse(readFileSync(new URL("../src/context-assistance/fixtures/intent-state.json", import.meta.url), "utf8")).native_test.ready_observation;
   const preferences = { ...ready.preferences, features: { ...ready.preferences.features, agent_context: true, shared_agents: true },
@@ -56,6 +61,9 @@ test("a closed app can open a private project for review without sharing files o
     scopes: grants.length ? [stale ? { ...scope, app: "cursor" } : scope] : [],
   })));
   await page.route("**/v1/context-assistance/workspace-grant", route => {
+    if (gated && route.request().postDataJSON().approval_password !== "fixture valid") {
+      return route.fulfill({ status: 403, json: { error: "approval_gate_denied", message: "Try your approval again." } });
+    }
     grants.push(route.request().postDataJSON().input);
     return route.fulfill(result(scope));
   });
@@ -102,12 +110,25 @@ test("a closed app can open a private project for review without sharing files o
   const use = page.getByRole("button", { name: "Use this folder" });
   await use.click();
   await expect(page.getByText(workspace, { exact: true })).toBeVisible();
+  const refreshed = page.waitForResponse(response => response.url().endsWith("/agent-network/agents"));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await refreshed;
+  await expect(page.getByText(workspace, { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Cancel project setup" }).click();
   await expect(setup).toBeFocused();
   expect(grants).toEqual([]);
   await setup.click();
   await use.click();
   await page.getByRole("button", { name: "Use project for Codex" }).click();
+  if (gated) {
+    const proof = page.getByRole("dialog");
+    const field = proof.locator("input[type=password]");
+    await field.fill("fixture invalid");
+    await proof.getByRole("button", { name: "Use project for Codex" }).click();
+    await expect(proof.getByText("Try your approval again.")).toBeVisible();
+    await field.fill("fixture valid");
+    await proof.getByRole("button", { name: "Use project for Codex" }).click();
+  }
   const review = page.getByRole("button", { name: /Review notes for/ });
   const refresh = page.getByRole("button", { name: "Refresh projects" });
   await expect(refresh).toBeVisible();

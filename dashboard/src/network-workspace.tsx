@@ -469,7 +469,8 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     {activeTab === 'agents' && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork)
       ? <div hidden={statusUnavailable} inert={statusUnavailable}>
           <NetworkEnrollmentPanel key={enrollmentScope} suggestion={props.cloudProfile?.display_name ?? undefined} initialAgent={props.enrollmentAgent} scope={routeNetworkId ?? undefined} status={status}
-            selection={selectedNetwork && { choose: openContext, setup: () => props.onNavigate("/cigar?section=runtime"), apps: props.localApps, roster: rosterState === "ready" ? roster : undefined, refresh: () => setRosterRevision(v => v + 1) }}
+            selection={selectedNetwork && { choose: openContext, setup: () => props.onNavigate("/cigar?section=runtime"), apps: props.localApps,
+              roster: rosterState === "ready" ? roster : undefined, refreshing: rosterState === "loading", refresh: () => setRosterRevision(v => v + 1) }}
             checks={props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp }} onNavigate={props.onNavigate} />
           <DesktopAppHints apps={status.desktop_apps} onReview={selectedNetwork ? () => openContext() : undefined} />
         </div> : null}

@@ -48,10 +48,10 @@ const ProjectSetup = lazy(() => import("./network-project-setup"));
 
 export type LocalSelection = {
   choose: (scope: ContextWorkspaceScope) => void; setup: () => void; refresh: () => void;
-  roster?: AgentNetworkAgent[]; apps?: LocalApps;
+  roster?: AgentNetworkAgent[]; refreshing?: boolean; apps?: LocalApps;
 };
 
-export function LocalAgentProjects({ choose, setup, refresh, apps, roster, network, device, detected }: LocalSelection & {
+export function LocalAgentProjects({ choose, setup, refresh, apps, roster, refreshing, network, device, detected }: LocalSelection & {
   network: string; device: string; detected?: string[];
 }) {
   const [projects, setProjects] = useState<ContextWorkspaceScope[] | null>();
@@ -59,7 +59,11 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, netwo
   const focusProject = useRef("");
   const [pending, setPending] = useState("");
   const [notice, setNotice] = useState("");
-  const attached = new Set(roster?.filter(a => a.network_id === network && a.state === "local").map(a => a.provider));
+  // A focus refresh may happen while the user is approving a project.
+  const lastReady = useRef<AgentNetworkAgent[]>([]);
+  useEffect(() => { if (!refreshing) lastReady.current = roster ?? []; }, [refreshing, roster]);
+  const attached = new Set((refreshing ? lastReady.current : roster)
+    ?.filter(a => a.network_id === network && a.state === "local").map(a => a.provider));
   const choices = new Set([...attached, ...apps?.map(a => a.harness) ?? [], ...detected ?? [],
     ...projects?.map(p => p.app) ?? []].map(normalizeHarnessSlug).filter(isConnectableAppHarness));
   const others = SUPPORTED_APP_SLUGS.filter(app => !choices.has(app));
@@ -102,11 +106,11 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, netwo
               onClick={() => void add(app, name)}>{pending === app ? "Adding…" : "Add"}</ActionButton>}
         </div>
         {attached.has(app) && (folders?.length ? folders.map(scope =>
-          <button key={scope.scope_id} type="button" className="block min-h-11 break-all text-left font-medium text-blue-700 underline"
+          <button key={scope.scope_id} type="button" disabled={!roster} className="block min-h-11 break-all text-left font-medium text-blue-700 underline"
             ref={node => { if (node && focusProject.current === scope.scope_id) { focusProject.current = ""; node.focus(); } }}
             onClick={() => choose(scope)}>Review notes for <bdi>{scope.workspace}</bdi></button>)
           : projects !== undefined && <Suspense fallback={<p role="status">Loading project setup…</p>}>
-            <ProjectSetup key={network + device + app} app={app} name={name} settings={setup}
+            <ProjectSetup key={network + device + app} app={app} name={name} settings={setup} refreshing={!roster}
               ready={scope => {
                 focusProject.current = scope.scope_id;
                 setProjects(previous => [...(previous ?? []), scope]);
