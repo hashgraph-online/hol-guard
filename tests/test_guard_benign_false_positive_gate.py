@@ -21,7 +21,7 @@ import os
 import shutil
 import sys
 from collections.abc import Iterator, Mapping
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -255,8 +255,11 @@ def _tool_input(case: GateCase, fixture: BenignFixture) -> dict[str, object]:
     return resolved
 
 
-@pytest.fixture(scope="module")
-def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[BenignFixture, HookWorker]]:
+@contextmanager
+def isolated_gate_environment(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[tuple[BenignFixture, HookWorker]]:
+    """A gate home, store and worker of its own, for a test that must not see another test's grants."""
     root = (
         claim_fixture_root("benign-fp-gate-") if sys.platform == "darwin" else tmp_path_factory.mktemp("benign-fp-gate")
     )
@@ -327,6 +330,12 @@ def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple
             # Anything worker.close() missed must not outlive the run.
             stop_processes_naming(root)
             shutil.rmtree(root, ignore_errors=True)
+
+
+@pytest.fixture(scope="module")
+def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[BenignFixture, HookWorker]]:
+    with isolated_gate_environment(tmp_path_factory) as environment:
+        yield environment
 
 
 def _prompt_payload(case: GateCase, fixture: BenignFixture) -> dict[str, object]:

@@ -33,7 +33,10 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests import benign_fp_gate_mcp as mcp_gate
 from tests.benign_fp_gate_mcp_drain import evidence_drained
 from tests.codex_toml_support import dump_toml
-from tests.test_guard_benign_false_positive_gate import gate_environment  # noqa: F401
+from tests.test_guard_benign_false_positive_gate import (
+    gate_environment,  # noqa: F401
+    isolated_gate_environment,
+)
 
 pytestmark = [
     pytest.mark.skipif(
@@ -349,16 +352,25 @@ def test_windows_installed_mcp_session_watchdog_retires_child(tmp_path: Path, mo
     assert _exits_soon(int(marker.read_text()))
 
 
+@pytest.fixture
+def isolated_reinstall_environment(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[tuple[mcp_gate.McpFixture, HookWorker]]:
+    """A store no earlier case has granted the legacy shared server identity in."""
+    with isolated_gate_environment(tmp_path_factory) as environment:
+        yield environment
+
+
 @pytest.mark.native_mcp_relay
 @pytest.mark.skipif(sys.platform != "linux", reason="historical same-v1 runtime artifact is Linux x86_64")
 def test_installed_managed_reinstall_rebinds_saved_v1_launcher(
-    installed_mcp_environment: tuple[mcp_gate.McpFixture, HookWorker],
+    isolated_reinstall_environment: tuple[mcp_gate.McpFixture, HookWorker],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Rebind an active install through the real location-explicit installed CLI."""
     _assert_installed_wheel()
-    fixture, worker = installed_mcp_environment
+    fixture, worker = isolated_reinstall_environment
     older = Path(os.environ["HOL_GUARD_MCP_PRE_RELAY_BINARY"]).resolve()
     caps = json.loads(subprocess.check_output([str(older), "capabilities", "--json"], timeout=20))
     assert caps["build_sha"] == _PRE_RELAY_SOURCE
