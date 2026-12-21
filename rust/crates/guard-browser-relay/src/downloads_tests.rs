@@ -388,3 +388,20 @@ fn guards_connection_leaves_a_download_the_driver_hears_to_the_driver() {
     assert!(held.exists());
     assert!(lab.asked.lock().unwrap().is_empty());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_held_file_that_cannot_be_removed_leaves_no_copy_for_the_driver() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new();
+    let holding = scratch.held();
+    let held = holding.join("guid");
+    fs::write(&held, b"payload").unwrap();
+    fs::set_permissions(&holding, fs::Permissions::from_mode(0o555)).unwrap();
+    let target = scratch.driver().join("out").join("report.pdf");
+    let moved = crate::downloads::move_new(&held, &target);
+    fs::set_permissions(&holding, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(moved.is_err());
+    assert!(!target.exists());
+    assert!(held.exists());
+}

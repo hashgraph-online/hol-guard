@@ -442,7 +442,7 @@ fn read(path: &Path, begun: &Begun) -> io::Result<Download> {
 }
 
 /// Moves `from` to `to`, never replacing a file that is already there.
-fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn move_new(from: &Path, to: &Path) -> io::Result<()> {
     if fs::symlink_metadata(to).is_ok() {
         return Err(io::Error::from(io::ErrorKind::AlreadyExists));
     }
@@ -451,7 +451,7 @@ fn move_new(from: &Path, to: &Path) -> io::Result<()> {
         fs::create_dir_all(parent)?;
     }
     if fs::hard_link(from, to).is_ok() {
-        return fs::remove_file(from);
+        return release(from, to);
     }
     let mut source = File::open(from)?;
     let mut target = fs::OpenOptions::new()
@@ -466,7 +466,15 @@ fn move_new(from: &Path, to: &Path) -> io::Result<()> {
         let _ = fs::remove_file(to);
         return Err(error);
     }
-    fs::remove_file(from)
+    release(from, to)
+}
+
+/// Removes the held file once it is in place. If it cannot be removed, the new copy is taken
+/// back, so a download Guard reports as cancelled is never left where the driver looks.
+fn release(from: &Path, to: &Path) -> io::Result<()> {
+    fs::remove_file(from).inspect_err(|_| {
+        let _ = fs::remove_file(to);
+    })
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

@@ -32,13 +32,53 @@ const OPENERS: &[&str] = &[
     "rpm",
     "xdg-open",
 ];
-/// Interpreters: they run only their first operand, and the rest are its arguments.
-const INTERPRETERS: &[&str] = &[
-    "bash", "dash", "ksh", "node", "perl", "python", "python3", "ruby", "sh", "zsh",
+/// How an interpreter reads its command line: it runs only its first operand, and the rest
+/// are that script's arguments.
+struct Interpreter {
+    names: &'static [&'static str],
+    /// Options after which the first operand is not a file it runs: code given inline, a
+    /// module, standard input, or a syntax check that runs nothing.
+    no_script: &'static [&'static str],
+    /// Options whose value is the next word, not the script.
+    takes_value: &'static [&'static str],
+}
+
+const INTERPRETERS: &[Interpreter] = &[
+    Interpreter {
+        names: &["bash", "dash", "ksh", "sh", "zsh"],
+        no_script: &["-c", "-n", "-s", "--noexec"],
+        takes_value: &["-o", "+o", "-O", "+O", "--rcfile", "--init-file"],
+    },
+    Interpreter {
+        names: &["python", "python3"],
+        no_script: &["-c", "-m", "-"],
+        takes_value: &["-W", "-X", "--check-hash-based-pycs"],
+    },
+    Interpreter {
+        names: &["node"],
+        no_script: &["-e", "--eval", "-p", "--print", "-c", "--check", "-"],
+        takes_value: &[
+            "-r",
+            "--require",
+            "--import",
+            "--loader",
+            "--input-type",
+            "-C",
+            "--conditions",
+        ],
+    },
+    // `-n` and `-p` run the script in a loop over its input, so they are not listed here.
+    Interpreter {
+        names: &["perl"],
+        no_script: &["-e", "-E", "-c", "-"],
+        takes_value: &["-I", "-M", "-m"],
+    },
+    Interpreter {
+        names: &["ruby"],
+        no_script: &["-e", "-c", "-"],
+        takes_value: &["-I", "-r", "-C", "-E", "-F"],
+    },
 ];
-/// Interpreter options after which the first operand is not a file it runs: code given inline,
-/// a module, or a syntax check that runs nothing.
-const NO_SCRIPT: &[&str] = &["-c", "-e", "-m", "-n", "-p", "--check", "--eval", "--print"];
 
 /// One download the relay handed to the driver.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -184,16 +224,23 @@ fn operands(segment: &CommandSegment) -> Vec<&str> {
     let mut arguments = segment.arguments.iter().map(String::as_str);
     if OPENERS.contains(&program) {
         words.extend(arguments.filter(|word| !word.starts_with('-')));
-    } else if INTERPRETERS.contains(&program) {
-        for word in arguments.by_ref() {
-            if NO_SCRIPT.contains(&word) {
+    } else if let Some(interpreter) = INTERPRETERS
+        .iter()
+        .find(|interpreter| interpreter.names.contains(&program))
+    {
+        while let Some(word) = arguments.next() {
+            if interpreter.no_script.contains(&word) {
                 break;
+            }
+            if interpreter.takes_value.contains(&word) {
+                arguments.next();
+                continue;
             }
             if word == "--" {
                 words.extend(arguments.next());
                 break;
             }
-            if !word.starts_with('-') {
+            if !word.starts_with('-') && !word.starts_with('+') {
                 words.push(word);
                 break;
             }
@@ -215,13 +262,19 @@ pub fn segment_download(
     let mut folder = cwd.map(Path::to_path_buf);
     for segment in segments {
         if segment.executable.as_deref() == Some("cd") {
-            folder = match (segment.arguments.as_slice(), &folder) {
-                ([target], _) if Path::new(target).is_absolute() => Some(PathBuf::from(target)),
-                ([target], Some(now)) if is_plain_cd_target(target) && !target.starts_with('~') => {
-                    Some(now.join(target))
-                }
-                _ => None,
-            };
+            // A `cd` inside a pipeline runs in its own process and leaves the shell where it was.
+            let piped = segments.iter().any(|other| {
+                other.execution_context == segment.execution_context
+                    && other.pipeline_index != segment.pipeline_index
+            });
+            if !piped {
+                folder = match (segment.arguments.as_slice(), &folder) {
+                    ([target], _) if !is_plain_cd_target(target) || target.starts_with('~') => None,
+                    ([target], _) if Path::new(target).is_absolute() => Some(PathBuf::from(target)),
+                    ([target], Some(now)) => Some(now.join(target)),
+                    _ => None,
+                };
+            }
             continue;
         }
         let found = operands(segment)

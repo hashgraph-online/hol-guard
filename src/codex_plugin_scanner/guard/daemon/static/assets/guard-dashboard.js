@@ -15097,7 +15097,9 @@ function coreFiles(card) {
     direction: "sends",
     files: files.map((file) => ({
       ...split(file.name),
-      looksSensitive: file.strict === "secret_shaped" || split(file.name).looksSensitive,
+      // Core read the file and its marking is the answer; a name that only looks like a key
+      // file in the workspace is not flagged.
+      looksSensitive: file.strict === "secret_shaped",
       outside: file.strict === "outside_workspace",
       size: file.size ?? null
     })),

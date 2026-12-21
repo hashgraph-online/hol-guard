@@ -330,3 +330,15 @@ fn an_upload_path_the_hook_redacted_stays_strict() {
     let card = approval_browser_card(&envelope, "claude-code").expect("card");
     assert_eq!(card["detail"]["files"][0]["strict"], "secret_shaped");
 }
+
+#[test]
+fn a_redacted_upload_path_past_the_list_is_counted_strict() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let mut paths: Vec<String> = (0..8).map(|index| format!("notes-{index}.txt")).collect();
+    paths.push("[REDACTED]".to_owned());
+    let mut envelope = hook_envelope("browser_file_upload", json!({ "paths": paths }));
+    envelope["workspace"] = json!(workspace.path().to_string_lossy());
+    let card = approval_browser_card(&envelope, "claude-code").expect("card");
+    assert_eq!(card["detail"]["more_files"], 1);
+    assert_eq!(card["detail"]["more_strict_files"], 1);
+}

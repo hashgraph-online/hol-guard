@@ -81,6 +81,14 @@ fn an_interpreter_runs_only_its_script_and_a_syntax_check_runs_nothing() {
         assert_eq!(found(&home, &work, command), None, "{command}");
     }
     assert!(found(&home, &work, "bash -x -- setup-tool.pkg").is_some());
+    // Perl's -n runs the script over its input, and an option value is not the script.
+    for command in [
+        "perl -n setup-tool.pkg",
+        "python3 -W ignore setup-tool.pkg",
+        "bash -o pipefail setup-tool.pkg",
+    ] {
+        assert!(found(&home, &work, command).is_some(), "{command}");
+    }
 }
 
 #[test]
@@ -96,6 +104,13 @@ fn a_cd_before_the_run_moves_where_a_relative_name_is_read() {
     assert!(found(&home, &elsewhere, "cd .. && open setup-tool.pkg").is_some());
     let unknown = "cd \"$OLDPWD\" && open setup-tool.pkg";
     assert!(found(&home, &elsewhere, unknown).is_some(), "{unknown}");
+    // A `cd` in a pipeline leaves the shell where it was; an expanded absolute target is unknown.
+    for command in [
+        "cd elsewhere | cat; open setup-tool.pkg",
+        "cd \"/$BUCKET\" && open setup-tool.pkg",
+    ] {
+        assert!(found(&home, &work, command).is_some(), "{command}");
+    }
 }
 
 #[test]

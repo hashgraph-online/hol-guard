@@ -122,3 +122,25 @@ import { isLoopbackOrigin } from "./browser-site-line";
   assert(!markup.includes("Sends what looks like a key or sign-in file"), "T-BCC-87: an outside file past the list is not called a key file");
   assert(markup.includes("One of them is a key or sign-in file, or outside the workspace"), "T-BCC-87: the strict file past the list is still counted");
 }
+
+// A workspace file Core left unmarked is not called a key file, whatever its name.
+{
+  const markup = render(
+    item(
+      "browser_file_upload",
+      { paths: ["certs/server.pem"] },
+      card({
+        verb: "upload",
+        detail: {
+          element_preview: null,
+          input_kind: null,
+          input_length: null,
+          input_masked: false,
+          files: [{ name: "certs/server.pem", size: 64 }],
+        },
+      }),
+    ),
+  );
+  assert(!markup.includes("Sends what looks like a key or sign-in file"), "T-BCC-88: Core's marking decides the key-file warning");
+  assert(!markup.includes("data-browser-file-sensitive"), "T-BCC-88: an unmarked listed file is not flagged");
+}

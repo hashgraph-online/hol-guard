@@ -52,6 +52,18 @@ pub fn upload_files(
     workspace: Option<&Path>,
     home: Option<&Path>,
 ) -> UploadFiles {
+    upload_files_marking(arguments, workspace, home, |_| false)
+}
+
+/// Like [`upload_files`], with `secret` naming paths the caller already knows are secret-shaped
+/// (one the hook redacted, say), listed or counted past the list.
+#[must_use]
+pub fn upload_files_marking(
+    arguments: &Map<String, Value>,
+    workspace: Option<&Path>,
+    home: Option<&Path>,
+    secret: impl Fn(&str) -> bool,
+) -> UploadFiles {
     let workspace = workspace.map(resolved);
     let home = home.map(resolved);
     let guard_home = crate::browser_guard_origin::current_guard_home().map(|path| resolved(&path));
@@ -60,12 +72,15 @@ pub fn upload_files(
         .iter()
         .flat_map(|key| paths_of(arguments.get(*key)))
     {
-        let file = describe(
+        let mut file = describe(
             text,
             workspace.as_deref(),
             home.as_deref(),
             guard_home.as_deref(),
         );
+        if secret(text) {
+            file.strict = Some(BrowserUploadStrictV1::SecretShaped);
+        }
         if listed.files.len() < BROWSER_CARD_MAX_FILES {
             listed.files.push(file);
         } else {
