@@ -85,9 +85,7 @@ def build_presentation(result: ScanResult) -> bridge_api.CoveragePresentation | 
 _UNAVAILABLE = "Guard coverage for the detected host(s) is unavailable; no host-coverage claims were returned."
 
 
-def _static_presentation(
-    detected: list[str], hostless: bool, *, unavailable: bool
-) -> bridge_api.CoveragePresentation:
+def _static_presentation(detected: list[str], hostless: bool, *, unavailable: bool) -> bridge_api.CoveragePresentation:
     # Purely portable packages need only static setup guidance. On a selected
     # host projection failure preserve that context but never invent a claim.
     boundary = bridge_api._coverage_boundary(hostless)
