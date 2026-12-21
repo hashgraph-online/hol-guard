@@ -108,6 +108,7 @@ use operands::text_in_command_positions;
 pub(crate) use prefix::{
     behind_launcher_prefix, launcher_body, prefix_reads_a_program_file, Handover,
 };
+use quoted_angles::plain_after_heredocs;
 use redirections::without_redirections;
 pub(crate) use shapes::python_is_builtin_only;
 use shapes::{data_heredocs, without_lookups, without_plain_awk};
@@ -1101,19 +1102,6 @@ fn heredoc_after_plain_commands(text: &str) -> bool {
                 plain_after_heredocs(piece)
             }
         })
-}
-
-/// A command with its heredocs removed that moves no data, or only to
-/// literal paths.
-fn plain_after_heredocs(shell: &str) -> bool {
-    // A `>` inside double quotes is text the command receives, as in
-    // `ssh web-1 "cat > /tmp/app.py" <<'EOF'`, which writes the file on the
-    // remote host. Read as a local redirect, it blocked that upload outright
-    // with no approval left to give, while the single-quoted spelling
-    // reached review.
-    let inert = quoted_angles::with_quoted_angles_inert(shell);
-    let shell = inert.as_deref().unwrap_or(shell);
-    !moves_data(&unquoted_literal(shell)) || literal_redirects_only(shell)
 }
 
 /// A backgrounded pipeline stays out of the review floor. The pipe check
