@@ -239,6 +239,8 @@ struct Resolved {
     opened: Option<crate::browser_read_sites::OpenedSite>,
     /// The call's provider noise session, written once the call is answered with a review.
     noise: Option<crate::provider_noise_session::NoiseCall>,
+    /// What the ask ledger and the browser strip record about a browser call.
+    live: Option<crate::browser_live::call::Call>,
 }
 
 /// What one resolve does with the package request the gate found.
@@ -408,6 +410,8 @@ use flow::decide;
 use flow::evaluation_leg;
 #[path = "mcp_relay_decide_inline.rs"]
 pub(crate) mod inline;
+#[path = "mcp_relay_decide_live.rs"]
+mod live;
 #[path = "mcp_relay_decide_observe.rs"]
 mod observe;
 #[path = "mcp_relay_decide_package.rs"]

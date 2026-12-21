@@ -280,7 +280,7 @@ fn is_browser_call(name: &str, server: &str) -> bool {
 ///
 /// One process relays for one agent session, and its protocol relay decides page loads and
 /// commands beside the tool calls, so every part of the process names the same session.
-fn noise_session() -> Option<String> {
+pub(crate) fn noise_session() -> Option<String> {
     static SESSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     if let Some(session) = SESSION.get() {
         return Some(session.clone());

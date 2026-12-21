@@ -1,6 +1,7 @@
 //! Resolving a relayed call: its identity, its tool policy over the saved
 //! rows the store holds, and its package leg, all on one read snapshot.
 
+use super::live;
 use super::policy::run_policy;
 use super::{
     package_lane, package_leg, provider, store, subject, view, Admitted, Legged,
@@ -180,6 +181,7 @@ fn resolve_saved(
                 .map(str::to_owned),
             opened: opened_site(&subject)?,
             noise,
+            live: live::call(request, &subject, page_url)?,
         },
         packaged,
     ))

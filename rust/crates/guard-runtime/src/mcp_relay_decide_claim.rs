@@ -51,6 +51,7 @@
 //!   defers. The decision lookup never selects one, since the relay gives it
 //!   no bundle identities, so this only guards the claim itself.
 
+use super::live;
 use super::store::{self, STORE_NEWER, STORE_UNREADABLE};
 use super::{
     admit, ask, encode, package, package_spend, queue, resolve, settle, Answer, ClaimContext,
@@ -136,6 +137,10 @@ fn spend(
     // `claim_evidence_binding(connection, bundle=False)`.
     let binding = ClaimEvidenceBindingV1::default();
     let connection = open_for_claim(&request.guard_home)?;
+    // A stop given while the claim was held leaves the saved approval unspent.
+    if let Some(refusal) = live::refusal(&context.request, Some(&connection))? {
+        return Ok(live::answer(&context.request, refusal));
+    }
     let now = store::utc_now().ok_or(CLAIM_STORE)?;
     let decisions = [Value::Object(pending.clone())];
     let mut refused = None;
@@ -163,7 +168,11 @@ fn spend(
                 append,
             } = *requeue;
             let routed = prepared.write(&context.request)?;
-            settle(&context.request, &fresh, routed, Some(append), policy_store)
+            let answer = settle(&context.request, &fresh, routed, Some(append), policy_store);
+            if let (Ok(_), Some(live)) = (&answer, fresh.live.as_ref()) {
+                live.asked();
+            }
+            answer
         }
         Ok(None) => Err(refused.unwrap_or(CLAIM_DECLINED)),
         Err(_) => Err(CLAIM_STORE),

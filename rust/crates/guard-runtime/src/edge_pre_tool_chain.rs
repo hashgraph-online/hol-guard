@@ -87,6 +87,7 @@ pub(super) fn evaluate_pre_tool_chain(
         evaluated,
         runtime_risk::apply_to_envelope,
     );
+    let evaluated = crate::browser_live::hook::apply_to_envelope(envelope, harness, evaluated);
     let evaluated = crate::policy_enforcement::deferred_prompt_review(evaluated);
     Ok(evaluated)
 }

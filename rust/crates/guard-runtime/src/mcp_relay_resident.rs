@@ -428,7 +428,7 @@ mod python_wire;
 #[path = "mcp_relay_resident_report.rs"]
 mod report;
 #[path = "mcp_relay_resident_request.rs"]
-mod request;
+pub(crate) mod request;
 use authority::committed;
 #[cfg(test)]
 use authority::{prepare, reply, Reply};

@@ -14,6 +14,15 @@ impl Resolved {
             noise.commit();
         }
     }
+
+    /// Counts this call's card in its session's ask ledger (BPN-T068), once the
+    /// card is the call's answer. A review `safe-alternative` files silently
+    /// asks nobody, so it is not counted.
+    fn count_ask(&self) {
+        if let Some(live) = self.live.as_ref() {
+            live.asked();
+        }
+    }
 }
 
 /// The evaluation leg of a package call, when this decide is one.
@@ -111,6 +120,9 @@ fn decide_once(
     let written = store::write_audit(&request.guard_home, &audit);
     let (mut resolved, legged) = resolved?;
     written?;
+    if let Some(refusal) = live::refusal(request, connection.as_deref())? {
+        return live::refuse(request, &mut resolved, refusal, policy_store);
+    }
     if let Some(unpaged) = unpaged {
         match page::check(request, unpaged?.0) {
             page::Checked::Keep => {}
@@ -171,6 +183,7 @@ fn decide_once(
         if let Some(answer) = answer {
             if answer.is_ok() {
                 resolved.count_review();
+                resolved.count_ask();
             }
             return answer;
         }
@@ -219,6 +232,13 @@ fn decide_once(
     // is raised: both passes then read the same session count, so the second
     // pass raises the review the user answered and a denial still blocks.
     let prompted = request.inline.answer.is_some();
+    // BPN-T069: an ask past the cap pauses the session instead of raising one
+    // more card. An ask already answered inline was within it.
+    if asks && !prompted && matches!(routed, Routed::Elicit | Routed::Queue { .. }) {
+        if let Some(refusal) = live::over_cap(request, &resolved) {
+            return live::refuse(request, &mut resolved, refusal, policy_store);
+        }
+    }
     let answer = match routed {
         Routed::Claim {
             source,
@@ -319,6 +339,9 @@ fn decide_once(
             // below, once.
             if answer.is_ok() && !prompted {
                 resolved.count_review();
+                if asks {
+                    resolved.count_ask();
+                }
             }
             answer
         }
@@ -326,6 +349,7 @@ fn decide_once(
     };
     if prompted && answer.is_ok() {
         resolved.count_review();
+        resolved.count_ask();
     }
     answer
 }

@@ -2033,7 +2033,15 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
           </div>
         )}
 
-        {activeTab === "browser" && <BrowserSettings />}
+        {activeTab === "browser" && (
+          <BrowserSettings
+            askLimit={{
+              value: draft.browser_ask_cap,
+              locked: lockedSetting(draft, "browser_ask_cap"),
+              onChange: handleNumberChange("browser_ask_cap"),
+            }}
+          />
+        )}
 
         {activeTab === "cloud-actions" && <CloudActionsSettings />}
         {activeTab === "experimental" && (

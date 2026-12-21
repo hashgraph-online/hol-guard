@@ -256,7 +256,9 @@ pub(crate) fn run(argv: &[String]) -> i32 {
         listen_port: options.listen_port,
         upstream_header: None,
     }) {
-        Ok(relay) => relay,
+        Ok(relay) => relay.stopped_when(crate::browser_live::relay::stop_check(
+            options.guard_home.clone(),
+        )),
         Err(error) => return fail(&format!("cannot listen: {error}"), 1),
     };
     // The endpoint carries the capability: printed once, here, and never logged.

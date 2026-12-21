@@ -14,15 +14,17 @@ import { browserErrorMessage, browserHeroSummary, siteSections, type BrowserArea
 import { ConnectionsSection } from "./browser-area-connections-section";
 import { AskAgainStatus, ExpiredAsksSection, useAskAgain } from "./browser-area-asks";
 import { GrantsSection, SessionsSection } from "./browser-area-live-sections";
+import { LiveStripSection, useLiveStrip } from "./browser-area-live-strip";
 import { SitesSection } from "./browser-area-site-sections";
 
 type Load = { kind: "loading" } | { kind: "error"; code: string } | { kind: "ready"; data: BrowserAreaData };
 
 /**
- * The Browser page of the Protection Center, for daily use: live sessions and their profile
- * posture, live grants, and what Guard remembers per site. Setup (providers, driver profiles) is
- * in Settings > Browser. Every change goes through a daemon preview and a one-use proof; the
- * density only changes what is shown.
+ * The Browser page of the Protection Center, for daily use: live activity with Pause and Stop,
+ * sessions and their profile posture, live grants, and what Guard remembers per site. Setup
+ * (providers, driver profiles, the ask limit) is in Settings > Browser. Pause, Continue and Stop
+ * act at once; every other change goes through a daemon preview and a one-use proof. The density
+ * only changes what is shown.
  */
 export function BrowserAreaWorkspace() {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
@@ -31,6 +33,7 @@ export function BrowserAreaWorkspace() {
   const reload = useCallback(() => setAttempt((value) => value + 1), []);
   const change = useBrowserChange(reload);
   const asks = useAskAgain(reload);
+  const strip = useLiveStrip(reload);
 
   useEffect(() => {
     let live = true;
@@ -45,6 +48,7 @@ export function BrowserAreaWorkspace() {
 
   const { start } = change;
   const onChange = useCallback((request: ChangeRequest) => void start(request), [start]);
+  const live = <LiveStripSection state={strip} busy={change.busy} onChange={onChange} />;
 
   return (
     <div className="w-full space-y-6" data-testid="browser-area-workspace">
@@ -68,7 +72,10 @@ export function BrowserAreaWorkspace() {
       {load.kind === "loading" ? (
         <ExtensionsLoadingState label="Loading browser protection" />
       ) : load.kind === "error" ? (
-        <ExtensionsLoadError title="Guard could not load browser protection" detail={browserErrorMessage(load.code)} reference={load.code} onRetry={reload} />
+        <>
+          <ExtensionsLoadError title="Guard could not load browser protection" detail={browserErrorMessage(load.code)} reference={load.code} onRetry={reload} />
+          {live}
+        </>
       ) : (
         <>
           <BrowserHero summary={browserHeroSummary(load.data)} />
@@ -76,6 +83,7 @@ export function BrowserAreaWorkspace() {
             <DensityControl density={density} onSelect={setDensity} />
           </div>
           <div className="space-y-10">
+            {live}
             <SessionsSection sessions={load.data.sessions} density={density} />
             <ConnectionsSection
               connections={load.data.connections}

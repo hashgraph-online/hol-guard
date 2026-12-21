@@ -4,7 +4,7 @@
 use std::io;
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use crate::capability::{Capability, Route};
@@ -19,6 +19,7 @@ use crate::http;
 use crate::page_gate::{Gated, PageGate};
 use crate::peer;
 use crate::pump::Pump;
+use crate::stop::{StopCheck, StopWatch};
 use crate::targets::Tracker;
 use crate::upstream::{StartedBrowser, Upstream, STARTED_BROWSER_PATH};
 
@@ -90,6 +91,14 @@ struct Shared {
     local: SocketAddr,
     active: AtomicBool,
     handlers: AtomicUsize,
+    stop: OnceLock<Arc<StopCheck>>,
+}
+
+impl Shared {
+    /// Whether the user stopped the session this relay serves.
+    fn stopped(&self) -> bool {
+        self.stop.get().is_some_and(|stopped| stopped())
+    }
 }
 
 impl Relay {
@@ -118,11 +127,19 @@ impl Relay {
             local,
             active: AtomicBool::new(false),
             handlers: AtomicUsize::new(0),
+            stop: OnceLock::new(),
         };
         Ok(Self {
             listener,
             shared: Arc::new(shared),
         })
+    }
+
+    /// Refuses every connection while `stopped` answers true, and closes an open one soon after it
+    /// first does.
+    pub fn stopped_when(self, stopped: Arc<StopCheck>) -> Self {
+        let _ = self.shared.stop.set(stopped);
+        self
     }
 
     /// The listening address.
@@ -191,6 +208,7 @@ fn handle(shared: &Shared, mut stream: TcpStream, decider: &Arc<DeciderFactory>)
     };
     match request {
         (Request::Get { path }, _) => match shared.capability.route(&path) {
+            Some(_) if shared.stopped() => http::status(&mut stream, 403, "Forbidden"),
             Some(Route::Version) => {
                 discovery(shared, &mut stream, DiscoveryKind::Version, "/json/version")
             }
@@ -202,6 +220,9 @@ fn handle(shared: &Shared, mut stream: TcpStream, decider: &Arc<DeciderFactory>)
             let Some(Route::Socket(path)) = shared.capability.route(&upgrade.path) else {
                 return http::status(&mut stream, 404, "Not Found");
             };
+            if shared.stopped() {
+                return http::status(&mut stream, 403, "Forbidden");
+            }
             if let Browser::Running(config) = &shared.browser {
                 if !browser_socket_allowed(&config.upstream, path) {
                     return http::status(&mut stream, 403, "Forbidden");
@@ -297,6 +318,14 @@ fn relay(
         upstream_leftover,
         tracker,
         downloads,
+    };
+    // Held until the connection ends. Without its watch, a stop could not close the connection.
+    let _watch = match shared.stop.get() {
+        Some(stopped) => match StopWatch::start(stopped.clone(), [&pump.client, &pump.upstream]) {
+            Ok(watch) => Some(watch),
+            Err(_) => return,
+        },
+        None => None,
     };
     match gate {
         Some(gate) => {
