@@ -29,7 +29,7 @@ mod session {
 
     use crate::guard_config_load::approval_wait_timeout_seconds;
     use crate::mcp_relay_args::parse;
-    use crate::mcp_relay_box_failure::{launch_refused, start_failure, Shared, BOX_REFUSED};
+    use crate::mcp_relay_box_failure::{launch_refused, Shared, BOX_REFUSED};
     use crate::mcp_relay_browser_managed::manage;
     use crate::mcp_relay_core::{
         child_response_timeout, inline_approval_timeout, ChildLink, Relay, RelayExit,
@@ -81,6 +81,14 @@ mod session {
             Ok(launch) => launch,
             Err(reason) => return fail(&reason, 1),
         };
+        // Refuse the unverified boxed route before managed browser setup or
+        // daemon warming creates additional processes or authority state.
+        if let Err(reason) = crate::mcp_relay_box::argv(&args, &launch) {
+            if reason == BOX_REFUSED {
+                return refuse_unboxed_start(&args);
+            }
+            return fail(&reason, 1);
+        }
         // Only the spawned arguments change; the identity above keeps the configured ones.
         let managed = match manage(&args, &mut launch, &inherited, &cwd) {
             Ok(managed) => managed,
@@ -116,25 +124,14 @@ mod session {
         };
         let timeout = child_response_timeout(configured);
         let inline_timeout = inline_approval_timeout(configured);
-        let host = Shared::new(host);
-        let mut relay = Relay::new(child, host.clone(), authority, timeout, inline_timeout);
+        let mut relay = Relay::new(child, host, authority, timeout, inline_timeout);
         let outcome = relay.serve();
         let mut child = relay.into_child();
         match outcome {
             Ok(RelayExit::HostClosed | RelayExit::TimedOut) => child.shutdown(),
             Err(reason) => {
-                // A boxed server that ended is reported to the client by name,
-                // with the way to start it outside the box (GSR-T065).
-                let ended = child.boxed_exit();
                 child.quarantine();
-                match ended {
-                    Some(code) => {
-                        let message = start_failure(&args.server_name, args.harness, code);
-                        fail(&message, 1);
-                        host.refuse_all(&message)
-                    }
-                    None => fail(&reason, 1),
-                }
+                fail(&reason, 1)
             }
         }
     }

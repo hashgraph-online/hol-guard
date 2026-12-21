@@ -40,23 +40,23 @@ fn request(id: i64, method: &str) -> Value {
 
 #[test]
 fn the_message_names_the_server_the_reason_and_the_recovery() {
-    let message = start_failure("files", "codex", 126);
+    let message = launch_refused("files", "codex");
     assert!(message.contains("'files'"), "{message}");
     assert!(
         message.contains("the workspace sandbox could not start it"),
         "{message}"
     );
-    assert!(message.contains("exit code 126"), "{message}");
     assert!(
-        message.contains("hol-guard sandbox entry off --harness codex"),
+        message.contains("final launch identity and call settlement are not yet verified"),
         "{message}"
     );
+    assert!(!message.contains("sandbox entry off"), "{message}");
 }
 
 #[test]
 fn a_server_name_cannot_carry_control_characters_or_run_long() {
     let name = format!("files\u{1b}[2J\n{}", "x".repeat(200));
-    let message = start_failure(&name, "codex", 1);
+    let message = launch_refused(&name, "codex");
     assert!(!message.chars().any(char::is_control), "{message:?}");
     assert!(message.len() < 500, "{} bytes", message.len());
 }
@@ -67,7 +67,7 @@ fn the_request_the_relay_was_serving_gets_the_reason_not_silence() {
     let (host, sent) = FakeHost::with(vec![request(7, "initialize"), request(8, "tools/list")]);
     let mut shared = Shared::new(host);
     assert!(matches!(shared.next(None), HostRead::Message(..)));
-    let message = start_failure("files", "codex", 126);
+    let message = launch_refused("files", "codex");
     assert_eq!(shared.refuse_all(&message), 1);
     let sent = sent.borrow();
     let ids: Vec<i64> = sent
@@ -104,10 +104,10 @@ fn notifications_get_no_reply() {
 }
 
 #[test]
-fn a_refused_launch_names_the_server_and_the_recovery_without_running_it_unboxed() {
+fn a_refused_launch_names_the_server_and_does_not_offer_unboxed_fallback() {
     let message = launch_refused("files", "codex");
     assert!(message.contains("MCP server 'files' did not start"));
     assert!(message.contains("sandbox could not start it"));
     assert!(message.contains("not run outside the sandbox"));
-    assert!(message.contains("hol-guard sandbox entry off --harness codex"));
+    assert!(!message.contains("sandbox entry off"));
 }

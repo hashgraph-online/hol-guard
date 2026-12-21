@@ -23,7 +23,6 @@ use guard_command::mcp_stdio_session::{LiveMcpSession, QuietEdge, SessionEvent};
 use serde_json::Value;
 
 use crate::mcp_relay_args::RelayArgs;
-use crate::mcp_relay_box_failure::BOX_REFUSED;
 use crate::mcp_relay_core::{ChildEof, ChildLink, Quiet};
 
 const ORIGIN_HARNESS_ENV: &str = "HOL_GUARD_ORIGIN_HARNESS";
@@ -33,8 +32,6 @@ const IDENTITY_CHANGED: &str =
 /// How long a child may take to exit after its input closes.
 const EXIT_GRACE: Duration = Duration::from_secs(5);
 const EXIT_POLL: Duration = Duration::from_millis(25);
-/// How long a boxed server whose output closed may take to report its exit.
-const BOXED_EXIT_WAIT: Duration = Duration::from_secs(1);
 
 /// A verified launch, ready to spawn.
 #[derive(Debug, Clone, PartialEq)]
@@ -156,39 +153,17 @@ pub(crate) fn spawn(args: &RelayArgs, launch: &Launch) -> Result<LiveChild, Stri
         .get("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from);
-    // The server's own command, or the box launcher around it (GSR-T065).
+    // Recheck eligibility immediately before launch. The only admitted argv
+    // is the original guarded server; an eligible box route is refused.
     let argv = crate::mcp_relay_box::argv(args, launch)?;
-    let boxed = argv != launch.argv;
-    // The box launcher runs in the host before the box exists, so a loader
-    // variable from the server's configuration must not reach it.
-    let launcher_env;
-    let env = if boxed {
-        launcher_env = crate::mcp_relay_box::launcher_environment(&launch.child_env);
-        &launcher_env
-    } else {
-        &launch.child_env
-    };
     let (session, process) = LiveMcpSession::spawn(
         &argv,
-        Some(env),
+        Some(&launch.child_env),
         home.as_deref(),
         Some(&launch.cwd),
         Arc::new(AtomicBool::new(false)),
-    )
-    // A server that was to run in the box and could not start there is
-    // reported by name, never started outside the box instead.
-    .map_err(|reason| {
-        if boxed {
-            BOX_REFUSED.to_owned()
-        } else {
-            reason
-        }
-    })?;
-    let mut child = LiveChild {
-        session,
-        process,
-        boxed,
-    };
+    )?;
+    let mut child = LiveChild { session, process };
     if !identity_still_matches(args, launch) {
         child.quarantine();
         return Err(IDENTITY_CHANGED.to_owned());
@@ -200,8 +175,6 @@ pub(crate) fn spawn(args: &RelayArgs, launch: &Launch) -> Result<LiveChild, Stri
 pub(crate) struct LiveChild {
     session: LiveMcpSession,
     process: Child,
-    /// The server runs inside the workspace box (GSR-T065).
-    boxed: bool,
 }
 
 /// `int(process.returncode or 0)` as the Python CLI's exit status.
@@ -220,23 +193,6 @@ pub(crate) fn exit_code(status: ExitStatus) -> i32 {
 }
 
 impl LiveChild {
-    /// The exit code of a boxed server that has ended, waiting briefly for a
-    /// server whose output closed just before it exits. `None` for a server
-    /// outside the box, or one still running.
-    pub(crate) fn boxed_exit(&mut self) -> Option<i32> {
-        if !self.boxed {
-            return None;
-        }
-        let deadline = Instant::now() + BOXED_EXIT_WAIT;
-        loop {
-            match self.process.try_wait() {
-                Ok(Some(status)) => return Some(exit_code(status)),
-                Ok(None) if Instant::now() < deadline => std::thread::sleep(EXIT_POLL),
-                Ok(None) | Err(_) => return None,
-            }
-        }
-    }
-
     /// Close the child's input, give it `EXIT_GRACE` to exit, then stop it.
     /// Returns the relay's exit status.
     pub(crate) fn shutdown(mut self) -> i32 {

@@ -110,42 +110,18 @@ tier. None of them is a Gauntlet case, so none adds a baseline pin.
 The most repeated tool was reviewed 10 times, then 6, 3, 2, 2, 1 and 1. This is not a friction
 family, and Always allow already binds the arguments, so the review does not repeat for the same call.
 
-Built: a locally configured stdio MCP server runs in the workspace box. The relay starts it through
-the `sandbox envelope` launcher the harness session envelope already uses, with the verified server
-command after `--`, when all of these hold: contained entry is on for the server's harness, the box
-is available (Linux with the box), the server starts in its workspace, the workspace is not the
-home folder or the Guard home, the workspace is a plain checkout rather than a linked worktree, and
-the server's executable sits under the system roots or the workspace, the only places the box
-mounts. A server installed anywhere else (a version manager in the home folder, say) starts as it
-did before, because boxing it would need a new mount. Nothing is added for the server. It gets the workspace as its writable root, the
-network only through the egress broker and no home folder or credential file, and the environment
-variables its own configuration declares (`--pass-env`, one per declared name that has a value;
-Guard's own variables are refused). No root, route or credential is granted for it.
+**Boxed MCP support is held.** A local stdio server that would qualify for the workspace box
+(local transport, Linux, contained entry on, available box, plain workspace at the working
+directory, verified executable under a mounted system or workspace root) is refused before the
+server or its managed browser starts. It does not fall back to starting unboxed. The existing
+guarded relay remains unchanged for launches outside that eligibility set. The client gets a
+named error rather than silence.
 
-Everything else is unchanged. The relay decides every tool call before it reaches the server, so a
-remote tool keeps its first-use review and no approval binding widens. Where the box is not
-available (Windows, Linux without the box, macOS outside the strict provider) or contained entry is
-off, which is every harness until a person turns it on, the server starts exactly as before.
-Harnesses outside the contained entry list start as before too. Tests cover the gate truth table,
-the launcher argv, the declared-environment filter, a remote server never being boxed, the
-unchanged launch with contained entry off, the reachable-executable and linked-worktree checks, and
-the launcher's `--pass-env` parsing in both providers.
-
-**A boxed server that does not start is never a dead connector.** The box has no home folder, so a
-server that needs one can end before it answers. When a boxed server ends, the relay answers the
-client's pending request, and every later one, with an error that names the server, says the
-workspace sandbox could not start it, gives its exit code and gives the recovery action: run
-`hol-guard sandbox entry off --harness NAME` to start it outside the sandbox, then restart the
-harness. Nothing is widened to make the server start, and the person decides whether to turn the
-box off. Tests cover the message, a server name with control characters, the pending request
-getting the reason, no request answered twice, and notifications getting no reply.
-
-**A server that qualified for the box never falls back to running outside it.** Eligibility is
-decided first: local transport, Linux, contained entry on, a box available, a workspace
-at the working directory, and an executable the box can reach. Once a server qualifies, if the box
-launch cannot be built (for example the runtime path is not text) or cannot be started, the server
-is not spawned. The client gets the same named error with the recovery action. Loader variables
-(`LD_*`, `DYLD_*`) from the server configuration reach neither the launcher nor the box.
+The envelope must establish final executable identity at the actual namespace execution, keep
+server-declared environment values separate from host launcher control, and provide a trusted
+per-call overlay settlement receipt before returning success. The session's timed and final syncs
+do not provide those guarantees for arbitrary MCP stdio servers. No new root, route, credential,
+or approval binding is granted. Tests hold the eligible-refusal and unchanged-ineligible routes.
 
 The repeat-review count is recorded and is below the friction-family level, so no further change
 follows from it.
