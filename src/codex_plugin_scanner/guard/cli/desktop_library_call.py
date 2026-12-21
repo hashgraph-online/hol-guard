@@ -37,6 +37,8 @@ _EVIDENCE_SUBMISSION = re.compile(
 )
 # How many resident calls may run at once; the rest wait in order for a worker.
 _RESIDENT_CALL_LIMIT = 32
+# Count admitted, queued and currently delivering callback batches together.
+_DELIVERY_LIMIT = 1024
 # Call bytes read but not yet started. Past this the read loop waits for the
 # workers, so a pool that stops making progress cannot grow the queue without
 # bound; the daemon bounds its own side and replaces a process that stalls.
@@ -188,30 +190,65 @@ def serve_lines(guard_home: Path, read_line: Callable[[], bytes], write: Callabl
     calls: queue.SimpleQueue[tuple[bytes, float | None] | None] = queue.SimpleQueue()
     workers: list[threading.Thread] = []
 
-    deliveries: queue.Queue[tuple[threading.Event, list[Callable[[], None]]] | None] = queue.Queue(maxsize=1024)
+    deliveries: queue.SimpleQueue[tuple[threading.Event, list[Callable[[], None]]] | None] = queue.SimpleQueue()
+    slots = threading.BoundedSemaphore(_DELIVERY_LIMIT)
+    drain_lock = threading.Lock()
+
+    def _report_failure(event: str, error: BaseException) -> None:
+        try:
+            from ..runtime_health.background_diagnostics import failure_detail, record_background_event
+
+            record_background_event(event, failure_detail(error))
+        except BaseException:
+            pass
+
+    def _report_delivery_failure(event: str, detail: str) -> None:
+        try:
+            from ..runtime_health.background_diagnostics import record_background_event
+
+            record_background_event(event, detail)
+        except BaseException:
+            pass
 
     def _drain() -> None:
         while (batch := deliveries.get()) is not None:
             ready, actions = batch
-            ready.wait()
-            _deliver_pending(actions)
+            try:
+                ready.wait()
+                for submit in actions:
+                    try:
+                        submit()
+                    except BaseException:
+                        # One failed callback must not strand this batch or later replies.
+                        _report_delivery_failure("library_delivery_failed", "callback_failed")
+            finally:
+                actions.clear()
+                slots.release()
 
     drain: threading.Thread | None = None
 
-    def _reserve(actions: list[Callable[[], None]], ready: threading.Event) -> str | None:
+    def _admit() -> bool:
         nonlocal drain
-        if actions:
-            try:
+        if not slots.acquire(blocking=False):
+            return False
+        try:
+            with drain_lock:
                 if drain is None:
-                    worker = threading.Thread(target=_drain, daemon=True)
+                    worker = threading.Thread(target=_drain, name="guard-library-delivery", daemon=True)
                     worker.start()
                     drain = worker
-                deliveries.put_nowait((ready, actions))
-            except queue.Full:
-                return "queue_full"
-            except RuntimeError:
-                return "drain_unavailable"
-        return None
+        except RuntimeError:
+            slots.release()
+            _report_delivery_failure("library_delivery_unavailable", "drain_start_failed")
+            return False
+        return True
+
+    def _failure_reply(request: bytes) -> None:
+        try:
+            with write_lock:
+                write(_worker_failure_line(request))
+        except BaseException:
+            pass
 
     def _work() -> None:
         while True:
@@ -222,47 +259,48 @@ def serve_lines(guard_home: Path, read_line: Callable[[], bytes], write: Callabl
             _taken(len(request))
             if expires_at is not None and time.monotonic() >= expires_at:
                 continue
+            # Reserve before the handler can produce effects. Every call gets one
+            # slot because the callback context is available to every handler.
+            if not _admit():
+                if expires_at is None or time.monotonic() < expires_at:
+                    _failure_reply(request)
+                continue
+            if expires_at is not None and time.monotonic() >= expires_at:
+                slots.release()
+                continue
             pending: list[Callable[[], None]] = []
             ready = threading.Event()
             reserved = False
-            dropped = None
             reply_context = AFTER_LIBRARY_REPLY.set(pending)
             token = LIBRARY_CALL_DEADLINE.set(expires_at)
             try:
-                line = answer_line(guard_home, request)
+                line = None
+                try:
+                    line = answer_line(guard_home, request)
+                except OSError:
+                    pass
+                except BaseException as error:
+                    _report_failure("library_worker_failed", error)
+                    line = _worker_failure_line(request)
                 with write_lock:
-                    dropped = _reserve(pending, ready)
-                    reserved = True
-                    write(line)
+                    if pending:
+                        # Each queued batch already owns a slot; no capacity wait
+                        # under the reply lock, and queue order is reply-attempt order.
+                        deliveries.put((ready, pending))
+                        reserved = True
+                    if line is not None:
+                        write(line)
             except OSError:
                 pass
             except BaseException as error:
-                try:
-                    from ..runtime_health.background_diagnostics import failure_detail, record_background_event
-
-                    record_background_event("library_worker_failed", failure_detail(error))
-                except BaseException:
-                    pass
-                try:
-                    with write_lock:
-                        write(_worker_failure_line(request))
-                except BaseException:
-                    pass
+                _report_failure("library_worker_failed", error)
+                _failure_reply(request)
             finally:
                 LIBRARY_CALL_DEADLINE.reset(token)
                 AFTER_LIBRARY_REPLY.reset(reply_context)
-                if not reserved and pending:
-                    with write_lock:
-                        dropped = _reserve(pending, ready)
+                if not reserved:
+                    slots.release()
                 ready.set()
-                if dropped is not None:
-                    # Inline delivery could overtake an earlier reply. Report the gap
-                    # after releasing the output lock, without copying request data.
-                    from ..runtime_health.background_diagnostics import record_background_event
-
-                    count = len(pending)
-                    pending.clear()
-                    record_background_event("library_delivery_dropped", f"reason={dropped} callbacks={count}")
 
     def _taken(size: int) -> None:
         nonlocal queued_bytes
