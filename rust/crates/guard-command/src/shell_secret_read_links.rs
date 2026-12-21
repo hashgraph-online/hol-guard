@@ -42,7 +42,7 @@ const SKIPPED: [&str; 6] = [
     "__pycache__",
 ];
 /// Credential folders under the home folder, searched two levels deep.
-const HOME_STORES: [&str; 7] = [
+const HOME_STORES: &[&str] = &[
     ".ssh",
     ".aws",
     ".config/gh",
@@ -50,15 +50,36 @@ const HOME_STORES: [&str; 7] = [
     ".kube",
     ".gnupg",
     ".azure",
+    ".config/gcloud",
+    ".password-store",
+    ".git-credential-cache",
+    ".cache/git/credential",
 ];
-/// Credential files directly in the home folder.
-const HOME_FILES: [&str; 6] = [
+/// Credential files at fixed places under the home folder: every fixed
+/// location the read classifier names outside the stores above. A file in a
+/// skipped package tree is not held to the name count, so these are the
+/// names that cover it; a credential known only by its own file name
+/// elsewhere under the home folder is not searched for.
+const HOME_FILES: &[&str] = &[
     ".netrc",
     ".git-credentials",
     ".npmrc",
     ".pypirc",
     ".env",
     ".pgpass",
+    ".codex/auth.json",
+    ".cargo/credentials",
+    ".cargo/credentials.toml",
+    ".gem/credentials",
+    ".m2/settings.xml",
+    ".gradle/gradle.properties",
+    ".composer/auth.json",
+    ".config/composer/auth.json",
+    ".pip/pip.conf",
+    ".config/pip/pip.conf",
+    ".config/git/credentials",
+    ".config/containers/auth.json",
+    ".nuget/NuGet/NuGet.Config",
 ];
 
 /// The search ran out of budget, or finished without reaching every name of

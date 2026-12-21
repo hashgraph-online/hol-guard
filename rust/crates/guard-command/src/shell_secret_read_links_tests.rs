@@ -73,6 +73,24 @@ fn a_linked_package_file_stays_an_ordinary_read() {
     );
 }
 
+/// A file in a package tree is not held to the name count, so a home
+/// credential at a fixed place is looked up by name.
+#[test]
+fn a_package_file_linked_to_a_home_credential_is_a_secret_read() {
+    let (workspace, home) = workspace();
+    for credential in [".cargo/credentials.toml", ".codex/auth.json"] {
+        let source = home.path().join(credential);
+        fs::create_dir_all(source.parent().unwrap()).unwrap();
+        fs::write(&source, "synthetic\n").unwrap();
+        let modules = workspace.path().join("node_modules/pkg");
+        fs::create_dir_all(&modules).unwrap();
+        let link = modules.join(format!("linked-{}", credential.len()));
+        fs::hard_link(&source, &link).unwrap();
+        let found = linked_secret_name(&resolved(&link), Some(workspace.path()), Some(home.path()));
+        assert!(found.unwrap().is_some(), "{credential}");
+    }
+}
+
 /// The search skips package trees, so it cannot see a credential name
 /// there; a workspace file with a name the search never reached is not
 /// proven ordinary.
