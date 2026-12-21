@@ -94,13 +94,30 @@ fed by file system events (a new watcher per platform).
   window of a run, not re-issues by the agent. The friction report no longer counts a receipt
   inside a contained run's window; a regression test fails on the parent.
 - GSR-T039. The "not runnable" class is exit 126 or 127. The five recorded runs are all 126 from
-  a contained run on a workspace profile, two with an executable-denial record. The stored record keeps no
-  message, so the cause of each is not attributable from it. The likely cause is an executable the
-  box would not run; the Linux launcher and the lane now record the refused step and a cause
-  code, so the next recorded runs name it. No mapping to a sentence was added without that data.
-- GSR-T037 (pseudo-terminal) and T038 (root suggestions): not started. Each is a new user-facing
-  capability, not a fix to an existing failure. They stay open.
-- GSR-T033 and T105: need a live lane to settle. They stay open with the causes above.
+  a contained run on a workspace profile, two with an executable-denial record. The stored record
+  keeps no message, so the cause of those five is not attributable. The sink's authorization
+  refusal, which most of the class passes through, now carries its own cause code (below), and a
+  failed run prints one plain sentence for each: what happened and what to do.
+- Refusal sites (GSR-T039, and the Bun `contained_run_authorization_failed` entries). One reason
+  code was raised from twenty places in the sink. Each now names its site with a fixed identifier
+  (`Failure::unauthorized_at`), stored on the `contained_run_failed` event as `cause` (joined to
+  the authority ask's own cause when it has one) and printed as a `Cause:` line that the lane
+  reads. The table in `contained_workspace_sink_causes.rs` holds a sentence for every site, and a
+  test fails when a site has none. The three Bun known-gap entries stay until a lane run shows
+  which site Bun reaches.
+- GSR-T038. After a failed contained run, the sink already asked the resident for one Allow once /
+  Always allow review per folder the command named, skipping folders already decided and never
+  admitting a protected location. The failed run now also tells the agent one sentence naming the
+  folder (up to three, then a count) and the two choices; a unit test holds the exact text.
+- GSR-T037. A command whose program needs a terminal (`tty`, `stty`, `tput`, `script`,
+  `unbuffer`, or `ssh`, `docker`, `podman`, `kubectl` run or exec with `-t`) gets a new
+  pseudo-terminal pair for the run. The sandboxed command holds the slave as its three streams;
+  the sink copies the master into the run's output capture, so replay, shaping and the denial
+  check are unchanged. It is never the user's terminal, nothing is written to the master, and a
+  host that cannot make a pair runs the command as before. On macOS the profile may deny the
+  terminal ioctls, in which case the command sees no terminal, as before; the lane proves it.
+- GSR-T033 is left to the release-gate lane run, which installs the tools and decides the 13
+  entries. T105's three probes need a live lane and stay open.
 
 ## Windows (GSR-T100 to T103)
 

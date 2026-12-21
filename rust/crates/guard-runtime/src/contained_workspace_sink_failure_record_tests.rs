@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::run_with;
+use super::{run_with, Diagnosis, Failure};
 use crate::hook_direct::contained::request::{
     REQUEST_DIRECTORY_PREFIX, REQUEST_FILE_NAME, REQUEST_SCHEMA,
 };
@@ -93,6 +93,8 @@ fn a_failure_before_the_request_is_read_is_still_recorded() {
     assert_eq!(body["reason_code"], "contained_run_authorization_failed");
     assert_eq!(body["exit_code"], 126);
     assert!(body.get("payload").is_none());
+    // The one shared reason code still says which refusal site raised it.
+    assert_eq!(body["diagnosis"]["cause"], "workspace_not_a_folder");
     // The resident did not take it, so it waits for the writer.
     let mut saved = Vec::new();
     spool::drain(guard_home.path(), |failure| {
@@ -104,6 +106,26 @@ fn a_failure_before_the_request_is_read_is_still_recorded() {
     };
     assert_eq!(failure.reason_code, "contained_run_authorization_failed");
     assert_eq!(failure.kind, "unauthorized");
+    assert_eq!(
+        failure.diagnosis.cause.as_deref(),
+        Some("workspace_not_a_folder")
+    );
+}
+
+#[test]
+fn a_site_goes_ahead_of_the_authority_ask_cause_and_names_no_path() {
+    let mut diagnosis = Diagnosis::default();
+    super::name_the_site(&mut diagnosis, &Failure::unauthorized_at("first_authorize"));
+    assert_eq!(diagnosis.cause.as_deref(), Some("first_authorize"));
+    super::name_the_site(&mut diagnosis, &Failure::unauthorized_at("cd_authorize"));
+    assert_eq!(
+        diagnosis.cause.as_deref(),
+        Some("cd_authorize:first_authorize")
+    );
+    let mut untouched = Diagnosis::default();
+    super::name_the_site(&mut untouched, &Failure::unauthorized());
+    assert!(untouched.is_empty());
+    assert!(Failure::unauthorized_at("x") == Failure::unauthorized());
 }
 
 #[test]

@@ -198,6 +198,17 @@ def test_sink_reason_keeps_a_short_sentence_only_when_it_names_no_path() -> None
     assert scripted_agent.sink_reason("rewritten", 126, pathy) == "node_test_restricted_invalid_command"
 
 
+def test_sink_reason_names_the_refusal_site_of_a_shared_authorization_code() -> None:
+    output = (
+        b"contained_run_authorization_failed: Guard could not authorize the remaining contained command.\n"
+        b"Cause: peeled_no_receipt\n"
+        b"The command inside the wrapper was not reviewed; run it on its own.\n"
+    )
+    assert (
+        scripted_agent.sink_reason("rewritten", 126, output) == "contained_run_authorization_failed (peeled_no_receipt)"
+    )
+
+
 def test_the_lane_keeps_the_sink_reason_of_each_recorded_command(tmp_path: Path) -> None:
     rows = [
         {

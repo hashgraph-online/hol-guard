@@ -112,6 +112,7 @@ pub(super) fn run_with(args: &[String], send: impl FnOnce(&Path, &[u8], Instant)
         }
     }
     let occurred_at = Timestamp::now_utc().isoformat();
+    name_the_site(&mut seen.diagnosis, &failure);
     seen.failure_id = new_failure_id();
     let state_base = arguments.guard_home.join(STATE_DIRECTORY);
     let recorded = request(&arguments, &seen, &failure)
@@ -171,11 +172,28 @@ fn save(arguments: &Arguments, seen: &Seen, failure: &Failure, occurred_at: Stri
     )
 }
 
+/// Put the refusal site on the diagnosis's cause, ahead of the authority ask's own code when it
+/// has one, so the recorded event says which of the shared-code refusals fired.
+pub(super) fn name_the_site(diagnosis: &mut Diagnosis, failure: &Failure) {
+    if let Some(site) = failure.site {
+        diagnosis.cause = Some(match diagnosis.cause.take() {
+            Some(cause) => format!("{site}:{cause}"),
+            None => site.to_owned(),
+        });
+    }
+}
+
 /// Print `failure` and the note on its record; `None` when there was
 /// nowhere to record it.
 pub(super) fn print(failure: &Failure, note: Option<&str>) -> i32 {
     let mut stderr = std::io::stderr().lock();
     let _ = writeln!(stderr, "{}: {}", failure.reason, failure.message);
+    if let Some(site) = failure.site {
+        let _ = writeln!(stderr, "Cause: {site}");
+        if let Some(sentence) = super::causes::sentence(site) {
+            let _ = writeln!(stderr, "{sentence}");
+        }
+    }
     if let Some(note) = note {
         let _ = writeln!(stderr, "{note}");
     }

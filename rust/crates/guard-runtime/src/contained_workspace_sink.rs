@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
+#[path = "contained_workspace_sink_causes.rs"]
+mod causes;
 #[path = "contained_workspace_sink_config_held.rs"]
 mod config_held;
 #[path = "contained_workspace_sink_daemon.rs"]
@@ -74,6 +76,8 @@ mod self_check;
 mod snapshot;
 #[path = "contained_workspace_sink_split.rs"]
 mod split;
+#[path = "contained_workspace_sink_terminal.rs"]
+mod terminal;
 #[path = "contained_workspace_sink_upstream.rs"]
 mod upstream;
 #[path = "contained_vitest_sink.rs"]
@@ -193,11 +197,23 @@ const HOST_PLATFORM: &str = if cfg!(target_os = "macos") {
 };
 
 /// Why the sink stopped: printed as `reason: message`, exiting `exit_code`.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub(crate) struct Failure {
     reason: String,
     message: String,
     exit_code: i32,
+    /// Which refusal site raised it: a fixed identifier, never text from the call. Recorded on
+    /// the failure event so the sites that share one reason code can be told apart.
+    site: Option<&'static str>,
+}
+
+/// Two failures are the same when the agent is told the same thing; the site is a record only.
+impl PartialEq for Failure {
+    fn eq(&self, other: &Self) -> bool {
+        self.reason == other.reason
+            && self.message == other.message
+            && self.exit_code == other.exit_code
+    }
 }
 
 impl Failure {
@@ -210,11 +226,20 @@ impl Failure {
             reason: reason.to_owned(),
             message: message.into(),
             exit_code,
+            site: None,
         }
     }
 
     fn unauthorized() -> Self {
         Self::new(AUTHORIZATION_FAILED, AUTHORIZATION_MESSAGE)
+    }
+
+    /// [`Self::unauthorized`], naming the refusal site that raised it.
+    fn unauthorized_at(site: &'static str) -> Self {
+        Self {
+            site: Some(site),
+            ..Self::unauthorized()
+        }
     }
 
     fn invalid(message: &str) -> Self {
@@ -265,7 +290,7 @@ fn sink(
     let workspace = std::fs::canonicalize(&arguments.workspace)
         .ok()
         .filter(|path| path.is_dir())
-        .ok_or_else(Failure::unauthorized)?;
+        .ok_or_else(|| Failure::unauthorized_at("workspace_not_a_folder"))?;
     let payload = read_request(
         &arguments.request_file,
         &arguments.request_sha256,
@@ -281,7 +306,7 @@ fn sink(
     seen.payload = Some(payload.clone());
     let ran = authority
         .authorize(&payload)
-        .ok_or_else(Failure::unauthorized)
+        .ok_or_else(|| Failure::unauthorized_at("first_authorize"))
         .and_then(|receipt| {
             seen.kind = failure_record::kind(&receipt);
             failure_record::started(arguments, seen);
@@ -295,7 +320,7 @@ fn sink(
 fn path_text(path: &Path) -> Outcome<String> {
     path.to_str()
         .map(str::to_owned)
-        .ok_or_else(Failure::unauthorized)
+        .ok_or_else(|| Failure::unauthorized_at("path_not_text"))
 }
 
 /// Asks the live resident for the receipt of the call as this sink sees it.
@@ -564,7 +589,10 @@ fn run_workspace_contained(
             return Ok(0);
         }
     }
-    let mut exit_code = launch.contained(&plan.argv)?;
+    signals.want_terminal(terminal::needed(command));
+    let ran = launch.contained(&plan.argv);
+    signals.want_terminal(false);
+    let mut exit_code = ran?;
     if let Some(held) = launch.upstream_refused.get() {
         upstream::record_refused(command, workspace, &private.path, &signals.output, held);
     }
@@ -584,7 +612,11 @@ fn run_workspace_contained(
         }
     }
     if entry && exit_code != 0 {
-        roots::propose(authority.arguments, authorized, command, &granted_roots);
+        let asked = roots::propose(authority.arguments, authorized, command, &granted_roots);
+        if let Some(sentence) = roots::sentence(&asked) {
+            use std::io::Write as _;
+            let _ = writeln!(std::io::stderr().lock(), "{sentence}");
+        }
     }
     match &plan.suffix {
         Some(suffix) if exit_code == 0 => {

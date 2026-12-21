@@ -130,3 +130,27 @@ fn approved_folders_come_first_and_keep_their_place_in_a_full_budget() {
     assert_eq!(roots[2], "/data/p0");
     assert!(read_roots(&[], Vec::new()).is_empty());
 }
+
+#[test]
+fn the_sentence_to_the_agent_names_the_folder_and_both_choices() {
+    let roots = vec!["/synthetic/home/reference-docs".to_owned()];
+    assert_eq!(
+        sentence(&roots).as_deref(),
+        Some(
+            "Guard asked the user to let this sandbox read /synthetic/home/reference-docs: the user can choose Allow once or Always allow, then run the command again."
+        )
+    );
+    assert_eq!(sentence(&[]), None);
+}
+
+#[test]
+fn the_sentence_names_three_folders_and_counts_the_rest() {
+    let roots: Vec<String> = (1..=5)
+        .map(|n| format!("/synthetic/home/folder-{n}"))
+        .collect();
+    let text = sentence(&roots).unwrap();
+    assert!(text.contains(
+        "/synthetic/home/folder-1, /synthetic/home/folder-2, /synthetic/home/folder-3 and 2 more:"
+    ));
+    assert!(!text.contains("folder-4"));
+}
