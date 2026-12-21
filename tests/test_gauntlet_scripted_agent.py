@@ -172,7 +172,10 @@ def test_sink_reason_keeps_only_the_code_of_a_failed_contained_run() -> None:
 
 def test_sink_reason_names_a_runner_that_could_not_start_its_sandbox() -> None:
     printed = b"pytest_restricted_sandbox_unavailable: the sandbox could not start\n"
-    assert scripted_agent.sink_reason("rewritten", 126, printed) == "pytest_restricted_sandbox_unavailable"
+    assert (
+        scripted_agent.sink_reason("rewritten", 126, printed)
+        == "pytest_restricted_sandbox_unavailable: the sandbox could not start"
+    )
 
 
 def test_sink_reason_adds_the_fixed_cause_code_a_sink_names_in_parentheses() -> None:

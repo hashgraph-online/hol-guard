@@ -8,7 +8,35 @@ use std::fs::{self, OpenOptions};
 use std::io::Read;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
+
+/// How far the last launch preparation got, so a run that spends its whole budget names the step
+/// it was in. The lane reads it from the sink's one-line refusal; it holds no path or value.
+static PHASE: AtomicUsize = AtomicUsize::new(0);
+const PHASES: [&str; 8] = [
+    "native_budget_spent_before_images",
+    "native_budget_spent_after_images",
+    "native_budget_spent_after_runtime_roots",
+    "native_budget_spent_after_workspace_index",
+    "native_budget_spent_after_system_index",
+    "native_budget_spent_after_aliases",
+    "native_budget_spent_after_mapping_evidence",
+    "native_budget_spent_after_plan_write",
+];
+
+fn phase(step: usize) {
+    PHASE.store(step, Ordering::Relaxed);
+}
+
+/// The reason code for a preparation that ran out of budget in its current step.
+pub(crate) fn budget_spent_code() -> &'static str {
+    code_for(PHASE.load(Ordering::Relaxed))
+}
+
+fn code_for(step: usize) -> &'static str {
+    PHASES[step.min(PHASES.len() - 1)]
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -114,6 +142,7 @@ pub(super) fn argv_with_system(
     fixed_files: &[&str],
     deadline: Instant,
 ) -> Result<Value> {
+    phase(0);
     let input: Input =
         serde_json::from_value(value.clone()).map_err(|_| "Unexpected Linux execution profile.")?;
     if input.platform != "linux"
@@ -159,6 +188,7 @@ pub(super) fn argv_with_system(
         }
     }
     images.extend(loaders);
+    phase(1);
     let system_roots: Vec<_> = roots
         .iter()
         .map(PathBuf::from)
@@ -176,6 +206,7 @@ pub(super) fn argv_with_system(
     )?;
     let runtime_roots: Vec<PathBuf> =
         serde_json::from_value(runtime_value).map_err(|_| "Invalid Linux runtime roots.")?;
+    phase(2);
     let mut mounts: Vec<_> = roots
         .iter()
         .map(PathBuf::from)
@@ -193,6 +224,7 @@ pub(super) fn argv_with_system(
         &[],
         deadline,
     )?;
+    phase(3);
     // What the run cannot start without: the executables with their loaders, and the runtime
     // folders. A system folder is never partly granted over one of these.
     let required: Vec<PathBuf> = images
@@ -236,6 +268,7 @@ pub(super) fn argv_with_system(
         mounts.push(root.clone());
         discovered.push(root);
     }
+    phase(4);
     let mut files: Vec<_> = fixed_files
         .iter()
         .map(PathBuf::from)
@@ -281,6 +314,7 @@ pub(super) fn argv_with_system(
         &write_roots,
         &mounts,
     )?;
+    phase(5);
     let mut records = guard_command::restricted_pytest::mapping_evidence(
         images.clone(),
         indexed.keys().cloned().collect(),
@@ -290,6 +324,7 @@ pub(super) fn argv_with_system(
         deadline,
     )
     .map_err(|_| "Linux runtime evidence could not be admitted.")?;
+    phase(6);
     for record in records
         .as_array_mut()
         .ok_or("Invalid executable mapping evidence.")?
@@ -349,6 +384,7 @@ pub(super) fn argv_with_system(
         .open(&snapshot)
         .map_err(|_| "Linux execution snapshot could not be created.")?;
     super::index_snapshot::write_bytes(&mut file, &raw, deadline)?;
+    phase(7);
     let result = super::argv::compose(
         &input.backend_executable,
         &input.workspace,
@@ -398,4 +434,18 @@ pub(super) fn spelled_aliases(
         }
     }
     Ok(spelled)
+}
+
+#[cfg(test)]
+mod phase_tests {
+    use super::*;
+
+    #[test]
+    fn a_spent_budget_names_the_step_it_was_in_and_never_a_path() {
+        assert_eq!(code_for(3), "native_budget_spent_after_workspace_index");
+        assert_eq!(code_for(99), "native_budget_spent_after_plan_write");
+        for code in PHASES {
+            assert!(code.len() <= 60 && code.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'));
+        }
+    }
 }
