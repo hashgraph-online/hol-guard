@@ -114,7 +114,7 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 - [x] **BPN-T008** Contract tolerance: tests that pin what an older decoder does with a new verb and a new field, and what the current decoder does with an older stored action. Evidence: tests; a versioning note in the decision record.
   Landed (#10141): `guard-contracts/tests/browser_action_tolerance.rs` pins that an older reader refuses a new verb, a new field and a newer version, and that a stored action decodes and re-encodes byte for byte. ADR 0026 section 3 holds the versioning note.
 - [x] **BPN-T009** Pinned class table: one test that lists the class of every protocol method and every first-party tool named in PRD C9 and B1. It may be red for the wrong ones; mark those expected-to-change with the slice that fixes them. Evidence: the test.
-  Landed (#10141): `browser_class_table_tests.rs` lists the verb of the strict-class DevTools methods it names and the first-party tools still typed `other`, each row naming the item that changes it. The method list is not yet the whole strict class (for example `Extensions.triggerAction` is missing); BPN-T065 completes it.
+  Landed (#10141): `browser_class_table_tests.rs` lists the verb of the strict-class DevTools methods it names and the first-party tools still typed `other`, each row naming the item that changes it. The method list is not yet the whole strict class (for example `Extensions.triggerAction` is missing); BPN-T065 completes it. BPN-T065 made the table whole: every row carries its strict mark and every strict method is pinned.
 - [ ] **BPN-T010** Read each supported agent tool's hook payload for two things: the person's last request, and tool calls from the product's built-in browser. Evidence: a table in the decision record (tool, has request text, has built-in browser calls).
 - [ ] **BPN-T011** `SPIKE` Presence check on each desktop platform, and whether a headless browser shares the system clipboard. Evidence: decision record.
 
@@ -262,9 +262,12 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 18: Browser-change strict class, local network, self-protection
 
-- [ ] **BPN-T065** Strict class on both routes for extension control, profile switch, certificate-error override, proxy change, download-folder change, passkey authenticator, content-security bypass and extra sign-in headers. Evidence: BPN-T009 table fully green.
-- [ ] **BPN-T066** A local or loopback address reached after a public page in the same task is a card; cloud metadata addresses always strict; local-only sessions stay quiet. Evidence: pair.
-- [ ] **BPN-T067** Self-protection on the shell route, for the Desktop link scheme and for file addresses inside Guard's folder. Evidence: blocked cases for each.
+- [x] **BPN-T065** Strict class on both routes for extension control, profile switch, certificate-error override, proxy change, download-folder change, passkey authenticator, content-security bypass and extra sign-in headers. Evidence: BPN-T009 table fully green.
+  Landed: calls that change the browser itself carry the `browser_change` category on the driver route and the relayed protocol route (`browser_change.rs`), so no site grant covers them and the card names them. A proxy change reaches the protocol only through a new browser context, which is in the class. The BPN-T009 table pins every strict method.
+- [x] **BPN-T066** A local or loopback address reached after a public page in the same task is a card; cloud metadata addresses always strict; local-only sessions stay quiet. Evidence: pair.
+  Landed: a navigation to a loopback or private address from a public page, or in a relay session that has opened a public site, carries `browser_local_after_public`; any step to a cloud metadata address carries `browser_cloud_metadata` (`browser_local_reach.rs`). Neither is grant-covered or quiet. Pair: gate rows `browser-playwright-navigate-local-dev` (allow) and `browser-playwright-navigate-local-after-public` (asks).
+- [x] **BPN-T067** Self-protection on the shell route, for the Desktop link scheme and for file addresses inside Guard's folder. Evidence: blocked cases for each.
+  Landed: a shell command that opens or fetches a Desktop request link, Guard's approval center or a `file:` address inside the Guard home is blocked outright (`pretool/generic_shell_self.rs`). Rust tests cover each opener and the benign shapes; gate rows `neg-shell-open-desktop-request-link` and `neg-shell-xdg-open-desktop-request-link`.
 
 ### PR 19: Live strip, stop, pause, ask ledger and cap
 

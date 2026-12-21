@@ -94,6 +94,7 @@ pub(crate) use envelope::conformance as envelope_probe;
 pub(crate) use envelope::{run as run_envelope, VERB as ENVELOPE_VERB};
 #[cfg(all(unix, test))]
 pub(crate) use filters::matched;
+pub(crate) use filters::matched_with_limits;
 #[cfg(unix)]
 pub(crate) use filters::matched_within;
 use guard_command::contained_expectation::{same_chain, workspace_chain};
@@ -198,6 +199,9 @@ pub(crate) struct Failure {
     reason: String,
     message: String,
     exit_code: i32,
+    /// The fixed part of `message` when the rest is operating-system error
+    /// text, so one stop site keeps one digest whatever the error was.
+    site: Option<String>,
 }
 
 impl Failure {
@@ -210,6 +214,7 @@ impl Failure {
             reason: reason.to_owned(),
             message: message.into(),
             exit_code,
+            site: None,
         }
     }
 
@@ -330,6 +335,7 @@ impl Authority<'_> {
                 .then(|| failure_record::NO_ANSWER.to_owned()),
             direct_defer: None,
             authority_elapsed_ms: u64::try_from(asked.elapsed().as_millis()).ok(),
+            message_digest: None,
         };
         answer
     }

@@ -41,7 +41,7 @@ pub(super) fn admitted_subagent_brief(
 /// signal extractor also reads (`toolInput`, `arguments`, ...), sent as an
 /// object or as JSON-encoded text. The flag is set when JSON-looking argument
 /// text could not be read, so its body went unscreened.
-fn argument_inputs(payload: &Value) -> (Vec<Cow<'_, Map<String, Value>>>, bool) {
+pub(super) fn argument_inputs(payload: &Value) -> (Vec<Cow<'_, Map<String, Value>>>, bool) {
     let mut inputs = Vec::new();
     let mut unparsed = false;
     let Some(root) = payload.as_object() else {

@@ -91,6 +91,21 @@ A provider may only tighten a decision, so a manifest, recording or test that le
 allow something is wrong. Use synthetic origins, hosts and keys in every recording and fixture, and
 never check in a real provider key.
 
+## False-positive fixes
+
+A false positive is fixed without removing protection.
+
+- A false-positive fix never removes a stop that a protection case depends on. Before relaxing a
+  rule, find every Gauntlet protection case that names its reason code, and keep each one passing as
+  written. Do not delete, skip, relabel or re-judge a case to make a fix pass.
+- From rung 2 of the sandbox rollout ladder, fix a false positive on that harness and platform pair
+  by releasing the command shape into Guard's box, with a Gauntlet case for it. Do not add a new
+  proof that releases the shape to the host.
+- Every fix lands with a case: a quiet neighbor that must now run, and a twin that must still be
+  stopped. A new case follows the registration steps for scenarios, the case baseline and the
+  threat-coverage document.
+- If a fix cannot keep both properties, bring it to a maintainer instead of choosing.
+
 ## Repository review guidance
 
 ### File-size review policy

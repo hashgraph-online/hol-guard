@@ -52,13 +52,21 @@ The canonical remaining work is tracked in `docs/guard/rust-runtime-hardening-to
 
 ## Hook migration completion
 
+Closing the launcher or terminating the daemon immediately after a reply must give the Rust dispatcher a bounded opportunity to hand settled evidence to the resident. Verify this across restart without delaying the hook response or adding a test-only flush.
+
 Keep a single merge candidate until all hook work is complete. Include fixes for hosted failures in the next verified batch. Record which installed build each result covers and repeat the package checks after the last source change.
+
+Include legacy launcher compatibility in that candidate. Rust must order exact-command checks before containment outages. If the projection deadline expires, only an already completed recording-only Watch response without a custom block may survive.
 
 The daemon must refuse a failed worker even if the same reply includes an answer. A current library reports the failure to a daemon that negotiated the marker. Keep the fixed refusal for earlier daemons. The queue must supply the setup wording with a stored connector review so readback can finish without launching a second helper. A presentation field must never replace the decision or the approval link.
 
 The cutover is complete when Rust owns every production hook path, including installation and repair, event dispatch, admission and recovery, hook policy publication and readiness, and evidence capture, delivery, and shutdown. The Python package can still expose CLI and API surfaces through the existing runtime boundary. It carries no hook implementation after cutover. The Rust runtime preserves supported upgrade paths and handles runtime loss with the established fail-safe outcome.
 
-Deliver the remaining hook cutover in [PR #10628](https://github.com/hashgraph-online/hol-guard/pull/10628). Keep the Rust implementation, compatibility cutover, Python deletions, parity tests, and completion evidence on the same branch. Batch locally verified changes before triggering hosted checks. Complete local tests, required hosted checks, installed-runtime verification, and review on the final candidate before merging.
+Require the same installed restart proof on the combined candidate. Wait for worker readiness before recording routes, then shut down immediately after the final reply in each generation. Verify confirmed activities and their linked evidence across restart without giving the writer an extra grace period in the test.
+
+On normal retirement, stop accepting requests before draining admitted connections and evidence. Reserve 250 ms of the default one-second retirement wait for teardown. A shorter caller deadline can end the process sooner. Evidence still in the process-local queue at exit can be lost. The drain does not guarantee durable delivery after a forced kill. An inherited ignored termination signal must leave the daemon serving.
+
+[PR #10628](https://github.com/hashgraph-online/hol-guard/pull/10628) merged at `9e37581716`. Combine the remaining hook changes and installed lifecycle verification in [PR #10707](https://github.com/hashgraph-online/hol-guard/pull/10707). Keep the Rust implementation, compatibility cutover, Python deletions, parity tests, and completion evidence on the same branch. Batch locally verified changes before triggering hosted checks. Complete local tests, required hosted checks, installed-runtime verification, and review on the final candidate before merging.
 
 The package evaluator's block must take precedence over a saved allow, an inconsistent settlement or a missing explanation. Deliver the packaged Rust denial immediately without another resident call or an approval request.
 
@@ -87,6 +95,8 @@ For earlier evidence consumers, reconcile changed cumulative counters with the s
 Rust must check the retiring writer's totals, pending repair and acknowledgement before confirming a sealed queue. A missing total after nonzero activity in the same epoch cannot prove retirement. A final batch that reports more work remains incomplete at expiry.
 
 Use one resident capability snapshot per evidence batch. Rust supplies separate recovery plans for polling and shutdown. Never combine capabilities from different generations to authorize a repair, drop a pending acknowledgement or claim quiescence. The packaged polling limits must match the native scheduler.
+
+Apply the Rust evidence plan both when a worker receives an edge and after a deferred claim passes its final policy check. An unsuccessful containment rewrite must deliver its receipt once, including on the framed transport. A prompt or completed tool must never create a pre-tool activity at settlement.
 
 The Rust failure renderer selects prompt guidance separately from tool refusal text. A previous resident may reject the extended request. Only a bound invalid-request response permits a legacy retry within the original deadline. An unavailable renderer must still leave a fixed refusal.
 

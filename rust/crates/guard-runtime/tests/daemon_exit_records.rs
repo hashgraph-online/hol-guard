@@ -33,6 +33,7 @@ fn runtime_binary() -> OsString {
 struct Daemon {
     child: Child,
     _stdin: ChildStdin,
+    port: u16,
 }
 
 impl Daemon {
@@ -70,6 +71,10 @@ fn private_home() -> tempfile::TempDir {
 }
 
 fn start(home: &Path) -> Daemon {
+    launch_daemon(home, Command::new(runtime_binary()))
+}
+
+fn launch_daemon(home: &Path, mut command: Command) -> Daemon {
     let launch = json!({
         "schema": "guard-daemon-serve-launch.v1",
         "guard_home": home,
@@ -80,7 +85,7 @@ fn start(home: &Path) -> Daemon {
         "cli_command": ["/usr/bin/false"],
         "state": {"compatibility_version": 2, "package_version": "9.9.9"},
     });
-    let mut child = Command::new(runtime_binary())
+    let mut child = command
         .args(["daemon-serve", "--guard-home"])
         .arg(home)
         .args(["--port", "0"])
@@ -96,15 +101,42 @@ fn start(home: &Path) -> Daemon {
     BufReader::new(child.stdout.take().unwrap())
         .read_line(&mut ready)
         .unwrap();
-    let daemon = Daemon {
+    let mut daemon = Daemon {
         child,
         _stdin: stdin,
+        port: 0,
     };
     let reported: Value = serde_json::from_str(ready.trim()).unwrap_or_else(|_| {
         panic!("the daemon did not report ready: {ready:?}");
     });
     assert_eq!(reported["pid"], daemon.pid());
+    daemon.port = u16::try_from(reported["port"].as_u64().unwrap()).unwrap();
     daemon
+}
+
+#[test]
+fn inherited_ignored_termination_keeps_intake_open() {
+    let home = private_home();
+    let mut command = Command::new("/bin/sh");
+    command
+        .args(["-c", "trap '' TERM; exec \"$@\"", "launcher"])
+        .arg(runtime_binary());
+    let daemon = launch_daemon(home.path(), command);
+    kill(Pid::from_raw(daemon.pid() as i32), Signal::SIGTERM).unwrap();
+    for _ in 0..5 {
+        std::thread::sleep(Duration::from_millis(50));
+        let mut socket = std::net::TcpStream::connect(("127.0.0.1", daemon.port)).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        socket
+            .write_all(b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .unwrap();
+        let mut line = String::new();
+        BufReader::new(socket).read_line(&mut line).unwrap();
+        assert!(line.contains(" 200 "), "{line}");
+    }
+    assert!(events_of(home.path(), daemon.pid(), "exiting").is_empty());
 }
 
 fn journal(home: &Path) -> Vec<Value> {
