@@ -4,15 +4,14 @@ from __future__ import annotations
 
 from contextlib import suppress
 from typing import TYPE_CHECKING
-from uuid import uuid4
 
 from .hook_removal import _native_target_facts
 from .hook_removal_preflight import unavailable_report
 from .hook_removal_sweep import (
     SweepUnavailableError,
+    _roots,
     encode_removal_controller,
     recover_removal_controller,
-    removal_controller_request,
     retire_removal_workflow,
     run_removal_controller,
     supports_removal_controller,
@@ -22,16 +21,21 @@ from .native_harness_client import wire_context
 if TYPE_CHECKING:
     from .harness_context import HarnessContext
     from .hook_removal import HarnessPlan
-    from .store import GuardStore
 
 
-def _run_controller(
-    context: HarnessContext, plans: list[HarnessPlan], workflow: dict[str, object], receipt_id: str
+def run_native_workflow(
+    context: HarnessContext, plans: list[HarnessPlan], prepared: dict[str, object]
 ) -> dict[str, object]:
     from .native_context import _resolve_digest_home
 
     try:
-        controller = removal_controller_request(context, workflow, receipt_id)
+        if not supports_removal_controller():
+            return unavailable_report(plans, "controller")
+        controller = {
+            **prepared,
+            **_roots(context),
+            "guard_home": str(context.guard_home.absolute()),
+        }
         request = encode_removal_controller(
             controller,
             {
@@ -92,13 +96,3 @@ def _controller_report(answer: dict[str, object]) -> dict[str, object]:
     ):
         raise SweepUnavailableError("native removal controller report malformed")
     return report
-
-
-def run_native_workflow(
-    context: HarnessContext, store: GuardStore, plans: list[HarnessPlan], *, stamp: str, now: str
-) -> dict[str, object]:
-    rows = [{"harness": plan.harness, "hook_count": plan.hook_count, "reasons": plan.reasons} for plan in plans]
-    workflow: dict[str, object] = {"targets": rows, "stamp": stamp, "now": now, "source": store.guard_source}
-    if not supports_removal_controller():
-        return unavailable_report(plans, "controller")
-    return _run_controller(context, plans, workflow, uuid4().hex)

@@ -68,6 +68,8 @@ For earlier evidence consumers, reconcile changed cumulative counters with the s
 
 The Rust failure renderer selects prompt guidance separately from tool refusal text. A previous resident may reject the extended request. Only a bound invalid-request response permits a legacy retry within the original deadline. An unavailable renderer must still leave a fixed refusal.
 
+Only the Rust preflight may start removal after confirmation. Bind the ordered targets, scan counts, backup timestamp and fresh receipt ID to the same scan. A preview, incomplete scan or empty scope must never start the controller. If the selected executable lacks this operation, use the verified bundled helper. Never turn an earlier plan-only reply into a write.
+
 Package Rust's CLI delivery rules and removal failure reports with the wheel. If the controller may have started, an unanswered request leaves removal counts unknown until receipt recovery succeeds. Only a superseded recording-only binding can request a Watch continuation for a pre-tool event. It still requires a native reply.
 
 Rust selects notice delivery, live waiting or ordinary queueing for the answering harness. The client strips the negotiated option before forwarding the request. For older clients, the verified helper receives only the harness. Preserve the native write reserve before and after reading notice key material.

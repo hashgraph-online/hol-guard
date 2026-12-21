@@ -48,6 +48,7 @@ struct Request {
     roots: Vec<String>,
     scope: Option<HarnessScope>,
     plan: Option<plan::PlanRequest>,
+    start: Option<plan::preflight::Start>,
     report: Option<plan::ReportRequest>,
     finish_report: Option<plan::FinishReport>,
     report_check: Option<progress::report_check::Check>,
@@ -175,6 +176,7 @@ fn absolute(value: &str) -> Result<PathBuf, String> {
 fn answer(request: &Request) -> Result<Value, String> {
     if request.schema != SCHEMA
         || request.plan.is_some() != matches!(request.op.as_str(), "plan" | "preflight")
+        || (request.start.is_some() && (request.op != "preflight" || request.dry_run))
         || request.report.is_some() != (request.op == "report")
         || request.finish_report.is_some() != (request.op == "finish-report")
         || request.report_check.is_some() != (request.op == "check-report")
@@ -253,7 +255,7 @@ fn answer(request: &Request) -> Result<Value, String> {
             } else if let Some(finish) = &request.finish_report {
                 plan::finish(finish)
             } else if let Some(plan) = &request.plan {
-                plan::answer(plan, (request.op == "preflight").then_some(request.dry_run))
+                plan::answer(plan, request)
             } else {
                 plan::report(request.report.as_ref().ok_or_else(invalid)?)
             }
@@ -483,7 +485,9 @@ mod replacement;
 use replacement::replace;
 #[path = "hook_removal_plan.rs"]
 mod plan;
-pub(crate) use plan::{preflight::FEATURE as PREFLIGHT_FEATURE, PlanRequest};
+pub(crate) use plan::{
+    preflight::FEATURE as PREFLIGHT_FEATURE, preflight::START_FEATURE, PlanRequest,
+};
 #[path = "hook_removal_progress.rs"]
 pub(crate) mod progress;
 #[path = "hook_removal_scoped.rs"]

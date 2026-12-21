@@ -9,7 +9,6 @@ import pytest
 
 from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep, hook_removal_workflow
 from codex_plugin_scanner.guard.harness_context import HarnessContext
-from codex_plugin_scanner.guard.store import GuardStore
 
 
 @pytest.mark.parametrize("resident_receipts", [True, False])
@@ -58,7 +57,6 @@ def test_lost_controller_reply_reads_receipts_without_replaying_removal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
     context = cast("HarnessContext", SimpleNamespace(home_dir=tmp_path, workspace_dir=None, guard_home=tmp_path))
-    store = cast("GuardStore", SimpleNamespace(guard_source="default"))
     plans = [hook_removal.HarnessPlan(harness, hook_count=1) for harness in ("claude-code", "codex")]
     observed: list[str] = []
     directory = tmp_path / "receipt-backups"
@@ -119,10 +117,16 @@ def test_lost_controller_reply_reads_receipts_without_replaying_removal(
 
     report = hook_removal_workflow.run_native_workflow(
         context,
-        store,
         plans,
-        stamp="20261217T000000Z",
-        now="2026-12-17T00:00:00+00:00",
+        {
+            "receipt_id": "a" * 32,
+            "workflow": {
+                "targets": [{"harness": plan.harness, "reasons": [], "hook_count": 1} for plan in plans],
+                "source": "default",
+                "stamp": "20261217T000000Z",
+                "now": "2026-12-17T00:00:00+00:00",
+            },
+        },
     )
     assert report["status"] == "partial"
     if outcome == "refused":

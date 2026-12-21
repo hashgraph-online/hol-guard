@@ -115,12 +115,12 @@ def _unavailable_plans(harnesses: tuple[str, ...], active: set[str]) -> list[Har
     ]
 
 
-def _decode_plan(row: object, harnesses: tuple[str, ...]) -> HarnessPlan:
+def _decode_plan(row: object, harnesses: tuple[str, ...], *, target: bool = False) -> HarnessPlan:
     if not isinstance(row, dict):
         raise SweepUnavailableError("native hook removal plan malformed")
     harness = row.get("harness")
     reasons = row.get("reasons")
-    files = row.get("files_with_hooks")
+    files = [] if target else row.get("files_with_hooks")
     count = row.get("hook_count")
     if (
         not isinstance(harness, str)
@@ -166,14 +166,7 @@ def remove_all_guard_hooks(
     from .hook_removal_preflight import prepare_removal
 
     moment = now or datetime.now(timezone.utc)
-    stamp = moment.strftime("%Y%m%dT%H%M%SZ")
-    plans, terminal_report = prepare_removal(context, store, dry_run=dry_run)
-    if terminal_report is not None:
-        return terminal_report
-
-    from .hook_removal_workflow import run_native_workflow
-
-    return run_native_workflow(context, store, plans, stamp=stamp, now=moment.isoformat())
+    return prepare_removal(context, store, dry_run=dry_run, now=moment.isoformat())
 
 
 def format_removal_summary(report: dict[str, object]) -> str:

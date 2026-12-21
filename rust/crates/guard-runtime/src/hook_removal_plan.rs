@@ -36,15 +36,13 @@ struct PlanRow<'a> {
     hook_count: usize,
 }
 
-pub(super) fn answer(request: &PlanRequest, preflight: Option<bool>) -> Result<Value, String> {
-    Ok(match preflight {
-        Some(dry_run) => preflight::answer(request, dry_run)?,
-        None => {
-            let (rows, incomplete) = scan_plans(request)?;
-            let clean = !request.harnesses.is_empty() && !incomplete && rows.is_empty();
-            json!({ "plans": rows, "clean": clean })
-        }
-    })
+pub(super) fn answer(request: &PlanRequest, sweep: &super::Request) -> Result<Value, String> {
+    if sweep.op == "preflight" {
+        return preflight::answer(request, sweep.dry_run, sweep.start.as_ref());
+    }
+    let (rows, incomplete) = scan_plans(request)?;
+    let clean = !request.harnesses.is_empty() && !incomplete && rows.is_empty();
+    Ok(json!({ "plans": rows, "clean": clean }))
 }
 
 impl PlanRequest {

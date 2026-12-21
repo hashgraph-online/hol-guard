@@ -9,7 +9,52 @@ use super::{invalid, scan_plans, PlanRequest, PlanRow, MAX_HARNESSES};
 
 pub(crate) const FEATURE: &str = "native-hook-removal-preflight-v1";
 
-pub(super) fn answer(request: &PlanRequest, dry_run: bool) -> Result<Value, String> {
+pub(crate) const START_FEATURE: &str = "native-hook-removal-start-v1";
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Start {
+    now: String,
+    source: String,
+}
+
+impl Start {
+    /// Build the initial ledger directly from the authorized fresh scan. Do not
+    /// carry configuration paths, adapter facts or results into this request.
+    fn prepare(&self, rows: &[PlanRow<'_>]) -> Result<Value, String> {
+        let time = chrono::DateTime::parse_from_rfc3339(&self.now)
+            .map(|date| date.naive_local())
+            .or_else(|_| self.now.parse::<chrono::NaiveDateTime>())
+            .map_err(|_| invalid())?;
+        let targets: Vec<_> = rows
+            .iter()
+            .map(|row| {
+                json!({
+                    "harness": row.harness,
+                    "reasons": row.reasons,
+                    "hook_count": row.hook_count,
+                })
+            })
+            .collect();
+        let mut id = [0; 16];
+        getrandom::fill(&mut id).map_err(|_| invalid())?;
+        Ok(json!({
+            "receipt_id": hex::encode(id),
+            "workflow": {
+                "targets": targets,
+                "stamp": time.format("%Y%m%dT%H%M%SZ").to_string(),
+                "now": self.now,
+                "source": self.source,
+            },
+        }))
+    }
+}
+
+pub(crate) fn answer(
+    request: &PlanRequest,
+    dry_run: bool,
+    start: Option<&Start>,
+) -> Result<Value, String> {
     if request.harnesses.len() > MAX_HARNESSES {
         return Err(invalid());
     }
@@ -36,7 +81,10 @@ pub(super) fn answer(request: &PlanRequest, dry_run: bool) -> Result<Value, Stri
         }
         return Ok(json!({ "report": report }));
     }
-    Ok(json!({ "plans": rows }))
+    match start {
+        Some(start) => start.prepare(&rows),
+        None => Ok(json!({ "plans": rows })),
+    }
 }
 
 fn unknown_scope(request: &PlanRequest) -> Vec<PlanRow<'_>> {
@@ -169,6 +217,41 @@ mod tests {
                 .as_slice()
         )
         .is_err());
+    }
+
+    #[test]
+    fn only_a_complete_write_scan_can_start_a_fresh_controller() {
+        let root = tempfile::tempdir().unwrap();
+        let mut request = json!({
+            "schema": "hook-removal-sweep.v1", "op": "preflight",
+            "plan": {"home":root.path(),"harnesses":["codex"],"active":["codex"]},
+            "start": {"now":"2026-12-11T15:04:01.123456-05:00","source":"default"},
+        });
+        let run = |value: &Value| -> Value {
+            serde_json::from_slice(&run_command(value.to_string().as_bytes()).unwrap()).unwrap()
+        };
+        let first = run(&request);
+        assert_eq!(
+            first["workflow"],
+            json!({
+                "now": request["start"]["now"], "source":"default","stamp":"20261211T150401Z",
+                "targets":[{"harness":"codex","reasons":["managed_install"],"hook_count":0}],
+            })
+        );
+        assert_eq!(first["receipt_id"].as_str().unwrap().len(), 32);
+        assert_ne!(first["receipt_id"], run(&request)["receipt_id"]);
+        request["dry_run"] = json!(true);
+        assert!(run_command(request.to_string().as_bytes()).is_err());
+        request["dry_run"] = json!(false);
+        request["op"] = json!("plan");
+        assert!(run_command(request.to_string().as_bytes()).is_err());
+        request["op"] = json!("preflight");
+        request["plan"]["active"] = json!([]);
+        assert_eq!(run(&request)["report"]["status"], "nothing_to_remove");
+        request["plan"]["home"] = json!("relative");
+        let failed = run(&request);
+        assert_eq!(failed["report"]["status"], "partial");
+        assert!(failed.get("workflow").is_none());
     }
 
     fn preflight(home: &Path, active: &[&str], dry_run: bool) -> Value {

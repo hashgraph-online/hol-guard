@@ -23,6 +23,7 @@ from .mdm.runtime_request import runtime_answer, runtime_offers
 
 _PLAN_FEATURE = "native-hook-removal-plan-v1"
 _PREFLIGHT_FEATURE = "native-hook-removal-preflight-v1"
+_START_FEATURE = "native-hook-removal-start-v1"
 _ACK_FEATURE = "native-hook-removal-receipt-ack-v1"
 _CONTROLLER_FEATURE = "native-hook-removal-controller-v1"
 _RENDERED_CONTROLLER_FEATURE = "native-hook-removal-recovery-report-v1"
@@ -115,12 +116,17 @@ def supports_removal_preflight() -> bool:
 
 
 def removal_preflight(
-    context: HarnessContext, harnesses: tuple[str, ...], active: set[str], *, dry_run: bool
+    context: HarnessContext,
+    harnesses: tuple[str, ...],
+    active: set[str],
+    *,
+    dry_run: bool,
+    start: dict[str, str] | None = None,
 ) -> dict[str, object]:
-    return _runtime(
-        {"op": "preflight", "plan": removal_plan_request(context, harnesses, active), "dry_run": dry_run},
-        feature=_PREFLIGHT_FEATURE,
-    )
+    request = {"op": "preflight", "plan": removal_plan_request(context, harnesses, active), "dry_run": dry_run}
+    if start is not None:
+        request["start"] = start
+    return _runtime(request, feature=_START_FEATURE if start is not None else _PREFLIGHT_FEATURE)
 
 
 def _resident_supports_removal_receipts() -> bool:
@@ -146,17 +152,6 @@ def supports_removal_controller() -> bool:
         )
     except (OSError, RuntimeError, ValueError):
         return False
-
-
-def removal_controller_request(
-    context: HarnessContext, workflow: Mapping[str, object], receipt_id: str
-) -> dict[str, object]:
-    return {
-        **_roots(context),
-        "guard_home": str(context.guard_home.absolute()),
-        "workflow": workflow,
-        "receipt_id": receipt_id,
-    }
 
 
 def encode_removal_controller(controller: Mapping[str, object], transport: Mapping[str, object]) -> str | None:

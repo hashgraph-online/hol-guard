@@ -135,8 +135,18 @@ def test_missing_native_removal_authority_never_mutates(
     store = GuardStore(context.guard_home)
     store.set_managed_install("claude-code", True, None, {}, "2026-11-18T00:00:00+00:00")
     revision = store.managed_install_revision()
-    plans = [hook_removal.HarnessPlan("claude-code", reasons=["managed_install"], hook_count=2)]
-    monkeypatch.setattr(hook_removal_preflight, "prepare_removal", lambda *_a, **_k: (plans, None))
+
+    def prepare(*_args: object, start: dict[str, str], **_kwargs: object) -> dict[str, object]:
+        return {
+            "receipt_id": "a" * 32,
+            "workflow": {
+                **start,
+                "targets": [{"harness": "claude-code", "reasons": ["managed_install"], "hook_count": 2}],
+                "stamp": "20261217T000000Z",
+            },
+        }
+
+    monkeypatch.setattr(hook_removal_preflight, "removal_preflight", prepare)
     monkeypatch.setattr(hook_removal_workflow, "supports_removal_controller", lambda: controller_mode != "missing")
     facts = {"test": "x" * (1024 * 1024)} if controller_mode == "oversized" else {"test": object()}
     monkeypatch.setattr(hook_removal_workflow, "_native_target_facts", lambda *_a: facts)
