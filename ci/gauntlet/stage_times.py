@@ -10,10 +10,12 @@ after a case and the summary ranks the stages by cost, so an optimization starts
 from __future__ import annotations
 
 import json
-import math
 import sqlite3
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
+
+from .percentiles import percentile
 
 STORE_FILE = "guard.db"
 STAGES = (
@@ -44,7 +46,7 @@ def read_stage_times(guard_home: Path) -> list[dict[str, int]]:
     if store.is_symlink() or not store.is_file():
         return []
     try:
-        connection = sqlite3.connect(f"file:{store}?mode=ro", uri=True, timeout=1.0)
+        connection = sqlite3.connect(f"file:{quote(str(store))}?mode=ro", uri=True, timeout=1.0)
     except sqlite3.Error:
         return []
     rows: list[dict[str, int]] = []
@@ -77,11 +79,6 @@ def _run_row(text: Any) -> dict[str, int]:
     return row
 
 
-def _nearest_rank(values: list[int], fraction: float) -> int:
-    ordered = sorted(values)
-    return ordered[max(1, math.ceil(len(ordered) * fraction)) - 1]
-
-
 def rank_stages(cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Every stage with p50 and p95 per run in milliseconds, most expensive p50 first.
 
@@ -97,35 +94,11 @@ def rank_stages(cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
         {
             "stage": name,
             "runs": len(values),
-            "p50_ms": round(_nearest_rank(values, 0.5) / 1000, 3) if values else None,
-            "p95_ms": round(_nearest_rank(values, 0.95) / 1000, 3) if values else None,
+            "p50_ms": round(percentile(values, 0.5) / 1000, 3) if values else None,
+            "p95_ms": round(percentile(values, 0.95) / 1000, 3) if values else None,
             "total_ms": round(sum(values) / 1000, 3),
         }
         for name, values in samples.items()
     ]
     ranked.sort(key=lambda row: (row["p50_ms"] is None, -(row["p50_ms"] or 0.0), row["stage"]))
     return ranked
-
-
-def describe_store(guard_home: Path) -> str:
-    """One diagnostic line: whether the store exists and how many events of each name it holds."""
-    store = guard_home / STORE_FILE
-    if store.is_symlink() or not store.is_file():
-        return "store=missing"
-    try:
-        connection = sqlite3.connect(f"file:{store}?mode=ro", uri=True, timeout=1.0)
-        try:
-            counts = connection.execute(
-                "select event_name, count(*) from guard_events group by event_name order by 2 desc limit 12"
-            ).fetchall()
-            failed = connection.execute(
-                "select payload_json from guard_events where event_name='contained_run_failed' limit 2"
-            ).fetchall()
-        finally:
-            connection.close()
-    except sqlite3.Error as error:
-        return f"store=unreadable {type(error).__name__}"
-    line = "store=ok " + ", ".join(f"{name}:{count}" for name, count in counts)
-    for (payload,) in failed:
-        line += "\n  failed: " + str(payload)[:900]
-    return line

@@ -41,6 +41,7 @@ from .harness_suite import lane_catalog
 from .interruptions import reissue_round_trips
 from .outbox_cases import OUTBOX_CASES
 from .parallel import run_scheduled, terminate_as_exit, validate_jobs
+from .percentiles import percentile
 from .scripted_floor import FLOOR_PASS, floor_cases, floor_report
 from .scripted_lane import HOST_DRIVER, SCRIPTED_DRIVER, SCRIPTED_FAILURE_DIAGNOSTICS, SCRIPTED_HARNESS
 from .stage_times import rank_stages
@@ -69,9 +70,7 @@ def scripted_catalog() -> tuple[Scenario, ...]:
     )
 
 
-def _attempt_diagnostics(
-    result: dict[str, Any] | None, driver: str, attempt: int
-) -> list[dict[str, Any]]:
+def _attempt_diagnostics(result: dict[str, Any] | None, driver: str, attempt: int) -> list[dict[str, Any]]:
     """Retain only fixture-reported diagnostic codes, never tool output."""
     if driver not in (SCRIPTED_DRIVER, HOST_DRIVER) or attempt not in (1, 2):
         return []
@@ -82,9 +81,7 @@ def _attempt_diagnostics(
             continue
         diagnostic = command.get("diagnostic")
         if diagnostic in SCRIPTED_FAILURE_DIAGNOSTICS:
-            rows.append(
-                {"driver": driver, "attempt": attempt, "command_index": index, "diagnostic": diagnostic}
-            )
+            rows.append({"driver": driver, "attempt": attempt, "command_index": index, "diagnostic": diagnostic})
     return rows
 
 
@@ -126,15 +123,6 @@ def command_differential(guarded: list[dict[str, Any]], host: list[dict[str, Any
             }
         )
     return rows
-
-
-def percentile(values: list[int], fraction: float) -> int | None:
-    """Nearest-rank percentile; ``None`` for no values."""
-    if not values:
-        return None
-    ordered = sorted(values)
-    rank = max(1, -(-len(ordered) * fraction // 1))
-    return ordered[int(rank) - 1]
 
 
 def box_entry_overhead(cases: list[dict[str, Any]]) -> dict[str, Any]:

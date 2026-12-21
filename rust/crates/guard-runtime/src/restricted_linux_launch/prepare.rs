@@ -45,6 +45,9 @@ const FILES: &[&str] = &[
 ];
 /// Entries one discovery walk may visit.
 const ENTRY_LIMIT: usize = 240_000;
+/// The most entries one subtree of a system folder may hold and still be granted. Vendor trees
+/// such as an SDK or a language toolkit are far past it; the libraries a program loads are not.
+const SYSTEM_SUBTREE_LIMIT: usize = 40_000;
 const PROFILES: &[&str] = &[
     "pytest-readonly-v2",
     "node-test-readonly-v1",
@@ -75,10 +78,18 @@ fn index(
     indexed: &mut BTreeMap<PathBuf, (u64, u64)>,
     candidates: &mut super::paths::Candidates,
     lenient_depth: usize,
+    required: &[PathBuf],
     deadline: Instant,
 ) -> Result<()> {
     let (grants, discovered) = if lenient_depth > 0 {
-        super::paths::collect_system_with_candidates(root, ENTRY_LIMIT, deadline, lenient_depth)?
+        super::paths::collect_system_with_candidates(
+            root,
+            ENTRY_LIMIT,
+            deadline,
+            lenient_depth,
+            SYSTEM_SUBTREE_LIMIT,
+            required,
+        )?
     } else {
         super::paths::collect_with_candidates(root, ENTRY_LIMIT, deadline)?
     };
@@ -175,6 +186,13 @@ pub(super) fn argv_with_system(
     let mut indexed = BTreeMap::new();
     let mut candidates = super::paths::Candidates::new();
     index(&input.workspace, &mut indexed, &mut candidates, 0, deadline)?;
+    // What the run cannot start without: the executables with their loaders, and the runtime
+    // folders. A system folder is never partly granted over one of these.
+    let required: Vec<PathBuf> = images
+        .iter()
+        .chain(&runtime_roots)
+        .map(|p| canonical(p))
+        .collect::<Result<_>>()?;
     let mut list_roots = vec![input.workspace.clone()];
     let mut discovery: Vec<_> = system_roots
         .iter()

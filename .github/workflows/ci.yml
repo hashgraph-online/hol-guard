@@ -1582,30 +1582,6 @@ jobs:
           PYTHONPATH="$GITHUB_WORKSPACE" "$GAUNTLET_PYTHON" -m ci.gauntlet scripted \
             --output "$RUNNER_TEMP/scripted" --work-root "$RUNNER_TEMP/scripted-work" \
             --shard "$SHARD" --jobs 4
-      # Diagnosis for the Linux box's refusals: the first lines a failed contained run printed.
-      - name: Count the entries under each system folder the Linux box indexes
-        if: always() && matrix.shard-index == 0
-        continue-on-error: true
-        run: |
-          for dir in /lib /lib64 /usr/lib /usr/lib64 /usr/share /usr/local/lib /usr/local/share /opt; do
-            [ -d "$dir" ] && echo "$dir $(timeout 60 find "$dir" 2>/dev/null | wc -l)"
-          done
-          for dir in /usr/share/* /usr/local/lib/* /usr/lib/*; do
-            [ -d "$dir" ] && echo "$dir $(timeout 30 find "$dir" 2>/dev/null | wc -l)"
-          done | sort -k2 -n -r | head -12
-      - name: Print why contained runs failed in the Linux box
-        if: always() && matrix.shard-index == 0
-        continue-on-error: true
-        run: |
-          set -uo pipefail
-          export GAUNTLET_SCRIPTED_SINK_LOG="$RUNNER_TEMP/sink-failures.log"
-          PYTHONPATH="$GITHUB_WORKSPACE" "$GAUNTLET_PYTHON" -m ci.gauntlet scripted \
-            --output "$RUNNER_TEMP/scripted-diag" --work-root "$RUNNER_TEMP/scripted-diag-work" \
-            --no-host-twin --no-sandbox-floor --jobs 1 \
-            --case omp-native-shell-system-python-check --case omp-native-workspace-npx-jest \
-            --case omp-native-bun-test-runner --case omp-native-workspace-vitest-filter \
-            --case omp-native-shell-byte-bounded-test-output || true
-          cat "$GAUNTLET_SCRIPTED_SINK_LOG" || echo "no sink failure was logged"
       # The summary names cases, outcomes and digests only, never a command or a path.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()

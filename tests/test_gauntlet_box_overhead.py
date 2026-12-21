@@ -92,6 +92,19 @@ def test_a_met_target_is_reported_as_met() -> None:
     assert report["gap_to_target_ms"] == 0
 
 
+def _shard(index: int, count: int, overheads: list[int]) -> dict[str, Any]:
+    return {**_summary("linux", overheads), "shard": [index, count]}
+
+
+def test_a_partial_set_of_shards_cannot_pass() -> None:
+    whole = [_shard(index, 3, [10] * 10) for index in range(3)]
+    assert not bo.build_report(whole, "linux", _baseline())["failures"]
+    partial = bo.build_report(whole[:2], "linux", _baseline())
+    assert any("every shard" in failure for failure in partial["failures"])
+    repeated = bo.build_report([whole[0], whole[0], whole[2]], "linux", _baseline())
+    assert any("every shard" in failure for failure in repeated["failures"])
+
+
 def test_the_command_exits_nonzero_on_a_regression(tmp_path: Path) -> None:
     summary = tmp_path / "summary.json"
     summary.write_text(json.dumps(_summary("linux", [900] * 25)), encoding="utf-8")
@@ -113,6 +126,12 @@ def _store(home: Path, payloads: list[Any]) -> None:
         )
     connection.commit()
     connection.close()
+
+
+def test_a_store_path_with_uri_characters_is_still_read(tmp_path: Path) -> None:
+    home = tmp_path / "run #1 ?x%41"
+    _store(home, [json.dumps({"stages": {"spawn": {"count": 1, "micros": 5000}}})])
+    assert st.read_stage_times(home) == [{"spawn": 5000}]
 
 
 def test_stage_times_are_read_back_per_run(tmp_path: Path) -> None:

@@ -104,6 +104,8 @@ pub(super) fn collect(root: &Path, limit: usize, deadline: Instant) -> Result<Va
 /// Where one lenient subtree of a system folder began, so a subtree that would push the walk past
 /// its entry budget can be dropped whole instead of failing the folder.
 struct Checkpoint {
+    path: PathBuf,
+    depth: usize,
     visited: usize,
     grants: usize,
     inserted: usize,
@@ -112,7 +114,6 @@ struct Checkpoint {
 /// Forgets everything the walk added since `mark` and keeps `depth` frames on the stack.
 fn roll_back(
     mark: Checkpoint,
-    depth: usize,
     stack: &mut Vec<Frame>,
     visited: &mut usize,
     buffered: &mut usize,
@@ -120,7 +121,7 @@ fn roll_back(
     candidates: &mut Candidates,
     inserted: &mut Vec<(String, PathBuf)>,
 ) {
-    stack.truncate(depth);
+    stack.truncate(mark.depth);
     *visited = mark.visited;
     *buffered = stack.iter().map(|frame| frame.names.len()).sum();
     grants.truncate(mark.grants);
@@ -139,26 +140,36 @@ pub(super) fn collect_with_candidates(
     limit: usize,
     deadline: Instant,
 ) -> Result<(Vec<Grant>, Candidates)> {
-    walk(root, limit, deadline, 0)
+    walk(root, limit, deadline, 0, limit, &[])
 }
 
 /// Discovery for a system library folder. A subtree that would push the walk past `limit` is
 /// left ungranted as a whole, so a program cannot read a file in it, instead of the run failing
 /// for every command. `depth` is how many folders down the dropped subtree starts: 1 for the
 /// children of `root`, 2 when `root` only holds the system folders (for example `/usr/local`
-/// above `/usr/local/lib`). Granting less never widens what the box can read. The workspace and
+/// above `/usr/local/lib`). A subtree with more than `unit_limit` entries is dropped too, even
+/// when the folder as a whole fits, so a few huge vendor trees cannot crowd out the libraries a
+/// program loads from the plan's overall budget. Granting less never widens what the box can read. The workspace and
 /// the runtime folders a program needs still use `collect_with_candidates`, which fails when it
-/// cannot grant everything.
+/// cannot grant everything. A subtree holding a `required` path is never dropped.
 pub(super) fn collect_system_with_candidates(
     root: &Path,
     limit: usize,
     deadline: Instant,
     depth: usize,
+    unit_limit: usize,
+    required: &[PathBuf],
 ) -> Result<(Vec<Grant>, Candidates)> {
-    if depth == 0 {
+    if depth == 0 || unit_limit == 0 {
         return Err("Invalid Linux workspace discovery boundary.");
     }
-    walk(root, limit, deadline, depth)
+    walk(root, limit, deadline, depth, unit_limit, required)
+}
+
+/// A subtree that holds, or is, a path the run cannot start without (an executable image, its
+/// loader, a runtime folder) is never dropped: the walk fails as a strict one would.
+fn needed(unit: &Path, required: &[PathBuf]) -> bool {
+    required.iter().any(|path| path.starts_with(unit))
 }
 
 #[allow(clippy::unnecessary_cast)]
@@ -167,6 +178,8 @@ fn walk(
     limit: usize,
     deadline: Instant,
     lenient_depth: usize,
+    unit_limit: usize,
+    required: &[PathBuf],
 ) -> Result<(Vec<Grant>, Candidates)> {
     if !root.is_absolute() || limit == 0 || limit > MAX_ENTRIES {
         return Err("Invalid Linux workspace discovery boundary.");
@@ -216,11 +229,16 @@ fn walk(
         let name = owned.as_c_str();
         buffered -= 1;
         visited += 1;
-        if visited > limit {
+        let over_unit = checkpoint
+            .as_ref()
+            .is_some_and(|mark| visited - mark.visited > unit_limit);
+        if visited > limit || over_unit {
             if let Some(mark) = checkpoint.take() {
+                if needed(&mark.path, required) {
+                    return Err(ENTRY_BUDGET);
+                }
                 roll_back(
                     mark,
-                    lenient_depth,
                     &mut stack,
                     &mut visited,
                     &mut buffered,
@@ -265,6 +283,12 @@ fn walk(
                 metadata.st_ino as u64,
             )?;
             let mark = Checkpoint {
+                path: if unit_parent {
+                    path.clone()
+                } else {
+                    PathBuf::new()
+                },
+                depth: lenient_depth,
                 visited,
                 grants: grants.len(),
                 inserted: inserted.len(),
@@ -274,9 +298,11 @@ fn walk(
                 Err(ENTRY_BUDGET) if lenient_depth > 0 => {
                     if !unit_parent {
                         if let Some(mark) = checkpoint.take() {
+                            if needed(&mark.path, required) {
+                                return Err(ENTRY_BUDGET);
+                            }
                             roll_back(
                                 mark,
-                                lenient_depth,
                                 &mut stack,
                                 &mut visited,
                                 &mut buffered,
@@ -286,6 +312,9 @@ fn walk(
                             );
                             continue;
                         }
+                        return Err(ENTRY_BUDGET);
+                    }
+                    if needed(&mark.path, required) {
                         return Err(ENTRY_BUDGET);
                     }
                     continue;

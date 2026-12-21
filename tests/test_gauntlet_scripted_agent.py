@@ -153,6 +153,15 @@ def test_record_holds_no_command_or_output(tmp_path: Path, monkeypatch: pytest.M
     }
 
 
+def test_sink_reason_names_the_step_a_linux_launch_refused() -> None:
+    printed = (
+        b"HOL Guard could not enforce the validated Linux execution boundary. Execution was not started.\n"
+        b"Boundary check failed: Linux plan exceeds its boundary.\n"
+    )
+    assert scripted_agent.sink_reason("rewritten", 126, printed) == "launch: Linux plan exceeds its boundary."
+    assert scripted_agent.sink_reason("rewritten", 126, b"no reason here\n") is None
+
+
 def test_sink_reason_keeps_only_the_code_of_a_failed_contained_run() -> None:
     printed = b"contained_run_authorization_failed: the run at /synthetic/root failed\n"
     assert scripted_agent.sink_reason("rewritten", 126, printed) == "contained_run_authorization_failed"

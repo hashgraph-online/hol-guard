@@ -17,11 +17,11 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import sys
 from pathlib import Path
 from typing import Any
 
+from .percentiles import percentile
 from .stage_times import rank_stages
 
 BASELINE = Path(__file__).resolve().with_name("box_overhead_baseline.json")
@@ -30,14 +30,6 @@ REPORT_SCHEMA = "hol.guard-box-overhead-report.v1"
 TARGET_P95_MS = 30
 PLATFORMS = ("linux", "darwin")
 MIN_COMMANDS = 20
-
-
-def percentile(values: list[int], fraction: float) -> int | None:
-    """Nearest-rank percentile, the same rule the scripted summary uses; ``None`` for no values."""
-    if not values:
-        return None
-    ordered = sorted(values)
-    return ordered[max(1, math.ceil(len(ordered) * fraction)) - 1]
 
 
 def load_baseline(path: Path = BASELINE) -> dict[str, Any]:
@@ -76,11 +68,30 @@ def limit(recorded: int, margin: dict[str, Any]) -> int:
     return int(max(recorded * float(margin["ratio"]), recorded + int(margin["slack_ms"])))
 
 
+def missing_shards(summaries: list[dict[str, Any]]) -> str | None:
+    """Why the summaries are not the whole lane, or ``None`` when every shard is present once."""
+    marks = [summary.get("shard") for summary in summaries]
+    if all(mark is None for mark in marks):
+        return None if len(summaries) == 1 else "unsharded summaries were given more than once"
+    if any(not (isinstance(mark, list) and len(mark) == 2) for mark in marks):
+        return "a summary has no shard mark while others do"
+    counts = {mark[1] for mark in marks}
+    if len(counts) != 1:
+        return "the summaries come from lanes split in different ways"
+    indexes = sorted(mark[0] for mark in marks)
+    if indexes != list(range(counts.pop())):
+        return f"shards {indexes} are not the whole lane"
+    return None
+
+
 def build_report(summaries: list[dict[str, Any]], platform: str, baseline: dict[str, Any]) -> dict[str, Any]:
     values = overheads(summaries, platform)
     p50, p95 = percentile(values, 0.5), percentile(values, 0.95)
     recorded = baseline["platforms"].get(platform) or {}
     failures: list[str] = []
+    incomplete = missing_shards(summaries)
+    if incomplete:
+        failures.append(f"the benchmark needs every shard: {incomplete}")
     if len(values) < MIN_COMMANDS:
         failures.append(f"only {len(values)} contained commands were timed; the benchmark needs {MIN_COMMANDS}")
     for name, measured in (("p50_ms", p50), ("p95_ms", p95)):

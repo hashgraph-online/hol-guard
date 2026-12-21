@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 
 const STORE: &str = "/guard-approved-mappings";
 
-fn mount(source: Option<&Path>, target: &Path, flags: u64) -> Result<()> {
+/// The failing step and the system's reason, never a path, so a refused mount names its cause.
+fn mount(step: &str, source: Option<&Path>, target: &Path, flags: u64) -> Result<()> {
     nix::mount::mount(
         source,
         target,
@@ -19,7 +20,12 @@ fn mount(source: Option<&Path>, target: &Path, flags: u64) -> Result<()> {
         nix::mount::MsFlags::from_bits_retain(flags),
         None::<&str>,
     )
-    .map_err(|_| "Linux executable mapping mount failed.")
+    .map_err(|errno| {
+        let message = format!("Linux executable mapping mount failed ({step}: {errno}).");
+        // The launch process reports this once and exits, so the leak is bounded.
+        let leaked: &'static str = Box::leak(message.into_boxed_str());
+        leaked
+    })
 }
 
 fn flags(path: &Path) -> Result<u64> {
@@ -64,7 +70,7 @@ pub(super) fn enforce(plan: &Plan) -> Result<BTreeMap<PathBuf, (u64, u64)>> {
     fs::set_permissions(store, fs::Permissions::from_mode(0o700))
         .map_err(|_| "The private Linux mapping store is unavailable.")?;
     for (target, inherited) in mounts {
-        mount(None, &target, BIND | REMOUNT | inherited)?;
+        mount("noexec remount", None, &target, BIND | REMOUNT | inherited)?;
         if flags(&target)? & NOEXEC == 0 {
             return Err("Linux noexec mount was not enforced.");
         }
@@ -91,8 +97,13 @@ pub(super) fn enforce(plan: &Plan) -> Result<BTreeMap<PathBuf, (u64, u64)>> {
                 return Err("Executable mapping alias changed.");
             }
             drop(alias);
-            mount(Some(&destination), target, BIND)?;
-            mount(None, target, BIND | REMOUNT | READONLY | NOSUID | NODEV)?;
+            mount("bind", Some(&destination), target, BIND)?;
+            mount(
+                "read-only remount",
+                None,
+                target,
+                BIND | REMOUNT | READONLY | NOSUID | NODEV,
+            )?;
             let actual =
                 fs::metadata(target).map_err(|_| "Linux sealed mapping mount was not enforced.")?;
             if (actual.dev(), actual.ino()) != (sealed.dev(), sealed.ino())
@@ -104,6 +115,7 @@ pub(super) fn enforce(plan: &Plan) -> Result<BTreeMap<PathBuf, (u64, u64)>> {
         }
     }
     mount(
+        "store remount",
         None,
         store,
         BIND | REMOUNT | READONLY | NOSUID | NODEV | NOEXEC,
