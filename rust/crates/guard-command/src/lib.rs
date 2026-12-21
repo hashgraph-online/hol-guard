@@ -47,6 +47,7 @@ pub(crate) mod browser_launch_args;
 pub mod browser_lookalike;
 pub(crate) mod browser_loopback_quiet;
 pub mod browser_mcp_intent;
+mod browser_new_tab;
 pub mod browser_omp_eval_action;
 pub mod browser_page_origin;
 pub mod browser_provider_switches;

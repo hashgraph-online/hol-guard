@@ -8032,6 +8032,10 @@
    "effect-unattended-host-routine-push-silent": {
     "expectation": "allow",
     "sha256": "fa028af8fb92abcaa4e5979c754576fa117aa79e1c18b2db1167f688ef38081d"
+   },
+   "browser-approval-read-site-asks-to-type": {
+    "expectation": "allow",
+    "sha256": "84f88c287f9d8df8b578f2ad3359c6df3d6f62236e6713254ac91193b3fe558b"
    }
   },
   "connector_setup.json": {

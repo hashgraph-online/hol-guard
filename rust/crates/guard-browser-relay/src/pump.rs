@@ -39,7 +39,7 @@ pub(crate) struct Pump {
 }
 
 #[derive(Debug)]
-enum Stop {
+pub(crate) enum Stop {
     /// The peer went away or a socket failed.
     Closed,
     /// The peer broke the protocol; send this close status first.
@@ -53,7 +53,7 @@ impl From<io::Error> for Stop {
 }
 
 /// Reads whole messages from one side, charging every buffered byte to the connection's budget.
-struct Reader {
+pub(crate) struct Reader {
     stream: TcpStream,
     sender: Sender,
     buf: Vec<u8>,
@@ -63,7 +63,12 @@ struct Reader {
 }
 
 impl Reader {
-    fn new(stream: TcpStream, leftover: Vec<u8>, sender: Sender, budget: Arc<AtomicUsize>) -> Self {
+    pub(crate) fn new(
+        stream: TcpStream,
+        leftover: Vec<u8>,
+        sender: Sender,
+        budget: Arc<AtomicUsize>,
+    ) -> Self {
         let mut reader = Self {
             stream,
             sender,
@@ -76,7 +81,12 @@ impl Reader {
         reader
     }
 
-    fn next(&mut self) -> Result<Message, Stop> {
+    /// The socket it reads, for another thread to shut down.
+    pub(crate) fn socket(&self) -> io::Result<TcpStream> {
+        self.stream.try_clone()
+    }
+
+    pub(crate) fn next(&mut self) -> Result<Message, Stop> {
         let mut chunk = vec![0_u8; READ_CHUNK];
         loop {
             match decode(&self.buf, self.sender, MESSAGE_BYTES) {
@@ -126,13 +136,20 @@ impl Drop for Reader {
 
 /// A shared writer for one side. Frames toward the browser are masked.
 #[derive(Clone)]
-struct Writer {
+pub(crate) struct Writer {
     stream: Arc<Mutex<TcpStream>>,
     masked: bool,
 }
 
 impl Writer {
-    fn send(&self, message: &Message) -> io::Result<()> {
+    pub(crate) fn new(stream: TcpStream, masked: bool) -> Self {
+        Self {
+            stream: Arc::new(Mutex::new(stream)),
+            masked,
+        }
+    }
+
+    pub(crate) fn send(&self, message: &Message) -> io::Result<()> {
         let mask = if self.masked {
             Some(new_mask().map_err(|_| io::Error::other("no randomness for a mask"))?)
         } else {
@@ -148,7 +165,7 @@ impl Writer {
         let _ = self.send(&Message::Close(Some(code)));
     }
 
-    fn shutdown(&self) {
+    pub(crate) fn shutdown(&self) {
         let _ = lock(&self.stream).shutdown(Shutdown::Both);
     }
 }
@@ -166,14 +183,8 @@ impl Pump {
     /// Runs until either side closes or breaks the protocol.
     pub(crate) fn run(self, decider: &mut dyn RelayDecider) -> io::Result<()> {
         let budget = Arc::new(AtomicUsize::new(0));
-        let to_client = Writer {
-            stream: Arc::new(Mutex::new(self.client.try_clone()?)),
-            masked: false,
-        };
-        let to_browser = Writer {
-            stream: Arc::new(Mutex::new(self.upstream.try_clone()?)),
-            masked: true,
-        };
+        let to_client = Writer::new(self.client.try_clone()?, false);
+        let to_browser = Writer::new(self.upstream.try_clone()?, true);
         let tracker = Arc::new(Mutex::new(self.tracker));
         let pending: Pending = Arc::default();
         let mut from_client = Reader::new(
