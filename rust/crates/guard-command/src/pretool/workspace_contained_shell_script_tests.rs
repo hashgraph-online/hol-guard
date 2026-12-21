@@ -35,6 +35,12 @@ fn a_shell_script_that_discards_git_work_is_not_granted() {
     for (at, (line, granted)) in [
         ("git status --short && git diff --stat", true),
         ("git log --oneline -n 5", true),
+        ("git status >status.log 2>&1", true),
+        ("git reset --hard>reset.log", false),
+        ("git reset 2>&1 --hard", false),
+        ("git reset >'reset log' --hard", false),
+        ("git >|reset.log reset --hard", false),
+        ("git clean &>clean.log -fd", false),
         ("git reset --hard", false),
         ("if true; then git -C 'my repo' reset --hard; fi", false),
         ("env A=1 /usr/bin/git clean -fd", false),

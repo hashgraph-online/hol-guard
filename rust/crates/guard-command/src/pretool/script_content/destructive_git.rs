@@ -293,6 +293,12 @@ pub(super) fn spells_destructive_git(code: &str) -> bool {
     })
 }
 
+/// One shell redirection with its target on the same line: `>out.log`,
+/// `2>&1`, `&>> log`, `>| log`, `< input`.
+static REDIRECTION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?:&>>?|[0-9]*(?:<<<|<<-?|<>|<&|<|>>|>&|>\||>))[ \t]*[^\s;&|()<>`]*").unwrap()
+});
+
 /// Whether the shell script `text` runs a git command that discards work, or
 /// removes a repository's `.git` directory. The command counts wherever it
 /// stands on its line, so one behind `if`, `env` or an assignment is found; a
@@ -302,8 +308,16 @@ pub(super) fn shell_text_spells_destructive_git(text: &str) -> bool {
     // Read once with quoted words kept whole and once with every quote gone,
     // which also reads the command a nested `sh -c '...'` is handed.
     let unquoted = text.replace(['\'', '"', '\\'], "");
-    spells_destructive_git(&text)
-        || [text.as_str(), unquoted.as_str()].iter().any(|text| {
+    // The shell takes redirections out of the arguments, wherever they stand,
+    // so `git reset --hard>out.log` is also read with them removed.
+    let views = [
+        REDIRECTION.replace_all(&text, " ").into_owned(),
+        REDIRECTION.replace_all(&unquoted, " ").into_owned(),
+        text,
+        unquoted,
+    ];
+    spells_destructive_git(&views[2])
+        || views.iter().any(|text| {
             text.split(['&', '|', ';', '\n', '(', ')', '{', '}', '`'])
                 .map(shell_words)
                 .any(|words| {
