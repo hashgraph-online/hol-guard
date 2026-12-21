@@ -277,14 +277,29 @@ def test_selected_hostless_failure_keeps_setup_only(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(coverage, "_build_guard_coverage_bridge_compat", unexpected_legacy)
     mcp = SimpleNamespace(ecosystem="mcp", components=("mcp_files",))
     skill = SimpleNamespace(ecosystem="skill", components=("skills",))
-    hostless = SimpleNamespace(ecosystems=("mcp", "skill"), packages=(mcp, skill))
-    presentation = coverage.build_guard_coverage_presentation(hostless)
-    assert presentation is not None
-    assert presentation.bridge["detectedSurfaces"] == ["mcp_tool", "prompt"]
-    assert presentation.bridge["harnesses"] == []
-    assert "check the coverage matrix for the host that loads it" in presentation.bridge["boundary"]
-    assert "Install Guard locally" in "\n".join(presentation.markdown)
-    assert "Install Guard locally" in "\n".join(presentation.text)
+    dsh = SimpleNamespace(ecosystem="deepseek-harness", components=("bundle_patches", "clients"))
+    for result, surfaces in (
+        (SimpleNamespace(ecosystems=("mcp", "skill"), packages=(mcp, skill)), ["mcp_tool", "prompt"]),
+        (
+            SimpleNamespace(ecosystems=("mcp", "skill", "deepseek-harness"), packages=(mcp, skill, dsh)),
+            ["mcp_tool", "prompt", "shell"],
+        ),
+    ):
+        presentation = coverage.build_guard_coverage_presentation(result)
+        assert presentation is not None
+        assert presentation.bridge["detectedSurfaces"] == surfaces
+        assert presentation.bridge["harnesses"] == []
+        assert "check the coverage matrix for the host that loads it" in presentation.bridge["boundary"]
+        assert "is unavailable; no host-coverage claims were returned" not in presentation.bridge["boundary"]
+        assert "Install Guard locally" in "\n".join(presentation.markdown)
+        assert "Install Guard locally" in "\n".join(presentation.text)
+        assert all(
+            "is unavailable; no host-coverage claims were returned" not in "\n".join(lines)
+            for lines in (presentation.markdown, presentation.text)
+        )
+    assert coverage.build_guard_coverage_presentation(
+        SimpleNamespace(ecosystems=("deepseek-harness",), packages=(dsh,))
+    ) is None
     codex = SimpleNamespace(ecosystem="codex", components=("skills",))
     for result in (
         SimpleNamespace(ecosystems=("codex",), packages=(codex,)),

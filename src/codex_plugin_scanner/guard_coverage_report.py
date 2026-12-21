@@ -30,7 +30,7 @@ def build_presentation(result: ScanResult) -> bridge_api.CoveragePresentation | 
     hostless_only = (
         hostless
         and not selections
-        and all(name in bridge_api._HOST_AGNOSTIC_ECOSYSTEMS for name, surfaces in ecosystems.items() if surfaces)
+        and all(name not in bridge_api._ECOSYSTEM_HARNESSES for name, surfaces in ecosystems.items() if surfaces)
     )
     if not selections and not hostless:
         return None
