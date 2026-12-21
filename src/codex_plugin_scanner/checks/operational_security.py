@@ -10,6 +10,7 @@ import tokenize
 from io import BytesIO
 from pathlib import Path
 
+import yaml
 from packaging.requirements import InvalidRequirement, Requirement
 
 from ..models import CheckResult, Finding, Severity
@@ -24,6 +25,9 @@ UNTRUSTED_REF_RE = re.compile(
     r"github\.event\.pull_request\.head\.(?:sha|ref)|github\.event\.workflow_run\.head_(?:sha|branch)",
     re.MULTILINE,
 )
+_PRIVILEGED_TRIGGERS = frozenset({"pull_request_target", "workflow_run"})
+_GIT_CHECKOUT_RE = re.compile(r"\bgit\s+(?:checkout|switch)\b")
+_ENV_VAR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 SHA_PIN_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 REQUIREMENT_HASH_RE = re.compile(
     r"--hash(?:=|\s+)(?:sha256:[a-fA-F0-9]{64}|sha384:[a-fA-F0-9]{96}|sha512:[a-fA-F0-9]{128})"
@@ -248,6 +252,117 @@ def check_no_write_all_permissions(plugin_dir: Path) -> CheckResult:
     )
 
 
+def _conservative_privileged_untrusted_checkout(content: str) -> bool:
+    if not PRIVILEGED_TRIGGER_RE.search(content):
+        return False
+    if "actions/checkout" not in content and "git checkout" not in content:
+        return False
+    return UNTRUSTED_REF_RE.search(content) is not None
+
+
+def _workflow_trigger_names(document: dict[object, object]) -> set[str]:
+    raw_on = document["on"] if "on" in document else document.get(True)
+    if isinstance(raw_on, str):
+        return {raw_on}
+    if isinstance(raw_on, list):
+        return {event for event in raw_on if isinstance(event, str)}
+    if isinstance(raw_on, dict):
+        return {event for event in raw_on if isinstance(event, str)}
+    return set()
+
+
+def _string_env(value: object) -> dict[str, str]:
+    if not isinstance(value, dict):
+        return {}
+    env: dict[str, str] = {}
+    for key, item in value.items():
+        if isinstance(key, str) and _ENV_VAR_NAME_RE.fullmatch(key):
+            env[key] = item if isinstance(item, str) else "" if item is None else str(item)
+    return env
+
+
+def _references_env_var(text: str, name: str) -> bool:
+    escaped = re.escape(name)
+    return (
+        re.search(rf"\$\{{{escaped}\}}", text) is not None
+        or re.search(rf"(?<![A-Za-z0-9_])\${escaped}(?![A-Za-z0-9_])", text) is not None
+        or re.search(rf"\$\{{\{{\s*env\.{escaped}\s*\}}\}}", text) is not None
+    )
+
+
+def _tainted_env_names(env: dict[str, str]) -> set[str]:
+    tainted: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for name, value in env.items():
+            if name in tainted:
+                continue
+            if UNTRUSTED_REF_RE.search(value) or any(_references_env_var(value, other) for other in tainted):
+                tainted.add(name)
+                changed = True
+    return tainted
+
+
+def _text_selects_untrusted_ref(text: str, tainted: set[str]) -> bool:
+    if UNTRUSTED_REF_RE.search(text):
+        return True
+    return any(_references_env_var(text, name) for name in tainted)
+
+
+def _is_checkout_action(uses: object) -> bool:
+    if not isinstance(uses, str):
+        return False
+    return uses.strip().split("@", 1)[0].lower() == "actions/checkout"
+
+
+def _checkout_inputs_untrusted(step: dict[object, object], tainted: set[str]) -> bool:
+    raw_with = step.get("with")
+    if not isinstance(raw_with, dict):
+        return False
+    for key in ("ref", "repository"):
+        value = raw_with.get(key)
+        if isinstance(value, str) and _text_selects_untrusted_ref(value, tainted):
+            return True
+    return False
+
+
+def _parsed_privileged_untrusted_checkout(document: dict[object, object]) -> bool:
+    if not (_workflow_trigger_names(document) & _PRIVILEGED_TRIGGERS):
+        return False
+    jobs = document.get("jobs")
+    if not isinstance(jobs, dict):
+        return False
+    workflow_env = _string_env(document.get("env"))
+    for job in jobs.values():
+        if not isinstance(job, dict):
+            continue
+        job_env = {**workflow_env, **_string_env(job.get("env"))}
+        steps = job.get("steps")
+        if not isinstance(steps, list):
+            continue
+        for step in steps:
+            if not isinstance(step, dict):
+                continue
+            tainted = _tainted_env_names({**job_env, **_string_env(step.get("env"))})
+            if _is_checkout_action(step.get("uses")) and _checkout_inputs_untrusted(step, tainted):
+                return True
+            run = step.get("run")
+            if isinstance(run, str) and _GIT_CHECKOUT_RE.search(run) and _text_selects_untrusted_ref(run, tainted):
+                return True
+    return False
+
+
+def _workflow_has_privileged_untrusted_checkout(content: str) -> bool:
+    try:
+        document: object = yaml.safe_load(content)
+    except (yaml.YAMLError, RecursionError, ValueError):
+        return _conservative_privileged_untrusted_checkout(content)
+    if not isinstance(document, dict):
+        return _conservative_privileged_untrusted_checkout(content)
+    return _parsed_privileged_untrusted_checkout(document)
+
+
 def check_no_privileged_untrusted_checkout(plugin_dir: Path) -> CheckResult:
     workflow_files = _workflow_files(plugin_dir)
     if not workflow_files:
@@ -255,11 +370,7 @@ def check_no_privileged_untrusted_checkout(plugin_dir: Path) -> CheckResult:
 
     issues: list[str] = []
     for workflow, content in _read_workflow_text(workflow_files):
-        if not PRIVILEGED_TRIGGER_RE.search(content):
-            continue
-        if "actions/checkout" not in content and "git checkout" not in content:
-            continue
-        if UNTRUSTED_REF_RE.search(content):
+        if _workflow_has_privileged_untrusted_checkout(content):
             issues.append(str(workflow.relative_to(plugin_dir)))
 
     if not issues:

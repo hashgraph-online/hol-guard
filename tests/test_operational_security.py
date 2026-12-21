@@ -10,6 +10,7 @@ from codex_plugin_scanner.checks.operational_security import (
     NPM_INSTALL_SCRIPT_CHECK,
     check_dependabot_configured,
     check_dependency_lockfiles,
+    check_no_privileged_untrusted_checkout,
     check_npm_install_scripts,
     run_operational_security_checks,
 )
@@ -232,6 +233,179 @@ def test_operational_checks_flag_common_workflow_risks():
         assert names["No privileged untrusted checkout patterns"].passed is False
         assert names["Dependabot configured for automation surfaces"].passed is False
         assert names["Dependency manifests have lockfiles"].passed is False
+
+
+_WORKFLOW_RUN_IF_GUARD = """
+name: Monitor
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+permissions:
+  contents: read
+jobs:
+  monitor:
+    if: github.event.workflow_run.head_repository.full_name == github.repository && \
+github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+"""
+
+
+def _untrusted_checkout_result(plugin_dir: Path, content: str):
+    _write_file(plugin_dir / ".github" / "workflows" / "monitor.yml", content)
+    return check_no_privileged_untrusted_checkout(plugin_dir)
+
+
+def _assert_untrusted_checkout_passes(result) -> None:
+    assert result.passed is True
+    assert result.points == 5
+    assert result.max_points == 5
+    assert result.findings == ()
+
+
+def _assert_untrusted_checkout_flagged(result) -> None:
+    assert result.passed is False
+    assert result.points == 0
+    assert result.max_points == 5
+    assert [finding.rule_id for finding in result.findings] == ["GITHUB_ACTIONS_UNTRUSTED_CHECKOUT"]
+
+
+def test_workflow_run_if_guard_with_default_checkout_is_not_untrusted(tmp_path: Path):
+    _assert_untrusted_checkout_passes(_untrusted_checkout_result(tmp_path, _WORKFLOW_RUN_IF_GUARD))
+
+
+def test_workflow_run_if_guard_with_explicit_main_ref_is_not_untrusted(tmp_path: Path):
+    content = _WORKFLOW_RUN_IF_GUARD.replace(
+        "          persist-credentials: false\n",
+        "          persist-credentials: false\n          ref: main\n",
+    )
+    _assert_untrusted_checkout_passes(_untrusted_checkout_result(tmp_path, content))
+
+
+def test_workflow_run_head_branch_in_comment_or_step_if_is_not_untrusted(tmp_path: Path):
+    content = """
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    steps:
+      # github.event.workflow_run.head_branch is only documented here
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: github.event.workflow_run.head_sha != '' && github.event.pull_request.head.ref != ''
+        with:
+          persist-credentials: false
+"""
+    _assert_untrusted_checkout_passes(_untrusted_checkout_result(tmp_path, content))
+
+
+@pytest.mark.parametrize(
+    ("trigger", "ref"),
+    [
+        ("pull_request_target", "${{ github.event.pull_request.head.sha }}"),
+        ("pull_request_target", "${{ github.event.pull_request.head.ref }}"),
+        ("workflow_run", "${{ github.event.workflow_run.head_sha }}"),
+        ("workflow_run", "${{ github.event.workflow_run.head_branch }}"),
+    ],
+)
+def test_privileged_checkout_with_untrusted_ref_is_flagged(tmp_path: Path, trigger: str, ref: str):
+    content = f"""
+on:
+  {trigger}:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: {ref}
+"""
+    _assert_untrusted_checkout_flagged(_untrusted_checkout_result(tmp_path, content))
+
+
+def test_privileged_git_checkout_of_workflow_run_head_sha_is_flagged(tmp_path: Path):
+    content = """
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: git checkout ${{ github.event.workflow_run.head_sha }}
+"""
+    _assert_untrusted_checkout_flagged(_untrusted_checkout_result(tmp_path, content))
+
+
+def test_privileged_checkout_ref_from_tainted_env_is_flagged(tmp_path: Path):
+    content = """
+on:
+  pull_request_target:
+env:
+  REF: ${{ github.event.pull_request.head.sha }}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.REF }}
+"""
+    _assert_untrusted_checkout_flagged(_untrusted_checkout_result(tmp_path, content))
+
+
+def test_privileged_git_checkout_of_tainted_env_is_flagged(tmp_path: Path):
+    content = """
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      REF: ${{ github.event.workflow_run.head_branch }}
+    steps:
+      - run: git checkout "$REF"
+"""
+    _assert_untrusted_checkout_flagged(_untrusted_checkout_result(tmp_path, content))
+
+
+def test_malformed_privileged_workflow_with_untrusted_checkout_fails_closed(tmp_path: Path):
+    content = """
+on:
+  workflow_run:
+    workflows: [CI
+jobs:
+  build:
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+"""
+    _assert_untrusted_checkout_flagged(_untrusted_checkout_result(tmp_path, content))
+
+
+def test_pull_request_checkout_of_head_sha_is_not_privileged(tmp_path: Path):
+    content = """
+on:
+  pull_request:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+"""
+    _assert_untrusted_checkout_passes(_untrusted_checkout_result(tmp_path, content))
 
 
 def test_dependabot_accepts_single_quoted_github_actions_ecosystem():
