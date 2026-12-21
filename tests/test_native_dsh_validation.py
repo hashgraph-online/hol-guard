@@ -253,8 +253,8 @@ def test_runtime_source_changed_after_descriptor_read_is_refused(
     package = _package(tmp_path, main="index.js")
     original = native.read_text_file_within_root
 
-    def changed(root: Path, target: Path, **kwargs: object) -> str:
-        value = original(root, target, max_bytes=int(str(kwargs["max_bytes"])))
+    def changed(root: Path, target: Path, *, max_bytes: int, expected_identity: tuple[int, int]) -> str:
+        value = original(root, target, max_bytes=max_bytes, expected_identity=expected_identity)
         source_path.write_text("ordinary fixture", encoding="utf-8")
         return value
 
@@ -334,12 +334,14 @@ def test_native_integer_limit_selects_compatibility_before_dispatch(
             set_limit(original)
 
 
-@pytest.mark.parametrize("target_kind", ["missing", "directory"])
+@pytest.mark.parametrize("target_kind", ["missing", "directory", "invalid_utf8"])
 def test_a_genuinely_missing_or_nonregular_runtime_is_a_completed_negative(tmp_path: Path, target_kind: str) -> None:
     _require_native()
     package = _package(tmp_path, main="missing.js")
     if target_kind == "directory":
         (tmp_path / "missing.js").mkdir()
+    elif target_kind == "invalid_utf8":
+        (tmp_path / "missing.js").write_bytes(b"\xff")
     validation = native.native_validation(package)
     assert validation is not None and validation.runtime_required and not validation.runtime_ok
 
@@ -371,10 +373,10 @@ def test_selected_read_refusal_never_finishes_or_retries_python(
 
     read = native.read_text_file_within_root
 
-    def refused(root: Path, target: Path, **kwargs: object) -> str:
+    def refused(root: Path, target: Path, *, max_bytes: int, expected_identity: tuple[int, int]) -> str:
         if failure == "read_error":
             raise OSError("fixture read refused")
-        value = read(root, target, max_bytes=int(str(kwargs["max_bytes"])))
+        value = read(root, target, max_bytes=max_bytes, expected_identity=expected_identity)
         source_path.write_text("ordinary changed fixture", encoding="utf-8")
         return value
 

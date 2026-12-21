@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import stat
@@ -215,6 +216,38 @@ def _observe_leaf(target: Path, leaf: Path) -> bool:
     return regular
 
 
+def _confirmed_parent_loop(root: Path, parent: Path) -> bool:
+    """Confirm the same in-package symlink loop on two observations.
+
+    Different Python versions report pathlib loops as RuntimeError or ELOOP.
+    An unrelated resolution error is not a negative file fact. Confirm errno
+    and the offending symlink entry without opening any target.
+    """
+
+    try:
+        os.path.realpath(parent, strict=True)
+    except OSError as first:
+        if first.errno != errno.ELOOP or not isinstance(first.filename, str):
+            return False
+        link = Path(first.filename)
+        if not link.is_absolute() or ".." in link.parts or not link.is_relative_to(root):
+            return False
+        directory = _root_identity(link.parent)
+        if directory[0] != link.parent:
+            return False
+        before = link.lstat()
+        if not stat.S_ISLNK(before.st_mode):
+            return False
+        try:
+            os.path.realpath(parent, strict=True)
+        except OSError as second:
+            if second.errno != errno.ELOOP or second.filename != first.filename:
+                return False
+            _require_root(link.parent, directory)
+            return _same_metadata(before, link.lstat())
+    return False
+
+
 def _regular_path(root: Path, path: str, root_before: _RootIdentity) -> bool:
     """Observe a selected path against the same pinned package generation."""
     try:
@@ -226,6 +259,12 @@ def _regular_path(root: Path, path: str, root_before: _RootIdentity) -> bool:
         try:
             parent = target.parent.resolve(strict=True)
         except (FileNotFoundError, NotADirectoryError):
+            regular = False
+        except (OSError, RuntimeError) as error:
+            if isinstance(error, OSError) and error.errno != errno.ELOOP:
+                raise
+            if not _confirmed_parent_loop(root_before[0], target.parent):
+                raise
             regular = False
         else:
             try:
@@ -247,14 +286,24 @@ def _regular_path(root: Path, path: str, root_before: _RootIdentity) -> bool:
         raise NativeDshValidationError(_ERROR) from None
 
 
-def _read_runtime(root: Path, path: str, root_before: _RootIdentity) -> str:
+def _read_runtime(root: Path, path: str, root_before: _RootIdentity) -> str | None:
     _require_root(root, root_before)
     target = root_before[0] / path
     resolved_before = target.resolve(strict=True)
     resolved_before.relative_to(root_before[0])
     before = target.lstat()
+    if not stat.S_ISREG(before.st_mode):
+        raise NativeDshValidationError(_ERROR)
     _require_root(root, root_before)
-    text = read_text_file_within_root(root_before[0], target, max_bytes=_MAX_SOURCE)
+    try:
+        text = read_text_file_within_root(
+            root_before[0], target, max_bytes=_MAX_SOURCE, expected_identity=(before.st_dev, before.st_ino)
+        )
+    except UnicodeDecodeError:
+        # A successfully opened, stable file that is not UTF-8 cannot export
+        # a supported Cordis entry point. Still verify the same file/root
+        # below before sending the completed negative fact.
+        text = None
     after = target.lstat()
     if (
         not stat.S_ISREG(after.st_mode)

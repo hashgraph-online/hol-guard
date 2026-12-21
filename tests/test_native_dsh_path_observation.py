@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -64,7 +65,7 @@ def test_selected_path_refusal_is_incomplete(
             observations += 1
             # ENOENT is a genuine negative on the first leaf observation.
             # After lstat proved the leaf existed it is an uncertain race.
-            if error_type != FileNotFoundError or observations > 1:
+            if error_type is not FileNotFoundError or observations > 1:
                 raise error_type("SYNTHETIC_PRIVATE_PATH_DO_NOT_LOG")
         return real(path, *args, **kwargs)
 
@@ -346,7 +347,9 @@ def test_outside_parent_is_not_probed_for_a_leaf(tmp_path: Path, monkeypatch: py
     assert not native._regular_path(root, "../outside.yml", root_before)
 
 
-def test_parent_replacement_after_leaf_observation_is_incomplete(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_parent_replacement_after_leaf_observation_is_incomplete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     root = tmp_path / "package"
     root.mkdir()
     parent = root / "nested"
@@ -362,3 +365,176 @@ def test_parent_replacement_after_leaf_observation_is_incomplete(tmp_path: Path,
     monkeypatch.setattr(native, "_root_identity", changed)
     with pytest.raises(native.NativeDshValidationError):
         native._regular_path(root, "nested/patch.yml", root_before)
+
+
+def test_looping_patch_ancestors_are_stable_negatives_and_safe_aliases_stay_regular(tmp_path: Path) -> None:
+    root = tmp_path / "package"
+    root.mkdir()
+    (root / "regular").mkdir()
+    (root / "regular" / "patch.yml").write_text("fixture", encoding="utf-8")
+    try:
+        (root / "loop").symlink_to("loop", target_is_directory=True)
+        (root / "a").symlink_to("b", target_is_directory=True)
+        (root / "b").symlink_to("a", target_is_directory=True)
+        (root / "alias").symlink_to("regular", target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks unavailable on this filesystem")
+    root_before = native._root_identity(root)
+    assert not native._regular_path(root, "loop/patch.yml", root_before)
+    assert not native._regular_path(root, "a/patch.yml", root_before)
+    assert native._regular_path(root, "alias/patch.yml", root_before)
+
+
+def test_uncertain_parent_resolution_remains_incomplete(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path.resolve()
+    (root / "nested").mkdir()
+    parent = root / "nested"
+    root_before = native._root_identity(root)
+    resolve = Path.resolve
+
+    def refused(path: Path, *args: object, **kwargs: object):
+        if path == parent:
+            raise OSError(errno.ELOOP, "synthetic transient resolution failure", str(parent))
+        return resolve(path, *args, **kwargs)
+
+    # The platform realpath sees a regular directory: no stable loop can be
+    # confirmed, so the selected observation cannot claim a negative.
+    monkeypatch.setattr(Path, "resolve", refused)
+    with pytest.raises(native.NativeDshValidationError):
+        native._regular_path(root, "nested/patch.yml", root_before)
+
+
+def test_selected_looping_patch_ancestor_finishes_with_completed_negative(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    package = _package(tmp_path)
+    package.raw_manifest["dsh"] = {"bundle": {"patch": "loop/patch.yml"}}
+    try:
+        (tmp_path / "loop").symlink_to("loop", target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks unavailable on this filesystem")
+    phases: list[str] = []
+
+    def answer(_feature: str, _command: str, request: Callable[[], str], **_kwargs: object) -> dict[str, object]:
+        value = json.loads(request())
+        phase = value["phase"]
+        phases.append(phase)
+        common = {"metadata_ok": True, "bundle_ok": True, "runtime_required": True, "runtime_path": "index.js"}
+        if phase == "plan":
+            return {"schema": native._SCHEMA, "phase": "plan", "plan": {**common, "patches": ["loop/patch.yml"]}}
+        assert value["patches"] == [{"path": "loop/patch.yml", "regular": False}]
+        return {
+            "schema": native._SCHEMA,
+            "phase": "finish",
+            "validation": {**common, "patch_ok": False, "runtime_ok": True},
+        }
+
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("selected loop observation retried Python")
+
+    monkeypatch.setattr(native, "runtime_answer", answer)
+    monkeypatch.setattr(support, "_validate_dsh_package_compat", forbidden)
+    checks = run_deepseek_harness_checks(package)
+    assert phases == ["plan", "finish"]
+    assert all(check.completed for check in checks)
+    assert "DSH_BUNDLE_PATH_UNSAFE" in {finding.rule_id for check in checks for finding in check.findings}
+
+
+def test_runtime_descriptor_cannot_read_replacement_then_restored_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    package = _package(tmp_path)
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.js").write_text("ordinary original fixture", encoding="utf-8")
+    replacement = tmp_path / "replacement"
+    replacement.mkdir()
+    (replacement / "index.js").write_text("export const apply = 1", encoding="utf-8")
+    original = tmp_path / "original"
+    package.raw_manifest["main"] = "dist/index.js"
+    phases: list[str] = []
+
+    def answer(_feature: str, _command: str, request: Callable[[], str], **_kwargs: object) -> dict[str, object]:
+        phase = json.loads(request())["phase"]
+        phases.append(phase)
+        assert phase == "plan", "replacement runtime bytes reached finish"
+        return {
+            "schema": native._SCHEMA,
+            "phase": "plan",
+            "plan": {
+                "metadata_ok": True,
+                "bundle_ok": True,
+                "runtime_required": True,
+                "runtime_path": "dist/index.js",
+                "patches": ["patch.yml"],
+            },
+        }
+
+    read = native.read_text_file_within_root
+
+    def switched(root: Path, target: Path, *, max_bytes: int, expected_identity: tuple[int, int]) -> str:
+        previous = target.lstat()
+        assert expected_identity == (previous.st_dev, previous.st_ino)
+        dist.rename(original)
+        replacement.rename(dist)
+        try:
+            return read(root, target, max_bytes=max_bytes, expected_identity=expected_identity)
+        finally:
+            dist.rename(replacement)
+            original.rename(dist)
+
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("selected descriptor refusal retried Python")
+
+    monkeypatch.setattr(native, "runtime_answer", answer)
+    monkeypatch.setattr(native, "read_text_file_within_root", switched)
+    monkeypatch.setattr(support, "_validate_dsh_package_compat", forbidden)
+    with pytest.raises(native.NativeDshValidationError):
+        native.native_validation(package)
+    assert phases == ["plan"]
+    assert (dist / "index.js").read_text(encoding="utf-8") == "ordinary original fixture"
+
+
+def test_invalid_utf8_observation_finishes_only_if_stable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    package = _package(tmp_path)
+    target = tmp_path / "index.js"
+    target.write_bytes(b"\xff")
+    phases: list[str] = []
+
+    def answer(_feature: str, _command: str, request: Callable[[], str], **_kwargs: object) -> dict[str, object]:
+        value = json.loads(request())
+        phase = value["phase"]
+        phases.append(phase)
+        common = {"metadata_ok": True, "bundle_ok": True, "runtime_required": True, "runtime_path": "index.js"}
+        if phase == "plan":
+            return {"schema": native._SCHEMA, "phase": "plan", "plan": {**common, "patches": ["patch.yml"]}}
+        assert value["source"] is None
+        return {
+            "schema": native._SCHEMA,
+            "phase": "finish",
+            "validation": {**common, "patch_ok": True, "runtime_ok": False},
+        }
+
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("selected UTF-8 observation retried Python")
+
+    monkeypatch.setattr(native, "runtime_answer", answer)
+    monkeypatch.setattr(support, "_validate_dsh_package_compat", forbidden)
+    checks = run_deepseek_harness_checks(package)
+    assert phases == ["plan", "finish"]
+    assert all(check.completed for check in checks)
+    assert "DSH_RUNTIME_APPLY_MISSING" in {finding.rule_id for check in checks for finding in check.findings}
+
+    read = native.read_text_file_within_root
+
+    def changed(root: Path, source: Path, *, max_bytes: int, expected_identity: tuple[int, int]) -> str:
+        try:
+            return read(root, source, max_bytes=max_bytes, expected_identity=expected_identity)
+        finally:
+            target.write_bytes(b"changed fixture")
+
+    phases.clear()
+    monkeypatch.setattr(native, "read_text_file_within_root", changed)
+    with pytest.raises(native.NativeDshValidationError):
+        native.native_validation(package)
+    assert phases == ["plan"]
