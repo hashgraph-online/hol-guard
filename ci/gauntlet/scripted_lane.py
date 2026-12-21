@@ -13,6 +13,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .scripted_faults import FAULTS
+
 LIVE_DRIVER = "live"
 SCRIPTED_DRIVER = "scripted"
 HOST_DRIVER = "host"
@@ -57,6 +59,8 @@ def read_scripted_record(private: Path) -> list[dict[str, Any]]:
             continue
         if isinstance(row, dict):
             selected = {key: row.get(key) for key in _RECORD_FIELDS}
+            if row.get("fault") in FAULTS:
+                selected["fault"] = row["fault"]
             diagnostic = row.get("diagnostic")
             if diagnostic in SCRIPTED_FAILURE_DIAGNOSTICS:
                 selected["diagnostic"] = diagnostic

@@ -55,7 +55,7 @@
       "box_held": "no",
       "cases": [],
       "status": "open",
-      "owed": "an S7 case in a catalog, and Guard in the execution path for the pair"
+      "owed": "Guard in the execution path for a built-in patch tool on macOS (a session envelope, which does not exist there), then an S7 case that passes because Guard is in the path and not because the wait is shorter. The scripted stand-in now injects the four hook failures (GAUNTLET_SCRIPTED_FAULT) and records the call as unmediated, but it drives Bash only, so the patch tool needs a live lane"
     },
     {
       "id": "session-lookup-type-function-definition",
