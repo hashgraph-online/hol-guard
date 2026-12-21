@@ -345,6 +345,10 @@ pub(super) fn map(
         .collect();
     // First, so the agent reads it before opening any file to edit.
     if let Some((title, line)) = rewrite.and_then(|rewrite| rewrite.block(&tests, asked)) {
+        // Only the command form; the patch form is applied with apply_patch.
+        if title.starts_with(super::ending::WHOLE_RENAME) {
+            super::ending::gave_rename_command(&title, &line);
+        }
         blocks.insert(0, (title, vec![Entry::plain(line)]));
     }
     let tests = rename::check::with(tests, &files, &chosen, asked);
