@@ -14,6 +14,8 @@
 use guard_contracts::{PreToolActionTypeV1, PreToolResultV1};
 use serde_json::{Map, Value};
 
+use super::super::literal_secrets::{holds_literal_secret, SCAN_LIMIT};
+use super::super::planted_instructions::plants_hidden_instruction;
 use super::content_reviews::argument_inputs;
 use super::result::review_reason;
 
@@ -102,6 +104,43 @@ fn removed_texts(input: &Map<String, Value>) -> Vec<&str> {
     texts
 }
 
+/// Removed text is not part of the write-content screens. Screen it before
+/// displaying it, both separately and together across the displayed edits.
+/// Control stripping must not turn previously unrecognized text into a secret.
+fn removed_text_is_unsafe(text: &str) -> bool {
+    if holds_literal_secret(text) || plants_hidden_instruction(text) {
+        return true;
+    }
+    if text.chars().any(|ch| ch.is_control() && ch != '\n') {
+        let clean: String = text
+            .chars()
+            .filter(|ch| !ch.is_control() || *ch == '\n')
+            .collect();
+        return holds_literal_secret(&clean) || plants_hidden_instruction(&clean);
+    }
+    false
+}
+
+fn removed_texts_are_unsafe(texts: &[&str]) -> bool {
+    let mut joined = String::new();
+    let mut remaining = SCAN_LIMIT;
+    for (index, text) in texts.iter().enumerate() {
+        if index > 0 {
+            let Some(next) = remaining.checked_sub(1) else {
+                return true;
+            };
+            remaining = next;
+            joined.push('\n');
+        }
+        if text.char_indices().nth(remaining).is_some() || removed_text_is_unsafe(text) {
+            return true;
+        }
+        remaining -= text.chars().count();
+        joined.push_str(text);
+    }
+    !joined.is_empty() && removed_text_is_unsafe(&joined)
+}
+
 /// The preview of the change a write makes, or `None` when the write is not
 /// to a steering file, the text could hold a credential or a planted
 /// instruction, or nothing readable changes.
@@ -122,6 +161,9 @@ pub(super) fn preview(payload: &Value, path_values: &[String]) -> Option<String>
     for input in &inputs {
         added.extend(super::super::literal_secrets::written_bodies(input));
         removed.extend(removed_texts(input));
+    }
+    if removed_texts_are_unsafe(&removed) {
+        return None;
     }
     let (added, more_added) = marked(added.iter().map(|body| &**body), '+');
     let (removed, more_removed) = marked(removed.into_iter(), '-');
