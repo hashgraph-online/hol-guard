@@ -135,6 +135,17 @@ fn signal_for(category: &str, browser: Option<&BrowserSignalContext>) -> Option<
             "{target} is a file on this computer, a page held in the address, a browser settings \
              page, or an address that hid direction controls or sign-in details"
         ),
+        "browser_local_after_public" => format!(
+            "browser step opens {target} on this computer or its local network after a page on \
+             the open web"
+        ),
+        "browser_cloud_metadata" => {
+            format!("browser step reaches {target}, a cloud metadata address")
+        }
+        "browser_change" => format!(
+            "browser step on {target} changes the browser itself: its extensions, profile, \
+             passkeys, certificates, proxy, download folder, page security rules or request headers"
+        ),
         "browser_high_stakes_step" => format!(
             "browser step on {target} is high stakes: {}",
             browser
