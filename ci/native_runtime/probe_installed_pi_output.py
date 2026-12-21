@@ -775,13 +775,14 @@ def _start_installed_daemon(
     return daemon
 
 
-def _prepare_installed_daemon_workspace(daemon: Any, workspace: Path) -> Any:
+def _prepare_installed_daemon_workspace(daemon: Any, workspace: Path, *, deadline: float | None = None) -> Any:
     """Synchronously publish the workspace policy before exercising Node."""
     hook_worker = getattr(getattr(daemon, "_server", None), "hook_worker", None)
     prepare = getattr(hook_worker, "prepare_workspace_policy", None)
     if not callable(prepare):
         raise ProbeError("installed Guard daemon did not expose workspace readiness")
-    deadline = time.monotonic() + _DAEMON_READINESS_TIMEOUT
+    if deadline is None:
+        deadline = time.monotonic() + _DAEMON_READINESS_TIMEOUT
     try:
         prepared = prepare(workspace, deadline=deadline)
     except BaseException as exc:

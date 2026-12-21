@@ -21,7 +21,10 @@
 //! listing as well, so a walk never starts inside one. Wildcard components
 //! follow the parent's model: only `*` and `?`, ASCII case ignored, a non-ASCII entry
 //! the pattern could match under some locale screened as a match, and a
-//! hidden entry a pattern would match sends the read to review. A matched directory name is checked like a
+//! hidden entry a pattern would match sends the read to review. A component
+//! with another word after it only continues through a directory, so a
+//! regular file there, hidden or not, is skipped rather than refused. A
+//! matched directory name is checked like a
 //! matched file name: a glob character in it would re-expand the word when it
 //! passes through an unquoted `$f`, so it keeps the review too, and a space
 //! splits the word into fields that must each read on their own. The one
@@ -105,6 +108,16 @@ pub(super) fn directory_glob_matches(
                 let name = entry.ok()?.file_name();
                 let name = name.to_str()?;
                 if !super::may_name(component, name) {
+                    continue;
+                }
+                // A word follows this component, so the shell continues only
+                // through a directory, or a link that may lead to one:
+                // `*/notes.md` never expands through a file named `.seen`.
+                if !last
+                    && std::fs::symlink_metadata(path.join(name)).is_ok_and(|metadata| {
+                        !metadata.is_dir() && !metadata.file_type().is_symlink()
+                    })
+                {
                     continue;
                 }
                 if name.starts_with('.')

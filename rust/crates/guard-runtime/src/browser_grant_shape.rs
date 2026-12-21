@@ -108,6 +108,12 @@ fn site_grant_shape(rest: &str) -> Option<GrantShape<'_>> {
             origin_digest: Some(origin),
             ..GrantShape::default()
         },
+        [driver, "session", _, "read", origin] => GrantShape {
+            target: "session-site-read",
+            driver_identity_hash: Some(driver),
+            origin_digest: Some(origin),
+            ..GrantShape::default()
+        },
         _ => return None,
     };
     Some(shape)

@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { lazyWorkspace } from "./lazy-workspace";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
+import { LocalAgentProjects, type LocalSelection } from "./network-context-panel";
 import { NetworkAppChecks, type AppChecks } from "./network-app-checks";
 import { field, label, managedAgents, useAgentPicker } from "./network-agent-picker";
 import type { AgentNetworkLocalStatus } from "./guard-api";
@@ -15,13 +16,13 @@ import { EarlierReceipt, loadConfirmation, receiptSlot, runtimeIdPattern, saveCo
 let enrollmentVersion = 0;
 
 const LocalTask = lazyWorkspace("swarm-workspace", () => import("./swarm/swarm-workspace").then(m => ({ default: m.LocalTask })));
-type EnrollmentProps = { scope?: string; initialAgent?: string; onNavigate?: (path: string) => void; checks?: AppChecks };
+type EnrollmentProps = { selection?: LocalSelection; scope?: string; initialAgent?: string; suggestion?: string; onNavigate?: (path: string) => void; checks?: AppChecks; provisioned?: boolean };
 export function NetworkEnrollmentPanel({ status, ...props }: EnrollmentProps & { status?: AgentNetworkLocalStatus }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return <p role="status">Update Guard to register agents with Guard Cloud.</p>;
-  return <Enrollment key={props.scope} {...props} networks={status.local_networks ?? []} />;
+  return <Enrollment key={props.scope} {...props} provisioned={status.enrollment_provisioned} networks={status.local_networks ?? []} />;
 }
 
-function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: EnrollmentProps & { networks: NonNullable<AgentNetworkLocalStatus["local_networks"]> }) {
+function Enrollment({ selection, networks, initialAgent, scope, suggestion, provisioned, onNavigate, checks }: EnrollmentProps & { networks: NonNullable<AgentNetworkLocalStatus["local_networks"]> }) {
   const id = useId();
   useEffect(() => {
     if (initialAgent !== undefined) document.getElementById(id)?.focus();
@@ -36,12 +37,11 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
     if (!signal?.aborted && lookup === rosterVersion.current) setAgents(list);
     return list;
   }
-  const agents = sessions ?? [];
   const [requireChoice, setRequireChoice] = useState(false);
   const [starting, setStarting] = useState(false);
   const [agent, setAgent] = useState(initialAgent ?? "");
   const [network, setNetwork] = useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
-  const { name, setName, picker: workName, loading, profileScope, clearLookup, recheckWorkName } = useRegistrationName();
+  const { name, setName, picker: workName, loading, profileScope, clearLookup, recheckWorkName } = useRegistrationName(initialAgent ? "" : suggestion);
   const [quote, setQuote] = useState<AgentNetworkEnrollmentQuote>();
   const [saved, setSaved] = useState<SavedConfirmation>();
   const previewEpoch = useRef(0);
@@ -67,11 +67,15 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
   const [parked, setParked] = useState(false);
   const fee = quote?.registration_fee_credits;
   const invalidName = !!name.trim() && !validEnrollmentName(name.trim());
-  const selected = agents.find(a => a.ref === agent);
   const destination = networks.find(n => n.network_id === network);
+  const ref = destination?.device_enrollment_ref;
+  const device = ref && /^device:[a-f0-9]{64}$/.test(ref) && !saved && !requireChoice
+    ? { ref, provider: "other", label: "This device" } : undefined;
+  const agents = device ? [device, ...sessions ?? []] : sessions ?? [];
+  const selected = agents.find(a => a.ref === (agent || device?.ref));
   const networkLabel = networkLabels(networks);
   const { picker, owned, setOwned, choice } = useAgentPicker(
-    !!sessions?.length && !checking && !saved && !locked && !connected && !needsConsent, refresh, setName, setError, failure);
+    !!agents.length && !checking && !saved && !locked && !connected && !needsConsent, refresh, setName, setError, failure);
   const validTarget = !!destination && !!selected && (owned === undefined || !!choice);
   const link = owned !== undefined && selected ? {
     link_existing_uaid: owned.trim(), display_name: name.trim(), declared_provider: selected.provider,
@@ -137,8 +141,9 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
         }
       }
       setRuntime(undefined);
+      if (provisioned === false) return;
       const list = await roster;
-      if (current()) {
+      if (current() && !device && !networks.some(n => n.device_enrollment_ref && !destination)) {
         if (!list) return setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
         if (!requireChoice && list.sessions.length === 1) setAgent(previous => previous || list.sessions[0].ref);
       }
@@ -237,7 +242,8 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
       }
       if (!saved && !quote) {
         const epoch = previewEpoch.current;
-        const next = await quoteAgentNetworkEnrollment(agent, network, link);
+        if (!selected) return;
+        const next = await quoteAgentNetworkEnrollment(selected.ref, network, link);
         if (version !== enrollmentVersion || epoch !== previewEpoch.current) return;
         if (profileScope && next.profile_scope !== profileScope) {
           setName("");
@@ -405,18 +411,20 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
         document.getElementById(id)?.focus();
       }} />
     </Suspense>}
-    {checks && <NetworkAppChecks {...checks} sessions={sessions} />}
+    {selection && ref && /^device:[a-f0-9]{64}$/.test(ref) && <LocalAgentProjects {...selection} key={ref} network={network} device={ref} detected={local?.localApps} />}
     <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby={id}>
-    <h3 data-enrollment-title tabIndex={-1} id={id} className="font-semibold text-brand-dark">Add an agent to a Cluster</h3>
+    <h3 data-enrollment-title tabIndex={-1} id={id} className="font-semibold text-brand-dark">{provisioned === false ? "Guard Cloud" : "Add an agent to a Cluster"}</h3>
     <EarlierReceipt />
     {checking ? <p role="status">Checking this device…</p> : <form className="mt-3 space-y-3 text-sm" aria-busy={busy}
-      onSubmit={event => { event.preventDefault(); if (!busy && !locked && !connected && !failed && (saved || (validTarget && validEnrollmentName(name.trim())))) void submit(); }}>
-      {sessions && !saved && !locked && !connected && <>
+      onSubmit={event => { event.preventDefault(); if (!busy && !locked && !connected && !failed && (saved || (provisioned !== false && validTarget && validEnrollmentName(name.trim())))) void submit(); }}>
+      {provisioned === false && !saved && !connected && <p role="status">Cloud registration isn’t active on this build. You can still use local projects and review shared notes.</p>}
+      {provisioned !== false && (sessions || device || networks.some(n => n.device_enrollment_ref)) && !saved && !locked && !connected && <>
         {requireChoice && !agent && <p role="status">The task started but isn’t ready to connect. Refresh agents and choose the right session.</p>}
-        {agents.length ? <p>Choose a running agent. You’ll review the connection before anything is shared.</p> : <div className="space-y-2">
-          <p role="status">No local agent is ready to link. {local?.guidance}</p>
-          {onNavigate && !local?.canStart && <ActionButton type="button" variant="quiet" onClick={() => onNavigate("/swarm")}>Open Swarm</ActionButton>}
-        </div>}
+        {device && destination ? <div className="space-y-1 rounded-lg bg-slate-50 p-3">
+          <p className="font-medium">{selected?.label ?? "Choose an agent"} · {networkLabel(destination)}</p>
+          <p>{selected === device ? "Use your name here, even when your apps are closed. Connecting won’t start an app or share your conversations." : "You’ll review the connection before anything is shared."}</p>
+        </div> : agents.length ? <p>Choose a running agent. You’ll review the connection before anything is shared.</p> :
+          networks.length > 0 && <p role="status">{!destination && networks.some(n => n.device_enrollment_ref) ? "Choose the Cluster where you want to use this device." : local?.guidance}</p>}
         {!networks.length && <div className="space-y-2"><p role="status">Create or join a Cluster to continue.</p>
           {onNavigate && <div className="flex flex-wrap gap-2">
             <ActionButton type="button" onClick={() => onNavigate("/clusters/new")}>Create a Cluster</ActionButton>
@@ -424,14 +432,14 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
           </div>}</div>}
         {onNavigate && local?.canStart && networks.length > 0 && !quote && !needsConsent &&
           <ActionButton type="button" disabled={busy} variant="outline" onClick={() => setStarting(true)}>Start a local task</ActionButton>}
-        {agents.length > 0 && <fieldset disabled={busy || loading || !!quote || needsConsent} className="grid min-w-0 gap-3 sm:grid-cols-2">
+        {(agents.length > 0 || networks.some(n => n.device_enrollment_ref)) && <fieldset disabled={busy || loading || !!quote || needsConsent} className="grid min-w-0 gap-3 sm:grid-cols-2">
           {agent && !agents.some(a => a.ref === agent) && <p role="status">That run is no longer available. Choose another managed agent.</p>}
-          <label className={label}>Managed agent<select className={field} value={agents.some(a => a.ref === agent) ? agent : ""} onChange={e => setAgent(e.target.value)}>
-            <option value="">Choose an agent</option>{agents.map(a => <option key={a.ref} value={a.ref}>{a.label}</option>)}
-          </select></label>
-          <label className={label}>Cluster for registration<select disabled={!!scope} className={field} value={destination ? network : ""} onChange={e => setNetwork(e.target.value)}>
+          {agents.length > 0 && (!device || agents.length > 1 || !selected) && <label className={label}>{device ? "Connect" : "Managed agent"}<select className={field} value={selected?.ref ?? ""} onChange={e => setAgent(e.target.value)}>
+            {(!device || !selected) && <option value="">Choose an agent</option>}{agents.map(a => <option key={a.ref} value={a.ref}>{a.label}</option>)}
+          </select></label>}
+          {(!device || (!scope && networks.length > 1)) && <label className={label}>Cluster for registration<select disabled={!!scope} className={field} value={destination ? network : ""} onChange={e => { setNetwork(e.target.value); if (agent.startsWith("device:")) setAgent(""); }}>
             <option value="">Choose a Cluster</option>{networks.map(n => <option key={n.network_id} value={n.network_id}>{networkLabel(n)}</option>)}
-          </select></label>
+          </select></label>}
           {picker}
           {owned === undefined && workName}
           {(owned === undefined || choice) && <label className={label + " sm:col-span-2"}>Agent name<input ref={nameInput} className={field} maxLength={120} readOnly={!!profileScope} value={name} onChange={e => setName(e.target.value)}
@@ -439,12 +447,12 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
           {invalidName && <p id={id+"-error"}>Use up to 120 characters and remove any control characters.</p>}
         </fieldset>}
         {quote && selected && destination && <div role="status" className="space-y-1 break-words rounded-lg bg-slate-50 p-3">
-          <p className="break-all">Local session: <bdi>{selected.label}</bdi></p>
+          <p className="break-all">{selected === device ? "Connecting" : "Local session:"} <bdi>{selected.label}</bdi></p>
           <p><strong>{link ? "" : "Bill "}Guard Cloud account …{quote.billing.account_suffix}</strong> · Workspace …{quote.billing.workspace_suffix}</p>
           <p>{fee} {fee === 1 ? "credit" : "credits"} · {link ? "Preview" : "Quote"} expires <time dateTime={quote.expires_at}>{new Date(quote.expires_at).toLocaleString()}</time></p>
           <p>{link ? "Broker will verify ownership of the selected agent and receive" : "Broker will publish"} “{name.trim()}” with provider “{selected.provider}”. Task text, local paths and run history stay on this device.</p>
           {choice && <details><summary>Registration details</summary>{choice.uaid}</details>}
-          {link && <p>Guard will connect this session to the relay using your existing identity. No credits will be spent.</p>}
+          {link && <p>Guard will connect {selected === device ? "this device" : "this session"} to the relay using your existing identity. No credits will be spent.</p>}
           <p>Joining {networkLabel(destination)} requires a separate confirmation. The agent’s provider may see messages you send to that agent.</p>
         </div>}
       </>}
@@ -477,14 +485,15 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
         <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => void refreshRoster()}>Refresh agents</ActionButton>
       </div>}
       <div className="flex flex-wrap gap-3">
-        {(agents.length > 0 || saved || needsConsent || connected || failed) && primaryAction()}
+        {((provisioned !== false && agents.length > 0) || saved || needsConsent || connected || failed) && primaryAction()}
         {needsConsent && !locked && <ActionButton type="button" variant="quiet" onClick={reload}>
           Back to agent selection
         </ActionButton>}
-        {!connected && !needsConsent && !failed && <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => quote ? setQuote(undefined) : reload()}>
+        {(provisioned !== false || saved || locked) && !connected && !needsConsent && !failed && <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => quote ? setQuote(undefined) : reload()}>
           {secondaryLabel()}</ActionButton>}
       </div>
     </form>}
     </section>
+    {checks && <NetworkAppChecks {...checks} sessions={sessions} />}
   </>;
 }

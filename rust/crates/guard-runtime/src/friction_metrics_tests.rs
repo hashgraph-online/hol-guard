@@ -610,6 +610,42 @@ fn finished_runs_are_counted_by_exit_class_with_duration_percentiles() {
 }
 
 #[test]
+fn the_report_prints_p50_and_p95_for_every_stage_without_run_details() {
+    let c = seeded();
+    for (index, micros) in [900, 1_100, 1_300, 40_000].into_iter().enumerate() {
+        let payload = serde_json::json!({
+            "run_id": format!("run-{index}"),
+            "exit_class": "success",
+            "duration_ms": 10,
+            "stages": {
+                "spawn": {"count": 1, "micros": micros},
+                "protected_name_search": {"count": 1, "micros": micros / 2},
+            },
+        });
+        c.execute(
+            "insert into guard_events (event_name, payload_json, occurred_at) values ('contained_run_finished', ?1, '2026-01-03T00:00:00+00:00')",
+            params![payload.to_string()],
+        )
+        .expect("run");
+    }
+    let counts = collect_from(&c, &test_window()).expect("counts");
+    let value = report(&counts, &test_window(), &[]);
+    let rows = value["inWindow"]["containedRuns"]["stageTimings"]
+        .as_array()
+        .expect("stage rows");
+    let row = |name: &str| rows.iter().find(|row| row["stage"] == name).unwrap();
+    assert_eq!(row("spawn")["runs"], 4);
+    assert_eq!(row("spawn")["p50Us"], 1_100);
+    assert_eq!(row("spawn")["p95Us"], 40_000);
+    assert_eq!(row("protected_name_search")["p95Us"], 20_000);
+    assert!(row("decision")["p50Us"].is_null());
+    let text = render(&value);
+    assert!(text.contains("Contained-run stage timings, microseconds per run:"));
+    assert!(text.contains("spawn"), "{text}");
+    assert!(!text.contains("run-0"), "a run id never reaches the report");
+}
+
+#[test]
 fn no_finished_runs_leave_percentiles_unknown() {
     let counts = collect_from(&store(), &test_window()).expect("counts");
     let value = report(&counts, &test_window(), &[]);
@@ -902,4 +938,33 @@ fn a_box_induced_failure_names_the_network_client_that_bypassed_the_proxy() {
         "{}",
         render(&value)
     );
+}
+
+#[test]
+fn every_ask_is_classed_and_the_protected_object_rate_is_reported() {
+    let counts = collect_from(&seeded(), &test_window()).expect("counts");
+    let classes: Vec<(&str, u64)> = counts.classes.clone();
+    assert_eq!(
+        classes,
+        vec![
+            ("protected_object_stop", 1),
+            ("held_crossing", 1),
+            ("folder_grant", 0),
+            ("user_rule", 0),
+            ("defect", 1),
+        ]
+    );
+    assert_eq!(
+        classes.iter().map(|(_, asks)| asks).sum::<u64>(),
+        counts.window_asks
+    );
+    let value = report(&counts, &test_window(), &[]);
+    let rows = value["inWindow"]["harnesses"].as_array().expect("rows");
+    let protected: u64 = rows
+        .iter()
+        .map(|row| row["protectedObjectAsks"].as_u64().unwrap_or(0))
+        .sum();
+    assert_eq!(protected, 1);
+    assert_eq!(value["inWindow"]["askClasses"][4]["class"], "defect");
+    assert!(render(&value).contains("Ask classes:"));
 }

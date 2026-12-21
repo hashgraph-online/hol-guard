@@ -3,12 +3,44 @@
 
 from __future__ import annotations
 
+import os
 import threading
+import time
 from pathlib import Path
+
+import pytest
 
 import codex_plugin_scanner.guard.native_policy_snapshot as snapshots
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.store import GuardStore
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX retirement")
+def test_close_shares_one_deadline_across_native_cleanup(tmp_path: Path, monkeypatch) -> None:
+    from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane as lane
+    from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane_owner import WorkspaceReadinessLease
+
+    publisher = NativePolicySnapshotPublisher(store=GuardStore(tmp_path / "guard-home"))
+    limits: list[float | None] = []
+    publisher._workspace_readiness_lease = WorkspaceReadinessLease("a" * 32, {}, limits.append)
+    publisher._direct_lane_written_target = (3, "3" * 64)
+
+    def retire(_home, *, target, deadline):
+        limits.append(deadline)
+        return True
+
+    monkeypatch.setattr(lane, "retire_posix_ack_natively", retire)
+    deadline = time.monotonic() + 0.5
+    assert publisher.close_contained(deadline_monotonic=deadline)
+
+    def unexpected(_self, _deadline):
+        pytest.fail("a completed close must not retire the same publication again")
+
+    monkeypatch.setattr(lane.NativePolicySnapshotDirectLaneAck, "_retire_publisher_ack", unexpected)
+    assert publisher.close_contained(timeout_seconds=0)
+    assert len(limits) == 2
+    assert limits[0] == limits[1]
+    assert limits[0] is not None and limits[0] <= deadline + 0.01
 
 
 def test_publisher_close_retries_join_and_retains_live_thread(tmp_path: Path) -> None:

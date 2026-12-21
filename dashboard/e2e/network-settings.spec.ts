@@ -170,7 +170,11 @@ test("a focus read cannot restore a revoked agent or report a failed read as emp
   await page.route("**/v1/agent-network/agents", async route => {
     const state = revoked ? "revoked" : "paired";
     if (++reads === 3) await reading;
-    await route.fulfill({ json: { items: [{ agent_id: "agent-0", display_name: "Planner", state }] } });
+    await route.fulfill({ json: { recovery_required: false, items: [{
+      agent_id: "agent-0", network_id: "alpha", display_name: "Planner", provider: "api",
+      fingerprint_prefix: "a".repeat(12), capability_state: "verified", state,
+      registered_at: "2026-12-01T00:00:00Z", last_seen_at: "2026-12-01T00:00:00Z",
+    }] } });
   });
   await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Agents" }).click();
   const revoke = page.getByRole("button", { name: "Revoke" });
@@ -237,7 +241,7 @@ for (const rotate of [true, false]) test(`work offers ${rotate ? "reject an old 
   await page.getByRole("list", { name: "Local Clusters" }).getByRole("button", { name: "Design" }).click();
   await page.setViewportSize({ width: 375, height: 812 });
   await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Context" }).click();
-  await page.getByLabel("CIGAR project", { exact: true }).selectOption("scope");
+  await page.getByLabel("Save to project", { exact: true }).selectOption("scope");
   const admit = page.getByRole("button", { name: "Add to Work for review" });
   await expect(admit).toBeDisabled();
   const review = page.getByRole("button", { name: "Review request" });

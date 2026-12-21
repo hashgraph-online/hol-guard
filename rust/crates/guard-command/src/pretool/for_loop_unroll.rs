@@ -19,6 +19,8 @@ mod conditional;
 pub(super) mod counted;
 #[path = "for_loop_unroll_home.rs"]
 mod home;
+#[path = "for_loop_unroll_parameter.rs"]
+mod parameter;
 #[path = "for_loop_unroll_seq.rs"]
 mod seq;
 #[path = "for_loop_unroll_words.rs"]
@@ -130,7 +132,7 @@ fn unrolled<'a>(
     let rest = keyword(rest, "do")?;
     // A body with `$((n+6))` is read once per word, with the value of that
     // pass written in, so each pass's items are the work that pass runs.
-    let (items, after, passes) = match arithmetic::evaluated_bodies(rest, name, &words)? {
+    let (items, after, passes) = match parameter::evaluated_bodies(rest, name, &words)? {
         None => {
             let (items, _, after) = body_items(rest, name, &["done"])?;
             (items, after, None)
@@ -187,8 +189,15 @@ fn unrolled<'a>(
             let last_negated = items
                 .last()
                 .is_some_and(|(text, _)| text.trim_start().starts_with('!'));
-            let changes_state =
-                !prefix.is_empty() || items.iter().any(|(text, _)| item_changes_state(text));
+            // Every evaluated pass, not just the first, may name its own
+            // command.
+            let changes_state = !prefix.is_empty()
+                || passes
+                    .iter()
+                    .flatten()
+                    .chain(std::iter::once(&items))
+                    .flatten()
+                    .any(|(text, _)| item_changes_state(text));
             if (joined && last_negated) || (gated && changes_state) {
                 return None;
             }

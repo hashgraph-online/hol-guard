@@ -16,7 +16,9 @@
 //! - `awk` whose whole program prints `int($N)` for each line, or `NR` at
 //!   its end, reading its input or one file;
 //! - any of these with its blanks taken out by `tr -d ' '`;
-//! - `git rev-list --count`, `date +%s`, `id -u` and `id -g`.
+//! - `git rev-list --count`, `date +%s`, `id -u`, `id -g` and `nproc`;
+//! - `ps` printing one numeric column, header blanked, for processes named
+//!   by digits (`ps -o ppid= -p 4242`).
 //!
 //! Only the last stage of the pipeline decides what the value holds. Every
 //! stage is judged as a command of its own by the caller before the
@@ -57,7 +59,8 @@ pub(in super::super::super) fn prints_count(body: &str) -> bool {
         ("grep", words) => grep_count(words, piped),
         ("awk", [program]) | ("awk", [program, _]) => awk_count(program),
         ("git", ["rev-list", rest @ ..]) => rest.contains(&"--count"),
-        ("date", ["+%s"]) | ("id", ["-u" | "-g"]) => !piped,
+        ("date", ["+%s"]) | ("id", ["-u" | "-g"]) | ("nproc", []) => !piped,
+        ("ps", words) => !piped && crate::read_only_fanout::process::prints_one_number(words),
         _ => false,
     }
 }

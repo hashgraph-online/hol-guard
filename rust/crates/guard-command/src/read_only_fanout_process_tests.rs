@@ -1,4 +1,4 @@
-use super::{keeps_ids, lists_ids, xargs_ps, PROCESS_ID};
+use super::{keeps_ids, lists_ids, prints_one_number, xargs_ps, PROCESS_ID};
 
 fn words(text: &str) -> Vec<&str> {
     text.split(' ').collect()
@@ -96,5 +96,15 @@ fn xargs_places_the_ids_after_the_process_option() {
         "/tmp/ps -p",
     ] {
         assert_eq!(xargs_ps(&owned(arguments)), None, "{arguments}");
+    }
+}
+
+/// A joined option is split after its two ASCII characters, never inside a
+/// wider character: `ps €` is refused, not a panic.
+#[test]
+fn a_joined_option_splits_only_after_the_flag() {
+    assert!(prints_one_number(&words("-oppid= -p42")));
+    for arguments in ["€", "-€", "-o€ -p 42", "-p", "-o", "ab"] {
+        assert!(!prints_one_number(&words(arguments)), "{arguments}");
     }
 }

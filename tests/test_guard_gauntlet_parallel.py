@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from ci.gauntlet import case_worker, host_process, parallel, runner
-from ci.gauntlet.catalog import load_catalog
+from ci.gauntlet.catalog import OMP_UNDRIVEN_ORACLES, load_catalog
 from ci.gauntlet.fixtures import scenario_fixture_name
 
 
@@ -338,7 +338,7 @@ def test_parallel_summary_matches_sequential_except_jobs_and_time(
     sequential = _run(monkeypatch, tmp_path, 1, "seq")
     concurrent = _run(monkeypatch, tmp_path, 4, "par")
     assert sequential["jobs"] == 1 and concurrent["jobs"] == 4
-    ids = [s.id for s in load_catalog()]
+    ids = [s.id for s in load_catalog() if s.oracle not in OMP_UNDRIVEN_ORACLES]
     assert [c["id"] for c in concurrent["cases"]] == ids == sequential["expected_scenarios"]
     assert concurrent["full_profile"] is True and concurrent["pass"] is True
 

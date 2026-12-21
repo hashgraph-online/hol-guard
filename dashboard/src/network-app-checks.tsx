@@ -9,7 +9,7 @@ function sessionCount(count: number) {
   return count === 1 ? "1 managed session" : count + " managed sessions";
 }
 
-function localName(harness: string, label: string) {
+export function localName(harness: string, label: string) {
   if (harness === "muse") return "Muse Code";
   if (harness === "grok") return "Grok CLI";
   return label;

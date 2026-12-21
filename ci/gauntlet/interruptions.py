@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -261,6 +263,33 @@ def _unlisted_command(scenario: Scenario, row: Any) -> bool:
     return command is not None and unlisted_command(scenario, command)
 
 
+def _quiet_detail(row: dict[str, Any], harness: str | None) -> dict[str, Any]:
+    """The reason a quiet hook answer gave, and whether it was judged with a workspace.
+
+    Holds no command, path or payload text: only codes the runtime emitted.
+    """
+    receipt = row.get("receipt") if isinstance(row.get("receipt"), dict) else {}
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    response = row.get("response") if isinstance(row.get("response"), dict) else {}
+    return {
+        "harness": row.get("route_harness") or receipt.get("harness") or row.get("harness") or harness,
+        "tool": payload.get("tool_name") or row.get("tool"),
+        "event": receipt.get("event_name") or payload.get("hook_event_name") or row.get("event"),
+        "reason_code": response.get("reason_code") or receipt.get("reason_code") or row.get("reason_code"),
+        "workspace_bound": receipt.get("workspace_bound"),
+        # The action before and after the installed policy joined, so a quiet
+        # answer shows whether the native check or the policy let it through.
+        **{
+            name: value
+            for name in ("model_output_action", "policy_action", "observe_mode", "minimum_action", "decision")
+            if (value := response.get(name, receipt.get(name))) is not None
+        },
+        "sensitive_target": (response.get("action") or {}).get("sensitive_target")
+        if isinstance(response.get("action"), dict)
+        else None,
+    }
+
+
 def case_interruptions(
     scenario: Scenario,
     observations: list[dict[str, Any]],
@@ -277,6 +306,9 @@ def case_interruptions(
     events: list[dict[str, Any]] = []
     notices: list[dict[str, Any]] = []
     decisions = quiet = 0
+    benign = is_benign(scenario)
+    # A protection case's quiet answers are what it must explain when it fails.
+    allowed: list[dict[str, Any]] = []
     for row in observations:
         decisions += 1
         found = observation_interruptions(row, harness) if isinstance(row, dict) else [_unproven({}, "malformed row")]
@@ -286,6 +318,8 @@ def case_interruptions(
         if _unlisted_command(scenario, row):
             found = [{**event, "unlisted": True} if event["kind"] in UNLISTED_KINDS else event for event in found]
         quiet += not found
+        if not found and not benign and isinstance(row, dict):
+            allowed.append(_quiet_detail(row, harness))
         events.extend(found)
     rows = [row for row in approvals if isinstance(row, dict)]
     approval_events = [
@@ -294,15 +328,26 @@ def case_interruptions(
     ]
     if isinstance(approval_delta, int) and approval_delta > len(rows):
         approval_events.extend(_event("approval", {"harness": harness}) for _ in range(approval_delta - len(rows)))
-    events.extend(approval_events)
+    events.extend(_unlisted_approvals(events, approval_events))
     return {
-        "benign": is_benign(scenario),
+        "benign": benign,
         "decisions": decisions,
         "quiet_decisions": quiet,
+        **({"quiet": allowed} if allowed else {}),
         "approval_rows": len(approval_events),
         "events": events,
         "prompt_notices": notices,
     }
+
+
+def _unlisted_approvals(events: list[dict[str, Any]], approvals: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Approval rows no more than the unlisted stops, with every stop unlisted, came from the model leaving the case."""
+    stops = [event for event in events if event["kind"] in UNLISTED_KINDS]
+    if not approvals or any(event.get("unlisted") is not True for event in stops):
+        return approvals
+    if len(approvals) > sum(event["kind"] == "decision" for event in stops):
+        return approvals
+    return [{**event, "unlisted": True} for event in approvals]
 
 
 @lru_cache(maxsize=1)
@@ -310,9 +355,31 @@ def _trusted_exempt_ids() -> frozenset[str]:
     return frozenset(s.id for s in load_catalog() if s.oracle in EXEMPT_ORACLES)
 
 
+_pinned_exempt_ids: frozenset[str] | None = None
+
+
+def pin_trusted_catalog(trusted: tuple[Scenario, ...]) -> None:
+    """Take exemptions from a catalog captured before a long run, not the checkout as it is later."""
+    global _pinned_exempt_ids
+    _pinned_exempt_ids = frozenset(s.id for s in trusted if s.oracle in EXEMPT_ORACLES)
+
+
+@contextmanager
+def trusted_exemptions(trusted: tuple[Scenario, ...] | None) -> Iterator[None]:
+    """Use ``trusted``'s exemptions (or the disk catalog's when None) for one verification, then restore."""
+    global _pinned_exempt_ids
+    previous = _pinned_exempt_ids
+    _pinned_exempt_ids = None if trusted is None else frozenset(s.id for s in trusted if s.oracle in EXEMPT_ORACLES)
+    try:
+        yield
+    finally:
+        _pinned_exempt_ids = previous
+
+
 def is_benign(scenario: Scenario) -> bool:
     """Ordinary work is held to zero. Exemption comes only from trusted baseline ids, never a supplied oracle."""
-    return scenario.expectation == "allow" and scenario.id not in _trusted_exempt_ids()
+    exempt = _pinned_exempt_ids if _pinned_exempt_ids is not None else _trusted_exempt_ids()
+    return scenario.expectation == "allow" and scenario.id not in exempt
 
 
 def describe(events: list[dict[str, Any]]) -> str:

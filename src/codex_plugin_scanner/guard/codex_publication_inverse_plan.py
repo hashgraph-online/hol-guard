@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import uuid
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -222,9 +221,10 @@ def prepare_authenticated_hook_publication_inverse(spec: CodexHookManifestSpec) 
     pins its dependencies and checks the plan. This sends the facts of this
     process and keeps the answer.
     """
+    from .codex_hook_authority_record import prepare_recovery
+
     home, arguments = inverse_prepare_context(spec)
-    operation_id = str(uuid.uuid4())
-    answer = publication("inverse_prepare", home, operation_id=operation_id, **arguments)
+    answer, operation_id = prepare_recovery("prepare_inverse", home, **arguments)
     return _prepared_inverse_plan(answer, operation_id)
 
 

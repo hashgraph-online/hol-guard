@@ -11,13 +11,25 @@ test("a note keeps its sending device through roster changes and invalidates a c
   let address = "uaid:aid:first";
   let app = "opencode";
   const writes: string[] = [];
+  let added = false;
+  await page.route("**/v1/agent-network/agents", route => {
+    if (route.request().method() === "POST") {
+      expect(route.request().postDataJSON()).toEqual({ network_id: "alpha", device_ref: "device:" + "e".repeat(64), local_app: "opencode" });
+      added = true;
+      return route.fulfill({ json: { state: "local", network_id: "alpha", agent_id: "local-test" } });
+    }
+    return route.fulfill({ json: { recovery_required: false, items: added ? [{
+      agent_id: "local-test", network_id: "alpha", state: "local", provider: "opencode", display_name: "This device", fingerprint_prefix: "",
+    }] : [] } });
+  });
   await page.route("**/v1/settings", route => route.fulfill({ json: { ...defaultSettingsPayload, settings: {
     ...defaultSettingsPayload.settings, network_alpha_eligible: true, experimental_agent_networks_enabled: true,
     approval_gate: { enabled: true, configured: true, fail_closed: false, cooldown_active: false },
   } } }));
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: 1, desktop_apps: ["muse"], enrollment_auth: "cloud_dpop_v1",
-    local_networks: [{ network_id: "alpha", display_name: "Design", mls_epoch: epoch,
+    enrollment_provisioned: false,
+    local_networks: [{ network_id: "alpha", display_name: "Design", mls_epoch: epoch, device_enrollment_ref: "device:" + "e".repeat(64),
       context_recipients: [{ key_id: sender, uaid: address }, { key_id: "peer", uaid: "uaid:aid:peer-" + epoch }] }],
   } }));
   const note = { package_id: "note-1", revision: 1, disclosure_class: "summary", expires_at: "2099-01-01T00:00:00Z" };
@@ -44,6 +56,16 @@ test("a note keeps its sending device through roster changes and invalidates a c
   });
   await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("list", { name: "Local Clusters" }).getByRole("button", { name: "Design" }).click();
+  await page.getByRole("button", { name: "Add an agent" }).click();
+  await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeFocused();
+  await expect(page.getByText(/Cloud registration isn’t active/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Get registration quote" })).toHaveCount(0);
+  expect(added).toBe(false);
+  await expect(page.getByRole("button", { name: "Add OpenCode" })).toBeEnabled();
+  await page.getByRole("button", { name: "Add OpenCode" }).press("Enter");
+  await page.getByRole("button", { name: /Review notes for Design project/ }).press("Enter");
+  await expect(page.getByLabel("Save to project", { exact: true })).toHaveValue("second");
+  expect(writes).toEqual([]);
   await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Agents" }).click();
   await page.getByRole("button", { name: "View in Guard" }).press("Enter");
   await expect(page.getByText("Shared draft")).toHaveCount(0);
@@ -54,7 +76,7 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await expect(page.getByText("River", { exact: true })).toHaveCount(0);
   const reply = page.getByRole("button", { name: "Reply to this device" });
   await expect(reply).toHaveCount(0);
-  await page.getByRole("button", { name: "Preview evidence" }).press("Enter");
+  await page.getByRole("button", { name: "Preview note" }).press("Enter");
   await expect(page.getByText("River", { exact: true })).toBeVisible();
   await page.getByText("Profile at send time").click();
   await expect(page.getByText("a".repeat(64), { exact: true })).toBeVisible();
@@ -81,25 +103,33 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await expect(page.getByRole("combobox", { name: "Recipient" })).toContainText(address);
   await expect(recipient).toHaveValue("");
   await expect(page.getByText("From " + sender, { exact: true })).toBeVisible();
-  const target = page.getByLabel("CIGAR project", { exact: true }).last();
-  await expect(target.locator("option")).toHaveText(["Choose a saved project", "Design project · Project prompts", "Design project · OpenCode"]);
+  const target = page.getByLabel("Save to project", { exact: true });
+  await expect(target.locator("option")).toHaveText(["Choose a saved project", "Project prompts · Design project", "OpenCode · Design project"]);
   await target.selectOption("second");
-  await page.getByRole("button", { name: "Admit to CIGAR" }).press("Enter");
+  await page.getByRole("button", { name: "Add to project" }).press("Enter");
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toHaveAccessibleDescription(/Design project · OpenCode/);
-  app = "copilot";
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(dialog).toHaveCount(0);
-  await expect(target).toHaveValue("");
-  await expect(target).toBeFocused();
+  await expect(dialog).toHaveAccessibleDescription(/OpenCode · Design project/);
+  for (const [provider, label] of [["muse", "Muse Code"], ["grok", "Grok CLI"]]) {
+    app = provider;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(dialog).toHaveCount(0);
+    await expect(target).toHaveValue("");
+    await expect(target).toBeFocused();
+    await expect(target.locator("option").last()).toHaveText(label + " · Design project");
+    await target.selectOption("second");
+    await page.getByRole("button", { name: "Add to project" }).press("Enter");
+    await expect(dialog).toHaveAccessibleDescription(new RegExp(label + " · Design project"));
+  }
+  await dialog.getByRole("button", { name: "Go back" }).press("Enter");
+  expect(writes).toEqual([]);
   await target.selectOption("scope");
-  const admit = page.getByRole("button", { name: "Admit to CIGAR" });
+  const admit = page.getByRole("button", { name: "Add to project" });
   await admit.press("Enter");
   await dialog.getByRole("button", { name: "Go back" }).press("Enter");
   await expect(admit).toBeFocused();
   await admit.press("Enter");
   await expect(dialog).toContainText(sender);
-  await expect(dialog).toHaveAccessibleDescription(/Design project · Project prompts/);
+  await expect(dialog).toHaveAccessibleDescription(/Project prompts · Design project/);
   await expect(dialog).not.toContainText(address);
   epoch++;
   await page.clock.fastForward(10_100);
@@ -107,7 +137,7 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText("Shared draft")).toHaveCount(0);
   await expect(page.getByText("River", { exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Preview evidence" }).press("Enter");
+  await page.getByRole("button", { name: "Preview note" }).press("Enter");
   await expect(page.getByText("Shared draft")).toBeVisible();
   await admit.press("Enter");
   await expect(dialog).toContainText(sender);

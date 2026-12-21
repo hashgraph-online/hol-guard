@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CopyValue, TransferInput, useCopyValue } from "./network-transfer";
 import { NetworkProfiles } from "./network-profiles";
 import { InviteCheck, OwnerCheck, OwnerCode, RequestCheck } from "./network-request-check";
@@ -78,7 +78,8 @@ function NetworkRelayConnect({ onConnected, onPending }: {
 
   return (
     <details className="mt-4 text-sm text-brand-dark">
-      <summary className="cursor-pointer font-medium">Connect a relay for automatic membership updates</summary>
+      <summary className="cursor-pointer font-medium">Set up automatic updates with a pairing code (optional)</summary>
+      <p className="mt-2 text-slate-700">A relay delivers encrypted membership updates when people join or leave. Without a code, you can still share updates manually.</p>
       <form className="mt-3" onSubmit={(event) => { event.preventDefault(); void connect(); }}>
         <label htmlFor={id} className={labelClass}>One-time relay pairing code</label>
         <input id={id} className={fieldClass} type="password" autoComplete="off" maxLength={128}
@@ -129,6 +130,12 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
   const expiresAt = invite ? Date.parse(invite.expires_at) : NaN;
   const expired = useExpired(expiresAt);
   const [hasInvite, setHasInvite] = useState(false);
+  const returnToInvite = useRef(false);
+  const focusInvite = useCallback((node: HTMLElement | null) => {
+    if (!node || !returnToInvite.current) return;
+    node.focus();
+    if (node instanceof HTMLButtonElement) returnToInvite.current = false;
+  }, []);
   const relayAddress = request?.relay_uaid ?? connectedAddress;
   const requestHint = request && relayAddress && !request.relay_uaid
     ? "Your join request changed. Share the updated request privately and compare the new code with the owner."
@@ -198,14 +205,21 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
   return (
     <div className="mt-6 space-y-5">
       {!hasInvite && !received && <section aria-labelledby="network-request-title">
-        <h3 id="network-request-title" className={labelClass}>{request ? "Waiting for the owner" : "Ask the owner for an invite for this device"}</h3>
-        <p role="status" className="my-2 text-sm text-slate-700">{requestHint}</p>
+        <h3 id="network-request-title" className={labelClass}>{request ? "Waiting for the owner" : "Request access for this device"}</h3>
+        <p role="status" className="my-2 text-sm text-slate-700">{request ? requestHint :
+          "Guard creates a request you can send privately to the Cluster owner. Come back here with their invite to join."}</p>
         {request
           ? <CopyValue key={relayAddress} id="network-join-request" label="Join request"
               value={relayAddress ? JSON.stringify({ key_package: request.key_package, relay_uaid: relayAddress }) : request.key_package} />
-          : <ActionButton variant="outline" disabled={busy} onClick={() => void requestInvite()}>
-            {pending === "request" ? "Creating request…" : "Create join request"}
-          </ActionButton>}
+          : <div className="mt-4 flex flex-wrap gap-2">
+            <ActionButton className="bg-blue-700! hover:bg-blue-800!" disabled={busy} onClick={() => void requestInvite()}>
+              {pending === "request" ? "Creating request…" : "Create join request"}
+            </ActionButton>
+            <ActionButton ref={focusInvite} variant="quiet" disabled={busy} onClick={() => {
+              returnToInvite.current = true;
+              setHasInvite(true);
+            }}>I already have an invite</ActionButton>
+          </div>}
         {request && !invite && <RequestCheck request={{ key_package: request.key_package, relay_uaid: relayAddress }} />}
         {!pending && !profilePending && !invite && !relayAddress &&
           <NetworkRelayConnect onConnected={setConnectedAddress} onPending={setConnecting} />}
@@ -216,9 +230,8 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
             {!invite && <RequestCheck request={{ key_package: request.key_package }} />}
           </details>
         ) : null}
-        {!request && <ActionButton variant="quiet" disabled={busy} onClick={() => setHasInvite(true)}>I already have an invite</ActionButton>}
       </section>}
-      {(request || hasInvite) && <section className="border-t border-brand-dark/15 pt-5" aria-label="Check the owner’s invite">
+      {(request || hasInvite) && <section ref={focusInvite} tabIndex={-1} className="border-t border-brand-dark/15 pt-5" aria-label="Check the owner’s invite">
         {request && relayAddress && !inviteText && <InviteCheck checking={pending === "check"}
           waiting={waiting} disabled={busy} onCheck={() => void checkInvite()} />}
         {!received && pending !== "check" && <TransferInput id="network-invite" label="Invite from the owner" limit={maxInviteLength}

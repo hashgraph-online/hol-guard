@@ -170,6 +170,7 @@ mod compound_reason;
 mod control_flow_chain;
 mod control_flow_flatten;
 mod environment_names;
+mod fanout_metadata;
 mod fanout_reads;
 mod filter_pattern_text;
 mod find_reads;
@@ -240,6 +241,7 @@ mod guard_diagnostics;
 mod guard_home_option;
 pub use guard_home_option::{guard_approval_inspection_command, guard_safety_guide_read_command};
 mod guard_names;
+mod guard_surface_writes;
 mod headless_browser_captures;
 mod headless_browser_peers;
 mod headless_browser_reads;
@@ -375,7 +377,7 @@ mod credential_keyword_scan_list_tests;
 mod mid_chain_cd;
 mod search_scope_walk;
 mod search_scope_walk_git;
-mod secret_aliases;
+pub(crate) mod secret_aliases;
 pub(crate) mod sed_edits;
 mod segment_proof;
 mod shell_arithmetic;
@@ -1201,6 +1203,11 @@ fn exact_safe_command_with_context(
     if crate::shell_secret_read_stdin_search::lone_home_dotpath_search(model, context.home_dir) {
         return false;
     }
+    // A hard link gives a credential an ordinary name, and a read proof that
+    // trusts the work tree's ordinary files would pass it by that name.
+    if secret_aliases::names_hard_linked_secret(model, context) {
+        return false;
+    }
     // `$((PATH=10))` assigns as it expands, so a later step could run a
     // program the proof never looked at.
     if model.segments[..model.segments.len() - 1]
@@ -1738,6 +1745,21 @@ fn evaluate_single_command(
             "HOL Guard blocked a command that would remove or weaken Guard protection. Run it yourself in a terminal.",
         ));
     }
+    if guard_surface_writes::writes_guard_surface(
+        &model,
+        guard_surface_writes::Place {
+            guard_home,
+            home_dir,
+            cwd,
+        },
+    ) {
+        return Ok(pretool_decision(
+            model,
+            "block",
+            guard_surface_writes::REASON_CODE,
+            guard_surface_writes::REASON,
+        ));
+    }
     if ps::sensitive_exfiltration(&model, sensitive_command, exfiltration_command) {
         return Ok(pretool_decision(
             model,
@@ -1932,6 +1954,9 @@ mod for_loop_bracket_word_tests;
 #[cfg(test)]
 #[path = "for_loop_counted_label_tests.rs"]
 mod for_loop_counted_label_tests;
+#[cfg(test)]
+#[path = "for_loop_parameter_tests.rs"]
+mod for_loop_parameter_tests;
 #[cfg(test)]
 #[path = "for_loop_sequence_tests.rs"]
 mod for_loop_sequence_tests;

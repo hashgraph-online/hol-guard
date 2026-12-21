@@ -76,6 +76,8 @@ mod link_makers;
 mod literal_redirects;
 #[path = "native_command_unmodeled_operands.rs"]
 mod operands;
+#[path = "native_command_unmodeled_pieces.rs"]
+mod pieces;
 #[path = "native_command_unmodeled_quoted_angles.rs"]
 mod quoted_angles;
 #[path = "native_command_unmodeled_quotes.rs"]
@@ -221,6 +223,23 @@ impl CompiledNativeCommandControls {
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> Result<(NativeCommandObservationBatchV1, Option<&'static str>), &'static str> {
+        // Blank and comment lines before the first command run nothing, and no
+        // quote or heredoc can be open before it, so the command is the text
+        // after them. Kept, a leading `# note` line made a heredoc into
+        // `ssh web-1` fail evaluation outright: no rule matched, so a disabled
+        // permission for the remote login did not block it.
+        let source = &command.normalized_text;
+        let stripped = inner::without_leading_comments(source);
+        if stripped.len() < source.len() {
+            if let Ok(bare) = crate::parse_command(&crate::CommandModelRequestV1 {
+                command: stripped.to_owned(),
+                dialect: command.dialect.clone(),
+                transport: command.transport.clone(),
+                extraction_provenance: command.extraction_provenance.clone(),
+            }) {
+                return self.observe_command(&bare, deadline, context, environment);
+            }
+        }
         match self.program.observe_in_with_dispatch(
             command,
             &self.active_extensions,
@@ -240,13 +259,17 @@ impl CompiledNativeCommandControls {
                     // that program that fails or runs out of time keeps the
                     // floor and records why, so the caller settles the
                     // failure on top of it (see `inner_failure`).
-                    let batch = self
+                    // Each top-level command of a script of several does too.
+                    let mut batch = self
                         .inner_program_observations(command, deadline, context, environment)
                         .unwrap_or_else(|error| NativeCommandObservationBatchV1 {
                             evaluation_error: Some(error.to_owned()),
                             ..NativeCommandObservationBatchV1::default()
                         });
-                    (batch, Some(floor))
+                    let (observed, piece_floor) =
+                        self.piece_observations(command, deadline, context, environment);
+                    pieces::merge(&mut batch, observed);
+                    (batch, pieces::stronger(Some(floor), piece_floor))
                 })
                 .ok_or(error),
             observed => observed.map(|batch| (batch, None)),
@@ -943,7 +966,8 @@ fn reviewable_structure(
                 && (heredoc::input_heredoc(&text)
                     || here_string::input_here_string(&text)
                     || literal_redirects_only(&text)
-                    || data_heredocs(&text).is_some_and(|(shell, _)| plain_after_heredocs(&shell)))
+                    || data_heredocs(&text).is_some_and(|(shell, _)| plain_after_heredocs(&shell))
+                    || heredoc_after_plain_commands(&text))
         }
         // A scheduling or buffering prefix runs the program this text already
         // names, as this user and in this directory. `nice cargo build` and
@@ -1051,6 +1075,32 @@ fn sourcing_names_its_files(
     context: crate::pretool::PathContext<'_>,
 ) -> bool {
     crate::pretool::sourcing_bounded_sources(command, context).is_some()
+}
+
+/// A script of several commands, each of which reviews on its own: a plain
+/// command that moves no data, or only to literal paths, or an OpenSSH login
+/// fed by a heredoc whose body cannot expand anything locally (see
+/// `heredoc::input_heredoc`). The heredoc reader reads only the first line,
+/// so a cleanup line before `ssh web-1 'bash -s' <<'R' … R` had no floor to
+/// reach and blocked outright with no approval left to give, while the
+/// remote login alone reviewed.
+///
+/// Only `ssh` is read this way. Its body runs on the remote host, under the
+/// rules that own the login. A heredoc fed to a local program, such as
+/// `sh <<'E'` or `sudo bash <<'E'`, keeps the outright refusal: the checks
+/// that refuse those alone read the start of the text, which a line before
+/// them would move.
+fn heredoc_after_plain_commands(text: &str) -> bool {
+    let pieces = pieces::top_level_pieces(text);
+    pieces.len() >= 2
+        && pieces.iter().any(|piece| piece.contains("<<"))
+        && pieces.iter().all(|piece| {
+            if piece.contains("<<") {
+                piece.starts_with("ssh ") && heredoc::input_heredoc(piece)
+            } else {
+                plain_after_heredocs(piece)
+            }
+        })
 }
 
 /// A command with its heredocs removed that moves no data, or only to

@@ -38,6 +38,8 @@ mod browser_mcp;
 mod claude_host_tools;
 #[path = "generic_cline_view.rs"]
 mod cline_view;
+#[path = "generic_enter_worktree.rs"]
+mod enter_worktree;
 #[path = "generic_extract.rs"]
 mod extract;
 #[path = "generic_grok_tool_discovery.rs"]
@@ -1251,6 +1253,10 @@ fn evaluate_envelope(
         host_tool
     } else if let Some(browser) = browser_mcp::evaluate(harness, event, payload, &signals) {
         browser
+    } else if let Some(entered) =
+        enter_worktree::evaluate(harness, event, payload, &signals, home_dir, cwd)
+    {
+        entered
     } else if task_metadata {
         generic_result(
             generic_action(harness, event, PreToolActionTypeV1::Harness,

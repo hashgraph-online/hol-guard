@@ -23,6 +23,8 @@ use std::time::Duration;
 use nix::sys::signal::{kill, killpg, SigSet, Signal};
 use nix::unistd::Pid;
 
+use guard_command::contained_stage_clock::{self as clock, Stage};
+
 use super::output::Shaping;
 use super::{envelope, Failure, Outcome, LAUNCH_COMMAND, SANDBOX_UNAVAILABLE};
 use crate::contained_workspace_sink_denial::{denial_note, loopback_denied};
@@ -239,6 +241,7 @@ pub(super) fn run_backend(
     notes: Notes<'_>,
     tagged: bool,
 ) -> Outcome<i32> {
+    let spawning = clock::start(Stage::Spawn);
     // A read-only Node run names its memory bound before the backend.
     box_start::preflight(match backend {
         [word, rest @ ..] if word == NODE_MEMORY => rest,
@@ -261,6 +264,7 @@ pub(super) fn run_backend(
         .stdin(Stdio::null())
         .stdout(clone(&stdout)?)
         .stderr(clone(if merge { &stdout } else { &stderr })?);
+    drop(spawning);
     signals.launching(tagged);
     let (ran, streamed) = super::output::streaming(&signals.output, &stdout, &stderr, || {
         run_tracked(&mut command, signals, timeout_seconds, true)
@@ -348,7 +352,7 @@ pub(super) fn run_tracked(
             .running
             .lock()
             .map_err(|_| std::io::Error::other("the sandbox state is unavailable"))?;
-        let child = command.spawn()?;
+        let child = clock::time(Stage::Spawn, || command.spawn())?;
         running.child = i32::try_from(child.id()).ok();
         child
     };

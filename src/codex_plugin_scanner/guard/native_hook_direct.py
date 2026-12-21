@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 HOOK_DIRECT_FEATURE = "hook-direct-v1"
 HOOK_DIRECT_DEADLINE_AT_FEATURE = "hook-direct-deadline-at-v1"
 _HOOK_WORKER_ROUTE_FEATURE = "hook-worker-route-v1"
+_HOOK_WORKER_CONTINUATION_FEATURE = "hook-worker-continuation-v1"
 _VIA_DAEMON_FEATURE = "hook-direct-via-daemon-v1"
 
 
@@ -65,6 +66,8 @@ def native_hook_direct(
         request["deadline_at_unix_micros"] = deadline_at_unix_micros
     if _HOOK_WORKER_ROUTE_FEATURE in features:
         request["include_worker_route"] = True
+        if _HOOK_WORKER_CONTINUATION_FEATURE in features:
+            request["include_worker_continuation"] = True
     if lifecycle_only:
         request["lifecycle_only"] = True
     if via_daemon and _VIA_DAEMON_FEATURE in features:
