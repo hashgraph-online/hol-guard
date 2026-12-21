@@ -54,6 +54,8 @@ The canonical remaining work is tracked in `docs/guard/rust-runtime-hardening-to
 
 Keep a single merge candidate until all hook work is complete. Include fixes for hosted failures in the next verified batch. Record which installed build each result covers and repeat the package checks after the last source change.
 
+Include legacy launcher compatibility in that candidate. Rust must order exact-command checks before containment outages. If the projection deadline expires, only an already completed recording-only Watch response without a custom block may survive.
+
 The daemon must refuse a failed worker even if the same reply includes an answer. A current library reports the failure to a daemon that negotiated the marker. Keep the fixed refusal for earlier daemons. The queue must supply the setup wording with a stored connector review so readback can finish without launching a second helper. A presentation field must never replace the decision or the approval link.
 
 The cutover is complete when Rust owns every production hook path, including installation and repair, event dispatch, admission and recovery, hook policy publication and readiness, and evidence capture, delivery, and shutdown. The Python package can still expose CLI and API surfaces through the existing runtime boundary. It carries no hook implementation after cutover. The Rust runtime preserves supported upgrade paths and handles runtime loss with the established fail-safe outcome.

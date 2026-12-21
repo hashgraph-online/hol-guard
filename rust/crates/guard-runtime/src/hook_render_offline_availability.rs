@@ -58,6 +58,7 @@ pub(super) fn project() -> Result<Value, String> {
         "schema": "hol-guard.hook-offline-availability.v1",
         "event_fields": facts::CLI_EVENT_KEYS,
         "worker_routes": crate::hook_worker_route::delivery_plan(),
+        "pre_tool": crate::resident_hook_handoff::delivery_plan(),
         "worker_aliases": worker_aliases,
         "default_event": facts::runtime_event(&Map::new()),
         "wire_aliases": prompt_aliases,
