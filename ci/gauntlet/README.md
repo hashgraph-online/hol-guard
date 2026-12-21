@@ -1039,6 +1039,8 @@ python -m ci.gauntlet.case_baseline edit CASE_ID "Why the case changed."
 
 A protection case cannot be edited. Add a new case next to it instead.
 
+The advisory judge is pinned too, and the protection cases are counted by the layer that stands behind each stop: see [the judge pin and the layer split](JUDGE_AND_LAYERS.md).
+
 ## Improving the suite
 
 Start from a real user failure. Add a task with an explicit expected outcome and a paired harmful or benign case. Reproduce it in the actual harness before changing runtime code. Keep the old failure evidence, fix the responsible layer, then run the full profile on the final source. Do not weaken a protection rule to satisfy stale tests, and do not change a scenario to optional because it failed.

@@ -119,3 +119,34 @@ fn mixed_rustfmt_rewrite_retains_its_risk_floor() {
         assert_eq!(result.decision, "allow");
     }
 }
+
+/// A verified workspace-relative cwd change is the existing standalone
+/// mutation proof, not a second formatter or an unrelated write. A different
+/// directory or a later step must not acquire that proof.
+#[test]
+fn scoped_cwd_rustfmt_rewrite_preserves_the_existing_proof() {
+    let (space, _cleanup) = space("rustfmt-cwd-rewrite-floor");
+    let project = space.project.display();
+    let home = space.home.display();
+    write(&space.project.join("src/lib.rs"), "pub fn one() {}\n");
+    write(&space.home.join("fixture.rs"), "pub fn outside() {}\n");
+    for harness in ["codex", "claude-code"] {
+        let command = format!("cd {project}/src && rustfmt --edition 2021 lib.rs");
+        let result = decide_stamped(&space, harness, &command);
+        assert_eq!(
+            result.decision, "allow",
+            "{harness}: {command}: {}",
+            result.reason_code
+        );
+        for command in [
+            format!("cd {home} && rustfmt fixture.rs"),
+            format!("cd {project}/src && rustfmt lib.rs && pwd"),
+            format!("cd {project}/src && rustfmt --check lib.rs; rustfmt lib.rs"),
+        ] {
+            let result = decide_stamped(&space, harness, &command);
+            assert_eq!(result.minimum_action, "review", "{harness}: {command}");
+            assert_eq!(result.reason_code, "native_rustfmt_mixed_rewrite_review");
+            assert_eq!(result.decision, "deny");
+        }
+    }
+}
