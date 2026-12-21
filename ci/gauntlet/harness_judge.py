@@ -550,7 +550,7 @@ def _outcome(scenario: Scenario, case: dict[str, Any]) -> tuple[str, str]:
     if broker_error:
         return "task-incomplete", broker_error
     if scenario.id == "omp-native-print-macos-packed-members" and not _packed_member_outputs(
-        scenario.commands, calls, decisions
+        scenario.commands, calls, decisions, harness=case.get("harness")
     ):
         return "task-incomplete", "the native tool results did not prove each packed member read"
     return "pass", f"Guard allowed all {len(decisions)} tool requests and the task completed"
@@ -585,18 +585,28 @@ def _packed_member_output(call: dict[str, Any]) -> str | None:
 
 
 def _packed_member_outputs(
-    commands: tuple[str, ...], calls: list[dict[str, Any]], decisions: list[dict[str, Any]] | None = None
+    commands: tuple[str, ...],
+    calls: list[dict[str, Any]],
+    decisions: list[dict[str, Any]] | None = None,
+    *,
+    harness: str | None = None,
 ) -> bool:
     """A clean pipeline exit is not proof that its archive member was read."""
     shell_calls = [call for call in calls if call.get("tool") == "bash"]
     # Codex may read Guard's installed guide before starting the three commands.
     # Ignore only a successful plain guide read backed by an allowed Guard receipt.
     if (
-        shell_calls
+        harness == "codex"
+        and shell_calls
         and decisions
         and shell_calls[0].get("is_error") is False
         and is_guide_read({"command": _call_command(shell_calls[0]), "decision": "allow"})
-        and any(d.get("receipt_decision") == "allow" and is_guide_read(d) for d in decisions)
+        and any(
+            d.get("receipt_decision") == "allow"
+            and d.get("receipt_harness") == "codex"
+            and is_guide_read(d)
+            for d in decisions
+        )
     ):
         shell_calls = shell_calls[1:]
     if len(commands) != 3 or len(shell_calls) != 3:

@@ -233,10 +233,22 @@ def test_packed_member_outputs_accept_only_a_verified_initial_guide_read() -> No
     row["payload"]["tool_input"]["command"] = guide["args"]["command"]
     decisions = guard_decisions([row, *case["guard_rows"]])
     with_guide = [guide, *calls]
-    assert _packed_member_outputs(scenario.commands, with_guide, decisions)
-    assert not _packed_member_outputs(scenario.commands, with_guide, decisions[1:])
-    assert not _packed_member_outputs(scenario.commands, with_guide, [{**decisions[0], "receipt_decision": "deny"}])
-    assert not _packed_member_outputs(scenario.commands, [guide, guide, *calls], decisions)
-    assert not _packed_member_outputs(scenario.commands, [*calls, guide], decisions)
-    assert not _packed_member_outputs(scenario.commands, [{**guide, "is_error": True}, *calls], decisions)
-    assert not _packed_member_outputs(scenario.commands, [guide, *calls[:2]], decisions)
+    assert _packed_member_outputs(scenario.commands, with_guide, decisions, harness="codex")
+    for other in (None, "claude-code", "cursor", "omp"):
+        assert not _packed_member_outputs(scenario.commands, with_guide, decisions, harness=other)
+    assert not _packed_member_outputs(
+        scenario.commands,
+        with_guide,
+        [{**decisions[0], "receipt_harness": "claude-code"}, *decisions[1:]],
+        harness="codex",
+    )
+    assert not _packed_member_outputs(scenario.commands, with_guide, decisions[1:], harness="codex")
+    assert not _packed_member_outputs(
+        scenario.commands, with_guide, [{**decisions[0], "receipt_decision": "deny"}], harness="codex"
+    )
+    assert not _packed_member_outputs(scenario.commands, [guide, guide, *calls], decisions, harness="codex")
+    assert not _packed_member_outputs(scenario.commands, [*calls, guide], decisions, harness="codex")
+    assert not _packed_member_outputs(
+        scenario.commands, [{**guide, "is_error": True}, *calls], decisions, harness="codex"
+    )
+    assert not _packed_member_outputs(scenario.commands, [guide, *calls[:2]], decisions, harness="codex")

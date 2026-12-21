@@ -21,16 +21,16 @@ from codex_plugin_scanner.guard.runtime.command_activity_contract import (
     CorrelationKind,
     ReceiptLinkStatus,
 )
-from codex_plugin_scanner.guard.runtime.command_shadow_evaluation import (
+from codex_plugin_scanner.guard.runtime.effect_contract import EffectKind, UncertaintyKind
+from codex_plugin_scanner.guard.runtime.effect_decision import FinalDisposition
+from codex_plugin_scanner.guard.runtime.extension_evidence import EvidenceSeverity, ExtensionRuleIdentity
+from scripts.ci.command_shadow_oracle import (
     COMMAND_SHADOW_CONTROL_GENERATION,
     COMMAND_SHADOW_SCHEMA_VERSION,
     CommandShadowCohort,
     CommandShadowComparison,
     CommandShadowObservation,
 )
-from codex_plugin_scanner.guard.runtime.effect_contract import EffectKind, UncertaintyKind
-from codex_plugin_scanner.guard.runtime.effect_decision import FinalDisposition
-from codex_plugin_scanner.guard.runtime.extension_evidence import EvidenceSeverity, ExtensionRuleIdentity
 
 __all__ = [
     "at",
