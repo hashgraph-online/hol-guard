@@ -981,6 +981,8 @@ mod html_unescape;
 mod mcp_config_discovery_tests;
 #[path = "adapters/detection/muse_detect.rs"]
 mod muse_detect;
+#[cfg(unix)]
+mod native_write_journal;
 mod pack_lifecycle;
 mod pack_preparation;
 mod provider_conformance_command;
@@ -1174,6 +1176,8 @@ mod mcp_registry_setup;
 mod mcp_relay;
 mod mcp_relay_args;
 mod mcp_relay_authority;
+mod mcp_relay_box;
+mod mcp_relay_box_failure;
 mod mcp_relay_browser_managed;
 mod mcp_relay_browser_page;
 mod mcp_relay_browser_probe_report;
@@ -1333,6 +1337,7 @@ mod relay_approved_call;
 mod relay_session_handoff;
 mod scanner_action_report;
 mod scanner_artifact_graph;
+mod scanner_dsh_validation;
 mod scanner_integration_summary;
 mod scanner_pr_comment_projection;
 mod scanner_release_diff;

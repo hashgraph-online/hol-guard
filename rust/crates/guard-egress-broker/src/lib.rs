@@ -66,6 +66,7 @@ mod outbox_wire;
 mod package_effect;
 pub mod pins;
 pub mod policy;
+pub mod registry_age;
 mod registry_fetch;
 mod registry_lend;
 pub mod registry_pins;

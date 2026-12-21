@@ -683,6 +683,8 @@ pub use guard_hook_payload::{
 };
 pub mod enforcement_mode;
 pub mod harness_delivery;
+#[cfg(test)]
+mod harness_profile_decision_tests;
 pub mod harness_profile_set;
 #[path = "adapters/hook/hook_adapter_redact.rs"]
 mod hook_adapter_redact;
