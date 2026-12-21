@@ -97,6 +97,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-loops-over-a-folder-pattern-among-other-steps",
     "omp-native-shell-lists-sibling-notes-without-a-file-type-test",
     "omp-native-shell-lists-web-project-past-installed-packages",
+    "omp-native-print-macos-packed-members",
     "omp-native-shell-reads-sibling-notes-one-folder-down",
     "omp-native-shell-labelled-counts-beside-quiet-reads-and-plain-variables",
     "omp-native-shell-glob-over-spaced-and-accented-names",
@@ -192,9 +193,11 @@ def test_every_listed_command_exits_cleanly(tmp_path: Path, scenario_id: str) ->
     # The sibling-notes listing pipes `find` into `head`, so the status of
     # `head` alone would hide a failed walk; this case must also list a note.
     strict = scenario_id == "omp-native-shell-lists-sibling-notes-without-a-file-type-test"
+    # Counting or truncating archive output must not mask a failed member read either.
+    pipefail = strict or scenario_id == "omp-native-print-macos-packed-members"
     for index, command in enumerate(scenario.commands):
         completed = _run(
-            f"set -o pipefail; {command}" if strict else command, fixture.workspace, fixture.home, stub_dir
+            f"set -o pipefail; {command}" if pipefail else command, fixture.workspace, fixture.home, stub_dir
         )
         assert completed.returncode == 0, (command, completed.stderr)
         if strict:

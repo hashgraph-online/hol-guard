@@ -241,7 +241,7 @@ for (const rotate of [true, false]) test(`work offers ${rotate ? "reject an old 
   await page.getByRole("list", { name: "Local Clusters" }).getByRole("button", { name: "Design" }).click();
   await page.setViewportSize({ width: 375, height: 812 });
   await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Context" }).click();
-  await page.getByLabel("CIGAR project", { exact: true }).selectOption("scope");
+  await page.getByLabel("Save to project", { exact: true }).selectOption("scope");
   const admit = page.getByRole("button", { name: "Add to Work for review" });
   await expect(admit).toBeDisabled();
   const review = page.getByRole("button", { name: "Review request" });
