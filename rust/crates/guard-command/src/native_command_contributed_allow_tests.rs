@@ -461,3 +461,6 @@ fn a_bare_name_counts_only_against_the_unchanged_checkout() {
         );
     }
 }
+
+#[path = "native_command_link_read_tests.rs"]
+mod link_reads;
