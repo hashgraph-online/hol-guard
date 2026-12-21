@@ -876,6 +876,10 @@ pub(crate) struct BrowserRiskFacts {
     pub debugging_or_shared_launch: bool,
     /// The high-stakes step the call takes, if any (PRD B3).
     pub step_kind: Option<guard_contracts::BrowserStepKindV1>,
+    /// The call changes the browser itself (PRD C9).
+    pub browser_change: bool,
+    /// A local address opened from the open web, or a cloud metadata address (BPN-T066).
+    pub local_reach: Option<&'static str>,
 }
 
 /// Whether the page the driver reports is where this action lands. Inspection and interaction act
@@ -932,8 +936,19 @@ pub(crate) fn browser_risk_facts(
             crate::browser_step_kind::step_page(target, &artifact.metadata),
         )
     };
+    let browser_change =
+        crate::browser_change::call_changes_browser(relayed, &server, operation, |key| {
+            values.get(key)
+        });
     let destination = argument_target
         .or_else(|| current_page.filter(|_| current_page_is_destination(&intent, operation)));
+    let navigation = matches!(intent, BrowserIntentV1::Navigation);
+    let local_reach = crate::browser_local_reach::step_reach(
+        navigation,
+        current_page,
+        destination,
+        &artifact.metadata,
+    );
     let external_domain = target.is_some_and(|target| {
         !crate::browser_guard_origin::loopback_port(target).is_some_and(|(loopback, _)| loopback)
             && urlsplit(target).ok().is_some_and(|parts| {
@@ -985,6 +1000,8 @@ pub(crate) fn browser_risk_facts(
             crate::browser_launch_args::launch_args(&artifact.metadata),
         ),
         step_kind,
+        browser_change,
+        local_reach,
     })
 }
 

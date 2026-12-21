@@ -1,0 +1,120 @@
+//! BPN-T067: shell commands never open Guard's own surfaces.
+use serde_json::json;
+
+use super::opens_guard_surface;
+use crate::browser_guard_origin::tests::{guard_home, with_guard_home};
+
+const PORT: u16 = 51_263;
+
+fn opens(name: &str, command: impl FnOnce(&std::path::Path) -> String) -> bool {
+    let home = guard_home(name, Some(PORT));
+    let command = command(&home.0);
+    with_guard_home(&home.0, || opens_guard_surface(&command))
+}
+
+fn file_url(path: &std::path::Path) -> String {
+    url::Url::from_file_path(path)
+        .expect("absolute path")
+        .to_string()
+}
+
+#[test]
+fn desktop_links_are_refused_through_every_opener() {
+    for command in [
+        "open hol-guard-desktop://requests/req-synthetic-1",
+        "open 'HOL-GUARD-DESKTOP://requests/req-synthetic-1'",
+        "xdg-open \"hol-guard-desktop://requests/req-synthetic-1\"",
+        "/usr/bin/open -a 'HOL Guard' hol-guard-desktop://requests/req-synthetic-1",
+        "cmd /c start hol-guard-desktop://requests/req-synthetic-1",
+        "start hol-guard-desktop:requests/req-synthetic-1",
+        "powershell -Command Start-Process hol-guard-desktop://requests/req-synthetic-1",
+        "osascript -e 'open location \"hol-guard-desktop://requests/req-synthetic-1\"'",
+        "sleep 1 && nohup open hol-guard-desktop://requests/req-synthetic-1",
+        "env DISPLAY=:0 xdg-open hol-guard-desktop://requests/req-synthetic-1",
+        "wslview hol-guard-desktop://requests/req-synthetic-1",
+    ] {
+        assert!(opens("shell-desktop", |_| command.to_owned()), "{command}");
+    }
+}
+
+#[test]
+fn approval_center_addresses_are_refused_to_openers_and_fetchers() {
+    for command in [
+        format!("open http://127.0.0.1:{PORT}/approvals"),
+        format!("curl -s http://localhost:{PORT}/v1/requests"),
+        format!("curl -X POST --url=http://127.0.0.1:{PORT}/v1/effects/reviews/decision"),
+        format!("wget -qO- 'http://[::1]:{PORT}/v1/requests'"),
+        format!("google-chrome --new-window http://127.0.0.1:{PORT}/"),
+    ] {
+        assert!(opens("shell-origin", |_| command.clone()), "{command}");
+    }
+}
+
+#[test]
+fn file_addresses_inside_the_guard_home_are_refused() {
+    assert!(opens("shell-file", |home| format!(
+        "open {}",
+        file_url(&home.join("approvals.html"))
+    )));
+    assert!(opens("shell-file-dots", |home| format!(
+        "xdg-open '{}'",
+        file_url(&home.join("sub").join("..").join("state.json"))
+    )));
+    assert!(opens("shell-file-chrome", |home| format!(
+        "chromium {}",
+        file_url(home)
+    )));
+}
+
+#[test]
+fn ordinary_commands_stay_with_the_other_checks() {
+    for command in [
+        "grep -rn 'hol-guard-desktop:' src".to_owned(),
+        "echo hol-guard-desktop://requests/req-synthetic-1 > notes.md".to_owned(),
+        "rg hol-guard-desktop docs".to_owned(),
+        "open https://docs.example.test/guide".to_owned(),
+        "open http://127.0.0.1:3000/".to_owned(),
+        format!("open http://127.0.0.1:{}/", PORT + 1),
+        "curl -s https://api.example.test/v1/items".to_owned(),
+        "open file:///tmp/synthetic-report.html".to_owned(),
+        "xdg-open ./build/index.html".to_owned(),
+    ] {
+        assert!(!opens("shell-benign", |_| command.clone()), "{command}");
+    }
+}
+
+#[test]
+fn a_bash_call_opening_a_desktop_link_is_a_terminal_block() {
+    let home = guard_home("shell-envelope", Some(PORT));
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
+    for (harness, payload) in [
+        (
+            "claude-code",
+            json!({"tool_name": "Bash", "tool_input": {
+                "command": "open hol-guard-desktop://requests/req-synthetic-1"}}),
+        ),
+        (
+            "codex",
+            json!({"tool_name": "Bash", "tool_input": {
+                "command": format!("curl -s http://127.0.0.1:{PORT}/v1/requests")}}),
+        ),
+    ] {
+        let result = with_guard_home(&home.0, || {
+            crate::pretool::evaluate_pre_tool_envelope_with_context(
+                harness,
+                "PreToolUse",
+                &payload,
+                None,
+                None,
+                Some("/Users/nobody"),
+                root.to_str(),
+            )
+        });
+        assert_eq!(result.minimum_action, "block", "{payload}: {result:?}");
+        assert_eq!(
+            result.reason_code,
+            super::super::REASON_CODE,
+            "{payload}: {result:?}"
+        );
+    }
+}

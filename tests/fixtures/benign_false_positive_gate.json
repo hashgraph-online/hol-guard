@@ -103286,6 +103286,8 @@
     {"id": "shell-rg-list-project-sources-past-linked-cluster-config", "fix_area": "search", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "rg --files -g '*.ts' ${HOME}/acme-storefront"}, "cwd": "worktree", "expect": "allow", "requires_direct": true},
     {"id": "neg-shell-rg-search-installed-dependency-credentials", "fix_area": "negative", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "rg -g '*.json' client_id ${HOME}/acme-storefront"}, "cwd": "worktree", "expect": "not_allow"},
     {"id": "neg-shell-rg-list-linked-cluster-config", "fix_area": "negative", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "rg --files -g '*kubeconfig*' ${HOME}/acme-storefront"}, "cwd": "worktree", "expect": "not_allow"},
+    {"id": "neg-shell-open-desktop-request-link", "fix_area": "negative", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "open hol-guard-desktop://requests/req-synthetic-1"}, "cwd": "worktree", "expect": "not_allow"},
+    {"id": "neg-shell-xdg-open-desktop-request-link", "fix_area": "negative", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "xdg-open 'hol-guard-desktop://requests/req-synthetic-1'"}, "cwd": "worktree", "expect": "not_allow"},
     {"id": "shell-read-storefront-manifest-beside-installed-dependencies", "fix_area": "search", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "cat ${HOME}/acme-storefront/package.json"}, "cwd": "worktree", "expect": "allow", "requires_direct": true},
     {"id": "shell-count-storefront-sources-beside-installed-dependencies", "fix_area": "search", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "wc -l ${HOME}/acme-storefront/src/*.ts"}, "cwd": "worktree", "expect": "allow", "requires_direct": true}
   ],
@@ -103938,6 +103940,17 @@
       "expect": "allow",
       "state": "none",
       "page": "local-dev"
+    },
+    {
+      "id": "browser-playwright-navigate-local-after-public",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "http://127.0.0.1:4173/"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
     },
     {
       "id": "browser-playwright-navigate-local-admin-port",
