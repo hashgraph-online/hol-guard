@@ -48,6 +48,9 @@ const OPAQUE_RUNNERS: &[&str] = &[
     "sh", "bash", "zsh", "dash", "ksh", "eval", "xargs", "env", "python", "python3", "node",
     "perl", "ruby", "php", "deno", "bun",
 ];
+/// Programs that run a shell text of their own; the word anywhere in the
+/// command means a link maker may sit inside that text.
+const SHELL_RUNNERS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "eval", "xargs"];
 /// Characters that end a word when a segment's text is read for names.
 const WORD_BREAKS: &str = "'\"`()[]{},;|&<>=";
 
@@ -186,20 +189,26 @@ fn writes_through(segment: &CommandSegmentV1, names: &[String]) -> bool {
 }
 
 /// A link maker the parsed segments do not show: no segments at all (a
-/// heredoc), a runner of text of its own, or a wrapper.
+/// heredoc), a runner of text of its own, a wrapper, or a shell the parser
+/// looked into (`bash -c "ln -s a b"` shows the link maker as a plain segment
+/// while the shell's own text is what runs).
 fn hides_a_link_maker(model: &CanonicalCommandV1, text: &str) -> bool {
+    let words: Vec<String> = text
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .map(str::to_ascii_lowercase)
+        .collect();
     let opaque = model.segments.is_empty()
         || !model.wrapper_chain.is_empty()
         || model.segments.iter().any(|segment| {
             !segment.wrapper_chain.is_empty() || OPAQUE_RUNNERS.contains(&program(segment))
-        });
+        })
+        || words
+            .iter()
+            .any(|word| SHELL_RUNNERS.contains(&word.as_str()));
     opaque
-        && text
-            .split(|c: char| !c.is_alphanumeric() && c != '_')
-            .any(|word| {
-                let word = word.to_ascii_lowercase();
-                word == "ln" || word == "mklink" || word.starts_with("symlink")
-            })
+        && words
+            .iter()
+            .any(|word| word == "ln" || word == "mklink" || word.starts_with("symlink"))
 }
 
 #[cfg(test)]

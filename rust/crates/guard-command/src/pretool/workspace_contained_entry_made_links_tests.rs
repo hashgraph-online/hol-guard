@@ -65,11 +65,28 @@ fn a_link_made_in_the_run_and_written_through_keeps_guards_review() {
         "cp -s .git x && cp src/one.ts x/config",
         "ln -s ../.hol-guard state && printf 'x' > state/policy.json",
         "ln -s .env alias.txt && cp src/one.ts alias.txt",
-        "ln -s src lib && cp src/one.ts lib/two.ts",
     ] {
         let before = decide(command, &ws, &off);
         let after = decide(command, &ws, &on);
         assert_ne!(after.reason_code, CONTAINED, "{command}");
+        assert_eq!(after.minimum_action, before.minimum_action, "{command}");
+        assert_eq!(after.reason_code, before.reason_code, "{command}");
+    }
+}
+
+/// A write through a link the same command made is kept at the predicate. The
+/// general workspace route (which takes this shape with the sandbox off as
+/// well) is not contained entry's to change, so the end-to-end decision is
+/// only compared with the sandbox-off one.
+#[test]
+fn a_write_through_a_link_the_command_made_is_kept_and_matches_the_sandbox_off_route() {
+    let ws = workspace("made-links-ordinary-write", true);
+    let off = guard_home("write-off", &[]);
+    let on = guard_home("write-on", &["omp"]);
+    for command in ["ln -s src lib && cp src/one.ts lib/two.ts"] {
+        assert!(kept(command), "{command}");
+        let before = decide(command, &ws, &off);
+        let after = decide(command, &ws, &on);
         assert_eq!(after.minimum_action, before.minimum_action, "{command}");
         assert_eq!(after.reason_code, before.reason_code, "{command}");
     }
@@ -81,6 +98,8 @@ fn a_link_maker_the_parser_does_not_show_keeps_the_review() {
         "sh -c 'ln -s .git x && echo hi > x/config'",
         "python3 - <<'PY'\nimport os\nos.symlink('.git', 'x')\nPY",
         "bash -c \"ln -s src lib\"",
+        "bash -c 'ln -s .git x && echo hi > x/config'",
+        "xargs ln -s",
     ] {
         assert!(kept(command), "{command}");
     }
