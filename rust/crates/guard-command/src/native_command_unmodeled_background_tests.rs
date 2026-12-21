@@ -83,9 +83,32 @@ fn a_heredoc_script_piped_or_backgrounded_is_fed_on_standard_input() {
 
 #[test]
 fn a_heredoc_on_a_later_command_does_not_feed_the_remote_one() {
-    let command = "ssh web-1 uptime | sort - <<'EOF'\nuptime\nEOF";
-    let (_, rules) = decide(serde_json::json!([]), command);
-    assert!(rules.iter().all(|id| id != STDIN), "{rules:?}");
+    let mut fed = Vec::new();
+    for command in [
+        "ssh web-1 uptime | sort - <<'EOF'\nuptime\nEOF",
+        "ssh web-1 | <<'EOF' sort\nuptime\nEOF",
+        "ssh web-1 |& <<'EOF' sort\nuptime\nEOF",
+        "ssh web-1 && <<'EOF' sort\nuptime\nEOF",
+        "ssh web-1; <<'EOF' sort\nuptime\nEOF",
+    ] {
+        let (_, rules) = decide(serde_json::json!([]), command);
+        if rules.iter().any(|id| id == STDIN) {
+            fed.push(command);
+        }
+    }
+    assert!(fed.is_empty(), "{fed:?}");
+    let first = super::feeds_the_first_command;
+    assert!(first("ssh web-1 'bash -s' <<'EOF'"));
+    assert!(first("ssh web-1 find . -exec ls {} \\; <<'EOF'"));
+    for later in [
+        "a | <<E b",
+        "a & <<E b",
+        "a; <<E b",
+        "a\n<<E b",
+        "a | b <<E",
+    ] {
+        assert!(!first(later), "{later}");
+    }
 }
 
 #[test]

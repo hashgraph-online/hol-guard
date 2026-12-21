@@ -169,7 +169,14 @@ fn piped_from_cat(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalC
 /// first command: no pipe, separator or line break comes before the `<<`.
 fn feeds_the_first_command(source: &str) -> bool {
     source.split_once("<<").is_some_and(|(before, _)| {
-        crate::data_flow::split_top_level_commands(before).len() == 1
+        // The splitters drop an empty last piece, so `ssh web-1 | <<EOF sort`
+        // needs its own check.
+        let before = before.trim_end_matches([' ', '\t']);
+        let separated = before
+            .strip_suffix(['|', '&', ';', '\n'])
+            .is_some_and(|rest| !rest.ends_with('\\'));
+        !separated
+            && crate::data_flow::split_top_level_commands(before).len() == 1
             && crate::data_flow::split_top_level_pipes(before).len() == 1
     })
 }
