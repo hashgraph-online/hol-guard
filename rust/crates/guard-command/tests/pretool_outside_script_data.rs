@@ -100,6 +100,14 @@ fn a_scratch_script_reads_the_data_files_it_is_handed() {
         data.display(),
         other.display(),
     );
+    // The script alone runs contained wherever this host can contain it, so
+    // each data form must too: a data grant that broke would fall back to
+    // review and fail here on every platform with a sandbox.
+    let contains = fixture
+        .classify("omp", &format!("python3 {python}"))
+        .reason_code
+        == CONTAINED;
+    assert!(contains || !cfg!(target_os = "macos"));
     for harness in ["omp", "claude-code", "codex", "qoder"] {
         for command in [
             format!("python3 {python} {data}"),
@@ -112,7 +120,7 @@ fn a_scratch_script_reads_the_data_files_it_is_handed() {
         ] {
             let result = fixture.classify(harness, &command);
             assert_ne!(result.decision, "allow", "{harness}: {command}");
-            if cfg!(target_os = "macos") {
+            if contains {
                 assert_eq!(result.reason_code, CONTAINED, "{harness}: {command}");
                 assert_eq!(result.minimum_action, "sandbox-required", "{command}");
             }
@@ -142,6 +150,27 @@ fn data_operands_the_screen_refuses_keep_the_review() {
         format!("python3 {python} {scratch}/missing.json"),
         // Words before the script belong to the interpreter.
         format!("node --require {} {}", preload.display(), node.display()),
+        // Nor does naming that code again after the script make it data.
+        format!(
+            "node --require {0} {1} {0}",
+            preload.display(),
+            node.display()
+        ),
+        format!(
+            "node --require={0} {1} {0}",
+            preload.display(),
+            node.display()
+        ),
+        format!(
+            "node --title {0} --require {1} {0}",
+            node.display(),
+            preload.display()
+        ),
+        format!(
+            "node --require {0} {1} < {0}",
+            preload.display(),
+            node.display()
+        ),
         // A file the command writes is never read-granted.
         format!("python3 {python} {data} > {data}"),
         format!("python3 {python} < {data} > {data}"),
@@ -152,8 +181,10 @@ fn data_operands_the_screen_refuses_keep_the_review() {
         format!("cat < {data} | python3 {python}"),
         format!("python3 {python} && sort < {data}"),
     ] {
-        let result = fixture.classify("omp", &command);
-        assert_ne!(result.reason_code, CONTAINED, "{command}");
-        assert_ne!(result.decision, "allow", "{command}");
+        for harness in ["omp", "claude-code", "codex", "qoder"] {
+            let result = fixture.classify(harness, &command);
+            assert_ne!(result.reason_code, CONTAINED, "{harness}: {command}");
+            assert_ne!(result.decision, "allow", "{harness}: {command}");
+        }
     }
 }

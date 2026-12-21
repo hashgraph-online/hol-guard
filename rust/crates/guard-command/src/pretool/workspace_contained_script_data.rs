@@ -27,8 +27,30 @@ pub(super) fn data_files(
     if super::super::executable_basename(executable) == "git" {
         return Vec::new();
     }
-    let Some(at) = segment.arguments.iter().position(|word| word == script) else {
+    // The script is the word the launcher chose, found by identity: a value
+    // option before it, as in `node --title main.mjs main.mjs`, can spell
+    // the same path.
+    let Some((_, launched)) = super::super::script_content::launched_script(segment) else {
         return Vec::new();
+    };
+    let at = segment
+        .arguments
+        .iter()
+        .position(|word| std::ptr::eq(word.as_str(), launched));
+    let Some(at) = at.filter(|_| launched == script) else {
+        return Vec::new();
+    };
+    // A word the interpreter reads before the script, such as the preload in
+    // `node --require pre.js main.mjs pre.js`, is code. Granting its data
+    // spelling would also excuse that earlier word, so it is never data.
+    let interpreter = &segment.arguments[..at];
+    let loads = |operand: &str| {
+        interpreter.iter().any(|word| {
+            word == operand
+                || word
+                    .split_once('=')
+                    .is_some_and(|(_, value)| value == operand)
+        })
     };
     let operands =
         segment.arguments[at + 1..]
@@ -40,7 +62,7 @@ pub(super) fn data_files(
             });
     let mut granted: Vec<(String, PathBuf)> = Vec::new();
     for operand in operands.chain(input_sources(&segment.text)) {
-        if operand == script || granted.iter().any(|(seen, _)| seen == operand) {
+        if operand == script || loads(operand) || granted.iter().any(|(seen, _)| seen == operand) {
             continue;
         }
         if let Some(canonical) = super::script::grantable_data(operand, workspace) {

@@ -103389,7 +103389,8 @@
         "command": "python3 ${PRIVATE_TMP}/data-check/check.py ${PRIVATE_TMP}/data-check/.cache/report.json"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "outside-script-writing-its-data-file-keeps-review",
@@ -103407,7 +103408,8 @@
         "command": "python3 ${PRIVATE_TMP}/data-check/check.py < ${PRIVATE_TMP}/data-check/report.json > ${PRIVATE_TMP}/data-check/report.json"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     }
   ],
   "mcp_cases": [

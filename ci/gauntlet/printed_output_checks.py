@@ -151,6 +151,11 @@ def _commit_subject(calls: Calls, commands: tuple[str, ...], read: Reader) -> bo
     return len(calls) == len(commands) == 4 and read(calls[-1]) == "Document cache checks\n"
 
 
+def _scratch_script_counts(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # `tail` succeeds after a failed stdin read; both runs must print the count.
+    return len(calls) == len(commands) == 4 and all((read(call) or "").strip() == "3" for call in calls[2:])
+
+
 PRINTED_OUTPUT_CHECKS: dict[str, Check] = {
     "git-commit-output-lines": _commit_subject,
     "omp-native-shell-cd-quoted-route-folder-then-grep": _quoted_route_grep,
@@ -165,4 +170,5 @@ PRINTED_OUTPUT_CHECKS: dict[str, Check] = {
     "omp-native-column-cut-test-summary-line": _single_output_containing('{"tests_pass": tru'),
     PRINTED_VALUES_AFTER_CD_CASE: _printed_values_after_cd,
     SKILL_FOLDER_READ_CASE: _skill_folder_reads,
+    "omp-native-scratch-script-reads-the-data-it-is-handed": _scratch_script_counts,
 }
