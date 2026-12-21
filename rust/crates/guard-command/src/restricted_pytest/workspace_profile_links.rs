@@ -66,7 +66,7 @@ use super::{invalid, protected_patterns};
 use crate::contained_stage_clock::{self as clock, Stage};
 use crate::restricted_command::RestrictedPytestError;
 use names::credential_named;
-use walker::{gone, unfound, walk, Stat};
+use walker::{unfound, walk, Stat};
 
 /// Reason code for a protected file whose other names could not all be found.
 pub(super) const LINKED_PROTECTED_REASON_CODE: &str = "workspace_contained_protected_file_linked";
@@ -152,26 +152,28 @@ fn withheld(
     // First pass: the protected files that have another name, and the file
     // behind each protected symbolic link. A directory that vanishes mid-walk
     // may have been renamed, not deleted, and its new name is then never
-    // listed. The walk is repeated once from fresh state; a tree that is
-    // still changing refuses the box.
+    // listed. The walk is repeated once; a tree that is still changing
+    // refuses the box.
+    //
+    // What the first walk learned about protected files is kept for the
+    // second. A protected name may be removed between them while its second
+    // name stays, and only the first walk then knows what that name leads to.
+    let mut linked: BTreeMap<FileId, u64> = BTreeMap::new();
+    // Files outside the roots, reached through a protected link, whose other
+    // names may sit inside them. Their names outside cannot all be counted.
+    let mut outside: BTreeSet<FileId> = BTreeSet::new();
+    // Credential-named files no pattern covers, each with the root it is in.
+    let mut named: BTreeSet<(PathBuf, &Path)> = BTreeSet::new();
     let mut attempts = 0;
-    let (mut linked, outside, mut ordinary, unreadable, named) = loop {
-        let mut linked: BTreeMap<FileId, u64> = BTreeMap::new();
-        // Files outside the roots, reached through a protected link, whose
-        // other names may sit inside them. Their names outside cannot all be
-        // counted.
-        let mut outside: BTreeSet<FileId> = BTreeSet::new();
+    let mut ordinary = loop {
         // Ordinary files with more than one link, outside package trees,
         // with their link count and the names seen so far.
         let mut ordinary: BTreeMap<FileId, (u64, BTreeSet<PathBuf>)> = BTreeMap::new();
         // A name whose link count cannot be read, or a protected or
         // credential-named file that vanished before its identity was known,
         // may have other names the search would pass over, so it refuses the
-        // box.
+        // box. A second walk cannot clear that.
         let mut unreadable = false;
-        // Credential-named files no pattern covers, each with the root it is
-        // in.
-        let mut named: Vec<(PathBuf, &Path)> = Vec::new();
         let mut stable = true;
         for root in &roots {
             // Whether the box withholds `relative` by name: losing sight of
@@ -204,7 +206,7 @@ fn withheld(
                         .split('/')
                         .any(|part| part.eq_ignore_ascii_case(".git"));
                     if credentials && !entry.link && !in_git && credential_named(root, screened) {
-                        named.push((path.to_path_buf(), root.as_path()));
+                        named.insert((path.to_path_buf(), root.as_path()));
                         flagged = true;
                     }
                     // In a package tree only protected names are examined; a
@@ -247,7 +249,7 @@ fn withheld(
                         resolved.filter(|m| m.is_file() && (inside || m.nlink() > 1))
                     {
                         let id = (metadata.dev(), metadata.ino());
-                        linked.insert(id, metadata.nlink());
+                        keep_count(&mut linked, id, metadata.nlink());
                         if !inside {
                             outside.insert(id);
                         }
@@ -255,7 +257,8 @@ fn withheld(
                 } else {
                     match (entry.metadata)() {
                         Stat::File(metadata) if metadata.nlink() > 1 => {
-                            linked.insert((metadata.dev(), metadata.ino()), metadata.nlink());
+                            let id = (metadata.dev(), metadata.ino());
+                            keep_count(&mut linked, id, metadata.nlink());
                         }
                         Stat::File(_) => {}
                         // A protected file that vanished before its identity
@@ -269,18 +272,18 @@ fn withheld(
                 break;
             }
         }
+        if unreadable {
+            return Err(unfound());
+        }
         if stable {
-            break (linked, outside, ordinary, unreadable, named);
+            break ordinary;
         }
         attempts += 1;
         if attempts > 1 {
             return Err(unfound());
         }
     };
-    if unreadable {
-        return Err(unfound());
-    }
-    let named = untracked(named)?;
+    let named = untracked(named.into_iter().collect())?;
     // A withheld credential file is withheld under every name it has, so a
     // hard link with an ordinary name does not hand its bytes to the box.
     for name in &named {
@@ -290,9 +293,10 @@ fn withheld(
                     .entry((metadata.dev(), metadata.ino()))
                     .or_insert(metadata.nlink());
             }
-            // Gone before its links were counted: a second name may survive.
-            Err(error) if gone(&error) => return Err(unfound()),
-            _ => {}
+            Ok(_) => {}
+            // Gone or unreadable before its links were counted: it may have
+            // a second name nothing else found.
+            Err(_) => return Err(unfound()),
         }
     }
     // An ordinary file whose names were all seen, none of them protected,
@@ -351,6 +355,13 @@ fn withheld(
     found.extend(unaccounted);
     found.extend(named);
     Ok(found)
+}
+
+/// Records a linked protected file with the most links any look at it saw, so
+/// a name removed between two looks leaves the count short and refuses.
+fn keep_count(linked: &mut BTreeMap<FileId, u64>, id: FileId, count: u64) {
+    let kept = linked.entry(id).or_insert(count);
+    *kept = count.max(*kept);
 }
 
 /// The credential-named files the box withholds: all of `named` but the

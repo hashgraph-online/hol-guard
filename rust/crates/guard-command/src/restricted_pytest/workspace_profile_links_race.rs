@@ -169,3 +169,86 @@ fn a_cache_tree_cleared_mid_search_does_not_refuse_the_box() {
     assert!(result.is_ok(), "{result:?}");
     let _ = fs::remove_dir_all(&root);
 }
+
+/// Removes two queued directories once the root's own listing is done. The
+/// search is inside at most one of them, so the other is always lost from
+/// the queue and the search has to look again.
+fn clear_queued(root: &Path) {
+    for directory in ["x1", "x2"] {
+        let _ = fs::remove_dir_all(root.join(directory));
+    }
+}
+
+fn queue(root: &Path) {
+    for directory in ["x1", "x2"] {
+        fs::create_dir_all(root.join(directory)).unwrap();
+        fs::write(root.join(directory).join("entry"), "x\n").unwrap();
+    }
+}
+
+/// The first look reads `.env` and its link count, then `.env` is unlinked
+/// and an unrelated directory vanishes. The second look sees only the
+/// ordinary name, so what the first one learned must still refuse the box.
+#[test]
+fn a_protected_file_unlinked_between_two_looks_refuses_the_box() {
+    let root = workspace("race-retry-evidence");
+    queue(&root);
+    fs::write(root.join(".env"), "SYNTHETIC=placeholder\n").unwrap();
+    fs::hard_link(root.join(".env"), root.join("notes/plain.txt")).unwrap();
+    on_entry(|root, relative| {
+        if relative.contains('/') {
+            let _ = fs::remove_file(root.join(".env"));
+            clear_queued(root);
+        }
+    });
+    let result = found(&root);
+    done();
+    assert_eq!(result, Err(LINKED_PROTECTED_REASON_CODE.to_owned()));
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// `.env` vanishes before it is read and an unrelated directory vanishes in
+/// the same look. Looking again must not forget the refusal.
+#[test]
+fn a_refusal_from_the_first_look_survives_the_second() {
+    let root = workspace("race-retry-refusal");
+    queue(&root);
+    fs::write(root.join(".env"), "SYNTHETIC=placeholder\n").unwrap();
+    fs::hard_link(root.join(".env"), root.join("notes/plain.txt")).unwrap();
+    on_entry(|root, relative| {
+        if relative == ".env" {
+            let _ = fs::remove_file(root.join(".env"));
+        }
+        if relative.contains('/') {
+            clear_queued(root);
+        }
+    });
+    let result = found(&root);
+    done();
+    assert_eq!(result, Err(LINKED_PROTECTED_REASON_CODE.to_owned()));
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A credential-named file in a package tree whose link count cannot be read
+/// may have a second name, and nothing else recorded it.
+#[test]
+fn a_credential_named_file_that_cannot_be_inspected_refuses_the_box() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = workspace("race-unreadable");
+    let directory = root.join("node_modules/pkg/docs");
+    fs::create_dir_all(&directory).unwrap();
+    let name = "node_modules/pkg/docs/brand-github-token.txt";
+    fs::write(root.join(name), "synthetic\n").unwrap();
+    fs::hard_link(root.join(name), root.join("node_modules/pkg/index.js")).unwrap();
+    on_entry(move |root, relative| {
+        if relative == name {
+            let closed = fs::Permissions::from_mode(0o000);
+            fs::set_permissions(root.join(name).parent().unwrap(), closed).unwrap();
+        }
+    });
+    let result = found(&root);
+    done();
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(result, Err(LINKED_PROTECTED_REASON_CODE.to_owned()));
+    let _ = fs::remove_dir_all(&root);
+}
