@@ -27,6 +27,8 @@ fn prompts_about_several_commits_are_recognised() {
         "A teammate pushed one commit and a few tests fail",
         "several tests broke after the last commit",
         "A teammate commits one fix and now the tests fail",
+        "a few tests push data to the cache",
+        "a few tests commit data to disk",
         "I pushed one fix and ran tests several times",
         "the last commit broke parsing",
         "commit this when it passes",
@@ -69,6 +71,17 @@ fn several_commits_stop_at_the_limit() {
 fn a_short_history_starts_at_its_oldest_commit() {
     let lines = log(&[("c", 1_000_000), ("b", 999_000), ("a", 998_000)]);
     assert_eq!(base(&lines, true), Some(("a".to_owned(), 2)));
+}
+
+#[test]
+fn an_older_timestamp_does_not_hide_a_later_commit_of_the_day() {
+    let lines = log(&[
+        ("d", 1_000_000),
+        ("c", 900_000),
+        ("b", 999_000),
+        ("a", 800_000),
+    ]);
+    assert_eq!(base(&lines, true), Some(("a".to_owned(), 3)));
 }
 
 #[test]

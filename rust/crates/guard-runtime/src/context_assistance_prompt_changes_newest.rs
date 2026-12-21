@@ -28,8 +28,9 @@ const PUSHED: [&str; 3] = ["pushed", "committed", "merged"];
 /// Words that say there are several of the next word or two.
 const SEVERAL: [&str; 3] = ["several", "few", "multiple"];
 /// What those words must count for the prompt to be about several commits:
-/// "a few tests fail" is about one commit's failing tests.
-const COUNTED: [&str; 6] = ["commit", "commits", "push", "pushes", "pushed", "changes"];
+/// "a few tests fail" is about one commit's failing tests, and "a few tests
+/// push data" uses "push" as a verb.
+const COUNTED: [&str; 4] = ["commits", "pushes", "pushed", "changes"];
 
 /// Whether `prompt` says more than one commit came in.
 pub(super) fn several(prompt: &str) -> bool {
@@ -73,15 +74,15 @@ pub(super) fn base(log: &str, several: bool) -> Option<(String, usize)> {
     if !several {
         return entries.get(1).map(|(id, _)| ((*id).to_owned(), 1));
     }
-    let older = entries.iter().enumerate().skip(1);
-    let before = older
-        .clone()
-        .find(|(at, (_, time))| newest - time > DAY_SECONDS || *at == MAX_COMMITS);
+    // Commit times need not fall along first-parent history, so look at the
+    // whole window for the oldest commit within the day.
+    let last = (entries.iter().take(MAX_COMMITS))
+        .rposition(|(_, time)| newest - time <= DAY_SECONDS)
+        .unwrap_or(0);
     // A history shorter than the limit, all from the same day, starts at its
     // oldest commit: the first commit has no parent to compare against.
-    before
-        .or_else(|| older.last())
-        .map(|(at, (id, _))| ((*id).to_owned(), at))
+    let at = (last + 1).min(entries.len() - 1);
+    (at > 0).then(|| (entries[at].0.to_owned(), at))
 }
 
 #[cfg(test)]
