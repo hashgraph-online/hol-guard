@@ -249,6 +249,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::const_is_empty)]
     fn the_passed_list_stays_empty_while_a_recorded_check_is_open() {
         for record in SHIM_CHECKS {
             assert!(!record.all_passed(), "{}", record.harness);
