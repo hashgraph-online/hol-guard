@@ -11,6 +11,7 @@ fn proven(root: &std::path::Path, globs: &[&str], home: &std::path::Path) -> boo
         globs,
         home.to_str(),
         root.to_str(),
+        false,
     )
 }
 

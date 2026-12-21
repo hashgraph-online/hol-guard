@@ -203,6 +203,7 @@ pub(crate) fn connection_decider(
     let mut decider =
         AuthorityDecider::new(ready_authority(args, launch), Vec::new()).covered(coverage);
     if let (Coverage::Started(package), Some(driver)) = (coverage, driver) {
+        decider = decider.recording_downloads(args.guard_home.clone());
         decider = decider.page_loads(PageLoads::new(
             package,
             Box::new(listed_tools),

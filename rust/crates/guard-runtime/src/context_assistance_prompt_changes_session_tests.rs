@@ -2,7 +2,7 @@
 //! session's first prompt where its changes start.
 use super::*;
 
-const ON: &str = "[context_assistance]\nenabled=true\nruntime_id='selected'\n\
+pub(super) const ON: &str = "[context_assistance]\nenabled=true\nruntime_id='selected'\n\
 [context_assistance.features]\nagent_context=true\n\
 [context_assistance.sources]\nworkspace_documents=true\nsource_set_id='selected-workspaces'\n";
 
@@ -341,7 +341,7 @@ fn a_note_missing_part_of_the_session_has_no_lead() {
     let base = repo.git(&["rev-parse", "HEAD"]).trim().to_owned();
     repo.write("src/core.py", &CORE.replace("return 1", "return 2"));
     repo.commit("other returns 2");
-    let text = repo.since(Since::Newest(&base), true).unwrap();
+    let text = repo.since(Since::Newest(&base, 1), true).unwrap();
     assert!(
         text.contains("\n+    return 2\n") && !text.contains(LEAD),
         "{text}"
@@ -419,5 +419,53 @@ fn a_note_has_no_lead_where_git_status_or_git_log_shows_more() {
     assert!(
         text.contains("\n+TWO = 4\n") && !text.contains(LEAD),
         "{text}"
+    );
+}
+
+/// A prompt saying several commits came in gets each of the day's newest
+/// commits, and its lead checks with the whole suite. Shown only the newest,
+/// an agent fixed what that one broke, ran the tests it named and stopped
+/// with the rest of the suite failing.
+#[test]
+fn a_prompt_about_several_commits_gets_each_of_them() {
+    let repo = Repo::new();
+    repo.write("src/core.py", &CORE.replace("return 1", "return 2"));
+    repo.commit("teammate: other returns 2");
+    repo.write("src/extra.py", "def extra():\n    return 0\n");
+    repo.commit("teammate: add extra");
+    repo.write("src/core.py", &CORE.replace("return 1", "return 3"));
+    repo.commit("teammate: other returns 3");
+    let guard_home = tempfile::tempdir().unwrap();
+    fs::write(guard_home.path().join("config.toml"), ON).unwrap();
+    let root = fs::canonicalize(repo.path()).unwrap();
+    let session = repo.session("several-commits");
+    let ask = |prompt: &str| {
+        let home = repo.home.path();
+        let changed = since_start(
+            guard_home.path(),
+            home,
+            &root,
+            "codex",
+            Some(&session),
+            prompt,
+            later(),
+        );
+        changed.unwrap().text
+    };
+    let text = ask("Teammates pushed several commits and the suite now fails. Fix everything.");
+    assert!(
+        text.starts_with("HOL Guard CIGAR: the newest 3 commits in this project")
+            && text.contains("teammate: other returns 2")
+            && text.contains("teammate: add extra")
+            && text.contains("This note shows the newest changes. Where they caused the failure")
+            && text.contains("then run the whole test suite once to check."),
+        "{text}"
+    );
+    let one = ask("A teammate pushed a fix and now the tests fail.");
+    assert!(
+        one.starts_with("HOL Guard CIGAR: the newest commit in this project")
+            && one.contains("teammate: other returns 3")
+            && !one.contains("teammate: add extra"),
+        "{one}"
     );
 }
