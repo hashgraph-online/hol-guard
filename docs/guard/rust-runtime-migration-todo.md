@@ -4,7 +4,7 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 ## Hook migration completion
 
-- [ ] Recheck the installed shutdown probe after the Rust daemon drains pending submissions. At `99e02fc4bd`, the final tool after restart remained unconfirmed on macOS. Both current and earlier residents passed 271 focused checks each, and all 1,294 installed modules matched source. Those checks did not catch the missing confirmation. Require all three confirmed records and unchanged linked evidence without polling before shutdown.
+- [x] Recheck the installed shutdown probe after the Rust daemon drains pending submissions. At `99e02fc4bd`, the final tool after restart remained unconfirmed on macOS despite 271 passing checks with each resident. At `f85466bf45`, four consecutive installed runs each used six native requests, confirmed two activities at shutdown and three after restart, and preserved linked evidence. The probe waits for worker initialization before sampling routes. It never polls for evidence before shutdown.
 
 [PR #10628](https://github.com/hashgraph-online/hol-guard/pull/10628) merged at `9e37581716`. Combine the remaining hook changes and installed lifecycle verification in [PR #10707](https://github.com/hashgraph-online/hol-guard/pull/10707). Group migration and review fixes into locally tested commits and push them together to reduce hosted check runs. Verify the final candidate before merging.
 
@@ -120,7 +120,8 @@ The remaining production paths to verify and retire in this pull request are:
   same PR, including a helper timeout during a custom block. The worker
   still invokes the selected operation and delivers evidence through
   the routes Rust selects in `hook_review_admission_plan.rs`, and
-  `hook_review/hook_native_review_approval.py` still sequences approval delivery.
+  `hook_review/hook_native_review_approval.py` executes the packaged Rust
+  delivery steps. Retire the remaining store and queue coordination there.
   With an earlier runtime selected, the bundled Rust helper supplied connector
   wording and a transition observation without another review. The worker
   still transports the approved fields to the store. The packaged Rust

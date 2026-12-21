@@ -287,6 +287,9 @@ def _run_generation(
     completed = False
     try:
         daemon.start()
+        # The daemon constructs the cached worker asynchronously. Accessing
+        # the property concurrently can capture a different metrics recorder.
+        require(daemon.wait_for_hook_worker(), "hook_worker_not_ready")
         worker = daemon._server.hook_worker
         prepared = worker.prepare_workspace_policy(workspace, deadline=time.monotonic() + 20.0)
         require(prepared is not None, "workspace_not_ready")
