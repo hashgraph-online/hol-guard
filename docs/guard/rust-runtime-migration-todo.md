@@ -4,15 +4,17 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 ## Hook migration completion
 
-Keep one delivery branch through merge. Batch the remaining worker, CLI, control-plane and evidence changes with their tests in #10707. Run focused checks locally between commits. Push the combined changes together, then record the source inventory, packaged upgrade results and hosted checks against the same commit.
+Use one PR for the remaining worker, CLI, control-plane and evidence changes, including their tests and Python deletions. Run focused checks locally between commits. Push the combined changes together, then record the source inventory, packaged upgrade results and hosted checks against the same commit.
 
-- [ ] Confirm that inherited ignored SIGTERM keeps the daemon serving, normal retirement closes intake before draining, and the installed shutdown probe observes a requested stop before counting evidence after restart.
+- [x] Confirm shutdown behavior at `3f1a765f01`. Ignored SIGTERM preserved intake and ordinary retirement refused new connections. The installed macOS probe verified a requested stop and six native requests. Two activities survived the first shutdown and three survived the second, in order. All eight daemon fault scenarios passed.
 
-- [ ] Verify cold replacement under the earlier daemon on the final candidate. At `f85466bf45` all 1,294 installed modules matched, 27 of 27 routes used the resident, and 319 tests passed with each runtime. After interrupting the inner library, one older-daemon run returned `daemon_hook_deadline_exhausted`. An isolated repeat preserved both verdicts and persisted two distinct activities. Keep the original deadline and require `output_scan_allow` before and after replacement.
+- [x] Verify cold replacement under the earlier daemon at `3f1a765f01`. The earlier daemon started the current evidence relay. Both verdicts remained `output_scan_allow` across library replacement and two distinct activities persisted within the original deadline. Each resident passed 323 installed checks.
+
+- [x] Compare the installed package at `3f1a765f01` to its source. All 1,294 modules matched and 27 of 27 probes used the resident. The broad inventory includes 104 Python files with 852 functions, including test helpers and transport. Review those files before claiming removal of all Python hook logic.
 
 - [x] Recheck the installed shutdown probe after the Rust daemon drains pending submissions. At `99e02fc4bd`, the final tool after restart remained unconfirmed on macOS despite 271 passing checks with each resident. At `f85466bf45`, four consecutive installed runs each used six native requests, confirmed two activities at shutdown and three after restart, and preserved linked evidence. The probe waits for worker initialization before sampling routes. It never polls for evidence before shutdown.
 
-[PR #10628](https://github.com/hashgraph-online/hol-guard/pull/10628) merged at `9e37581716`. Combine the remaining hook changes and installed lifecycle verification in [PR #10707](https://github.com/hashgraph-online/hol-guard/pull/10707). Group migration and review fixes into locally tested commits and push them together to reduce hosted check runs. Verify the final candidate before merging.
+[PR #10707](https://github.com/hashgraph-online/hol-guard/pull/10707) merged at `44a8e2163f` after 241 successful checks and 40 skips. Its installed evidence covers delivery and restart. Repeat those tests after removing the remaining Python paths.
 
 - [ ] Recheck the combined package after review fixes. Cover long workspace receipts, cold Windows directories, older Watch responses after review expiry, prompt and tool failure messages, evidence ordering after reply, descriptor cancellation and bounded ACK retirement with and without a consumer. Saturate the delivery queue and verify that replies proceed immediately and lost batches are reported without request data. Keep earlier results as historical evidence until this passes.
 
