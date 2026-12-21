@@ -11,7 +11,10 @@ from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.store_base import _set_private_mode
 from tests.native_policy_snapshot_test_fixtures import _ack, _status
 
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX modes and ctimes")
+pytestmark = [
+    pytest.mark.skipif(os.name == "nt", reason="POSIX modes and ctimes"),
+    pytest.mark.usefixtures("simulated_native_posture_transport"),
+]
 
 
 def test_a_widened_mode_is_still_narrowed(tmp_path: Path) -> None:

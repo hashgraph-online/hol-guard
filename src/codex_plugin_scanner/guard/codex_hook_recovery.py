@@ -124,37 +124,6 @@ def _owned(home: Path) -> str:
     return owner.operation_id
 
 
-def prepare_hook_publication(
-    home: Path,
-    config: Path,
-    *,
-    before_config: bytes | None,
-    before_manifest: bytes | None,
-    after_config: bytes,
-    after_manifest: bytes,
-    key_created: bool,
-    before_receipt: bytes | None = None,
-    after_receipt: bytes | None = None,
-    repair_plan: dict[str, object] | None = None,
-    repair_publication_monotonic: float | None = None,
-) -> None:
-    _publication(
-        "prepare",
-        home,
-        operation_id=_owned(home),
-        config=_path_text(config),
-        before_config=_encode(before_config),
-        before_manifest=_encode(before_manifest),
-        after_config=_encode(after_config),
-        after_manifest=_encode(after_manifest),
-        key_created=key_created,
-        before_receipt=_encode(before_receipt),
-        after_receipt=_encode(after_receipt),
-        repair_plan=repair_plan,
-        repair_publication_monotonic=repair_publication_monotonic,
-    )
-
-
 def assert_owned_hook_repair_publication(
     home: Path,
     config: Path,

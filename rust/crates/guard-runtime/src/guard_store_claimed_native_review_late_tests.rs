@@ -144,6 +144,14 @@ fn a_final_spend_requires_an_accepted_response_and_authority_to_claim() {
         call(&home, &args, "finish_claimed_native_review")["payload"],
         "pending"
     );
+    args["render_expired_retry"] = json!(true);
+    let reply = call(&home, &args, "finish_claimed_native_review");
+    assert_eq!(reply["payload"]["policy_action"], "block");
+    assert_eq!(
+        reply["payload"]["reason_code"],
+        "native_review_approval_kept_for_retry"
+    );
+    assert_eq!(effects(&home), json!([]));
     args["spend_before_ms"] = json!(i64::MAX);
     assert_eq!(
         call(&home, &args, "finish_claimed_native_review")["payload"],

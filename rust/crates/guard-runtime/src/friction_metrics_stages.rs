@@ -116,6 +116,40 @@ pub(in crate::friction_metrics_cli) fn render(rows: &Value) -> String {
     text
 }
 
+/// `class count, …` for a breakdown object, largest first.
+fn breakdown(value: &Value) -> String {
+    let mut classes: Vec<(&String, u64)> = value
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(class, count)| Some((class, count.as_u64()?)))
+        .collect();
+    classes.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    classes
+        .iter()
+        .map(|(class, count)| format!("{class} {count}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The captured-denial lines of the text report, given the `denials` object.
+pub(in crate::friction_metrics_cli) fn render_denials(denials: &Value) -> String {
+    let mut text = String::new();
+    for (label, key) in [("operation", "byOperation"), ("path", "byPath")] {
+        let classes = breakdown(&denials[key]);
+        if !classes.is_empty() {
+            text.push_str(&format!("Captured denials by {label}: {classes}\n"));
+        }
+    }
+    let clients = breakdown(&denials["boxInducedNetworkByClient"]);
+    if !clients.is_empty() {
+        text.push_str(&format!(
+            "Network denials in box-induced failures, by client: {clients}\n"
+        ));
+    }
+    text
+}
+
 #[cfg(test)]
 #[path = "friction_metrics_stages_tests.rs"]
 mod tests;

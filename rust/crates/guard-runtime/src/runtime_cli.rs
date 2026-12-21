@@ -209,6 +209,12 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag] if command == policy_snapshot_publish::renewal::RETRY_COMMAND && flag == "--stdin" => {
             write_json(&policy_snapshot_publish::renewal::plan_retry(io::stdin().lock())?)
         }
+        [command, flag] if command == policy_snapshot_publish::transitions::COMMAND && flag == "--stdin" => {
+            write_json(&policy_snapshot_publish::transitions::compile(&read_stdin_bounded()?)?)
+        }
+        [command, flag] if command == policy_snapshot_publish::renewal::RENEWAL_COMMAND && flag == "--stdin" => {
+            write_json(&policy_snapshot_publish::renewal::plan_renewal(io::stdin().lock())?)
+        }
         [command, flag] if command == crate::hook_watch_posture::ACKED_BINDING_COMMAND && flag == "--stdin" => {
             write_json(&crate::hook_watch_posture::acked_binding_command(read_stdin_bounded()?)?)
         }
@@ -217,6 +223,9 @@ pub(super) fn run() -> Result<(), String> {
         }
         [command, flag] if command == crate::hook_watch_posture::POSTURE_COMMIT_COMMAND && flag == "--stdin" => {
             write_json(&crate::hook_watch_posture::commit_posture_command(&read_stdin_bounded()?)?)
+        }
+        [command, flag] if command == crate::hook_watch_posture::POSTURE_RETIREMENT_PLAN_COMMAND && flag == "--stdin" => {
+            write_json(&crate::hook_watch_posture::plan_posture_retirement(&read_stdin_bounded()?)?)
         }
         [command, flag] if policy_snapshot_build::is_command(command) && flag == "--stdin" => {
             let response = policy_snapshot_build::run_command(command, io::stdin().lock())?;
@@ -445,6 +454,12 @@ pub(super) fn run() -> Result<(), String> {
             write_bytes_response(&response)
         }
         [command, flag]
+            if command == crate::hook_policy_fence_window_op::REVIEW_LEASE_COMMAND
+                && flag == "--stdio" =>
+        {
+            crate::hook_policy_fence_window_op::run_review_lease(io::stdin().lock(), io::stdout().lock())
+        }
+        [command, flag]
             if command == crate::hook_policy_fence_window_op::REVIEW_REFRESH_COMMAND
                 && flag == "--stdin" =>
         {
@@ -471,6 +486,16 @@ pub(super) fn run() -> Result<(), String> {
             let response = windows_private_state::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        #[cfg(windows)]
+        [command, flag]
+            if command == windows_private_state::resident::LEGACY_ACK_DRIVER_COMMAND
+                && flag == "--stdio" =>
+        {
+            windows_private_state::resident::run_legacy_ack_driver(
+                io::stdin().lock(),
+                io::stdout().lock(),
+            )
+        }
         [command, flag] if onefile_extraction_reclaim::is_command(command) && flag == "--stdin" => {
             let response = onefile_extraction_reclaim::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
@@ -478,6 +503,17 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag] if resident_state_prune::is_command(command) && flag == "--stdin" => {
             let response = resident_state_prune::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
+        }
+        #[cfg(unix)]
+        [command, flag] if command == posix_hook_ack::COMMAND && flag == "--stdin" => {
+            let response = posix_hook_ack::run(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
+        #[cfg(unix)]
+        [command, flag] if command == posix_hook_lease::COMMAND && flag == "--stdio-socket" => {
+            use std::os::fd::AsRawFd;
+
+            posix_hook_lease::run(io::stdin().lock(), io::stdout().as_raw_fd())
         }
         [command, flag] if device_key_helper::is_command(command) && flag == "--stdin" => {
             let response = device_key_helper::run_command(io::stdin().lock())?;

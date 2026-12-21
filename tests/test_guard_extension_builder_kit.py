@@ -10,11 +10,13 @@ from pathlib import Path
 import pytest
 import requests
 
+from codex_plugin_scanner.guard.extension_builder import kit as kit_module
 from codex_plugin_scanner.guard.extension_builder.discover import discover
 from codex_plugin_scanner.guard.extension_builder.errors import BuilderError
 from codex_plugin_scanner.guard.extension_builder.io import canonical_json, sha256
 from codex_plugin_scanner.guard.extension_builder.kit import build_kit, diff_kits, load_kit, write_kit
 from codex_plugin_scanner.guard.extension_builder.models import make_discovery as normalized_discovery
+from codex_plugin_scanner.guard.extension_builder.native_source_compiler import NativeSourceCompilerError
 from codex_plugin_scanner.guard.extension_builder.render_native import contribution_path
 from codex_plugin_scanner.guard.extension_builder.review import default_review
 from tests.extension_builder_support import (
@@ -253,3 +255,32 @@ def test_maximum_mcp_inventory_leaves_room_for_other(tmp_path: Path) -> None:
     source.write_text(canonical_json(document), encoding="utf-8")
     with pytest.raises(BuilderError):
         discover("mcp", source, metadata("mcp"))
+
+
+@pytest.mark.parametrize("failure", ["unavailable", "unbound", "missing-cases"])
+def test_selected_cli_projection_failure_does_not_compile_or_replay_python(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    discovery = make_discovery(tmp_path)
+    review = default_review(discovery)
+    native = kit_module.run_source_compiler
+
+    def projection(operation: str, request: dict[str, object]) -> dict[str, object]:
+        assert operation == "authoring-kit-projection"
+        if failure == "unavailable":
+            raise NativeSourceCompilerError("fixture unavailable")
+        result = native(operation, request)
+        if failure == "unbound":
+            result["revisionDigest"] = "f" * 64
+        else:
+            result["cases"] = []
+        return result
+
+    def unexpected_compile(_request: object) -> None:
+        pytest.fail("an unavailable or incomplete projection entered compilation")
+
+    monkeypatch.setattr(kit_module, "run_source_compiler", projection)
+    monkeypatch.setattr(kit_module, "compile_source", unexpected_compile)
+    with pytest.raises(BuilderError) as caught:
+        build_kit(discovery, review)
+    assert caught.value.code == "native_source"
