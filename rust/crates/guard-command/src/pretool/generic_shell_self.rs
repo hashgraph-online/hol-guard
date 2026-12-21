@@ -163,27 +163,57 @@ fn segments(command: &str) -> Vec<Vec<String>> {
                 .collect::<Vec<_>>()
         }));
     }
-    // `env -S 'open …'` runs the words of its string as a command.
-    let split: Vec<Vec<String>> = segments
-        .iter()
-        .filter_map(|words| env_split_string(words))
-        .flat_map(|text| quote_aware_segments(&text))
-        .collect();
-    segments.extend(split);
+    // `env -S 'open …'`, `eval 'open …'` and `sh -c 'open …'` run their text as a command,
+    // and that text may nest another one.
+    let mut pending: Vec<Vec<String>> = segments.clone();
+    for _ in 0..NESTING_DEPTH {
+        let nested: Vec<Vec<String>> = pending
+            .iter()
+            .filter_map(|words| nested_command(words))
+            .flat_map(|text| quote_aware_segments(&text))
+            .collect();
+        if nested.is_empty() {
+            break;
+        }
+        segments.extend(nested.iter().cloned());
+        pending = nested;
+    }
     segments
 }
 
-/// The string an `env -S` (`--split-string`) in `words` runs as a command, if any. `env` must
-/// be the program, after only assignments, [`PREFIXES`] and their options, and `-S` must come
-/// among its own options: `--` or the command it runs ends them.
-fn env_split_string(words: &[String]) -> Option<String> {
+/// How many commands inside commands are read.
+const NESTING_DEPTH: usize = 4;
+
+/// The shells whose `-c` runs the text that follows as a command.
+const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh"];
+
+/// The text `words` runs as a command of its own, if any: the string of `env -S`
+/// (`--split-string`), the words after `eval`, or the text after a shell's `-c`. The program is
+/// found after assignments, [`PREFIXES`] and their options, and an `env` that runs another
+/// prefix or program is followed into it. A program that only reads its words, such as
+/// `printf`, runs nothing.
+fn nested_command(words: &[String]) -> Option<String> {
     let mut words = words.iter();
     let mut after_option = false;
-    loop {
-        let word = words.next()?;
+    while let Some(word) = words.next() {
         let name = program_name(word);
+        if name == "eval" {
+            let text: Vec<&str> = words.map(String::as_str).collect();
+            return (!text.is_empty()).then(|| text.join(" "));
+        }
+        if SHELLS.contains(&name.as_str()) {
+            return shell_command_text(words);
+        }
         if name == "env" {
-            break;
+            match env_options(&mut words) {
+                EnvOptions::Split(text) => return Some(text),
+                EnvOptions::Program(program) => {
+                    let rest: Vec<String> =
+                        std::iter::once(program).chain(words.cloned()).collect();
+                    return nested_command(&rest);
+                }
+                EnvOptions::End => return None,
+            }
         }
         let passed = PREFIXES.contains(&name.as_str())
             || word.starts_with('-')
@@ -194,23 +224,67 @@ fn env_split_string(words: &[String]) -> Option<String> {
         }
         after_option = word.starts_with('-');
     }
+    None
+}
+
+/// What `env` does after its own options.
+enum EnvOptions {
+    /// `-S` hands it this string to run.
+    Split(String),
+    /// It runs this program with the words that follow.
+    Program(String),
+    /// Nothing runs.
+    End,
+}
+
+/// Reads `env`'s options from `words`, leaving the words after the program in it.
+fn env_options<'a>(words: &mut impl Iterator<Item = &'a String>) -> EnvOptions {
     while let Some(word) = words.next() {
         if word == "-S" || word == "--split-string" {
-            return words.next().cloned();
+            return words
+                .next()
+                .cloned()
+                .map_or(EnvOptions::End, EnvOptions::Split);
         }
         if let Some(text) = word.strip_prefix("--split-string=") {
-            return Some(text.to_owned());
+            return EnvOptions::Split(text.to_owned());
         }
         if let Some(text) = word.strip_prefix("-S").filter(|_| !word.starts_with("--")) {
-            return Some(text.to_owned());
+            return EnvOptions::Split(text.to_owned());
+        }
+        if word == "--" {
+            return words
+                .next()
+                .cloned()
+                .map_or(EnvOptions::End, EnvOptions::Program);
         }
         if ENV_VALUE_OPTIONS.contains(&word.as_str()) {
             words.next();
-        } else if word == "--" || !(word.starts_with('-') || is_assignment(word)) {
-            return None;
+        } else if !(word.starts_with('-') || is_assignment(word)) {
+            return EnvOptions::Program(word.clone());
         }
     }
-    None
+    EnvOptions::End
+}
+
+/// The text a shell runs from the words after its name: the first operand when `-c` is among
+/// its options (`-c`, `-lc`), and nothing when it runs a script file.
+fn shell_command_text<'a>(words: impl Iterator<Item = &'a String>) -> Option<String> {
+    let mut runs_text = false;
+    let mut words = words;
+    while let Some(word) = words.next() {
+        if word == "--" {
+            break;
+        }
+        if word == "-o" || word == "+o" {
+            words.next();
+        } else if let Some(flags) = word.strip_prefix('-').filter(|_| !word.starts_with("--")) {
+            runs_text |= flags.contains('c');
+        } else if !word.starts_with("--") && !word.starts_with('+') {
+            return runs_text.then(|| word.clone());
+        }
+    }
+    words.next().filter(|_| runs_text).cloned()
 }
 
 /// The `env` options whose value is the next word.

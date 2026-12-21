@@ -56,6 +56,11 @@ fn heredoc_delimiters(line: &str, quotes: Quotes) -> (Vec<(bool, bool, String)>,
         match (quote, c) {
             (Some(open), c) if c == open => quote = None,
             (Some('"'), '\\') => at += 1,
+            // Arithmetic shifts with `<<`, and opens nothing.
+            (Some('"') | None, '$') if chars[at..].starts_with(&['(', '(']) => {
+                at = after_arithmetic(&chars, at + 2);
+            }
+            (None, '(') if chars.get(at) == Some(&'(') => at = after_arithmetic(&chars, at + 1),
             (Some('"'), '`') | (Some('"'), '$') if c == '`' || chars.get(at) == Some(&'(') => {
                 if c == '$' {
                     at += 1;
@@ -129,4 +134,20 @@ fn heredoc_delimiters(line: &str, quotes: Quotes) -> (Vec<(bool, bool, String)>,
 struct Quotes {
     open: Option<char>,
     resume: Vec<char>,
+}
+
+/// Where an arithmetic expression whose text starts at `at` ends: after the `))` that closes
+/// it, or at the end of the line.
+fn after_arithmetic(chars: &[char], mut at: usize) -> usize {
+    let mut depth = 0usize;
+    while let Some(&c) = chars.get(at) {
+        at += 1;
+        match c {
+            '(' => depth += 1,
+            ')' if depth > 0 => depth -= 1,
+            ')' if chars.get(at) == Some(&')') => return at + 1,
+            _ => {}
+        }
+    }
+    at
 }
