@@ -75,7 +75,8 @@ impl CompiledNativeCommandControls {
 pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
     // The here-string reader refuses a second line, so leading comments go
     // before either input is looked for.
-    let source = without_leading_comments(&command.normalized_text);
+    let written = without_leading_comments(&command.normalized_text);
+    let source = without_trailing_background(written);
     let (without, feeds_input) = match super::heredoc::heredocs_removed(source) {
         Some((text, feeds)) => (Some(text), feeds),
         None => match super::here_string::without_here_string(source) {
@@ -90,10 +91,18 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
             None => (None, false),
         },
     };
-    let stripped = without.as_deref().map(without_leading_comments);
+    let stripped = without
+        .as_deref()
+        .map(|text| without_trailing_background(without_leading_comments(text)));
     let text = stripped.unwrap_or_else(|| without_leading_comments(source));
     let Some(text) = program_text(text).or(stripped) else {
-        return without_output(command, source).or_else(|| substituted(command, source));
+        return without_output(command, source)
+            .or_else(|| substituted(command, source))
+            .or_else(|| {
+                (source.len() < written.len())
+                    .then(|| exact_model(command, source))
+                    .flatten()
+            });
     };
     // An output redirect left beside the removed heredoc or prefix, as
     // `> out.txt` in `ssh web-1 'bash -s' <<'E' > out.txt`, only says where
@@ -111,8 +120,13 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
         .chain(inert.as_deref().map(|inert| (inert, true)))
     {
         if feeds_input || (substitutes && fed_from_a_file(text)) {
-            if let Some(piped) = fed_from_cat(command, text) {
-                return Some(piped);
+            let piped = if feeds_input && feeds_the_first_command(source) {
+                piped_from_cat(command, text)
+            } else {
+                fed_from_cat(command, text)
+            };
+            if piped.is_some() {
+                return piped;
             }
         }
         if let Some(model) =
@@ -132,6 +146,13 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
 /// `text` is parsed at all, so one the parser does not model exactly cannot
 /// stop the pipe from being read.
 fn fed_from_cat(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
+    piped_from_cat(command, text).filter(|model| model.segments.len() == 2)
+}
+
+/// `fed_from_cat` for a `text` that may go on past its first command, as
+/// `ssh web-1 'bash -s' <<'E' | tail -5` does. `cat |` feeds the first command
+/// alone, so the caller proves the input was written there.
+fn piped_from_cat(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
     let mut text = text.to_owned();
     for (start, end) in super::heredoc::standard_input_redirects(&text)?
         .into_iter()
@@ -139,11 +160,27 @@ fn fed_from_cat(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCom
     {
         text.replace_range(start..end, "");
     }
-    let text = text.trim_end();
-    if exact_model(command, text)?.segments.len() != 1 {
-        return None;
+    exact_model(command, &format!("cat | {}", text.trim()))
+}
+
+/// Whether the first heredoc or here-string of `source` is written on its
+/// first command: no pipe, separator or line break comes before the `<<`.
+fn feeds_the_first_command(source: &str) -> bool {
+    source.split_once("<<").is_some_and(|(before, _)| {
+        crate::data_flow::split_top_level_commands(before).len() == 1
+            && crate::data_flow::split_top_level_pipes(before).len() == 1
+    })
+}
+
+/// `text` without the `&` that ends it. Running a job in the background
+/// changes only whether the shell waits for it, yet the parser leaves the job
+/// unmodelled, so the review of `ssh web-1 uptime > out.log 2>&1 &` named no
+/// rule. An `&` that is escaped or part of `&&`, `|&` or `>&` is kept.
+fn without_trailing_background(text: &str) -> &str {
+    match text.trim_end().strip_suffix('&') {
+        Some(job) if !job.ends_with(['&', '|', '>', '<', '\\']) => job.trim_end(),
+        _ => text,
     }
-    exact_model(command, &format!("cat | {text}"))
 }
 
 /// `text` from its first line that is not blank or a comment. Those lines
@@ -176,13 +213,29 @@ fn without_output(command: &CanonicalCommandV1, source: &str) -> Option<Canonica
     }
     // A file fed to the command, as `< run.sh`, reaches it the way `cat`
     // piped into it would.
-    let fed = fed_from_a_file(kept);
-    if fed {
+    if fed_from_a_file(kept) {
         if let Some(piped) = fed_from_cat(command, kept) {
             return Some(piped);
         }
     }
-    exact_model(command, kept).filter(|model| model.segments.len() == 1)
+    exact_model(command, kept)
+        .or_else(|| exact_model(command, &without_empty_input(kept)?))
+        .filter(|model| model.segments.len() == 1)
+}
+
+/// `text` without the redirects of standard input that feed it nothing, as
+/// `</dev/null` in `ssh web-1 uptime </dev/null > out.log`, or `None` when it
+/// has none or its last one reads a file.
+fn without_empty_input(text: &str) -> Option<String> {
+    if fed_from_a_file(text) {
+        return None;
+    }
+    let spans = super::heredoc::standard_input_redirects(text)?;
+    let mut kept = text.to_owned();
+    for (start, end) in spans.iter().rev() {
+        kept.replace_range(*start..*end, "");
+    }
+    (!spans.is_empty()).then(|| kept.trim().to_owned())
 }
 
 /// The exact model of `source` with each command substitution read as one
@@ -387,6 +440,10 @@ fn strip_word(text: &str, accept: impl Fn(&str) -> bool) -> Option<&str> {
 #[cfg(test)]
 #[path = "native_command_unmodeled_inner_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_background_tests.rs"]
+mod background_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_comment_tests.rs"]
