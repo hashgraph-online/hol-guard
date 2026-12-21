@@ -296,7 +296,7 @@ impl DirectEvidenceQueue {
             let activity_allowed = !state.records.iter().any(|queued| {
                 queued
                     .activity_progress
-                    .pending(&queued.record, queued.activity)
+                    .orders_activity(&queued.record, queued.activity)
             });
             let (count, progress) = record_evidence(&record, activity_allowed);
             (count.min(markers.len()), progress)
@@ -311,13 +311,15 @@ impl DirectEvidenceQueue {
             let kept_bytes =
                 serde_json::to_vec(&record).map_or(marked_bytes, |encoded| encoded.len());
             state.append(record, kept_bytes, false, activity);
-            if let Some(queued) = state.records.back_mut() {
-                queued.activity_progress = progress;
-            }
         } else {
             let record = unmarked(record, markers);
             let native = crate::mcp_relay_receipt::is_plain(&record);
             state.append(record, bytes, native, activity);
+        }
+        // A refused receipt may still establish native evidence ownership.
+        // Keep progress even when no recorded marker was emitted.
+        if let Some(queued) = state.records.back_mut() {
+            queued.activity_progress = progress;
         }
         Ok(())
     }
@@ -392,12 +394,26 @@ impl DirectEvidenceQueue {
         }
     }
 
+    #[cfg(test)]
     fn note_page_issued(&self, through: Option<u64>) -> Result<(), String> {
+        self.note_legacy_page_issued(through, &[])
+    }
+
+    /// Commit the cursor and legacy exposure together, after successful
+    /// encoding and before releasing the recording lock. A later native
+    /// source cannot assume what the consumer did with an issued page.
+    fn note_legacy_page_issued(&self, through: Option<u64>, exposed: &[u64]) -> Result<(), String> {
         if let Some(through) = through {
-            self.state
+            let mut state = self
+                .state
                 .lock()
-                .map_err(|_| "direct_hook_evidence_unhandled".to_owned())?
-                .note_issued(through)?;
+                .map_err(|_| "direct_hook_evidence_unhandled".to_owned())?;
+            state.note_issued(through)?;
+            for queued in &mut state.records {
+                if exposed.contains(&queued.seq) {
+                    queued.activity_progress.legacy_exposed = true;
+                }
+            }
         }
         Ok(())
     }

@@ -96,7 +96,11 @@ fn capture_pending(paged: &Paged, capturing: bool) -> bool {
 /// no requested activity may remain visible until its cursor is acknowledged,
 /// but it does not block that acknowledgement once its receipt is written.
 pub(super) fn needs_work(paged: &Paged, guard_home: &str) -> bool {
-    receipt_pending(paged)
+    // A record exposed to the old client is still unsettled, even if no
+    // native writer work remains. Only that client's issued cursor can
+    // retire it; the native consumer must not speculate on its outcome.
+    paged.activity_progress.legacy_exposed
+        || receipt_pending(paged)
         || paged
             .activity_progress
             .pending(&paged.record, paged.activity)
@@ -183,7 +187,10 @@ pub(super) fn leftovers(
     // The notice needs no writer, so it is raised whatever the writer does.
     let mut notices = Vec::new();
     let mut noticed = Vec::new();
-    for paged in paged.iter() {
+    for paged in paged
+        .iter()
+        .filter(|item| !item.activity_progress.legacy_exposed)
+    {
         if let Some((request_id, connector_name)) = super::notice::pending(&paged.record) {
             notices.push(super::notice::Notice::Connector {
                 request_id,
@@ -195,7 +202,8 @@ pub(super) fn leftovers(
     super::notice::raise(guard_home, source, notices);
     let capturing = capture_marker_present(home);
     let capture_deadline = Instant::now() + CAPTURE_PAGE_BUDGET;
-    let pending = |paged: &Paged| needs_work(paged, guard_home);
+    let pending =
+        |paged: &Paged| !paged.activity_progress.legacy_exposed && needs_work(paged, guard_home);
     if !paged.iter().any(pending) {
         // The writer saves on its own thread, so a store failure can follow
         // the page that gave it the last record.
@@ -217,7 +225,7 @@ pub(super) fn leftovers(
                     .filter(|queued| {
                         queued
                             .activity_progress
-                            .pending(&queued.record, queued.activity)
+                            .orders_activity(&queued.record, queued.activity)
                     })
                     .map(|queued| queued.seq)
                     .collect()
@@ -296,6 +304,9 @@ pub(super) fn drop_settled(paged: &mut Vec<Paged>, guard_home: &str) {
 /// activity recorded and no connector-setup notice left to raise. A relayed
 /// MCP record, and an event the drain does not know, stay on the page.
 pub(super) fn settled(paged: &Paged, capturing: bool) -> bool {
+    if paged.activity_progress.legacy_exposed {
+        return false;
+    }
     let record = &paged.record;
     let event = match record.get("event") {
         None => PRE_TOOL_USE,

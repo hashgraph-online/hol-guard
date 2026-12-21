@@ -210,21 +210,23 @@ fn the_drain_seals_a_codex_receipt_once_while_the_capture_is_on() {
     let queue = DirectEvidenceQueue::default();
     assert!(offer_direct(&queue, &home, record, true));
     // A cold writer can spend the first page's capture budget before it seals
-    // the receipt. Keep testing the same cursor so deferred capture is retried.
+    // the receipt. Poll the same retained queue until native capture completes.
     let deadline = Instant::now() + Duration::from_secs(5);
     let settled = loop {
-        let page = drained(&queue, &home, Some("guard"));
-        let records = page["records"].as_array().unwrap();
-        if records.is_empty() {
-            break page;
+        let request = HookDirectEvidenceDrainRequestV1 {
+            guard_home: home.to_string_lossy().into_owned(),
+            max_records: None,
+            ack_through: None,
+            ack_epoch: None,
+        };
+        match crate::hook_direct_evidence::drain(&request, &queue, Some("guard")) {
+            Ok(page) => break serde_json::from_slice(&page).unwrap(),
+            Err(error) => assert_eq!(error, "direct_hook_evidence_unhandled"),
         }
-        assert_eq!(records.len(), 1, "{page}");
-        assert_eq!(records[0]["harness"], json!("codex"), "{page}");
-        assert!(records[0].get("capture_recorded").is_none(), "{page}");
-        assert!(
-            Instant::now() < deadline,
-            "capture was never settled: {page}"
-        );
+        // A native capture that missed this page's time budget is still
+        // native-owned, not raw work the old reader can independently seal.
+        assert_eq!(queue.pending_len(), 1);
+        assert!(Instant::now() < deadline, "capture was never settled");
         std::thread::sleep(Duration::from_millis(10));
     };
     assert_settled(&settled);
@@ -348,6 +350,15 @@ fn ordered_pre(padding: usize) -> Value {
     })
 }
 
+// These fields are required by the historical Python page consumer before it
+// will write activity. The internal resident `activity` bit is not on its wire.
+fn legacy_ordered_pre(home: &Path) -> Value {
+    let mut pre = ordered_pre(0);
+    pre["workspace"] = json!(home);
+    pre["home_dir"] = json!(home);
+    pre
+}
+
 fn ordered_post() -> Value {
     json!({
         "harness": "claude-code",
@@ -456,6 +467,18 @@ fn a_backpressured_pre_keeps_the_matching_post_in_order_across_legacy_pages() {
     );
     assert_eq!(activities_accepted(&home), 2);
     assert_eq!(queue.pending_len(), 2);
+    let unbound = HookDirectEvidenceDrainRequestV1 {
+        guard_home: home.to_string_lossy().into_owned(),
+        max_records: Some(2),
+        ack_through: None,
+        ack_epoch: None,
+    };
+    assert_eq!(
+        crate::hook_direct_evidence::drain(&unbound, &queue, None).unwrap_err(),
+        "direct_hook_evidence_unhandled",
+        "source loss must not transfer retained native activity to the old client",
+    );
+    assert_eq!(queue.pending_len(), 2);
     released_tx.send(()).unwrap();
     // The first native writer must finish both fixture activities before the
     // retry; our direct records have never been acknowledged by a page.
@@ -533,4 +556,239 @@ fn a_fast_receipt_bearing_post_waits_for_the_retained_pre() {
         )
         .unwrap();
     assert_eq!(receipts, 1);
+}
+
+#[test]
+fn a_legacy_exposed_pre_stays_with_its_client_until_the_issued_cursor_is_acknowledged() {
+    let home = store_home("direct-fifo-legacy-owner");
+    let queue = DirectEvidenceQueue::default();
+    let pre = legacy_ordered_pre(&home);
+    assert!(queue.offer_answer(pre.clone(), true));
+    let old_page = drained(&queue, &home, None);
+    assert_eq!(old_page["records"], json!([pre.clone()]));
+    assert_eq!(old_page["through"], 1);
+    let epoch = old_page["epoch"].as_str().unwrap().to_owned();
+
+    // A source appears while the old peer still holds the raw pre answer.
+    // The writer can accept records now, but neither a legacy retry nor a
+    // native commit may take ownership or let the post overtake that pre.
+    super::tests::start_writer(&home);
+    assert!(queue.offer_answer(ordered_post(), true));
+    let prefix = ordered_page(&queue, &home, 2, None, None).unwrap();
+    assert_eq!(prefix["through"], 1);
+    assert_eq!(prefix["remaining"], 1);
+    assert_eq!(prefix["records"], json!([pre.clone()]));
+    assert_eq!(activities_accepted(&home), 1);
+    assert_eq!(
+        crate::hook_direct_evidence::commit_test_batch(
+            home.to_str().unwrap(),
+            &queue,
+            Some("guard")
+        )
+        .unwrap_err(),
+        "direct_hook_evidence_unhandled",
+    );
+    assert_eq!(activities_accepted(&home), 1);
+    let invalid_ack = ordered_page(&queue, &home, 2, Some(2), Some(epoch.clone())).unwrap();
+    assert_eq!(invalid_ack["through"], 1);
+    assert_eq!(invalid_ack["records"], json!([pre.clone()]));
+    assert_eq!(queue.pending_len(), 2);
+    assert_eq!(activities_accepted(&home), 1);
+
+    // The old peer records the pre once and acknowledges its actual issued
+    // cursor. The resident can now finish the matching post, and only it.
+    let submission = writer(
+        &home,
+        json!({
+            "action": "submit_command_activity",
+            "harness": "claude-code",
+            "event": "PreToolUse",
+            "payload": pre["payload"],
+            "policy_action": "allow",
+            "succeeded": true,
+        }),
+    );
+    assert_eq!(submission["payload"]["queued"], true);
+    let final_page = ordered_page(&queue, &home, 2, Some(1), Some(epoch)).unwrap();
+    assert_settled(&final_page);
+    assert_eq!(activities_accepted(&home), 3);
+    assert_eq!(
+        writer(&home, json!({"action":"stop", "timeout_seconds": 10.0}))["payload"]["drained"],
+        true
+    );
+    assert_one_confirmed_pre(&home, 2);
+}
+
+#[test]
+fn a_legacy_exposed_receipt_is_not_submitted_by_a_new_native_writer() {
+    let home = store_home("direct-legacy-receipt-owner");
+    let receipt_vectors: Value = serde_json::from_str(include_str!(
+        "../testdata/guard_store/native_receipt_vectors.json"
+    ))
+    .unwrap();
+    let db = rusqlite::Connection::open(home.join("guard.db")).unwrap();
+    for statement in receipt_vectors["schema_sql"].as_array().unwrap() {
+        db.execute_batch(statement.as_str().unwrap()).unwrap();
+    }
+    drop(db);
+    let (_, edge) = answered(&home, true);
+    let queue = DirectEvidenceQueue::default();
+    let mut record = allowed(&edge);
+    record["workspace"] = json!(home);
+    record["home_dir"] = json!(home);
+    assert!(queue.offer_answer(record.clone(), true));
+    let old_page = drained(&queue, &home, None);
+    assert_eq!(old_page["through"], 1);
+    assert_eq!(old_page["records"][0]["receipt"], record["receipt"]);
+    assert!(old_page["records"][0]
+        .get(DIRECT_RECEIPT_RECORDED)
+        .is_none());
+    let epoch = old_page["epoch"].as_str().unwrap().to_owned();
+    super::tests::start_writer(&home);
+    let replay = ordered_page(&queue, &home, 2, None, None).unwrap();
+    assert_eq!(replay["records"], old_page["records"]);
+    assert_eq!(receipts_accepted(&home), 0);
+    assert_eq!(activities_accepted(&home), 1);
+    assert_eq!(
+        crate::hook_direct_evidence::commit_test_batch(
+            home.to_str().unwrap(),
+            &queue,
+            Some("guard")
+        )
+        .unwrap_err(),
+        "direct_hook_evidence_unhandled",
+    );
+    // The old reader, not the new native consumer, completes both writes.
+    assert_eq!(
+        writer(
+            &home,
+            json!({"action": "submit_native_decision_receipt", "receipt": record["receipt"]})
+        )["payload"]["queued"],
+        true
+    );
+    assert_eq!(
+        writer(
+            &home,
+            json!({"action": "submit_command_activity", "harness": "claude-code", "event": "PreToolUse", "payload": record["payload"], "policy_action": "allow", "succeeded": true})
+        )["payload"]["queued"],
+        true
+    );
+    assert_eq!(
+        ordered_page(&queue, &home, 2, Some(1), Some(epoch)).unwrap()["records"],
+        json!([])
+    );
+    assert_eq!(queue.pending_len(), 0);
+    assert_eq!(receipts_accepted(&home), 1);
+    assert_eq!(activities_accepted(&home), 2);
+    assert_eq!(
+        writer(&home, json!({"action":"stop", "timeout_seconds":10.0}))["payload"]["drained"],
+        true
+    );
+    let db = rusqlite::Connection::open(home.join("guard.db")).unwrap();
+    let count: i64 = db
+        .query_row(
+            "select count(*) from native_hook_decision_receipts",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 1);
+}
+
+#[test]
+fn a_legacy_pre_with_no_native_activity_request_still_orders_a_fast_post() {
+    let home = store_home("direct-legacy-unrequested-pre");
+    let receipt_vectors: Value = serde_json::from_str(include_str!(
+        "../testdata/guard_store/native_receipt_vectors.json"
+    ))
+    .unwrap();
+    let db = rusqlite::Connection::open(home.join("guard.db")).unwrap();
+    for statement in receipt_vectors["schema_sql"].as_array().unwrap() {
+        db.execute_batch(statement.as_str().unwrap()).unwrap();
+    }
+    drop(db);
+    let queue = DirectEvidenceQueue::default();
+    let pre = legacy_ordered_pre(&home);
+    assert!(queue.offer_answer(pre.clone(), false));
+    super::tests::start_writer(&home);
+    let envelope = crate::edge::tests::envelope("PostToolUse", ordered_post()["payload"].clone());
+    let edge: GuardHookEdgeResultV2 =
+        serde_json::from_slice(&crate::edge::tests::evaluate_isolated(envelope).unwrap()).unwrap();
+    let mut post = ordered_post();
+    post["receipt"] = serde_json::to_value(&edge.receipt).unwrap();
+    assert!(offer_direct(&queue, &home, post, true));
+    assert_eq!(receipts_accepted(&home), 1);
+    assert_eq!(
+        activities_accepted(&home),
+        1,
+        "the fast post overtook a possible legacy pre"
+    );
+    // Before legacy exposure, the pending old-wire-shaped predecessor also
+    // prevents a fast activity from racing page encoding.
+    let old_page = drained(&queue, &home, None);
+    assert_eq!(old_page["records"], json!([pre.clone()]));
+    assert!(old_page["records"][0]
+        .get(DIRECT_ACTIVITY_RECORDED)
+        .is_none());
+    assert_eq!(old_page["through"], 1);
+    assert_eq!(old_page["remaining"], 1);
+    let epoch = old_page["epoch"].as_str().unwrap().to_owned();
+    let prefix = ordered_page(&queue, &home, 2, None, None).unwrap();
+    assert_eq!(prefix["records"], json!([pre.clone()]));
+    assert_eq!(prefix["through"], 1);
+    assert_eq!(prefix["remaining"], 1);
+    assert_eq!(
+        activities_accepted(&home),
+        1,
+        "the queued post overtook an exposed legacy pre"
+    );
+    // Like the old marker-aware page consumer, complete the pre activity even
+    // though the resident was not asked for it, then send its actual cursor.
+    assert_eq!(
+        writer(
+            &home,
+            json!({"action":"submit_command_activity", "harness":"claude-code", "event":"PreToolUse", "payload":pre["payload"], "policy_action":"allow", "succeeded":true})
+        )["payload"]["queued"],
+        true
+    );
+    assert_settled(&ordered_page(&queue, &home, 2, Some(1), Some(epoch)).unwrap());
+    assert_eq!(receipts_accepted(&home), 1);
+    assert_eq!(activities_accepted(&home), 3);
+    assert_eq!(
+        writer(&home, json!({"action":"stop", "timeout_seconds":10.0}))["payload"]["drained"],
+        true
+    );
+    assert_one_confirmed_pre(&home, 2);
+}
+
+#[test]
+fn an_omitted_bound_predecessor_can_retire_before_the_native_post() {
+    let home = store_home("direct-bound-unrequested-pre");
+    let queue = DirectEvidenceQueue::default();
+    let pre = legacy_ordered_pre(&home);
+    super::tests::start_writer(&home);
+    // The binding owns this pre activity and has already recorded it. The
+    // queued answer is not requesting an additional native command activity.
+    assert_eq!(
+        writer(
+            &home,
+            json!({"action":"submit_command_activity", "harness":"claude-code", "event":"PreToolUse", "payload":pre["payload"], "policy_action":"allow", "succeeded":true})
+        )["payload"]["queued"],
+        true
+    );
+    assert!(queue.offer_answer(pre, false));
+    assert!(queue.offer_answer(ordered_post(), true));
+    let prefix = ordered_page(&queue, &home, 2, None, None).unwrap();
+    assert_eq!(prefix["through"], 1);
+    assert_eq!(prefix["records"], json!([]));
+    assert_eq!(prefix["remaining"], 1);
+    assert_eq!(activities_accepted(&home), 2);
+    let epoch = prefix["epoch"].as_str().unwrap().to_owned();
+    assert_settled(&ordered_page(&queue, &home, 2, Some(1), Some(epoch)).unwrap());
+    assert_eq!(activities_accepted(&home), 3);
+    assert_eq!(
+        writer(&home, json!({"action":"stop", "timeout_seconds":10.0}))["payload"]["drained"],
+        true
+    );
+    assert_one_confirmed_pre(&home, 2);
 }

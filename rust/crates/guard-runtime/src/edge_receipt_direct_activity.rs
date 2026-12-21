@@ -13,6 +13,13 @@ use super::{
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct DirectActivityProgress {
     pub(crate) terminal: bool,
+    /// Evidence was retained under the resident's native writer authority.
+    /// It must not later escape onto an old wire page if that source vanishes.
+    pub(crate) native_owned: bool,
+    /// An encoded legacy page already exposed this record to its consumer.
+    /// Until an issued cursor is acknowledged, only that consumer may finish
+    /// it; the resident cannot infer whether the old page was acted on.
+    pub(crate) legacy_exposed: bool,
     discovery_done: bool,
     discovery_accepted: bool,
 }
@@ -22,6 +29,31 @@ impl DirectActivityProgress {
         requested
             && record.get(DIRECT_ACTIVITY_RECORDED) != Some(&Value::Bool(true))
             && !self.terminal
+    }
+
+    /// The legacy wire does not include the native activity-request bit. An
+    /// old reader can record a tool answer even when the resident was not
+    /// asked to record it. Keep a possible old-wire answer ahead of later
+    /// activity before exposure too: a fast writer can race page encoding.
+    /// Once exposed it remains a barrier until its actual cursor is retired,
+    /// unless the wire already says the activity was recorded.
+    pub(crate) fn orders_activity(self, record: &Value, requested: bool) -> bool {
+        self.pending(record, requested)
+            || ((!requested || self.terminal || self.legacy_exposed)
+                && record.get("kind").is_none()
+                && record.get("harness").is_some_and(Value::is_string)
+                && record.get("payload").is_some_and(Value::is_object)
+                && record.get("workspace").is_some_and(Value::is_string)
+                && record.get("home_dir").is_some_and(Value::is_string)
+                && record.get("harness_response").is_some_and(Value::is_object)
+                && record.get(DIRECT_ACTIVITY_RECORDED) != Some(&Value::Bool(true))
+                && match record.get("event") {
+                    None => true,
+                    Some(Value::String(event)) => {
+                        matches!(event.as_str(), "PreToolUse" | "PostToolUse")
+                    }
+                    _ => false,
+                })
     }
 
     /// Legacy wire pages do not carry a discovery cursor. Once a direct
@@ -181,7 +213,10 @@ pub(crate) fn offer_direct(
                     &markers,
                     record_activity,
                     |record, activity_allowed| {
-                        let mut progress = DirectActivityProgress::default();
+                        let mut progress = DirectActivityProgress {
+                            native_owned: true,
+                            ..DirectActivityProgress::default()
+                        };
                         let Some(receipt) = record.get("receipt").and_then(Value::as_object) else {
                             return (0, progress);
                         };

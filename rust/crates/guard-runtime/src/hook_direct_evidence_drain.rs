@@ -155,20 +155,37 @@ pub(crate) fn drain(
     mcp_relay_receipt::write_detached(home, peeked.settled, queue.unwritten());
     let mut paged = peeked.records;
     let store_fatal = record_page(queue, home, writer_source, &mut paged)?;
-    if paged.iter().any(|item| {
-        item.activity_progress
-            .partial_post(&item.record, item.activity)
-            || (writer_source.is_some()
-                && !home.is_empty()
-                && item.activity_progress.pending(&item.record, item.activity))
+    let mut through = peeked.through;
+    let mut remaining = peeked.remaining;
+    if let Some(blocked) = paged.iter().position(|item| {
+        let progress = item.activity_progress;
+        !progress.legacy_exposed
+            && (progress.partial_post(&item.record, item.activity)
+                || (progress.native_owned && record::needs_work(item, home)))
     }) {
-        // A legacy page cannot acknowledge partial discovery or take over a
-        // native activity refused earlier in this sequence. Let the resident
-        // retry it before issuing a cursor, but still surface an observed
-        // store fault so the legacy writer client can recover it.
-        return blocked_legacy_page(queue, store_fatal);
+        // The old client must never acquire unresolved native evidence,
+        // including after source loss. It may still receive the earlier
+        // prefix it already owns (or other safe records), with a cursor
+        // restricted to that prefix; nothing after the barrier is covered.
+        let blocked_seq = paged[blocked].seq;
+        paged.truncate(blocked);
+        let state = queue.state.lock().map_err(|_| UNHANDLED.to_owned())?;
+        // Settled records may have been omitted from `paged`. Their safe
+        // cursor must still be sent, even if the emitted prefix is empty;
+        // otherwise a bound no-activity predecessor could never retire.
+        let safe_through = state
+            .records
+            .iter()
+            .take_while(|item| item.seq < blocked_seq)
+            .last()
+            .map(|item| item.seq);
+        let Some(last) = safe_through else {
+            drop(state);
+            return blocked_legacy_page(queue, store_fatal);
+        };
+        through = Some(last);
+        remaining = state.records.iter().filter(|item| item.seq > last).count();
     }
-    drop(recording);
     let sequences: Vec<u64> = paged.iter().map(|paged| paged.seq).collect();
     let records: Vec<Value> = paged.into_iter().map(|paged| paged.record).collect();
     let encoded = encode(
@@ -177,13 +194,14 @@ pub(crate) fn drain(
             "epoch": queue.epoch,
             "records": records,
             "sequences": sequences,
-            "remaining": peeked.remaining,
-            "through": peeked.through,
+            "remaining": remaining,
+            "through": through,
             "counters": queue.counters.snapshot(),
         }),
         store_fatal,
     )?;
-    queue.note_page_issued(peeked.through)?;
+    queue.note_legacy_page_issued(through, &sequences)?;
+    drop(recording);
     Ok(encoded)
 }
 
@@ -348,6 +366,18 @@ fn record_page(
         write_plain(queue, home, paged, mcp_relay_receipt::write_indexed)?;
         return Ok(None);
     };
+    // Claim native evidence before any submission attempt, even when the
+    // writer cannot start. Preserve that claim across a later source loss.
+    // A sequence previously exposed to a legacy cursor stays with its client.
+    {
+        let mut state = queue.state.lock().map_err(|_| UNHANDLED.to_owned())?;
+        for item in paged.iter_mut() {
+            if !item.activity_progress.legacy_exposed && record::needs_work(item, home) {
+                item.activity_progress.native_owned = true;
+                state.mark_activity_progress(item.seq, item.activity_progress);
+            }
+        }
+    }
     let fatal = record::leftovers(queue, home, source, paged);
     record::drop_settled(paged, home);
     // A plain receipt that the detached writer returned stays queued until
@@ -370,7 +400,9 @@ fn write_plain(
 ) -> Result<(), String> {
     let plain: Vec<_> = paged
         .iter()
-        .filter(|item| mcp_relay_receipt::is_plain(&item.record))
+        .filter(|item| {
+            !item.activity_progress.legacy_exposed && mcp_relay_receipt::is_plain(&item.record)
+        })
         .map(|item| (item.seq, item.record.clone()))
         .collect();
     if plain.is_empty() {
@@ -399,7 +431,7 @@ fn keep_handed_back(
 ) {
     let mut state = queue.state.lock().ok();
     paged.retain_mut(|item| {
-        if !mcp_relay_receipt::is_plain(&item.record) {
+        if item.activity_progress.legacy_exposed || !mcp_relay_receipt::is_plain(&item.record) {
             return true;
         }
         let Some(record) =
