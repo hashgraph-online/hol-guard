@@ -3,7 +3,7 @@ use serde_json::json;
 
 use super::super::files::Object;
 use super::super::Ctx;
-use super::{launch_environment, settings_env};
+use super::{launch_environment, launch_environment_check, settings_env};
 use crate::pyjson::PyVal;
 
 fn ctx(home: &std::path::Path, shell: &str) -> Ctx {
@@ -107,4 +107,18 @@ fn a_launch_environment_harness_loses_a_stale_shim_and_is_never_selected_without
     assert!(!launch_environment(&ctx, "omp", None).unwrap());
     let chosen = known_shell_selection("grok");
     assert!(launch_environment(&ctx, "grok", chosen).is_err());
+}
+
+#[test]
+fn the_launch_environment_check_refuses_without_touching_the_links() {
+    let home = tempfile::tempdir().unwrap();
+    let ctx = ctx(home.path(), "/bin/bash");
+    let folder = home.path().join(".hol-guard/shell/grok");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::os::unix::fs::symlink(home.path().join("runtime"), folder.join("bash")).unwrap();
+    let chosen = known_shell_selection("grok");
+    assert!(launch_environment_check(&ctx, "grok", chosen).is_err());
+    assert!(folder.exists());
+    assert!(launch_environment_check(&ctx, "grok", None).is_ok());
+    assert!(folder.exists());
 }

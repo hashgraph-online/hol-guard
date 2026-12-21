@@ -87,25 +87,46 @@ pub(super) fn settings_env(
     }
 }
 
-/// Brings the shim links for a launch-environment harness in line with
-/// `selection`. Answers whether a link was removed.
-pub(super) fn launch_environment(
+/// Refuses a launch-environment harness that `selection` names, with no side
+/// effect, so a caller can refuse before it reads anything or changes a file.
+pub(super) fn launch_environment_check(
     ctx: &Ctx,
     harness: &str,
     selection: Option<ShellSelection>,
-) -> Step<bool> {
+) -> Step<()> {
     let Some(ShellSelection {
         switch: ShellSwitch::Environment(name),
         ..
     }) = known_shell_selection(harness)
     else {
-        return Ok(false);
+        return Ok(());
     };
     if selection.is_some_and(|chosen| chosen.harness == harness) && !ctx.windows {
         return Err(Failure::Refusal(format!(
             "Guard has no writer for `{name}` in {harness}'s launch environment yet; \
              its shell shim checks cannot pass before one exists."
         )));
+    }
+    Ok(())
+}
+
+/// Brings the shim links for a launch-environment harness in line with
+/// `selection`. Answers whether a link was removed. Callers run it last, once
+/// every other check has passed, so a refused operation leaves the links alone.
+pub(super) fn launch_environment(
+    ctx: &Ctx,
+    harness: &str,
+    selection: Option<ShellSelection>,
+) -> Step<bool> {
+    launch_environment_check(ctx, harness, selection)?;
+    if !matches!(
+        known_shell_selection(harness),
+        Some(ShellSelection {
+            switch: ShellSwitch::Environment(_),
+            ..
+        })
+    ) {
+        return Ok(false);
     }
     let Some(folder) = shim_folder(ctx, harness) else {
         return Ok(false);
