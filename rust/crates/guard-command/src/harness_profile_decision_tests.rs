@@ -23,8 +23,12 @@ fn call(tool: &guard_contracts::BuiltInToolV1, path: &std::path::Path) -> Value 
 
 #[test]
 fn declared_file_tools_allow_an_ordinary_workspace_file_and_review_a_credential_file() {
-    let workspace = tempfile::tempdir().unwrap();
-    let root = std::fs::canonicalize(workspace.path()).unwrap();
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+    std::fs::create_dir_all(&base).unwrap();
+    let scratch = tempfile::tempdir_in(base).unwrap();
+    let home = std::fs::canonicalize(scratch.path()).unwrap().join("home");
+    let root = home.join("project");
+    std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("notes.txt"), "a note\n").unwrap();
     std::fs::write(root.join(".env"), "EXAMPLE=1\n").unwrap();
     let mut checked = 0;
@@ -45,7 +49,7 @@ fn declared_file_tools_allow_an_ordinary_workspace_file_and_review_a_credential_
                     &call(tool, path),
                     None,
                     None,
-                    root.to_str(),
+                    home.to_str(),
                     root.to_str(),
                 )
             };

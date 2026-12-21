@@ -128,7 +128,7 @@ fn a_reviewed_instruction_write_carries_its_preview_and_keeps_its_reason_code() 
         &root,
         "Prefer the example formatter.\n",
     );
-    assert_eq!(result.decision, "review", "{}", result.reason);
+    assert_eq!(result.minimum_action, "review", "{}", result.reason);
     assert_eq!(result.reason_code, "native_file_write_review");
     assert!(
         result.reason.contains("\n+ Prefer the example formatter."),
