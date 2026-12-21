@@ -402,23 +402,14 @@ def availability_harness_response(
         return response
     from .hook_review.hook_fail_closed import fail_closed_response
 
-    response = fail_closed_response(
+    return fail_closed_response(
         harness,
         event_name,
         reason=reason,
         reason_code=reason_code,
         prompt_reason=prompt_reason,
+        missing_worker=missing_worker,
     )
-    if missing_worker:
-        # A failed transport cannot prove that a destination is unconfigured.
-        from .hook_review.hook_worker_unavailable import (
-            withhold_structured_destination,
-            withholds_structured_destination,
-        )
-
-        if withholds_structured_destination(harness=harness, event_name=event_name):
-            return withhold_structured_destination(response)
-    return response
 
 
 __all__ = [

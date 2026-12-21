@@ -225,6 +225,7 @@ def fail_closed_response(
     reason: str = RENDER_UNAVAILABLE_REASON,
     reason_code: str = RENDER_UNAVAILABLE_REASON_CODE,
     prompt_reason: str | None = None,
+    missing_worker: bool = False,
     guard_home: Path | None = None,
     deadline: float | None = None,
 ) -> dict[str, object]:
@@ -236,6 +237,12 @@ def fail_closed_response(
     or the posture, and nothing here ever authorizes an action.
     """
 
+    if missing_worker:
+        template = OFFLINE_AVAILABILITY["structured"].get(event_name, {}).get(canonical_harness(harness))
+        if isinstance(template, dict):
+            document = _fill(template, {"$reason": reason, "$reason_code": reason_code})
+            assert isinstance(document, dict)
+            return document
     if guard_home is not None:
         from ..hook_failure_bridge import native_hook_failure_document
 

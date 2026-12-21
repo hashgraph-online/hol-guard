@@ -36,10 +36,23 @@ pub(super) fn project() -> Result<Value, String> {
     let mut offline = Value::Object(stateless.clone());
     offline["PermissionRequest"]["claude-code"] =
         super::response("claude-code", "PermissionRequest", true, &Map::new())?;
-    let structured: Vec<_> = pi::PI_HARNESSES
+    let structured: Map<String, Value> = pi::PI_HARNESSES
         .into_iter()
         .chain(pi::PI_ALIASES.map(|(alias, _)| alias))
-        .collect();
+        .map(|host| {
+            let mut rendered = super::render_availability(
+                host,
+                "PostToolUse",
+                "$reason",
+                "$reason_code",
+                None,
+                true,
+                true,
+            )?;
+            let delivery = rendered.remove("delivery").ok_or(super::INVALID)?;
+            Ok((host.to_owned(), delivery))
+        })
+        .collect::<Result<_, &'static str>>()?;
     let overlay = pi::outage_overlay("pi", "PostToolUse", None);
     Ok(json!({
         "schema": "hol-guard.hook-offline-availability.v1",

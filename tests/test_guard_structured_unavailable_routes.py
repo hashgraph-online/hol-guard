@@ -241,14 +241,17 @@ def test_offline_worker_uses_native_aliases(monkeypatch, tmp_path):
                 harness=kwargs["harness"], event_name=kwargs["event_name"], guard_home=tmp_path, deadline=0
             )
 
-    def offline(event, harness):
+    def offline(event, harness, deadline=None):
         return hook_worker_unavailable.unavailable_event_response(
-            Worker(), payload={"event": event}, harness=harness, guard_home=tmp_path, workspace=None, deadline=None
+            Worker(), payload={"event": event}, harness=harness, guard_home=tmp_path, workspace=None, deadline=deadline
         )
 
     assert offline("PermissionRequestV2", "claude-code")["guard_permission_passthrough"] is True
     assert offline("post_toolcall", "oh-my-pi") == hook_worker_unavailable.withhold_structured_destination({})
-    assert recorded == ["PostToolUse"]
+    expired = offline("post_toolcall", "oh-my-pi", deadline=0)
+    assert expired["hookSpecificOutput"] == {"hookEventName": "PostToolUse"}
+    assert expired["structured_content_mediation"]["action"] == "withhold"
+    assert recorded == ["PostToolUse", "PostToolUse"]
 
 
 def test_structured_outage_overlay_passes_workspace_to_native(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

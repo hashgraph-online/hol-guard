@@ -132,6 +132,7 @@ def unavailable_event_response(
     event = native.get("event_name") if native else None
     response = native.get("response") if native else None
     plan = offline_availability()
+    expired = deadline is not None and monotonic() >= deadline
     if not isinstance(event, str) or not isinstance(response, dict):
         from .hook_fail_closed import fail_closed_response
 
@@ -142,7 +143,11 @@ def unavailable_event_response(
         if isinstance(reply, dict):
             return deepcopy(reply)
         response = fail_closed_response(
-            harness=harness, event_name=event, reason_code=unavailable_event_code(event), reason=plan["reason"]
+            harness=harness,
+            event_name=event,
+            reason_code=unavailable_event_code(event),
+            reason=plan["reason"],
+            missing_worker=expired,
         )
 
     # The packaged Rust activity list uses the same canonical event as the
@@ -156,7 +161,7 @@ def unavailable_event_response(
     delivery = current_outage_response(stamps, event_name=event, deadline=deadline)
     if delivery is not None:
         return delivery
-    if native is None and not withholds_structured_destination(harness=harness, event_name=event):
+    if native is None and (expired or not withholds_structured_destination(harness=harness, event_name=event)):
         return response
     return worker._apply_structured_unavailable_overlay(
         response,

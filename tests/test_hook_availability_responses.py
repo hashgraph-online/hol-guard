@@ -181,6 +181,27 @@ def test_prompt_alias_stays_blocked_when_rust_is_unavailable(monkeypatch) -> Non
     assert response["decision"] == "block"
 
 
+def test_offline_worker_delivery_is_independent_across_calls(monkeypatch) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as policy
+
+    monkeypatch.setattr(policy, "native_render_fail_closed_response", lambda *args, **kwargs: None)
+
+    def offline(host, event="PostToolUse"):
+        return availability_harness_response(
+            harness=host, event_name=event, reason="Unavailable", reason_code="$reason", missing_worker=True
+        )
+
+    for host in ("pi", "omp", "pi-agent", "pi_coding_agent", " OH_MY_PI "):
+        answer = offline(host)
+        assert answer["reason_code"] == "$reason"
+        mediation = answer["structured_content_mediation"]
+        assert isinstance(mediation, dict) and mediation["action"] == "withhold"
+        mediation.clear()
+        assert offline(host)["structured_content_mediation"]
+        assert "structured_content_mediation" not in offline(host, "PreToolUse")
+    assert "structured_content_mediation" not in offline("codex")
+
+
 def test_missing_worker_uses_complete_delivery_for_an_earlier_resident(monkeypatch) -> None:
     from codex_plugin_scanner.guard import native_hook_availability as policy
     from codex_plugin_scanner.guard import native_hook_render

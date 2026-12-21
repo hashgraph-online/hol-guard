@@ -161,13 +161,67 @@
       }
     },
     "structured": {
-      "PostToolUse": [
-        "pi",
-        "omp",
-        "pi-agent",
-        "pi-coding-agent",
-        "oh-my-pi"
-      ]
+      "PostToolUse": {
+        "pi": {
+          "decision": "allow",
+          "policy_action": "allow",
+          "reason_code": "$reason_code",
+          "structured_content_mediation": {
+            "action": "withhold",
+            "reason_code": "structured_native_edge_unavailable",
+            "schema": "guard-structured-content-mediation.v1"
+          }
+        },
+        "omp": {
+          "decision": "allow",
+          "policy_action": "allow",
+          "reason_code": "$reason_code",
+          "structured_content_mediation": {
+            "action": "withhold",
+            "reason_code": "structured_native_edge_unavailable",
+            "schema": "guard-structured-content-mediation.v1"
+          }
+        },
+        "pi-agent": {
+          "continue": true,
+          "hookSpecificOutput": {
+            "hookEventName": "PostToolUse"
+          },
+          "policy_action": "allow",
+          "reason_code": "$reason_code",
+          "structured_content_mediation": {
+            "action": "withhold",
+            "reason_code": "structured_native_edge_unavailable",
+            "schema": "guard-structured-content-mediation.v1"
+          }
+        },
+        "pi-coding-agent": {
+          "continue": true,
+          "hookSpecificOutput": {
+            "hookEventName": "PostToolUse"
+          },
+          "policy_action": "allow",
+          "reason_code": "$reason_code",
+          "structured_content_mediation": {
+            "action": "withhold",
+            "reason_code": "structured_native_edge_unavailable",
+            "schema": "guard-structured-content-mediation.v1"
+          }
+        },
+        "oh-my-pi": {
+          "continue": true,
+          "hookSpecificOutput": {
+            "hookEventName": "PostToolUse"
+          },
+          "policy_action": "allow",
+          "reason_code": "$reason_code",
+          "structured_content_mediation": {
+            "action": "withhold",
+            "reason_code": "structured_native_edge_unavailable",
+            "schema": "guard-structured-content-mediation.v1"
+          }
+        }
+      }
     },
     "review_refresh": {
       "admission_events": ["PreToolUse", "UserPromptSubmit"],

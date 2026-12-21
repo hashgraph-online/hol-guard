@@ -138,9 +138,11 @@ The remaining production paths to verify and retire in this pull request are:
   Rust now selects a continuation after attempting question settlement.
   Check that the installed worker neither repeats the transaction nor
   claims a saved grant, even when it still needs the event name.
-  `hook_review/hook_worker_unavailable.py` and
-  `hook_review/hook_fail_closed.py` still assemble replies when both native
-  renderers are unavailable. `runtime/bound_bash_sink.py` waits for the
+  Rust supplies complete structured replies for a missing CLI worker and
+  expired worker fallback. Verify the original event name, reason code and
+  withheld destination on the installed package. Earlier replies can still
+  require a separate overlay in `hook_review/hook_worker_unavailable.py`.
+  `runtime/bound_bash_sink.py` waits for the
   publisher and passes the observed host context and ACK to Rust. Verify
   that review and execution use the same Rust-normalized payload on upgrade.
 - Rust now calculates the repair deadline and claims the grant together.
