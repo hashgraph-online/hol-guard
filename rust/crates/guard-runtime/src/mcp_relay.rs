@@ -29,6 +29,7 @@ mod session {
 
     use crate::guard_config_load::approval_wait_timeout_seconds;
     use crate::mcp_relay_args::parse;
+    use crate::mcp_relay_box_failure::{start_failure, Shared};
     use crate::mcp_relay_browser_managed::manage;
     use crate::mcp_relay_core::{
         child_response_timeout, inline_approval_timeout, ChildLink, Relay, RelayExit,
@@ -103,14 +104,25 @@ mod session {
         };
         let timeout = child_response_timeout(configured);
         let inline_timeout = inline_approval_timeout(configured);
-        let mut relay = Relay::new(child, host, authority, timeout, inline_timeout);
+        let host = Shared::new(host);
+        let mut relay = Relay::new(child, host.clone(), authority, timeout, inline_timeout);
         let outcome = relay.serve();
         let mut child = relay.into_child();
         match outcome {
             Ok(RelayExit::HostClosed | RelayExit::TimedOut) => child.shutdown(),
             Err(reason) => {
+                // A boxed server that ended is reported to the client by name,
+                // with the way to start it outside the box (GSR-T065).
+                let ended = child.boxed_exit();
                 child.quarantine();
-                fail(&reason, 1)
+                match ended {
+                    Some(code) => {
+                        let message = start_failure(&args.server_name, args.harness, code);
+                        fail(&message, 1);
+                        host.refuse_all(&message)
+                    }
+                    None => fail(&reason, 1),
+                }
             }
         }
     }

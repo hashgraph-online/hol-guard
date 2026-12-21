@@ -430,127 +430,6 @@ impl Packages {
             _ => self.decide_aged(host, artifact, integrity, now),
         }
     }
-
-    fn old_enough(&self, at: i64, now: OffsetDateTime) -> bool {
-        OffsetDateTime::from_unix_timestamp(at)
-            .ok()
-            .and_then(|at| at.checked_add(self.min_age))
-            .is_some_and(|old_enough| old_enough <= now)
-    }
-
-    /// An artifact no pin and no verdict covers, read against the age its
-    /// public registry's own document gave it. The document can only tighten:
-    /// a release it dates too recently is held as young, and bytes other than
-    /// it lists are held as different. A release it dates as old enough is
-    /// still held as unknown, because age alone is not a clean verdict, so
-    /// nothing passes here that an empty cache would have held.
-    fn decide_aged(
-        &self,
-        host: &str,
-        artifact: &Artifact,
-        integrity: Option<&Integrity>,
-        now: OffsetDateTime,
-    ) -> Decision {
-        let Some(aged) = self.ages.get(host, artifact) else {
-            return Decision::Held(HoldReason::Unknown);
-        };
-        if let (Some(served), Some(listed)) = (integrity, aged.integrity.as_deref()) {
-            if !served.matches(listed) {
-                return Decision::Held(HoldReason::Different);
-            }
-        }
-        if !self.old_enough(aged.published, now) {
-            Decision::Held(HoldReason::Young)
-        } else if !self.old_enough(aged.created, now) {
-            Decision::Held(HoldReason::YoungPackage)
-        } else {
-            Decision::Held(HoldReason::Unknown)
-        }
-    }
-
-    /// Trust the package documents `host` serves, in addition to the public
-    /// npm registry's.
-    pub fn trust_metadata(&mut self, host: &str) {
-        self.ages.trust(host);
-    }
-
-    /// Whether the registry's package document should be read for `artifact`.
-    pub fn wants_age(&self, host: &str, artifact: &Artifact) -> bool {
-        self.ages.wants(host, artifact)
-    }
-
-    /// Remember what the registry's package document said, or that it said
-    /// nothing, so it is asked once per artifact.
-    pub fn learn_age(&self, artifact: Artifact, aged: Option<Aged>) {
-        self.ages.learn(artifact, aged);
-    }
-
-    /// When the version a clean verdict covers was published, in Unix
-    /// seconds, if the cache knows.
-    ///
-    /// A registry's own date counts only from a host whose documents are
-    /// trusted and only when the document lists the bytes served, so a mirror
-    /// never shows a date cached from the public registry and a mismatched
-    /// document supplies none.
-    pub fn published(&self, host: &str, artifact: &Artifact, served: &Integrity) -> Option<i64> {
-        match self.verdicts.get(artifact) {
-            Some(Verdict::Clean { published, .. }) => *published,
-            Some(Verdict::Bad { .. }) => None,
-            None => {
-                let aged = self.ages.get(host, artifact)?;
-                served
-                    .matches(aged.integrity.as_deref()?)
-                    .then_some(aged.published)
-            }
-        }
-    }
-
-    /// Record a hold. `false` when this artifact was already held in the
-    /// session, whatever bytes were served the second time, so the person
-    /// is asked once per artifact. The fetch is refused either way.
-    pub fn hold(&self, hold: &Hold) -> bool {
-        let Ok(mut holds) = self.holds.lock() else {
-            return false;
-        };
-        if holds.contains_key(&hold.artifact) || holds.len() >= MAX_HOLDS {
-            return false;
-        }
-        holds.insert(hold.artifact.clone(), hold.integrity.clone());
-        true
-    }
-
-    /// Reserve a review for these bytes: `true` when the artifact is already
-    /// held with them, or the session had room and now holds them. Other
-    /// bytes for a held artifact, or a full hold list, raise no new review,
-    /// so a session cannot raise reviews without end. The check and the
-    /// hold are one step, so two downloads at once cannot both take the
-    /// last slot or both claim one artifact with different bytes.
-    pub fn reserve_review(&self, artifact: &Artifact, integrity: &str) -> bool {
-        let Ok(mut holds) = self.holds.lock() else {
-            return false;
-        };
-        match holds.get(artifact) {
-            Some(held) => held == integrity,
-            None if holds.len() < MAX_HOLDS => {
-                holds.insert(artifact.clone(), integrity.to_owned());
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// The holds recorded so far, for the resident to raise as reviews.
-    pub fn holds(&self) -> Vec<(Artifact, String)> {
-        self.holds
-            .lock()
-            .map(|holds| {
-                holds
-                    .iter()
-                    .map(|(artifact, integrity)| (artifact.clone(), integrity.clone()))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
 }
 
 #[derive(Default)]
@@ -577,6 +456,11 @@ fn first_party(artifact: &Artifact) -> bool {
         .iter()
         .any(|(ecosystem, name)| *ecosystem == artifact.ecosystem && *name == artifact.name)
 }
+
+#[path = "registry_verdict_age.rs"]
+mod age;
+#[path = "registry_verdict_holds.rs"]
+mod holds;
 
 #[cfg(test)]
 #[path = "registry_verdict_tests.rs"]

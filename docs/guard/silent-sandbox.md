@@ -80,8 +80,10 @@ These remain even where a pair is enforced. Each row names what narrows it.
 - Package verdicts are off by default. Packages are decided without a clean-verdict feed
   ([ADR 0034](adr/0034-package-verdict-feed.md)): a lockfile pin, Guard's own names and a person's
   approval decide what passes, the public npm registry's own dates name a release held as too new,
-  and the signed supply-chain bundle decides what is refused. Python artifacts with no pin are still held as unknown, and no review names a confirmed
-  publisher. A registry the broker lends a credential to has each artifact judged the same way.
+  and the signed supply-chain bundle decides what is refused. A Python artifact with no pin, no matching approved verdict and no first-party name is still
+  held as unknown, and no review names a confirmed publisher. A registry the broker lends a
+  credential to is never read for dates, so an unpinned artifact from it stays held as unknown even
+  where the same artifact from the public npm registry would be named as too new or old enough.
 - A held package install becomes a review bound to the exact bytes the registry served. Always
   allow covers those bytes only. The review says whether the package runs install scripts, and
   shows the publisher only as the author the package names for itself.

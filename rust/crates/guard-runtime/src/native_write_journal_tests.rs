@@ -7,6 +7,10 @@ use serde_json::{json, Map, Value};
 
 use super::*;
 
+fn in_a_minute() -> std::time::Instant {
+    std::time::Instant::now() + std::time::Duration::from_secs(60)
+}
+
 fn payload(value: Value) -> Map<String, Value> {
     value.as_object().cloned().unwrap()
 }
@@ -98,7 +102,7 @@ fn an_allowed_write_is_kept_before_it_happens_and_restores() {
         "cwd": root.to_string_lossy(),
         "tool_input": {"file_path": "notes.txt", "content": "after"},
     }));
-    assert!(keep(home.path(), &root, &call));
+    assert!(keep(home.path(), &root, &call, in_a_minute()));
     // The tool then writes the file.
     fs::write(root.join("notes.txt"), b"after").unwrap();
 
@@ -121,7 +125,7 @@ fn a_new_file_is_kept_as_absent_so_a_restore_removes_it() {
             "content": "new",
         },
     }));
-    assert!(keep(home.path(), &root, &call));
+    assert!(keep(home.path(), &root, &call, in_a_minute()));
     fs::write(root.join("created.txt"), b"new").unwrap();
 
     let journal = Journal::open(home.path()).unwrap();
@@ -140,13 +144,13 @@ fn a_write_outside_the_workspace_or_by_another_tool_keeps_nothing() {
         "session_id": "native-session-out",
         "tool_input": {"file_path": "/tmp/not-the-workspace.txt", "content": "x"},
     }));
-    assert!(!keep(home.path(), &root, &outside));
+    assert!(!keep(home.path(), &root, &outside, in_a_minute()));
     let other = payload(json!({
         "tool_name": "Read",
         "session_id": "native-session-out",
         "tool_input": {"file_path": root.join("a.txt").to_string_lossy()},
     }));
-    assert!(!keep(home.path(), &root, &other));
+    assert!(!keep(home.path(), &root, &other, in_a_minute()));
 }
 
 #[test]
@@ -159,5 +163,27 @@ fn a_call_with_no_session_still_has_a_journal_key() {
         "tool_name": "edit",
         "tool_input": {"path": root.join("a.txt").to_string_lossy()},
     }));
-    assert!(keep(home.path(), &root, &call));
+    assert!(keep(home.path(), &root, &call, in_a_minute()));
+}
+
+#[test]
+fn a_hashline_edit_names_the_files_in_its_headers() {
+    let call = payload(json!({"tool_name": "edit", "tool_input": {
+        "input": "[src/a.ts#0AC4]\nPUT 1.=1:\n+export const a = 3;\n[src/b.ts#1B2C]\nPUT <1:\n+import './a';\n"
+    }}));
+    assert_eq!(named_paths(&call), ["src/a.ts", "src/b.ts"]);
+}
+
+#[test]
+fn a_hook_with_no_time_left_keeps_nothing_and_changes_no_decision() {
+    let home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(workspace.path()).unwrap();
+    fs::write(root.join("a.txt"), b"before").unwrap();
+    let call = payload(json!({"tool_name": "Write", "tool_input": {
+        "file_path": root.join("a.txt").to_str().unwrap(), "content": "after"
+    }}));
+    let spent = std::time::Instant::now();
+    assert!(!keep(home.path(), &root, &call, spent));
+    assert!(keep(home.path(), &root, &call, in_a_minute()));
 }

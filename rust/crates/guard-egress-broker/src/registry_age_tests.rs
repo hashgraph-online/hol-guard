@@ -203,15 +203,70 @@ fn a_pin_and_a_bad_verdict_still_decide_ahead_of_the_metadata() {
 #[test]
 fn a_lookup_is_made_once_per_artifact_and_only_for_a_trusted_host() {
     let mut ages = Ages::default();
-    assert!(ages.wants(PUBLIC_NPM, &widget()));
-    assert!(!ages.wants("mirror.example.test", &widget()));
+    assert!(!ages.claim("mirror.example.test", &widget()));
     ages.trust("mirror.example.test");
-    assert!(ages.wants("mirror.example.test", &widget()));
+    assert!(ages.claim("mirror.example.test", &widget()));
+    assert!(!ages.claim(PUBLIC_NPM, &widget()), "already reserved");
     ages.learn(widget(), None);
-    assert!(!ages.wants(PUBLIC_NPM, &widget()));
+    assert!(
+        !ages.claim(PUBLIC_NPM, &widget()),
+        "asked once, learned or not"
+    );
     let python = Artifact {
         ecosystem: Ecosystem::PyPi,
         ..widget()
     };
-    assert!(!Ages::default().wants(PUBLIC_NPM, &python));
+    assert!(!Ages::default().claim(PUBLIC_NPM, &python));
+}
+
+#[test]
+fn downloads_at_once_reserve_one_lookup() {
+    let ages = std::sync::Arc::new(Ages::default());
+    let winners: usize = (0..8)
+        .map(|_| {
+            let ages = std::sync::Arc::clone(&ages);
+            std::thread::spawn(move || ages.claim(PUBLIC_NPM, &widget()))
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|worker| usize::from(worker.join().unwrap()))
+        .sum();
+    assert_eq!(winners, 1);
+}
+
+#[test]
+fn a_failed_second_lookup_cannot_erase_a_known_age() {
+    let ages = Ages::default();
+    assert!(ages.claim(PUBLIC_NPM, &widget()));
+    ages.learn(widget(), Some(aged(1, 1, None)));
+    ages.learn(widget(), None);
+    assert_eq!(ages.get(PUBLIC_NPM, &widget()), Some(aged(1, 1, None)));
+}
+
+#[test]
+fn a_download_waits_for_the_lookup_another_is_making() {
+    let ages = std::sync::Arc::new(Ages::default());
+    assert!(ages.claim(PUBLIC_NPM, &widget()));
+    let waiter = {
+        let ages = std::sync::Arc::clone(&ages);
+        std::thread::spawn(move || {
+            ages.wait(&widget());
+            ages.get(PUBLIC_NPM, &widget())
+        })
+    };
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    ages.learn(widget(), Some(aged(5, 5, None)));
+    assert_eq!(waiter.join().unwrap(), Some(aged(5, 5, None)));
+}
+
+#[test]
+fn a_timestamp_is_read_whole_or_not_at_all() {
+    assert!(unix_seconds("2020-01-01T00:00:00Z").is_some());
+    assert_eq!(
+        unix_seconds("2020-01-01T00:00:00.123Z"),
+        unix_seconds("2020-01-01T00:00:00Z")
+    );
+    assert_eq!(unix_seconds("2020-01-01T00:00:00.not-a-fractionZ"), None);
+    assert_eq!(unix_seconds("2020-01-01T00:00:00.Z"), None);
+    assert_eq!(unix_seconds("2020-01-01T00:00:00.12.3Z"), None);
 }

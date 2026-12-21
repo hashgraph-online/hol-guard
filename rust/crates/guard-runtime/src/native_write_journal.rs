@@ -55,6 +55,11 @@ const PATCH_HEADERS: [&str; 4] = [
 ];
 /// The most paths one call keeps. A call naming more is left unjournaled.
 const MAX_PATHS: usize = 256;
+/// The least time a hook must have left for the journal to start. Capture
+/// copies files and waits on the journal's lock, neither of which watches the
+/// clock, so a hook that is nearly out of time answers without it and the
+/// write goes unjournaled, as one the daemon path answers does.
+const MIN_BUDGET: std::time::Duration = std::time::Duration::from_millis(150);
 /// How long one sweep of the journal stands for the writes after it.
 const PREPARE_EVERY: std::time::Duration = std::time::Duration::from_secs(600);
 /// The file in the Guard home whose age says when the journal was last swept.
@@ -81,6 +86,16 @@ pub(crate) fn named_paths(payload: &Map<String, Value>) -> Vec<String> {
                 if !path.is_empty() && !path.contains('\0') {
                     paths.push(path.to_owned());
                 }
+            }
+        }
+        // Oh My Pi's `edit` may carry only a hashline patch, whose headers name the files.
+        if tool == "edit" {
+            if let Some(body) = input.get("input").and_then(Value::as_str) {
+                paths.extend(
+                    guard_command::pretool::edit_file_paths(body)
+                        .into_iter()
+                        .filter(|path| !path.is_empty() && !path.contains('\0')),
+                );
             }
         }
         if tool == "apply_patch" {
@@ -160,10 +175,17 @@ pub(crate) fn inside_workspace(
 
 /// Keeps the prior state of every workspace path an allowed built-in write
 /// names, in one record, before the write happens. Returns whether a record
-/// was kept. Any failure leaves the call's decision as it was.
-pub(crate) fn keep(guard_home: &Path, workspace: &Path, payload: &Map<String, Value>) -> bool {
+/// was kept. Any failure leaves the call's decision as it was, and a hook with
+/// under [`MIN_BUDGET`] left before `deadline` keeps nothing.
+pub(crate) fn keep(
+    guard_home: &Path,
+    workspace: &Path,
+    payload: &Map<String, Value>,
+    deadline: std::time::Instant,
+) -> bool {
+    let has_time = || deadline.saturating_duration_since(std::time::Instant::now()) >= MIN_BUDGET;
     let paths = named_paths(payload);
-    if paths.is_empty() || paths.len() > MAX_PATHS {
+    if paths.is_empty() || paths.len() > MAX_PATHS || !has_time() {
         return false;
     }
     let cwd = payload
@@ -187,7 +209,7 @@ pub(crate) fn keep(guard_home: &Path, workspace: &Path, payload: &Map<String, Va
         .map(str::trim)
         .filter(|session| !session.is_empty())
         .unwrap_or(FALLBACK_SESSION);
-    kept(guard_home, workspace, session, &named).unwrap_or(false)
+    kept(guard_home, workspace, session, &named, &has_time).unwrap_or(false)
 }
 
 /// Readies the journal the way a contained run does, but at most once in
@@ -219,9 +241,14 @@ fn kept(
     workspace: &Path,
     session: &str,
     named: &[Named],
+    has_time: &dyn Fn() -> bool,
 ) -> Result<bool, guard_undo_journal::JournalError> {
     let journal = Journal::open(guard_home)?;
     prepare_throttled(guard_home, &journal)?;
+    // The sweep can be the slow step; copying files comes next.
+    if !has_time() {
+        return Ok(false);
+    }
     let _pin = journal.pin()?;
     let mut writer = journal.begin(session, workspace, Origin::Run)?;
     keep_named(&mut writer, named, Budget::default())?;

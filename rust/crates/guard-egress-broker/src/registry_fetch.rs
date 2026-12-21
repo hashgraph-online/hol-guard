@@ -192,12 +192,14 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
     // No pin, verdict or advisory speaks for this artifact. The public
     // registry's own package document may date it (GSR-T052), so ask it once
     // and decide again; what it cannot say stays held as unknown.
-    if decision == Decision::Held(HoldReason::Unknown)
-        && lent.is_none()
-        && packages.wants_age(name, &artifact)
-    {
-        let aged = crate::registry_age::lookup(request, &artifact, limit);
-        packages.learn_age(artifact.clone(), aged);
+    if decision == Decision::Held(HoldReason::Unknown) && lent.is_none() {
+        if packages.wants_age(name, &artifact) {
+            let aged = crate::registry_age::lookup(request, &artifact, limit);
+            packages.learn_age(artifact.clone(), aged);
+        } else {
+            // Another download of this artifact may be reading it now.
+            packages.await_age(&artifact);
+        }
         decision = packages.decide(name, &artifact, &integrity, OffsetDateTime::now_utc());
     }
     match decision {

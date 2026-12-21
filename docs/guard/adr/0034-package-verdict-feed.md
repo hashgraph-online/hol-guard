@@ -48,9 +48,9 @@ review often enough to be a friction family, and not before.
   document names an author the publisher can set for themselves. The card shows the author as
   unconfirmed, as ADR 0029 describes.
 - **A long-lived malicious package.** A package that is old, listed with the integrity it was
-  served with, and not yet in the advisory bundle passes silently once its version is older than
-  the minimum age. The box still contains what it runs, and the advisory bundle still refuses it
-  the moment it is listed. A clean-verdict feed would not close this either: it would vouch only
+  served with, and not yet in the advisory bundle is still held as unknown, and a person's approval
+  releases it. The box still contains what it runs, and the advisory bundle still refuses it the
+  moment it is listed. A clean-verdict feed would not close this either: it would vouch only
   for what it had scanned.
 - **PyPI.** The registry document is read for npm only. A Python artifact with no pin and no
   verdict is held as unknown, as before.

@@ -57,7 +57,7 @@ CAPPED = {
     "hermes": "Delivery route not settled; calls keep the single review (receipt and re-issue).",
     "kimi": "Its hook can deny or allow a call but cannot replace its input, so a call cannot be sent to the box.",
     "openclaw": "Delivery route not settled; calls keep the single review (receipt and re-issue).",
-    "pi": "Shares Oh My Pi's extension and has no profile of its own; callers use the `omp` profile.",
+    "pi": "Shares Oh My Pi's extension, which runs a receipt in place, and has no profile of its own; callers use the `omp` profile.",
 }
 
 

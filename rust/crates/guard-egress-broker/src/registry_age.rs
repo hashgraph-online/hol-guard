@@ -23,7 +23,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufReader, Write};
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
+use std::time::Duration;
 
 use crate::lend::Request;
 use crate::registry_fetch::read_whole;
@@ -36,6 +37,17 @@ pub const PUBLIC_NPM: &str = "registry.npmjs.org";
 
 /// The most artifacts a session remembers an age lookup for.
 const MAX_SEEN: usize = 1024;
+
+/// The longest a download waits for another download's lookup of the same
+/// artifact before it is decided without the answer.
+const LOOKUP_WAIT: Duration = Duration::from_secs(15);
+
+/// One artifact's lookup: under way, or done (and what it learned).
+#[derive(Debug)]
+enum Entry {
+    Looking,
+    Known(Option<Aged>),
+}
 
 /// What the registry's package document says about one version.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,11 +62,13 @@ pub struct Aged {
 
 /// The hosts whose package documents a session trusts, and what it has
 /// learned from them. A lookup is made once per artifact, whether or not it
-/// learned anything.
+/// learned anything, and the first download to want it reserves it, so two
+/// downloads of one artifact never both look it up.
 #[derive(Debug)]
 pub struct Ages {
     hosts: BTreeSet<String>,
-    seen: Mutex<BTreeMap<Artifact, Option<Aged>>>,
+    seen: Mutex<BTreeMap<Artifact, Entry>>,
+    done: Condvar,
 }
 
 impl Default for Ages {
@@ -62,6 +76,7 @@ impl Default for Ages {
         Self {
             hosts: BTreeSet::from([PUBLIC_NPM.to_owned()]),
             seen: Mutex::default(),
+            done: Condvar::new(),
         }
     }
 }
@@ -72,24 +87,52 @@ impl Ages {
         self.hosts.insert(host.to_ascii_lowercase());
     }
 
-    /// Whether a lookup for `artifact` is worth making: an npm package from a
-    /// host whose documents are trusted, not asked about before.
-    pub fn wants(&self, host: &str, artifact: &Artifact) -> bool {
-        artifact.ecosystem == Ecosystem::Npm
-            && self.hosts.contains(host)
-            && self
-                .seen
-                .lock()
-                .is_ok_and(|seen| !seen.contains_key(artifact) && seen.len() < MAX_SEEN)
+    /// Reserve the lookup for `artifact`: `true` for the one caller that
+    /// should make it, an npm package from a host whose documents are
+    /// trusted, nobody asked about before and room to remember it. Every
+    /// other caller, at once or later, gets `false`; one that finds the
+    /// lookup under way waits for it with `wait`.
+    pub fn claim(&self, host: &str, artifact: &Artifact) -> bool {
+        if artifact.ecosystem != Ecosystem::Npm || !self.hosts.contains(host) {
+            return false;
+        }
+        let Ok(mut seen) = self.seen.lock() else {
+            return false;
+        };
+        if seen.contains_key(artifact) || seen.len() >= MAX_SEEN {
+            return false;
+        }
+        seen.insert(artifact.clone(), Entry::Looking);
+        true
     }
 
-    /// Remember what a lookup learned, which may be nothing.
+    /// Remember what a lookup learned, which may be nothing, and wake the
+    /// downloads waiting for it. An answer is kept once: a later one, a
+    /// failed duplicate lookup included, never replaces it.
     pub fn learn(&self, artifact: Artifact, aged: Option<Aged>) {
         if let Ok(mut seen) = self.seen.lock() {
-            if seen.len() < MAX_SEEN {
-                seen.insert(artifact, aged);
+            let room = seen.len() < MAX_SEEN;
+            let open = match seen.get(&artifact) {
+                Some(Entry::Known(_)) => false,
+                Some(Entry::Looking) => true,
+                None => room,
+            };
+            if open {
+                seen.insert(artifact, Entry::Known(aged));
             }
         }
+        self.done.notify_all();
+    }
+
+    /// Wait, for a bounded time, until the lookup under way for `artifact`
+    /// has settled. Returns at once when none is under way.
+    pub fn wait(&self, artifact: &Artifact) {
+        let Ok(seen) = self.seen.lock() else {
+            return;
+        };
+        let _ = self.done.wait_timeout_while(seen, LOOKUP_WAIT, |seen| {
+            matches!(seen.get(artifact), Some(Entry::Looking))
+        });
     }
 
     /// What was learned about `artifact` from `host`, if anything.
@@ -97,7 +140,10 @@ impl Ages {
         if !self.hosts.contains(host) {
             return None;
         }
-        self.seen.lock().ok()?.get(artifact)?.clone()
+        match self.seen.lock().ok()?.get(artifact)? {
+            Entry::Known(aged) => aged.clone(),
+            Entry::Looking => None,
+        }
     }
 }
 
@@ -132,7 +178,17 @@ fn unix_seconds(text: &str) -> Option<i64> {
     if date.next().is_some() {
         return None;
     }
-    let mut clock = clock.split('.').next()?.split(':');
+    let (clock, fraction) = match clock.split_once('.') {
+        Some((clock, fraction)) => (clock, Some(fraction)),
+        None => (clock, None),
+    };
+    // A fraction, when there is one, is digits and nothing else.
+    if fraction
+        .is_some_and(|digits| digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return None;
+    }
+    let mut clock = clock.split(':');
     let hour: u8 = clock.next()?.parse().ok()?;
     let minute: u8 = clock.next()?.parse().ok()?;
     let second: u8 = clock.next()?.parse().ok()?;

@@ -21,10 +21,33 @@ fn call(tool: &guard_contracts::BuiltInToolV1, path: &std::path::Path) -> Value 
     json!({"hook_event_name": "PreToolUse", "tool_name": tool.name, "tool_input": input})
 }
 
+/// A directory for the fixture with no hidden folder anywhere above it, since
+/// the write screens review a path under one: the build directory beside the
+/// checkout, or the temporary directory when the checkout sits under a hidden
+/// folder.
+fn visible_base() -> std::path::PathBuf {
+    let build = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+    std::fs::create_dir_all(&build).unwrap();
+    let visible = |path: &std::path::Path| {
+        std::fs::canonicalize(path).is_ok_and(|path| {
+            !path.components().any(|part| {
+                part.as_os_str()
+                    .to_str()
+                    .is_some_and(|part| part.starts_with('.') && part.len() > 1 && part != "..")
+            })
+        })
+    };
+    if visible(&build) {
+        return build;
+    }
+    let temporary = std::env::temp_dir();
+    assert!(visible(&temporary), "no visible directory for the fixture");
+    temporary
+}
+
 #[test]
 fn declared_file_tools_allow_an_ordinary_workspace_file_and_review_a_credential_file() {
-    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
-    std::fs::create_dir_all(&base).unwrap();
+    let base = visible_base();
     let scratch = tempfile::Builder::new()
         .prefix("profile-decision-")
         .tempdir_in(base)

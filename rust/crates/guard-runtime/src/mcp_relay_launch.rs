@@ -32,6 +32,8 @@ const IDENTITY_CHANGED: &str =
 /// How long a child may take to exit after its input closes.
 const EXIT_GRACE: Duration = Duration::from_secs(5);
 const EXIT_POLL: Duration = Duration::from_millis(25);
+/// How long a boxed server whose output closed may take to report its exit.
+const BOXED_EXIT_WAIT: Duration = Duration::from_secs(1);
 
 /// A verified launch, ready to spawn.
 #[derive(Debug, Clone, PartialEq)]
@@ -162,7 +164,12 @@ pub(crate) fn spawn(args: &RelayArgs, launch: &Launch) -> Result<LiveChild, Stri
         Some(&launch.cwd),
         Arc::new(AtomicBool::new(false)),
     )?;
-    let mut child = LiveChild { session, process };
+    let boxed = argv != launch.argv;
+    let mut child = LiveChild {
+        session,
+        process,
+        boxed,
+    };
     if !identity_still_matches(args, launch) {
         child.quarantine();
         return Err(IDENTITY_CHANGED.to_owned());
@@ -174,6 +181,8 @@ pub(crate) fn spawn(args: &RelayArgs, launch: &Launch) -> Result<LiveChild, Stri
 pub(crate) struct LiveChild {
     session: LiveMcpSession,
     process: Child,
+    /// The server runs inside the workspace box (GSR-T065).
+    boxed: bool,
 }
 
 /// `int(process.returncode or 0)` as the Python CLI's exit status.
@@ -192,6 +201,23 @@ pub(crate) fn exit_code(status: ExitStatus) -> i32 {
 }
 
 impl LiveChild {
+    /// The exit code of a boxed server that has ended, waiting briefly for a
+    /// server whose output closed just before it exits. `None` for a server
+    /// outside the box, or one still running.
+    pub(crate) fn boxed_exit(&mut self) -> Option<i32> {
+        if !self.boxed {
+            return None;
+        }
+        let deadline = Instant::now() + BOXED_EXIT_WAIT;
+        loop {
+            match self.process.try_wait() {
+                Ok(Some(status)) => return Some(exit_code(status)),
+                Ok(None) if Instant::now() < deadline => std::thread::sleep(EXIT_POLL),
+                Ok(None) | Err(_) => return None,
+            }
+        }
+    }
+
     /// Close the child's input, give it `EXIT_GRACE` to exit, then stop it.
     /// Returns the relay's exit status.
     pub(crate) fn shutdown(mut self) -> i32 {

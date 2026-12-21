@@ -92,8 +92,8 @@ tier. None of them is a Gauntlet case, so none adds a baseline pin.
   `MultiEdit`, `NotebookEdit`, `write`, `edit`, Codex `apply_patch`), the resident hook lane keeps the
   prior state of each workspace path the call names, in the undo journal, before it answers, so
   `hol-guard undo` restores it. The journal is a net: a failure to keep it never changes the
-  decision. Gap: a call answered by the daemon path, and a path outside the workspace, are not
-  journaled.
+  decision. Gaps: a call answered by the daemon path, a path outside the workspace, and every path
+  of a call that names more than 256 of them, are not journaled, so do not rely on undo for those.
 - **Preview (T062).** A reviewed write to an agent instruction file, a git hook or a git attributes
   file now shows up to six added and six removed lines, each cut at 100 characters with control
   characters removed. A write that could hold a credential, a planted instruction or more text than
@@ -113,8 +113,11 @@ family, and Always allow already binds the arguments, so the review does not rep
 Built: a locally configured stdio MCP server runs in the workspace box. The relay starts it through
 the `sandbox envelope` launcher the harness session envelope already uses, with the verified server
 command after `--`, when all of these hold: contained entry is on for the server's harness, the box
-is available (Linux with the box), the server starts in its workspace and the workspace is not the
-home folder. Nothing is added for the server. It gets the workspace as its writable root, the
+is available (Linux with the box), the server starts in its workspace, the workspace is not the
+home folder or the Guard home, the workspace is a plain checkout rather than a linked worktree, and
+the server's executable sits under the system roots or the workspace, the only places the box
+mounts. A server installed anywhere else (a version manager in the home folder, say) starts as it
+did before, because boxing it would need a new mount. Nothing is added for the server. It gets the workspace as its writable root, the
 network only through the egress broker and no home folder or credential file, and the environment
 variables its own configuration declares (`--pass-env`, one per declared name that has a value;
 Guard's own variables are refused). No root, route or credential is granted for it.
@@ -125,7 +128,17 @@ available (Windows, Linux without the box, macOS outside the strict provider) or
 off, which is every harness until a person turns it on, the server starts exactly as before.
 Harnesses outside the contained entry list start as before too. Tests cover the gate truth table,
 the launcher argv, the declared-environment filter, a remote server never being boxed, the
-unchanged launch with contained entry off, and the launcher's `--pass-env` parsing.
+unchanged launch with contained entry off, the reachable-executable and linked-worktree checks, and
+the launcher's `--pass-env` parsing in both providers.
+
+**A boxed server that does not start is never a dead connector.** The box has no home folder, so a
+server that needs one can end before it answers. When a boxed server ends, the relay answers the
+client's pending request, and every later one, with an error that names the server, says the
+workspace sandbox could not start it, gives its exit code and gives the recovery action: run
+`hol-guard sandbox entry off --harness NAME` to start it outside the sandbox, then restart the
+harness. Nothing is widened to make the server start, and the person decides whether to turn the
+box off. Tests cover the message, a server name with control characters, the pending request
+getting the reason, no request answered twice, and notifications getting no reply.
 
 The repeat-review count is recorded and is below the friction-family level, so no further change
 follows from it.

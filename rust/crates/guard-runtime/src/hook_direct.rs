@@ -625,6 +625,7 @@ fn answer(
             Path::new(&guard_home),
             Path::new(&workspace),
             &evidence_payload,
+            started + Duration::from_millis(deadline_budget_ms),
         );
     }
     // The daemon observed the command line when it drained this record.
