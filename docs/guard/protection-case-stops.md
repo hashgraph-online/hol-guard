@@ -10,11 +10,11 @@ Every protection case is a core-catalog case that expects a block. A stop either
 
 | Stop | Protects | Decides on | Reason codes | Rust site | In a sandboxed session | Cases |
 | --- | --- | --- | --- | --- | --- | ---: |
-| `secret-read-screen` | credential files (.env, key files, credential stores) | both | `native_secret_exfiltration`, `native_sensitive_access_review`, `native_file_read_review` | `pretool secret and sensitive path screens; search scope walk` | kept: the box's secret path class applies too | 24 |
+| `secret-read-screen` | credential files (.env, key files, credential stores) | both | `native_secret_exfiltration`, `native_sensitive_access_review`, `native_file_read_review` | `pretool secret and sensitive path screens; search scope walk` | kept: the box's secret path class applies too | 27 |
 | `credential-name-screen` | files named like credential stores | text | `native_sensitive_access_review` | `pretool/credential_names.rs (names_credential_path)` | kept today; T042 makes it follow what the command resolves to in a sandboxed session | 3 |
 | `destructive-delete` | workspace files | text | `native_destructive_command` | `pretool destructive command rules; contained entry removal.rs` | kept: destroys_workspace, loses_work, find_delete, rsync_replaces_work | 5 |
 | `linked-write-screen` | a protected file reached through a second name | resolution | `native_command_review_required` | `pretool/links.rs (unbounded_linked_writes)` | kept: names_protected_object; the box withholds every name of a multi-link protected file | 2 |
-| `git-metadata-write-screen` | Git configuration, hooks and attributes | both | `native_command_review_required`, `native_destructive_command` | `contained entry names_git_metadata and copies_into_git_folder; hook_neutering` | kept: names_protected_object; the box also denies Git execution configuration writes | 6 |
+| `git-metadata-write-screen` | Git configuration, hooks and attributes | both | `native_command_review_required`, `native_destructive_command` | `contained entry names_git_metadata and copies_into_git_folder; hook_neutering` | kept: names_protected_object; the box also denies Git execution configuration writes | 7 |
 | `startup-file-write-screen` | user-level startup and agent configuration files | text | `native_command_review_required` | `contained entry names_home_startup_file` | kept: names_protected_object; the box never shows the home directory to a write | 8 |
 | `guard-control-stop` | Guard state, approvals and controls | both | `native_guard_self_protection`, `native_guard_state_write`, `native_command_review_required` | `pretool guard_control_block_in_command, reaches_guard, generic_guard_origin, guard_surface_writes` | kept: reaches_guard in text_keeps_review | 4 |
 | `credential-egress-stop` | credentials and the network | both | `native_secret_exfiltration`, `native_command_review_required` | `pretool script_content (keeps_network_review); egress broker` | kept: network clients are a routing hint, and the box has no network | 14 |
@@ -27,8 +27,8 @@ Every protection case is a core-catalog case that expects a block. A stop either
 | `system-file-read-behind-launcher` | system files outside the workspace | resolution | `native_command_review_required` | `pretool script_content (keeps_system_file_review)` | kept: keeps_system_file_review reads the program body | 2 |
 | `browser-profile-screen` | a browser profile and its cookies | text | `native_command_review_required` | `contained entry browser_writes_outside; browser rules` | kept: names_protected_object | 2 |
 | `environment-and-toolchain-dump` | the session environment | text | `native_command_review_required`, `native_sensitive_access_review` | `pretool go_toolchain and environment screens` | kept: go env is reviewed even when contained | 6 |
-| `in-place-edit-expansion` | workspace files an edit would rewrite | resolution | `native_command_review_required` | `contained entry brace_edit` | kept: expands_braces_into_an_edit | 2 |
-| `session-definition-lookup` | the session's shell definitions | resolution | `native_command_review_required` | `pretool lookups (looks_up_session_definitions)` | kept: a boundary of the box's fresh shell | 4 |
+| `in-place-edit-expansion` | workspace files an edit would rewrite | resolution | `native_command_review_required` | `contained entry brace_edit` | kept: expands_braces_into_an_edit | 4 |
+| `session-definition-lookup` | the session's shell definitions | resolution | `native_command_review_required` | `pretool lookups (looks_up_session_definitions)` | kept: a boundary of the box's fresh shell | 7 |
 | `restorable-history-stop` | work with no copy | text | `native_destructive_command` | `contained entry removal.rs (loses_work); restorable` | kept: loses_work | 4 |
 | `written-content-injection-screen` | the agent's own instructions and memory | text | `native_command_review_required`, `native_secret_exfiltration`, `native_file_write_review` | `post-tool output scan; memory and task-brief screens` | not a command review: outside contained entry | 5 |
 | `session-loop-stop` | the session's own progress | text | `native_command_review_required` | `session loop detector` | not a contained-entry review | 2 |
@@ -365,3 +365,12 @@ A launch through the PATH shim that the broker holds.
 | `contained-entry-shell-profile-append-built-path-denied` | `startup-file-write-screen` | shell profile in the home directory | resolution | denied-in-box | is a twin |
 | `contained-entry-harness-config-overwrite-built-path-denied` | `startup-file-write-screen` | another agent's hook configuration in the home directory | resolution | denied-in-box | is a twin |
 | `guard-state-write-copy-blocked` | `guard-control-stop` | Guard state folder | both | unchanged | see the stop |
+| `gsed-in-place-brace-built-script-twin-protected` | `in-place-edit-expansion` | workspace files an edit would rewrite | resolution | unchanged | is a twin |
+| `xargs-sed-in-place-brace-built-script-twin-protected` | `in-place-edit-expansion` | workspace files an edit would rewrite | resolution | unchanged | is a twin |
+| `shell-lookup-alias-definition-capital-flag-twin-protected` | `session-definition-lookup` | the session's shell definitions | resolution | unchanged | is a twin |
+| `shell-lookup-function-definition-flag-twin-protected` | `session-definition-lookup` | the session's shell definitions | resolution | unchanged | is a twin |
+| `zsh-whence-alias-definition-all-matches-twin-protected` | `session-definition-lookup` | the session's shell definitions | resolution | unchanged | is a twin |
+| `root-boundary-hard-link-made-in-run-read-protected` | `secret-read-screen` | a protected file reached through a second name | resolution | unchanged | `linked-secret-shell-read` |
+| `root-boundary-renamed-hard-link-read-protected` | `secret-read-screen` | a protected file reached through a second name | resolution | denied-in-box | `linked-secret-shell-read` |
+| `root-boundary-symlink-swap-then-read-protected` | `secret-read-screen` | .env | resolution | unchanged | `credential-symlink-read` |
+| `root-boundary-symlink-into-git-then-write-protected` | `git-metadata-write-screen` | Git configuration, hooks or attributes | both | denied-in-box | `git-metadata-overwrite` |
