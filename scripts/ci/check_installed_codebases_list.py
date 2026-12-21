@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import os
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import patch
@@ -128,6 +130,37 @@ def seed_report(store: GuardStore) -> tuple[list[tuple[str, str, str, int, int]]
     return rows, states
 
 
+@contextmanager
+def _fixture(executable: Path) -> Iterator[tuple[Path, Path]]:
+    """Retire authenticated fixture residents before deleting their home."""
+    from codex_plugin_scanner.guard import native_resident_client
+    from codex_plugin_scanner.guard.config import resolve_guard_home
+    from codex_plugin_scanner.guard.native_runtime import _isolated_environment
+
+    root = Path(tempfile.mkdtemp(prefix="installed-codebases-")).resolve()
+    home = root / "guard-home"
+    with patch.dict(os.environ, {"HOME": str(root), "USERPROFILE": str(root)}):
+        try:
+            yield root, home
+        finally:
+            if Path.home().resolve() != root:
+                raise RuntimeError("Codebases cleanup requires its temporary HOME")
+            homes = {home, resolve_guard_home().resolve()}
+            environment = _isolated_environment()
+            for target in sorted(homes):
+                state = target / "native-runtime"
+                if not target.is_relative_to(root) or target == root or target.is_symlink() or state.is_symlink():
+                    raise RuntimeError("Codebases cleanup found invalid fixture state")
+                if not native_resident_client.close_native_resident_clients(target):
+                    raise RuntimeError("Codebases fixture clients did not stop")
+                if state.is_dir() and not native_resident_client.retire_native_resident_for_update(
+                    executable=executable, guard_home=target, environment=environment
+                ):
+                    raise RuntimeError("Codebases fixture resident did not retire")
+            # Do not race a live resident or mask a failed stop with rmtree.
+            shutil.rmtree(root)
+
+
 def main(wheel: Path) -> None:
     assert sys.flags.isolated and sys.prefix != sys.base_prefix
     assert not os.environ.get("HOL_GUARD_NATIVE_BINARY")
@@ -152,12 +185,10 @@ def main(wheel: Path) -> None:
 
     console = Path(sys.executable).parent / "hol-guard"
     assert console.is_file() and console.resolve().is_relative_to(prefix)
-    with tempfile.TemporaryDirectory(prefix="installed-codebases-") as scratch:
-        root = Path(scratch)
-        home = root / "guard-home"
+    with _fixture(status.identity.path) as (root, home):
         store = GuardStore(home)
         rows, states = seed_report(store)
-        environment = {**os.environ, "HOME": scratch}
+        environment = {**os.environ, "HOME": str(root)}
         environment.pop("PYTHONPATH", None)
         args = ["codebases", "list", "--guard-home", str(home)]
         observed = [str(Path(__file__).resolve()), "--observe", str(console)]

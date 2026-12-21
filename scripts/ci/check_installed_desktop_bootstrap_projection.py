@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from codex_plugin_scanner.guard import codex_hook_launch_runtime as launch_runtime
 from codex_plugin_scanner.guard.cli import commands_dispatch_desktop as desktop
 from codex_plugin_scanner.guard.cli import desktop_bootstrap_native as native
 from codex_plugin_scanner.guard.native_runtime import NativeRuntimeStatus, native_runtime_status
@@ -166,27 +168,74 @@ def _check_installed_projection() -> None:
     observed: list[object] = []
     replies: list[str] = []
     transport = native.native_launcher_call
+    real_run = launch_runtime.subprocess.run
+    diagnostics: list[dict[str, object]] = []
 
     def observe(operation: Mapping[str, object], *, launcher: Path, deadline: float) -> dict[str, object] | None:
-        assert launcher.resolve() == bundled.resolve()
-        assert operation.keys() == {"op", "payload"} and operation["op"] == "desktop_bootstrap_projection"
-        assert 0 < deadline - time.monotonic() <= native._BUDGET
-        wire = operation["payload"]
-        assert isinstance(wire, str)
-        assert all(mark not in wire for mark in ("fixture", "example.invalid", "2001-01-01", "T12:", "https"))
-        parsed = json.loads(wire)
-        assert parsed["schema"] == "guard.desktop-bootstrap-projection.v1"
-        observed.append(parsed)
-        answer = transport(operation, launcher=launcher, deadline=deadline)
-        assert answer is not None
-        replies.append(json.dumps(answer))
-        return answer
+        trace: dict[str, object] = {"stage": "launcher_identity", "remaining_ms": (deadline - time.monotonic()) * 1000}
+        diagnostics.append(trace)
+        try:
+            # We already resolved the exact selected identity against the sealed
+            # wheel above. Repeating two filesystem realpath calls inside the
+            # presentation deadline adds test-only I/O, particularly on Windows.
+            assert launcher == identity.path
+            trace["stage"] = "operation"
+            assert operation.keys() == {"op", "payload"} and operation["op"] == "desktop_bootstrap_projection"
+            assert 0 < deadline - time.monotonic() <= native._BUDGET
+            trace["stage"] = "wire"
+            wire = operation["payload"]
+            assert isinstance(wire, str)
+            assert all(mark not in wire for mark in ("fixture", "example.invalid", "2001-01-01", "T12:", "https"))
+            parsed = json.loads(wire)
+            assert parsed["schema"] == "guard.desktop-bootstrap-projection.v1"
+            observed.append(parsed)
+
+            def run_observed(*args: Any, **kwargs: Any) -> Any:
+                began = time.monotonic()
+                trace["stage"] = "subprocess"
+                trace["subprocess_timeout_ms"] = kwargs["timeout"] * 1000
+                try:
+                    result = real_run(*args, **kwargs)
+                    trace["returncode"] = result.returncode
+                    trace["stdout_bytes"] = len(result.stdout)
+                    trace["stderr_bytes"] = len(result.stderr)
+                    return result
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    trace["subprocess_error"] = type(exc).__name__
+                    raise
+                finally:
+                    trace["subprocess_elapsed_ms"] = (time.monotonic() - began) * 1000
+
+            trace["stage"] = "transport"
+            with patch.object(launch_runtime.subprocess, "run", run_observed):
+                answer = transport(operation, launcher=launcher, deadline=deadline)
+            trace["stage"] = "transport_return"
+            trace["answer_present"] = answer is not None
+            trace["remaining_ms"] = (deadline - time.monotonic()) * 1000
+            assert answer is not None
+            replies.append(json.dumps(answer))
+            trace["stage"] = "reply"
+            return answer
+        except AssertionError:
+            # Surface the worker's exact failed check in the main thread.
+            # Do not let an uncaught thread traceback disappear at process exit.
+            trace["observer_assertion"] = True
+            return None
 
     def forbidden(**_kwargs: object) -> dict[str, object]:
-        raise AssertionError("sealed-wheel projection silently used compatibility output")
+        # This path is already a hard test failure. Wait only to capture the
+        # original worker's diagnostics, not to accept a late projection.
+        settled = native._PROJECTOR_SLOT.acquire(timeout=3.0)
+        if settled:
+            native._PROJECTOR_SLOT.release()
+        raise AssertionError(
+            f"sealed-wheel projection silently used compatibility output; worker_settled={settled}; "
+            f"last_projection={diagnostics[-1] if diagnostics else 'launcher_not_reached'}"
+        )
 
     for values in cases():
         expected = desktop._legacy_desktop_bootstrap_payload(**values)
+        diagnostics.clear()
         with (
             patch.object(native, "native_launcher_call", observe),
             patch.object(desktop, "_legacy_desktop_bootstrap_payload", forbidden),
