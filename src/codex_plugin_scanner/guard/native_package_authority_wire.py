@@ -44,9 +44,7 @@ def _intent_from_response(response: dict[str, object] | None, *, require_answer:
     return PackageIntent.from_dict(payload, runtime_private_metadata=runtime_private_metadata)
 
 
-def _bound_intent_from_response(
-    response: dict[str, object], request: dict[str, object]
-) -> PackageIntent | None:
+def _bound_intent_from_response(response: dict[str, object], request: dict[str, object]) -> PackageIntent | None:
     """Validate the entire required intent answer before recording transport success."""
     from .native_context import _canonical_request_sha256
 
