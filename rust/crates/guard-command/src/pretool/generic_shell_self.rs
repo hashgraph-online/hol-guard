@@ -14,6 +14,9 @@ use std::path::{Path, PathBuf};
 
 use crate::browser_guard_origin::{current_guard_home, is_guard_origin};
 
+#[path = "generic_shell_heredoc.rs"]
+mod heredoc;
+
 /// The scheme HOL Guard Desktop registers for its request links.
 pub(crate) const DESKTOP_LINK_SCHEME: &str = "hol-guard-desktop";
 
@@ -139,7 +142,7 @@ fn operands<'a>(program: &str, words: &'a [String]) -> impl Iterator<Item = &'a 
 /// that only feed text left out and quoted text kept inside its word, so a link written into a
 /// file is not read as one opened.
 fn segments(command: &str) -> Vec<Vec<String>> {
-    let command = without_data_heredocs(command);
+    let command = heredoc::without_data_heredocs(command);
     let command = command.as_str();
     let request = crate::CommandModelRequestV1 {
         command: command.to_owned(),
@@ -170,14 +173,30 @@ fn segments(command: &str) -> Vec<Vec<String>> {
     segments
 }
 
-/// The string an `env -S` (`--split-string`) in `words` runs as a command, if any. Every word
-/// after `env` is read, so an option value before `-S` does not hide it.
+/// The string an `env -S` (`--split-string`) in `words` runs as a command, if any. `env` must
+/// be the program, after only assignments, [`PREFIXES`] and their options, and `-S` must come
+/// among its own options: `--` or the command it runs ends them.
 fn env_split_string(words: &[String]) -> Option<String> {
-    let at = words.iter().position(|word| program_name(word) == "env")?;
-    let mut rest = words[at + 1..].iter();
-    while let Some(word) = rest.next() {
+    let mut words = words.iter();
+    let mut after_option = false;
+    loop {
+        let word = words.next()?;
+        let name = program_name(word);
+        if name == "env" {
+            break;
+        }
+        let passed = PREFIXES.contains(&name.as_str())
+            || word.starts_with('-')
+            || is_assignment(word)
+            || std::mem::take(&mut after_option);
+        if !passed {
+            return None;
+        }
+        after_option = word.starts_with('-');
+    }
+    while let Some(word) = words.next() {
         if word == "-S" || word == "--split-string" {
-            return rest.next().cloned();
+            return words.next().cloned();
         }
         if let Some(text) = word.strip_prefix("--split-string=") {
             return Some(text.to_owned());
@@ -185,8 +204,25 @@ fn env_split_string(words: &[String]) -> Option<String> {
         if let Some(text) = word.strip_prefix("-S").filter(|_| !word.starts_with("--")) {
             return Some(text.to_owned());
         }
+        if ENV_VALUE_OPTIONS.contains(&word.as_str()) {
+            words.next();
+        } else if word == "--" || !(word.starts_with('-') || is_assignment(word)) {
+            return None;
+        }
     }
     None
+}
+
+/// The `env` options whose value is the next word.
+const ENV_VALUE_OPTIONS: &[&str] = &["-u", "--unset", "-C", "--chdir"];
+
+/// Whether `word` is a `NAME=value` assignment.
+fn is_assignment(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, _)| {
+        !name.is_empty()
+            && name.chars().all(|c| c == '_' || c.is_ascii_alphanumeric())
+            && !name.starts_with(|c: char| c.is_ascii_digit())
+    })
 }
 
 /// Splits `command` into simple commands and words: at newlines and
@@ -222,6 +258,14 @@ fn quote_aware_segments(command: &str) -> Vec<Vec<String>> {
             (Some(_), c) => word.push(c),
             (None, '\'' | '"') => quote = Some(c),
             (None, '\\') => word.extend(chars.next()),
+            // A comment runs to the end of its line and runs nothing.
+            (None, '#') if word.is_empty() => {
+                if chars.by_ref().any(|c| c == '\n') {
+                    if !words.is_empty() {
+                        segments.push(std::mem::take(&mut words));
+                    }
+                }
+            }
             (None, c) if c.is_whitespace() || "\n;|&()`".contains(c) => {
                 if !word.is_empty() {
                     words.push(std::mem::take(&mut word));
@@ -242,103 +286,6 @@ fn quote_aware_segments(command: &str) -> Vec<Vec<String>> {
     segments.push(words);
     segments.retain(|words| !words.is_empty());
     segments
-}
-
-/// `command` without the bodies of its here-documents that only feed text: a quoted delimiter,
-/// or a body with no command substitution. A body the shell would expand stays, and so does every
-/// command line. An unclosed here-document runs to the end, as in the shell.
-fn without_data_heredocs(command: &str) -> String {
-    let mut kept = Vec::new();
-    let mut quote = None;
-    let mut lines = command.split('\n');
-    while let Some(line) = lines.next() {
-        kept.push(line);
-        let delimiters;
-        (delimiters, quote) = heredoc_delimiters(line, quote);
-        for (quoted, strip_tabs, delimiter) in delimiters {
-            let mut body = Vec::new();
-            for body_line in lines.by_ref() {
-                let end = if strip_tabs {
-                    body_line.trim_start_matches('\t')
-                } else {
-                    body_line
-                };
-                if end == delimiter {
-                    break;
-                }
-                body.push(body_line);
-            }
-            if !quoted
-                && body
-                    .iter()
-                    .any(|line| line.contains("$(") || line.contains('`'))
-            {
-                kept.extend(body);
-            }
-        }
-    }
-    kept.join("\n")
-}
-
-/// The here-documents a line opens, in order: whether each delimiter is quoted, whether `<<-`
-/// strips leading tabs, and the delimiter. Only shell syntax counts: a `<<` inside quotes or a
-/// comment opens nothing. `quote` is the quote open where the line starts; the one open where it
-/// ends is returned with the list.
-fn heredoc_delimiters(
-    line: &str,
-    mut quote: Option<char>,
-) -> (Vec<(bool, bool, String)>, Option<char>) {
-    let chars: Vec<char> = line.chars().collect();
-    let mut found = Vec::new();
-    let mut at = 0;
-    while at < chars.len() {
-        let c = chars[at];
-        at += 1;
-        match (quote, c) {
-            (Some(open), c) if c == open => quote = None,
-            (Some('"'), '\\') => at += 1,
-            (Some(_), _) => {}
-            (None, '\\') => at += 1,
-            (None, '\'' | '"') => quote = Some(c),
-            (None, '#')
-                if at == 1 || chars[at - 2].is_whitespace() || ";|&(".contains(chars[at - 2]) =>
-            {
-                break
-            }
-            (None, '<') if chars.get(at) == Some(&'<') => {
-                at += 1;
-                if chars.get(at) == Some(&'<') {
-                    at += 1;
-                    continue;
-                }
-                let strip_tabs = chars.get(at) == Some(&'-');
-                if strip_tabs {
-                    at += 1;
-                }
-                while chars.get(at).is_some_and(|c| *c == ' ' || *c == '\t') {
-                    at += 1;
-                }
-                let start = at;
-                while chars
-                    .get(at)
-                    .is_some_and(|c| !c.is_whitespace() && !";|&<>()".contains(*c))
-                {
-                    at += 1;
-                }
-                let word: String = chars[start..at].iter().collect();
-                let quoted = word.contains(['\'', '"', '\\']);
-                let delimiter: String = word
-                    .chars()
-                    .filter(|c| !matches!(c, '\'' | '"' | '\\'))
-                    .collect();
-                if !delimiter.is_empty() {
-                    found.push((quoted, strip_tabs, delimiter));
-                }
-            }
-            (None, _) => {}
-        }
-    }
-    (found, quote)
 }
 
 /// The opener a segment runs, if it runs one. Assignments, the prefixes in

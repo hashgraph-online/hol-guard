@@ -41,6 +41,9 @@ fn desktop_links_are_refused_through_every_opener() {
         "U=hol-guard-desktop://requests/req-synthetic-1; open \"$U\"",
         "env -S 'open hol-guard-desktop://requests/req-synthetic-1'",
         "env -S'open hol-guard-desktop://requests/req-synthetic-1'",
+        "sudo env -i -S 'open hol-guard-desktop://requests/req-synthetic-1'",
+        "cat <<A <<'B C'\nx\nA\ny\nB C\nopen hol-guard-desktop://requests/req-synthetic-1",
+        "true # note\nopen hol-guard-desktop://requests/req-synthetic-1",
         "echo '<<EOF'; open hol-guard-desktop://requests/req-synthetic-1",
         "true # <<EOF\nopen hol-guard-desktop://requests/req-synthetic-1",
         "cat <<A <<B\na\nA\nb\nB\nopen hol-guard-desktop://requests/req-synthetic-1",
@@ -108,6 +111,10 @@ fn ordinary_commands_stay_with_the_other_checks() {
             .to_owned(),
         "env -- echo open hol-guard-desktop://requests/req-synthetic-1 > notes.md".to_owned(),
         "U=https://docs.example.test/; open \"$U\"".to_owned(),
+        "printf '%s\\n' env -S 'open hol-guard-desktop://requests/req-synthetic-1'".to_owned(),
+        "env -- printf '%s' -S 'open hol-guard-desktop://requests/req-synthetic-1'".to_owned(),
+        "true # documentation; open hol-guard-desktop://requests/req-synthetic-1".to_owned(),
+        "echo \"$(cat <<'EOF'\nopen hol-guard-desktop://requests/req-synthetic-1\nEOF\n)\" > notes.md".to_owned(),
         "cat <<A <<'B' > notes.md\nx\nA\nopen hol-guard-desktop://requests/req-synthetic-1\nB"
             .to_owned(),
     ] {
