@@ -177,7 +177,17 @@ fn newest(git: &Git, prompt: &str, until: Instant) -> Option<String> {
     }
     let several = newest::several(prompt);
     let count = newest::log_count(several);
-    let log = git.run(&["log", "--first-parent", &count, "--format=%H %ct"], until)?;
+    // A signature check would run the repository's configured program.
+    let log = git.run(
+        &[
+            "log",
+            "--no-show-signature",
+            "--first-parent",
+            &count,
+            "--format=%H %ct",
+        ],
+        until,
+    )?;
     newest::base(&log, several).filter(|parent| commit_id(parent))
 }
 

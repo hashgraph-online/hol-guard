@@ -2,7 +2,7 @@
 //! session's first prompt where its changes start.
 use super::*;
 
-const ON: &str = "[context_assistance]\nenabled=true\nruntime_id='selected'\n\
+pub(super) const ON: &str = "[context_assistance]\nenabled=true\nruntime_id='selected'\n\
 [context_assistance.features]\nagent_context=true\n\
 [context_assistance.sources]\nworkspace_documents=true\nsource_set_id='selected-workspaces'\n";
 
