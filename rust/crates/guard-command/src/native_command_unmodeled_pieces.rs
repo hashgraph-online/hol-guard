@@ -123,30 +123,39 @@ pub(super) fn top_level_pieces(text: &str) -> Vec<String> {
             return Vec::new();
         };
         let Some(operator) = line.heredoc_at else {
-            // A backslash-newline joins two lines and adds nothing, so it
-            // goes before the line is split, and a comment cut after one
-            // leaves no dangling backslash. An operator it joins, as `<` and
-            // `<` across the break, is one this reader did not see, so the
-            // script is left to its floor.
-            let code = rest[..line.code_end].replace("\\\n", "");
-            if code.len() != line.code_end && code.contains("<<") {
+            // A backslash-newline outside single quotes joins two lines and
+            // adds nothing, so it goes before the line is split, and a
+            // comment cut after one leaves no dangling backslash. An
+            // operator it joins, as `<` and `<` across the break, is one
+            // this reader did not see, so the script is left to its floor.
+            if line.joins_an_operator {
                 return Vec::new();
             }
+            let mut code = String::with_capacity(line.code_end);
+            let mut from = 0;
+            for &at in &line.continuations {
+                code.push_str(&rest[from..at]);
+                from = at + 2;
+            }
+            code.push_str(&rest[from.min(line.code_end)..line.code_end]);
             pieces.extend(crate::data_flow::split_top_level_commands(&code));
             rest = &rest[line.end..];
             continue;
         };
         let opening = &rest[..line.end];
-        // The heredoc reader takes the first `<<` on the line for the
-        // operator, so a quoted one before it is not read here.
-        if opening.find("<<") != Some(operator) {
-            return Vec::new();
-        }
         // The heredoc reader takes the opening line to be one physical line.
-        if opening.trim_end_matches('\n').contains('\n') {
+        if line.joins_an_operator || opening.trim_end_matches('\n').contains('\n') {
             return Vec::new();
         }
-        let Some(heredoc) = super::heredoc::first_heredoc(rest) else {
+        // The heredoc reader takes the first `<<` on the line for the
+        // operator, so each quoted `<` before it is read as a space, which
+        // keeps every offset in place.
+        let masked = format!(
+            "{}{}",
+            opening[..operator].replace('<', " "),
+            &rest[operator..]
+        );
+        let Some(heredoc) = super::heredoc::first_heredoc(&masked) else {
             return Vec::new();
         };
         let strip_tabs = opening[operator + 2..].starts_with('-');
@@ -184,6 +193,10 @@ struct LogicalLine {
     /// Where it opens a heredoc: the first `<<` outside quotes and comments
     /// that is not a here-string's `<<<`.
     heredoc_at: Option<usize>,
+    /// Where each backslash of a backslash-newline outside single quotes is.
+    continuations: Vec<usize>,
+    /// Whether such a continuation joins a `<` before it to a `<` after it.
+    joins_an_operator: bool,
 }
 
 /// The first logical line of `text`, or `None` when a quote is still open at
@@ -196,6 +209,9 @@ fn logical_line(text: &str) -> Option<LogicalLine> {
     let mut word_start = true;
     let mut before_escape = false;
     let mut after_angle = false;
+    let mut angle_before_escape = false;
+    let mut continuations = Vec::new();
+    let mut joins_an_operator = false;
     for (index, character) in text.char_indices() {
         let mut boundary = false;
         let angle = !single && !escaped && !double && character == '<';
@@ -206,9 +222,14 @@ fn logical_line(text: &str) -> Option<LogicalLine> {
             // A backslash-newline joins two lines and adds nothing, so the
             // boundary before the backslash still holds after it.
             boundary = character == '\n' && before_escape;
+            if character == '\n' {
+                continuations.push(index - 1);
+                joins_an_operator |= angle_before_escape && text[index + 1..].starts_with('<');
+            }
         } else if character == '\\' {
             escaped = true;
             before_escape = word_start;
+            angle_before_escape = after_angle;
         } else if double {
             double = character != '"';
         } else {
@@ -220,6 +241,8 @@ fn logical_line(text: &str) -> Option<LogicalLine> {
                         end: index + 1,
                         code_end: index + 1,
                         heredoc_at,
+                        continuations,
+                        joins_an_operator,
                     })
                 }
                 '<' if !after_angle && heredoc_at.is_none() => {
@@ -236,6 +259,8 @@ fn logical_line(text: &str) -> Option<LogicalLine> {
                         end,
                         code_end: index,
                         heredoc_at,
+                        continuations,
+                        joins_an_operator,
                     });
                 }
                 ';' | '&' | '|' | '(' | ')' => boundary = true,
@@ -249,6 +274,8 @@ fn logical_line(text: &str) -> Option<LogicalLine> {
         end: text.len(),
         code_end: text.len(),
         heredoc_at,
+        continuations,
+        joins_an_operator,
     })
 }
 

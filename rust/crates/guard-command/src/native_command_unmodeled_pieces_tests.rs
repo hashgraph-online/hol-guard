@@ -173,8 +173,27 @@ fn a_hash_inside_a_word_is_not_a_comment() {
 }
 
 #[test]
-fn a_quoted_operator_before_a_heredoc_leaves_nothing_to_split() {
-    assert!(top_level_pieces("echo '<<' && cat <<E\nx\nE\nscp a web-1:/tmp/").is_empty());
+fn a_quoted_operator_before_a_heredoc_keeps_the_commands_after_it() {
+    assert_eq!(
+        top_level_pieces("echo '<<' && cat <<E\nx\nE\nscp a web-1:/tmp/"),
+        ["echo '<<' && cat <<E\nx\nE", "scp a web-1:/tmp/"]
+    );
+}
+
+#[test]
+fn only_an_active_continuation_joins_lines() {
+    assert_eq!(
+        top_level_pieces("'s\\\ncp' a web-1:/tmp/\nls"),
+        ["'s\\\ncp' a web-1:/tmp/", "ls"]
+    );
+    assert_eq!(
+        top_level_pieces("printf '<<' \\\n  x\nscp a web-1:/tmp/"),
+        ["printf '<<'   x", "scp a web-1:/tmp/"]
+    );
+    assert_eq!(
+        top_level_pieces("echo a\\\\\nscp a web-1:/tmp/"),
+        ["echo a\\\\", "scp a web-1:/tmp/"]
+    );
 }
 
 #[test]
