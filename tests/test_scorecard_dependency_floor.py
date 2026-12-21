@@ -88,12 +88,14 @@ def test_dashboard_vite_fix_is_consistent_across_locks() -> None:
     floor = Version("7.3.8")
     assert package["devDependencies"]["vite"] == f"^{floor}"
     assert lock["packages"][""]["devDependencies"]["vite"] == f"^{floor}"
-    assert Version(lock["packages"]["node_modules/vite"]["version"]) >= floor
+    assert "node_modules/vite" in lock["packages"]
+    for version in _npm_versions("dashboard/package-lock.json", "vite"):
+        assert Version(version) >= floor, version
     for lock_path in ("dashboard/pnpm-lock.yaml", "dashboard/bun.lock"):
         text = (ROOT / lock_path).read_text(encoding="utf-8")
         # Anchor on the bare package so scoped names such as
         # "@tailwindcss/vite" never stand in for the Vite pin itself.
-        resolved = set(re.findall(r"(?<![\w/@.-])vite@(\d+\.\d+\.\d+)", text))
+        resolved = set(re.findall(r"(?<![\w/@.-])vite@(\d+\.\d+\.\d+[-\w.+]*)", text))
         assert resolved, lock_path
         assert all(Version(version) >= floor for version in resolved), lock_path
 
