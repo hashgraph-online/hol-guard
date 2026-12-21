@@ -97,3 +97,28 @@ import { isLoopbackOrigin } from "./browser-site-line";
   assert(markup.includes("data-browser-file-outside"), "T-BCC-85: a file outside the workspace is flagged");
   assert(markup.includes("and 2 more files") && markup.includes("One of them is a key or sign-in file, or outside the workspace"), "T-BCC-86: strict files past the list are counted");
 }
+
+// Guard's strict count past the list also covers files outside the workspace, so it alone never
+// leads the card with the key-file warning.
+{
+  const markup = render(
+    item(
+      "browser_file_upload",
+      { paths: ["reports/summary.pdf"] },
+      card({
+        verb: "upload",
+        detail: {
+          element_preview: null,
+          input_kind: null,
+          input_length: null,
+          input_masked: false,
+          files: [{ name: "reports/summary.pdf", size: 2048 }],
+          more_files: 1,
+          more_strict_files: 1,
+        },
+      }),
+    ),
+  );
+  assert(!markup.includes("Sends what looks like a key or sign-in file"), "T-BCC-87: an outside file past the list is not called a key file");
+  assert(markup.includes("One of them is a key or sign-in file, or outside the workspace"), "T-BCC-87: the strict file past the list is still counted");
+}

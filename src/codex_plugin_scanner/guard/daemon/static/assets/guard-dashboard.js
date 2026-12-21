@@ -38474,7 +38474,9 @@ function listedChip(files) {
   return "download";
 }
 function sendsSecret(files) {
-  return files?.direction === "sends" && (files.moreSensitive > 0 || files.files.some((file) => file.looksSensitive));
+  if (files?.direction !== "sends") return false;
+  const pastShown = !files.core && files.moreSensitive > 0;
+  return pastShown || files.files.some((file) => file.looksSensitive);
 }
 function typesPassword(card) {
   return card.verb === "type" && card.risk_chips.includes("password_field");
