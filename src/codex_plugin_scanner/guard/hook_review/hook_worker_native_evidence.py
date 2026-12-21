@@ -16,6 +16,7 @@ from ..native_hook_render import (
 from ..native_resident_client import native_resident_client_failure_code
 from ..native_resident_revival import native_unavailable_reason
 from ..resident_evidence_dispatch import dispatch_hook_evidence, frame_edge_facts
+from ..resident_evidence_edge import writer_steps
 from .hook_fail_closed import fail_closed_response
 from .hook_worker_unavailable import current_outage_response
 
@@ -94,14 +95,18 @@ def submit_post_tool_edge(
         fields["discovery_recorded"] = True
     if frame_edge_facts("post", fields):
         return
-    submit = getattr(host.activity_writer, "submit_post_tool_edge_evidence", None)
-    if not callable(submit):
-        submit_edge_receipt(host, receipt, recorded=receipt_recorded)
-        if not activity_recorded and not discovery_recorded:
-            host._record_post_tool_activity(harness=harness, event="PostToolUse", payload=payload)
+    steps = writer_steps("post", (fields["receipt"] is not None, fields["payload"] is not None, discovery_recorded))
+    if not steps:
         return
-    if fields["receipt"] is not None or fields["payload"] is not None:
+    submit = getattr(host.activity_writer, "submit_post_tool_edge_evidence", None)
+    if callable(submit):
         dispatch_hook_evidence("submit_post_tool_edge_evidence", fields, submit)
+        return
+    for step in steps:
+        if step == "receipt":
+            submit_edge_receipt(host, receipt, recorded=receipt_recorded)
+        elif step == "post":
+            host._record_post_tool_activity(harness=harness, event="PostToolUse", payload=payload)
 
 
 def _record_native_pre_activity(

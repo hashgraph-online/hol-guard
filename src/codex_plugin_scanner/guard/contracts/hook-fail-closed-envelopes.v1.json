@@ -588,6 +588,23 @@
     "idle_multiplier": 2
   },
   "review_pause_delivery": {
+    "replies": {
+      "preferred": ["custom_response", "saved_decision"],
+      "fallback": ["containment", "package_response", "queue"],
+      "inspect": [null, "blocked"],
+      "expired": {"empty": ["custom_response", "expired", "saved_decision"], "reuse": ["pending"]},
+      "terminal": {
+        "empty": ["containment", "custom_response", "expired", "package_response", "queue", "saved_decision"],
+        "reuse": ["allowed", "blocked", "pending"]
+      },
+      "early": ["custom_block", "policy_binding", "exact_command_block"],
+      "receipt": {
+        "actions": ["review", "sandbox-required", "block"],
+        "reject": ["continue", "approval_reuse_status"],
+        "decision": "deny",
+        "specific": {"permissionDecision": "deny", "hookEventName": "PreToolUse"}
+      }
+    },
     "handoff": {
       "review": [
         [[false, false, false], "inspect"],

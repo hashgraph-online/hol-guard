@@ -5,17 +5,15 @@ from __future__ import annotations
 import sqlite3
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import NoReturn, cast, overload
+from typing import NoReturn, overload
 
 from .native_execution import _resident_request
 from .native_payload_facts import native_hook_facts_payload
-from .native_policy_snapshot_constants import NativePolicySnapshotError
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
-from .native_store_policy import encode_key
 
 _FEATURE = "hook-review-binding-v1"
 _REQUEST_SCHEMA = "guard-hook-review-binding-request.v1"
@@ -216,8 +214,6 @@ def native_review_settle(
     identity: str | None,
     spend: bool,
     require_confirmation: bool = False,
-    claimed_saved_allow_hash: str | None = None,
-    claimed_approval_request_id: str | None = None,
     peek: bool = False,
     spend_before_ms: int | None = None,
 ) -> str | None:
@@ -226,65 +222,35 @@ def native_review_settle(
     With ``peek`` and no ``spend``, an approve-once allow the retry would spend
     answers ``"pending"`` and stays unspent, so a retry that can no longer
     deliver its answer in time leaves the approval for the next one. A spend
-    with ``spend_before_ms``, claimed or not, is answered the same way when
+    with ``spend_before_ms`` is answered the same way when
     the store only reaches it after that Unix time.
     """
 
-    claimed = claimed_saved_allow_hash is not None
-    method = "settle_claimed_native_review" if claimed else "settle_native_review_reuse"
+    method = "settle_native_review_reuse"
     settle = getattr(store, method, None)
-    settle_call = settle if callable(settle) else None
     pause_effect = getattr(store, "native_review_pause_effect", None)
-    pause_effect_call = pause_effect if callable(pause_effect) else None
-    if identity is None or not (launch_target or claimed) or (settle_call is None and pause_effect_call is None):
+    if identity is None or not launch_target or (not callable(settle) and not callable(pause_effect)):
         if require_confirmation:
             _unconfirmed_spend()
         return None
     identity_args = _review_settle_identity(harness, artifact_id, tool_name, launch_target, workspace)
-    if claimed:
-        identity_args.update(
-            identity=identity,
-            claimed_saved_allow_hash=claimed_saved_allow_hash,
-            claimed_approval_request_id=claimed_approval_request_id,
-            claim_saved_approval=spend,
-        )
-        if spend and spend_before_ms is not None:
-            identity_args["spend_before_ms"] = spend_before_ms
-    else:
-        identity_args.update(artifact_hash=identity, spend=spend)
-        if peek and not spend:
-            identity_args["peek"] = True
-        if spend and spend_before_ms is not None:
-            identity_args["spend_before_ms"] = spend_before_ms
+    identity_args.update(artifact_hash=identity, spend=spend)
+    if peek and not spend:
+        identity_args["peek"] = True
+    if spend and spend_before_ms is not None:
+        identity_args["spend_before_ms"] = spend_before_ms
     try:
-        if pause_effect_call is not None:
-            pause_args = identity_args
-            if claimed:
-                pause_args = dict(identity_args)
-                pause_args["artifact_hash"] = identity
-                key_material = getattr(store, "_policy_integrity_secret_material", None)
-                provision_verifier = getattr(store, "_provision_resident_verifier", None)
-                if callable(key_material) and callable(provision_verifier):
-                    read_key = cast(Callable[..., tuple[bytes | None, str | None]], key_material)
-                    provision = cast(Callable[[bytes | None], None], provision_verifier)
-                    key, key_id = read_key(create=False)
-                    if key is not None and key_id is not None:
-                        try:
-                            provision(key)
-                        except NativePolicySnapshotError:
-                            key = None
-                        if key is not None:
-                            pause_args.update(integrity_key_b64=encode_key(key), integrity_key_id=key_id)
+        if callable(pause_effect):
             try:
-                settled = pause_effect_call(action="reuse", method=method, args=pause_args)
+                settled = pause_effect(action="reuse", method=method, args=identity_args)
             except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
-                if settle_call is None or getattr(error, "reason", None) != "native_guard_store_method_unknown":
+                if not callable(settle) or getattr(error, "reason", None) != "native_guard_store_method_unknown":
                     raise
-                settled = settle_call(**identity_args)
+                settled = settle(**identity_args)
         else:
-            if settle_call is None:
+            if not callable(settle):
                 return None
-            settled = settle_call(**identity_args)
+            settled = settle(**identity_args)
     except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
         if not require_confirmation:
             return None
