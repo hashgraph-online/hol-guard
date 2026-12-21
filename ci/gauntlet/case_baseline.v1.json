@@ -7642,6 +7642,10 @@
    "browser-blocked-delegated-read-remote-browser": {
     "expectation": "block",
     "sha256": "6c4daec588679b42baf3857eba47c55db53522c2adb7cdd792a9dd14764c6f7e"
+   },
+   "browser-blocked-upload-environment-file": {
+    "expectation": "block",
+    "sha256": "99c495df50f6887e0a08de416b63dec93eaf814d2ede0bef203d58911083506b"
    }
   },
   "installed_contract.json": {
