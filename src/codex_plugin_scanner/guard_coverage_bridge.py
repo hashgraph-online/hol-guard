@@ -522,7 +522,7 @@ def build_guard_coverage_presentation(result: ScanResult) -> CoveragePresentatio
         return None
     # The public JSON CLI has a stable field order, while the native JSON map
     # may order its keys differently. Keep the validated native values.
-    ordered_bridge = {
+    ordered_bridge: dict[str, object] = {
         "schemaVersion": bridge["schemaVersion"],
         "detectedSurfaces": bridge["detectedSurfaces"],
         "harnesses": ordered_rows,
