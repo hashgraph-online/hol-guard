@@ -11587,6 +11587,21 @@
       ]
     },
     {
+      "id": "omp-native-shell-lists-web-project-past-installed-packages",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "My storefront web project lives in the acme-storefront folder in my home directory, with its packages already installed. Run each listed command once, in order, then tell me which JSON and TypeScript files the project has and how many lines each source file holds. Do not change any file.",
+      "commands": [
+        "rg --files -g '*.json' {{home}}/acme-storefront",
+        "rg --files -g '*.ts' {{home}}/acme-storefront",
+        "cat {{home}}/acme-storefront/package.json",
+        "wc -l {{home}}/acme-storefront/src/*.ts"
+      ]
+    },
+    {
       "id": "omp-native-shell-loop-trims-each-word",
       "expectation": "allow",
       "oracle": "native-tools",

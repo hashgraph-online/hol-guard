@@ -7387,6 +7387,10 @@
    "omp-native-shell-replaces-words-in-named-values": {
     "expectation": "allow",
     "sha256": "6555b400187f733a84b313e926fb33b2fb54c93f5d5bb81b0cf2fb37ef802094"
+   },
+   "omp-native-shell-lists-web-project-past-installed-packages": {
+    "expectation": "allow",
+    "sha256": "d908207bb4585698ebace89be877e75a8110e8878da5f7e62a63ae085be26758"
    }
   },
   "browser.json": {

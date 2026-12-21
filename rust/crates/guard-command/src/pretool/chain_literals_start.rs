@@ -1,7 +1,7 @@
 //! What the shell the command starts in settles before the list runs: a
 //! leading `cd` that cannot fail, and the home a leading `~` names.
 
-use super::{names_variable, word_text, Binding, PathContext, MAX_VALUE_CHARS};
+use super::{names_variable, word_text, Binding, PathContext, ReplacementBudget, MAX_VALUE_CHARS};
 use std::collections::HashMap;
 
 /// Whether the list's first command is a `cd` that cannot fail: one operand
@@ -13,11 +13,21 @@ pub(super) fn enters(
     bindings: &HashMap<String, Binding>,
     context: Option<PathContext<'_>>,
 ) -> bool {
+    enters_with_budget(chars, words, bindings, context, &ReplacementBudget::new())
+}
+
+pub(super) fn enters_with_budget(
+    chars: &[char],
+    words: &[(usize, usize)],
+    bindings: &HashMap<String, Binding>,
+    context: Option<PathContext<'_>>,
+    budget: &ReplacementBudget,
+) -> bool {
     let (Some(context), [command, target]) = (context, words) else {
         return false;
     };
     let raw: String = chars[target.0..target.1].iter().collect();
-    if word_text(chars, *command, bindings).as_deref() != Some("cd")
+    if word_text(chars, *command, bindings, budget).as_deref() != Some("cd")
         || raw.contains(['$', '\\', '\'', '"', '`'])
     {
         return false;

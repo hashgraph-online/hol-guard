@@ -63,6 +63,11 @@ fn evaluating_forms_are_not_inert() {
         "echo ${NAME//<(printf probe)/b}",
         "echo ${NAME/a/>(cat)}",
         "echo ${NAME:-<(printf probe)}",
+        // A quote or escaped brace can hide the actual end of the operand.
+        r#"echo ${NAME/a/'a}b'}"#,
+        r#"echo ${NAME/a/a\}b}"#,
+        r#"echo ${NAME/a/"a}b"}"#,
+        r#"echo ${NAME/a/a\\}b}"#,
         // A word that still holds an expansion runs it there.
         "echo ${NAME:-$(id)}",
         "echo ${NAME:-`id`}",
@@ -181,6 +186,8 @@ fn a_replacement_in_a_bound_literal_is_judged_on_its_result() {
     }
     for command in [
         "f=notes.txt; cat ${f/notes.txt/.env}",
+        // An ambient case-insensitive shell could select a different file.
+        "f=NOTES.txt; cat ${f/notes.txt/.env}",
         "f=src; rm -rf ${f//src/.git}",
     ] {
         let (action, code) = decision(&controls, command);

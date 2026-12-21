@@ -12,7 +12,7 @@
 //! the match) nor an expansion, quote or escape is read. A pattern that could
 //! match nothing, and any other character, leave the expansion as written.
 
-use super::{matches, pattern_char, MAX_PATTERN_CHARS};
+use super::{matches, pattern_char, ReplacementBudget, MAX_PATTERN_CHARS, MAX_VALUE_CHARS};
 
 /// A starred pattern tries every span of the value, so it is only read on a
 /// value this short.
@@ -41,12 +41,21 @@ pub(super) fn shape_end(chars: &[char], at: usize) -> Option<usize> {
 
 /// The value `value` takes under the replacement whose operator is at
 /// `word[at]`, with the index just past the closing brace.
-pub(super) fn replaced(word: &[char], at: usize, value: &str) -> Option<(String, usize)> {
+pub(super) fn replaced(
+    word: &[char],
+    at: usize,
+    value: &str,
+    budget: &ReplacementBudget,
+) -> Option<(String, usize)> {
+    // Charge parsing even when the form is subsequently refused.
+    budget.spend(word.len().checked_add(value.len())?)?;
     let shape = shape(word, at)?;
     let chars: Vec<char> = value.chars().collect();
     if shape.pattern.contains(&'*') && chars.len() > MAX_STARRED_VALUE_CHARS {
         return None;
     }
+    let folded: Vec<char> = chars.iter().map(char::to_ascii_lowercase).collect();
+    let folded_pattern: Vec<char> = shape.pattern.iter().map(char::to_ascii_lowercase).collect();
     let mut out = String::new();
     let mut index = 0;
     let mut replaced_once = false;
@@ -55,20 +64,39 @@ pub(super) fn replaced(word: &[char], at: usize, value: &str) -> Option<(String,
             Mode::Prefix => index == 0,
             Mode::Suffix | Mode::First | Mode::All => true,
         };
-        let found = (anchored && !(shape.mode == Mode::First && replaced_once))
-            .then(|| longest_at(&chars, index, &shape.pattern, shape.mode == Mode::Suffix))
-            .flatten();
+        let found = if anchored && !(shape.mode == Mode::First && replaced_once) {
+            longest_at(
+                &chars,
+                &folded,
+                index,
+                &shape.pattern,
+                &folded_pattern,
+                shape.mode == Mode::Suffix,
+                budget,
+            )?
+        } else {
+            None
+        };
         match found {
             Some(end) => {
+                if out.len().checked_add(shape.replacement.len())? > MAX_VALUE_CHARS {
+                    return None;
+                }
                 out.push_str(&shape.replacement);
                 index = end;
                 replaced_once = true;
                 if shape.mode != Mode::All {
+                    if out.len().checked_add(chars.len() - index)? > MAX_VALUE_CHARS {
+                        return None;
+                    }
                     out.extend(&chars[index..]);
                     break;
                 }
             }
             None if index < chars.len() => {
+                if out.len() == MAX_VALUE_CHARS {
+                    return None;
+                }
                 out.push(chars[index]);
                 index += 1;
             }
@@ -80,16 +108,46 @@ pub(super) fn replaced(word: &[char], at: usize, value: &str) -> Option<(String,
 
 /// The end of the longest non-empty match of `pattern` starting at `from`;
 /// with `to_end`, only a match that reaches the end of `chars` counts.
-fn longest_at(chars: &[char], from: usize, pattern: &[char], to_end: bool) -> Option<usize> {
-    let shortest = from + 1;
-    let ends: Vec<usize> = if to_end {
-        vec![chars.len()]
+fn longest_at(
+    chars: &[char],
+    folded: &[char],
+    from: usize,
+    pattern: &[char],
+    folded_pattern: &[char],
+    to_end: bool,
+    budget: &ReplacementBudget,
+) -> Option<Option<usize>> {
+    // Without a star only one span length can match; do not enumerate all
+    // prefixes of a long value. With a star, both modes examine the same
+    // candidate spans, longest first.
+    let shortest = from.checked_add(1)?;
+    let exact = from.checked_add(pattern.len())?;
+    let (first, last) = if to_end {
+        (chars.len(), chars.len())
+    } else if pattern.contains(&'*') {
+        (shortest, chars.len())
     } else {
-        (shortest..=chars.len()).rev().collect()
+        (exact, exact)
     };
-    ends.into_iter()
-        .filter(|&end| end >= shortest)
-        .find(|&end| matches(&chars[from..end], pattern))
+    if first < shortest || last > chars.len() {
+        return Some(None);
+    }
+    for end in (first..=last).rev() {
+        budget.spend((end - from).checked_mul(pattern.len())?.checked_mul(2)?)?;
+        let matched = matches(&chars[from..end], pattern);
+        let insensitive = matches(&folded[from..end], folded_pattern);
+        // The ambient shell case mode is not attested. The input and pattern
+        // are ASCII literals/wildcards; refuse any span for which the ordinary
+        // and ASCII case-insensitive matchers disagree. This also avoids
+        // choosing a different first or longest match under either mode.
+        if matched != insensitive {
+            return None;
+        }
+        if matched {
+            return Some(Some(end));
+        }
+    }
+    Some(None)
 }
 
 fn shape(chars: &[char], at: usize) -> Option<Shape> {
@@ -125,6 +183,9 @@ fn shape(chars: &[char], at: usize) -> Option<Shape> {
     if chars[index] == '/' {
         index += 1;
         let close = chars[index..].iter().position(|&c| c == '}')? + index;
+        if close - index > MAX_VALUE_CHARS {
+            return None;
+        }
         replacement = chars[index..close].iter().collect();
         if !super::start::literal(&replacement) {
             return None;

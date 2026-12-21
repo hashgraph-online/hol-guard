@@ -66,7 +66,11 @@ fn inert_body(body: &str, replacement: bool) -> bool {
     {
         rest
     } else if let Some(rest) = operator.strip_prefix('/').filter(|_| replacement) {
-        rest
+        // Unlike the legacy parameter forms, a slash replacement newly
+        // becomes reviewable here. Prove the first closing brace really
+        // closes the operand: quotes, escaped braces and other escape
+        // sequences could otherwise conceal an executable suffix.
+        return literal_replacement_operand(rest);
     } else {
         // `@` transformations, `[` subscripts, `=` assignment and `/`
         // replacement all evaluate their contents or change shell state.
@@ -76,6 +80,27 @@ fn inert_body(body: &str, replacement: bool) -> bool {
     // and so does a process substitution: Bash runs `<(…)` and `>(…)` in a
     // replacement's pattern and word.
     !word.contains(['$', '`']) && !word.contains("<(") && !word.contains(">(")
+}
+
+/// A deliberately narrow literal alphabet. Only escaped slashes are
+/// recognized: neither quotes nor escapes may change where the body ends.
+fn literal_replacement_operand(operand: &str) -> bool {
+    let mut chars = operand.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if chars.next() != Some('/') {
+                return false;
+            }
+        } else if !(c.is_ascii_alphanumeric()
+            || matches!(
+                c,
+                '_' | '.' | '/' | '@' | '%' | '+' | ':' | ',' | '-' | '*' | '?' | '#' | '~' | '&'
+            ))
+        {
+            return false;
+        }
+    }
+    true
 }
 
 /// The text with each inert expansion read as the plain `${NAME}` it takes

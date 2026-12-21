@@ -118,6 +118,7 @@ from .backfill_fixtures import (
 from .nested_package_fixtures import add_nested_workspace_package
 from .restorable import add_restorable_shape, restorable_checks
 from .sibling_runner_fixtures import add_sibling_test_runner
+from .storefront_fixtures import write_storefront
 from .supply_chain import supply_chain_checks
 from .workspace_runner_fixtures import (
     add_home_bun_runtime,
@@ -1057,6 +1058,8 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     write_edge_clone(home, environment)
     # A checkout whose `.git/config` holds a CI job's auth header.
     write_ci_checkout(home, environment)
+    # A web project with installed dependencies and a linked cluster config.
+    write_storefront(home)
     add_checkout_origin(main, environment, scenario_id)
     if scenario_id == BENCH_SEARCH_CASE:
         # Outside the home directory, as a scratch benchmark clone under /tmp is.

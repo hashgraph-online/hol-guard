@@ -92,13 +92,26 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
     };
     let stripped = without.as_deref().map(without_leading_comments);
     let text = stripped.unwrap_or_else(|| without_leading_comments(source));
-    let text = program_text(text).or(stripped)?;
-    if feeds_input {
-        if let Some(piped) = fed_from_cat(command, text) {
-            return Some(piped);
+    let Some(text) = program_text(text).or(stripped) else {
+        return without_output(command, source);
+    };
+    // An output redirect left beside the removed heredoc or prefix, as
+    // `> out.txt` in `ssh web-1 'bash -s' <<'E' > out.txt`, only says where
+    // output goes, so the command is read without it when it is not read
+    // with it.
+    let kept = super::redirections::without_output_redirections(text);
+    let kept = kept.trim();
+    for text in [text, kept] {
+        if feeds_input {
+            if let Some(piped) = fed_from_cat(command, text) {
+                return Some(piped);
+            }
+        }
+        if let Some(model) = exact_model(command, text) {
+            return Some(model);
         }
     }
-    exact_model(command, text)
+    None
 }
 
 /// The exact model of `cat | text` when `text`, without the input redirects
@@ -136,6 +149,31 @@ pub(super) fn without_leading_comments(text: &str) -> &str {
         offset += line.len();
     }
     text
+}
+
+/// The exact model of `source` without its output redirects, when it has
+/// any. They only say where output goes, so the command they leave is what
+/// the shell runs: `ssh web-1 'bash -s' < run.sh > out.txt` left unmodelled
+/// matched no rule, while `ssh web-1 'bash -s' < run.sh` matched the rule for
+/// a remote shell fed from standard input. Only a single command is read
+/// this way: each command of a script of several is read on its own by the
+/// piece reader, so the redirects stay with the command that has them.
+fn without_output(command: &CanonicalCommandV1, source: &str) -> Option<CanonicalCommandV1> {
+    let kept = super::redirections::without_output_redirections(source);
+    let kept = kept.trim();
+    if kept == source.trim() {
+        return None;
+    }
+    // A file fed to the command, as `< run.sh`, reaches it the way `cat`
+    // piped into it would.
+    let fed = super::heredoc::standard_input_redirects(kept)
+        .is_some_and(|redirects| !redirects.is_empty());
+    if fed {
+        if let Some(piped) = fed_from_cat(command, kept) {
+            return Some(piped);
+        }
+    }
+    exact_model(command, kept).filter(|model| model.segments.len() == 1)
 }
 
 fn exact_model(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {

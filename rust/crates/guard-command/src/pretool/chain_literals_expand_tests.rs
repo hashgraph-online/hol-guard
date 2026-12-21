@@ -162,3 +162,58 @@ fn replacements_the_literal_cannot_settle_are_left_as_written() {
         );
     }
 }
+
+#[test]
+fn case_mode_dependent_replacements_remain_unresolved() {
+    for command in [
+        "f=NOTES.txt; echo ${f/notes.txt/other.txt}",
+        "f=AAaa; echo ${f/a/x}",
+        "f=readme.MD; echo ${f/%.md/.txt}",
+        "f=ABC; echo ${f/#a*/x}",
+        "f=AaA; echo ${f//a/x}",
+        "f=xAb; echo ${f/?a?/x}",
+    ] {
+        let substituted = substitute(command);
+        assert!(
+            substituted
+                .as_deref()
+                .is_none_or(|text| text.contains("${")),
+            "{command}: {substituted:?}"
+        );
+    }
+    for (command, expected) in [
+        (
+            "f=README.md; echo ${f/%.md/.txt}",
+            "f=README.md; echo README.txt",
+        ),
+        ("f=Aa; echo ${f//?/-}", "f=Aa; echo --"),
+        ("f=Ab; echo ${f/x/y}", "f=Ab; echo Ab"),
+    ] {
+        assert_eq!(substitute(command).as_deref(), Some(expected), "{command}");
+    }
+}
+
+#[test]
+fn replacement_output_growth_is_bounded() {
+    let value = "a".repeat(256);
+    let expansion = format!("f={value}; echo ${{f//a/aa}}");
+    let substituted = substitute(&expansion);
+    assert!(
+        substituted
+            .as_deref()
+            .is_none_or(|text| text.contains("${")),
+        "{substituted:?}"
+    );
+}
+
+#[test]
+fn many_replacements_exhaust_one_projection_budget() {
+    // Individually affordable exact-span matches; together they use more
+    // than the projection budget. A partially rewritten command is not used.
+    let value = "a".repeat(128);
+    let pattern = "b".repeat(64);
+    let operand = format!("${{f/{pattern}/x}}");
+    let command = format!("f={value}; echo {}", vec![operand; 24].join(" "));
+    assert!(command.len() < 8192);
+    assert!(substitute(&command).is_none());
+}
