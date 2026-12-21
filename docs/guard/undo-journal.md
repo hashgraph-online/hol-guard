@@ -47,7 +47,9 @@ still comes back with its history. The seal covers the object files, not the dir
 them: a loose object directory keeps its mode in the journal, and so does any entry in it that is
 not a regular file named for a hex object id. The seal names paths, so an object with a second
 hard-linked name can be rewritten through that name; the journal keeps such an object like any
-other file and restores it.
+other file and restores it. What a run adds under `.git/objects`, including a new object directory
+and any non-hex file in it, is the run's own: undo leaves it, as it leaves new objects, and Git
+ignores names that are not object ids.
 
 Two consequences:
 
