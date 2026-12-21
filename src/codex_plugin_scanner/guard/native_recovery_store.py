@@ -40,6 +40,22 @@ def recovery_runtime_path(feature: str = _STORE_FEATURE) -> str:
     return str(status.identity.path)
 
 
+def _run_native_store_line(line: str) -> subprocess.CompletedProcess[str]:
+    """Send one JSONL frame to the fixed recovery command on the verified runtime."""
+
+    if "\n" in line or "\r" in line:
+        raise RecoveryContractError("recovery_store_frame_invalid")
+    return subprocess.run(
+        [recovery_runtime_path(), "daemon-recovery", "--stdin"],
+        input=line + "\n",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30.0,
+        check=False,
+    )
+
+
 def _native_store_call(guard_home: Path | None, request: dict[str, object]) -> object:
     line = json.dumps(
         {
@@ -49,15 +65,7 @@ def _native_store_call(guard_home: Path | None, request: dict[str, object]) -> o
             "store": request,
         }
     )
-    completed = subprocess.run(
-        [recovery_runtime_path(), "daemon-recovery", "--stdin"],
-        input=line + "\n",
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=30.0,
-        check=False,
-    )
+    completed = _run_native_store_line(line)
     try:
         reply = cast(object, json.loads(completed.stdout))
     except json.JSONDecodeError as error:
