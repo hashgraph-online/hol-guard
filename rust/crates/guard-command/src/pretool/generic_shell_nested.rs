@@ -7,7 +7,9 @@ use super::{program_name, PREFIXES};
 pub(super) const NESTING_DEPTH: usize = 4;
 
 /// The shells whose `-c` runs the text that follows as a command.
-const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh"];
+const SHELLS: &[&str] = &[
+    "sh", "bash", "zsh", "dash", "ksh", "mksh", "yash", "ash", "fish", "csh", "tcsh",
+];
 
 /// The text `words` runs as a command of its own, if any: the string of `env -S`
 /// (`--split-string`), the words after `eval`, or the text after a shell's `-c`. The program is

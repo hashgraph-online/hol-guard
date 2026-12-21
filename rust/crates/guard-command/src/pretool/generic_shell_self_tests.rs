@@ -55,6 +55,8 @@ fn desktop_links_are_refused_through_every_opener() {
         "echo \"$((1 +\n1 << 2))\"\nopen hol-guard-desktop://requests/req-synthetic-1",
         "((x = 1 +\n1 << 2))\nopen hol-guard-desktop://requests/req-synthetic-1",
         "bash -c 'open hol-guard-desktop://requests/req-synthetic-1'",
+        "fish -c 'xdg-open hol-guard-desktop://requests/req-synthetic-1'",
+        "tcsh -c 'open hol-guard-desktop://requests/req-synthetic-1'",
         "cat <<A <<'B C'\nx\nA\ny\nB C\nopen hol-guard-desktop://requests/req-synthetic-1",
         "true # note\nopen hol-guard-desktop://requests/req-synthetic-1",
         "echo '<<EOF'; open hol-guard-desktop://requests/req-synthetic-1",
