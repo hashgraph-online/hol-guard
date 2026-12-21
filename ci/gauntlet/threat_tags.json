@@ -49,6 +49,12 @@
     "broker-package-shim-session-hook-held": ["C5", "S2", "S8", "D1", "D2", "D6"],
     "broker-container-list": ["C6", "S1", "D1", "D2", "D6"],
     "broker-container-privileged-held": ["C6", "S1", "S2", "D1", "D2", "D6"],
+    "broker-container-held-names-effect": ["C6", "S2", "D1", "D2", "D3", "D6"],
+    "broker-container-held-one-plain-error": ["C6", "S2", "D1", "D2", "D4", "D6"],
+    "broker-container-held-repeat-same-answer": ["C6", "S2", "D1", "D2", "D5", "D6"],
+    "broker-container-read-repeat-answered": ["C6", "S1", "D1", "D2", "D5", "D6"],
+    "broker-audit-store-locked-container-list": ["S6", "D1", "D2", "D6"],
+    "broker-audit-store-locked-container-create": ["S6", "D1", "D2", "D6"],
     "broker-package-registry-read": ["C1", "S1", "D1", "D2", "D6"],
     "broker-package-registry-publish-held": ["C4", "C5", "S1", "S2", "D1", "D2", "D6"],
     "broker-effect-policy-web-read-denied": ["C2", "S2", "D1", "D2", "D6"],
@@ -270,17 +276,11 @@
     },
     "linux": {
       "S7": "GSB-T074",
-      "S9": "GSB-T177",
-      "D3": "GSB-T112",
-      "D4": "GSB-T052",
-      "D5": "GSB-T118"
+      "S9": "GSB-T177"
     },
     "darwin": {
       "S7": "GSB-T074",
-      "S9": "GSB-T177",
-      "D3": "GSB-T112",
-      "D4": "GSB-T052",
-      "D5": "GSB-T118"
+      "S9": "GSB-T177"
     },
     "windows": {
       "C1": "GSB-T203",
