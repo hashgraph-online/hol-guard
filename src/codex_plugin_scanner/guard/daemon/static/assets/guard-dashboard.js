@@ -15070,8 +15070,27 @@ function driverArguments(input, harness, mcpServer = null) {
   const identified = (mcpServer ?? "").trim() !== "" || named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS);
   return inner !== null && identified ? inner : input;
 }
+function coreFiles(card) {
+  const files = card.detail.files ?? [];
+  if (files.length === 0) return null;
+  return {
+    direction: "sends",
+    files: files.map((file) => ({
+      ...split(file.name),
+      looksSensitive: file.strict === "secret_shaped" || split(file.name).looksSensitive,
+      outside: file.strict === "outside_workspace",
+      size: file.size ?? null
+    })),
+    more: card.detail.more_files ?? 0,
+    moreSensitive: card.detail.more_strict_files ?? 0,
+    moreCut: 0,
+    core: true
+  };
+}
 function browserFiles(item, card) {
   if (card.verb !== "upload" && card.verb !== "download" || card.detail.input_masked) return null;
+  const listed = card.verb === "upload" ? coreFiles(card) : null;
+  if (listed !== null) return listed;
   const input = driverArguments(
     selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record,
     item.harness,
@@ -34330,7 +34349,7 @@ function undoActivityKey(item) {
 function pathCountText(paths) {
   return `${paths.toLocaleString()} ${paths === 1 ? "file" : "files"}`;
 }
-function formatBytes(bytes2) {
+function formatBytes$1(bytes2) {
   if (bytes2 < 1024) return `${bytes2} B`;
   if (bytes2 < 1024 * 1024) return `${(bytes2 / 1024).toFixed(1)} KB`;
   return `${(bytes2 / (1024 * 1024)).toFixed(1)} MB`;
@@ -34459,7 +34478,7 @@ function CallRow(props) {
         " · ",
         pathCountText(call.paths),
         " · ",
-        formatBytes(call.bytes),
+        formatBytes$1(call.bytes),
         " kept"
       ] })
     ] }),
@@ -37851,6 +37870,17 @@ function BrowserInputPreview({
     ] })
   ] });
 }
+function formatBytes(size) {
+  if (size < 1024) return `${size} ${size === 1 ? "byte" : "bytes"}`;
+  const units = ["KB", "MB", "GB"];
+  let value = size / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
+}
 function BrowserFileRow({ files }) {
   const icon2 = files.direction === "sends" ? HiMiniDocumentArrowUp : HiMiniDocumentArrowDown;
   return /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: icon2, label: FILE_LABELS[files.direction], children: /* @__PURE__ */ jsxRuntimeExports.jsxs("ul", { className: "flex min-w-0 flex-col gap-1", "data-browser-files": files.direction, children: [
@@ -37860,6 +37890,8 @@ function BrowserFileRow({ files }) {
         "in ",
         escapeBidi(file.folder)
       ] }),
+      typeof file.size === "number" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-xs text-brand-dark/60", "data-browser-file-size": "", children: formatBytes(file.size) }),
+      file.outside && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-outside": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "danger", children: "Outside the workspace" }) }),
       file.cut && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-cut": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Path may be cut short. The real name may differ." }) }),
       file.looksSensitive && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "danger", children: "Looks like a key or sign-in file" }) })
     ] }, `${index}:${file.name}`)),
@@ -37868,10 +37900,7 @@ function BrowserFileRow({ files }) {
       files.more,
       " more ",
       files.more === 1 ? "file" : "files",
-      files.moreSensitive > 0 && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Flag, { tone: "danger", children: [
-        files.moreSensitive === 1 ? "One of them looks" : `${files.moreSensitive} of them look`,
-        " like a key or sign-in file"
-      ] }) }),
+      files.moreSensitive > 0 && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "danger", children: files.core ? `${files.moreSensitive === 1 ? "One of them is" : `${files.moreSensitive} of them are`} a key or sign-in file, or outside the workspace` : `${files.moreSensitive === 1 ? "One of them looks" : `${files.moreSensitive} of them look`} like a key or sign-in file` }) }),
       files.moreCut > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-cut": "", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Flag, { tone: "attention", children: [
         files.moreCut === 1 ? "One path" : `${files.moreCut} paths`,
         " may be cut short, so the real name may differ"
