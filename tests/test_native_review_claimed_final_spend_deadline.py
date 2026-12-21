@@ -24,7 +24,7 @@ _PAYLOAD = {
 }
 
 
-def _run(tmp_path: Any, monkeypatch: Any, answer: str | None) -> tuple[dict[str, object], dict[str, Any]]:
+def _run(tmp_path: Any, monkeypatch: Any, answer: str | None) -> tuple[dict[str, object], dict[str, Any], int]:
     worker = HookWorker(
         store=GuardStore(tmp_path / "guard-home"),
         wait_for_native_policy=False,
@@ -53,6 +53,9 @@ def _run(tmp_path: Any, monkeypatch: Any, answer: str | None) -> tuple[dict[str,
     )
     monkeypatch.setattr(worker, "_apply_structured_unavailable_overlay", lambda response, **_k: response)
     try:
+        # Worker startup can wait on a resident. The hook budget starts here.
+        deadline = time.monotonic() + 5.0
+        expected_ms = int(time.time() * 1000) + 5000
         response = review_module._review_native_edge_once(
             worker,
             payload=dict(_PAYLOAD),
@@ -62,32 +65,31 @@ def _run(tmp_path: Any, monkeypatch: Any, answer: str | None) -> tuple[dict[str,
             home_dir=tmp_path / "home",
             guard_home=tmp_path / "guard-home",
             workspace=tmp_path / "workspace",
-            deadline=time.monotonic() + 5.0,
+            deadline=deadline,
             claimed_saved_allow_hash="sha256:claimed",
             claimed_approval_request_id="req-1",
             policy_snapshot={"generation": 1, "command_extensions_bound": True},
         )
     finally:
         worker.close()
-    return response, sent
+    return response, sent, expected_ms
 
 
 def test_the_final_claimed_spend_sends_the_hooks_answer_by_time(tmp_path, monkeypatch):
-    before = int(time.time() * 1000)
-    response, sent = _run(tmp_path, monkeypatch, "allowed")
+    response, sent, expected_ms = _run(tmp_path, monkeypatch, "allowed")
     assert response["policy_action"] == "allow"
     assert sent["spend"] is True
     assert sent["final_response"]["approval_reuse_status"] == "accepted"
     assert sent["claimed_saved_allow_hash"] == "sha256:claimed"
-    assert sent["spend_before_ms"] == pytest.approx(before + 5000, abs=1000)
+    assert sent["spend_before_ms"] == pytest.approx(expected_ms, abs=100)
 
 
 def test_a_late_final_spend_keeps_the_allow_once_for_the_retry(tmp_path, monkeypatch):
-    response, _sent = _run(tmp_path, monkeypatch, "pending")
+    response, _, _ = _run(tmp_path, monkeypatch, "pending")
     assert "native_review_approval_kept_for_retry" in str(response)
     assert response.get("policy_action") != "allow"
 
 
 def test_a_final_spend_with_no_allow_left_is_unavailable(tmp_path, monkeypatch):
-    response, _sent = _run(tmp_path, monkeypatch, None)
+    response, _, _ = _run(tmp_path, monkeypatch, None)
     assert response == {"unavailable": "native_saved_approval_unavailable"}

@@ -536,7 +536,7 @@ fn inert_toolchain(contents: &str) -> bool {
 /// `major.minor[.patch]` release, then an optional `-YYYY-MM-DD` archive date
 /// and an optional known host triple. rustup will not link a custom toolchain
 /// under such a name, so it cannot point at a local directory.
-pub(super) fn official_channel(name: &str) -> bool {
+fn official_channel(name: &str) -> bool {
     let tokens: Vec<&str> = name.split('-').collect();
     let Some((channel, mut rest)) = tokens.split_first() else {
         return false;

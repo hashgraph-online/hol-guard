@@ -1,8 +1,8 @@
 #![cfg(unix)]
 
 //! rustfmt runs that print instead of writing: `--check`, `--emit stdout` and
-//! a run on standard input, through an official rustup channel selector, and
-//! in chains of such runs. Each still reads only plain Rust sources, and a
+//! a run on standard input, and in chains of such runs. Explicit rustup
+//! toolchain selectors stay reviewed. Each still reads only plain Rust sources, and a
 //! rewrite still has to be the whole command.
 
 use crate::pretool_sibling_sequence_reads::{check_with, decide_stamped, space, write};
@@ -22,9 +22,6 @@ fn printing_rustfmt_runs_are_allowed_in_every_spelling() {
         &[
             format!("rustfmt --edition 2021 --emit stdout {lib}"),
             format!("rustfmt --emit=stdout --edition=2021 {lib}"),
-            format!("rustfmt +1.89 --edition 2021 --emit stdout {lib}"),
-            format!("rustfmt +stable --edition 2021 --check {lib}"),
-            format!("rustfmt +nightly-2026-01-05 --check {lib}"),
             format!("rustfmt --edition 2021 --check < {lib}"),
             format!("rustfmt --edition 2021 --emit stdout < {lib}"),
             format!("rustfmt --edition 2021 < {lib}"),
@@ -40,6 +37,10 @@ fn printing_rustfmt_runs_are_allowed_in_every_spelling() {
             format!("rustfmt {lib} && rustfmt --check {report}"),
             // A printing run after a step that may write.
             format!("touch {lib}; rustfmt --check {lib}"),
+            // Explicit toolchain selection can install a missing formatter, even for a print.
+            format!("rustfmt +1.89 --edition 2021 --emit stdout {lib}"),
+            format!("rustfmt +stable --edition 2021 --check {lib}"),
+            format!("rustfmt +nightly-2026-01-05 --check {lib}"),
             // A rewrite through a selector, a custom name, a late selector.
             format!("rustfmt +stable {lib}"),
             format!("rustfmt +mytools --check {lib}"),

@@ -134,6 +134,44 @@ fn write_posture_state(
 }
 
 #[test]
+fn legacy_publication_retires_posture_changes_before_the_write() {
+    let home = test_root("plan-posture-retirement");
+    let snapshot = snapshot_in_mode(&home, OBSERVE_MODE);
+    let sidecar = sidecar(snapshot.generation, &snapshot.policy_digest, &[]);
+    let sidecar_bytes = sidecar_json(&sidecar);
+    let state_base = home.join(STATE_DIRECTORY);
+    write_posture_state(&home, &snapshot, &KEY, Some(&sidecar_bytes));
+
+    let mut request = json!({
+        "guard_home": home,
+        "postures": {
+            "harness_postures": {},
+            "harness_watch_ends_at_us": {},
+            "watch_ends_at_us": sidecar.watch_ends_at_us,
+        },
+    });
+    let plan = |request: &Value| plan_posture_retirement(&serde_json::to_vec(request).unwrap());
+    assert_eq!(
+        plan(&request).unwrap(),
+        json!({"retire_after_generation": null})
+    );
+    request["postures"]["watch_ends_at_us"] = json!(1);
+    assert_eq!(
+        plan(&request).unwrap(),
+        json!({"retire_after_generation": snapshot.generation})
+    );
+    assert_eq!(
+        fs::read(state_base.join(SIDECAR_FILE_NAME)).unwrap(),
+        sidecar_bytes
+    );
+    request["guard_home"] = json!("relative-guard-home");
+    assert_eq!(
+        plan(&request).unwrap_err(),
+        "native_policy_snapshot_posture_home_invalid"
+    );
+}
+
+#[test]
 fn commits_postures_only_for_the_persisted_ack() {
     let home = test_root("commit-postures");
     let snapshot = snapshot_in_mode(&home, OBSERVE_MODE);

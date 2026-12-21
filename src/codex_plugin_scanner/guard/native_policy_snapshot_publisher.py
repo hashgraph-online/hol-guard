@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import sqlite3
@@ -15,8 +14,6 @@ from typing import TYPE_CHECKING, Any, cast
 from .native_policy_snapshot_constants import (
     _PUBLISH_RETRY_SECONDS,
     _PUBLISH_TIMEOUT_SECONDS,
-    _RENEWAL_JITTER_MAX_SECONDS,
-    _RENEWAL_LEAD_SECONDS,
     POLICY_SNAPSHOT_UNRECOVERABLE_ERRORS,
     NativePolicySnapshotError,
 )
@@ -139,6 +136,7 @@ class NativePolicySnapshotPublisher(
         self._publish_event = threading.Event()
         # Set once on close; also cancels the publisher thread's native helpers.
         self._close_event = threading.Event()
+        self._close_complete = threading.Event()
         self._started = False
         self._thread: threading.Thread | None = None
         self._snapshot: dict[str, object] | None = None
@@ -226,6 +224,8 @@ class NativePolicySnapshotPublisher(
 
     def close_contained(self, *, timeout_seconds: float = 1.0, deadline_monotonic: float | None = None) -> bool:
         """Retain publication ownership until the publisher thread exits."""
+        if self._close_complete.is_set():
+            return True
         deadline = self._monotonic_clock() + max(0.0, timeout_seconds)
         if deadline_monotonic is not None:
             deadline = min(deadline, deadline_monotonic)
@@ -240,10 +240,12 @@ class NativePolicySnapshotPublisher(
         if not self._condition.acquire(timeout=remaining()):
             return False
         try:
-            self._acked = False
+            retired = self._retire_publisher_ack(time.monotonic() + remaining())
             self._condition.notify_all()
         finally:
             self._condition.release()
+        if not retired:
+            return False
         thread = self._thread
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=remaining())
@@ -261,6 +263,7 @@ class NativePolicySnapshotPublisher(
                 if not publishers:
                     api._PUBLISHERS.pop(api._publisher_key(self.guard_home), None)
             self._thread = None
+            self._close_complete.set()
             return True
         finally:
             api._PUBLISHER_LOCK.release()
@@ -393,34 +396,17 @@ class NativePolicySnapshotPublisher(
         self._condition.notify_all()
         self._publish_event.set()
 
-    @staticmethod
-    def _renewal_jitter_seconds(snapshot: Mapping[str, object], remaining_seconds: float) -> float:
-        digest = snapshot.get("policy_digest")
-        generation = snapshot.get("generation")
-        if not isinstance(digest, str) or not isinstance(generation, int) or remaining_seconds <= 0:
-            return 0.0
-        seed = hashlib.sha256(f"{generation}:{digest}".encode("ascii")).digest()
-        fraction = int.from_bytes(seed[:4], "big") / float(1 << 32)
-        return min(_RENEWAL_JITTER_MAX_SECONDS, remaining_seconds * 0.05) * fraction
-
     def _schedule_renewal_locked(self, snapshot: Mapping[str, object], *, renewal_due_at_ms: int | None = None) -> None:
-        if renewal_due_at_ms is not None:
-            due_in = max(0.0, renewal_due_at_ms / 1_000 - self._wall_clock())
-            self._renewal_due_monotonic = self._monotonic_clock() + due_in
-            return
-        # Compatibility with publication runtimes that omit the renewal receipt.
-        expires_at_ms = snapshot.get("expires_at_ms")
-        if not isinstance(expires_at_ms, int):
-            self._renewal_due_monotonic = self._monotonic_clock()
-            return
-        remaining_seconds = expires_at_ms / 1_000 - self._wall_clock()
-        if remaining_seconds <= 0:
-            self._renewal_due_monotonic = self._monotonic_clock()
-            return
-        lead_seconds = min(_RENEWAL_LEAD_SECONDS, max(1.0, remaining_seconds * 0.1))
-        jitter_seconds = self._renewal_jitter_seconds(snapshot, remaining_seconds)
-        due_in = max(0.0, remaining_seconds - lead_seconds - jitter_seconds)
-        self._renewal_due_monotonic = self._monotonic_clock() + due_in
+        now = self._wall_clock()
+        if renewal_due_at_ms is None:
+            # An unavailable helper leaves a short transport retry, bounded
+            # by the lifetime of the acknowledged snapshot.
+            expires_at_ms = snapshot.get("expires_at_ms")
+            expires = expires_at_ms / 1_000 if type(expires_at_ms) is int else now
+            due = min(expires, now + max(1.0, self._poll_interval_seconds))
+        else:
+            due = renewal_due_at_ms / 1_000
+        self._renewal_due_monotonic = self._monotonic_clock() + max(0.0, due - now)
 
     def is_ready(self) -> bool:
         with self._condition:

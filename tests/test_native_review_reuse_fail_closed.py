@@ -434,6 +434,35 @@ def test_claim_denies_when_the_resident_gives_no_answer(tmp_path: Path, monkeypa
     assert store.claim_approval_reuse_decision(decision, consume_local_once=True) is False
 
 
+def test_final_claim_accepts_only_the_exact_retry_deny() -> None:
+    from codex_plugin_scanner.guard.hook_review.hook_fail_closed import kept_for_retry
+
+    deny = kept_for_retry("pi")
+    replies = iter([deny, {**deny, "decision": "allow"}, kept_for_retry("hermes")])
+
+    class Store:
+        def settle_claimed_native_review_payload(self, **kwargs: object) -> dict[str, object]:
+            assert kwargs["final_review"] == {"approval_reuse_status": "accepted"}
+            return next(replies)
+
+    def finish() -> object:
+        return native_review_settle_claimed_payload(
+            Store(),
+            harness="pi",
+            payload={"tool_name": "Bash", "tool_input": {"command": "echo demo"}},
+            workspace=None,
+            identity=_IDENTITY,
+            claimed_saved_allow_hash=_IDENTITY,
+            claimed_approval_request_id="request-1",
+            spend=True,
+            final_response={"approval_reuse_status": "accepted"},
+        )
+
+    assert finish() == deny
+    assert finish() is None
+    assert finish() is None
+
+
 def test_claimed_payload_transport_leaves_identity_facts_to_rust(tmp_path: Path) -> None:
     sent: dict[str, object] = {}
 

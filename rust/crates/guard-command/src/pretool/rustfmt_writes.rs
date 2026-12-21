@@ -26,12 +26,11 @@ struct Invocation<'a> {
 
 /// `--check` and `--emit stdout` print instead of writing, and with no file
 /// operand rustfmt formats its standard input to standard output. A leading
-/// `+name` is rustup's toolchain selector, admitted only for a name rustup
-/// will not link to a local directory.
+/// `+name` can cause rustup to install a missing toolchain, even for a print.
+/// Explicit selectors stay reviewed until the selected formatter is proven installed.
 fn invocation(arguments: &[String]) -> Option<Invocation<'_>> {
     let mut targets = Vec::new();
     let mut prints = false;
-    let mut selector = false;
     let mut index = 0;
     while let Some(argument) = arguments.get(index) {
         match argument.as_str() {
@@ -52,14 +51,9 @@ fn invocation(arguments: &[String]) -> Option<Invocation<'_>> {
                     if !option_value(name, value, &mut prints) {
                         return None;
                     }
-                } else if let Some(toolchain) = argument.strip_prefix('+') {
-                    // rustup reads `+name` only as the first word, and reads
-                    // it as a toolchain even when a file of that name exists.
-                    if index != 0 || !super::rust_toolchain::official_channel(toolchain) {
-                        return None;
-                    }
-                    selector = true;
-                } else if argument.starts_with('-') {
+                } else if argument.starts_with('+') || argument.starts_with('-') {
+                    // The rustup proxy may install an explicit toolchain, so
+                    // it is not proven read-only even when its name is official.
                     return None;
                 } else {
                     targets.push(argument.as_str());
@@ -69,9 +63,7 @@ fn invocation(arguments: &[String]) -> Option<Invocation<'_>> {
         index += 1;
     }
     let writes = !prints && !targets.is_empty();
-    // A rewrite keeps the default toolchain the settings proof read.
-    (targets.len() <= MAX_TARGETS && !(writes && selector))
-        .then_some(Invocation { targets, writes })
+    (targets.len() <= MAX_TARGETS).then_some(Invocation { targets, writes })
 }
 
 fn option_value(name: &str, value: &str, prints: &mut bool) -> bool {
@@ -263,7 +255,25 @@ fn declares_out_of_line_module(source: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::declares_out_of_line_module;
+    use super::{declares_out_of_line_module, invocation};
+
+    #[test]
+    fn explicit_toolchain_selection_is_not_a_proven_read_only_invocation() {
+        for arguments in [
+            "+1.89 --emit stdout lib.rs",
+            "+stable --check lib.rs",
+            "+nightly-2026-01-05 --check lib.rs",
+            "+mytools --check lib.rs",
+            "--check +stable lib.rs",
+        ] {
+            let words: Vec<String> = arguments.split_whitespace().map(str::to_owned).collect();
+            assert!(invocation(&words).is_none(), "{arguments}");
+        }
+        for arguments in ["--check lib.rs", "--emit stdout lib.rs", "--check", "--emit stdout"] {
+            let words: Vec<String> = arguments.split_whitespace().map(str::to_owned).collect();
+            assert!(!invocation(&words).expect(arguments).writes, "{arguments}");
+        }
+    }
 
     #[test]
     fn child_module_screen() {
