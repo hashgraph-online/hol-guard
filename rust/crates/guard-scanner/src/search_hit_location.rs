@@ -28,19 +28,33 @@ const MAX_DIGITS: usize = 7;
 /// Whether `matched`, the start of which follows `preceding` on its line, is
 /// a search hit's `<path>:<line>:` prefix with the file's last component read
 /// as the key.
-pub(crate) fn is_search_hit_prefix(matched: &str, preceding: &str) -> bool {
+pub(crate) fn is_search_hit_prefix(matched: &str, preceding: &str, rest_of_line: &str) -> bool {
     let Some(separator) = matched.find([':', '=']) else {
         return false;
     };
     let (name, value) = (&matched[..separator], &matched[separator..]);
-    if name.is_empty() || name.contains(['"', '\'', '/']) || !numbers(value) {
+    // The rule's key is a bare word; a space before the separator
+    // (`token :12:`) is an assignment, not a file name.
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'))
+        || !numbers(value)
+    {
         return false;
     }
-    let path = preceding
-        .rsplit(char::is_whitespace)
-        .next()
-        .unwrap_or_default();
-    path.ends_with('/') && !path.contains(['=', ':', '"', '\'', '`'])
+    // The match ends at a quote, so text glued on after it
+    // (`token:12:'value'`) is read here, not by the rule.
+    if !rest_of_line.is_empty() && !rest_of_line.starts_with(char::is_whitespace) {
+        return false;
+    }
+    // The nearest mark behind the name must be a blank or nothing at all,
+    // so the read stops at that mark instead of walking the whole word.
+    let mark = preceding.rfind(|character: char| {
+        character.is_whitespace() || matches!(character, '=' | ':' | '"' | '\'' | '`')
+    });
+    preceding.ends_with('/')
+        && mark.is_none_or(|at| preceding[at..].starts_with(char::is_whitespace))
 }
 
 /// Whether `value` is `:<line>:` or `:<line>:<column>:`.
@@ -95,6 +109,8 @@ mod tests {
             format!("{word}:12:  class stop_source\n"),
             format!("/api/{word}:12345\n"),
             format!("/x/{word}:12:Kq7xY2mN9pL4vR8\n"),
+            format!("/x/{word}:12:'Kq7xY2mN9pL4vR8'\n"),
+            format!("/x/{word} :12:\n"),
             format!("/x/{word}:123456789:  class stop_source\n"),
             format!("/x/{word}: 12:  class stop_source\n"),
             format!("/x/{word}=12:  class stop_source\n"),

@@ -6,8 +6,6 @@ use super::*;
 use crate::contained_path_classes::TOOLCHAIN_READ;
 use std::os::unix::fs::MetadataExt;
 
-#[path = "hosted_tools.rs"]
-mod hosted_tools;
 #[path = "user_tools.rs"]
 mod user_tools;
 pub(in crate::restricted_pytest) use user_tools::{absolute_words, named_release_roots};
@@ -122,27 +120,7 @@ fn accept_entry(entry: &Path, home: Option<&Path>, workspace: &Path) -> Option<V
                 }
             }
         }
-        // The hosted image links `go` into a system directory from its tool
-        // cache; the install it points into is granted as the cache's own are.
-        for install in hosted_tools::linked_installs(
-            &canonical,
-            Path::new(hosted_tools::HOSTED_TOOL_CACHE),
-            owned_and_sealed,
-        ) {
-            if !roots.contains(&install) {
-                roots.push(install);
-            }
-        }
         return Some(roots);
-    }
-    // The hosted image's `node` and `go` installs, granted one install at a
-    // time (see `hosted_tools` for why each class of path is granted).
-    if let Some(install) = hosted_tools::install_root(
-        &canonical,
-        Path::new(hosted_tools::HOSTED_TOOL_CACHE),
-        owned_and_sealed,
-    ) {
-        return Some(vec![install]);
     }
     for home in home.into_iter().chain(host_home_directory().as_deref()) {
         for (prefix, grant_parent) in MANAGED_HOME_PREFIXES {
