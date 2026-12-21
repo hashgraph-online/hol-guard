@@ -2,7 +2,7 @@
 
 use crate::pretool_sibling_sequence_reads::{decide_stamped, space};
 
-fn run(args: &[&str], dir: &std::path::Path) {
+fn run(dir: &std::path::Path, args: &[&str]) {
     let status = std::process::Command::new("git")
         .arg("-C")
         .arg(dir)
