@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import { freeStateSnapshot } from "./fixture-states";
 import { enrollFixture, openNetwork, runtimeId } from "./network-enrollment-fixtures";
 import { PROTECTION_CHECK_IDS } from "../src/protection-health";
@@ -25,8 +26,39 @@ test("device selection and removal stay scoped when session discovery is unavail
   })).toBeVisible();
 });
 
-test("add a closed app, reload and remove without Cloud, a project or a task", async ({ page }) => {
+test("a closed app can open a private project for review without sharing files or starting a task", async ({ page }) => {
   const { calls } = await openNetwork(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  const ready = JSON.parse(readFileSync(new URL("../src/context-assistance/fixtures/intent-state.json", import.meta.url), "utf8")).native_test.ready_observation;
+  const preferences = { ...ready.preferences, features: { ...ready.preferences.features, agent_context: true, shared_agents: true },
+    storage: { ...ready.preferences.storage, mode: "sqlite" } };
+  let sharing = false;
+  let reads = 0;
+  await page.route("**/v1/context-assistance", route => route.fulfill({ json: {
+    ...ready, preferences, effective_preferences: { ...preferences, features: { ...preferences.features, shared_agents: sharing } },
+    capabilities: { shared_agents: true, private_persistence: true },
+    runtime: { ...ready.runtime, shared_compile_verified: true, persistence_compile_verified: true },
+  } }));
+  const workspace = "/projects/Design";
+  await page.route("**/v1/context-assistance/folders", route => {
+    reads++;
+    return route.fulfill({ json: {
+      schema: "guard-context-folders.v1", path: workspace, home: "/projects", parent: "/projects", name: "Design",
+      separator: "/", project: true, places: [], roots: [], entries: [], truncated: false,
+    } });
+  });
+  const scope = { workspace, app: "codex", scope_id: "selected", sources: [], policy_revision: "f".repeat(64),
+    network_context_admission: true, revoked: false, retained_contexts: 0 };
+  const grants: unknown[] = [];
+  const result = (result: unknown) => ({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result } });
+  let stale = true;
+  await page.route("**/v1/context-assistance/workspace", route => route.fulfill(result({
+    scopes: grants.length ? [stale ? { ...scope, app: "cursor" } : scope] : [],
+  })));
+  await page.route("**/v1/context-assistance/workspace-grant", route => {
+    grants.push(route.request().postDataJSON().input);
+    return route.fulfill(result(scope));
+  });
   const device = "device:" + "a".repeat(64);
   const item = { network_id: "alpha", agent_id: "local-test", state: "local", provider: "codex",
     display_name: "This device", fingerprint_prefix: "" };
@@ -37,7 +69,7 @@ test("add a closed app, reload and remove without Cloud, a project or a task", a
   } }));
   await page.route("**/v1/swarm", route => route.fulfill({ json: {
     schema: "guard-swarm-snapshot.v1", epoch: "one", observed_at_ms: 1, agents: [],
-    adapters: [{ id: "codex", label: "Codex", installed: true, launch_supported: true, detail: "" }],
+    adapters: [],
     discovery: { state: "ready", limited: false, detail: "" },
   } }));
   await page.route("**/v1/agent-network/agents", route => {
@@ -55,12 +87,36 @@ test("add a closed app, reload and remove without Cloud, a project or a task", a
   await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
   const open = page.getByRole("button", { name: "Add an agent" });
   await open.click();
+  await page.getByRole("combobox", { name: "Choose your app" }).selectOption("codex");
   const add = page.getByRole("button", { name: "Add Codex", exact: true });
   await add.click();
   await expect(page.getByText("Added here", { exact: true })).toBeVisible();
   await page.reload();
   await open.click();
-  await expect(page.getByRole("button", { name: "Set up a project for Codex" })).toBeVisible();
+  const setup = page.getByRole("button", { name: "Set up a project for Codex" });
+  await setup.click();
+  await expect(page.getByText(/Turn on “Share context/)).toBeVisible();
+  expect(reads).toBe(0);
+  sharing = true;
+  await setup.press("Enter");
+  const use = page.getByRole("button", { name: "Use this folder" });
+  await use.click();
+  await expect(page.getByText(workspace, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Cancel project setup" }).click();
+  await expect(setup).toBeFocused();
+  expect(grants).toEqual([]);
+  await setup.click();
+  await use.click();
+  await page.getByRole("button", { name: "Use project for Codex" }).click();
+  const review = page.getByRole("button", { name: /Review notes for/ });
+  const refresh = page.getByRole("button", { name: "Refresh projects" });
+  await expect(refresh).toBeVisible();
+  await expect(review).toHaveCount(0);
+  stale = false;
+  await refresh.click();
+  await expect(review).toBeFocused();
+  expect(grants).toEqual([{ action: "grant", app: "codex", workspace, sources: [] }]);
+  await expect(page).toHaveURL(/clusters\/alpha/);
   await page.getByRole("button", { name: "Remove from Cluster" }).click();
   await expect(add).toBeEnabled();
   expect(added).toBe(false);
