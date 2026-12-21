@@ -87,8 +87,18 @@ fn an_interpreter_runs_only_its_script_and_a_syntax_check_runs_nothing() {
         "python3 -W ignore setup-tool.pkg",
         "bash -o pipefail setup-tool.pkg",
         "node -r ./setup-tool.pkg other.cjs",
+        "node --require=./setup-tool.pkg other.cjs",
+        "node -e 0 -r ./setup-tool.pkg",
+        "node --check -r ./setup-tool.pkg other.cjs",
     ] {
         assert!(found(&home, &work, command).is_some(), "{command}");
+    }
+    // A Ruby syntax check runs no preload, and -C moves where Ruby reads a relative name.
+    for command in [
+        "ruby -r ./setup-tool.pkg -c main.rb",
+        "ruby -r ./setup-tool.pkg -C elsewhere main.rb",
+    ] {
+        assert_eq!(found(&home, &work, command), None, "{command}");
     }
 }
 

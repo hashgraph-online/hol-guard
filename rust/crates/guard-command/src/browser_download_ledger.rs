@@ -45,6 +45,10 @@ struct Interpreter {
     preloads: &'static [&'static str],
     /// Whether `+` starts an option, as it does for a shell.
     plus_options: bool,
+    /// Options that only check the script, so preloads do not run either.
+    checks_only: &'static [&'static str],
+    /// The option that moves the interpreter to another folder before it reads its files.
+    changes_folder: Option<&'static str>,
 }
 
 const INTERPRETERS: &[Interpreter] = &[
@@ -54,6 +58,8 @@ const INTERPRETERS: &[Interpreter] = &[
         takes_value: &["-o", "+o", "-O", "+O", "--rcfile", "--init-file"],
         preloads: &[],
         plus_options: true,
+        checks_only: &[],
+        changes_folder: None,
     },
     Interpreter {
         names: &["python", "python3"],
@@ -61,6 +67,8 @@ const INTERPRETERS: &[Interpreter] = &[
         takes_value: &["-W", "-X", "--check-hash-based-pycs"],
         preloads: &[],
         plus_options: false,
+        checks_only: &[],
+        changes_folder: None,
     },
     Interpreter {
         names: &["node"],
@@ -68,6 +76,8 @@ const INTERPRETERS: &[Interpreter] = &[
         takes_value: &["--input-type", "-C", "--conditions"],
         preloads: &["-r", "--require", "--import", "--loader"],
         plus_options: false,
+        checks_only: &[],
+        changes_folder: None,
     },
     // `-n` and `-p` run the script in a loop over its input, so they are not listed here.
     Interpreter {
@@ -76,6 +86,8 @@ const INTERPRETERS: &[Interpreter] = &[
         takes_value: &["-I", "-M", "-m"],
         preloads: &[],
         plus_options: false,
+        checks_only: &[],
+        changes_folder: None,
     },
     Interpreter {
         names: &["ruby"],
@@ -83,6 +95,8 @@ const INTERPRETERS: &[Interpreter] = &[
         takes_value: &["-I", "-C", "-E", "-F"],
         preloads: &["-r"],
         plus_options: false,
+        checks_only: &["-c"],
+        changes_folder: Some("-C"),
     },
 ];
 
@@ -234,29 +248,65 @@ fn operands(segment: &CommandSegment) -> Vec<&str> {
         .iter()
         .find(|interpreter| interpreter.names.contains(&program))
     {
-        while let Some(word) = arguments.next() {
-            if interpreter.no_script.contains(&word) {
-                break;
-            }
-            if interpreter.takes_value.contains(&word) {
-                arguments.next();
-                continue;
-            }
-            if interpreter.preloads.contains(&word) {
-                words.extend(arguments.next());
-                continue;
-            }
-            if word == "--" {
-                words.extend(arguments.next());
-                break;
-            }
-            if !word.starts_with('-') && !(interpreter.plus_options && word.starts_with('+')) {
-                words.push(word);
-                break;
-            }
-        }
+        words.extend(interpreted(interpreter, arguments));
     }
     words
+}
+
+/// The files an interpreter runs: its preloads and its script. After inline code only preloads
+/// are read; a syntax check runs neither. Once the interpreter moves to another folder, a
+/// relative name is not one the shell would find, so only absolute names are kept.
+fn interpreted<'a>(
+    interpreter: &Interpreter,
+    mut arguments: impl Iterator<Item = &'a str>,
+) -> Vec<&'a str> {
+    let mut found = Vec::new();
+    let (mut inline, mut checking, mut moved) = (false, false, false);
+    while let Some(word) = arguments.next() {
+        let (flag, attached) = match word.split_once('=') {
+            Some((flag, value)) if word.starts_with("--") => (flag, Some(value)),
+            _ => (word, None),
+        };
+        if interpreter.preloads.contains(&flag) {
+            found.extend(attached.or_else(|| arguments.next()));
+            continue;
+        }
+        if let Some(option) = interpreter.changes_folder {
+            if word.starts_with(option) {
+                moved = true;
+                if word == option {
+                    arguments.next();
+                }
+                continue;
+            }
+        }
+        if interpreter.checks_only.contains(&word) {
+            checking = true;
+        }
+        if inline || interpreter.no_script.contains(&word) {
+            inline = true;
+            continue;
+        }
+        if interpreter.takes_value.contains(&word) {
+            arguments.next();
+            continue;
+        }
+        if word == "--" {
+            found.extend(arguments.next());
+            break;
+        }
+        if !word.starts_with('-') && !(interpreter.plus_options && word.starts_with('+')) {
+            found.push(word);
+            break;
+        }
+    }
+    if checking {
+        return Vec::new();
+    }
+    if moved {
+        found.retain(|word| Path::new(word).is_absolute());
+    }
+    found
 }
 
 /// The first recorded download a command runs or opens. The folder a relative name is read from
