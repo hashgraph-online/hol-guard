@@ -232,3 +232,20 @@ fn the_strictest_piece_floor_holds_for_the_script() {
         Some("require-reapproval")
     );
 }
+
+#[test]
+fn a_piece_check_that_fails_leaves_the_script_held_for_review() {
+    let controls = controls(serde_json::json!([]), false);
+    let result = crate::pretool::evaluate_pre_tool_envelope_with_extensions(
+        "zcode",
+        "PreToolUse",
+        &serde_json::json!({"tool_name": "Bash", "tool_input": {
+            "command": "npm install lodash > install.log && rm -f important.txt"
+        }}),
+        Some(&controls),
+        None,
+    );
+    let extensions = result.command_extensions.expect("extension evaluation");
+    assert_eq!(extensions.evaluation_error, None);
+    assert_ne!(result.minimum_action, "allow");
+}

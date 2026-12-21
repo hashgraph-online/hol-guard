@@ -25,9 +25,11 @@ impl CompiledNativeCommandControls {
     /// The observations the extension rules record for each top-level command
     /// of `command`, or none when the text holds a single command or cannot be
     /// split plainly. A piece whose check fails or runs out of time ends the
-    /// read with that failure recorded beside the matches already made, so
-    /// the card reports a check that did not finish and loses no rule. The
-    /// strictest floor a piece takes comes back beside the matches.
+    /// read and keeps the matches already made. Its failure is not recorded:
+    /// the floor of the whole text already holds the script, and a piece
+    /// check is only extra evidence, so it never turns a held script into a
+    /// check that could not run. The strictest floor a piece takes comes
+    /// back beside the matches.
     pub(super) fn piece_observations(
         &self,
         command: &CanonicalCommandV1,
@@ -51,19 +53,18 @@ impl CompiledNativeCommandControls {
                 continue;
             };
             match self.observe_command(&model, deadline, context, environment) {
-                Ok((observed, piece_floor)) => {
+                Ok((mut observed, piece_floor)) => {
+                    let failed = observed.evaluation_error.take().is_some();
                     merge(&mut batch, observed);
                     floor = stronger(floor, piece_floor);
+                    if failed {
+                        break;
+                    }
                 }
                 // A piece this evaluator does not model, and that no floor
                 // bounds, leaves the floor of the whole text to decide.
                 Err(error) if super::UNMODELED_ERRORS.contains(&error) => {}
-                Err(error) => {
-                    batch
-                        .evaluation_error
-                        .get_or_insert_with(|| error.to_owned());
-                    break;
-                }
+                Err(_) => break,
             }
         }
         (batch, floor)
