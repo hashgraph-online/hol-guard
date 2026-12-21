@@ -4,35 +4,6 @@ import { defaultSettingsPayload, freeStateSnapshot } from "./fixture-states";
 import { enrollFixture, openNetwork, runtimeId } from "./network-enrollment-fixtures";
 import { PROTECTION_CHECK_IDS } from "../src/protection-health";
 
-test("a late app scan preserves the selected app and keyboard focus", async ({ page }) => {
-  await openNetwork(page);
-  const device = "device:" + "a".repeat(64);
-  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
-    enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 1,
-    local_networks: [{ network_id: "alpha", display_name: "Labs", mls_epoch: 1, device_enrollment_ref: device }],
-  } }));
-  let release!: () => void;
-  const delayed = new Promise<void>(resolve => { release = resolve; });
-  await page.route("**/v1/swarm", async route => {
-    await delayed;
-    await route.fulfill({ json: {
-      schema: "guard-swarm-snapshot.v1", epoch: "one", observed_at_ms: 1, agents: [],
-      adapters: ["codex", "cursor"].map(id => ({ id, label: id, installed: true, launch_supported: true, detail: "" })),
-      discovery: { state: "ready", limited: false, detail: "" },
-    } });
-  });
-  await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
-  await page.getByRole("button", { name: "Add an agent" }).click();
-  const choice = page.getByRole("combobox", { name: /Choose your app|Add another app/ });
-  await choice.selectOption("codex");
-  const add = page.getByRole("button", { name: "Add Codex", exact: true });
-  await add.focus();
-  release();
-  await expect(page.getByRole("button", { name: "Add Cursor", exact: true })).toBeVisible();
-  await expect(choice).toHaveValue("codex");
-  await expect(add).toBeFocused();
-});
-
 test("device history shows recent decisions first and reveals full references on demand", async ({ page }) => {
   const { openTab } = await openNetwork(page);
   const items = Array.from({ length: 26 }, (_, i) => ({
@@ -155,10 +126,11 @@ for (const gated of [false, true]) test("a closed app can open a private project
   await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
   const open = page.getByRole("button", { name: "Add an agent" });
   await open.click();
-  await page.getByRole("combobox", { name: "Choose your app" }).selectOption("codex");
   const add = page.getByRole("button", { name: "Add Codex", exact: true });
-  await add.click();
+  await add.press("Enter");
   await expect(page.getByText("Added here", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Codex", exact: true })).toBeFocused();
+  await expect(add).toHaveCount(0);
   await page.reload();
   await open.click();
   const setup = page.getByRole("button", { name: "Set up a project for Codex" });

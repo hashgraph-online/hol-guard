@@ -21,11 +21,14 @@
 //! to a site the session has not opened waits for a review. A form sent to another site acts on
 //! that site, so it is decided as an action there, and a site that may only be read never covers it.
 
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use guard_browser_relay::command::{CommandFacts, RelayDecider, RelayDecision};
+use guard_browser_relay::downloads::Download;
 use guard_browser_relay::page_gate::PageLoad;
 use guard_browser_relay::targets::origin;
+use guard_command::browser_download_ledger::DownloadRecord;
 use guard_command::browser_guard_origin::is_guard_origin;
 use guard_command::browser_relay_action::{
     relay_action, relay_verdict, RelayCommand, RelayContext, RelayVerdict, RELAY_TOOL,
@@ -51,6 +54,8 @@ const NO_CALL: &str =
 
 /// The hold reason for a page load before the driver listed the tool that opens pages.
 const NO_TOOLS: &str = "Guard has not seen this browser driver's tools yet";
+/// A downloaded file whose content contradicts its name, such as a program named as a document.
+const MISMATCH: &str = "The downloaded file's content does not match its name, so Guard deleted it";
 
 /// Decides relayed commands through a relay authority.
 pub(crate) struct AuthorityDecider<A> {
@@ -66,6 +71,8 @@ pub(crate) struct AuthorityDecider<A> {
     calls: Option<CallLedger>,
     /// Guard started the browser: its page loads are decided on the driver's own server.
     pages: Option<PageLoads<A>>,
+    /// The Guard home whose download ledger records each file handed to the driver (BPN-T063).
+    download_ledger: Option<PathBuf>,
 }
 
 impl<A: RelayAuthority> AuthorityDecider<A> {
@@ -84,12 +91,20 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
             covered: false,
             calls: None,
             pages: None,
+            download_ledger: None,
         }
     }
 
     /// Decides page loads through `pages`.
     pub(crate) fn page_loads(mut self, pages: PageLoads<A>) -> Self {
         self.pages = Some(pages);
+        self
+    }
+
+    /// Record each download handed to the driver in `guard_home`'s ledger, so a later shell card
+    /// says where the file came from.
+    pub(crate) fn recording_downloads(mut self, guard_home: PathBuf) -> Self {
+        self.download_ledger = Some(guard_home);
         self
     }
 
@@ -170,12 +185,16 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
     /// Decides a command as a call of the protocol relay's own tool. `form` is the HTTP method of
     /// a page load that sends a form to another site.
     fn ask_protocol(&mut self, facts: &CommandFacts, form: Option<&str>) -> RelayDecision {
+        self.ask_call(facts, call_params(facts, form))
+    }
+
+    fn ask_call(&mut self, facts: &CommandFacts, call: Map<String, Value>) -> RelayDecision {
         self.next_id += 1;
         ask(
             &mut self.authority,
             &self.catalog,
             self.next_id,
-            call_params(facts, form),
+            call,
             page_report(page_before(facts), &facts.script_hashes),
             page_after(facts),
         )
@@ -319,6 +338,47 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
         }
         decision
     }
+
+    /// BPN-T062: a held download is asked about as the download command on its source site, so
+    /// Always allow covers that kind of file from that site and no temporary grant covers any.
+    fn download(&mut self, download: &Download) -> RelayDecision {
+        if download.mismatch {
+            return hold(MISMATCH);
+        }
+        let facts = crate::browser_relay_download::download_facts(download);
+        if let Some(reason) = self.guard_page(&facts) {
+            return hold(&reason);
+        }
+        // The card names the kind of file. Its name and size stay off the call: the approval
+        // binds the call, and Always allow covers one kind of file from one site.
+        let mut call = call_params(&facts, None);
+        let params = call
+            .get_mut("arguments")
+            .and_then(|arguments| arguments.get_mut("params"))
+            .and_then(Value::as_object_mut);
+        if let Some(params) = params {
+            let kind = download.kind.label().to_owned();
+            params.insert("kind".to_owned(), Value::String(kind));
+        }
+        self.ask_call(&facts, call)
+    }
+
+    fn downloaded(&mut self, download: &Download, path: &Path) {
+        let Some(guard_home) = self.download_ledger.as_deref() else {
+            return;
+        };
+        let record = DownloadRecord {
+            path: path.to_path_buf(),
+            name: download.name.clone(),
+            site: download.site.clone(),
+            kind: download.kind.label().to_owned(),
+            size: download.size,
+            by_name: false,
+        };
+        // The ledger only adds a line to a later shell card; a write that fails leaves the
+        // download as it is.
+        let _ = guard_command::browser_download_ledger::record(guard_home, &record);
+    }
 }
 
 impl<A: RelayAuthority> AuthorityDecider<A> {
@@ -416,6 +476,9 @@ fn ask<A: RelayAuthority>(
 #[cfg(test)]
 #[path = "browser_relay_decider_call_tests.rs"]
 mod call_tests;
+#[cfg(test)]
+#[path = "browser_relay_decider_download_tests.rs"]
+mod download_tests;
 #[cfg(test)]
 #[path = "browser_relay_decider_page_tests.rs"]
 mod page_tests;

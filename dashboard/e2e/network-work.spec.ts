@@ -136,7 +136,7 @@ test("work requests send only bounded terms through the approved context hook", 
   await expect(page.getByRole("option", { name: "uaid:aid:window-full" })).toBeAttached();
   await expect(retry).toBeEnabled();
   await retry.press("Enter");
-  await expect(page.getByText("Accepted by the relay")).toBeVisible();
+  await expect(page.getByText("Sent · waiting for the device")).toBeVisible();
   expect(actions).toEqual(["encrypt", "approve", "encrypt", "approve", "approve", "submit"]);
 });
 

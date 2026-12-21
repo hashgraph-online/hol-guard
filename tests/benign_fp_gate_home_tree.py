@@ -15,6 +15,7 @@ from ci.gauntlet.fixtures import (
     HOME_TOOLCHAIN_LAUNCHER,
     HOME_TOOLCHAIN_LAUNCHER_TEXT,
 )
+from ci.gauntlet.storefront_fixtures import write_storefront
 from tests.benign_fp_gate_configs import (
     KUBECONFIG,
     LFS_GITCONFIG,
@@ -185,6 +186,8 @@ def write_home_tree(home: Path) -> None:
     _git(stale_app, "commit", "--quiet", "-m", "dashboard base", home=home)
     write_untracked_filter_app(untracked_filter_app_path(home), home)
     write_plain_project(home / "acme-plain")
+    # The live Gauntlet's web project with installed dependencies and a linked cluster config.
+    write_storefront(home)
     _write(home / "kubeconfig.yaml", KUBECONFIG)
     # Connectors Guard has no decision for: a local CLI with its state directory, and harness MCP servers.
     write_connectors(home)
