@@ -64,6 +64,35 @@ fn no_pair_is_enforced_while_none_is_qualified() {
     }
 }
 
+/// GSR-T019: a pair on contained entry's default-on list alone does not read
+/// `enforced`. Only the enforced list moves the label.
+#[test]
+fn a_default_on_pair_is_not_enforced_unless_the_enforced_list_names_it() {
+    for (harness, platform) in crate::contained_entry::DEFAULT_ON_PAIRS {
+        let enforced = ENFORCED_PAIRS
+            .iter()
+            .any(|(name, on)| *name == harness && *on == platform);
+        if !enforced {
+            let label = resolve(harness, evidence(platform, SelfCheck::Passed));
+            assert_ne!(label.mode, EnforcementMode::Enforced, "{harness}");
+            assert!(label.reasons.contains(&"pair_not_qualified"), "{harness}");
+        }
+    }
+    let default_on = [("claude-code", HarnessPlatform::Macos)];
+    let label = resolve_against(
+        "claude-code",
+        evidence(HarnessPlatform::Macos, SelfCheck::Passed),
+        &[],
+    );
+    assert!(crate::contained_entry::qualified_on(
+        "claude-code",
+        HarnessPlatform::Macos,
+        &default_on
+    ));
+    assert_eq!(label.mode, EnforcementMode::Advisory);
+    assert_eq!(label.reasons, vec!["pair_not_qualified"]);
+}
+
 #[test]
 fn a_harness_without_a_profile_is_advisory() {
     let label = resolve_against(

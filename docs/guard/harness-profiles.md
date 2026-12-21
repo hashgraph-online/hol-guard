@@ -42,7 +42,7 @@ health report both call it, so they cannot disagree.
 - **enforced**: the profile lists the platform and a direct delivery route,
   Guard's box runs on the host, the box self-check for the harness passed,
   the harness's own sandbox has a known switch, and the pair is in
-  `QUALIFIED_PAIRS`.
+  `ENFORCED_PAIRS`.
 - **harness-contained**: Guard's box cannot run, and the harness's own
   sandbox is in force and verified.
 - **advisory**: anything else. The review model applies as before.
@@ -52,7 +52,9 @@ Every reason a pair is not enforced comes back as a stable code:
 `harness_sandbox_switch_unknown`, `box_unavailable`, `box_self_check_failed`,
 `box_self_check_unrun` and `pair_not_qualified`.
 
-`QUALIFIED_PAIRS` is empty. A pair joins it only after its conformance run
+`ENFORCED_PAIRS` is empty. It is not contained entry's default-on list
+(`DEFAULT_ON_PAIRS`): a pair on by default reads `advisory` with `pair_not_qualified`
+until it is listed here as well. A pair joins it only after its conformance run
 passes: the escape suite, the compatibility corpus under the box-induced
 failure target, and its live Gauntlet lane in enforced mode. The live-coverage
 gaps the Gauntlet README names (GSB-T176) are open for every pair today, so

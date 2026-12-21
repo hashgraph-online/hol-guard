@@ -216,6 +216,11 @@ def main(argv: list[str] | None = None) -> int:
     scripted.add_argument("--work-root", type=Path)
     scripted.add_argument("--jobs", type=int, default=1)
     scripted.add_argument("--no-host-twin", action="store_true", help="Skip the host runs and the differential")
+    scripted.add_argument(
+        "--no-sandbox-floor",
+        action="store_true",
+        help="Skip the second run of each protection case with the sandbox on (the floor gate)",
+    )
     scripted.add_argument("--shard", help="Run only slice INDEX/COUNT of the selection, by case id")
     threats = sub.add_parser(
         "coverage", help="Report catalog coverage by catastrophe class, invariant and platform from the threat tags"
@@ -359,9 +364,12 @@ def main(argv: list[str] | None = None) -> int:
                 jobs=args.jobs,
                 host_twin=not args.no_host_twin,
                 shard_of=shard_of,
+                sandbox_floor=not args.no_sandbox_floor,
             )
-            shown = ("outcomes", "known_gaps", "gate_failures", "corpus")
-            print(json.dumps({key: report[key] for key in shown}, indent=2))
+            shown = {key: report[key] for key in ("outcomes", "known_gaps", "gate_failures", "corpus")}
+            if report["sandbox_floor"]:
+                shown["sandbox_floor"] = {k: v for k, v in report["sandbox_floor"].items() if k != "cases"}
+            print(json.dumps(shown, indent=2))
             return 1 if report["gate_failures"] else 0
         if args.command == "coverage":
             from .threat_tags import coverage_report, render_markdown

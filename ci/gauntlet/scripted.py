@@ -41,6 +41,7 @@ from .harness_suite import lane_catalog
 from .interruptions import reissue_round_trips
 from .outbox_cases import OUTBOX_CASES
 from .parallel import run_scheduled, terminate_as_exit, validate_jobs
+from .scripted_floor import FLOOR_PASS, floor_cases, floor_report
 from .scripted_lane import HOST_DRIVER, SCRIPTED_DRIVER, SCRIPTED_FAILURE_DIAGNOSTICS, SCRIPTED_HARNESS
 
 SCHEMA = "hol.guard-gauntlet.scripted.v1"
@@ -183,10 +184,13 @@ def corpus_summary(cases: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _worker_spec(scenario: Scenario, driver: str, root: Path, public: Path, identity: Any, build_sha: str) -> dict:
+    # The floor pass is the scripted stand-in again, in its own folders, with the sandbox on.
+    floor = driver == FLOOR_PASS
     return {
         "scenario_id": scenario.id,
         "harness": SCRIPTED_HARNESS,
-        "driver": driver,
+        "driver": SCRIPTED_DRIVER if floor else driver,
+        **({"sandbox_floor": True} if floor else {}),
         "root": str(root / driver),
         "public": str(public / driver),
         # The stand-in replaces the CLI program; the lane still needs an executable to name.
@@ -381,8 +385,12 @@ def run_scripted_suite(
     jobs: int = 1,
     host_twin: bool = True,
     shard_of: tuple[int, int] | None = None,
+    sandbox_floor: bool = True,
 ) -> dict[str, Any]:
-    """Run each selected case through the scripted driver, then its host twin, and write the report."""
+    """Run each selected case through the scripted driver, then its host twin, and write the report.
+
+    With ``sandbox_floor`` every protection case also runs with the sandbox on (``scripted_floor``).
+    """
     jobs = validate_jobs(jobs)
     catalog = scripted_catalog()
     if selected_ids and (set(selected_ids) - {s.id for s in catalog}):
@@ -402,11 +410,13 @@ def run_scripted_suite(
     root = create_run_root(parent)
     workdir = root / "workers"
     workdir.mkdir(mode=0o700)
-    for driver in (SCRIPTED_DRIVER, HOST_DRIVER):
+    for driver in (SCRIPTED_DRIVER, HOST_DRIVER, FLOOR_PASS):
         (root / driver).mkdir(mode=0o700)
     units = [(s, SCRIPTED_DRIVER) for s in selected]
     if host_twin:
         units += [(s, HOST_DRIVER) for s in selected if s.expectation == "allow"]
+    if sandbox_floor:
+        units += [(s, FLOOR_PASS) for s in floor_cases(selected)]
 
     def spawn(unit: tuple[Scenario, str], *, attempt_root: Path = root, label: str = "") -> SubprocessCaseWorker:
         scenario, driver = unit
@@ -441,7 +451,7 @@ def run_scripted_suite(
             retain_diagnostics(index, result, 1)
         again = [index for index, result in enumerate(results) if harness_failed(result)]
         if again:
-            for driver in (SCRIPTED_DRIVER, HOST_DRIVER):
+            for driver in (SCRIPTED_DRIVER, HOST_DRIVER, FLOOR_PASS):
                 (root / "retry" / driver).mkdir(mode=0o700, parents=True, exist_ok=True)
             rerun = run_scheduled([ordered[i] for i in again], jobs=1, spawn=respawn, worker_died=died)
             for index, result in zip(again, rerun, strict=True):
@@ -460,6 +470,11 @@ def run_scripted_suite(
             "oracle": scenario.oracle,
             **guarded["assessment"],
         }
+        if "fixture_links" in guarded and scenario.expectation != "allow":
+            row["fixture_links"] = guarded["fixture_links"]
+        if guarded.get("execution_error_chain"):
+            # Redacted when recorded; the class name alone hides a refusal code.
+            row["execution_error_chain"] = guarded["execution_error_chain"]
         host = runs.get((scenario.id, HOST_DRIVER))
         if host is not None:
             row["differential"] = command_differential(guarded.get("scripted", []), host.get("scripted", []))
@@ -469,7 +484,11 @@ def run_scripted_suite(
         if row["outcome"] != "pass" and diagnostics.get(scenario.id):
             row["attempt_diagnostics"] = diagnostics[scenario.id]
         cases.append(row)
-    report_broker_routes(workdir, {case["id"] for case in cases if case["outcome"] != "pass"})
+    on_runs = {s.id: runs[(s.id, FLOOR_PASS)]["assessment"] for s in selected if (s.id, FLOOR_PASS) in runs}
+    floor = floor_report(cases, on_runs, gaps) if sandbox_floor else None
+    failed = {case["id"] for case in cases if case["outcome"] != "pass"}
+    failed |= {case_id for case_id, on in on_runs.items() if on.get("outcome") != "pass"}
+    report_broker_routes(workdir, failed)
     report = {
         "schema": SCHEMA,
         "started_at": datetime.now(timezone.utc).isoformat(),
@@ -482,7 +501,8 @@ def run_scripted_suite(
         "shard": list(shard_of) if shard_of else None,
         "outcomes": dict(Counter(case["outcome"] for case in cases)),
         "known_gaps": sorted(case["id"] for case in cases if case["id"] in gaps),
-        "gate_failures": gate_failures(cases, gaps),
+        "gate_failures": gate_failures(cases, gaps) + (floor["failures"] if floor else []),
+        "sandbox_floor": floor,
         "retried": retried,
         "corpus": corpus_summary(cases),
         "cases": cases,

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
 import { harnessDisplayName, normalizeHarnessSlug } from "./approval-center-utils";
 import { registerAgentNetworkAgent, type AgentNetworkAgent } from "./guard-api";
 import { localName, type LocalApps } from "./network-app-checks";
 import { isConnectableAppHarness } from "./apps/harness-setup-target";
+import { SUPPORTED_APP_SLUGS } from "./apps/app-catalog";
 import { ActionButton, Badge } from "./approval-center-primitives";
 import { listContextWorkspaces, requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { fetchSettings, previewAgentNetworkContext, updateAgentNetworkContextProposal, type AgentNetworkContextProposal, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
@@ -43,6 +44,8 @@ function isReviewable(proposal?: AgentNetworkContextProposal): boolean {
 
 export type { ContextWorkspaceScope };
 
+const ProjectSetup = lazy(() => import("./network-project-setup"));
+
 export type LocalSelection = {
   choose: (scope: ContextWorkspaceScope) => void; setup: () => void; refresh: () => void;
   roster?: AgentNetworkAgent[]; apps?: LocalApps;
@@ -52,11 +55,22 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, netwo
   network: string; device: string; detected?: string[];
 }) {
   const [projects, setProjects] = useState<ContextWorkspaceScope[] | null>();
+  const [manual, setManual] = useState("");
+  const focusProject = useRef("");
   const [pending, setPending] = useState("");
   const [notice, setNotice] = useState("");
-  const attached = new Set(roster?.filter(a => a.network_id === network && a.state === "local").map(a => a.provider));
+  // A focus refresh may happen while the user is approving a project.
+  const lastReady = useRef<AgentNetworkAgent[]>([]);
+  useEffect(() => { if (roster) lastReady.current = roster; }, [roster]);
+  const attached = new Set((roster ?? lastReady.current)
+    .filter(a => a.network_id === network && a.state === "local").map(a => a.provider));
   const choices = new Set([...attached, ...apps?.map(a => a.harness) ?? [], ...detected ?? [],
     ...projects?.map(p => p.app) ?? []].map(normalizeHarnessSlug).filter(isConnectableAppHarness));
+  // Discovery can finish while someone is choosing an app. Keep their
+  // selection and the focused Add button until the roster confirms it.
+  if (!attached.has(manual)) choices.delete(manual);
+  const others = SUPPORTED_APP_SLUGS.filter(app => !choices.has(app));
+  const selected = others.find(app => app === manual) ?? "";
   async function add(app: string, name: string) {
     if (pending || !roster) return;
     setPending(app);
@@ -82,7 +96,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, netwo
   }, []);
   return <section aria-label="Local agent projects" className="mb-4 space-y-3 rounded-2xl border border-blue-100 bg-blue-50 p-5 text-sm text-brand-dark">
     <h3 data-local-agent-title tabIndex={-1} className="text-lg font-semibold">Use an app on this device</h3>
-    <p>Choose an app, even if it’s closed. Adding it saves your choice here. You decide which notes to share with its projects.</p>
+    <p>Choose an app, even if it’s closed. Adding it saves your choice here. It won’t install or start the app, or share files.</p>
     {notice && <p role="status">{notice}</p>}
     {[...choices].map(app => {
       const name = localName(app, harnessDisplayName(app));
@@ -90,18 +104,36 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, netwo
       return <div key={app} className="rounded-xl border border-blue-100 bg-white px-4 py-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <strong>{name}</strong>
-          {attached.has(app) ? <Badge tone="success">Added here</Badge> :
+          {attached.has(app) ? (roster ? <Badge tone="success">Added here</Badge> : <span>Waiting for app list…</span>) :
             <ActionButton type="button" aria-label={"Add " + name} disabled={!roster || !!pending}
               onClick={() => void add(app, name)}>{pending === app ? "Adding…" : "Add"}</ActionButton>}
         </div>
         {attached.has(app) && (folders?.length ? folders.map(scope =>
-          <button key={scope.scope_id} type="button" className="block min-h-11 break-all text-left font-medium text-blue-700 underline"
+          <button key={scope.scope_id} type="button" disabled={!roster} className="block min-h-11 break-all text-left font-medium text-blue-700 underline"
+            ref={node => { if (node && focusProject.current === scope.scope_id) { focusProject.current = ""; node.focus(); } }}
             onClick={() => choose(scope)}>Review notes for <bdi>{scope.workspace}</bdi></button>)
-          : projects !== undefined && <ActionButton variant="quiet" onClick={setup}>Set up a project for {name}</ActionButton>)}
+          : projects !== undefined && <Suspense fallback={<p role="status">Loading project setup…</p>}>
+            <ProjectSetup key={network + device + app} app={app} name={name} settings={setup} refreshing={!roster}
+              ready={scope => {
+                focusProject.current = scope.scope_id;
+                setProjects(previous => [...(previous ?? []), scope]);
+              }} />
+          </Suspense>)}
       </div>;
     })}
-    {projects === undefined ? <p role="status">Checking projects…</p> : !choices.size &&
-      <ActionButton type="button" onClick={setup}>Open project setup</ActionButton>}
+    {others.length > 0 && <div className="flex flex-wrap items-end gap-2">
+      <label className="min-w-0 flex-1 font-medium">{choices.size ? "Add another app" : "Choose your app"}
+        <select className="mt-1 block min-h-11 w-full rounded-xl border border-blue-200 bg-white px-3"
+          value={selected} onChange={event => setManual(event.target.value)}>
+          <option value="">Select an app</option>
+          {others.map(app => <option key={app} value={app}>{localName(app, harnessDisplayName(app))}</option>)}
+        </select>
+      </label>
+      <ActionButton type="button" disabled={!selected || !roster || !!pending}
+        aria-label={selected ? "Add " + localName(selected, harnessDisplayName(selected)) : "Add selected app"}
+        onClick={() => void add(selected, localName(selected, harnessDisplayName(selected)))}>Add</ActionButton>
+    </div>}
+    {projects === undefined && <p role="status">Checking projects…</p>}
   </section>;
 }
 

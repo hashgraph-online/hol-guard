@@ -103761,6 +103761,30 @@
       "page": "docs-article"
     },
     {
+      "id": "neg-browser-playwright-tabs-new-address",
+      "server": "playwright",
+      "tool": "browser_tabs",
+      "arguments": {
+        "action": "new",
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-tabs-new-address-site-grant",
+      "server": "playwright",
+      "tool": "browser_tabs",
+      "arguments": {
+        "action": "new",
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-playwright-resize",
       "server": "playwright",
       "tool": "browser_resize",
@@ -107010,6 +107034,20 @@
         "method": "Page.navigate",
         "params": {
           "url": "https://docs.example.test/guide/configuration"
+        }
+      },
+      "expect": "block",
+      "state": "none"
+    },
+    {
+      "id": "browser-relay-cross-site-form",
+      "server": "hol-guard-cdp-relay",
+      "tool": "protocol",
+      "arguments": {
+        "method": "Page.navigate",
+        "params": {
+          "url": "https://forms.example.test/submit",
+          "method": "POST"
         }
       },
       "expect": "block",
