@@ -64,7 +64,7 @@ def build_presentation(result: ScanResult) -> bridge_api.CoveragePresentation | 
             bounded_input=True,
         )
     except (OSError, ValueError, RuntimeError, TypeError):
-        return _hostless_presentation(detected) if hostless_only else None
+        return _static_presentation(detected, hostless, unavailable=not hostless_only)
     if not selected and reply is None:
         bridge = bridge_api._build_guard_coverage_bridge_compat(result)
         if bridge is None:
@@ -72,20 +72,32 @@ def build_presentation(result: ScanResult) -> bridge_api.CoveragePresentation | 
         return bridge_api.CoveragePresentation(
             bridge, bridge_api.guard_coverage_markdown_lines(bridge), bridge_api.guard_coverage_text_lines(bridge)
         )
+    # A complete, bound null answer is an ordinary no-claims result. Unlike
+    # a refusal or malformed reply it does not mean projection was unavailable.
+    if not hostless and reply == {"schema": bridge_api._REPORT_SCHEMA, "report": None}:
+        return None
     presentation = _validated_report(reply, detected, selections, hostless)
-    if presentation is None and hostless_only:
-        return _hostless_presentation(detected)
+    if presentation is None:
+        return _static_presentation(detected, hostless, unavailable=not hostless_only)
     return presentation
 
 
-def _hostless_presentation(detected: list[str]) -> bridge_api.CoveragePresentation:
-    # No host claim needs native authority on a purely portable package. Keep
-    # only the static setup guidance, never a partially validated native reply.
+_UNAVAILABLE = "Guard coverage for the detected host(s) is unavailable; no host-coverage claims were returned."
+
+
+def _static_presentation(
+    detected: list[str], hostless: bool, *, unavailable: bool
+) -> bridge_api.CoveragePresentation:
+    # Purely portable packages need only static setup guidance. On a selected
+    # host projection failure preserve that context but never invent a claim.
+    boundary = bridge_api._coverage_boundary(hostless)
+    if unavailable:
+        boundary = f"{_UNAVAILABLE} {boundary}"
     bridge: dict[str, object] = {
         "schemaVersion": bridge_api.GUARD_COVERAGE_BRIDGE_SCHEMA,
         "detectedSurfaces": detected,
         "harnesses": [],
-        "boundary": bridge_api._coverage_boundary(True),
+        "boundary": boundary,
         "coverageUrl": bridge_api.GUARD_CLAIMS_URL,
         "installUrl": bridge_api.GUARD_INSTALL_URL,
     }

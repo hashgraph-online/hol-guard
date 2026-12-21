@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from codex_plugin_scanner import guard_coverage_bridge as coverage
 from codex_plugin_scanner.action_runner import main
@@ -71,9 +72,19 @@ def test_action_reuses_selected_coverage_result(
     summary = summary_path.read_text()
     output = report_path.read_text()
     payload = json.loads(json_path.read_text())
-    assert payload.get("guardCoverage") == (expected if available else None)
-    assert ("## Guard coverage context" in summary) == available
-    if output_format == "json":
-        assert json.loads(output).get("guardCoverage") == (expected if available else None)
+    actual = payload["guardCoverage"]
+    if available:
+        assert actual == expected
     else:
-        assert ("Guard coverage context" in output) == available
+        assert actual["harnesses"] == []
+        assert actual["detectedSurfaces"] == expected["detectedSurfaces"]
+        assert "is unavailable; no host-coverage claims were returned" in actual["boundary"]
+    schema = json.loads((Path(__file__).parents[1] / "schemas/scan-result.v1.json").read_text(encoding="utf-8"))
+    Draft202012Validator(schema).validate(payload)
+    assert "## Guard coverage context" in summary
+    assert ("is unavailable; no host-coverage claims were returned" in summary) == (not available)
+    if output_format == "json":
+        assert json.loads(output)["guardCoverage"] == actual
+    else:
+        assert "Guard coverage context" in output
+        assert ("is unavailable; no host-coverage claims were returned" in output) == (not available)

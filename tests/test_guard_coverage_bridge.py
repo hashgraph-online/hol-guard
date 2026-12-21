@@ -291,7 +291,38 @@ def test_selected_hostless_failure_keeps_setup_only(monkeypatch: pytest.MonkeyPa
         SimpleNamespace(ecosystems=("codex", "mcp"), packages=(codex, mcp)),
         SimpleNamespace(ecosystems=("mcp",), packages=(codex, mcp)),
     ):
-        assert coverage.build_guard_coverage_presentation(result) is None
+        unavailable = coverage.build_guard_coverage_presentation(result)
+        assert unavailable is not None
+        assert unavailable.bridge["harnesses"] == []
+        assert "is unavailable; no host-coverage claims were returned" in unavailable.bridge["boundary"]
+        assert all(
+            "is unavailable; no host-coverage claims were returned" in "\n".join(lines)
+            for lines in (unavailable.markdown, unavailable.text)
+        )
+        if result.packages == (codex, mcp):
+            assert "check the coverage matrix for the host that loads it" in unavailable.bridge["boundary"]
+
+
+def test_bound_native_no_claims_reply_is_not_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner import guard_coverage_bridge as coverage
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    result = SimpleNamespace(
+        ecosystems=("gemini",), packages=(SimpleNamespace(ecosystem="gemini", components=("skills",)),)
+    )
+
+    def no_claims(feature, _command, request, **_kwargs):
+        assert feature == coverage._REPORT_FEATURE
+        assert request()["harnesses"]
+        return {"schema": coverage._REPORT_SCHEMA, "report": None}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", no_claims)
+    monkeypatch.setattr(
+        coverage, "_build_guard_coverage_bridge_compat", lambda _result: pytest.fail("selected response retried")
+    )
+    assert coverage.build_guard_coverage_presentation(result) is None
 
 
 def test_installed_native_coverage_report_matches_compatibility_forms(monkeypatch: pytest.MonkeyPatch) -> None:

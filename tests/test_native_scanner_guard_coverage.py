@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from codex_plugin_scanner import guard_coverage_bridge as bridge
 from codex_plugin_scanner.cli import main
@@ -65,7 +66,7 @@ def test_public_cli_native_matches_legacy_order(
 
 @pytest.mark.parametrize("fault", ["refusal", "malformed", "deep"])
 @pytest.mark.parametrize("target", [bridge._NATIVE_FEATURE, bridge._REPORT_FEATURE], ids=["v1", "v2"])
-def test_cli_selected_failure_omits_only_coverage(
+def test_cli_selected_failure_withholds_host_claims(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], fault: str, target: str
 ) -> None:
     original: Callable[..., dict[str, object] | None] = runtime_request.runtime_answer
@@ -98,7 +99,16 @@ def test_cli_selected_failure_omits_only_coverage(
     monkeypatch.setattr(bridge, fallback, unexpected_legacy)
     assert main(["scan", str(_FIXTURE), "--format", "json"]) == 0
     output = cast(dict[str, object], json.loads(capsys.readouterr().out))
-    assert "guardCoverage" not in output
+    if target == bridge._REPORT_FEATURE:
+        coverage = cast(dict[str, object], output["guardCoverage"])
+        assert coverage["harnesses"] == []
+        assert coverage["detectedSurfaces"] == ["prompt"]
+        assert "is unavailable; no host-coverage claims were returned" in str(coverage["boundary"])
+        schema = json.loads((Path(__file__).parents[1] / "schemas/scan-result.v1.json").read_text(encoding="utf-8"))
+        Draft202012Validator(schema).validate(output)
+    else:
+        # Preserve the earlier v1 compatibility behavior.
+        assert "guardCoverage" not in output
     universal = cast(dict[str, dict[str, object]], output["universal"])
     assert "safetyGate" in universal["decision"]
     expected: dict[str, object] = {"schema": bridge._NATIVE_SCHEMA, "harnesses": [{"harness": 1, "mask": 2}]}
