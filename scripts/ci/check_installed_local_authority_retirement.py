@@ -14,6 +14,7 @@ from codex_plugin_scanner.guard.native_runtime import native_runtime_status
 
 _FEATURE = "native-local-authority-integrity-v1"
 _COMMAND = "local-authority-integrity"
+_TIMEOUT_SECONDS = 10.0
 
 
 def main(wheel: Path) -> None:
@@ -58,14 +59,18 @@ def main(wheel: Path) -> None:
         "signed_at": "2026-10-02T00:00:00Z",
     }
     signed = runtime_answer(
-        _FEATURE, _COMMAND, {**request, "op": "sign", "signed_at": expected["signed_at"]}, output_limit=4096
+        _FEATURE,
+        _COMMAND,
+        {**request, "op": "sign", "signed_at": expected["signed_at"]},
+        output_limit=4096,
+        timeout_seconds=_TIMEOUT_SECONDS,
     )
     assert signed == expected
     verify = {**request, "op": "verify", "integrity": expected}
-    result = runtime_answer(_FEATURE, _COMMAND, verify, output_limit=4096)
+    result = runtime_answer(_FEATURE, _COMMAND, verify, output_limit=4096, timeout_seconds=_TIMEOUT_SECONDS)
     assert result is not None and result["status"] == "valid"
     wrong_purpose = runtime_answer(
-        _FEATURE, _COMMAND, {**verify, "purpose": "fixture-wrong-purpose"}, output_limit=4096
+        _FEATURE, _COMMAND, {**verify, "purpose": "fixture-wrong-purpose"}, output_limit=4096, timeout_seconds=_TIMEOUT_SECONDS,
     )
     assert wrong_purpose is not None and wrong_purpose["status"] == "tampered"
     print("Installed Guard omits the historical fixture transport; native integrity bytes and refusal remain unchanged.")
