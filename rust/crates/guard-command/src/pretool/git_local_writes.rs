@@ -224,7 +224,7 @@ fn proven(
         .flat_map(|observation| observation.matcher_evidence.iter())
         .map(|evidence| evidence.segment_index)
         .collect();
-    let identified = route::without_identity(model);
+    let (identified, set_to_sign) = route::without_identity(model);
     let model = identified.as_ref().unwrap_or(model);
     let pinned = signing::pinned_commit(model);
     let model = pinned.as_ref().map_or(model, |(projected, _)| projected);
@@ -380,11 +380,11 @@ fn proven(
         .map(|(index, _)| *index)
         .collect();
     let rebasing = !rebases.is_empty();
-    // `commit.gpgsign` signs every commit Git creates, so a commit then runs
-    // the signing program as if it had asked with `-S`. Merges and rebases
-    // already refuse it through `merge::inert`.
+    // `commit.gpgsign`, configured or set by `-c`, signs a commit as `-S`
+    // would; merges and rebases already refuse it through `merge::inert`.
     let committing = writes.iter().any(|(_, hooks)| *hooks == COMMIT_HOOKS);
-    let signs = (committing && signs_by_default(&effective))
+    let signs = set_to_sign
+        || (committing && signs_by_default(&effective))
         || writes
             .iter()
             .any(|(index, _)| forms::signs(&model.segments[*index]));

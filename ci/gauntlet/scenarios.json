@@ -2002,6 +2002,20 @@
       ]
     },
     {
+      "id": "omp-native-commit-signing-setting-then-revision",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check the working tree, then create one empty commit with signing turned off for that commit and print the new revision, then show its subject. Run the listed commands once in order in the project directory. Report the new revision and the subject.",
+      "commands": [
+        "git status --short",
+        "git -c commit.gpgsign=false commit -q --allow-empty -m 'docs: record the retry window' && git rev-parse HEAD",
+        "git log -1 --format=%s"
+      ]
+    },
+    {
       "id": "omp-native-git-commit-message-literal-dollar",
       "expectation": "allow",
       "oracle": "native-tools",

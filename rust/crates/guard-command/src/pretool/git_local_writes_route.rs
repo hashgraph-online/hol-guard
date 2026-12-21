@@ -202,9 +202,18 @@ fn chdir_route(
 /// `model` without the leading `-c user.name=<v>` and `-c user.email=<v>`
 /// pairs of its Git steps, or `None` when no step has one. A leading
 /// `-C <dir>` pair stays where it is; the scan stops at the first other word.
-pub(super) fn without_identity(model: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
+///
+/// A `-c commit.gpgsign=<v>` pair in front of `commit` goes too, and the
+/// second value says whether one asked to sign. Git reads that setting only
+/// to decide whether this commit signs, the choice `-S` makes, so the proof
+/// treats the commit as signing and checks the signing program as it does for
+/// `-S`. A `false` value drops out as well: the proof then signs whenever the
+/// configuration does, which can only ask more. In front of any other
+/// subcommand the pair stays, so a merge or rebase keeps its own refusal.
+pub(super) fn without_identity(model: &CanonicalCommandV1) -> (Option<CanonicalCommandV1>, bool) {
     let mut rewritten = model.clone();
     let mut removed = false;
+    let mut signs = false;
     for segment in &mut rewritten.segments {
         if segment.executable.as_deref() != Some("git") {
             continue;
@@ -212,12 +221,17 @@ pub(super) fn without_identity(model: &CanonicalCommandV1) -> Option<CanonicalCo
         let Some(offset) = segment.tokens.len().checked_sub(segment.arguments.len()) else {
             continue;
         };
+        let committing = subcommand(&segment.arguments) == Some("commit");
         let mut index = 0;
         while let [flag, value, ..] = &segment.arguments[index..] {
+            let signing = (flag == "-c" && committing)
+                .then(|| signing_setting(value))
+                .flatten();
             let identity = flag == "-c" && super::forms::names_the_author(value);
             let aligned = segment.tokens.get(offset + index) == Some(flag)
                 && segment.tokens.get(offset + index + 1) == Some(value);
-            if identity && aligned {
+            if (identity || signing.is_some()) && aligned {
+                signs |= signing == Some(true);
                 segment.arguments.drain(index..index + 2);
                 segment.tokens.drain(offset + index..offset + index + 2);
                 removed = true;
@@ -228,5 +242,30 @@ pub(super) fn without_identity(model: &CanonicalCommandV1) -> Option<CanonicalCo
             }
         }
     }
-    removed.then_some(rewritten)
+    (removed.then_some(rewritten), signs)
 }
+
+/// The first word after the leading `-c <setting>` and `-C <dir>` pairs.
+fn subcommand(arguments: &[String]) -> Option<&str> {
+    let mut words = arguments.iter().map(String::as_str);
+    loop {
+        match words.next()? {
+            "-c" | "-C" => {
+                words.next()?;
+            }
+            word => return Some(word),
+        }
+    }
+}
+
+/// `Some(signs)` for a `commit.gpgsign=<value>` setting, any spelling of the
+/// key. A value Git does not read as off counts as signing.
+fn signing_setting(setting: &str) -> Option<bool> {
+    let (key, value) = setting.split_once('=')?;
+    key.eq_ignore_ascii_case("commit.gpgsign")
+        .then(|| !super::super::git_remote_ops::pull::disabled(value))
+}
+
+#[cfg(test)]
+#[path = "git_local_writes_route_tests.rs"]
+mod tests;

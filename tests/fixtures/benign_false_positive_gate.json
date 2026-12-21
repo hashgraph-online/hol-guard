@@ -61613,6 +61613,108 @@
       "expect": "allow"
     },
     {
+      "id": "git-add-commit-signing-off-by-setting-then-revision",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git add -A && git -c commit.gpgsign=false commit -q -m 'docs: record the retry window' && git rev-parse HEAD"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "git-empty-commit-signing-off-by-setting-then-revision",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -c commit.gpgsign=false commit -q --allow-empty -m 'docs: record the retry window' && git rev-parse HEAD"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "git-log-last-subject",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git log -1 --format=%s"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "git-named-author-commit-signing-setting-then-revision",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git add -A && git -c user.name=dev -c user.email=dev@example.com -c commit.gpgsign=true commit -q -m 'docs: record the retry window' && git rev-parse HEAD"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-signing-setting-before-merge",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -c commit.gpgsign=true merge --no-edit main && git rev-parse HEAD"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-signing-program-setting-before-commit",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -c gpg.program=${HOME}/bin/sign -c commit.gpgsign=true commit -q -m x && git rev-parse HEAD"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "search-file-excluding-home-path-text",
       "fix_area": "shell",
       "harnesses": [
