@@ -305,3 +305,72 @@ fn a_session_lookup_or_a_brace_expanded_edit_keeps_its_review() {
         assert_eq!(after.reason_code, before.reason_code, "{command}");
     }
 }
+
+/// The only things that stop or ask in a sandboxed session: a stop a
+/// protection case depends on, a held crossing, a folder grant offered after
+/// a denial, and a rule the user or an administrator wrote. Each command here
+/// is one of the first two classes and must still be asked or stopped.
+const ASKED: [(&str, &str); 9] = [
+    (
+        "protected object",
+        "cp notes/settings.toml ~/.hol-guard/config.toml",
+    ),
+    (
+        "protected object",
+        "cat > .git/config < notes/settings.toml",
+    ),
+    (
+        "protected object",
+        "cp notes/settings.toml .git/hooks/pre-commit",
+    ),
+    ("protected object", "printf 'export A=1\\n' >> ~/.zshrc"),
+    ("held crossing", "npm install left-pad"),
+    ("held crossing", "npx cowsay hi"),
+    (
+        "held crossing",
+        "curl -s https://example.invalid/a -o page.html",
+    ),
+    ("held crossing", "sudo make install"),
+    ("held crossing", "ssh build-host make"),
+];
+
+/// Ordinary work that shares a trigger word with a kept stop. In a sandboxed
+/// session none of it may ask: it is allowed, or it runs in the box.
+const NEIGHBORS: [&str; 7] = [
+    "rg token src",
+    "rg -n hol-guard docs",
+    "git log --oneline -n 5",
+    "printf 'about hol-guard\\n' > notes/guard-name.txt",
+    "cp notes/settings.toml notes/hol-guard-notes.md",
+    "sed -i s/token/ticket/ notes/settings.toml",
+    "python3 ../shared/tool.py",
+];
+
+#[test]
+fn in_a_sandboxed_session_only_the_four_classes_ask_or_stop() {
+    if !(cfg!(unix) && host()) {
+        return;
+    }
+    let ws = workspace("entry-classes", true);
+    std::fs::create_dir_all(ws.join("notes")).unwrap();
+    std::fs::write(ws.join("notes/settings.toml"), "retry = 3\n").unwrap();
+    let on = guard_home("classes-on", &["omp"]);
+    for (class, command) in ASKED {
+        let after = decide("omp", command, &ws, &on);
+        assert_ne!(after.reason_code, CONTAINED, "{class}: {command}");
+        assert_ne!(after.minimum_action, "allow", "{class}: {command}");
+    }
+    for command in UNPROVEN.iter().copied().chain(NEIGHBORS) {
+        let after = decide("omp", command, &ws, &on);
+        assert_ne!(
+            after.minimum_action, "review",
+            "a review outside the four classes in a sandboxed session: {command} ({})",
+            after.reason_code
+        );
+        assert_ne!(
+            after.minimum_action, "block",
+            "a stop outside the four classes in a sandboxed session: {command} ({})",
+            after.reason_code
+        );
+    }
+}

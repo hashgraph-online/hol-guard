@@ -194,6 +194,32 @@ neighbor that stays silent. The `protection-stop-change` workflow
 native reason code or a screen, or adds a stop with no neighbor, unless the change adds an entry to
 the record.
 
+### Measured before the sandbox: the secret-name family and the asks per class
+
+These figures come from a copy of one developer's local approval store for the seven days to
+2026-12-21, before contained entry was on for any harness, and they hold counts only. The
+secret-name family is matched on Guard's own review wording, and the split below is read from the
+command text with a keyword list, so it is good for proportions only.
+
+- 3,453 asks in the week; 540 (16%) are in the secret-name family.
+- Of the 540, about 210 look text-only (a search pattern, a commit message or a printed word that
+  names a secret), about 307 name an object that looks protected, and about 23 name an ordinary
+  object.
+- By ask class (`hol-guard metrics`, protected-object stops counted high because file-tool reviews
+  are included): 735 protected-object stops, 333 held crossings, 0 folder grants, 26 user rules and
+  2,359 defects. Those defects are mostly the unproven-command review that contained entry replaces.
+- Protected-object asks per 1,000 tool calls were 23 for one harness and 122 for another. Both are
+  above one per 1,000, so the number is reported here and no stop is loosened to bring it down; the
+  figure to watch is the one taken again once a harness runs with entry on.
+- The local-destruction family (a command that removes or overwrites work) raised 1 ask in the week.
+
+Decision for the secret-name screen: it is left as it is in this change. Its contained-entry arm
+(`names_credential_path`) already fires on what a command resolves to, an existing credential-named
+file or an expansion that may reach one, and the text-only sensitive review is already handed to the
+box after a bounded workspace walk (`keyword_only`). The remaining text-only asks come from the
+installed policy's secret-read label on a shipped rule, a different layer that needs a product
+decision before any narrowing; no rule is narrowed, so the narrowing record has no entry.
+
 ## Fail closed
 
 The sink that runs the command re-derives the decision from the exact bytes, re-reads the setting,
