@@ -29,6 +29,10 @@ use crate::hook_direct::contained::{unprojected_sink_command, NativeSink};
 use crate::hook_env_stamp::dumps;
 use crate::pyjson::{self, PyVal};
 
+#[path = "codex_hook_bridge_contain_entry.rs"]
+mod entry;
+pub(super) use entry::mark_unreachable_entry;
+
 pub(crate) const UPDATE_HINT: &str =
     "Update Codex to 0.131 or later so HOL Guard can run this command inside its contained runner.";
 const SANDBOX_REQUIRED: &str = "sandbox-required";

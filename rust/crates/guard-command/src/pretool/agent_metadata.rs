@@ -129,6 +129,7 @@ pub(super) fn host_envelope_only(root: &serde_json::Map<String, Value>) -> bool 
                 | "guard_codex_browser_wait_process"
                 | "guard_codex_browser_wait_timeout_seconds"
                 | "guard_containment_receipt_only"
+                | "guard_contained_entry_unavailable"
                 | "execution_environment"
                 | "home_dir"
                 | "config_path"

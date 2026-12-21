@@ -357,7 +357,7 @@ pub(crate) fn route_hook(
     raw_data: &str,
     input_ready: Instant,
 ) -> (Route, Option<Prepared>) {
-    let prepared = match prepare(raw_data, &config.hook_timeouts) {
+    let mut prepared = match prepare(raw_data, &config.hook_timeouts) {
         Ok(prepared) => prepared,
         Err(Unprepared::Refused(event_name)) => {
             return (Route::Respond(fail_closed(&event_name)), None)
@@ -374,6 +374,7 @@ pub(crate) fn route_hook(
     } else {
         RPC_TIMEOUT
     };
+    contain::mark_unreachable_entry(config, &mut prepared, deadline);
     let route = match restart::daemon_route(config, &prepared, deadline, cap) {
         // Written first, as Python writes it before rendering the answer.
         Some(Route::Observed(envelope, route)) => {

@@ -44,6 +44,11 @@ pub const UNFINISHED_ENTRY_REASON: &str = concat!(
     "so work outside the workspace fails there with an ordinary error.",
 );
 
+/// The payload field a hook adapter sets, to `true`, on a call it cannot
+/// route into Guard's sink. The call keeps its review. A harness that sets it
+/// itself only asks to be reviewed.
+pub const UNREACHABLE_FIELD: &str = "guard_contained_entry_unavailable";
+
 /// The harnesses whose hooks can route a call into the sandbox sink, by the
 /// harness key the hook reports. Only these can be named in the gate.
 pub const HARNESSES: [&str; 9] = [
