@@ -20,7 +20,7 @@ pub(super) fn expansions_are_inert(text: &str) -> bool {
         let Some(close) = body.find('}') else {
             return false;
         };
-        if !inert_body(&body[..close]) {
+        if !inert_body(&body[..close], true) {
             return false;
         }
         rest = &body[close + 1..];
@@ -30,7 +30,15 @@ pub(super) fn expansions_are_inert(text: &str) -> bool {
 
 /// The text between `${` and its `}`: a name, optionally with an operator
 /// that substitutes a literal word.
-fn inert_body(body: &str) -> bool {
+///
+/// A replacement, `${NAME/PATTERN/WORD}` and its `//`, `/#` and `/%` forms,
+/// counts when `replacement` is set. Its pattern and word expand the way a
+/// default's word does, so with no `$` or backtick in them they evaluate
+/// nothing. The value it leaves is new text rather than part of the old one,
+/// so only the review floor reads it as inert: the rewrite to the plain name
+/// (see [`as_plain_parameters`]) keeps it as written. Without this,
+/// `echo ${PWD//\//_}` blocked with no approval to give.
+fn inert_body(body: &str, replacement: bool) -> bool {
     // `${#NAME}` is the value's length.
     let body = body.strip_prefix('#').unwrap_or(body);
     let end = body
@@ -57,13 +65,42 @@ fn inert_body(body: &str) -> bool {
         .or_else(|| operator.strip_prefix(['-', '+', '?']))
     {
         rest
+    } else if let Some(rest) = operator.strip_prefix('/').filter(|_| replacement) {
+        // Unlike the legacy parameter forms, a slash replacement newly
+        // becomes reviewable here. Prove the first closing brace really
+        // closes the operand: quotes, escaped braces and other escape
+        // sequences could otherwise conceal an executable suffix.
+        return literal_replacement_operand(rest);
     } else {
         // `@` transformations, `[` subscripts, `=` assignment and `/`
         // replacement all evaluate their contents or change shell state.
         return false;
     };
-    // The word is substituted, so an expansion inside it runs there instead.
-    !word.contains(['$', '`'])
+    // The word is substituted, so an expansion inside it runs there instead,
+    // and so does a process substitution: Bash runs `<(…)` and `>(…)` in a
+    // replacement's pattern and word.
+    !word.contains(['$', '`']) && !word.contains("<(") && !word.contains(">(")
+}
+
+/// A deliberately narrow literal alphabet. Only escaped slashes are
+/// recognized: neither quotes nor escapes may change where the body ends.
+fn literal_replacement_operand(operand: &str) -> bool {
+    let mut chars = operand.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if chars.next() != Some('/') {
+                return false;
+            }
+        } else if !(c.is_ascii_alphanumeric()
+            || matches!(
+                c,
+                '_' | '.' | '/' | '@' | '%' | '+' | ':' | ',' | '-' | '*' | '?' | '#' | '~' | '&'
+            ))
+        {
+            return false;
+        }
+    }
+    true
 }
 
 /// The text with each inert expansion read as the plain `${NAME}` it takes
@@ -113,7 +150,7 @@ fn plain_parameters(text: &str, bare: bool) -> String {
         // `${f:-'a\} b'}` runs to its last brace. Such a body stays as
         // written, so the rewrite never moves a quote out of the text the
         // later scans read.
-        if end > 0 && inert_body(inner) && !inner.contains(['\'', '"', '\\']) {
+        if end > 0 && inert_body(inner, false) && !inner.contains(['\'', '"', '\\']) {
             if bare && ends_the_name && !named.starts_with(|c: char| c.is_ascii_digit()) {
                 kept.push('$');
                 kept.push_str(&named[..end]);

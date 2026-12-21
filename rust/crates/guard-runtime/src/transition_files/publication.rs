@@ -85,7 +85,7 @@ impl Call<'_> {
         crate::codex_hook_paths_op::record_path(home)
     }
 
-    /// The home's key ids, raised as `load_hook_secret` raises them.
+    /// Read only the public identifiers for the home's signing key.
     pub(super) fn key(home: &Path) -> Step<(String, String)> {
         let answer = codex_hook_key::answer("key_identity", &home.to_string_lossy())
             .unwrap_or_else(|| json!({"error": "codex_hook_manifest_secret_invalid"}));
@@ -194,7 +194,7 @@ fn field<'a>(payload: &'a Map<String, Value>, key: &str) -> &'a Value {
     payload.get(key).unwrap_or(&Value::Null)
 }
 
-/// `prepare_hook_publication`.
+/// Persist the inverse before publishing any file in this generation.
 pub(super) fn prepare(call: &mut Call<'_>) -> Step<Value> {
     let home = call.home()?;
     let config = call.path("config")?;

@@ -54,7 +54,7 @@ from .browser_runner import (
     is_browser_case,
     stage_browser_case,
 )
-from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, bind_business_snapshot, install_business_policy
+from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, install_business_policy, prepare_business_workspace
 from .case_disk import slim_case_root
 from .case_helpers import add_credential_redactions, fixture_system_context
 from .catalog import WATCH_COMMAND, WATCH_PROMPT, Scenario
@@ -381,15 +381,12 @@ def run_harness_case(
                 case["extension_control"] = configure_kubernetes_allow_controls(daemon, guard_home)
             if scenario.id in BUSINESS_CASES:
                 case["business_policy"] = install_business_policy(daemon, guard_home)
-            # Native-tools cases run first-contact, with no pre-bound workspace policy, like a fresh install.
-            policy_snapshot = (
-                None if realistic else probe._prepare_installed_daemon_workspace(daemon, fixture.workspace)
-            )
-            if scenario.id in BUSINESS_CASES:
-                publisher = daemon._server.hook_worker.policy_snapshot_publisher
-                case["business_policy"] = bind_business_snapshot(
-                    case["business_policy"], publisher.current_snapshot(), policy_snapshot
+                _, case["business_policy"] = prepare_business_workspace(
+                    daemon, fixture.workspace, case["business_policy"]
                 )
+            elif not realistic:
+                # Native-tools cases run first-contact with no pre-bound workspace policy.
+                probe._prepare_installed_daemon_workspace(daemon, fixture.workspace)
             if connector is not None and scenario.id in GRANTED_SCRIPT_CASES:
                 case["custom_extension"] = allow_custom_script(
                     daemon._server.store, connector.approve_script, fixture.home

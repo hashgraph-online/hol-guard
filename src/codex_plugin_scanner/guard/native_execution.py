@@ -98,8 +98,12 @@ def _resident_request(
     idle_only: bool = False,
     deadline_monotonic: float | None = None,
     on_send: Callable[[], None] | None = None,
+    on_response: Callable[[], None] | None = None,
 ) -> dict[str, object] | None:
     """Envelope + transport shared by all contained-execution ops.
+
+    ``on_response`` marks a received frame before validation without exposing
+    response bytes; it is not called when the transport returns no frame.
 
     ``status`` is the caller's already-resolved runtime status; resolving it is
     a stat-heavy walk that a caller recording resident health needs too, so it
@@ -162,6 +166,8 @@ def _resident_request(
         if record_resilience:
             native_record_resident_failure(status.identity.sha256, guard_home, reason=f"native_{operation}_transport")
         return None
+    if on_response is not None:
+        on_response()
     try:
         decoded = json.loads(response.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):

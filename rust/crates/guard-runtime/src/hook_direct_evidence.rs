@@ -542,12 +542,13 @@ impl DirectEvidenceQueue {
 mod drain_ops;
 #[cfg(test)]
 pub(crate) use drain_ops::commit_test_batch;
+pub(crate) use drain_ops::delivery_plan;
 #[cfg(test)]
 pub(crate) use drain_ops::drain;
 #[cfg(windows)]
 pub(crate) use drain_ops::WINDOWS_EVIDENCE_CONSUMER_FEATURE;
 pub(crate) use drain_ops::{
-    commit_page, drain_managed, HookDirectEvidenceCommitRequestV1,
+    commit_page, drain_managed, legacy_observation, HookDirectEvidenceCommitRequestV1,
     HOOK_DIRECT_EVIDENCE_HEALTH_ACK_FEATURE, HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE,
     HOOK_DIRECT_EVIDENCE_HEALTH_TRANSITION_FEATURE, HOOK_DIRECT_EVIDENCE_OBSERVATION_FEATURE,
     HOOK_DIRECT_EVIDENCE_POLL_FEATURE, HOOK_DIRECT_EVIDENCE_RECOVERY_FEATURE,

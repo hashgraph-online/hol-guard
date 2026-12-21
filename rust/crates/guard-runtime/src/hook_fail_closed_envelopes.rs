@@ -1,5 +1,7 @@
 //! Shared fail-closed hook envelope helpers.
 
+use std::sync::OnceLock;
+
 use serde_json::{json, Value};
 
 /// The daemon's fixed hook replies, declared once for every harness.
@@ -7,10 +9,14 @@ pub(crate) const ENVELOPES: &str = include_str!(
     "../../../../src/codex_plugin_scanner/guard/contracts/hook-fail-closed-envelopes.v1.json"
 );
 
+pub(crate) fn contract() -> &'static Value {
+    static PARSED: OnceLock<Value> = OnceLock::new();
+    PARSED.get_or_init(|| serde_json::from_str(ENVELOPES).expect("hook fail-closed contract"))
+}
+
 /// The envelope with its whole-string placeholders filled.
 pub(crate) fn envelope(kind: &str, harness: &str, values: &[(&str, &str)]) -> Value {
-    let contract: Value = serde_json::from_str(ENVELOPES).unwrap_or(Value::Null);
-    let table = &contract["envelopes"][kind];
+    let table = &contract()["envelopes"][kind];
     let harness = harness.trim().to_lowercase().replace('_', "-");
     let template = table
         .get(harness.as_str())

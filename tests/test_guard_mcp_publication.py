@@ -15,6 +15,8 @@ from tests.python_oracles.observed_mcp_tools import observed_mcp_tool
 
 from .native_policy_snapshot_test_fixtures import _ack, _status
 
+pytestmark = pytest.mark.usefixtures("simulated_native_posture_transport")
+
 
 def _fixture_key(store: GuardStore, monkeypatch: pytest.MonkeyPatch) -> GuardStore:
     # Store writes start the resident, which mints a verifier when the key
