@@ -50,7 +50,7 @@ pub(super) fn several(prompt: &str) -> bool {
             || (SEVERAL.contains(word)
                 && ((words[at + 1..].iter().take(2)).any(|next| COUNTED.contains(next))
                     || (next(at) == "times" && pushed(at))))
-    })
+    }) || super::reworded::counted(&words)
 }
 
 /// The `git log --first-parent` arguments that list what [`base`] reads.

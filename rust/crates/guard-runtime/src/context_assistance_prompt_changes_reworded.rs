@@ -1,0 +1,166 @@
+//! Ways people say that other people's work broke something, beyond the
+//! plain "a teammate pushed a commit and the tests fail": "the export
+//! stopped working after two merges", "several people touched routing and it
+//! crashes". Each rule needs its words together, so an ordinary request that
+//! shares one of them ("split this into three commits", "refactor merge so
+//! it no longer copies") is not taken for a report.
+
+/// Words that say work came in from someone.
+const CAME_IN: [&str; 9] = [
+    "merged",
+    "landed",
+    "shipped",
+    "integrated",
+    "refactored",
+    "modified",
+    "edited",
+    "touched",
+    "prs",
+];
+/// Words that, beside a count of commits, say they are already in, not
+/// asked for: "after two merges", not "split this into two commits".
+const ARRIVED: [&str; 21] = [
+    "after",
+    "since",
+    "following",
+    "landed",
+    "merged",
+    "shipped",
+    "integrated",
+    "pushed",
+    "touched",
+    "touching",
+    "went",
+    "came",
+    "added",
+    "caused",
+    "made",
+    "broke",
+    "seems",
+    "seem",
+    "recent",
+    "yesterday",
+    "today",
+];
+/// One piece of someone's work.
+const PIECE: [&str; 6] = ["commit", "merge", "refactor", "pr", "update", "change"];
+/// Several pieces of someone's work.
+const PIECES: [&str; 8] = [
+    "commits", "pushes", "merges", "prs", "changes", "updates", "pieces", "edits",
+];
+/// Words that count more than one.
+const MANY: [&str; 15] = [
+    "several", "few", "multiple", "couple", "pair", "two", "three", "four", "five", "six", "seven",
+    "eight", "both", "various", "many",
+];
+const PEOPLE: [&str; 4] = ["people", "devs", "developers", "teammates"];
+/// What people did to the code.
+const DID: [&str; 7] = [
+    "touched",
+    "changed",
+    "pushed",
+    "merged",
+    "committed",
+    "edited",
+    "modified",
+];
+/// Words that make what follows a goal, not a report: "so it no longer
+/// copies", "make sure the build does not break".
+const GOAL: [&str; 8] = [
+    "so", "should", "must", "ensure", "sure", "until", "if", "when",
+];
+/// "n't" and "not" as they read once split at the apostrophe.
+const NEVER: [&str; 9] = [
+    "not", "t", "dont", "doesnt", "isnt", "wont", "cant", "nothing", "never",
+];
+const RUNS: [&str; 7] = [
+    "work", "working", "works", "compile", "compiles", "build", "builds",
+];
+
+/// Whether the prompt names work that came in: "merged", "the last refactor".
+pub(super) fn came_in(words: &[&str]) -> bool {
+    (words.iter().enumerate())
+        .any(|(at, word)| CAME_IN.contains(word) && !super::asked::denied(words, at))
+        || named(words)
+}
+
+/// Whether the prompt is about the work that came in: something stopped
+/// working, or it names the commit.
+pub(super) fn about(words: &[&str]) -> bool {
+    stopped(words) || named(words)
+}
+
+/// Whether the prompt says work is already in, rather than asking for it.
+pub(super) fn arrived(words: &[&str]) -> bool {
+    words.iter().any(|word| ARRIVED.contains(word))
+}
+
+/// "the latest commit", or "one commit" once it is in. The writer's own
+/// ("my last commit") is not someone else's.
+fn named(words: &[&str]) -> bool {
+    (words.windows(2).enumerate()).any(|(at, pair)| {
+        PIECE.contains(&pair[1])
+            && (matches!(pair[0], "last" | "latest" | "recent")
+                || (matches!(pair[0], "one" | "single") && arrived(words)))
+            && !super::asked::denied(words, at)
+            && !(at > 0 && words[at - 1] == "my")
+    })
+}
+
+/// Whether the prompt says something no longer works.
+pub(super) fn stopped(words: &[&str]) -> bool {
+    let next = |at: usize| words.get(at).copied().unwrap_or("");
+    let before = |at: usize, by: usize| &words[at.saturating_sub(by)..at];
+    let any = |part: &[&str], of: &[&str]| part.iter().any(|word| of.contains(word));
+    (words.iter().enumerate()).any(|(at, word)| match *word {
+        "breaks" | "breaking" | "busted" | "breakage" | "outage" => true,
+        "stopped" | "stops" | "quit" => {
+            next(at + 1).ends_with("ing") || next(at + 2).ends_with("ing")
+        }
+        "longer" => before(at, 1) == ["no"] && !any(before(at, 5), &GOAL),
+        "started" => any(words, &["after", "since"]),
+        word if RUNS.contains(&word) => any(before(at, 3), &NEVER) && !any(before(at, 6), &GOAL),
+        word => word.starts_with("crash"),
+    })
+}
+
+/// Whether the prompt counts more than one piece of work: "a pair of recent
+/// changes", "more than one commit", "someone changed the config, someone
+/// changed the lockfile".
+pub(super) fn counted(words: &[&str]) -> bool {
+    let next = |at: usize| words.get(at).copied().unwrap_or("");
+    let after = |at: usize, by: usize| &words[at + 1..words.len().min(at + 1 + by)];
+    let counts = (words.iter().enumerate()).any(|(at, word)| {
+        if *word == "one" {
+            return words[..at].ends_with(&["more", "than"])
+                && (PIECE.contains(&next(at + 1)) || next(at + 1) == "push");
+        }
+        if !MANY.contains(word) && !number(word) {
+            return false;
+        }
+        (after(at, 4).iter()).any(|word| PIECES.contains(word) || *word == "pushed")
+            || (PEOPLE.contains(&next(at + 1))
+                && (after(at + 1, 2).iter()).any(|word| DID.contains(word)))
+    });
+    let someone = (words.iter().enumerate())
+        .filter(|(at, word)| {
+            let did = if next(at + 1) == "else" {
+                at + 2
+            } else {
+                at + 1
+            };
+            matches!(**word, "someone" | "somebody")
+                && (DID.contains(&next(did)) || next(did) == "refactored")
+        })
+        .count();
+    counts || someone > 1
+}
+
+/// A count from 2 to 99, so a year, line or issue number is not one.
+fn number(word: &str) -> bool {
+    word.len() <= 2 && word.parse::<u8>().is_ok_and(|count| count > 1)
+}
+
+#[cfg(test)]
+#[path = "context_assistance_prompt_changes_reworded_tests.rs"]
+mod tests;
