@@ -128,6 +128,32 @@ fn text_output_names_each_mode_and_its_reasons() {
 }
 
 #[test]
+fn a_fail_open_harness_reports_its_rung_cap_in_one_line() {
+    let home = tempfile::tempdir().expect("home");
+    let report = run_json(home.path(), &["--harness", "claude-code"], true);
+    let row = &report["harnesses"][0];
+    assert!(row["reasons"]
+        .as_array()
+        .expect("reasons")
+        .contains(&json!("hook_fails_open_without_shim_or_envelope")));
+    let cap = row["rung_cap"].as_str().expect("cap line");
+    assert!(cap.starts_with("claude-code: held below the Offered rung"));
+    assert!(!cap.contains('\n'));
+
+    let argv = args(&[
+        "--guard-home",
+        home.path().to_str().expect("home"),
+        "--harness",
+        "claude-code",
+    ]);
+    let options = parse(&argv).expect("options");
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(execute(&options, true, &mut out, &mut err), 0);
+    let text = String::from_utf8(out).expect("text");
+    assert_eq!(text.lines().filter(|line| line.contains(cap)).count(), 1);
+}
+
+#[test]
 fn bad_arguments_are_refused() {
     assert!(parse(&args(&["--harness", "nobody", "--guard-home", "x"])).is_err());
     assert!(parse(&args(&["--json"])).is_err());

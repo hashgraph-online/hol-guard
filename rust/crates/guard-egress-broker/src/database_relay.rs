@@ -4,7 +4,7 @@
 
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -36,11 +36,12 @@ pub(crate) fn relay(
     let box_writer = Arc::new(Mutex::new(box_writer));
     let stop = Arc::new(AtomicBool::new(false));
     let activity = Arc::new(Activity::new());
+    let writers = Arc::new(AtomicUsize::new(0));
     let answers = {
         let (upstream, box_writer, stop) = (upstream.clone(), box_writer.clone(), stop.clone());
-        let activity = activity.clone();
+        let (activity, writers) = (activity.clone(), writers.clone());
         std::thread::spawn(move || {
-            let received = answer(&upstream, &box_writer, &stop, &activity);
+            let received = answer(&upstream, &box_writer, &stop, &activity, &writers);
             // A database that hangs up ends the box's side too, unless the
             // broker is about to write why it held a statement.
             if !stop.load(Ordering::SeqCst) {
@@ -51,7 +52,7 @@ pub(crate) fn relay(
             received
         })
     };
-    let (sent, held) = statements(&stream, &upstream, session, &activity);
+    let (sent, held) = statements(&stream, &upstream, session, &activity, &writers);
     stop.store(true, Ordering::SeqCst);
     // The drain budget starts now and covers everything left: a write to a
     // box that stopped reading, the broker's error and the upstream close.
@@ -195,6 +196,7 @@ fn statements(
     upstream: &Mutex<Upstream>,
     session: &Session,
     activity: &Activity,
+    writers: &AtomicUsize,
 ) -> (u64, Option<StatementClass>) {
     let idle = stream
         .read_timeout()
@@ -229,7 +231,13 @@ fn statements(
             return (sent, Some(class));
         }
         let message = wire::message(kind, &body);
-        let Ok(mut upstream) = upstream.lock() else {
+        // Say a statement is waiting for the database, so the answer worker
+        // stands aside: it re-locks the database after every short read, and
+        // a mutex gives a waiter no turn on its own.
+        writers.fetch_add(1, Ordering::SeqCst);
+        let locked = upstream.lock();
+        writers.fetch_sub(1, Ordering::SeqCst);
+        let Ok(mut upstream) = locked else {
             return (sent, None);
         };
         if upstream
@@ -255,6 +263,7 @@ fn answer(
     box_writer: &Mutex<TcpStream>,
     stop: &AtomicBool,
     activity: &Activity,
+    writers: &AtomicUsize,
 ) -> (u64, bool) {
     let mut frames = Frames::default();
     let mut buffer = vec![0u8; 16 * 1024];
@@ -274,6 +283,9 @@ fn answer(
                 return (received, false);
             }
             take = frames.to_boundary().min(take);
+        }
+        while writers.load(Ordering::SeqCst) > 0 {
+            std::thread::sleep(Duration::from_millis(1));
         }
         let read = match upstream.lock() {
             Ok(mut upstream) => upstream.read(&mut buffer[..take]),
