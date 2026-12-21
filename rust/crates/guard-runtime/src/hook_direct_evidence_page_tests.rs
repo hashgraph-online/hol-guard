@@ -162,3 +162,34 @@ fn an_ordinary_record_behind_an_uncomposed_relay_record_still_commits() {
     assert_eq!(page.record_count, 1);
     assert_eq!(queue.pending_len(), 1);
 }
+
+#[test]
+fn a_blocked_legacy_activity_can_report_store_fatal_without_issuing_a_cursor() {
+    let queue = DirectEvidenceQueue::default();
+    assert!(queue.offer_answer(json!({"event":"PreToolUse"}), true));
+    assert!(queue.offer_answer(json!({"event":"PostToolUse"}), true));
+    let fatal = json!({"id":"fixture-fatal", "code":"native_guard_store_sqlite_corrupt"});
+    let health: Value =
+        serde_json::from_slice(&blocked_legacy_page(&queue, Some(fatal.clone())).unwrap()).unwrap();
+    assert_eq!(health["epoch"], queue.epoch);
+    assert_eq!(health["store_fatal"], fatal);
+    assert_eq!(health["records"], json!([]));
+    assert_eq!(health["sequences"], json!([]));
+    assert_eq!(health["remaining"], 2);
+    assert!(health["through"].is_null());
+    // No cursor was issued, and a client may not guess a sequence through
+    // the pending pre/post pair merely because it saw this health signal.
+    assert_eq!(
+        queue
+            .acknowledge_and_peek(Some(2), Some(&queue.epoch), 2)
+            .records
+            .len(),
+        2
+    );
+    assert_eq!(queue.pending_len(), 2);
+    assert_eq!(blocked_legacy_page(&queue, None).unwrap_err(), UNHANDLED);
+    assert_eq!(
+        blocked_legacy_page(&queue, Some(Value::Null)).unwrap_err(),
+        UNHANDLED
+    );
+}
