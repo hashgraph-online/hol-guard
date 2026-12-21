@@ -55,6 +55,10 @@ fn a_wrapped_remote_command_with_a_substituted_argument_keeps_its_rule() {
             "ssh web-1 \"bash -s $(echo prod)\" < run.sh > out.txt",
             "command.remote.ssh.stdin-execution",
         ),
+        (
+            "nohup ssh web-1 \"bash -s $(echo prod)\" < run.sh",
+            "command.remote.ssh.stdin-execution",
+        ),
     ] {
         let (action, rules) = rule_ids(&controls, command);
         assert_ne!(action, "allow", "{command}");
@@ -72,5 +76,24 @@ fn a_substitution_beside_a_heredoc_keeps_its_outright_block() {
         "ssh web-1 \"bash -s $(echo prod)\" <<< 'uptime'",
     ] {
         assert_eq!(rule_ids(&controls, command).0, "block", "{command}");
+    }
+}
+
+#[test]
+fn closing_standard_input_feeds_no_script() {
+    let controls = controls(serde_json::json!([]), false);
+    for command in [
+        "ssh web-1 \"tail $(echo app.log)\" < /dev/null",
+        "ssh web-1 \"tail $(echo app.log)\" <&-",
+        "nohup ssh web-1 \"tail $(echo app.log)\" 0</dev/null",
+    ] {
+        let (action, rules) = rule_ids(&controls, command);
+        assert_ne!(action, "allow", "{command}");
+        assert!(
+            !rules
+                .iter()
+                .any(|id| id == "command.remote.ssh.stdin-execution"),
+            "{command}: {rules:?}"
+        );
     }
 }

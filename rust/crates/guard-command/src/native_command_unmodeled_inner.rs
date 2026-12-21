@@ -110,7 +110,7 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
         .into_iter()
         .chain(inert.as_deref().map(|inert| (inert, true)))
     {
-        if feeds_input {
+        if feeds_input || (substitutes && fed_from_a_file(text)) {
             if let Some(piped) = fed_from_cat(command, text) {
                 return Some(piped);
             }
@@ -176,8 +176,7 @@ fn without_output(command: &CanonicalCommandV1, source: &str) -> Option<Canonica
     }
     // A file fed to the command, as `< run.sh`, reaches it the way `cat`
     // piped into it would.
-    let fed = super::heredoc::standard_input_redirects(kept)
-        .is_some_and(|redirects| !redirects.is_empty());
+    let fed = fed_from_a_file(kept);
     if fed {
         if let Some(piped) = fed_from_cat(command, kept) {
             return Some(piped);
@@ -201,7 +200,7 @@ fn substituted(command: &CanonicalCommandV1, source: &str) -> Option<CanonicalCo
     let kept = super::redirections::without_output_redirections(&inert);
     let kept = kept.trim();
     // A file fed to the command is its standard input, as in `without_output`.
-    if super::heredoc::standard_input_redirects(kept).is_some_and(|feeds| !feeds.is_empty()) {
+    if fed_from_a_file(kept) {
         if let Some(piped) = fed_from_cat(command, kept) {
             return Some(piped);
         }
@@ -248,6 +247,24 @@ pub(super) fn with_substitutions_inert(text: &str) -> Option<String> {
         inert.push(character);
     }
     (!single && !double).then_some(inert)
+}
+
+/// Whether the last redirect of standard input in `text` reads a file. The
+/// shell applies redirects left to right, so the last one is what the command
+/// reads. Closing standard input with `<&-`, or pointing it at `/dev/null`,
+/// feeds the command nothing, so neither is a script fed to it.
+fn fed_from_a_file(text: &str) -> bool {
+    let Some(&(start, end)) = super::heredoc::standard_input_redirects(text)
+        .as_deref()
+        .and_then(<[_]>::last)
+    else {
+        return false;
+    };
+    let target = text[start..end]
+        .trim_start_matches(|c: char| c.is_ascii_digit())
+        .trim_start_matches(['<', '>', '&'])
+        .trim();
+    !matches!(target, "-" | "/dev/null")
 }
 
 fn exact_model(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
