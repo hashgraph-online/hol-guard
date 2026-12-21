@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 DIRECT_RESULT_SCHEMA = "guard-hook-direct-result.v1"
-_WORKER_ROUTES = ("hook_review", "claude_question", "permission_passthrough", "cursor_pretool")
 
 
 def is_valid_direct_result(decoded: Mapping[str, object]) -> bool:
@@ -17,8 +16,9 @@ def is_valid_direct_result(decoded: Mapping[str, object]) -> bool:
         return decoded.get("outcome") == "answer" and isinstance(decoded.get("edge"), dict)
     defer_keys = {"schema", "outcome", "reason"}
     if "worker_route" in decoded:
-        route = decoded["worker_route"]
-        if not isinstance(route, str) or route not in _WORKER_ROUTES:
+        from .native_hook_availability import worker_delivery
+
+        if worker_delivery(decoded["worker_route"]) is None:
             return False
         defer_keys.add("worker_route")
     return set(decoded) == defer_keys and decoded.get("outcome") == "defer" and isinstance(decoded.get("reason"), str)

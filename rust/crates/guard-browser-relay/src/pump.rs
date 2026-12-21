@@ -17,6 +17,7 @@ use crate::caps::{COMMANDS_AWAITING_REPLY, CONNECTION_BUFFER_BYTES, MESSAGE_BYTE
 use crate::command::{
     facts, hold_reply, note_forwarded, parse_command, RelayDecider, RelayDecision,
 };
+use crate::downloads::{Downloads, Seen};
 use crate::frame::{decode, encode, new_mask, Sender};
 use crate::message::{to_frame, Message, Reassembler};
 use crate::targets::Tracker;
@@ -36,6 +37,8 @@ pub(crate) struct Pump {
     pub(crate) upstream: TcpStream,
     pub(crate) upstream_leftover: Vec<u8>,
     pub(crate) tracker: Tracker,
+    /// The holding folder of a browser Guard started (BPN-T062).
+    pub(crate) downloads: Option<Arc<Downloads>>,
 }
 
 #[derive(Debug)]
@@ -203,10 +206,18 @@ impl Pump {
         let browser_side = {
             let (to_client, to_browser) = (to_client.clone(), to_browser.clone());
             let (tracker, pending) = (tracker.clone(), pending.clone());
+            let downloads = self.downloads.clone();
             std::thread::Builder::new()
                 .name("guard-browser-relay-upstream".to_owned())
                 .spawn(move || {
-                    browser_loop(from_browser, &to_client, &to_browser, &tracker, &pending)
+                    browser_loop(
+                        from_browser,
+                        &to_client,
+                        &to_browser,
+                        &tracker,
+                        &pending,
+                        downloads.as_ref(),
+                    )
                 })?
         };
         let stop = client_loop(
@@ -215,6 +226,7 @@ impl Pump {
             &to_browser,
             &tracker,
             &pending,
+            self.downloads.as_deref(),
             decider,
         );
         if let Stop::Protocol(code) = stop {
@@ -233,6 +245,7 @@ fn client_loop(
     to_browser: &Writer,
     tracker: &Mutex<Tracker>,
     pending: &Pending,
+    downloads: Option<&Downloads>,
     decider: &mut dyn RelayDecider,
 ) -> Stop {
     loop {
@@ -270,6 +283,10 @@ fn client_loop(
                             };
                             if still {
                                 *lock(pending).entry(command.id).or_insert(0) += 1;
+                                // A driver's download folder becomes the holding folder.
+                                let text = downloads
+                                    .and_then(|downloads| downloads.rewrite(&command))
+                                    .unwrap_or(text);
                                 to_browser.send(&Message::Text(text))
                             } else {
                                 to_client.send(&Message::Text(hold_reply(&command, PAGE_MOVED)))
@@ -301,12 +318,23 @@ fn browser_loop(
     to_browser: &Writer,
     tracker: &Mutex<Tracker>,
     pending: &Pending,
+    downloads: Option<&Arc<Downloads>>,
 ) {
     loop {
         let sent = match reader.next() {
             Ok(Message::Text(text)) => {
                 observe(&text, tracker, pending);
-                to_client.send(&Message::Text(text))
+                match downloads.map(|downloads| (downloads, downloads.observe(&text))) {
+                    // The driver hears a download finished only once Guard decided it.
+                    Some((downloads, Seen::Completed(event))) => {
+                        let to_client = to_client.clone();
+                        downloads.hand_over(event, move |text| {
+                            let _ = to_client.send(&Message::Text(text));
+                        });
+                        Ok(())
+                    }
+                    _ => to_client.send(&Message::Text(text)),
+                }
             }
             Ok(Message::Binary(bytes)) => to_client.send(&Message::Binary(bytes)),
             Ok(Message::Ping(payload)) => to_browser.send(&Message::Pong(payload)),

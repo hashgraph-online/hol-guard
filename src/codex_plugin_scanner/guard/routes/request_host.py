@@ -221,16 +221,13 @@ def _replay_server_class() -> type:
         def hook_worker(self) -> Any:
             from ..hook_review.hook_worker import HookWorker
             from ..resident_evidence_client import ResidentEvidenceClient
-            from ..resident_evidence_dispatch import ResidentEvidenceDispatch
 
             self.runtime_hook_evidence_writer = ResidentEvidenceClient(store=self.store)
-            self.runtime_resident_evidence_dispatch = ResidentEvidenceDispatch()
             return HookWorker(
                 store=self.store,
                 workspace=self.workspace_dir,
                 home_dir=self.home_dir,
                 activity_writer=self.runtime_hook_evidence_writer,
-                evidence_dispatch=self.runtime_resident_evidence_dispatch,
                 daemon_origin=True,
             )
 

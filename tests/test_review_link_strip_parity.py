@@ -1,12 +1,4 @@
-"""Guard the recorded approval-link strip both implementations replay.
-
-``rust/crates/guard-runtime/src/native_review_link_tests.rs`` reads the same
-fixture. The resident renders the agent's deny text with
-``native_review_link::without_raw_url``; the fail-closed fallback in
-``hook_fail_closed`` composes it in Python, because that path runs only when
-the resident cannot answer. A change to either side that this fixture does not
-also record is caught here first.
-"""
+"""Check the standalone Rust denial against the resident's link-removal fixtures."""
 
 from __future__ import annotations
 
@@ -16,7 +8,8 @@ from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard.hook_review.hook_fail_closed import _without_raw_url
+from codex_plugin_scanner.guard.hook_review.hook_fail_closed import RENDER_UNAVAILABLE_REASON
+from codex_plugin_scanner.guard.mdm.runtime_request import runtime_answer
 
 FIXTURE = Path(__file__).resolve().parents[1] / "tests/fixtures/guard-review-link-strip.v1.json"
 
@@ -31,4 +24,20 @@ def _cases() -> list[dict[str, Any]]:
 
 @pytest.mark.parametrize("case", _cases(), ids=lambda case: str(case["name"]))
 def test_without_raw_url_matches_the_recorded_strip(case: dict[str, Any]) -> None:
-    assert _without_raw_url(case["reason"], case["approval_url"]) == case["stripped"]
+    # Exercise the CLI contract independently of the hook's live transport budget.
+    response = runtime_answer(
+        "native-hook-unavailable-verdict-v1",
+        "hook-unavailable-event",
+        {
+            "harness": "omp",
+            "verdict": {"decision": "deny", "reason": case["reason"]},
+            "approval_url": case["approval_url"],
+        },
+        output_limit=64 * 1024,
+        timeout_seconds=5.0,
+        allow_bundled_helper=True,
+    )
+    assert response is not None
+    assert response["decision"] == "deny"
+    assert response["reason"] == (case["stripped"] or RENDER_UNAVAILABLE_REASON)
+    assert case["approval_url"] not in str(response)

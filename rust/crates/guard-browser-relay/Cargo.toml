@@ -16,5 +16,9 @@ serde_json.workspace = true
 sha1.workspace = true
 sha2.workspace = true
 
+# The downloaded-file mark (BPN-T062), through rustix's safe extended-attribute calls.
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
+rustix.workspace = true
+
 [lints]
 workspace = true

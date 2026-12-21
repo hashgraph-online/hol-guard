@@ -979,3 +979,32 @@ fn a_receipt_asked_inside_a_contained_run_is_not_a_reissue() {
     assert_eq!(row["containmentReceipts"], 1);
     assert_eq!(row["reissueRoundTrips"], 1);
 }
+
+#[test]
+fn every_ask_is_classed_and_the_protected_object_rate_is_reported() {
+    let counts = collect_from(&seeded(), &test_window()).expect("counts");
+    let classes: Vec<(&str, u64)> = counts.classes.clone();
+    assert_eq!(
+        classes,
+        vec![
+            ("protected_object_stop", 1),
+            ("held_crossing", 1),
+            ("folder_grant", 0),
+            ("user_rule", 0),
+            ("defect", 1),
+        ]
+    );
+    assert_eq!(
+        classes.iter().map(|(_, asks)| asks).sum::<u64>(),
+        counts.window_asks
+    );
+    let value = report(&counts, &test_window(), &[]);
+    let rows = value["inWindow"]["harnesses"].as_array().expect("rows");
+    let protected: u64 = rows
+        .iter()
+        .map(|row| row["protectedObjectAsks"].as_u64().unwrap_or(0))
+        .sum();
+    assert_eq!(protected, 1);
+    assert_eq!(value["inWindow"]["askClasses"][4]["class"], "defect");
+    assert!(render(&value).contains("Ask classes:"));
+}

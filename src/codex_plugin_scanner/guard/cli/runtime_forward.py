@@ -41,6 +41,17 @@ class _ForwardFlag(argparse.Action):
         setattr(namespace, self.dest, kept)
 
 
+class _ForwardSwitch(_ForwardFlag):
+    """Keep a flag that takes no value, in order, for the runtime to read."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs["nargs"] = 0
+        super().__init__(*args, **kwargs)
+
+    def __call__(self, parser, namespace, values, option_string=None) -> None:  # type: ignore[override]
+        setattr(namespace, self.dest, [*(getattr(namespace, self.dest, None) or []), str(option_string)])
+
+
 def configure_forward(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
     name: str,
@@ -49,6 +60,7 @@ def configure_forward(
     *,
     needs_resident: bool = True,
     value_flags: tuple[str, ...] = (),
+    switch_flags: tuple[str, ...] = (),
     schema: str = _SCHEMA,
 ) -> None:
     parser = subparsers.add_parser(name, help=help_text, add_help=False, aliases=list(aliases))
@@ -62,6 +74,8 @@ def configure_forward(
     parser.add_argument("--json", action="store_true")
     for flag in value_flags:
         parser.add_argument(flag, dest="forward_flags", action=_ForwardFlag)
+    for flag in switch_flags:
+        parser.add_argument(flag, dest="forward_flags", action=_ForwardSwitch)
     parser.add_argument("-h", "--help", dest="forward_help", action="store_true")
     parser.add_argument("forward_args", nargs=argparse.REMAINDER)
 
