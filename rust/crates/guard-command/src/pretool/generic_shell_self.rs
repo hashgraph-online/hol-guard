@@ -58,11 +58,21 @@ const PREFIXES: &[&str] = &["command", "env", "exec", "nohup", "sudo", "time"];
 /// Whether `command` opens or fetches one of Guard's own surfaces.
 pub(super) fn opens_guard_surface(command: &str) -> bool {
     let homes = guard_homes();
+    // A command that names the Desktop scheme and hands an opener a variable cannot be told
+    // apart from one that opens the link through it, so it counts as opening it.
+    let names_scheme = command
+        .replace(['\'', '"', '\\'], "")
+        .to_ascii_lowercase()
+        .contains(&format!("{DESKTOP_LINK_SCHEME}:"));
     segments(command).iter().any(|words| {
         opener(words).is_some_and(|program| {
-            operands(&program, words)
-                .flat_map(|word| addresses(word))
-                .any(|address| guard_surface(&address, &homes))
+            let mut operands = operands(&program, words);
+            operands.any(|word| {
+                (names_scheme && word.contains('$'))
+                    || addresses(word)
+                        .iter()
+                        .any(|address| guard_surface(address, &homes))
+            })
         })
     })
 }
