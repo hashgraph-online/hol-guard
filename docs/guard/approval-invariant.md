@@ -93,6 +93,20 @@ person's own paste, and the reply goes only to the person who asked. Grok has
 no field for a notice on a prompt it sends, so a flagged prompt there passes
 without one. The tool call it leads to is still reviewed.
 
+### What may ask in a sandboxed session
+
+In a sandboxed session (contained entry on, see [contained entry](contained-entry.md)) the only
+things that stop or ask are:
+
+1. a stop a protection case depends on, with the reason code its Gauntlet case pins;
+2. a held crossing class;
+3. a folder grant offered after a denial;
+4. a rule you or an administrator wrote.
+
+Any other review in such a session is a defect. This narrows what asks, never what an ask offers:
+every review that remains keeps Allow once and Always allow, and no approval binding widens. A rule
+leaves the first class only through an entry in the [narrowing record](narrowing-record.json).
+
 ## Scope choices
 
 The review card preselects the narrowest choice: the exact reviewed action,

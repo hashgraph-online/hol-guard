@@ -102,6 +102,8 @@ pub(super) enum Outcome {
 }
 
 pub(super) struct Writer {
+    #[cfg(test)]
+    request_limit: usize,
     guard_home: String,
     source: String,
     observed_fatal: Option<RecoveryScope>,
@@ -110,6 +112,8 @@ pub(super) struct Writer {
 impl Writer {
     pub(super) fn new(guard_home: &str, source: &str) -> Self {
         Self {
+            #[cfg(test)]
+            request_limit: MAX_REQUEST_BYTES,
             guard_home: guard_home.to_owned(),
             source: source.to_owned(),
             observed_fatal: None,
@@ -218,7 +222,11 @@ impl Writer {
         })) else {
             return Outcome::Forward;
         };
-        if payload.len() > MAX_REQUEST_BYTES {
+        #[cfg(test)]
+        let limit = self.request_limit.min(MAX_REQUEST_BYTES);
+        #[cfg(not(test))]
+        let limit = MAX_REQUEST_BYTES;
+        if payload.len() > limit {
             return split_post_tool(call).map_or(Outcome::Forward, Outcome::Split);
         }
         let deadline = Instant::now() + WRITER_TIMEOUT;
