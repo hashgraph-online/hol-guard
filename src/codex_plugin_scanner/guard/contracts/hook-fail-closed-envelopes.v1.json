@@ -154,6 +154,18 @@
     "qoder": "render_failure",
     "zcode": "render_failure"
   },
+  "library_refusals": {
+    "review": {
+      "fail_safe": {
+        "reason": "HOL Guard could not complete local hook review safely.",
+        "reason_code": "daemon_worker_exception"
+      }
+    },
+    "prepare": {
+      "reason": "HOL Guard could not prepare the native policy safely. This is usually temporary. Retry this action.",
+      "reason_code": "native_policy_not_ready"
+    }
+  },
   "review_pause_delivery": {
     "fields": ["saved_decision", "custom_response", "containment_receipt_only", "package_response"],
     "rows": [

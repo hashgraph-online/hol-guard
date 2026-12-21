@@ -47,6 +47,7 @@ def _load_contract() -> dict[str, Any]:
 
 
 _CONTRACT: Final = _load_contract()
+LIBRARY_REFUSALS: Final[dict[str, Any]] = _CONTRACT["library_refusals"]
 PAUSE_DELIVERY: Final[dict[str, Any]] = _CONTRACT["review_pause_delivery"]
 OFFLINE_AVAILABILITY: Final[dict[str, Any]] = _CONTRACT["offline_availability"]
 CURSOR_FROZEN: Final[dict[str, tuple[str, int]]] = {

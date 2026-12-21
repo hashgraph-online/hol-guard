@@ -68,13 +68,12 @@ def _payload(args: Mapping[str, Any]) -> dict[str, object]:
     return dict(payload) if isinstance(payload, dict) else {}
 
 
-def _review_fail_safe(reason_code: str) -> dict[str, object]:
-    return {
-        "fail_safe": {
-            "reason": "HOL Guard could not complete local hook review safely.",
-            "reason_code": reason_code,
-        }
-    }
+def _review_fail_safe(args: Mapping[str, Any]) -> dict[str, object]:
+    if args.get("accept_worker_failure") is True:
+        return {"worker_failed": True}
+    from ..hook_review.hook_fail_closed import LIBRARY_REFUSALS
+
+    return {"fail_safe": dict(LIBRARY_REFUSALS["review"]["fail_safe"])}
 
 
 def hook_warm(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
@@ -124,6 +123,8 @@ def hook_prepare(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object
 
 
 def _hook_prepare_refusal(worker: HookWorker) -> dict[str, object]:
+    from ..hook_review.hook_fail_closed import LIBRARY_REFUSALS
+
     worker.metrics.record_route("native_fail_safe")
     publisher = getattr(worker, "policy_snapshot_publisher", None)
     last_error = getattr(publisher, "last_error", None)
@@ -131,9 +132,7 @@ def _hook_prepare_refusal(worker: HookWorker) -> dict[str, object]:
     streak = read_streak() if callable(read_streak) else 0
     return {
         "fail_safe": {
-            "reason": "HOL Guard could not prepare the native policy safely. "
-            "This is usually temporary. Retry this action.",
-            "reason_code": "native_policy_not_ready",
+            **LIBRARY_REFUSALS["prepare"],
             "policy_failure": {
                 "last_error": last_error if isinstance(last_error, str) and len(last_error) <= 128 else None,
                 "resident_failure_streak": min(max(0, streak), 1_000_000) if type(streak) is int else 0,
@@ -211,12 +210,12 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
             query, guard_home=Path(guard_home) if guard_home else store.guard_home, deadline=deadline
         )
         if projected_harness is None or "runtime_harness" not in projected_harness:
-            return _review_fail_safe("daemon_worker_exception")
+            return _review_fail_safe(args)
         runtime_harness = projected_harness["runtime_harness"]
     if runtime_harness is not None and (
         not isinstance(runtime_harness, str) or not runtime_harness or runtime_harness != runtime_harness.strip()
     ):
-        return _review_fail_safe("daemon_worker_exception")
+        return _review_fail_safe(args)
     default_harness = _text(args.get("harness")) or ""
     with sqlite_operation_deadline(deadline) if deadline is not None else nullcontext():
         try:
@@ -250,7 +249,7 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
                 return {"answer": unavailable}
             # The resident renderer is unavailable too. Keep the daemon's
             # existing fixed refusal as the last fail-closed response.
-            return _review_fail_safe("daemon_worker_exception")
+            return _review_fail_safe(args)
     return {"answer": answer if isinstance(answer, dict) else None}
 
 

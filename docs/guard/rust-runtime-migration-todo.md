@@ -21,7 +21,7 @@ Deliver the remaining work in [PR #10628](https://github.com/hashgraph-online/ho
 - [x] Require Rust resident confirmation inside the posture commit and use a scoped Rust generation probe for lost consumer replies. Python still watches for changes that schedule another publication.
 - [x] Use Rust workspace composition for older publishers and store schemas. Pass observed choices to the verified composer without loading workspace files in Python. Keep the original Pi vectors as fixed parity evidence after retiring the obsolete recorder.
 - [x] Select signed Watch deadlines in the Rust workspace composer. Require the selected or bundled composer to supply the final deadlines before publication. Keep the earlier Python encoder only in compatibility fixtures.
-- [ ] Verify posture retirement and publication on the final mixed-version package. A posture change must retire the old Watch generation even if the new sidecar is never written.
+- [x] Verify mixed-version posture retirement and publication on the installed wheel at `dc80c1cd87`. After an interrupted publication, the old Watch generation no longer applied. A mismatched resident confirmation failed and the matching confirmation published the replacement. Repeat on the final package.
 - [x] Project the Watch event, rejected binding and recording posture together in Rust. Preserve the earlier runtime's refresh fields and require a native response before continuing.
 - [x] Bind the pause action and the lost-grant fallback to the Rust planner before spending. Reject reuse ahead of a saved decision and queueing in place of containment.
 - [x] Move publication retry and resident revival planning into Rust. The installed Rust helper handles recovery and renewal when an earlier runtime is selected. The publisher releases the failed attempt's readiness lease before requesting a plan and discards results invalidated by a newer attempt. Without a plan it schedules a short poll and leaves the resident alone.
@@ -51,7 +51,8 @@ Deliver the remaining work in [PR #10628](https://github.com/hashgraph-online/ho
 - [ ] Verify the full interactive removal CLI through the configured approval gate on the final packaged upgrade.
 - [x] Remove Python fallbacks for creating and opening private Codex repair requests, binding verifier dependencies, and reconstructing reviewed inverse plans. An earlier selected runtime uses the manifest-verified Rust helper if it lacks an operation.
 - [ ] Retire Python hook implementations only after the native path preserves supported upgrades. Prove both new installations and mixed-version upgrades through the normal entry points.
-- [ ] Verify the combined candidate with focused parity tests, installed-runtime and platform checks, and a source and package audit for remaining Python hook implementations.
+- [ ] Verify the final candidate with focused parity tests, installed-runtime and platform checks, mixed-version Watch retirement before sidecar publication and a source and package audit for remaining Python hook implementations. At `dc80c1cd87`, 434 installed tests passed, 1,294 modules matched source, all 27 routes used the resident and evidence remained ordered across upgrade and restart.
+- [ ] Recheck connector setup wording on the hosted native gate with the combined worker refusal and queue changes. The earlier failure did not reproduce across 55 local cases. Keep the assertion that one grouped approval carries setup guidance.
 - [ ] Complete the review loop on the combined candidate and verify the merged result.
 
 At `9f00b47f9f`, 1,017 installed tests passed with 13 skips and 66 additional

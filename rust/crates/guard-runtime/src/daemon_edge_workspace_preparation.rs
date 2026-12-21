@@ -342,6 +342,14 @@ mod tests {
         .as_object()
         .unwrap()
         .clone();
+        let contract: Value =
+            serde_json::from_str(crate::hook_fail_closed_envelopes::ENVELOPES).unwrap();
+        for key in ["reason", "reason_code"] {
+            assert_eq!(
+                contract["library_refusals"]["prepare"][key],
+                refusal["fail_safe"][key]
+            );
+        }
         for (last_observation, expected) in [
             (observation(true, false, None, 0), Map::new()),
             (

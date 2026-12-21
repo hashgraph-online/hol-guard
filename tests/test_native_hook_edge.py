@@ -285,6 +285,20 @@ def test_edge_decoder_rejects_a_malformed_transition_observation_stamp(value: ob
     assert _decode_edge({**_edge_result(), "transition_hook_observation": value}) is None
 
 
+def test_readback_uses_only_the_queued_reason_without_starting_a_helper(monkeypatch) -> None:
+    from codex_plugin_scanner.guard import native_hook_edge_envelope as envelope
+
+    monkeypatch.setattr(envelope, "_completion_fields", lambda *_: pytest.fail("unexpected helper"))
+    verdict = {"decision": "deny", "reason": "original"}
+    fields = {"reason": "setup"}
+    row = {"connector_setup": {"setup_reason": "setup", "verdict_fields": fields}}
+    assert envelope.queued_review_verdict(verdict, row, None) == {"decision": "deny", "reason": "setup"}
+    fields["reason"] = "different"
+    assert envelope.queued_review_verdict(verdict, row, None) == verdict
+    fields.update(reason="setup", decision="allow")
+    assert envelope.queued_review_verdict(verdict, row, None) == verdict
+
+
 def test_completion_cannot_change_a_settled_decision_or_leak_row_data(monkeypatch) -> None:
     from codex_plugin_scanner.guard.mdm import runtime_request
     from codex_plugin_scanner.guard.native_hook_edge_envelope import completed_harness_response, queued_review_verdict

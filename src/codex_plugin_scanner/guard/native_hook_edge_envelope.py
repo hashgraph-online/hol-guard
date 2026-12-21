@@ -42,8 +42,13 @@ def queued_review_verdict(
     setup = queued.get("connector_setup")
     if not isinstance(setup, dict):
         return verdict
-    fields = _completion_fields({"kind": "queued_review", "setup_reason": setup.get("setup_reason")}, deadline)
-    if isinstance(fields.get("reason"), str) and fields == {"reason": setup.get("setup_reason")}:
+    reason = setup.get("setup_reason")
+    if not isinstance(reason, str):
+        return verdict
+    fields = setup.get("verdict_fields")
+    if "verdict_fields" not in setup:
+        fields = _completion_fields({"kind": "queued_review", "setup_reason": reason}, deadline)
+    if isinstance(fields, dict) and fields == {"reason": reason}:
         return {**verdict, **fields}
     return verdict
 

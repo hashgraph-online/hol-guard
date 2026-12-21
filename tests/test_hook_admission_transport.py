@@ -380,6 +380,15 @@ def test_hook_review_refuses_unresolved_legacy_runtime_harness(monkeypatch, tmp_
     worker.review_http_payload.assert_not_called()
 
 
+def test_review_worker_failure_marker_requires_daemon_negotiation(monkeypatch) -> None:
+    worker = SimpleNamespace(review_http_payload=Mock())
+    monkeypatch.setattr(hook_calls, "_server", lambda *_args: SimpleNamespace(hook_worker=worker))
+    args = {"runtime_harness": False, "payload": {"accept_worker_failure": True}}
+    assert hook_calls.hook_review(Mock(), args)["fail_safe"]["reason_code"] == "daemon_worker_exception"
+    assert hook_calls.hook_review(Mock(), {**args, "accept_worker_failure": True}) == {"worker_failed": True}
+    worker.review_http_payload.assert_not_called()
+
+
 def test_hook_review_keeps_the_fixed_fail_safe_when_resident_unavailable_renderer_fails(
     monkeypatch, tmp_path: Path
 ) -> None:
