@@ -30,3 +30,26 @@ def test_offline_denials_need_no_further_event_or_render_requests(monkeypatch: p
     assert offline("prompt", "claude-code")["decision"] == "block"
     assert not worker.mock_calls
     unexpected.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("event", "stamps", "writes"),
+    [
+        ("PostToolUseFailure", {}, 1),
+        ("PreToolUse", {}, 0),
+        ("PostToolUse", {"post_tool_activity_pending": False}, 0),
+        ("PostToolUse", {"post_tool_activity_pending": True}, 1),
+        ("PostToolUse", {"activity_recorded": True}, 0),
+        ("PostToolUse", {"activity_recorded": True, "post_tool_activity_pending": True}, 0),
+    ],
+)
+def test_outage_activity_is_submitted_at_most_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, event: str, stamps: dict[str, bool], writes: int
+) -> None:
+    worker = Mock()
+    reply = {"event_name": event, "response": {}, "structured_outage_response": {}, **stamps}
+    monkeypatch.setattr(outage, "native_unavailable_event_response", lambda *_a, **_k: reply)
+    outage.unavailable_event_response(
+        worker, payload={"event": event}, harness="pi", guard_home=tmp_path, workspace=None, deadline=None
+    )
+    assert worker._record_post_tool_activity.call_count == writes

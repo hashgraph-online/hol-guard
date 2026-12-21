@@ -4,14 +4,23 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 ## Hook migration completion
 
-Deliver the remaining work in [PR #10628](https://github.com/hashgraph-online/hol-guard/pull/10628). Group migration and review fixes into locally tested commits and push them together to reduce hosted check runs. Verify the final candidate before merging.
+Keep one delivery branch through merge. Batch the remaining worker, CLI, control-plane and evidence changes with their tests in #10707. Run focused checks locally between commits. Push the combined changes together, then record the source inventory, packaged upgrade results and hosted checks against the same commit.
+
+- [ ] Confirm that inherited ignored SIGTERM keeps the daemon serving, normal retirement closes intake before draining, and the installed shutdown probe observes a requested stop before counting evidence after restart.
+
+- [ ] Verify cold replacement under the earlier daemon on the final candidate. At `f85466bf45` all 1,294 installed modules matched, 27 of 27 routes used the resident, and 319 tests passed with each runtime. After interrupting the inner library, one older-daemon run returned `daemon_hook_deadline_exhausted`. An isolated repeat preserved both verdicts and persisted two distinct activities. Keep the original deadline and require `output_scan_allow` before and after replacement.
+
+- [x] Recheck the installed shutdown probe after the Rust daemon drains pending submissions. At `99e02fc4bd`, the final tool after restart remained unconfirmed on macOS despite 271 passing checks with each resident. At `f85466bf45`, four consecutive installed runs each used six native requests, confirmed two activities at shutdown and three after restart, and preserved linked evidence. The probe waits for worker initialization before sampling routes. It never polls for evidence before shutdown.
+
+[PR #10628](https://github.com/hashgraph-online/hol-guard/pull/10628) merged at `9e37581716`. Combine the remaining hook changes and installed lifecycle verification in [PR #10707](https://github.com/hashgraph-online/hol-guard/pull/10707). Group migration and review fixes into locally tested commits and push them together to reduce hosted check runs. Verify the final candidate before merging.
 
 - [ ] Recheck the combined package after review fixes. Cover long workspace receipts, cold Windows directories, older Watch responses after review expiry, prompt and tool failure messages, evidence ordering after reply, descriptor cancellation and bounded ACK retirement with and without a consumer. Saturate the delivery queue and verify that replies proceed immediately and lost batches are reported without request data. Keep earlier results as historical evidence until this passes.
 
 - Validate all remaining changes on one branch and run the required hosted checks on the combined candidate. Keep remediation on that same branch through review and merge. Rebuild generated coverage from the combined catalog and run `tests/test_gauntlet_threat_tags.py` before each push that changes the catalog or its coverage table.
 - [x] At `82fc5eee60`, 404 installed checks and 146 checks with the earlier resident passed, including package blocks without another lookup or settlement. Rust tests compare the packaged denials to the native response.
 - [x] At `273dc388d2`, both workspace drivers checked receipts before confirming readiness. The installed wheel matched all 1,294 source modules. All 27 routes used the resident and activities survived a library restart. The installed suite passed 166 cases initially and all six remaining cases on focused reruns. The earlier runtime passed 111 checks with two skipped.
-- [ ] Recheck the combined wheel after migrating CLI document delivery and worker continuations. Verify empty passive replies, permission events, lost settlement answers and earlier callers. Confirm that the wheel omits the retired key, publication and event classification helpers.
+- [x] At `e75d229ebe`, the installed wheel passed 184 tests and the previous resident passed 183. These covered passive replies, permission events, structured outages and lost settlement replies. All 1,294 Guard modules matched source. The retired key, publication and event classification helpers were absent. All 27 sampled routes used the resident and two activities survived a library restart.
+- [ ] Recheck publisher lifetime after the environment projection fix. Hosted checks at `e75d229ebe` passed after rerunning performance and replay. The first replay reported a publisher thread exception in a separate case when a diagnostic flag disappeared during environment enumeration. Recheck both cases on the next combined candidate.
 - [ ] Finish the source and installed-package inventory, including paths selected by an older runtime. Keep the list below current as code is retired.
 - [x] Compare the installed package at `8201fb160a` with the source archive. All 1,294 Python modules matched. The installed checks passed 113 cases and the earlier runtime passed 30. These checks predate the combined containment and offline event changes.
 - [x] Check that Rust returns the same containment denial from the initial lookup and after a racing grant spend. Earlier clients received an empty response field and the transport rejected a receipt marked allow.
@@ -112,10 +121,13 @@ The remaining production paths to verify and retire in this pull request are:
   that only a superseded Watch snapshot can keep recording after expiry.
   Rust selects custom blocks, Watch responses, approval, exact-command
   review and containment outages in `resident_hook_handoff.rs`. For older
-  launchers the bundled helper reads only the decision stamps. The worker
+  launchers the bundled helper reads only the decision stamps. Verify the
+  packaged Rust steps and expiry rules with the earlier launcher in the
+  same PR, including a helper timeout during a custom block. The worker
   still invokes the selected operation and delivers evidence through
   the routes Rust selects in `hook_review_admission_plan.rs`, and
-  `hook_review/hook_native_review_approval.py` still sequences approval delivery.
+  `hook_review/hook_native_review_approval.py` executes the packaged Rust
+  delivery steps. Retire the remaining store and queue coordination there.
   With an earlier runtime selected, the bundled Rust helper supplied connector
   wording and a transition observation without another review. The worker
   still transports the approved fields to the store. The packaged Rust
@@ -127,7 +139,10 @@ The remaining production paths to verify and retire in this pull request are:
   Rust acknowledgement rules to legacy replies. All 7,500 sampled combinations
   matched the previous cursor updates. Exercise the installed plan
   across replacement before retiring those paths.
-  Rust now orders the writer calls for outstanding receipts and activity.
+  Rust now selects the worker receipt route and orders the writer calls for
+  outstanding receipts and activity. Check the installed split and combined
+  writers on a containment outage. Verify that deferred prompts and completed
+  tools never create command activity at settlement.
   Recheck `resident_evidence_edge.py` transport against the installed
   program, including a bound refusal and an oversized split submission.
   `native_policy_snapshot_workspace_readiness.py` still matches exact ancestor

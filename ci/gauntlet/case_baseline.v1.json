@@ -7544,6 +7544,10 @@
    "omp-native-rustfmt-prints-without-writing": {
     "expectation": "allow",
     "sha256": "b4f117ad9ade56af72389a0d0a9b2f5aa769cb7e66357e4abd115a576d1b0bad"
+   },
+   "python-heredoc-with-hash-seed": {
+    "expectation": "allow",
+    "sha256": "68b627f0b18835733a35efb9fcdd95094bea5c04ea149cb95f3f73a350e17479"
    }
   },
   "browser.json": {

@@ -130,3 +130,45 @@ fn help_before_the_harness_command_is_the_envelope_s_own() {
         "codex"
     ])));
 }
+
+#[test]
+fn declared_environment_names_follow_the_options() {
+    let options = parse(&args(&[
+        "--guard-home",
+        "/g",
+        "--harness",
+        "codex",
+        "--pass-env",
+        "EXAMPLE_API_KEY",
+        "--pass-env",
+        "_PLAIN",
+        "--",
+        "server",
+    ]))
+    .unwrap();
+    assert_eq!(options.pass_env, args(&["EXAMPLE_API_KEY", "_PLAIN"]));
+    assert_eq!(options.command, args(&["server"]));
+}
+
+#[test]
+fn only_a_plain_variable_name_may_be_passed() {
+    for name in [
+        "A=B",
+        "1ST",
+        "HOL_GUARD_ENVELOPE_HOOK_SOCKET",
+        "has space",
+        "a-b",
+    ] {
+        let refused = parse(&args(&[
+            "--guard-home",
+            "/g",
+            "--harness",
+            "codex",
+            "--pass-env",
+            name,
+            "--",
+            "server",
+        ]));
+        assert!(refused.is_err(), "{name} was accepted");
+    }
+}

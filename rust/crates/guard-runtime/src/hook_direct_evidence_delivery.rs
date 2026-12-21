@@ -16,6 +16,19 @@ use serde_json::{json, Value};
 #[path = "hook_evidence_writer_routes.rs"]
 mod routes;
 
+/// The first receipt route is for a split writer, the second for a writer
+/// that can link the receipt to the final activity. A deferred caller uses
+/// the same ordering after its policy fence. Only a pre-tool answer can
+/// create a new command activity at settlement.
+fn worker() -> Value {
+    json!({
+        "PreToolUse": {"edge": "review", "receipt": ["split", "final"], "settled_activity": true},
+        "PostToolUse": {"edge": "post", "receipt": ["post", "post"], "settled_activity": false},
+        "UserPromptSubmit": {"edge": "prompt", "receipt": ["split", "split"], "settled_activity": false},
+        "*": {"edge": "return", "receipt": ["split", "split"], "settled_activity": false}
+    })
+}
+
 /// Ordered by precedence. A consumer can own recovery while polling even
 /// when the same resident needs a writer handoff during shutdown. A v2 flag
 /// alone never authorizes v1 shutdown requests.
@@ -25,6 +38,7 @@ pub(crate) fn delivery_plan() -> Value {
     let unbound = json!([writer, legacy]);
     json!({
         "schema": "hol-guard.hook-evidence-delivery.v1",
+        "worker": worker(),
         "writer": routes::project(),
         "poll": {
             "unbound": unbound,

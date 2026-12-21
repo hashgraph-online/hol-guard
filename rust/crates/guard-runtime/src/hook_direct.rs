@@ -598,6 +598,16 @@ fn answer(
         (pre_tool && !recording_only && snapshot.is_none() && exact_command_response.is_none())
             .then(|| crate::shell_receipt::allowed_call(&evidence_payload, answered.get("result")))
             .flatten();
+    #[cfg(unix)]
+    let mut file_tool_write_allowed = pre_tool
+        && !recording_only
+        && snapshot.is_none()
+        && exact_command_response.is_none()
+        && answered
+            .get("result")
+            .and_then(|result| result.get("decision"))
+            .and_then(serde_json::Value::as_str)
+            == Some("allow");
     // The daemon's custom block replaces the edge response before it routes
     // a sandbox requirement, so a block also drops any routed snapshot.
     if let Some(blocked) = local_cli::custom_rule_response(&answered, &rule_check)
@@ -608,7 +618,20 @@ fn answer(
         #[cfg(unix)]
         {
             host_receipt = None;
+            file_tool_write_allowed = false;
         }
+    }
+    // A built-in file tool the hook lets through writes in the harness's own
+    // process, so the box's journal never sees it: keep the paths' prior
+    // state first (GSR-T061). The journal is a net, never a reason to allow.
+    #[cfg(unix)]
+    if file_tool_write_allowed {
+        crate::native_write_journal::keep(
+            Path::new(&guard_home),
+            Path::new(&workspace),
+            &evidence_payload,
+            started + Duration::from_millis(deadline_budget_ms),
+        );
     }
     // The daemon observed the command line when it drained this record.
     let observation = if pre_tool {

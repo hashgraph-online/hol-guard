@@ -21,6 +21,7 @@ from .action_policy_inputs import read_release_baseline, with_action_policy
 from .action_report_native import NativeActionReportError
 from .action_scan_reports import action_report_findings, prepare_action_scan_reports
 from .action_verify_report import prepare_verify_report
+from .checks.deepseek_harness import DSH_VALIDATION_UNAVAILABLE, dsh_validation_unavailable
 from .config import ConfigError, load_scanner_config
 from .contributor_review import NativeContributorReviewUnavailableError, contributor_review_lines
 from .github_reporting import (
@@ -329,9 +330,12 @@ def _build_step_summary_lines(
     guard_coverage: dict[str, object] | None = None,
     quality_signals: ScanQualitySignals | None = None,
     release_line: str | None = None,
+    scan_failure: str | None = None,
 ) -> tuple[str, ...]:
     lines = ["## HOL AI Plugin Scanner", "", f"- Mode: {mode}"]
     lines.append(f"- Scope: {scope}")
+    if scan_failure:
+        lines.append(f"- Scan incomplete: {scan_failure}")
     if local_plugin_count is not None:
         lines.append(f"- Local plugins scanned: {local_plugin_count}")
     if skipped_target_count is not None:
@@ -340,7 +344,7 @@ def _build_step_summary_lines(
         lines.append(f"- Score: {score}/100")
     if grade:
         lines.append(f"- Grade: {grade} - {grade_label}")
-    if max_severity:
+    if max_severity and scan_failure is None:
         lines.append(f"- Max severity: {max_severity}")
     if findings_total:
         lines.append(f"- Findings: {findings_total}")
@@ -373,7 +377,7 @@ def _build_step_summary_lines(
             lines.extend(contributor_review_lines(findings))
     if guard_coverage is not None:
         lines.extend(["", *guard_coverage_markdown_lines(guard_coverage)])
-    if publish_hint_repository and mode != "submit":
+    if publish_hint_repository and mode != "submit" and scan_failure is None:
         lines.extend(
             _build_publish_hint_lines(
                 publish_hint_repository,
@@ -486,6 +490,7 @@ def main() -> int:
     summary_guard_coverage: dict[str, object] | None = None
     summary_quality_signals = None
     release_line: str | None = None
+    scan_failure: str | None = None
 
     step_summary_path = _read_env("GITHUB_STEP_SUMMARY")
     manage_pr_comment = should_manage_pr_comment(
@@ -560,6 +565,7 @@ def main() -> int:
                     guard_coverage=summary_guard_coverage,
                     quality_signals=summary_quality_signals,
                     release_line=release_line,
+                    scan_failure=scan_failure,
                 ),
             )
         output_values["action_exit_code"] = str(return_code)
@@ -591,6 +597,14 @@ def main() -> int:
         if scan is None:
             return finish(1)
         raw_result, result, resolved_profile, policy_eval, _effective_score, _config_path, _baseline_path = scan
+        if dsh_validation_unavailable(raw_result):
+            # A partial DSH scan cannot publish even an otherwise high score:
+            # consumers may accept advisory nonzero exits when a score exists.
+            scan_failure = DSH_VALIDATION_UNAVAILABLE
+            scan_scope = result.scope
+            output_values["policy_pass"] = "false"
+            print(scan_failure, file=sys.stderr)
+            return finish(2)
         workspace = _read_env("GITHUB_WORKSPACE")
         if include_annotations and mode != "scan":
             try:

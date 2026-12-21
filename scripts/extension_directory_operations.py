@@ -1,11 +1,16 @@
-"""Public operation rows projected from generated command catalog metadata."""
+"""Build-time public operation rows from trusted native catalog metadata."""
 
 from __future__ import annotations
 
-from .generated_command_catalog import GeneratedCommandExtension as CommandSafetyExtension
-from .generated_command_catalog import GeneratedCommandPermission as CommandPermissionSpec
-from .generated_command_catalog import GeneratedCommandRule as CommandSafetyRule
+from codex_plugin_scanner.guard.runtime.generated_command_catalog import (
+    GeneratedCommandExtension as CommandSafetyExtension,
+)
+from codex_plugin_scanner.guard.runtime.generated_command_catalog import (
+    GeneratedCommandPermission as CommandPermissionSpec,
+)
+from codex_plugin_scanner.guard.runtime.generated_command_catalog import GeneratedCommandRule as CommandSafetyRule
 
+# Build-time public UI rows from the trusted native catalog; no runtime verdicts.
 _MAX_OPERATIONS = 256
 _MAX_TITLE = 128
 _MAX_DESCRIPTION = 400
