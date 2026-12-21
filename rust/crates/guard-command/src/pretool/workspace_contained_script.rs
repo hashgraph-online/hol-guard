@@ -5,12 +5,16 @@
 //! need neither the network nor a credential store: the sandbox still bounds
 //! every effect, and it is granted read access to that one file. The grant is
 //! never a directory, never a symbolic link, and never a path the secret-path
-//! screen names or that sits below a hidden directory.
+//! screen names or that sits below a hidden directory, apart from a tool
+//! folder directly below home that the read screen already opens.
 
 use crate::CommandSegmentV1;
 use std::path::{Component, Path, PathBuf};
 
 use super::super::script_content::{self, Language};
+
+#[path = "workspace_contained_script_home.rs"]
+mod home;
 
 /// Scripts this large are not read whole, so they are not granted.
 const MAX_SCRIPT_BYTES: u64 = 256 * 1024;
@@ -89,7 +93,7 @@ fn grantable(language: Language, operand: &str, workspace: &Path) -> Option<Path
     if language == Language::Python && extension != "py" {
         return None;
     }
-    grantable_file(operand, workspace)
+    grantable_file(operand, workspace).or_else(|| home::home_tool_script(operand, workspace))
 }
 
 fn grantable_file(operand: &str, workspace: &Path) -> Option<PathBuf> {
