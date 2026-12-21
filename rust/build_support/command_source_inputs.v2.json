@@ -1138,6 +1138,8 @@
       "src/pretool/workspace_contained_removal.rs",
       "src/pretool/workspace_contained_runner.rs",
       "src/pretool/workspace_contained_script.rs",
+      "src/pretool/workspace_contained_script_data.rs",
+      "src/pretool/workspace_contained_script_data_tests.rs",
       "src/pretool/workspace_contained_script_tests.rs",
       "src/pretool/workspace_contained_search_widening.rs",
       "src/pretool/workspace_contained_search_widening_hidden.rs",

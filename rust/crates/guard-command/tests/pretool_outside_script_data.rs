@@ -171,6 +171,10 @@ fn data_operands_the_screen_refuses_keep_the_review() {
             preload.display(),
             node.display()
         ),
+        // Another source file is code the script could load or run.
+        format!("python3 {python} {}", preload.display()),
+        format!("python3 {python} < {}", preload.display()),
+        format!("python3 {python} --plugin={}", node.display()),
         // A file the command writes is never read-granted.
         format!("python3 {python} {data} > {data}"),
         format!("python3 {python} < {data} > {data}"),

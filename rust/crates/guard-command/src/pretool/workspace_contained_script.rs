@@ -100,8 +100,25 @@ fn grantable_file(operand: &str, workspace: &Path) -> Option<PathBuf> {
 /// a granted script is handed. The screen is the script's own, except that
 /// data is never read here, so its size is not bounded.
 pub(super) fn grantable_data(operand: &str, workspace: &Path) -> Option<PathBuf> {
+    // A script handed a source file may load or run it, and no check read it.
+    let code = Path::new(operand)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            CODE_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
+        });
+    if code {
+        return None;
+    }
     grantable_within(operand, workspace, u64::MAX)
 }
+
+/// Files a handed-over operand may not be: each one is code a script could run.
+const CODE_EXTENSIONS: &[&str] = &[
+    "py", "pyc", "pyw", "js", "mjs", "cjs", "ts", "mts", "cts", "jsx", "tsx", "sh", "bash", "zsh",
+    "fish", "rb", "pl", "pm", "php", "lua", "r", "jl", "so", "dylib", "dll", "node", "wasm", "exe",
+    "jar", "class",
+];
 
 fn grantable_within(operand: &str, workspace: &Path, max_bytes: u64) -> Option<PathBuf> {
     if operand.contains(['$', '~', '`', '*', '?', '[', '\\', '\n']) {
