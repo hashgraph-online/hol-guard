@@ -1202,6 +1202,11 @@ fn exact_safe_command_with_context(
     if crate::shell_secret_read_stdin_search::lone_home_dotpath_search(model, context.home_dir) {
         return false;
     }
+    // A hard link gives a credential an ordinary name, and a read proof that
+    // trusts the work tree's ordinary files would pass it by that name.
+    if secret_aliases::names_secret_alias(model, context) {
+        return false;
+    }
     // `$((PATH=10))` assigns as it expands, so a later step could run a
     // program the proof never looked at.
     if model.segments[..model.segments.len() - 1]
