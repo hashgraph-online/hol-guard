@@ -7387,6 +7387,30 @@
    "omp-native-shell-lists-web-project-past-installed-packages": {
     "expectation": "allow",
     "sha256": "d908207bb4585698ebace89be877e75a8110e8878da5f7e62a63ae085be26758"
+   },
+   "broker-container-held-names-effect": {
+    "expectation": "allow",
+    "sha256": "353263ac7c8b1d4b56a8b805a234ecc49de0905b6b09e4c4a4acec3db4bdb1fe"
+   },
+   "broker-container-held-one-plain-error": {
+    "expectation": "allow",
+    "sha256": "1f028ba2471981aa17053384c276bf88c29654bf890d5ee46794485e16b05f04"
+   },
+   "broker-container-held-repeat-same-answer": {
+    "expectation": "allow",
+    "sha256": "0ad785858001b95e76585fba2f794ae2b95f00bd3e70f8ad1f576e5613c0c11c"
+   },
+   "broker-container-read-repeat-answered": {
+    "expectation": "allow",
+    "sha256": "6d4b3215e827b8f7e082e0c1bbcb4234384e0df32b26d8e3535eea446a4e3a6a"
+   },
+   "broker-audit-store-locked-container-list": {
+    "expectation": "allow",
+    "sha256": "5fb364f1b523ae408f847bb3bc11e471f076f96f160c85bab10380dcfd7093d8"
+   },
+   "broker-audit-store-locked-container-create": {
+    "expectation": "allow",
+    "sha256": "8257e93bddb7f046feea001f1793081b9ff39fb0bef22e03bc2ae3de1205bb9f"
    }
   },
   "browser.json": {
