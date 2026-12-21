@@ -330,6 +330,7 @@ impl Authority<'_> {
                 .then(|| failure_record::NO_ANSWER.to_owned()),
             direct_defer: None,
             authority_elapsed_ms: u64::try_from(asked.elapsed().as_millis()).ok(),
+            message_digest: None,
         };
         answer
     }

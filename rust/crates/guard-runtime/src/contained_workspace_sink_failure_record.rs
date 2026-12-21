@@ -19,7 +19,8 @@ use crate::codex_hook_bridge_direct::STATE_DIRECTORY;
 pub(super) use crate::hook_evidence_writer_op::contained_failure::Diagnosis;
 use crate::hook_evidence_writer_op::{
     contained_failure::{
-        new_failure_id, recording_note, run, saved_note, spool, RECORD_BUDGET_MS, UNAUTHORIZED_KIND,
+        message_digest, new_failure_id, recording_note, run, saved_note, spool, RECORD_BUDGET_MS,
+        UNAUTHORIZED_KIND,
     },
     HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA,
 };
@@ -113,6 +114,7 @@ pub(super) fn run_with(args: &[String], send: impl FnOnce(&Path, &[u8], Instant)
     }
     let occurred_at = Timestamp::now_utc().isoformat();
     seen.failure_id = new_failure_id();
+    seen.diagnosis.message_digest = Some(message_digest(&failure.message));
     let state_base = arguments.guard_home.join(STATE_DIRECTORY);
     let recorded = request(&arguments, &seen, &failure)
         .is_some_and(|body| send(&state_base, &body, Instant::now() + RECORD_BUDGET));

@@ -121,6 +121,10 @@ fn a_taken_failure_is_not_saved_and_names_its_authority_time() {
     let diagnosis = &request["request"]["diagnosis"];
     assert_eq!(diagnosis["cause"], "authority_no_answer");
     assert!(diagnosis["authority_elapsed_ms"].is_u64());
+    // The record names which stop this was without its text.
+    let digest = diagnosis["message_digest"].as_str().unwrap();
+    assert_eq!(digest.len(), 12);
+    assert!(digest.bytes().all(|byte| byte.is_ascii_hexdigit()));
     assert_eq!(spool::drain(guard_home.path(), |_| true), 0);
 }
 
