@@ -65,15 +65,27 @@ pub(crate) fn run(args: &[String]) -> i32 {
         crate::codex_hook_bridge_direct_resident::send_to_live_resident(
             state_base, request, deadline,
         )
-        .is_some_and(|reply| queued(&reply))
+        .map_or(Delivery::Unconfirmed, |reply| delivery(&reply))
     })
 }
 
-/// [`run`], recording a failure through `send`, which reports whether the
-/// resident took the record.
+/// What became of a record sent to the live resident.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Delivery {
+    /// The resident queued the event.
+    Queued,
+    /// The resident answered and refused the request.
+    Refused,
+    /// No answer, or one that does not say either way: the resident may
+    /// still have queued it.
+    Unconfirmed,
+}
+
+/// [`run`], recording a failure through `send`, which reports what the
+/// resident did with the record.
 pub(super) fn run_with(
     args: &[String],
-    mut send: impl FnMut(&Path, &[u8], Instant) -> bool,
+    mut send: impl FnMut(&Path, &[u8], Instant) -> Delivery,
 ) -> i32 {
     stage_clock::reset();
     let signals = super::process::Signals::install();
@@ -120,16 +132,21 @@ pub(super) fn run_with(
     seen.diagnosis.message_digest = Some(message_digest(failure.digest_text()));
     let state_base = arguments.guard_home.join(STATE_DIRECTORY);
     let deadline = Instant::now() + RECORD_BUDGET;
-    let mut recorded =
-        request(&arguments, &seen, &failure).is_some_and(|body| send(&state_base, &body, deadline));
-    if !recorded {
-        // An older resident refuses a diagnosis field it does not know, so
-        // the record is offered once more without the digest, inside the
-        // same budget. Both copies share the failure id, so they count once.
+    let send_body = |seen: &Seen, send: &mut dyn FnMut(&Path, &[u8], Instant) -> Delivery| {
+        request(&arguments, seen, &failure).map_or(Delivery::Unconfirmed, |body| {
+            send(&state_base, &body, deadline)
+        })
+    };
+    let mut delivery = send_body(&seen, &mut send);
+    if delivery == Delivery::Refused {
+        // An older resident refuses a diagnosis field it does not know, so a
+        // refused record is offered once more without the digest, inside the
+        // same budget. An unconfirmed send is not retried: the resident may
+        // have queued it, and a second copy would be a second event.
         seen.diagnosis.message_digest = None;
-        recorded = request(&arguments, &seen, &failure)
-            .is_some_and(|body| send(&state_base, &body, deadline));
+        delivery = send_body(&seen, &mut send);
     }
+    let recorded = delivery == Delivery::Queued;
     let note = if recorded {
         recording_note(true)
     } else {
@@ -251,12 +268,19 @@ impl Failure {
     }
 }
 
-/// Whether the resident's reply says it queued the event.
-fn queued(reply: &[u8]) -> bool {
-    serde_json::from_slice::<Value>(reply).is_ok_and(|reply| {
-        reply.get("status").and_then(Value::as_str) == Some("ok")
-            && reply.pointer("/payload/queued") == Some(&Value::Bool(true))
-    })
+/// What the resident's reply says it did with the record: queued only when
+/// it says so, refused only when it answered with a status other than `ok`.
+fn delivery(reply: &[u8]) -> Delivery {
+    let Ok(reply) = serde_json::from_slice::<Value>(reply) else {
+        return Delivery::Unconfirmed;
+    };
+    match reply.get("status").and_then(Value::as_str) {
+        Some("ok") if reply.pointer("/payload/queued") == Some(&Value::Bool(true)) => {
+            Delivery::Queued
+        }
+        Some(status) if status != "ok" => Delivery::Refused,
+        _ => Delivery::Unconfirmed,
+    }
 }
 
 #[cfg(test)]

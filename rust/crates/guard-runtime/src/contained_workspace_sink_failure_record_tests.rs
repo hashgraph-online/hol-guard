@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::{message_digest, run_with, Failure};
+use super::{message_digest, run_with, Delivery, Failure};
 use crate::hook_direct::contained::request::{
     REQUEST_DIRECTORY_PREFIX, REQUEST_FILE_NAME, REQUEST_SCHEMA,
 };
@@ -35,7 +35,7 @@ fn arguments(
 
 /// Run the sink with `args`, returning its exit status and every record
 /// request it sent.
-fn run(args: &[String], taken: bool) -> (i32, Vec<(PathBuf, Value)>) {
+fn run(args: &[String], taken: Delivery) -> (i32, Vec<(PathBuf, Value)>) {
     let sent = RefCell::new(Vec::new());
     let code = run_with(args, |state_base, request, _deadline| {
         let request: Value = serde_json::from_slice(request).unwrap();
@@ -69,7 +69,7 @@ fn snapshot(temp: &Path, workspace: &Path) -> (PathBuf, String) {
 
 #[test]
 fn arguments_that_do_not_parse_name_nowhere_to_record() {
-    let (code, sent) = run(&["--harness".to_owned()], true);
+    let (code, sent) = run(&["--harness".to_owned()], Delivery::Queued);
     assert_eq!(code, 126);
     assert!(sent.is_empty());
 }
@@ -79,10 +79,10 @@ fn a_failure_before_the_request_is_read_is_still_recorded() {
     let guard_home = tempfile::tempdir().unwrap();
     let missing = guard_home.path().join("no-such-workspace");
     let args = arguments(guard_home.path(), &missing, &missing, &"0".repeat(64));
-    let (code, sent) = run(&args, false);
+    let (code, sent) = run(&args, Delivery::Refused);
     assert_eq!(code, 126);
-    // Refused once, the record is offered again without the digest an
-    // older resident would refuse; both copies share one failure id.
+    // Refused, the record is offered again without the digest an older
+    // resident would refuse; both copies share one failure id.
     let [(state_base, request), (_, again)] = sent.as_slice() else {
         panic!("expected two record requests, got {sent:?}");
     };
@@ -128,7 +128,7 @@ fn a_taken_failure_is_not_saved_and_names_its_authority_time() {
     let temp = tempfile::tempdir().unwrap();
     let (file, digest) = snapshot(temp.path(), &workspace);
     let args = arguments(guard_home.path(), &workspace, &file, &digest);
-    let (_, sent) = run(&args, true);
+    let (_, sent) = run(&args, Delivery::Queued);
     let [(_, request)] = sent.as_slice() else {
         panic!("expected one record request, got {sent:?}");
     };
@@ -151,7 +151,7 @@ fn a_failure_after_the_request_is_read_carries_the_call() {
     let (file, digest) = snapshot(temp.path(), &workspace);
     // No resident runs for this Guard home, so authorization fails.
     let args = arguments(guard_home.path(), &workspace, &file, &digest);
-    let (code, sent) = run(&args, true);
+    let (code, sent) = run(&args, Delivery::Queued);
     assert_eq!(code, 126);
     let [(_, request)] = sent.as_slice() else {
         panic!("expected one record request, got {sent:?}");
@@ -238,10 +238,11 @@ fn an_entry_command_the_sink_cannot_authorize_never_runs_on_the_host() {
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
     let digest = hex::encode(Sha256::digest(&raw));
     let args = arguments(guard_home.path(), &workspace, &file, &digest);
-    let (code, sent) = run(&args, false);
+    let (code, sent) = run(&args, Delivery::Unconfirmed);
     assert_eq!(code, 126);
     assert!(!marker.exists(), "the command ran outside the sandbox");
-    assert_eq!(sent.len(), 2);
+    // An unconfirmed send may have been queued, so it is never sent twice.
+    assert_eq!(sent.len(), 1);
     assert_eq!(
         sent[0].1["request"]["reason_code"],
         "contained_run_authorization_failed"
