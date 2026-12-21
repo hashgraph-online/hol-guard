@@ -46,6 +46,18 @@ pub(super) fn has_mixed_rewrite(model: &crate::CanonicalCommandV1) -> bool {
         })
 }
 
+/// Shape only: the original command names a cwd change and a single
+/// formatter rewrite. The caller still must prove the successful cwd and
+/// the standalone mutation; a stripped read prefix never has this shape.
+pub(super) fn is_direct_cwd_rewrite(model: &crate::CanonicalCommandV1) -> bool {
+    let [cwd, rewrite] = model.segments.as_slice() else {
+        return false;
+    };
+    cwd.executable.as_deref() == Some("cd")
+        && is_rustfmt(rewrite)
+        && invocation(&rewrite.arguments).is_some_and(|run| run.writes)
+}
+
 /// What one `rustfmt` invocation names: the files it formats and whether it
 /// writes them back.
 struct Invocation<'a> {
@@ -332,6 +344,29 @@ mod tests {
             })
             .unwrap();
             assert_eq!(has_mixed_rewrite(&model), expected, "{command}");
+        }
+    }
+
+    #[test]
+    fn direct_cwd_rewrite_shape_does_not_accept_extra_segments() {
+        for (command, expected) in [
+            ("cd src && rustfmt lib.rs", true),
+            ("cd src; rustfmt lib.rs", true), // Shape only: not proof of a successful cd.
+            ("pwd; cd src && rustfmt lib.rs", false),
+            ("ls && cd src && rustfmt lib.rs", false),
+            ("git status && cd src && rustfmt lib.rs", false),
+            ("cd src && rustfmt lib.rs && pwd", false),
+            ("cd src && rustfmt --check lib.rs", false),
+            ("rustfmt lib.rs", false),
+        ] {
+            let model = crate::parse_command(&crate::CommandModelRequestV1 {
+                command: command.to_owned(),
+                dialect: "posix".to_owned(),
+                transport: "shell_string".to_owned(),
+                extraction_provenance: "guard-shell".to_owned(),
+            })
+            .unwrap();
+            assert_eq!(is_direct_cwd_rewrite(&model), expected, "{command}");
         }
     }
 

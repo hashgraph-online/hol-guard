@@ -241,6 +241,7 @@ mod guard_diagnostics;
 mod guard_home_option;
 pub use guard_home_option::{guard_approval_inspection_command, guard_safety_guide_read_command};
 mod guard_names;
+mod guard_surface_writes;
 mod headless_browser_captures;
 mod headless_browser_peers;
 mod headless_browser_reads;
@@ -1223,6 +1224,13 @@ fn exact_safe_command_with_context(
         creates_nothing: search::command_creates_nothing(model),
         ..context
     };
+    // A mixed formatter rewrite may only use the original two-segment cwd
+    // proof. Never strip a read prefix (or use a broader read-chain proof)
+    // to turn a longer command into an independently proven mutation.
+    if rustfmt_writes::has_mixed_rewrite(model) {
+        return rustfmt_writes::is_direct_cwd_rewrite(model)
+            && segment_proof::exact_safe_cwd_compound(model, allow_git_helper_context, context);
+    }
     let cd_proof = |model: &CanonicalCommandV1| {
         segment_proof::exact_safe_cwd_compound(model, allow_git_helper_context, context)
             || segment_proof::exact_safe_absolute_cd_chain(model, allow_git_helper_context, context)
@@ -1746,6 +1754,21 @@ fn evaluate_single_command(
             "HOL Guard blocked a command that would remove or weaken Guard protection. Run it yourself in a terminal.",
         ));
     }
+    if guard_surface_writes::writes_guard_surface(
+        &model,
+        guard_surface_writes::Place {
+            guard_home,
+            home_dir,
+            cwd,
+        },
+    ) {
+        return Ok(pretool_decision(
+            model,
+            "block",
+            guard_surface_writes::REASON_CODE,
+            guard_surface_writes::REASON,
+        ));
+    }
     if ps::sensitive_exfiltration(&model, sensitive_command, exfiltration_command) {
         return Ok(pretool_decision(
             model,
@@ -1775,6 +1798,31 @@ fn evaluate_single_command(
             "review",
             rustfmt_writes::TOOLCHAIN_SELECTOR_REVIEW,
             "HOL Guard requires review because rustfmt requests an explicit toolchain whose installed formatter has not been verified.",
+        ));
+    }
+    // Settle the intrinsic mixed-rewrite floor before any broader exact
+    // proof. The original model must be just a successful, verified cwd
+    // change and its standalone rewrite. The path-lookup projection keeps
+    // the original segment count and validates the executable identity.
+    if rustfmt_writes::has_mixed_rewrite(&model) {
+        if rustfmt_writes::is_direct_cwd_rewrite(&model)
+            && (exact_safe_command_with_context(&model, false, context)
+                || path_lookup_program::bare_name_model(&model, execution_environment)
+                    .is_some_and(|bare| exact_safe_command_with_context(&bare, false, context)))
+            && !bun_eval::inherited_preload_configured(&model, execution_environment)
+        {
+            return Ok(pretool_decision(
+                model,
+                "allow",
+                "native_exact_safe_command",
+                "The Rust command authority proved this bounded command explicitly benign.",
+            ));
+        }
+        return Ok(pretool_decision(
+            model,
+            "review",
+            rustfmt_writes::MIXED_REWRITE_REVIEW,
+            "HOL Guard requires review because this command chains an in-place rustfmt rewrite with other steps. A bounded rewrite must be checked as its own command.",
         ));
     }
     if bun_eval::exact_safe_command(&model, context, execution_environment) {
@@ -1859,18 +1907,6 @@ fn evaluate_single_command(
             "allow",
             reason_code,
             "The Rust command authority proved this bounded command explicitly benign.",
-        ));
-    }
-    // The verified cwd-scoped standalone mutation proof above can settle a
-    // successful `cd && rustfmt`. An unproved compound rewrite still has an
-    // intrinsic floor: neither generic recognition nor an extension Allow can
-    // settle it. Keep fixed_command_floor unchanged for explicit overrides.
-    if rustfmt_writes::has_mixed_rewrite(&model) {
-        return Ok(pretool_decision(
-            model,
-            "review",
-            rustfmt_writes::MIXED_REWRITE_REVIEW,
-            "HOL Guard requires review because this command chains an in-place rustfmt rewrite with other steps. A bounded rewrite must be checked as its own command.",
         ));
     }
     if search_pattern_text::command_sensitive(&model, normalized, context.cwd)

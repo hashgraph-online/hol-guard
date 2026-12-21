@@ -131,14 +131,24 @@ fn scoped_cwd_rustfmt_rewrite_preserves_the_existing_proof() {
     write(&space.project.join("src/lib.rs"), "pub fn one() {}\n");
     write(&space.home.join("fixture.rs"), "pub fn outside() {}\n");
     for harness in ["codex", "claude-code"] {
-        let command = format!("cd {project}/src && rustfmt --edition 2021 lib.rs");
-        let result = decide_stamped(&space, harness, &command);
-        assert_eq!(
-            result.decision, "allow",
-            "{harness}: {command}: {}",
-            result.reason_code
-        );
         for command in [
+            format!("cd {project}/src && rustfmt --edition 2021 lib.rs"),
+            "cd src && rustfmt --edition 2021 lib.rs".to_owned(),
+        ] {
+            let result = decide_stamped(&space, harness, &command);
+            assert_eq!(
+                result.decision, "allow",
+                "{harness}: {command}: {}",
+                result.reason_code
+            );
+        }
+        for command in [
+            "pwd; cd src && rustfmt lib.rs".to_owned(),
+            "ls && cd src && rustfmt lib.rs".to_owned(),
+            format!("pwd; cd {project}/src && rustfmt lib.rs"),
+            format!("ls && cd {project}/src && rustfmt lib.rs"),
+            format!("git status --short && cd {project}/src && rustfmt lib.rs"),
+            format!("cd {project}/src; rustfmt lib.rs"),
             format!("cd {home} && rustfmt fixture.rs"),
             format!("cd {project}/src && rustfmt lib.rs && pwd"),
             format!("cd {project}/src && rustfmt --check lib.rs; rustfmt lib.rs"),
