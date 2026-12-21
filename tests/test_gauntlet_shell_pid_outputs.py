@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 from typing import Any
 
 import pytest
@@ -32,7 +33,10 @@ def calls(outputs: tuple[str, ...] = OUTPUTS) -> list[dict[str, Any]]:
     ]
 
 
-@pytest.mark.skipif(shutil.which("bash") is None or shutil.which("ps") is None, reason="needs bash and ps")
+@pytest.mark.skipif(
+    sys.platform == "cygwin" or shutil.which("bash") is None or shutil.which("ps") is None,
+    reason="needs bash and ps with the POSIX output format option",
+)
 def test_shell_identity_command_keeps_bash_alive_and_preserves_ps_failure() -> None:
     assert SCENARIO.commands[1] == "ps -p $$ -o comm= && :"
     result = subprocess.run(
