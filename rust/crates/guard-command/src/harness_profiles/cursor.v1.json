@@ -27,7 +27,8 @@
       "mechanism": "launch-flag",
       "name": "--sandbox",
       "value": "disabled"
-    }
+    },
+    "coexistence": "switch-documented"
   },
   "builtInTools": [
     {
@@ -39,5 +40,11 @@
         ]
       }
     }
-  ]
+  ],
+  "hookFailure": {
+    "timeout": "unknown",
+    "crash": "unknown",
+    "malformed": "unknown",
+    "missing": "fail-open"
+  }
 }

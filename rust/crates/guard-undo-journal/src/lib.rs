@@ -30,6 +30,9 @@ mod at;
 pub mod capture;
 #[cfg(unix)]
 mod expiring;
+
+#[cfg(unix)]
+mod git_seal;
 #[cfg(unix)]
 pub mod locate;
 #[cfg(unix)]
@@ -42,6 +45,10 @@ pub mod retention;
 pub mod snapshot;
 #[cfg(unix)]
 pub mod store;
+#[cfg(unix)]
+mod tree_plan;
+#[cfg(unix)]
+mod trees;
 
 /// What one contained run may ask the journal to keep.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

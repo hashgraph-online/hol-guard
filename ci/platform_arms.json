@@ -2315,6 +2315,14 @@
    "body": "359010a434f6"
   },
   {
+   "verdict": "other-platform",
+   "note": "Windows takes its own arm that opens with the reparse-point flag and checks the opened handle; this arm covers only platforms Guard does not ship for, and it reads nothing so no rule releases there.",
+   "file": "rust/crates/guard-runtime/src/guard_store_org_rules.rs",
+   "item": "fn open_regular(_path: &Path) -> Option<std::fs::File>",
+   "cfg": "not(any(unix, windows))",
+   "body": "90d12d04b404"
+  },
+  {
    "file": "rust/crates/guard-runtime/src/guard_store_write_cache.rs",
    "item": "fn file_key(_store_path: &Path) -> Option<FileKey>",
    "verdict": "windows-unsupported",
