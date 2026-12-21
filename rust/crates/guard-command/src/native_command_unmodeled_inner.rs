@@ -93,7 +93,7 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
     let stripped = without.as_deref().map(without_leading_comments);
     let text = stripped.unwrap_or_else(|| without_leading_comments(source));
     let Some(text) = program_text(text).or(stripped) else {
-        return without_output(command, source);
+        return without_output(command, source).or_else(|| substituted(command, source));
     };
     // An output redirect left beside the removed heredoc or prefix, as
     // `> out.txt` in `ssh web-1 'bash -s' <<'E' > out.txt`, only says where
@@ -174,6 +174,63 @@ fn without_output(command: &CanonicalCommandV1, source: &str) -> Option<Canonica
         }
     }
     exact_model(command, kept).filter(|model| model.segments.len() == 1)
+}
+
+/// The exact model of `source` with each command substitution read as one
+/// word, and without its output redirects. What a substitution prints only
+/// fills in an argument: `ssh web-1 "tail $(echo app.log)"` still runs a
+/// remote command, yet the substitution left it unmodelled and it matched no
+/// rule, so a disabled permission for remote commands did not block it. The
+/// text read here only adds rule matches; the floor still bounds the
+/// substitution's own programs.
+fn substituted(command: &CanonicalCommandV1, source: &str) -> Option<CanonicalCommandV1> {
+    if !source.contains("$(") && !source.contains('`') {
+        return None;
+    }
+    let inert = with_substitutions_inert(source)?;
+    let kept = super::redirections::without_output_redirections(&inert);
+    // A script of several commands is read piece by piece instead.
+    exact_model(command, kept.trim()).filter(|model| model.segments.len() == 1)
+}
+
+/// `text` with every `$(...)` and backtick substitution outside single quotes
+/// replaced by one plain word, or `None` when one does not close plainly. An
+/// arithmetic `$((` is left as it is.
+pub(super) fn with_substitutions_inert(text: &str) -> Option<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut inert = String::with_capacity(text.len());
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    let mut index = 0;
+    while index < chars.len() {
+        let character = chars[index];
+        index += 1;
+        if single {
+            single = character != '\'';
+        } else if escaped {
+            escaped = false;
+        } else {
+            match character {
+                '\\' => escaped = true,
+                '\'' if !double => single = true,
+                '"' => double = !double,
+                '$' if chars.get(index) == Some(&'(') && chars.get(index + 1) != Some(&'(') => {
+                    let close = super::substitution::closing_parenthesis(&chars, index + 1)?;
+                    inert.push_str(super::substitution::OUTPUT);
+                    index = close + 1;
+                    continue;
+                }
+                '`' => {
+                    let close = index + chars[index..].iter().position(|&next| next == '`')?;
+                    inert.push_str(super::substitution::OUTPUT);
+                    index = close + 1;
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        inert.push(character);
+    }
+    (!single && !double).then_some(inert)
 }
 
 fn exact_model(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
@@ -293,3 +350,7 @@ mod tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_comment_tests.rs"]
 mod comment_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_substituted_tests.rs"]
+mod substituted_tests;
