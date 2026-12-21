@@ -167,6 +167,7 @@
           "src/codex_plugin_scanner/rules/*",
           "src/codex_plugin_scanner/repo_detect.py",
           "src/codex_plugin_scanner/deepseek_harness_support.py",
+          "src/codex_plugin_scanner/deepseek_harness_native.py",
           "src/codex_plugin_scanner/markdown_support.py",
           "src/codex_plugin_scanner/pinned_https.py",
           "src/codex_plugin_scanner/cli_ui.py",
