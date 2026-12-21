@@ -122,14 +122,19 @@ pub(super) fn top_level_pieces(text: &str) -> Vec<String> {
         let Some(line) = logical_line(rest) else {
             return Vec::new();
         };
-        if !line.heredoc {
+        let Some(operator) = line.heredoc_at else {
             pieces.extend(crate::data_flow::split_top_level_commands(
                 &rest[..line.code_end],
             ));
             rest = &rest[line.end..];
             continue;
-        }
+        };
         let opening = &rest[..line.end];
+        // The heredoc reader takes the first `<<` on the line for the
+        // operator, so a quoted one before it is not read here.
+        if opening.find("<<") != Some(operator) {
+            return Vec::new();
+        }
         // The heredoc reader takes the opening line to be one physical line.
         if opening.trim_end_matches('\n').contains('\n') {
             return Vec::new();
@@ -137,9 +142,7 @@ pub(super) fn top_level_pieces(text: &str) -> Vec<String> {
         let Some(heredoc) = super::heredoc::first_heredoc(rest) else {
             return Vec::new();
         };
-        let strip_tabs = opening
-            .split_once("<<")
-            .is_some_and(|(_, after)| after.starts_with('-'));
+        let strip_tabs = opening[operator + 2..].starts_with('-');
         let mut end = line.end;
         let mut closed = false;
         for body_line in heredoc.body.split_inclusive('\n') {
@@ -171,18 +174,23 @@ struct LogicalLine {
     end: usize,
     /// Where a comment on it starts, or `end` when it has none.
     code_end: usize,
-    /// Whether it opens a heredoc: a `<<` outside quotes and comments that is
-    /// not a here-string's `<<<`.
-    heredoc: bool,
+    /// Where it opens a heredoc: the first `<<` outside quotes and comments
+    /// that is not a here-string's `<<<`.
+    heredoc_at: Option<usize>,
 }
 
 /// The first logical line of `text`, or `None` when a quote is still open at
-/// the end of the text.
+/// the end of the text. A `#` starts a comment only where it starts a word,
+/// so `x\ #` keeps it inside the word an escaped space joined.
 fn logical_line(text: &str) -> Option<LogicalLine> {
-    let chars: Vec<(usize, char)> = text.char_indices().collect();
-    let (mut single, mut double, mut escaped, mut heredoc) = (false, false, false, false);
-    let mut previous = '\n';
-    for (position, &(index, character)) in chars.iter().enumerate() {
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    let mut heredoc_at = None;
+    // Whether the next character starts a word.
+    let mut word_start = true;
+    let mut after_angle = false;
+    for (index, character) in text.char_indices() {
+        let mut boundary = false;
+        let angle = !single && !escaped && !double && character == '<';
         if single {
             single = character != '\'';
         } else if escaped {
@@ -199,32 +207,36 @@ fn logical_line(text: &str) -> Option<LogicalLine> {
                     return Some(LogicalLine {
                         end: index + 1,
                         code_end: index + 1,
-                        heredoc,
+                        heredoc_at,
                     })
                 }
-                '<' if previous != '<' => {
-                    let next = |offset: usize| chars.get(position + offset).map(|&(_, at)| at);
-                    heredoc |= next(1) == Some('<') && next(2) != Some('<');
+                '<' if !after_angle && heredoc_at.is_none() => {
+                    let rest = &text[index..];
+                    if rest.starts_with("<<") && !rest.starts_with("<<<") {
+                        heredoc_at = Some(index);
+                    }
                 }
-                '#' if previous.is_whitespace() || matches!(previous, ';' | '&' | '|') => {
+                '#' if word_start => {
                     let end = text[index..]
                         .find('\n')
                         .map_or(text.len(), |at| index + at + 1);
                     return Some(LogicalLine {
                         end,
                         code_end: index,
-                        heredoc,
+                        heredoc_at,
                     });
                 }
-                _ => {}
+                ';' | '&' | '|' | '(' | ')' => boundary = true,
+                other => boundary = other.is_whitespace(),
             }
         }
-        previous = character;
+        word_start = boundary;
+        after_angle = angle;
     }
     (!single && !double).then_some(LogicalLine {
         end: text.len(),
         code_end: text.len(),
-        heredoc,
+        heredoc_at,
     })
 }
 

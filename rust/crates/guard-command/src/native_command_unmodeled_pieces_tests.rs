@@ -152,6 +152,23 @@ fn a_quoted_word_across_lines_stays_one_piece() {
 }
 
 #[test]
+fn a_hash_inside_a_word_is_not_a_comment() {
+    assert_eq!(
+        top_level_pieces("printf x\\ #; scp a web-1:/tmp/\nls"),
+        ["printf x\\ #", "scp a web-1:/tmp/", "ls"]
+    );
+    assert_eq!(
+        top_level_pieces("echo a#b; scp a web-1:/tmp/"),
+        ["echo a#b", "scp a web-1:/tmp/"]
+    );
+}
+
+#[test]
+fn a_quoted_operator_before_a_heredoc_leaves_nothing_to_split() {
+    assert!(top_level_pieces("echo '<<' && cat <<E\nx\nE\nscp a web-1:/tmp/").is_empty());
+}
+
+#[test]
 fn quoted_text_that_names_a_transfer_matches_no_transfer_rule() {
     let controls = controls(serde_json::json!([]), false);
     let command = format!("{QUOTED_TRANSFER_TEXT}\nls");
