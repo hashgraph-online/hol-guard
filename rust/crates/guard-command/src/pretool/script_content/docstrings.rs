@@ -362,7 +362,7 @@ pub(super) fn without_docstring_text(code: &str) -> String {
 /// (`r"""a \""" b"""` is one string, raw or not), and a formatted string may
 /// nest its own quote inside a replacement field (`f"{d["k"]}"`). Either can
 /// shift every later literal, so code could pass for a docstring.
-pub(super) fn out_of_step(literal: &str) -> bool {
+fn out_of_step(literal: &str) -> bool {
     let body_start = literal.find(['"', '\'']).unwrap_or(0);
     let formatted = literal[..body_start].contains(['f', 'F']);
     escape_moves_end(&literal.as_bytes()[body_start..])

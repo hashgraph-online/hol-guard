@@ -46,10 +46,12 @@ static ABSOLUTE_ENTRY: LazyLock<Regex> = LazyLock::new(|| {
 /// `path` imported by name, `site.addsitedir`, the import machinery itself,
 /// a lookup or evaluation by computed name, code rebuilt from bytes or from a
 /// code object (`pickle`, `marshal`, `ctypes`, `FunctionType`), the
-/// `builtins` module, or a frame, whose globals hold `sys` again. Read from
-/// the program's code words ([`prose::code_words`]), not from its prose.
+/// `builtins` module, or a frame, whose globals hold `sys` again, and
+/// `get_field`, which fetches attributes by a name that may be built from
+/// pieces. Read from the program's code words ([`prose::code_words`]) when its
+/// strings are provably prose.
 static OTHER_PATH_REACH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"\bfrom\s+sys\s+import\b|\baddsitedir\b|\b(?:importlib|__import__|runpy|pkgutil|zipimport|imp|getattr\w*|setattr|delattr|operator|attrgetter|methodcaller|functools|vars|globals|locals|eval|exec|compile|inspect|gc|f_globals|f_locals|f_builtins|f_back|tb_frame|gi_frame|cr_frame|builtins|pickle|cPickle|cloudpickle|dill|marshal|shelve|copyreg|joblib|ctypes|codeop|FunctionType|CodeType|LambdaType)\b"#).unwrap()
+    Regex::new(r#"\bfrom\s+sys\s+import\b|\baddsitedir\b|\b(?:importlib|__import__|runpy|pkgutil|zipimport|imp|getattr\w*|setattr|delattr|operator|attrgetter|methodcaller|functools|vars|globals|locals|eval|exec|compile|inspect|gc|f_globals|f_locals|f_builtins|f_back|tb_frame|gi_frame|cr_frame|builtins|pickle|cPickle|cloudpickle|dill|marshal|shelve|copyreg|joblib|ctypes|codeop|FunctionType|CodeType|LambdaType|get_field)\b"#).unwrap()
 });
 
 /// `sys` named in a string (`modules['sys']`), read from the code as written.
@@ -116,19 +118,21 @@ fn plain_dunder(code: &str, name: regex::Match<'_>) -> bool {
 /// ways to reach the path would always miss one. Non-ASCII text keeps it too:
 /// Python folds `ｓｙｓ` to `sys`, which no ASCII pattern here would see.
 ///
-/// Names are read from the code words, with string and comment text blanked
-/// ([`prose::code_words`]), so prose that mentions `eval` or `sys` counts for
-/// nothing. When that reading may differ from Python's, the code is read as
-/// written and a `#` after a quote keeps the review, as the statement split
-/// could cut a real statement off inside a string.
-pub(super) fn only_absolute(code: &str) -> bool {
-    if !code.is_ascii() {
-        return false;
+/// For a program whose strings are provably prose, names are read from its
+/// code words, with string and comment text blanked ([`prose::code_words`]),
+/// so prose that mentions `eval` or `sys` counts for nothing. Any other
+/// program is screened as written, over its code lines, and a `#` after a
+/// quote keeps the review, as the statement split could cut a real statement
+/// off inside a string.
+pub(super) fn only_absolute(source: &str) -> bool {
+    let source = source.replace("\r\n", "\n").replace('\r', "\n");
+    // The words come from the source itself: the code lines split at `;`
+    // without regard to quotes or comments, which would move string bounds.
+    if let Some(words) = prose::code_words(&source) {
+        return only_absolute_in(&source, &words);
     }
-    match prose::code_words(code) {
-        Some(words) => only_absolute_in(code, &words),
-        None => code.lines().all(comment_start_is_plain) && only_absolute_in(code, code),
-    }
+    let code = super::code_lines(super::Language::Python, &source);
+    code.is_ascii() && code.lines().all(comment_start_is_plain) && only_absolute_in(&code, &code)
 }
 
 /// [`only_absolute`] over `code` and `words`, the same text with its prose
