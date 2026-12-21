@@ -120,7 +120,8 @@ fn evaluated(text: &str, name: &str, word: &str, trim_work: &mut usize) -> Optio
             let tail = &inner[end + 1..];
             // Bare projection can create a redirection descriptor or
             // assignment prefix that the original expansion did not parse as syntax.
-            let name_tail = tail.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+            let name_tail =
+                tail.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
             let digit_tail = tail.trim_start_matches(|c: char| c.is_ascii_digit());
             if !double
                 && (name_tail.starts_with('=')

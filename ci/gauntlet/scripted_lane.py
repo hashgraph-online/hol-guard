@@ -23,6 +23,7 @@ PLAN_NAME = "scripted-plan.json"
 RECORD_NAME = "scripted-record.jsonl"
 # The record fields the stand-in writes. Nothing else is read back: no command text, no output.
 _RECORD_FIELDS = ("index", "route", "exit", "output_sha256", "duration_ms", "sink_reason")
+SCRIPTED_FAILURE_DIAGNOSTICS = ("fixture_expected_output_mismatch", "other_failure")
 
 
 def scripted_environment(private: Path, commands: tuple[str, ...], *, hooks: bool) -> dict[str, str]:
@@ -55,5 +56,9 @@ def read_scripted_record(private: Path) -> list[dict[str, Any]]:
         except ValueError:
             continue
         if isinstance(row, dict):
-            rows.append({key: row.get(key) for key in _RECORD_FIELDS})
+            selected = {key: row.get(key) for key in _RECORD_FIELDS}
+            diagnostic = row.get("diagnostic")
+            if diagnostic in SCRIPTED_FAILURE_DIAGNOSTICS:
+                selected["diagnostic"] = diagnostic
+            rows.append(selected)
     return sorted(rows, key=lambda row: row["index"] if isinstance(row["index"], int) else -1)
