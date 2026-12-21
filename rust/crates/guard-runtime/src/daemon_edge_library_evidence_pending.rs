@@ -33,9 +33,12 @@ fn check_pending(
     Err(())
 }
 
+/// The method prefix and original field bytes of a queued submission.
+type Submission<'a> = (&'a [u8], &'a [u8]);
+
 // Keep field bytes unchanged for the native writer and library recovery.
 // Only the method prefix counts towards queue capacity alongside the fields.
-pub(super) fn submission(body: &[u8]) -> Result<Option<(&[u8], &[u8])>, ()> {
+pub(super) fn submission(body: &[u8]) -> Result<Option<Submission<'_>>, ()> {
     let Some(raw) = body.strip_prefix(br#"{"edge":"#) else {
         // Earlier library hosts send complete method submissions. A frame
         // that names no supported method is not a settled empty frame.
