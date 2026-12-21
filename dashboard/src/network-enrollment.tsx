@@ -141,8 +141,9 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
         }
       }
       setRuntime(undefined);
+      if (provisioned === false) return;
       const list = await roster;
-      if (current() && !device && provisioned !== false && !networks.some(n => n.device_enrollment_ref && !destination)) {
+      if (current() && !device && !networks.some(n => n.device_enrollment_ref && !destination)) {
         if (!list) return setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
         if (!requireChoice && list.sessions.length === 1) setAgent(previous => previous || list.sessions[0].ref);
       }
