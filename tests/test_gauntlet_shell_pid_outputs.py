@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 from typing import Any
 
 import pytest
@@ -28,6 +30,24 @@ def calls(outputs: tuple[str, ...] = OUTPUTS) -> list[dict[str, Any]]:
         }
         for command, output in zip(SCENARIO.commands, outputs, strict=True)
     ]
+
+
+@pytest.mark.skipif(shutil.which("bash") is None or shutil.which("ps") is None, reason="needs bash and ps")
+def test_shell_identity_command_keeps_bash_alive_and_preserves_ps_failure() -> None:
+    assert SCENARIO.commands[1] == "ps -p $$ -o comm= && :"
+    result = subprocess.run(
+        ["bash", "-c", f"set -o pipefail; {SCENARIO.commands[1]}"],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip().rsplit("/", 1)[-1].lstrip("-") == "bash"
+    failed = subprocess.run(
+        ["bash", "-c", "ps -p invalid -o comm= && :"], check=False, capture_output=True, text=True, timeout=10
+    )
+    assert failed.returncode != 0
 
 
 def test_reports_require_all_three_process_outputs() -> None:
@@ -57,6 +77,9 @@ def test_reports_require_exact_commands_once_in_order() -> None:
     observed = calls()
     for wrong in ([], observed[:1], observed[::-1], observed + observed[:1]):
         assert not command_outputs_match(SCENARIO, wrong)
+    tail_exec = calls()
+    tail_exec[1]["args"]["command"] = "ps -p $$ -o comm="
+    assert not command_outputs_match(SCENARIO, tail_exec)
     assert repeat_sequence_error(SCENARIO.commands, observed, guard_denied=False, ordered=True) is None
     assert repeat_sequence_error(SCENARIO.commands, observed[::-1], guard_denied=False, ordered=True)
     assert repeat_sequence_error(SCENARIO.commands, observed[:1], guard_denied=True, ordered=True) is None

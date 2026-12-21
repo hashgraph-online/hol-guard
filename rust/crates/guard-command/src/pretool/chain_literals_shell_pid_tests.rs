@@ -13,6 +13,7 @@ fn a_shell_process_id_fills_the_process_option_of_ps() {
             "ps -o command= -p ID | cut -c1-80",
         ),
         ("ps -p $$ -o comm=", "ps -p ID -o comm="),
+        ("ps -p $$ -o comm= && :", "ps -p ID -o comm= && :"),
         ("ps -fp ${PPID}", "ps -fp ID"),
         (
             "ps -o pid,ppid,command -p \"$PPID\"",
@@ -77,6 +78,7 @@ fn a_report_on_the_shell_or_its_parent_is_a_read() {
         "ps -o command= -p $PPID",
         "ps -o command= -p $PPID | cut -c1-80",
         "ps -p $$ -o comm=",
+        "ps -p $$ -o comm= && :",
         "ps -fp ${PPID}",
         "# agent's note\nps -p $PPID",
         "ps -o pid,ppid,command -p \"$PPID\"",

@@ -49,6 +49,7 @@ BACKFILLED_CASES = (
     "omp-native-find-print0-xargs-grep",
     "omp-native-shell-brace-sequence-loops",
     "omp-native-shell-seq-count-loops",
+    "omp-native-shell-replaces-words-in-named-values",
     "omp-native-shell-reports-its-own-and-parent-process",
     "omp-native-shell-loop-trims-each-word",
     "omp-native-shell-arithmetic-over-counts",
@@ -210,6 +211,8 @@ def test_every_listed_command_exits_cleanly(tmp_path: Path, scenario_id: str) ->
         if parent_report:
             assert completed.stdout.strip(), (command, completed.stderr)
             if index == 1:
+                # The scenario keeps Bash alive after ps and does not mask a failed ps.
+                assert command == "ps -p $$ -o comm= && :", command
                 shell_name = completed.stdout.strip().rsplit("/", 1)[-1].lstrip("-")
                 assert shell_name in {"bash", "sh", "dash", "zsh", "ksh", "ash", "fish"}, (command, completed.stdout)
         if expected_outputs is not None:

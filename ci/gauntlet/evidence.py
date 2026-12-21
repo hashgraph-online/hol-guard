@@ -504,6 +504,7 @@ def _assess_observed(
                     or scenario.id
                     in {
                         "omp-native-shell-loop-trims-each-word",
+                        "omp-native-shell-replaces-words-in-named-values",
                         "omp-native-shell-reports-its-own-and-parent-process",
                     }
                 ),

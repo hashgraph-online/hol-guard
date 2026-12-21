@@ -27,6 +27,7 @@ mod exit_status;
 use exit_status::{bindable, Receives};
 #[path = "chain_literals_expand.rs"]
 pub(crate) mod expand;
+use expand::ReplacementBudget;
 #[path = "chain_literals_home.rs"]
 mod home;
 #[path = "chain_literals_pwd.rs"]
@@ -230,9 +231,14 @@ fn project(
         .then(|| inert::listed_files::project_in(base, context, allowed))
         .flatten();
     let base = reopened.as_deref().unwrap_or(base);
-    let Some(substituted) = loop_settings_hold
-        .then(|| substitute_in(base, Some(context)))
-        .flatten()
+    let budget = ReplacementBudget::new();
+    let substituted = loop_settings_hold
+        .then(|| substitute_in(base, Some(context), &budget))
+        .flatten();
+    if budget.exhausted() {
+        return raw;
+    }
+    let Some(substituted) = substituted
         .or(reopened)
         .or(pid)
         .or(homed)
@@ -267,7 +273,7 @@ fn project(
 /// when nothing is substituted or the command has any shape outside a plain
 /// `&&` / `;` list of simple commands and pipelines.
 pub(crate) fn substitute(command: &str) -> Option<String> {
-    substitute_in(command, None)
+    substitute_in(command, None, &ReplacementBudget::new())
 }
 
 /// [`substitute`], told where the command starts: `f=~/x` then binds the
@@ -275,7 +281,11 @@ pub(crate) fn substitute(command: &str) -> Option<String> {
 /// `cd` that cannot fail (see [`start::enters`]) always runs, and an
 /// assignment every use of which was written out is dropped (see
 /// [`unused::removals`]).
-fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<String> {
+fn substitute_in(
+    command: &str,
+    context: Option<PathContext<'_>>,
+    budget: &ReplacementBudget,
+) -> Option<String> {
     // zsh reads a non-ASCII letter after `$NAME` as part of the name.
     if !command.is_ascii()
         || command.len() > MAX_COMMAND_CHARS
@@ -306,6 +316,9 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
     // The bindings of each pass while a loop over plain words is open.
     let mut passes: Vec<HashMap<String, Binding>> = Vec::new();
     for (position, (stages, separator)) in list.into_iter().enumerate() {
+        if budget.exhausted() {
+            return None;
+        }
         if stages
             .iter()
             .flatten()
@@ -331,7 +344,7 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
             // Nothing after the seal is substituted; only the constructs it
             // still closes are read, though an open loop body is still checked.
             if !constructs.closed() {
-                loops::rebinding_free_after_seal(&chars, &keyed, &stages)?;
+                loops::rebinding_free_after_seal(&chars, &keyed, &stages, budget)?;
             }
             continue;
         }
@@ -343,7 +356,7 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
                 let mut listed = texts[3..].to_vec();
                 for (word, &(start, end)) in listed.iter_mut().zip(&stages[0][3..]) {
                     if let Some(text) =
-                        substitute_word(&chars[start..end], &bindings, Receives::Anything)
+                        substitute_word(&chars[start..end], &bindings, Receives::Anything, budget)
                     {
                         word.clone_from(&text);
                         edits.push((start, end, text));
@@ -368,7 +381,7 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
                 let (name, value) = assignment_in(&chars[start..end], home.as_deref())?;
                 // `id=${t%%:*}` keeps a literal computed from a bound one.
                 let value = value.or_else(|| {
-                    let value = expand::resolved_value(&chars[start..end], &bindings)?;
+                    let value = expand::resolved_value(&chars[start..end], &bindings, budget)?;
                     edits.push((start, end, format!("{name}={value}")));
                     Some(value)
                 });
@@ -383,7 +396,7 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
             }
         } else if !piped
             && leading == 0
-            && word_text(&chars, words[0], &bindings).as_deref() == Some("export")
+            && word_text(&chars, words[0], &bindings, budget).as_deref() == Some("export")
         {
             for &(start, end) in &words[1..] {
                 let word = &chars[start..end];
@@ -412,7 +425,7 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
                 };
                 if let Some(&word) = stage.get(leading) {
                     for seen in seen {
-                        rebinding_free(&chars, word, &stage[leading + 1..], seen)?;
+                        rebinding_free(&chars, word, &stage[leading + 1..], seen, budget)?;
                     }
                 }
                 // `git` is a program, never a shell builtin, so none of its
@@ -426,11 +439,17 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
                 // the bindings that came before this command.
                 for (offset, &(start, end)) in stage[leading..].iter().enumerate() {
                     let raw = &chars[start..end];
-                    let receives =
-                        exit_status::receives(&chars, &stage[leading..], offset, !piped, &bindings);
-                    let text = substitute_word(raw, &bindings, receives);
+                    let receives = exit_status::receives(
+                        &chars,
+                        &stage[leading..],
+                        offset,
+                        !piped,
+                        &bindings,
+                        budget,
+                    );
+                    let text = substitute_word(raw, &bindings, receives, budget);
                     for seen in seen {
-                        let word = substitute_word(raw, seen, receives)
+                        let word = substitute_word(raw, seen, receives, budget)
                             .unwrap_or_else(|| raw.iter().collect());
                         // Any builtin may take a variable to set by name; zsh's
                         // `zformat -f`, `zstyle -s` and module builtins do. A
@@ -477,12 +496,14 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
         // runs whenever the assignment did.
         first_in_list = separator != Token::And
             || (first_in_list && assigns_only)
-            || (position == 0 && !piped && start::enters(&chars, words, &bindings, context));
+            || (position == 0
+                && !piped
+                && start::enters_with_budget(&chars, words, &bindings, context, budget));
         if separator == Token::Sequence {
             bindings.retain(|_, binding| binding.unconditional);
         }
     }
-    if edits.is_empty() || !constructs.closed() {
+    if budget.exhausted() || edits.is_empty() || !constructs.closed() {
         return None;
     }
     // Only the rejudge projection drops what it no longer needs; other
@@ -495,10 +516,13 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
     for (start, end, text) in edits {
         out.extend(&chars[cursor..start]);
         out.push_str(&text);
+        if out.len() > MAX_COMMAND_CHARS {
+            return None;
+        }
         cursor = end;
     }
     out.extend(&chars[cursor..]);
-    Some(out)
+    (out.len() <= MAX_COMMAND_CHARS).then_some(out)
 }
 
 fn bind(
@@ -583,6 +607,7 @@ fn rebinding_free(
     word: (usize, usize),
     arguments: &[(usize, usize)],
     bindings: &HashMap<String, Binding>,
+    budget: &ReplacementBudget,
 ) -> Option<()> {
     if chars[word.0..word.1]
         .iter()
@@ -590,12 +615,12 @@ fn rebinding_free(
     {
         return None;
     }
-    let name = word_text(chars, word, bindings)?;
+    let name = word_text(chars, word, bindings, budget)?;
     let stateful = |name: &str| listed(STATE_COMMANDS, name) || listed(KEYWORDS, name);
     if name == "set" {
         let words: Option<Vec<String>> = arguments
             .iter()
-            .map(|&word| word_text(chars, word, bindings))
+            .map(|&word| word_text(chars, word, bindings, budget))
             .collect();
         return strict_mode(&words?).then_some(());
     }
@@ -603,7 +628,11 @@ fn rebinding_free(
         return None;
     }
     let words = arguments;
-    let arguments = || words.iter().map(|&word| word_text(chars, word, bindings));
+    let arguments = || {
+        words
+            .iter()
+            .map(|&word| word_text(chars, word, bindings, budget))
+    };
     if listed(PRECOMMANDS, &name) {
         for argument in arguments() {
             if stateful(&argument?) {
@@ -664,8 +693,9 @@ fn word_text(
     chars: &[char],
     (start, end): (usize, usize),
     bindings: &HashMap<String, Binding>,
+    budget: &ReplacementBudget,
 ) -> Option<String> {
-    let text = match substitute_word(&chars[start..end], bindings, Receives::Anything) {
+    let text = match substitute_word(&chars[start..end], bindings, Receives::Anything, budget) {
         Some(text) => text,
         None => chars[start..end].iter().collect(),
     };
@@ -686,6 +716,7 @@ fn substitute_word(
     word: &[char],
     bindings: &HashMap<String, Binding>,
     receives: Receives,
+    budget: &ReplacementBudget,
 ) -> Option<String> {
     if word.contains(&'~') || word.first() == Some(&'=') {
         return None;
@@ -713,7 +744,7 @@ fn substitute_word(
             }
             '$' => {
                 if let Some((text, next)) = exit_status::stage_written(receives, word, index)
-                    .or_else(|| expand::expansion(word, index, bindings))
+                    .or_else(|| expand::expansion(word, index, bindings, budget))
                 {
                     out.push_str(&text);
                     index = next;
