@@ -97,12 +97,19 @@ def test_dashboard_vite_fix_is_consistent_across_locks() -> None:
         resolved = set(re.findall(r"(?<![\w/@.-])vite@(\d+\.\d+\.\d+[-\w.+]*)", text))
         assert resolved, lock_path
         versions.update(resolved)
+    number = r"(?:0|[1-9][0-9]*)"
+    prerelease_id = rf"(?:{number}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+    semver = re.compile(
+        rf"(?P<core>{number}\.{number}\.{number})"
+        rf"(?:-(?P<pre>{prerelease_id}(?:\.{prerelease_id})*))?"
+        r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+    )
     for version in versions:
         # SemVer ignores build metadata and ranks even numeric prereleases below release.
-        core, separator, _ = version.partition("+")[0].partition("-")
-        assert re.fullmatch(r"\d+\.\d+\.\d+", core), version
-        release = Version(core)
-        assert release > floor or (release == floor and not separator), version
+        match = semver.fullmatch(version)
+        assert match, version
+        release = Version(match["core"])
+        assert release > floor or (release == floor and match["pre"] is None), version
 
 
 def test_action_runtime_pins_match_python_floors() -> None:
