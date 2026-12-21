@@ -141,6 +141,23 @@ fn offline_availability_matches_native_rules() {
         serde_json::from_str(crate::hook_fail_closed_envelopes::ENVELOPES).unwrap();
     let plan = super::cli(br#"{"kind":"offline_availability"}"#).unwrap();
     assert_eq!(contract["offline_availability"], plan);
+    let activity = plan["activity"].as_array().unwrap();
+    for event in plan["worker_aliases"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .chain(["PostToolUseFailure", "Stop", "unknown"])
+    {
+        let input = json!({"harness": "pi", "payload": {"event": event}});
+        let rendered = super::cli(&serde_json::to_vec(&input).unwrap()).unwrap();
+        assert_eq!(rendered["activity_recorded"], false);
+        assert_eq!(
+            rendered["post_tool_activity_pending"],
+            activity.contains(&rendered["event_name"]),
+            "{event}"
+        );
+    }
     assert!(plan["permission"]["PermissionRequest"]["claude-code"].is_object());
     assert!(plan["stateless_permission"]["PermissionRequest"]["claude-code"].is_null());
     assert!(plan["permission"]["copilotPermissionRequest"]["codex"].is_null());

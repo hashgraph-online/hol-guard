@@ -331,7 +331,7 @@ def test_unavailable_post_tool_uses_native_evidence_instruction(
         )
         == response
     )
-    assert probe.call_count == (1 if pending is None else 0)
+    probe.assert_not_called()
     assert submissions == (
         [] if pending is False else [{"harness": "codex", "event": "PostToolUse", "payload": payload}]
     )

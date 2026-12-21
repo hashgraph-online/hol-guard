@@ -112,7 +112,7 @@ If a running CLI worker fails during review, Rust must render the verdict and de
 
 For a separate legacy overlay, package the Rust delivery plan with the fixed replies. Only a timely empty projection with no unresolved configuration check can remove the offline restriction. A nonempty projection selects the fixed restriction and cannot change the underlying decision.
 
-Keep outage rendering read-only across runtime versions. If the selected resident omits the activity flag, obtain it from the verified bundled renderer for the same event and retain the resident's policy-bound response. Deliver activity through the native writer once so an unanswered rendering call can fall back without replaying evidence.
+Keep outage rendering read-only across runtime versions. If the selected resident omits the activity flag, use the packaged Rust activity list for the event it returned. Never render the payload again to recover that flag. Preserve the resident's policy-bound response and explicit activity instructions. Deliver activity through the native writer once.
 
 For contained Bash execution, Rust binds the acknowledged generation to the environment observed at the sink. Use the already applied working directory exactly once. Review and execution must share this normalized payload. If the selected runtime predates this operation, the verified bundled helper may build the request. A missing request stops before preparation or launch.
 

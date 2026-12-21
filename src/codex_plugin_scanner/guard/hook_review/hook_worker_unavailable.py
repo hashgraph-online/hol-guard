@@ -10,7 +10,7 @@ from __future__ import annotations
 from copy import deepcopy
 from pathlib import Path
 from time import monotonic
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from ..native_hook_availability import offline_availability, offline_event_name, standalone_unavailable_event
 from ..native_hook_render import native_render_cli, native_unavailable_event_response
@@ -19,7 +19,6 @@ if TYPE_CHECKING:
     from .hook_worker import HookWorker
 
 MEDIATION_FIELD = "structured_content_mediation"
-_LEGACY_ACTIVITY_PROBE_SECONDS = 0.05
 
 
 def withholds_structured_destination(*, harness: str, event_name: str) -> bool:
@@ -128,70 +127,43 @@ def unavailable_event_response(
         )
     except (OSError, RuntimeError, TypeError, ValueError):
         native = None
-    resident_replied = native is not None
     if native is None:
         native = _standalone_outage(payload, harness, deadline)
-    if native is not None:
-        native_event = native.get("event_name")
-        native_response = native.get("response")
-        if isinstance(native_event, str) and isinstance(native_response, dict):
-            if native.get("activity_recorded") is not True:
-                pending = native.get("post_tool_activity_pending")
-                if resident_replied and not isinstance(pending, bool):
-                    # Keep the resident's policy-bound response. The bundled
-                    # renderer only supplies the missing activity flag.
-                    now = monotonic()
-                    probe_deadline = now + _LEGACY_ACTIVITY_PROBE_SECONDS
-                    if deadline is not None:
-                        probe_deadline = min(probe_deadline, deadline)
-                    standalone = _standalone_outage(payload, harness, probe_deadline) if now < probe_deadline else None
-                    if standalone is not None and standalone.get("event_name") == native_event:
-                        pending = standalone.get("post_tool_activity_pending")
-                if not isinstance(pending, bool):
-                    pending = native_event in offline_availability()["activity"]
-                if pending:
-                    worker._record_post_tool_activity(harness=harness, payload=payload, event=native_event)
-            delivery = current_outage_response(native, event_name=native_event, deadline=deadline)
-            if delivery is not None:
-                return delivery
-            return worker._apply_structured_unavailable_overlay(
-                cast("dict[str, object]", native_response),
-                harness=harness,
-                event_name=native_event,
-                guard_home=guard_home,
-                workspace=workspace,
-                deadline=deadline,
-                projection=native.get("structured_outage"),
-            )
+    event = native.get("event_name") if native else None
+    response = native.get("response") if native else None
+    plan = offline_availability()
+    if not isinstance(event, str) or not isinstance(response, dict):
+        from .hook_fail_closed import fail_closed_response
 
-    # A missing renderer leaves only the bounded compatibility response. This
-    # path is itself fail-closed and cannot claim that evidence was recorded.
-    from .hook_fail_closed import fail_closed_response
-
-    fallback_event = offline_event_name(payload, worker=True)
-    if fallback_event in offline_availability()["activity"]:
-        worker._record_post_tool_activity(
-            harness=harness,
-            payload=payload,
-            event=fallback_event,
+        native = None
+        event = offline_event_name(payload, worker=True)
+        host = harness.strip().lower().replace("_", "-")
+        reply = plan["permission"].get(event, {}).get(host)
+        if isinstance(reply, dict):
+            return deepcopy(reply)
+        response = fail_closed_response(
+            harness=harness, event_name=event, reason_code=unavailable_event_code(event), reason=plan["reason"]
         )
-    normalized_harness = harness.strip().lower().replace("_", "-")
-    reply = offline_availability()["permission"].get(fallback_event, {}).get(normalized_harness)
-    if isinstance(reply, dict):
-        return deepcopy(reply)
-    response = fail_closed_response(
-        harness=harness,
-        event_name=fallback_event,
-        reason_code=unavailable_event_code(fallback_event),
-        reason=offline_availability()["reason"],
-    )
-    if not withholds_structured_destination(harness=harness, event_name=fallback_event):
+
+    # The packaged Rust activity list uses the same canonical event as the
+    # resident. An earlier reply needs no second render or payload transfer.
+    stamps = native or {}
+    pending = stamps.get("post_tool_activity_pending")
+    if not isinstance(pending, bool):
+        pending = event in plan["activity"]
+    if stamps.get("activity_recorded") is not True and pending:
+        worker._record_post_tool_activity(harness=harness, payload=payload, event=event)
+    delivery = current_outage_response(stamps, event_name=event, deadline=deadline)
+    if delivery is not None:
+        return delivery
+    if native is None and not withholds_structured_destination(harness=harness, event_name=event):
         return response
     return worker._apply_structured_unavailable_overlay(
         response,
         harness=harness,
-        event_name=fallback_event,
+        event_name=event,
         guard_home=guard_home,
         workspace=workspace,
         deadline=deadline,
+        projection=stamps.get("structured_outage"),
     )

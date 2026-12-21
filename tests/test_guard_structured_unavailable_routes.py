@@ -154,16 +154,16 @@ def test_unavailable_event_uses_standalone_rust_without_sending_tool_contents(
 
 
 @pytest.mark.parametrize(
-    ("standalone_event", "pending", "already_recorded", "expected_handoffs"),
+    ("event", "already_recorded", "expected_handoffs"),
     [
-        ("PostToolUse", True, False, 1),
-        ("PostToolUse", False, False, 0),
-        ("PreToolUse", False, False, 1),
-        ("PostToolUse", True, True, 0),
+        ("PostToolUse", False, 1),
+        ("PostToolUseFailure", False, 1),
+        ("PreToolUse", False, 0),
+        ("PostToolUse", True, 0),
     ],
 )
-def test_earlier_resident_uses_bundled_activity_flag_without_replacing_its_response(
-    monkeypatch, tmp_path, standalone_event, pending, already_recorded, expected_handoffs
+def test_earlier_resident_uses_packaged_activity_without_replacing_its_response(
+    monkeypatch, tmp_path, event, already_recorded, expected_handoffs
 ):
     recorded = []
 
@@ -179,14 +179,11 @@ def test_earlier_resident_uses_bundled_activity_flag_without_replacing_its_respo
     monkeypatch.setattr(
         hook_worker_unavailable,
         "native_unavailable_event_response",
-        lambda *_a, **_k: {"event_name": "PostToolUse", "response": resident, "activity_recorded": already_recorded},
+        lambda *_a, **_k: {"event_name": event, "response": resident, "activity_recorded": already_recorded},
     )
 
-    def bundled(_payload, _harness, *, deadline, include_structured_outage):
-        assert not already_recorded
-        assert deadline == 12.0
-        assert include_structured_outage
-        return {"event_name": standalone_event, "post_tool_activity_pending": pending, "response": {}}
+    def bundled(*args, **kwargs):
+        pytest.fail("a settled resident answer must not trigger another render")
 
     monkeypatch.setattr(hook_worker_unavailable, "standalone_unavailable_event", bundled)
     payload = {"event": "PostToolUse"}
@@ -194,7 +191,7 @@ def test_earlier_resident_uses_bundled_activity_flag_without_replacing_its_respo
         Worker(), payload=payload, harness="pi", guard_home=tmp_path, workspace=None, deadline=12.0
     )
     assert response == resident
-    assert recorded == [{"harness": "pi", "payload": payload, "event": "PostToolUse"}] * expected_handoffs
+    assert recorded == [{"harness": "pi", "payload": payload, "event": event}] * expected_handoffs
 
 
 @pytest.mark.parametrize(
