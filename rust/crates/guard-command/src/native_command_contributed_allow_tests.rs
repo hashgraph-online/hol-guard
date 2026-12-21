@@ -182,9 +182,21 @@ fn a_step_that_fails_alone_still_holds_the_compound() {
 fn enabled_permissions_keep_the_review_of_a_read_through_a_link() {
     let fixture = Fixture::new();
     let program = crate::native_command_program::authored_test_support::full_program();
+    // Every extension that owns the reading programs below, plus the ones
+    // the other regressions here enable. A layer holds at most 512 controls,
+    // so the whole catalog no longer fits in one.
     let ids: Vec<(String, String)> = program
         .extensions
         .iter()
+        .filter(|extension| {
+            matches!(
+                extension.extension_id.as_str(),
+                "command.ollama" | "command.git"
+            ) || extension
+                .executables
+                .iter()
+                .any(|executable| matches!(executable.as_str(), "cat" | "head"))
+        })
         .flat_map(|extension| {
             std::iter::once(("extension".to_owned(), extension.extension_id.clone())).chain(
                 extension
