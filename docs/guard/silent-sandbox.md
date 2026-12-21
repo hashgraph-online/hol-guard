@@ -9,6 +9,18 @@ protects against.
 
 ## What is on today
 
+Every pair is on **rung 0** of the [rollout ladder](adr/0034-rollout-ladder-and-floor.md). No pair is
+on the default list (rung 3) or the enforced list (rung 4), and both lists are empty. The switches
+behind each rung are in [one table](silent-sandbox-gates.md). A maintainer can turn contained entry
+on for a harness by command (rung 1 needs the floor gate green on that build); nobody has it on by
+default.
+
+| Harness and platform pair | Rung | What stops the next rung |
+| --- | --- | --- |
+| every pair, macOS | 0, Advisory | the floor gate and the box self-check are the entry evidence for rung 1 |
+| every pair, Linux | 0, Advisory | the same, and box denials are not captured on Linux yet |
+| every pair, Windows | 0, Advisory | the floor gate and the box self-check are not run for this platform |
+
 Every harness and platform pair is **advisory** until it passes the enforcement gate (GSB-T233).
 In advisory mode the current review model applies in full: Guard asks before it runs a command it
 cannot prove safe, and approval links work as they always have. The pieces below can be turned on
@@ -16,6 +28,7 @@ one at a time, and none of them removes a review on its own.
 
 | Piece | What it does | How to use it |
 | --- | --- | --- |
+| One switch | Turns contained entry and the egress broker on together for a harness, after checking each piece and the undo journal, and refuses with the failed check named. `off --harness NAME` returns that harness to Protected behavior (`off` alone returns every harness). `status` shows each harness's pieces, rung and next step | `hol-guard sandbox on --harness NAME`, `hol-guard sandbox off`, `hol-guard sandbox status` |
 | Mode report | Shows the mode Guard can claim for each harness on this host, from verified state | `hol-guard sandbox mode --harness NAME`, see [harness profiles](harness-profiles.md) |
 | Contained entry | Runs a command Guard cannot prove into the workspace sandbox as issued, instead of asking | `hol-guard sandbox entry on --harness NAME`, see [contained entry](contained-entry.md) |
 | Session envelope | Runs the whole harness in one box (Linux namespaces, or a strict VM on macOS) | `hol-guard sandbox envelope`, see [ADR 0032](adr/0032-linux-session-envelope.md) and [ADR 0033](adr/0033-strict-vm-provider.md) |

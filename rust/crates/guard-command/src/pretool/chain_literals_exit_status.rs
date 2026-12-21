@@ -10,7 +10,7 @@
 //! so the use stays unresolved. `${PIPESTATUS[0]}`, the status of one stage of
 //! the last pipeline, is the same kind of number.
 
-use super::{substitute_word, Binding};
+use super::{substitute_word, Binding, ReplacementBudget};
 use std::collections::HashMap;
 
 /// The value [`super::assignment_in`] reports for `NAME=$?`.
@@ -60,6 +60,7 @@ pub(super) fn receives(
     offset: usize,
     alone: bool,
     bindings: &HashMap<String, Binding>,
+    budget: &ReplacementBudget,
 ) -> Receives {
     let text = |at: usize| -> String {
         words.get(at).map_or_else(String::new, |&(start, end)| {
@@ -78,7 +79,8 @@ pub(super) fn receives(
                 && (1..words.len()).all(|at| !redirects(&text(at)))
                 && !word.contains("$(")
                 && !word.contains('`')
-                && (command == "echo" || prints_only(&chars[words[1].0..words[1].1], bindings)) =>
+                && (command == "echo"
+                    || prints_only(&chars[words[1].0..words[1].1], bindings, budget)) =>
         {
             Receives::Text
         }
@@ -126,9 +128,13 @@ fn compared(word: &str) -> bool {
 
 /// Whether `printf` only prints with the format `word`: `-v` and bash's `%n`
 /// set a variable.
-fn prints_only(word: &[char], bindings: &HashMap<String, Binding>) -> bool {
-    let format =
-        substitute_word(word, bindings, Receives::Text).unwrap_or_else(|| word.iter().collect());
+fn prints_only(
+    word: &[char],
+    bindings: &HashMap<String, Binding>,
+    budget: &ReplacementBudget,
+) -> bool {
+    let format = substitute_word(word, bindings, Receives::Text, budget)
+        .unwrap_or_else(|| word.iter().collect());
     let format = format.trim_matches(['"', '\'']);
     !format.starts_with('-')
         && !format.contains('$')

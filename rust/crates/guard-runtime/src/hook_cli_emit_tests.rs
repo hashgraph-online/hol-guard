@@ -34,6 +34,24 @@ fn empty_documents_are_silent_only_when_the_event_cannot_pause() {
 }
 
 #[test]
+fn lost_document_requires_explicit_delivery_and_cannot_be_an_allow() {
+    let mut params = json!({
+        "event_name": "PreToolUse",
+        "document": true,
+        "delivery_failed": true,
+    });
+    let render = |p: &Value| render_request("cursor", p.as_object().unwrap());
+    assert!(render(&params).is_err());
+    params["deliver_failure"] = json!(true);
+    let reply = render(&params).unwrap();
+    assert_eq!(reply["exit_code"], 2);
+    let body: Value = serde_json::from_str(reply["stdout"].as_str().unwrap()).unwrap();
+    assert_eq!(body["hookSpecificOutput"]["permissionDecision"], "deny");
+    params["response_json"] = json!(r#"{"policy_action":"allow"}"#);
+    assert!(render(&params).is_err());
+}
+
+#[test]
 fn opted_in_delivery_refuses_an_oversized_allow_with_the_harness_exit_status() {
     let response_json = json!({
         "policy_action": "allow",

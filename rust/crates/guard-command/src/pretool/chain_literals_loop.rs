@@ -131,6 +131,7 @@ pub(super) fn rebinding_free_after_seal(
     chars: &[char],
     keyed: &Keyed,
     stages: &[Vec<(usize, usize)>],
+    budget: &super::ReplacementBudget,
 ) -> Option<()> {
     let skip = match keyed {
         Keyed::Header { .. } => return None,
@@ -150,7 +151,7 @@ pub(super) fn rebinding_free_after_seal(
             .count();
         match stage.get(leading) {
             Some(&word) => {
-                super::rebinding_free(chars, word, &stage[leading + 1..], &HashMap::new())?;
+                super::rebinding_free(chars, word, &stage[leading + 1..], &HashMap::new(), budget)?;
             }
             // A stage of assignments alone sets a shell name the next pass reads.
             None if !stage.is_empty() => return None,

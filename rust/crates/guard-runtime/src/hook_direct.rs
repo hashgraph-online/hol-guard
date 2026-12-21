@@ -114,6 +114,7 @@ pub(crate) fn runtime_current() -> bool {
 fn answer(
     request: HookDirectRequestV1,
     policy_store: &PolicySnapshotStore,
+    worker_route: &mut Option<&'static str>,
 ) -> Result<Value, HookDirectDefer> {
     // The deadline every bounded step of this hook shares, as the daemon
     // starts its own when the request arrives.
@@ -152,28 +153,32 @@ fn answer(
             policy_store,
         );
     };
-    if request.lifecycle_only {
-        if request.harness == CLAUDE_CODE && event == POST_TOOL_USE {
-            if let Some(answer) = lifecycle::claude_question_answer(
-                &request.guard_home,
-                request.home_dir.as_deref(),
-                &payload,
-                started + Duration::from_millis(deadline_budget_ms),
-            )? {
-                return Ok(json!({"harness_response": answer}));
-            }
-        }
-        return Err(HookDirectDefer::LifecycleUnsettled);
-    }
-    if !request.emergency_safe_only && request.harness == CLAUDE_CODE && event == POST_TOOL_USE {
-        if let Some(answer) = lifecycle::claude_question_answer(
+    if (request.lifecycle_only || !request.emergency_safe_only)
+        && request.harness == CLAUDE_CODE
+        && event == POST_TOOL_USE
+    {
+        let settlement = lifecycle::claude_question_answer(
             &request.guard_home,
             request.home_dir.as_deref(),
             &payload,
             started + Duration::from_millis(deadline_budget_ms),
-        )? {
+        );
+        // A failed settlement can have reached the store. Continue with
+        // ordinary review without repeating the transaction or taking a
+        // saved grant. Early deferrals above still need the lifecycle call.
+        if request.include_worker_continuation
+            && *worker_route == Some(crate::hook_worker_route::QUESTION)
+        {
+            *worker_route = Some(crate::hook_worker_route::after_lifecycle(
+                crate::hook_worker_route::QUESTION,
+            ));
+        }
+        if let Some(answer) = settlement? {
             return Ok(json!({"harness_response": answer}));
         }
+    }
+    if request.lifecycle_only {
+        return Err(HookDirectDefer::LifecycleUnsettled);
     }
     let pre_tool = event == PRE_TOOL_USE;
     let cursor_harness = request.harness == CURSOR;
@@ -720,6 +725,15 @@ fn answer(
                 generation,
             );
         }
+    }
+    if let Some(transition) = answered
+        .as_object_mut()
+        .and_then(|answer| answer.remove("transition_hook_observation"))
+    {
+        if let Some(reply) = answered.get_mut("harness_response") {
+            crate::transition_hook_observation::attach(reply, Some(&transition));
+        }
+        answered["transition_hook_observation"] = transition;
     }
     Ok(answered)
 }

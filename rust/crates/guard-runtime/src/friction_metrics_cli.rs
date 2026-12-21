@@ -21,6 +21,10 @@ mod broker;
 mod health;
 #[path = "friction_metrics_query.rs"]
 mod query;
+#[path = "friction_metrics_rung.rs"]
+mod rung;
+#[path = "friction_metrics_snapshot.rs"]
+mod snapshot;
 #[path = "friction_metrics_stages.rs"]
 mod stages;
 
@@ -42,7 +46,7 @@ const DEFAULT_DAYS: i64 = 7;
 const MAX_DAYS: i64 = 3_660;
 
 const USAGE: &str = "usage: hol-guard metrics [-h] [--guard-home GUARD_HOME] [--db FILE] \
-[--until TIME] [--days N] [--exclude-harness NAME] [--json]";
+[--until TIME] [--days N] [--exclude-harness NAME] [--snapshot | --from-snapshots] [--json]";
 
 const HELP: &str =
     "\n\nReport how often Guard interrupts tool calls, from the local Guard store.\n\
@@ -54,6 +58,9 @@ options:\n\
   --days N               length of the window in days (default: 7)\n\
   --exclude-harness NAME leave a harness out of the summary rate, for example one\n\
                          that also carries test-rig traffic (repeatable)\n\
+  --snapshot             save a snapshot of each finished day the store still holds\n\
+                         completely, to keep for long windows (needs --guard-home)\n\
+  --from-snapshots       report the window from saved snapshots only\n\
   --json                 print the report as JSON\n";
 
 /// One parsed command line.
@@ -65,6 +72,8 @@ pub(super) struct Options {
     pub(super) days: Option<i64>,
     pub(super) exclude: Vec<String>,
     pub(super) json: bool,
+    pub(super) snapshot: bool,
+    pub(super) from_snapshots: bool,
     pub(super) help: bool,
 }
 
@@ -119,6 +128,8 @@ pub(super) fn parse(argv: &[String]) -> Result<Options, String> {
         match name {
             "-h" | "--help" => options.help = true,
             "--json" => options.json = true,
+            "--snapshot" => options.snapshot = true,
+            "--from-snapshots" => options.from_snapshots = true,
             "--guard-home" => options.guard_home = Some(value(name)?),
             "--db" => options.db = Some(value(name)?),
             "--until" => options.until = Some(value(name)?),
@@ -188,12 +199,11 @@ fn execute(options: &Options, now: DateTime<Utc>, out: &mut dyn Write, err: &mut
             return 2;
         }
     };
+    if options.snapshot || options.from_snapshots {
+        return snapshot::execute(options, &window, now, out, err);
+    }
     let Some(path) = store_path(options) else {
         return unavailable(out, err, options.json, "guard_store_unavailable");
-    };
-    let mut report = match query::collect(&path, &window) {
-        Ok(counts) => report(&counts, &window, &options.exclude),
-        Err(code) => return unavailable(out, err, options.json, code),
     };
     // `--db` names a store that may come from another install: the live
     // broker log under `--guard-home` would then be a different install's.
@@ -202,8 +212,26 @@ fn execute(options: &Options, now: DateTime<Utc>, out: &mut dyn Write, err: &mut
         .as_deref()
         .filter(|_| options.db.is_none())
         .map(std::path::Path::new);
+    if let Some(home) = broker_home {
+        crate::sandbox_switch_cli::note_rungs(home);
+    }
+    // The rung split is read in the same transaction as the counts, so the
+    // two agree while Guard keeps writing.
+    let (counts, by_rung) = match query::collect_path_with(&path, &window, |connection| {
+        Ok(broker_home.map_or(serde_json::Value::Null, |home| {
+            rung::report_split(connection, home, &window, &options.exclude)
+        }))
+    }) {
+        Ok(read) => read,
+        Err(code) => return unavailable(out, err, options.json, code),
+    };
+    let mut report = report(&counts, &window, &options.exclude);
+    if let Some(home) = broker_home {
+        snapshot::keep(&path, home, now);
+    }
     report["inWindow"]["brokerRequests"] =
         broker::to_json(broker_home, &window.since, &window.until);
+    report["inWindow"]["byRung"] = by_rung;
     if options.json {
         let _ = writeln!(out, "{report}");
     } else {
@@ -367,22 +395,6 @@ fn report(counts: &query::Counts, window: &Window, exclude: &[String]) -> Value 
     })
 }
 
-/// `class count, …` for a breakdown object, largest first.
-fn breakdown(value: &Value) -> String {
-    let mut classes: Vec<(&String, u64)> = value
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(class, count)| Some((class, count.as_u64()?)))
-        .collect();
-    classes.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
-    classes
-        .iter()
-        .map(|(class, count)| format!("{class} {count}"))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
 fn number(value: &Value) -> String {
     match value {
         Value::Null => "n/a".to_string(),
@@ -469,18 +481,8 @@ Box-induced failures: {} of {} runs with captured denials (rate {})\n",
         number(&runs["denials"]["boxInducedFailureRate"]),
     ));
     text.push_str(&stages::render(&runs["stageTimings"]));
-    for (label, key) in [("operation", "byOperation"), ("path", "byPath")] {
-        let classes = breakdown(&runs["denials"][key]);
-        if !classes.is_empty() {
-            text.push_str(&format!("Captured denials by {label}: {classes}\n"));
-        }
-    }
-    let clients = breakdown(&runs["denials"]["boxInducedNetworkByClient"]);
-    if !clients.is_empty() {
-        text.push_str(&format!(
-            "Network denials in box-induced failures, by client: {clients}\n"
-        ));
-    }
+    text.push_str(&stages::render_denials(&runs["denials"]));
+    text.push_str(&rung::render(&win["byRung"]));
     if !win["brokerRequests"].is_null() {
         text.push_str(&broker::render(&win["brokerRequests"]));
     }

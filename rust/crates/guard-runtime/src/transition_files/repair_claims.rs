@@ -50,8 +50,31 @@ fn grant(call: &Call<'_>) -> Step<String> {
     Ok(grant.to_owned())
 }
 
+/// Calculate and bind the repair window in the same resident operation.
+/// The caller cannot substitute a retirement time between the two steps.
+pub(super) fn authorize(call: &mut Call<'_>) -> Step<Value> {
+    if call.text("kind")? != "repair" || call.args.contains_key("retirement") {
+        return Err(INVALID);
+    }
+    let timing = super::publication_authorize::plan(call)?;
+    let deadline = super::publication_authorize::ahead(
+        timing["deadline"].as_f64(),
+        Some(number(call, "now")?),
+    )?;
+    claim_until(
+        call,
+        deadline,
+        timing["retirement"].as_f64().ok_or(INVALID)?,
+    )?;
+    Ok(Value::from(deadline))
+}
+
 /// `publication_repair_claim`: claim a grant once, before any comparison.
 pub(super) fn claim(call: &mut Call<'_>) -> Step<Value> {
+    claim_until(call, number(call, "deadline")?, number(call, "retirement")?)
+}
+
+fn claim_until(call: &Call<'_>, deadline: f64, retirement: f64) -> Step<Value> {
     let grant = grant(call)?;
     let subject = call.text("subject").map_err(|_| INVALID)?.to_owned();
     let owner_operation_id = call
@@ -64,12 +87,11 @@ pub(super) fn claim(call: &mut Call<'_>) -> Step<Value> {
         .and_then(Value::as_u64)
         .filter(|pid| *pid > 0)
         .ok_or(INVALID)?;
-    let deadline = number(call, "deadline")?;
     // The grant retires at `retirement`; `now` is the caller's clock as it asks.
     let caller_now = number(call, "now")?;
     let remaining = |until: f64| Duration::from_secs_f64((until - caller_now).clamp(0.0, 86_400.0));
     let now = Instant::now();
-    let retire = now + remaining(number(call, "retirement")?);
+    let retire = now + remaining(retirement);
     let mut guard = CLAIMS.lock().unwrap_or_else(PoisonError::into_inner);
     let claims = guard.get_or_insert_with(HashMap::new);
     claims.retain(|_, claim| claim.retire > now);

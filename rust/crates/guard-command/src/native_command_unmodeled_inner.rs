@@ -93,7 +93,7 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
     let stripped = without.as_deref().map(without_leading_comments);
     let text = stripped.unwrap_or_else(|| without_leading_comments(source));
     let Some(text) = program_text(text).or(stripped) else {
-        return without_output(command, source);
+        return without_output(command, source).or_else(|| substituted(command, source));
     };
     // An output redirect left beside the removed heredoc or prefix, as
     // `> out.txt` in `ssh web-1 'bash -s' <<'E' > out.txt`, only says where
@@ -101,13 +101,23 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
     // with it.
     let kept = super::redirections::without_output_redirections(text);
     let kept = kept.trim();
-    for text in [text, kept] {
-        if feeds_input {
+    // A substitution in the unwrapped command, as in `nohup ssh web-1
+    // "tail $(echo app.log)"`, only fills in an argument (see `substituted`).
+    let inert = (kept.contains("$(") || kept.contains('`'))
+        .then(|| with_substitutions_inert(kept))
+        .flatten();
+    for (text, substitutes) in [(text, false), (kept, false)]
+        .into_iter()
+        .chain(inert.as_deref().map(|inert| (inert, true)))
+    {
+        if feeds_input || (substitutes && fed_from_a_file(text)) {
             if let Some(piped) = fed_from_cat(command, text) {
                 return Some(piped);
             }
         }
-        if let Some(model) = exact_model(command, text) {
+        if let Some(model) =
+            exact_model(command, text).filter(|model| !substitutes || model.segments.len() == 1)
+        {
             return Some(model);
         }
     }
@@ -166,14 +176,102 @@ fn without_output(command: &CanonicalCommandV1, source: &str) -> Option<Canonica
     }
     // A file fed to the command, as `< run.sh`, reaches it the way `cat`
     // piped into it would.
-    let fed = super::heredoc::standard_input_redirects(kept)
-        .is_some_and(|redirects| !redirects.is_empty());
+    let fed = fed_from_a_file(kept);
     if fed {
         if let Some(piped) = fed_from_cat(command, kept) {
             return Some(piped);
         }
     }
     exact_model(command, kept).filter(|model| model.segments.len() == 1)
+}
+
+/// The exact model of `source` with each command substitution read as one
+/// word, and without its output redirects. What a substitution prints only
+/// fills in an argument: `ssh web-1 "tail $(echo app.log)"` still runs a
+/// remote command, yet the substitution left it unmodelled and it matched no
+/// rule, so a disabled permission for remote commands did not block it. The
+/// text read here only adds rule matches; the floor still bounds the
+/// substitution's own programs.
+fn substituted(command: &CanonicalCommandV1, source: &str) -> Option<CanonicalCommandV1> {
+    if !source.contains("$(") && !source.contains('`') {
+        return None;
+    }
+    let inert = with_substitutions_inert(source)?;
+    let kept = super::redirections::without_output_redirections(&inert);
+    let kept = kept.trim();
+    // A file fed to the command is its standard input, as in `without_output`.
+    if fed_from_a_file(kept) {
+        if let Some(piped) = fed_from_cat(command, kept) {
+            return Some(piped);
+        }
+    }
+    // A script of several commands is read piece by piece instead.
+    exact_model(command, kept).filter(|model| model.segments.len() == 1)
+}
+
+/// `text` with every `$(...)` and backtick substitution outside single quotes
+/// replaced by one plain word, or `None` when one does not close plainly. An
+/// arithmetic `$((` is left as it is.
+pub(super) fn with_substitutions_inert(text: &str) -> Option<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut inert = String::with_capacity(text.len());
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    let mut index = 0;
+    while index < chars.len() {
+        let character = chars[index];
+        index += 1;
+        if single {
+            single = character != '\'';
+        } else if escaped {
+            escaped = false;
+        } else {
+            match character {
+                '\\' => escaped = true,
+                '\'' if !double => single = true,
+                '"' => double = !double,
+                '$' if chars.get(index) == Some(&'(') && chars.get(index + 1) != Some(&'(') => {
+                    let close = super::substitution::closing_parenthesis(&chars, index + 1)?;
+                    inert.push_str(super::substitution::OUTPUT);
+                    index = close + 1;
+                    continue;
+                }
+                '`' => {
+                    let close = index + chars[index..].iter().position(|&next| next == '`')?;
+                    inert.push_str(super::substitution::OUTPUT);
+                    index = close + 1;
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        inert.push(character);
+    }
+    (!single && !double).then_some(inert)
+}
+
+/// Whether the last redirect of standard input in `text` reads a file. The
+/// shell applies redirects left to right, so the last one is what the command
+/// reads. Closing standard input with `<&-`, or pointing it at `/dev/null`,
+/// feeds the command nothing, so neither is a script fed to it.
+fn fed_from_a_file(text: &str) -> bool {
+    let Some(&(start, end)) = super::heredoc::standard_input_redirects(text)
+        .as_deref()
+        .and_then(<[_]>::last)
+    else {
+        return false;
+    };
+    let redirect = text[start..end].trim_start_matches(|c: char| c.is_ascii_digit());
+    // "< -" opens a literal file named "-", whereas "<&-" and "0>&-"
+    // close descriptor zero. Preserve the conservative modeling for other
+    // descriptor redirects, which may still feed a remote command.
+    if let Some(target) = redirect
+        .strip_prefix("<&")
+        .or_else(|| redirect.strip_prefix(">&"))
+    {
+        return !matches!(target.trim(), "-" | "/dev/null");
+    }
+    let target = redirect.trim_start_matches(['<', '>', '&']).trim();
+    target != "/dev/null"
 }
 
 fn exact_model(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
@@ -293,3 +391,7 @@ mod tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_comment_tests.rs"]
 mod comment_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_substituted_tests.rs"]
+mod substituted_tests;
