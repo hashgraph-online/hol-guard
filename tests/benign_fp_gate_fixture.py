@@ -307,7 +307,7 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(private_tmp / "preserved" / "tests" / "discovery.test.ts", "export const covered = true;\n")
     # A repository any session could `git init` in the shared temp area: no sibling root for its scripts.
     _write(private_tmp / "scratch-repo" / "run.py", "print('run')\n")
-    write_tmp_scripts(private_tmp, worktree)
+    write_tmp_scripts(private_tmp, worktree, home)
     _git(private_tmp / "scratch-repo", "init", "--quiet", "--initial-branch=main", home=home)
     # Workspace as a linked worktree under the system temp area whose registered siblings are outside cwd.
     tmp_worktree = Path(tempfile.mkdtemp(prefix="wt.", dir=_system_tmp())).resolve() / "workspace"

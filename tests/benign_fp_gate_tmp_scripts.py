@@ -1,14 +1,14 @@
-"""Scratch Python scripts a session writes in the shared temp area, outside the workspace."""
+"""Python scripts a session keeps outside the workspace."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from ci.gauntlet.report_script_fixture import REPORT_SCRIPT
+from ci.gauntlet.report_script_fixture import REPORT_SCRIPT, REPORT_SCRIPT_CHECKOUT
 
 
-def write_tmp_scripts(private_tmp: Path, worktree: Path) -> None:
-    """Write the scratch scripts the gate runs from ``private_tmp``."""
+def write_tmp_scripts(private_tmp: Path, worktree: Path, home: Path) -> None:
+    """Write the scripts the gate runs from ``private_tmp`` and a tools checkout in ``home``."""
     # A scratch script that puts the workspace on its import path to try a
     # project module: it reads only workspace code, so it runs contained.
     _write(
@@ -22,6 +22,7 @@ def write_tmp_scripts(private_tmp: Path, worktree: Path) -> None:
         f"import sys\nsys.path.insert(0, {str(private_tmp / 'syspath-sibling')!r})\nimport helper\n",
     )
     _write(private_tmp / "eval-report" / "summarize.py", REPORT_SCRIPT)
+    _write(home.joinpath(*REPORT_SCRIPT_CHECKOUT, "summarize.py"), REPORT_SCRIPT)
 
 
 def _write(path: Path, text: str) -> None:
