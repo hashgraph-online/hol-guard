@@ -181,6 +181,15 @@ fn project_health(
     json!({"pending": pending, "clear_ack": clear_ack, "recover": recover})
 }
 
+/// Older consumers return cumulative counters without projecting a delta.
+pub(crate) fn legacy_observation(input: &Value) -> Option<Value> {
+    let previous = Cursor::deserialize(input.get("previous")?).ok()?;
+    let current = input.get("current")?;
+    let epoch = current.get("epoch")?.as_str().filter(|s| !s.is_empty())?;
+    let (cursor, delta) = observe(epoch, current.get("totals")?, Some(&previous));
+    Some(json!({"delta": delta?, "cursor": cursor?, "quiesced": null}))
+}
+
 fn observe(
     epoch: &str,
     value: &Value,

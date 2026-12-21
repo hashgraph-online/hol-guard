@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Protocol, cast
 
 from .resident_evidence_batch import decode_batch as _decode_batch
-from .resident_evidence_batch import decode_counts, decode_observation
+from .resident_evidence_batch import decode_counts, decode_observation, encode_cursor, legacy_delta
 
 EVIDENCE_BATCH_FEATURE = "hook-direct-evidence-batch-v1"
 EVIDENCE_CONSUMER_FEATURE = "hook-direct-evidence-consumer-v1"
@@ -173,10 +173,7 @@ class ResidentEvidenceDrain:
         )
         if native_observation:
             previous = self._consumer_totals
-            cursor = None
-            if previous is not None:
-                epoch, pages, records, failures = previous
-                cursor = {"epoch": epoch, "totals": {"pages": pages, "records": records, "failures": failures}}
+            cursor = encode_cursor(previous) if previous is not None else None
             observation: dict[str, object] = {"cursor": cursor}
             if native_poll:
                 observation["poll"] = {
@@ -255,45 +252,37 @@ class ResidentEvidenceDrain:
         if batch is None:
             self.failures += 1
             return False, None
-        decoded: object = None
-        if output is not None:
-            try:
-                decoded = json.loads(output)
-            except (TypeError, ValueError):
-                decoded = None
+        pages, count, more, failed, decoded = batch
         if resident_owns_recovery:
             self._pending_store_fatal = None
             self._store_fatal_ack = None
         elif native_health_transition:
-            if not isinstance(decoded, dict) or not self._apply_health_transition(
-                decoded, deadline_monotonic, native_health, ack
-            ):
+            if not self._apply_health_transition(decoded, deadline_monotonic, native_health, ack):
                 self.failures += 1
-        elif isinstance(decoded, dict):
+        else:
             self._apply_legacy_health_reply(decoded, ack, check)
-        self.last_failure = (
-            decoded.get("failure") if isinstance(decoded, dict) and isinstance(decoded.get("failure"), str) else None
-        )
-        pages, count, more, failed = batch
+        failure = decoded.get("failure")
+        self.last_failure = failure if isinstance(failure, str) else None
         next_wait_seconds = None
         if native_observation:
-            observed = decoded.get("observation") if isinstance(decoded, dict) else None
+            observed = decoded.get("observation")
             if not isinstance(observed, dict) or not self._apply_observation(observed):
                 self.failures += 1
             elif native_poll:
                 wait = observed.get("next_wait_seconds")
                 if isinstance(wait, float) and 0 <= wait <= max(_IDLE_INTERVAL_MAX_SECONDS, self._interval_seconds):
                     next_wait_seconds = wait
-        elif isinstance(decoded, dict) and (consumer is not None if attempted is None else "consumer" in decoded):
-            self._observe_consumer(decoded, shutdown=shutdown)
+        elif consumer is not None if attempted is None else "consumer" in decoded:
+            self._observe_consumer(decoded, request_deadline, shutdown=shutdown)
         else:
             self.pages += pages
             self.records += count
             self.failures += int(failed)
-            if isinstance(decoded, dict):
-                self._observe_native_totals(decoded.get("epoch"), decoded.get("native_totals"))
+            valid = "native_totals" not in decoded or self._observe_native_totals(
+                decoded.get("epoch"), decoded.get("native_totals"), request_deadline
+            )
             if attempted is not None:
-                self._consumer_quiesced = isinstance(decoded, dict) and decoded.get("legacy_quiesced") is True
+                self._consumer_quiesced = valid and decoded.get("legacy_quiesced") is True
         return more, next_wait_seconds
 
     def _apply_health_transition(
@@ -355,31 +344,29 @@ class ResidentEvidenceDrain:
             self._consumer_quiesced = quiesced
         return True
 
-    def _observe_consumer(self, decoded: dict[str, object], *, shutdown: bool) -> None:
+    def _observe_consumer(self, decoded: dict[str, object], deadline: float, *, shutdown: bool) -> None:
         raw_status = decoded.get("consumer")
         if not isinstance(raw_status, dict):
             return
         status = cast("dict[str, object]", raw_status)
-        if self._observe_native_totals(decoded.get("epoch"), status.get("totals")) and shutdown:
+        if self._observe_native_totals(decoded.get("epoch"), status.get("totals"), deadline) and shutdown:
             self._consumer_quiesced = status.get("quiesced") is True
 
-    def _observe_native_totals(self, epoch: object, raw_totals: object) -> bool:
+    def _observe_native_totals(self, epoch: object, raw_totals: object, deadline: float) -> bool:
         totals = decode_counts(raw_totals)
         if not isinstance(epoch, str) or totals is None:
             return False
-        pages, records, failures = totals
         previous = self._consumer_totals
-        if previous is not None and previous[0] == epoch:
-            if pages < previous[1] or records < previous[2] or failures < previous[3]:
-                return False
-            self.pages += pages - previous[1]
-            self.records += records - previous[2]
-            self.failures += failures - previous[3]
-        else:
-            self.pages += pages
-            self.records += records
-            self.failures += failures
-        self._consumer_totals = (epoch, pages, records, failures)
+        current = (epoch, *totals)
+        if previous == current:
+            return True
+        delta = totals if previous is None else legacy_delta(previous, current, deadline)
+        if delta is None:
+            return False
+        self.pages += delta[0]
+        self.records += delta[1]
+        self.failures += delta[2]
+        self._consumer_totals = current
         return True
 
     def _consumer_publication(self) -> tuple[int, str] | None:

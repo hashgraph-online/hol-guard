@@ -41,6 +41,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::resident_hook_handoff::QUEUE_FEATURE,
     crate::resident_hook_handoff::EXACT_FEATURE,
     crate::resident_hook_handoff::COMPLETION_FEATURE,
+    crate::resident_hook_handoff::EVIDENCE_FEATURE,
     crate::hook_review_admission_plan::FEATURE,
     crate::resident_hook_edge_envelope::BASH_FEATURE,
     crate::hook_worker_route::FEATURE,

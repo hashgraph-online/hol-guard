@@ -302,8 +302,8 @@ def test_older_drain_peer_still_uses_the_existing_writer_recovery(tmp_path: Path
 
 
 def test_page_decoder_is_independent_of_route_counters() -> None:
-    assert _decode_batch(_batch(record_count=0)) == (1, 0, False, False)
-    assert _decode_batch(_batch(record_count=0, counters={"by_harness": "bad"})) == (1, 0, False, False)
+    for output in (_batch(record_count=0), _batch(record_count=0, counters={"by_harness": "bad"})):
+        assert _decode_batch(output) == (1, 0, False, False, json.loads(output))
 
 
 def test_resident_drain_backs_off_while_idle_and_returns_to_base_after_records(tmp_path: Path) -> None:

@@ -7,6 +7,7 @@ pub(crate) const FEATURE: &str = "native-hook-edge-handoff-v1";
 pub(crate) const QUEUE_FEATURE: &str = "native-hook-queue-delivery-v1";
 pub(crate) const EXACT_FEATURE: &str = "native-hook-exact-completion-v1";
 pub(crate) const COMPLETION_FEATURE: &str = "native-hook-completion-fields-v1";
+pub(crate) const EVIDENCE_FEATURE: &str = "native-hook-evidence-cursor-v1";
 pub(crate) const COMMAND: &str = "hook-edge-handoff";
 const INVALID: &str = "native_hook_edge_invalid_response";
 const PREFIX: &[u8] = br#"{"schema":"guard-hook-edge-client.v1","#;
@@ -84,6 +85,13 @@ fn queue_delivery(harness: &str) -> Value {
 /// helper needs only the decision stamps, never the tool payload or store.
 pub(crate) fn legacy(bytes: &[u8]) -> Result<Value, String> {
     let input = crate::strict_json_value(bytes)?;
+    if let Some(cursor) = input.get("evidence_cursor") {
+        if input.as_object().map(|fields| fields.len()) != Some(1) {
+            return Err(INVALID.into());
+        }
+        return crate::hook_direct_evidence::legacy_observation(cursor)
+            .ok_or_else(|| INVALID.to_owned());
+    }
     if let Some(harness) = input.get("queue_harness") {
         if input.as_object().map(|fields| fields.len()) != Some(1) {
             return Err(INVALID.into());
@@ -176,6 +184,35 @@ fn route(edge: &Value, recording: bool, workspace: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_counters_share_resident_epoch_and_regression_rules() {
+        let before = json!({"epoch":"a","totals":{"pages":1,"records":2,"failures":1}});
+        let mut after = json!({"epoch":"a","totals":{"pages":2,"records":5,"failures":1}});
+        let project = |current: &Value| {
+            legacy(
+                json!({"evidence_cursor":{"previous":before,"current":current}})
+                    .to_string()
+                    .as_bytes(),
+            )
+        };
+        assert_eq!(
+            project(&after).unwrap(),
+            json!({
+                "cursor":after,"quiesced":null,"delta":{"pages":1,"records":3,"failures":0}
+            })
+        );
+        assert_eq!(project(&before).unwrap()["delta"]["records"], 0);
+        after["totals"]["failures"] = json!(0);
+        assert!(project(&after).is_err());
+        after["epoch"] = json!("b");
+        assert_eq!(project(&after).unwrap()["delta"], after["totals"]);
+        for bad in [json!(-1), json!(true), Value::Null, json!(1e30)] {
+            after["totals"]["records"] = bad;
+            assert!(project(&after).is_err());
+        }
+        assert!(legacy(br#"{"evidence_cursor":{},"queue_harness":"test"}"#).is_err());
+    }
 
     #[test]
     fn queue_delivery_is_opt_in_and_bound_to_the_answering_harness() {

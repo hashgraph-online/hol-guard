@@ -23,6 +23,7 @@ pub(crate) use commit::commit_page;
 
 #[path = "hook_direct_evidence_observation.rs"]
 mod observation;
+pub(crate) use observation::legacy_observation;
 
 #[path = "hook_direct_evidence_consumer.rs"]
 mod consumer;

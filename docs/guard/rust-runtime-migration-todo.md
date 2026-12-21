@@ -52,8 +52,15 @@ Deliver the remaining work in [PR #10628](https://github.com/hashgraph-online/ho
 - [x] Remove Python fallbacks for creating and opening private Codex repair requests, binding verifier dependencies, and reconstructing reviewed inverse plans. An earlier selected runtime uses the manifest-verified Rust helper if it lacks an operation.
 - [ ] Retire Python hook implementations only after the native path preserves supported upgrades. Prove both new installations and mixed-version upgrades through the normal entry points.
 - [ ] Verify the final candidate with focused parity tests, installed-runtime and platform checks, mixed-version Watch retirement before sidecar publication and a source and package audit for remaining Python hook implementations. At `dc80c1cd87`, 434 installed tests passed, 1,294 modules matched source, all 27 routes used the resident and evidence remained ordered across upgrade and restart.
-- [ ] Recheck connector setup wording on the hosted native gate with the combined worker refusal and queue changes. The earlier failure did not reproduce across 55 local cases. Keep the assertion that one grouped approval carries setup guidance.
+- [x] Recheck grouped connector approval wording. The hosted native gate passed at `c7507473e3` after Rust supplied the setup reason directly on queue readback.
+- [x] Reconcile changed totals from older consumers in Rust. Eight Rust tests and 96 Python evidence tests passed, including regression, epoch change, lost replies and refusal of mismatched cursors.
+- [ ] Verify changed and idle counters with the installed bundled helper and the earlier runtime selected.
 - [ ] Complete the review loop on the combined candidate and verify the merged result.
+
+At `c7507473e3`, 992 installed checks passed. The 1,294 packaged modules
+matched source. All 27 contract routes used Rust. Six upgrade handoffs
+preserved the earlier resident. Watch retired before replacement and
+stored evidence remained ordered after restart and shutdown.
 
 At `9f00b47f9f`, 1,017 installed tests passed with 13 skips and 66 additional
 publisher and authority tests passed. All 27 contract routes used the

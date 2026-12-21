@@ -60,6 +60,8 @@ The cutover is complete when Rust owns every production hook path, including ins
 
 Deliver the remaining hook cutover in [PR #10628](https://github.com/hashgraph-online/hol-guard/pull/10628). Keep the Rust implementation, compatibility cutover, Python deletions, parity tests, and completion evidence on the same branch. Batch locally verified changes before triggering hosted checks. Complete local tests, required hosted checks, installed-runtime verification, and review on the final candidate before merging.
 
+For earlier evidence consumers, reconcile changed cumulative counters with the same Rust calculation used by the resident. An epoch change resets the baseline. A regression or an unconfirmed cursor cannot advance the counters or establish shutdown. Idle polls must not launch a helper.
+
 The Rust failure renderer selects prompt guidance separately from tool refusal text. A previous resident may reject the extended request. Only a bound invalid-request response permits a legacy retry within the original deadline. An unavailable renderer must still leave a fixed refusal.
 
 Package Rust's CLI delivery rules and removal failure reports with the wheel. If the controller may have started, an unanswered request leaves removal counts unknown until receipt recovery succeeds. Only a superseded recording-only binding can request a Watch continuation for a pre-tool event. It still requires a native reply.
