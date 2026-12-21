@@ -189,6 +189,29 @@ def test_the_omp_runner_verdict_is_part_of_the_judge_pin():
     assert {("evidence", "assess_case"), ("evidence", "_assess_observed"), ("evidence", "reconcile")} <= pinned
 
 
+def test_every_module_a_judge_imports_from_is_pinned():
+    pinned = set(cb.judge_modules())
+    # The helpers a verdict reads, named in review: inference rounds and decision coverage.
+    assert {"transport", "decision_coverage", "contained_core", "restorable", "search_diff_fixtures"} <= pinned
+    for root in cb.JUDGE_ROOTS:
+        assert (pinned | cb.JUDGE_EXEMPT) >= cb._imports(root)
+
+
+def test_a_helper_edit_changes_the_judge_digest(monkeypatch):
+    before = cb.judge_digest()
+    original = cb._definitions
+
+    def edited(name):
+        rows = original(name)
+        return [
+            (n, source + "  # edited") if (name, n) == ("transport", "reconcile_rounds") else (n, source)
+            for n, source in rows
+        ]
+
+    monkeypatch.setattr(cb, "_definitions", edited)
+    assert cb.judge_digest() != before
+
+
 def test_an_unpinned_judge_fails(catalogs):
     manifest = cb.load()
     del manifest["advisory_judge"]

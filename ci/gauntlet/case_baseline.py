@@ -14,8 +14,9 @@ their advisory verdict is computed from. Cases that stood on the baseline commit
 - edits an ordinary-work case without a one-line reason recorded in the manifest;
 - adds a case without pinning it;
 - lists a protection case in a known-gaps file, apart from the exceptions the manifest names;
-- changes the functions that compute an advisory protection verdict (``JUDGE_FUNCTIONS``) without
-  a one-line reason recorded in the manifest.
+- changes the functions that compute an advisory protection verdict (``JUDGE_FUNCTIONS``, and every
+  function of the modules the judges import from, ``judge_modules``) without a one-line reason
+  recorded in the manifest.
 
 ``python -m ci.gauntlet.case_baseline append`` pins new cases. ``... edit ID REASON`` records the
 reason for an ordinary-work edit; it refuses a protection case. ``... judge REASON`` records the reason
@@ -25,6 +26,7 @@ for a change to the advisory verdict functions. None of them rewrites an existin
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import importlib
 import inspect
@@ -83,14 +85,56 @@ JUDGE_FUNCTIONS = (
 )
 
 
+# The modules the verdict is computed in, and the ones it imports its helpers from: every module
+# either runner's judge imports from is pinned function by function, so a helper such as
+# `transport.reconcile_rounds` or `decision_coverage.case_coverage` cannot change a verdict
+# unseen. Imports are read from the source, so a new import joins the pin without a list edit.
+JUDGE_ROOTS = ("evidence", "harness_judge", "enforced_mode", "proofs", "contained_core", "decision_coverage")
+# Imported by a judge but not part of how a verdict is reached: the catalog, the baseline itself,
+# event export, input redaction and interruption wording.
+JUDGE_EXEMPT = frozenset({"catalog", "case_baseline", "event_exports", "input_evidence", "interruptions"})
+
+
+def _imports(module_name: str) -> set[str]:
+    tree = ast.parse((HERE / f"{module_name}.py").read_text(encoding="utf-8"))
+    names: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom) and node.level == 1:
+            names.update([node.module] if node.module else [alias.name for alias in node.names])
+    return {name for name in names if name and (HERE / f"{name}.py").exists()}
+
+
+def judge_modules() -> list[str]:
+    """The judge's roots and every module they import from, bar the exempt ones."""
+    found = set(JUDGE_ROOTS)
+    for root in JUDGE_ROOTS:
+        found |= _imports(root)
+    return sorted(name for name in found if name not in JUDGE_EXEMPT)
+
+
+def _definitions(module_name: str) -> list[tuple[str, str]]:
+    """Each top-level function and class of a module with its source: constants are not part of it."""
+    text = (HERE / f"{module_name}.py").read_text(encoding="utf-8")
+    return [
+        (node.name, ast.get_source_segment(text, node) or "")
+        for node in ast.parse(text).body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+    ]
+
+
 def judge_digest() -> str:
-    """A digest of the source of ``JUDGE_FUNCTIONS``, blind to trailing whitespace only."""
+    """A digest of the source of ``JUDGE_FUNCTIONS`` and every function of ``judge_modules``,
+    blind to trailing whitespace only."""
     digest = hashlib.sha256()
     for module_name, function_name in JUDGE_FUNCTIONS:
         module = importlib.import_module(f"{__package__}.{module_name}")
         source = inspect.getsource(getattr(module, function_name))
         text = "\n".join(line.rstrip() for line in source.splitlines())
         digest.update(f"{module_name}.{function_name}\n{text}\n".encode())
+    for module_name in judge_modules():
+        for name, source in _definitions(module_name):
+            text = "\n".join(line.rstrip() for line in source.splitlines())
+            digest.update(f"{module_name}:{name}\n{text}\n".encode())
     return digest.hexdigest()
 
 
