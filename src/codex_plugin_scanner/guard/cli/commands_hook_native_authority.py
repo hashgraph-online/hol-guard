@@ -20,12 +20,12 @@ from ..hook_review.hook_fail_closed import (
     CLI_FAILURE_DELIVERY,
     RENDER_UNAVAILABLE_REASON_CODE,
     fail_closed_response,
+    offline_document_delivery,
 )
 from ..hook_review.hook_worker import HookWorker
 from ..native_hook_availability import (
     availability_harness_response,
     canonical_hook_event_name,
-    hook_event_pauses_when_unavailable,
 )
 from ..native_hook_direct import native_hook_direct
 from ..native_hook_edge_envelope import completed_harness_response
@@ -105,11 +105,7 @@ def _bridge_hook_output(
         stdout, stderr, exit_code = rendered.get("stdout"), rendered.get("stderr"), rendered.get("exit_code")
         if "stderr" not in rendered and isinstance(rendered.get("policy_action"), str):
             # Earlier residents printed an empty document for passive events.
-            if (
-                not response
-                and stdout == "{}"
-                and not hook_event_pauses_when_unavailable(event_name, guard_home=guard_home, deadline=deadline)
-            ):
+            if not response and stdout == "{}" and offline_document_delivery(event_name, response) == "silent":
                 return "", "", 0
             stderr = ""
         if (
@@ -123,14 +119,14 @@ def _bridge_hook_output(
     # adapter. Keep the one delivery deadline set by emit_hook_review.
     mode = CLI_BRIDGE_OUTAGE.get(canonical)
     if mode is None:
-        pauses = hook_event_pauses_when_unavailable(event_name, guard_home=guard_home, deadline=deadline)
-        if not response and not pauses:
+        delivery = offline_document_delivery(event_name, response)
+        if delivery == "silent":
             return "", "", 0
         fallback = fail_closed_response(canonical, event_name, guard_home=guard_home, deadline=deadline)
         # The fixed envelope includes its delivery status. Never start a
         # second verdict lookup after the render deadline has expired.
         statuses = CLI_DOCUMENT_PAUSE_STATUS.get(canonical, CLI_DOCUMENT_PAUSE_STATUS["*"])
-        code = statuses.get(event_name, statuses["*"]) if pauses else 0
+        code = 0 if delivery == "observe" else statuses.get(event_name, statuses["*"])
         return json.dumps(fallback, ensure_ascii=True, separators=(",", ":")), "", code
     channel, reason = CLI_FAILURE_DELIVERY["bridges"][mode]
     if channel == "stderr":

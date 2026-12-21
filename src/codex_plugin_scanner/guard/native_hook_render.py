@@ -55,8 +55,6 @@ _CONTAINMENT_CLI_FEATURE = "native-hook-render-containment-v1"
 _LOGGER = logging.getLogger(__name__)
 availability_harness_response = _native_hook_availability.availability_harness_response
 canonical_hook_event_name = _native_hook_availability.canonical_hook_event_name
-hook_event_is_permission_request = _native_hook_availability.hook_event_is_permission_request
-hook_event_pauses_when_unavailable = _native_hook_availability.hook_event_pauses_when_unavailable
 native_render_fail_closed_response = _native_hook_availability.native_render_fail_closed_response
 
 

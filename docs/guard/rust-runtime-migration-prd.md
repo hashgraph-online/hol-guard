@@ -66,6 +66,10 @@ Both workspace drivers must validate the registration receipt before confirming 
 
 When the direct lane has already attempted to settle a question, Rust must tell a compatible worker to resume ordinary review without replaying settlement or claiming a saved approval. A deferral before the attempt must preserve the lifecycle route. Keep the original route vocabulary for clients that have not negotiated the continuation.
 
+Use the same Rust continuation when an earlier caller delegates settlement to the worker. A missing or malformed answer can follow a committed transaction. Resume review without claiming a grant in either case. Only a direct continuation can skip settlement. An initial event projection cannot supply a continuation.
+
+The bundled CLI delivery plan must preserve silent empty observations, print nonempty observations with success status and retain the harness-specific failure status for deciding events. A failed renderer or an earlier resident's empty document must not require another availability lookup.
+
 Publish the offline worker contract from the same Rust routes that answer live permission prompts. Preserve each wire label. A permission answer that needs a resident transaction must never appear in the stateless table. Both the frozen launcher and the previous renderer must use the Rust choice of prompt or tool guidance.
 
 When both renderers fail, use the packaged worker event aliases and denial envelopes without retrying event discovery. Preserve the distinct pre-tool reason code for shell, file and tool aliases. Only a structured destination may need a separate configuration lookup.

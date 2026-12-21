@@ -236,17 +236,10 @@ pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {
     } else {
         &worker_event_name
     };
-    let compact: String = event_name
-        .to_lowercase()
-        .chars()
-        .filter(|character| *character != '_' && *character != '-')
-        .collect();
+    let compact = compact_event(event_name);
     let pauses =
         !PASSIVE_EVENTS.contains(&compact.as_str()) && !compact.starts_with(PASSIVE_PREFIX);
-    let permission_request = matches!(
-        compact.as_str(),
-        "permissionrequest" | "permissionrequestv2" | "copilotpermissionrequest"
-    );
+    let permission_request = permission_alias(&compact);
     json!({
         "event_name": event_name,
         "worker_event_name": worker_event_name,
@@ -255,20 +248,34 @@ pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {
     })
 }
 
+fn compact_event(raw: &str) -> String {
+    raw.to_lowercase()
+        .chars()
+        .filter(|character| *character != '_' && *character != '-')
+        .collect()
+}
+
+fn permission_alias(compact: &str) -> bool {
+    PERMISSION_EVENTS.contains(&compact) || compact == "copilotpermissionrequest"
+}
+
+pub(crate) fn is_permission_request(event: &str) -> bool {
+    permission_alias(&compact_event(py_strip(event)))
+}
+
 pub(crate) fn runtime_event(payload: &Map<String, Value>) -> String {
+    event_from_fields(|key| payload.get(key).and_then(Value::as_str))
+}
+
+pub(crate) fn event_from_fields<'a>(get: impl Fn(&str) -> Option<&'a str>) -> String {
     for key in CLI_EVENT_KEYS {
-        let Some(raw) = payload.get(key).and_then(Value::as_str).map(py_strip) else {
+        let Some(raw) = get(key).map(py_strip) else {
             continue;
         };
         if raw.is_empty() {
             continue;
         }
-        let compact: String = raw
-            .to_lowercase()
-            .chars()
-            .filter(|character| *character != '_' && *character != '-')
-            .collect();
-        return match compact.as_str() {
+        return match compact_event(raw).as_str() {
             name if PRE_EVENTS.contains(&name) => "PreToolUse",
             name if POST_EVENTS.contains(&name) => "PostToolUse",
             name if PERMISSION_EVENTS.contains(&name) => "PermissionRequest",

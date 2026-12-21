@@ -91,6 +91,38 @@ def test_question_continuation_does_not_replay_settlement_or_claim(
     assert calls == []
 
 
+@pytest.mark.parametrize(
+    "answer", [None, {"outcome": "defer"}, {"harness_response": {"decision": "allow"}}, {"harness_response": {}}]
+)
+def test_question_attempt_cannot_spend_a_grant_after_a_lost_reply(tmp_path, monkeypatch, answer):
+    from codex_plugin_scanner.guard import native_hook_direct as direct
+
+    calls = []
+
+    def settle(**kwargs):
+        calls.append(kwargs["lifecycle_only"])
+        return answer
+
+    monkeypatch.setattr(direct, "native_hook_direct", settle)
+    monkeypatch.setattr(HookWorker, "_review_native_edge", lambda _self, **kw: {"claim": kw["claim_saved_approval"]})
+    guard_home = tmp_path / "guard-home"
+    worker = HookWorker(store=GuardStore(guard_home), publish_native_policy=False)
+    try:
+        result = worker.review_http_payload(
+            payload={"event": "PostToolUse", "tool_name": "AskUserQuestion"},
+            default_harness="claude-code",
+            home_dir=tmp_path,
+            guard_home=guard_home,
+            workspace=None,
+            event_name="PostToolUse",
+            worker_route="claude_question",
+        )
+    finally:
+        worker.close()
+    assert calls == [True]
+    assert result == ({} if answer == {"harness_response": {}} else {"claim": False})
+
+
 @pytest.mark.parametrize("modern", [False, True])
 def test_native_edge_transports_the_trusted_source_route(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, modern: bool

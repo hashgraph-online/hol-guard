@@ -19,6 +19,14 @@
   },
   "offline_availability": {
     "schema": "hol-guard.hook-offline-availability.v1",
+    "event_fields": ["event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName"],
+    "worker_routes": {
+      "hook_review": {"call": "review", "claim": true},
+      "review_without_claim": {"call": "review", "claim": false, "continuation": true},
+      "cursor_pretool": {"call": "cursor", "claim": true},
+      "permission_passthrough": {"call": "permission", "next": "hook_review"},
+      "claude_question": {"call": "question", "next": "review_without_claim"}
+    },
     "worker_aliases": {
       "pretool": "PreToolUse",
       "pretooluse": "PreToolUse",
@@ -550,6 +558,27 @@
     ]
   },
   "cli_failure_delivery": {
+    "documents": {
+      "events": {
+        "sessionstart": ["silent", "observe"],
+        "sessionend": ["silent", "observe"],
+        "subagentstart": ["silent", "observe"],
+        "subagentstop": ["silent", "observe"],
+        "subagentend": ["silent", "observe"],
+        "stop": ["silent", "observe"],
+        "notification": ["silent", "observe"],
+        "taskstart": ["silent", "observe"],
+        "taskerror": ["silent", "observe"],
+        "sessionshutdown": ["silent", "observe"],
+        "permissiondenied": ["silent", "observe"],
+        "postcompaction": ["silent", "observe"],
+        "posttool": ["silent", "observe"],
+        "posttooluse": ["silent", "observe"],
+        "posttoolcall": ["silent", "observe"]
+      },
+      "prefixes": {"after": ["silent", "observe"]},
+      "default": ["pause", "pause"]
+    },
     "bridges": {
       "block_stderr": ["stderr", "HOL Guard blocked this action."],
       "block_document": ["document", "HOL Guard blocked this action."],

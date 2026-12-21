@@ -204,7 +204,11 @@ fn cli_availability_owns_event_posture_without_a_resident() {
         ("user_prompt_submitted", true, false),
         ("PreToolUse", true, false),
         ("beforeShellExecution", true, false),
+        ("permissionRequestV2", true, true),
         ("PermissionRequestV2", true, true),
+        ("PermissionResponse", true, false),
+        ("PermissionDenied", false, false),
+        ("PermissionRequestFoo", true, false),
         ("copilotPermissionRequest", true, true),
         ("PostToolUse", false, false),
         ("post_tool", false, false),
@@ -216,6 +220,7 @@ fn cli_availability_owns_event_posture_without_a_resident() {
         let output = cli_availability(input.as_bytes()).unwrap();
         assert_eq!(output["pauses"], pauses, "{event}");
         assert_eq!(output["permission_request"], permission_request, "{event}");
+        assert_eq!(is_permission_request(event), permission_request, "{event}");
     }
 
     let output = cli_availability(br#"{"hook_event_name":"copilotPermissionRequest"}"#).unwrap();

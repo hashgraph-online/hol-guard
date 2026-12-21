@@ -141,7 +141,26 @@ pub(crate) fn offline_delivery() -> Value {
         reasons.insert(kind.to_owned(), json!(reason_field(kind)));
         stderr.insert(kind.to_owned(), json!(stderr_failure(event, "$reason")));
     }
-    json!({"bridges": bridges, "stderr": stderr, "reason_fields": reasons})
+    use crate::hook_payload_facts_op::{PASSIVE_EVENTS, PASSIVE_PREFIX};
+    let row = |event: &str| {
+        [true, false].map(|empty| match document_action(event, empty) {
+            None => "silent",
+            Some(GuardAction::Allow) => "observe",
+            Some(_) => "pause",
+        })
+    };
+    let events: Map<String, Value> = PASSIVE_EVENTS
+        .iter()
+        .map(|&event| (event.into(), json!(row(event))))
+        .collect();
+    json!({
+        "bridges": bridges, "stderr": stderr, "reason_fields": reasons,
+        "documents": {
+            "events": events,
+            "prefixes": {(PASSIVE_PREFIX): row(PASSIVE_PREFIX)},
+            "default": row("unknown")
+        }
+    })
 }
 
 fn reason_field(kind: &str) -> &'static str {
@@ -152,17 +171,26 @@ fn reason_field(kind: &str) -> &'static str {
     }
 }
 
+fn document_action(event_name: &str, response_empty: bool) -> Option<GuardAction> {
+    let facts = Map::from_iter([("event".to_owned(), json!(event_name))]);
+    if crate::hook_payload_facts_op::availability_response(&facts)["pauses"] == true {
+        Some(GuardAction::Block)
+    } else if response_empty {
+        None
+    } else {
+        Some(GuardAction::Allow)
+    }
+}
+
 fn cli_document_failure(
     harness: &str,
     event_name: &str,
     response_empty: bool,
     named_home: bool,
 ) -> (String, &'static str, i32) {
-    let facts = Map::from_iter([("event".to_owned(), json!(event_name))]);
-    let pauses = crate::hook_payload_facts_op::availability_response(&facts)["pauses"] == true;
-    if response_empty && !pauses {
+    let Some(action) = document_action(event_name, response_empty) else {
         return (String::new(), "", 0);
-    }
+    };
     let contract = contract();
     let kind = event_kind(contract, event_name);
     let defaults = &contract["defaults"];
@@ -182,11 +210,6 @@ fn cli_document_failure(
                 ("$event_name", event_name),
             ],
         ))
-    };
-    let action = if pauses {
-        GuardAction::Block
-    } else {
-        GuardAction::Allow
     };
     let exit_code = crate::hook_decision_directive::document_status(harness, action, event_name);
     (stdout, "", exit_code)

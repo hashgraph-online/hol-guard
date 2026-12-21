@@ -15,6 +15,30 @@ fn frozen_delivery_matches_the_native_bridge_and_stderr_paths() {
 }
 
 #[test]
+fn offline_documents_preserve_empty_and_nonempty_delivery() {
+    let rows = &super::offline_delivery()["documents"];
+    for (event, row) in [
+        ("post_toolcall", &rows["events"]["posttoolcall"]),
+        ("Stop", &rows["events"]["stop"]),
+        ("after-write-file", &rows["prefixes"]["after"]),
+        ("beforeShellExecution", &rows["default"]),
+        ("unknown", &rows["default"]),
+    ] {
+        for (index, empty) in [true, false].into_iter().enumerate() {
+            let (out, _, status) = super::cli_document_failure("opencode", event, empty, false);
+            let expected = if out.is_empty() {
+                "silent"
+            } else if status == 0 {
+                "observe"
+            } else {
+                "pause"
+            };
+            assert_eq!(row[index], expected, "{event}/{empty}");
+        }
+    }
+}
+
+#[test]
 fn offline_document_status_matches_native_delivery() {
     let rows = &super::contract()["cli_document_pause_status"];
     for harness in [

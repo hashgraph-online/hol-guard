@@ -169,7 +169,9 @@ fn answer(
         if request.include_worker_continuation
             && *worker_route == Some(crate::hook_worker_route::QUESTION)
         {
-            *worker_route = Some(crate::hook_worker_route::REVIEW_WITHOUT_CLAIM);
+            *worker_route = Some(crate::hook_worker_route::after_lifecycle(
+                crate::hook_worker_route::QUESTION,
+            ));
         }
         if let Some(answer) = settlement? {
             return Ok(json!({"harness_response": answer}));

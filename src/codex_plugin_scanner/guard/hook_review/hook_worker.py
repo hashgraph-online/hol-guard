@@ -35,7 +35,12 @@ from typing import TYPE_CHECKING, Protocol, cast, final
 from ..codex_hook_launch_runtime import hook_processes_contained
 from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 from ..native_hook_adapter import hook_adapter_memo
-from ..native_hook_availability import native_runtime_harness_values, native_worker_event_route, permission_prompt_reply
+from ..native_hook_availability import (
+    native_runtime_harness_values,
+    native_worker_event_route,
+    permission_prompt_reply,
+    worker_delivery,
+)
 from ..native_hook_edge import review_raw_hook_native
 from ..native_policy_snapshot import get_native_policy_snapshot_publisher
 from ..native_policy_snapshot_acked import acked_snapshot_binding_for_store as acked_snapshot_binding_for_store
@@ -362,14 +367,18 @@ class HookWorker(HookWorkerNativeMixin):
         harness = runtime_harness or default_harness
         # Direct library callers may omit the daemon's Rust route. Project it
         # alongside the event so that they use the same routing rules.
-        lifecycle_settlement_attempted = worker_route == "review_without_claim"
-        if worker_route is None or not event_name:
+        delivery = worker_delivery(worker_route)
+        if delivery is None or not event_name:
             event_name, worker_route, reply = native_worker_event_route(
                 payload, harness=harness, event_name=event_name, guard_home=guard_home, deadline=deadline
             )
-            if reply is not None:
-                return reply
-        if worker_route is None or not event_name:
+            # Reconstruct missing event metadata without losing a continuation
+            # sent by the resident after an attempted settlement.
+            if delivery is None or not delivery.get("continuation"):
+                if reply is not None:
+                    return reply
+                delivery = worker_delivery(worker_route, initial=True)
+        if delivery is None or not event_name:
             return unavailable_event_response(
                 self,
                 payload=payload,
@@ -378,7 +387,7 @@ class HookWorker(HookWorkerNativeMixin):
                 workspace=workspace,
                 deadline=deadline,
             )
-        if not lifecycle_settlement_attempted and worker_route in ("claude_question", "permission_passthrough"):
+        if delivery["call"] in ("question", "permission"):
             # Earlier callers send only a route. Ask the resident before the
             # review fence, even when no policy snapshot is leased.
             from ..native_hook_direct import native_hook_direct
@@ -392,15 +401,16 @@ class HookWorker(HookWorkerNativeMixin):
                 deadline=deadline,
                 lifecycle_only=True,
             )
-            if worker_route == "permission_passthrough":
+            if delivery["call"] == "permission":
                 expected = permission_prompt_reply(harness, event_name)
                 if expected is not None:
                     return expected
             elif isinstance(settled, Mapping) and settled.get("harness_response") == {}:
                 return {}
-            elif isinstance(settled, Mapping) and settled.get("outcome") == "defer":
-                lifecycle_settlement_attempted = True
-        if worker_route == "cursor_pretool":
+            delivery = worker_delivery(delivery["next"])
+            if delivery is None:
+                raise RuntimeError("invalid native worker continuation")
+        if delivery["call"] == "cursor":
             from ..native_hook_render import native_cursor_shell_route
 
             routed = native_cursor_shell_route(
@@ -430,7 +440,7 @@ class HookWorker(HookWorkerNativeMixin):
                 deadline=deadline,
                 claimed_saved_allow_hash=claimed_saved_allow_hash,
                 claimed_approval_request_id=claimed_approval_request_id,
-                claim_saved_approval=claim_saved_approval and not lifecycle_settlement_attempted,
+                claim_saved_approval=claim_saved_approval and delivery["claim"] is True,
                 workspace_policy_observed=workspace_policy_observed,
             )
 

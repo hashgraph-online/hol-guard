@@ -5,7 +5,6 @@ from pathlib import Path
 from codex_plugin_scanner.guard.native_hook_render import (
     availability_harness_response,
     canonical_hook_event_name,
-    hook_event_pauses_when_unavailable,
 )
 
 
@@ -143,17 +142,6 @@ def test_availability_blocks_grok_prompt_and_tools_but_continues_passive_lifecyc
     assert alias["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
-def test_availability_wrapper_uses_the_native_posture(monkeypatch) -> None:
-    from codex_plugin_scanner.guard import native_hook_availability as policy
-
-    monkeypatch.setattr(
-        policy,
-        "_runtime_availability",
-        lambda _payload, **_kwargs: {"pauses": False},
-    )
-    assert hook_event_pauses_when_unavailable("PreToolUse") is False
-
-
 def test_canonical_event_uses_only_the_resident_event_projection(monkeypatch, tmp_path: Path) -> None:
     from codex_plugin_scanner.guard import native_hook_availability as availability
 
@@ -174,14 +162,7 @@ def test_complete_native_outage_preserves_wire_event_and_safe_fallback(monkeypat
 
     monkeypatch.setattr(policy, "_runtime_availability", lambda *_args, **_kwargs: None)
     assert canonical_hook_event_name({"hook_event_name": "PostToolUse"}) == "PostToolUse"
-    # With no Rust projection, the existing fail-closed contract keeps passive
-    # lifecycle events observable and still blocks deciding events.
-    assert hook_event_pauses_when_unavailable("PostToolUse") is False
-    assert hook_event_pauses_when_unavailable("Stop") is False
-    assert hook_event_pauses_when_unavailable("PreToolUse") is True
     assert canonical_hook_event_name({"hook_event_name": "post_toolcall"}) == "post_toolcall"
-    assert hook_event_pauses_when_unavailable("tool.execute.before") is True
-    assert hook_event_pauses_when_unavailable("unknownEvent") is True
 
 
 def test_prompt_alias_stays_blocked_when_rust_is_unavailable(monkeypatch) -> None:

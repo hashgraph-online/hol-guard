@@ -11,6 +11,29 @@ pub(crate) const QUESTION: &str = "claude_question";
 pub(crate) const REVIEW_WITHOUT_CLAIM: &str = "review_without_claim";
 pub(crate) const DEFAULT: &str = "hook_review";
 
+const PERMISSION: &str = "permission_passthrough";
+const CURSOR: &str = "cursor_pretool";
+
+/// A question can have reached the store even when its answer was lost.
+/// The direct resident and compatibility worker must take the same path.
+pub(crate) fn after_lifecycle(route: &'static str) -> &'static str {
+    match route {
+        QUESTION => REVIEW_WITHOUT_CLAIM,
+        _ => DEFAULT,
+    }
+}
+
+pub(crate) fn delivery_plan() -> Value {
+    use serde_json::json;
+    json!({
+        (DEFAULT): {"call": "review", "claim": true},
+        (REVIEW_WITHOUT_CLAIM): {"call": "review", "claim": false, "continuation": true},
+        (CURSOR): {"call": "cursor", "claim": true},
+        (PERMISSION): {"call": "permission", "next": after_lifecycle(PERMISSION)},
+        (QUESTION): {"call": "question", "next": after_lifecycle(QUESTION)},
+    })
+}
+
 pub(crate) fn select(harness: &str, event: &str, payload: &Map<String, Value>) -> &'static str {
     project(harness, event, payload).0
 }
@@ -33,10 +56,10 @@ pub(crate) fn project(
         return (QUESTION, None);
     }
     if let Some(response) = passthrough_permission_response(&harness, event) {
-        return ("permission_passthrough", Some(response));
+        return (PERMISSION, Some(response));
     }
     if harness == "cursor" && event == "PreToolUse" {
-        return ("cursor_pretool", None);
+        return (CURSOR, None);
     }
     (DEFAULT, None)
 }
@@ -46,6 +69,18 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn question_continuation_cannot_replay_or_claim() {
+        let plan = delivery_plan();
+        let next = plan[QUESTION]["next"].as_str().unwrap();
+        assert_eq!(next, REVIEW_WITHOUT_CLAIM);
+        assert_eq!(plan[next]["call"], "review");
+        assert_eq!(plan[next]["claim"], false);
+        assert_eq!(plan[next]["continuation"], true);
+        assert_eq!(plan[PERMISSION]["next"], DEFAULT);
+        assert_eq!(plan[DEFAULT]["claim"], true);
+    }
 
     #[test]
     fn routes_only_the_matching_harness_and_lifecycle_event() {

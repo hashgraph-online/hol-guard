@@ -73,7 +73,6 @@ def _fail_closed_line(harness: str, event_name: str) -> str:
 )
 def test_offline_denial_needs_no_verdict_lookup(monkeypatch: pytest.MonkeyPatch, harness, event, expected) -> None:
     monkeypatch.setattr(cli, "native_cli_hook_emit", lambda *_a, **_kw: None)
-    monkeypatch.setattr(cli, "hook_event_pauses_when_unavailable", lambda *_a, **_kw: True)
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.mdm.runtime_request.runtime_answer",
         lambda *_a, **_kw: pytest.fail("second runtime call"),
@@ -84,13 +83,30 @@ def test_offline_denial_needs_no_verdict_lookup(monkeypatch: pytest.MonkeyPatch,
     assert (stdout, stderr, status) == (_fail_closed_line(harness, event).rstrip(), "", expected)
 
 
+@pytest.mark.parametrize(
+    ("event", "status"),
+    [("Stop", 0), ("post_toolcall", 0), ("after-change", 0), ("tool.execute.before", 1), ("unknownEvent", 1)],
+)
+def test_offline_document_delivery_without_availability_lookup(monkeypatch, event, status):
+    monkeypatch.setattr(cli, "native_cli_hook_emit", lambda *_a, **_kw: None)
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_hook_availability._native_availability",
+        lambda *_a, **_kw: pytest.fail("a missed renderer must not trigger another availability request"),
+    )
+    for response in ({}, {"policy_action": "allow"}):
+        result = cli._bridge_hook_output("opencode", response, event_name=event, guard_home=None, deadline=0.0)
+        expected = _fail_closed_line("opencode", event).rstrip() if status or response else ""
+        assert result == (expected, "", status)
+
+
 def test_empty_passive_output_uses_one_resident_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cli, "offline_document_delivery", lambda *_: pytest.fail("extra lookup"))
+
     def rendered(*_args, document=False, **_kwargs):
         assert document
         return {"stdout": "", "stderr": "", "exit_code": 0}
 
     monkeypatch.setattr(cli, "native_cli_hook_emit", rendered)
-    monkeypatch.setattr(cli, "hook_event_pauses_when_unavailable", lambda *_a, **_kw: pytest.fail("extra lookup"))
     stream = io.StringIO()
     assert cli.emit_hook_review("codex", {}, event_name="Stop", output_stream=stream) == 0
     assert stream.getvalue() == ""
@@ -98,9 +114,12 @@ def test_empty_passive_output_uses_one_resident_answer(monkeypatch: pytest.Monke
 
 def test_previous_resident_empty_passive_document_stays_silent(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_hook_availability._native_availability",
+        lambda *_a, **_kw: pytest.fail("legacy delivery must not require another call"),
+    )
+    monkeypatch.setattr(
         cli, "native_cli_hook_emit", lambda *_a, **_kw: {"stdout": "{}", "policy_action": "allow", "exit_code": 0}
     )
-    monkeypatch.setattr(cli, "hook_event_pauses_when_unavailable", lambda *_a, **_kw: False)
     stream = io.StringIO()
     assert cli.emit_hook_review("codex", {}, event_name="Stop", output_stream=stream) == 0
     assert stream.getvalue() == ""

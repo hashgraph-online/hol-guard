@@ -195,15 +195,22 @@ def render_pre_tool_review(
     return rendered if rendered is not None else fail_closed_pre_tool(harness)
 
 
-def fail_closed_event_kind(event_name: str) -> str:
+def _event_row(event_name: str, events: Mapping[str, Any], prefixes: Mapping[str, Any], default: object) -> Any:
     compact = event_name.strip().lower().replace("_", "").replace("-", "")
-    kind = _EVENT_KINDS.get(compact)
-    if kind is not None:
-        return str(kind)
-    for prefix, prefix_kind in _EVENT_PREFIX_KINDS.items():
-        if compact.startswith(prefix):
-            return str(prefix_kind)
-    return "lifecycle"
+    if compact in events:
+        return events[compact]
+    return next((row for prefix, row in prefixes.items() if compact.startswith(prefix)), default)
+
+
+def fail_closed_event_kind(event_name: str) -> str:
+    return str(_event_row(event_name, _EVENT_KINDS, _EVENT_PREFIX_KINDS, "lifecycle"))
+
+
+def offline_document_delivery(event_name: str, response: Mapping[str, object]) -> str:
+    """Read the bundled delivery instruction without another resident request."""
+    plan = CLI_FAILURE_DELIVERY["documents"]
+    row = _event_row(event_name, plan["events"], plan["prefixes"], plan["default"])
+    return str(row[int(bool(response))])
 
 
 def failure_reason(kind: str, reason: str, prompt_reason: str) -> str:
