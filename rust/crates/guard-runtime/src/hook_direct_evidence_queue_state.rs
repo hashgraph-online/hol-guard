@@ -27,7 +27,13 @@ impl QueueState {
     /// Preserve outstanding cursors until acknowledged, including reordered
     /// replies. Never evict a cursor a supported client can still acknowledge.
     pub(super) fn note_issued(&mut self, through: u64) -> Result<(), String> {
-        if through <= self.acked_through || self.issued.contains(&through) {
+        if through <= self.acked_through
+            || self.issued.contains(&through)
+            || self
+                .records
+                .front()
+                .is_none_or(|record| record.seq > through)
+        {
             return Ok(());
         }
         if self.issued.len() >= MAX_QUEUED_RECORDS {
@@ -52,7 +58,25 @@ impl QueueState {
                 }
             }
         }
+        self.prune_obsolete_issued();
         settled
+    }
+
+    /// Native exact settlement may leave old issued cursors with no pending
+    /// record under them. Such an acknowledgement can no longer remove
+    /// evidence, so reclaim only those entries, never a live cursor.
+    fn prune_obsolete_issued(&mut self) {
+        if let Some(first) = self.records.front() {
+            if self
+                .issued
+                .first()
+                .is_some_and(|cursor| *cursor < first.seq)
+            {
+                self.issued = self.issued.split_off(&first.seq);
+            }
+        } else {
+            self.issued.clear();
+        }
     }
 
     /// Queue one encoded record, or hand it back when the queue is full.
@@ -95,6 +119,9 @@ impl QueueState {
         if let Some(index) = self.records.iter().position(|queued| queued.seq == seq) {
             if let Some(queued) = self.records.remove(index) {
                 self.bytes = self.bytes.saturating_sub(queued.bytes);
+                if index == 0 {
+                    self.prune_obsolete_issued();
+                }
             }
         }
     }

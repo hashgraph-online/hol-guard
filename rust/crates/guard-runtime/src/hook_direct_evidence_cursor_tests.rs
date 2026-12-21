@@ -119,3 +119,54 @@ fn native_commit_peek_and_exact_settlement_do_not_need_legacy_cursors() {
     assert_eq!(wire(&q, Some(2), &q.epoch, 1)["through"], 3);
     assert_eq!(q.pending_len(), 1);
 }
+
+#[test]
+fn independently_settled_native_pages_do_not_exhaust_legacy_cursor_capacity() {
+    let q = DirectEvidenceQueue::default();
+    for i in 1..=(MAX_QUEUED_RECORDS as u64 + 10) {
+        assert!(q.offer(json!({"test_index": i})));
+        assert_eq!(wire(&q, None, &q.epoch, 1)["through"], i);
+        let native = q.acknowledge_and_peek_for_commit(1);
+        assert_eq!(native.records[0].seq, i);
+        q.state.lock().unwrap().forget(i);
+        assert_eq!(q.pending_len(), 0);
+    }
+    assert!(q.offer(json!({"test_index": "still works"})));
+    let page = wire(&q, None, &q.epoch, 1);
+    assert_eq!(page["records"], json!([{"test_index":"still works"}]));
+}
+
+#[test]
+fn native_settlement_reclaims_only_cursors_covering_no_pending_record() {
+    let q = queue();
+    assert_eq!(wire(&q, None, &q.epoch, 1)["through"], 1);
+    assert_eq!(wire(&q, None, &q.epoch, 3)["through"], 3);
+    // Both issued cursors can still settle record 1. Removing their later
+    // records individually must not invalidate either acknowledgement.
+    {
+        let mut state = q.state.lock().unwrap();
+        state.forget(2);
+        state.forget(3);
+    }
+    assert_eq!(wire(&q, Some(2), &q.epoch, 1)["through"], 1);
+    assert_eq!(q.pending_len(), 1);
+    assert_eq!(wire(&q, Some(3), &q.epoch, 1)["through"], Value::Null);
+    assert_eq!(q.pending_len(), 0);
+}
+
+#[test]
+fn pages_encoded_after_native_settlement_do_not_consume_cursor_capacity() {
+    let q = DirectEvidenceQueue::default();
+    for i in 1..=(MAX_QUEUED_RECORDS as u64 + 10) {
+        assert!(q.offer(json!({"test_index": i})));
+        let pending = q.acknowledge_and_peek(None, None, 1);
+        assert_eq!(pending.through, Some(i));
+        q.state.lock().unwrap().forget(i);
+        // The response can finish encoding after the record was settled.
+        q.note_page_issued(pending.through).unwrap();
+    }
+    assert!(q.offer(json!({"test_index":"new"})));
+    let page = wire(&q, Some(1), &q.epoch, 1);
+    assert_eq!(page["records"], json!([{"test_index":"new"}]));
+    assert_eq!(q.pending_len(), 1);
+}
