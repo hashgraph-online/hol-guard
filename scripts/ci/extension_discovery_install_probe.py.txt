@@ -228,6 +228,140 @@ if not universal and included("large-transport"):
         "snapshotSha256": hashlib.sha256(rendered).hexdigest(),
     }
     completed.add("large-transport")
+
+if not universal and included("cli-reviewed"):
+    # This golden is independent of the current authoring renderer. Its
+    # canonical source and cases hashes were captured from the previous
+    # Python implementation, with Unicode metadata and both review floors.
+    from codex_plugin_scanner.guard.native_context import bound_context_digest_home
+    from codex_plugin_scanner.guard.native_policy_snapshot_constants import (
+        NATIVE_POLICY_VERIFIER_KEY_NAME, NATIVE_RUNTIME_STATE_DIRECTORY,
+    )
+    from codex_plugin_scanner.guard.native_resident_client import close_native_residents
+
+    kit_module = import_module("codex_plugin_scanner.guard.extension_builder.kit")
+    expected_revision = "9a9c41fc624b175316c99b8e7b461e6e63e44730e423e50897a9fc249aa0bf8c"
+    expected_source = "4f166da72447ae9153b21896c9d45f7318aae6bbb8d9cd17184b8d2bf5b1cdc0"
+    expected_cases = "cb83a1692beec80b26cfda78c1e3db4593b80c2e6ceeedd88c720abd22a13543"
+    discovery_digest = "707738e4db4f7c2360917f3b7a755b9cd6b66ac291c7da103ccf08c99b0a755e"
+    operations, entries = [], {}
+    for operation_id, part, block in (
+        ("op-ebc74f830c2848f0", "item0", False),
+        ("op-a52956c12b6f1a73", "item1", True),
+        ("op-a8911fadc70b2736", "item2", False),
+    ):
+        operations.append({
+            "id": operation_id, "path": [part, "inspect"], "name": "",
+            "flags": ["--json"], "optionsWithValues": [],
+            "evidenceSha256": "a" * 64, "hints": [],
+        })
+        entries[operation_id] = {
+            "state": "block" if block else "review", "reviewed": True,
+            "rationale": "Reviewed example", "evidenceUrl": "https://example.invalid",
+            "riskClasses": ["execution"],
+            "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+            "safeArgv": [] if block else [[part, "inspect", "--json"]],
+        }
+    snapshot = write("reviewed-cli-snapshot", {
+        "schemaVersion": "guard.extension-discovery.v1",
+        "metadata": {"kind": "cli", "slug": "fixture-2", "name": "Example caf\u00e9 \U0001f680",
+            "publisher": {"id": "fixture", "displayName": "\u00c9quipe"},
+            "homepage": "https://example.invalid", "upstreamVersion": "1.0",
+            "executable": "fixture", "launcher": "", "package": ""},
+        "adapter": "cli", "sourceSha256": "a" * 64, "operations": operations,
+        "limitations": ["metadata-is-not-semantics", "unknown-cli-operations-review"],
+        "digest": discovery_digest,
+    })
+    review = write("reviewed-cli-review", {
+        "schemaVersion": "guard.extension-review.v1", "discoveryDigest": discovery_digest, "entries": entries,
+    })
+
+    def golden_hash(value):
+        encoded = (json.dumps(value, ensure_ascii=True, allow_nan=False, sort_keys=True, indent=2) + "\n").encode()
+        return hashlib.sha256(encoded).hexdigest()
+
+    source_compiler = kit_module.run_source_compiler
+    projections = []
+
+    def track_projection(operation, request):
+        answer = source_compiler(operation, request)
+        if operation == "authoring-kit-projection":
+            if (
+                answer["schemaVersion"] != "guard.extension-command-kit-answer.v1"
+                or answer["revisionDigest"] != expected_revision
+                or golden_hash(answer["source"]) != expected_source
+                or golden_hash(answer["cases"]) != expected_cases
+            ):
+                raise AssertionError("Installed reviewed native projection differs from previous Python bytes")
+            projections.append(expected_revision)
+        return answer
+
+    # Reviewed invocation binding is an actual native resident operation. Seed
+    # only this test's owner-private verifier key, never a keychain or the
+    # normal HOME; retain the existing no-HOME-state assertion for discovery.
+    guard_home = root / "reviewed-cli-guard"
+    guard_home.mkdir(mode=0o700)
+    state = guard_home / NATIVE_RUNTIME_STATE_DIRECTORY
+    state.mkdir(mode=0o700, parents=True)
+    key = state / NATIVE_POLICY_VERIFIER_KEY_NAME
+    key.write_bytes(b"\x07" * 32)
+    key.chmod(0o600)
+    original = (snapshot.read_bytes(), review.read_bytes())
+    target, replay_target = root / "reviewed-cli-kit", root / "reviewed-cli-replay"
+    milestone("cli-reviewed", "start")
+    try:
+        with (
+            bound_context_digest_home(guard_home),
+            patch.object(kit_module, "run_source_compiler", side_effect=track_projection),
+        ):
+            before_count = len(projections)
+            code, stdout, stderr = run(
+                ["--from", "snapshot", "--input", str(snapshot), "--review", str(review), "--output", str(target)],
+                "native",
+            )
+            if code != 0 or len(projections) <= before_count:
+                raise AssertionError(f"Installed reviewed native CLI generation failed: {stderr[-512:]}")
+            summary = json.loads(stdout)
+            if (
+                summary["revisionDigest"] != expected_revision or summary["reviewedOperations"] != 3
+                or summary["explicitBlocks"] != 1 or summary["exactSafeInvocations"] != 2
+            ):
+                raise AssertionError("Installed reviewed CLI summary differs from the golden")
+            contents = files(target)
+            source_path = "artifacts/contributions/command-sources/command.fixture-2.json"
+            fixture_path = "artifacts/tests/fixtures/command-source-fixture-2.v1.json"
+            fixture = json.loads(contents[fixture_path])
+            if (
+                hashlib.sha256(contents[source_path]).hexdigest() != expected_source
+                or golden_hash(fixture["cases"]) != expected_cases
+                or fixture["build"]["sources"] != [json.loads(contents[source_path])]
+            ):
+                raise AssertionError("Installed reviewed source and portable fixture differ from golden")
+            before_count = len(projections)
+            code, stdout, stderr = run(
+                ["--from", "snapshot", "--input", str(target / "discovery.json"),
+                 "--review", str(target / "review.json"), "--output", str(replay_target)],
+                "native",
+            )
+            if code != 0 or len(projections) <= before_count or json.loads(stdout) != summary:
+                raise AssertionError(f"Installed reviewed CLI replay failed: {stderr[-512:]}")
+            if files(replay_target) != contents:
+                raise AssertionError("Installed reviewed replay changed kit bytes")
+    finally:
+        if not close_native_residents(guard_home):
+            raise AssertionError("Installed reviewed CLI fixture could not retire its native resident")
+    if (snapshot.read_bytes(), review.read_bytes()) != original:
+        raise AssertionError("Reviewed authoring changed its input")
+    milestone("cli-reviewed", "done")
+    result["reviewedCli"] = {
+        "revisionDigest": expected_revision, "sourceSha256": expected_source,
+        "portableCasesSha256": expected_cases, "reviewedOperations": 3,
+        "explicitBlocks": 1, "exactSafeInvocations": 2,
+        "nativeProjectionCalls": len(projections), "fileSha256": hashes(contents),
+        "replayFileSha256": hashes(files(replay_target)),
+    }
+    completed.add("cli-reviewed")
+
 if selected is not None and completed != set(selected):
     raise AssertionError("Installed discovery shard did not exercise its entire fixture set")
 print(json.dumps(result))
