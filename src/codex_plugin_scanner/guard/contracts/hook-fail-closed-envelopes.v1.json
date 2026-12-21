@@ -1,8 +1,40 @@
 {
   "schema": "hol-guard.hook-fail-closed-envelopes.v1",
+  "kept_for_retry": {
+    "reason": "HOL Guard ran out of time on this attempt. Your Allow once is kept unused; retry the same action.",
+    "reason_code": "native_review_approval_kept_for_retry"
+  },
+  "workspace_steps": {
+    "max_wait_ms": 25000,
+    "actions": {
+      "begin": ["register", "nudge"],
+      "wait": ["check", "wait"],
+      "retry": ["check", "nudge", "wait"]
+    }
+  },
+  "package_block_reason": "HOL Guard blocked this package install.",
+  "review_queue_failed": {
+    "reason": "HOL Guard could not record this review for approval.",
+    "reason_code": "native_review_queue_failed"
+  },
   "offline_availability": {
     "schema": "hol-guard.hook-offline-availability.v1",
+    "event_fields": ["event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName"],
+    "worker_routes": {
+      "hook_review": {"call": "review", "claim": true},
+      "review_without_claim": {"call": "review", "claim": false, "continuation": true},
+      "cursor_pretool": {"call": "cursor", "claim": true},
+      "permission_passthrough": {"call": "permission", "next": "hook_review"},
+      "claude_question": {"call": "question", "next": "review_without_claim"}
+    },
     "worker_aliases": {
+      "pretool": "PreToolUse",
+      "pretooluse": "PreToolUse",
+      "pretoolcall": "PreToolUse",
+      "beforeshellexecution": "PreToolUse",
+      "beforereadfile": "PreToolUse",
+      "beforewritefile": "PreToolUse",
+      "beforemcpexecution": "PreToolUse",
       "posttool": "PostToolUse",
       "posttooluse": "PostToolUse",
       "posttoolcall": "PostToolUse",
@@ -11,7 +43,10 @@
       "afterwritefile": "PostToolUse",
       "aftermcpexecution": "PostToolUse",
       "permissionrequest": "PermissionRequest",
-      "permissionrequestv2": "PermissionRequest"
+      "permissionrequestv2": "PermissionRequest",
+      "prompt": "UserPromptSubmit",
+      "userpromptsubmit": "UserPromptSubmit",
+      "userpromptsubmitted": "UserPromptSubmit"
     },
     "default_event": "PreToolUse",
     "wire_aliases": {
@@ -89,14 +124,128 @@
         }
       }
     },
+    "stateless_permission": {
+      "PermissionRequest": {
+        "codex": {
+          "hookSpecificOutput": {
+            "hookEventName": "PermissionRequest"
+          }
+        },
+        "copilot": {
+          "hookSpecificOutput": {
+            "hookEventName": "PermissionRequest"
+          }
+        },
+        "devin": {
+          "hookSpecificOutput": {
+            "hookEventName": "PermissionRequest"
+          }
+        },
+        "zcode": {
+          "hookSpecificOutput": {
+            "hookEventName": "PermissionRequest"
+          }
+        },
+        "muse": {
+          "hookSpecificOutput": {
+            "hookEventName": "PermissionRequest"
+          }
+        }
+      },
+      "copilotPermissionRequest": {
+        "copilot": {
+          "hookSpecificOutput": {
+            "hookEventName": "copilotPermissionRequest"
+          }
+        }
+      }
+    },
     "structured": {
-      "PostToolUse": [
-        "pi",
-        "omp",
-        "pi-agent",
-        "pi-coding-agent",
-        "oh-my-pi"
-      ]
+      "PostToolUse": {
+        "pi": {
+          "decision": "allow",
+          "policy_action": "allow",
+          "reason_code": "$reason_code",
+          "structured_content_mediation": {
+            "action": "withhold",
+            "reason_code": "structured_native_edge_unavailable",
+            "schema": "guard-structured-content-mediation.v1"
+          }
+        },
+        "omp": {
+          "decision": "allow",
+          "policy_action": "allow",
+          "reason_code": "$reason_code",
+          "structured_content_mediation": {
+            "action": "withhold",
+            "reason_code": "structured_native_edge_unavailable",
+            "schema": "guard-structured-content-mediation.v1"
+          }
+        },
+        "pi-agent": {
+          "continue": true,
+          "hookSpecificOutput": {
+            "hookEventName": "PostToolUse"
+          },
+          "policy_action": "allow",
+          "reason_code": "$reason_code",
+          "structured_content_mediation": {
+            "action": "withhold",
+            "reason_code": "structured_native_edge_unavailable",
+            "schema": "guard-structured-content-mediation.v1"
+          }
+        },
+        "pi-coding-agent": {
+          "continue": true,
+          "hookSpecificOutput": {
+            "hookEventName": "PostToolUse"
+          },
+          "policy_action": "allow",
+          "reason_code": "$reason_code",
+          "structured_content_mediation": {
+            "action": "withhold",
+            "reason_code": "structured_native_edge_unavailable",
+            "schema": "guard-structured-content-mediation.v1"
+          }
+        },
+        "oh-my-pi": {
+          "continue": true,
+          "hookSpecificOutput": {
+            "hookEventName": "PostToolUse"
+          },
+          "policy_action": "allow",
+          "reason_code": "$reason_code",
+          "structured_content_mediation": {
+            "action": "withhold",
+            "reason_code": "structured_native_edge_unavailable",
+            "schema": "guard-structured-content-mediation.v1"
+          }
+        }
+      }
+    },
+    "review_refresh": {
+      "admission_events": ["PreToolUse", "UserPromptSubmit"],
+      "post_tool_error": "native_policy_snapshot_not_current",
+      "watch_continue": ["native_policy_snapshot_not_current"],
+      "watch_delivery": {
+        "native_policy_snapshot_not_current": {
+          "PreToolUse": [null, "Watch recorded this action without stopping it."]
+        }
+      },
+      "modes": {
+        "native_policy_snapshot_not_current": "any_acknowledged",
+        "native_command_control_authority_not_current": "enforce",
+        "native_command_control_mutation_in_progress": "enforce"
+      },
+      "accepted": {
+        "any_acknowledged": [true, true],
+        "enforce": [false, true]
+      }
+    },
+    "structured_delivery": {
+      "missing": ["offline", "offline", "offline", "offline"],
+      "empty": ["unchanged", "offline", "offline", "offline"],
+      "nonempty": ["withhold", "withhold", "withhold", "withhold"]
     },
     "overlay": {
       "structured_content_mediation": {
@@ -121,6 +270,386 @@
     "openclaw": "render_failure",
     "qoder": "render_failure",
     "zcode": "render_failure"
+  },
+  "library_refusals": {
+    "review": {
+      "fail_safe": {
+        "reason": "HOL Guard could not complete local hook review safely.",
+        "reason_code": "daemon_worker_exception"
+      }
+    },
+    "prepare": {
+      "reason": "HOL Guard could not prepare the native policy safely. This is usually temporary. Retry this action.",
+      "reason_code": "native_policy_not_ready"
+    }
+  },
+  "evidence_delivery": {
+    "writer": {
+      "pre": [
+        [[false, false, false], ["edge"]],
+        [[false, false, true], ["edge"]],
+        [[false, true, false], ["edge", "pre"]],
+        [[false, true, true], ["edge", "final", "pre"]],
+        [[true, false, false], ["edge", "receipt"]],
+        [[true, false, true], ["edge", "receipt"]],
+        [[true, true, false], ["edge", "receipt", "pre"]],
+        [[true, true, true], ["edge", "final", "receipt", "pre"]]
+      ],
+      "post": [
+        [[false, false, false], []],
+        [[false, false, true], []],
+        [[false, true, false], ["ack", "single", "post_ack", "post"]],
+        [[false, true, true], ["resume", "remaining"]],
+        [[true, false, false], ["ack", "single", "v2", "receipt"]],
+        [[true, false, true], ["ack", "single", "v2", "receipt"]],
+        [[true, true, false], ["ack", "pair", "receipt", "post_ack", "post"]],
+        [[true, true, true], ["resume", "remaining", "receipt"]]
+      ],
+      "response": [
+        "policy_action",
+        "prompted",
+        "approval_reuse_status"
+      ],
+      "features": {
+        "edge": "hook-edge-evidence-v1",
+        "final": "hook-evidence-final-pre-tool-v1",
+        "receipt": "hook-evidence-writer-v1",
+        "pre": "hook-evidence-pre-tool-v1",
+        "ack": "post-tool-evidence-ack-v1",
+        "remaining": "post-tool-evidence-ack-v1",
+        "resume": "hook-post-tool-discovery-handoff-v1",
+        "single": "hook-post-tool-single-evidence-route-v1",
+        "v2": "hook-post-tool-edge-evidence-v2",
+        "pair": "hook-post-tool-edge-evidence-v1",
+        "post_ack": "post-tool-evidence-ack-v1",
+        "post": "hook-evidence-post-tool-v1"
+      },
+      "requires": {
+        "ack": [
+          "post-tool-evidence-ack-v1"
+        ],
+        "resume": [
+          "post-tool-evidence-ack-v1",
+          "hook-post-tool-discovery-handoff-v1"
+        ],
+        "remaining": [
+          "post-tool-evidence-ack-v1"
+        ],
+        "single": [
+          "hook-post-tool-single-evidence-route-v1"
+        ],
+        "post_ack": [
+          "post-tool-evidence-ack-v1"
+        ]
+      },
+      "excludes": {
+        "remaining": [
+          "hook-post-tool-discovery-handoff-v1"
+        ],
+        "v2": [
+          "hook-post-tool-single-evidence-route-v1"
+        ],
+        "post": [
+          "post-tool-evidence-ack-v1"
+        ]
+      },
+      "advance": [
+        "receipt"
+      ],
+      "bounded": [
+        "resume",
+        "remaining",
+        "ack",
+        "single",
+        "pair",
+        "v2"
+      ],
+      "optional": {
+        "edge": "resident_evidence_client_hook_edge_evidence_feature_missing",
+        "final": "resident_evidence_client_final_pre_tool_feature_missing",
+        "pair": "resident_evidence_client_post_tool_edge_feature_missing",
+        "v2": "resident_evidence_client_post_tool_edge_feature_missing"
+      }
+    },
+    "observation": [
+      "hook-direct-evidence-observation-v1"
+    ],
+    "poll": {
+      "consumer": [
+        {
+          "requires": [
+            "hook-direct-evidence-scheduled-recovery-v1"
+          ],
+          "send": [
+            "resident"
+          ]
+        },
+        {
+          "requires": [
+            "hook-direct-evidence-health-v1",
+            "hook-direct-evidence-health-ack-v1",
+            "hook-direct-evidence-recovery-v1"
+          ],
+          "send": [
+            "handoff",
+            "check",
+            "native",
+            "repair"
+          ],
+          "writer": true
+        },
+        {
+          "requires": [
+            "hook-direct-evidence-health-v1",
+            "hook-direct-evidence-health-ack-v1"
+          ],
+          "send": [
+            "handoff",
+            "check",
+            "native"
+          ],
+          "writer": true
+        },
+        {
+          "requires": [
+            "hook-direct-evidence-health-v1"
+          ],
+          "send": [
+            "handoff"
+          ],
+          "writer": true
+        },
+        {
+          "requires": [],
+          "send": []
+        }
+      ],
+      "unbound": [
+        {
+          "requires": [
+            "hook-direct-evidence-health-v1"
+          ],
+          "send": [
+            "handoff"
+          ],
+          "writer": true
+        },
+        {
+          "requires": [],
+          "send": []
+        }
+      ]
+    },
+    "poll_cursor": [
+      "hook-direct-evidence-observation-v1",
+      "hook-direct-evidence-poll-v1"
+    ],
+    "schema": "hol-guard.hook-evidence-delivery.v1",
+    "shutdown": {
+      "consumer": [
+        {
+          "requires": [
+            "hook-direct-evidence-shutdown-recovery-v1",
+            "hook-direct-evidence-shutdown-recovery-v2"
+          ],
+          "send": [
+            "resident",
+            "select"
+          ]
+        },
+        {
+          "requires": [
+            "hook-direct-evidence-shutdown-recovery-v1",
+            "hook-direct-evidence-health-ack-v1"
+          ],
+          "send": [
+            "handoff",
+            "check",
+            "native",
+            "repair"
+          ]
+        },
+        {
+          "requires": [
+            "hook-direct-evidence-shutdown-recovery-v1"
+          ],
+          "send": [
+            "handoff"
+          ]
+        },
+        {
+          "requires": [
+            "hook-direct-evidence-health-v1",
+            "hook-direct-evidence-health-ack-v1"
+          ],
+          "send": [
+            "handoff",
+            "check"
+          ],
+          "writer": true
+        },
+        {
+          "requires": [
+            "hook-direct-evidence-health-v1"
+          ],
+          "send": [
+            "handoff"
+          ],
+          "writer": true
+        },
+        {
+          "requires": [],
+          "send": []
+        }
+      ],
+      "unbound": [
+        {
+          "requires": [
+            "hook-direct-evidence-health-v1"
+          ],
+          "send": [
+            "handoff"
+          ],
+          "writer": true
+        },
+        {
+          "requires": [],
+          "send": []
+        }
+      ]
+    },
+    "transition": [
+      "hook-direct-evidence-observation-v1",
+      "hook-direct-evidence-health-transition-v1"
+    ],
+    "scheduled": [
+      "hook-direct-evidence-scheduled-observation-v1",
+      "hook-direct-evidence-scheduled-recovery-v1",
+      "hook-direct-evidence-shutdown-recovery-v2"
+    ],
+    "wait": {
+      "published": "hook-direct-evidence-shutdown-wait-v1",
+      "candidate": "hook-direct-evidence-candidate-shutdown-wait-v1"
+    },
+    "legacy_clear": {
+      "pending": [
+        [
+          "pending_epoch_changed"
+        ],
+        [
+          "pending_checked",
+          "check_confirmed"
+        ],
+        [
+          "pending_sent",
+          "ack_current",
+          "ack_confirmed"
+        ]
+      ],
+      "ack": [
+        [
+          "ack_current",
+          "ack_epoch_changed"
+        ],
+        [
+          "ack_current",
+          "ack_confirmed"
+        ]
+      ]
+    },
+    "interval_seconds": 0.25,
+    "max_idle_seconds": 2.0,
+    "idle_multiplier": 2
+  },
+  "review_pause_delivery": {
+    "handoff": {
+      "review": [
+        [[false, false, false], "inspect"],
+        [[false, false, true], "inspect"],
+        [[false, true, false], "inspect"],
+        [[false, true, true], "inspect"],
+        [[true, false, false], "inspect"],
+        [[true, false, true], "settle_in_review"],
+        [[true, true, false], "inspect"],
+        [[true, true, true], "settle_after_check"]
+      ],
+      "selection": [
+        [[false, false, false], {"preview": "inspect", "peek": false, "spend": false, "late": ["pending", "allowed", "blocked"]}],
+        [[false, false, true], {"preview": "expired", "peek": false, "spend": false, "late": ["saved_decision", "custom_response", "pending"]}],
+        [[false, true, false], {"preview": "claimed", "peek": false, "spend": false, "late": ["pending"]}],
+        [[false, true, true], {"preview": "claimed", "peek": false, "spend": false, "late": ["pending"]}],
+        [[true, false, false], {"preview": "terminal", "peek": false, "spend": true, "late": ["pending", "allowed", "blocked"]}],
+        [[true, false, true], {"preview": "expired", "peek": true, "spend": false, "late": ["saved_decision", "custom_response", "pending"]}],
+        [[true, true, false], {"preview": "claimed", "peek": false, "spend": true, "late": ["pending"]}],
+        [[true, true, true], {"preview": "claimed", "peek": false, "spend": true, "late": ["pending"]}]
+      ],
+      "settlement": {"allowed": "deliver", "unchanged": "deliver", "pending": "kept_for_retry"},
+      "pending_retry_ms": 200
+    },
+    "reuse": {
+      "pending": {"operation": "kept_for_retry"},
+      "allowed": {"operation": "review_reuse", "status": "accepted"},
+      "blocked": {"operation": "review_reuse", "status": "blocked"}
+    },
+    "fields": ["saved_decision", "custom_response", "containment_receipt_only", "package_response"],
+    "rows": [
+      [[false, false, false, false], ["queue", "reuse"]],
+      [[false, false, false, true], ["package_response", "reuse"]],
+      [[false, false, true, false], ["containment", "reuse"]],
+      [[false, false, true, true], ["containment", "reuse"]],
+      [[false, true, false, false], ["custom_response", "custom_response"]],
+      [[false, true, false, true], ["custom_response", "custom_response"]],
+      [[false, true, true, false], ["custom_response", "custom_response"]],
+      [[false, true, true, true], ["custom_response", "custom_response"]],
+      [[true, false, false, false], ["saved_decision", "saved_decision"]],
+      [[true, false, false, true], ["saved_decision", "saved_decision"]],
+      [[true, false, true, false], ["saved_decision", "saved_decision"]],
+      [[true, false, true, true], ["saved_decision", "saved_decision"]],
+      [[true, true, false, false], ["saved_decision", "saved_decision"]],
+      [[true, true, false, true], ["saved_decision", "saved_decision"]],
+      [[true, true, true, false], ["saved_decision", "saved_decision"]],
+      [[true, true, true, true], ["saved_decision", "saved_decision"]]
+    ]
+  },
+  "cli_failure_delivery": {
+    "documents": {
+      "events": {
+        "sessionstart": ["silent", "observe"],
+        "sessionend": ["silent", "observe"],
+        "subagentstart": ["silent", "observe"],
+        "subagentstop": ["silent", "observe"],
+        "subagentend": ["silent", "observe"],
+        "stop": ["silent", "observe"],
+        "notification": ["silent", "observe"],
+        "taskstart": ["silent", "observe"],
+        "taskerror": ["silent", "observe"],
+        "sessionshutdown": ["silent", "observe"],
+        "permissiondenied": ["silent", "observe"],
+        "postcompaction": ["silent", "observe"],
+        "posttool": ["silent", "observe"],
+        "posttooluse": ["silent", "observe"],
+        "posttoolcall": ["silent", "observe"]
+      },
+      "prefixes": {"after": ["silent", "observe"]},
+      "default": ["pause", "pause"]
+    },
+    "bridges": {
+      "block_stderr": ["stderr", "HOL Guard blocked this action."],
+      "block_document": ["document", "HOL Guard blocked this action."],
+      "render_failure": ["document", "HOL Guard could not complete a trusted hook decision. Retry or repair Guard from a terminal."]
+    },
+    "reason_fields": {
+      "pre_tool": "reason",
+      "permission": "reason",
+      "prompt": "prompt_reason",
+      "lifecycle": "reason"
+    },
+    "stderr": {
+      "pre_tool": ["$reason", 2],
+      "permission": ["$reason", 2],
+      "prompt": ["$reason", 2],
+      "lifecycle": ["", 0]
+    }
   },
   "cli_document_pause_status": {
     "*": {"*": 1},
@@ -149,6 +678,60 @@
     "before": "pre_tool"
   },
   "envelopes": {
+    "package_block": {
+      "pi": {
+        "decision": "deny",
+        "reason": "$reason",
+        "policy_action": "block",
+        "reason_code": "$reason_code",
+        "prompted": false,
+        "model_output_action": "block",
+        "notice": "warning"
+      },
+      "omp": {
+        "decision": "deny",
+        "reason": "$reason",
+        "policy_action": "block",
+        "reason_code": "$reason_code",
+        "prompted": false,
+        "model_output_action": "block",
+        "notice": "warning"
+      },
+      "grok": {
+        "decision": "deny",
+        "reason": "$reason",
+        "policy_action": "block",
+        "reason_code": "$reason_code",
+        "prompted": false,
+        "hookSpecificOutput": {
+          "hookEventName": "PreToolUse",
+          "permissionDecision": "deny",
+          "permissionDecisionReason": "$reason"
+        }
+      },
+      "openclaw": {
+        "decision": "deny",
+        "reason": "$reason",
+        "policy_action": "block",
+        "reason_code": "$reason_code",
+        "prompted": false,
+        "hookSpecificOutput": {
+          "hookEventName": "PreToolUse",
+          "permissionDecision": "deny",
+          "permissionDecisionReason": "$reason"
+        }
+      },
+      "*": {
+        "policy_action": "block",
+        "reason_code": "$reason_code",
+        "prompted": false,
+        "hookSpecificOutput": {
+          "hookEventName": "PreToolUse",
+          "permissionDecision": "deny",
+          "permissionDecisionReason": "$reason"
+        }
+      }
+    },
     "pre_tool": {
       "grok": {
         "decision": "deny",

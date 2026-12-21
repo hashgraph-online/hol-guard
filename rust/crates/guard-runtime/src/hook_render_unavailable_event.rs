@@ -7,7 +7,11 @@ use crate::claude_hook_bridge_render::py_strip;
 use crate::policy_store::PolicySnapshotStore;
 
 pub(crate) const CLI_FEATURE: &str = "native-hook-unavailable-event-v1";
+pub(crate) const CLI_STRUCTURED_OUTAGE_FEATURE: &str =
+    "native-hook-unavailable-structured-outage-v1";
+pub(crate) const CLI_QUEUE_FAILURE_FEATURE: &str = "native-hook-review-queue-failure-v1";
 pub(crate) const CLI_VERDICT_FEATURE: &str = "native-hook-unavailable-verdict-v1";
+pub(crate) const CLI_DELIVERY_FEATURE: &str = "native-hook-availability-delivery-v1";
 pub(crate) const CLI_AVAILABILITY_FEATURE: &str = "native-hook-availability-response-v1";
 pub(crate) const FAILURE_REASON_FEATURE: &str = "hook-unavailable-failure-reason-v1";
 pub(crate) const CLI_COMMAND: &str = "hook-unavailable-event";
@@ -26,6 +30,50 @@ enum Request {
     Event(CliRequest),
     Verdict(VerdictRequest),
     Availability(AvailabilityRequest),
+    QueueFailure(QueueFailureRequest),
+    Projection(ProjectionRequest),
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum ProjectionRequest {
+    OfflineAvailability {},
+    StructuredDeliveryPlan {},
+    ReviewRefreshPlan {},
+    CliFailureDelivery {},
+    ReviewPauseDelivery {},
+    EvidenceDeliveryPlan {},
+}
+
+#[path = "hook_render_offline_availability.rs"]
+mod offline;
+
+/// Project the table packaged for a worker which cannot reach either renderer.
+fn structured_delivery_plan() -> Value {
+    // An older worker can return a separate overlay. A positive restriction
+    // survives expiry, but only a timely, checked empty document can lift
+    // the offline restriction. Never merge arbitrary fields from a peer.
+    let mut delivery = Map::new();
+    for observation in ["missing", "empty", "nonempty"] {
+        let mut actions = Vec::new();
+        for legacy_absent in [false, true] {
+            for expired in [false, true] {
+                actions.push(match observation {
+                    "nonempty" => "withhold",
+                    "empty" if !legacy_absent && !expired => "unchanged",
+                    _ => "offline",
+                });
+            }
+        }
+        delivery.insert(observation.to_owned(), json!(actions));
+    }
+    Value::Object(delivery)
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum QueueFailureRequest {
+    ReviewQueueFailed { harness: String },
 }
 
 #[derive(Deserialize)]
@@ -38,6 +86,8 @@ struct AvailabilityRequest {
     prompt_reason: Option<String>,
     #[serde(default)]
     missing_worker: bool,
+    #[serde(default)]
+    delivery: bool,
 }
 
 #[derive(Deserialize)]
@@ -63,6 +113,8 @@ struct CliRequest {
     prompt_reason: Option<String>,
     #[serde(default)]
     watch_continue: bool,
+    #[serde(default)]
+    include_structured_outage: bool,
 }
 
 pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
@@ -73,6 +125,29 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
         .map_err(|_| "hook_unavailable_event_request_invalid")?
     {
         Request::Event(event) => event,
+        Request::Projection(ProjectionRequest::EvidenceDeliveryPlan {}) => {
+            return Ok(crate::hook_direct_evidence::delivery_plan());
+        }
+        Request::Projection(ProjectionRequest::OfflineAvailability {}) => {
+            return offline::project();
+        }
+        Request::Projection(ProjectionRequest::ReviewPauseDelivery {}) => {
+            return Ok(crate::hook_review_pause_op::delivery_plan());
+        }
+        Request::Projection(ProjectionRequest::CliFailureDelivery {}) => {
+            return Ok(crate::hook_failure_op::offline_delivery());
+        }
+        Request::Projection(ProjectionRequest::ReviewRefreshPlan {}) => {
+            return Ok(crate::hook_policy_fence_window_op::refresh_plan());
+        }
+        Request::Projection(ProjectionRequest::StructuredDeliveryPlan {}) => {
+            return Ok(structured_delivery_plan());
+        }
+        Request::QueueFailure(QueueFailureRequest::ReviewQueueFailed { harness }) => {
+            return guard_command::hook_responses::fail_closed::review_queue_failed(&harness)
+                .map(Value::Object)
+                .map_err(str::to_owned);
+        }
         Request::Verdict(request) => {
             return verdict_response(
                 &request.harness,
@@ -90,6 +165,7 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
                 &request.reason_code,
                 request.prompt_reason.as_deref(),
                 request.missing_worker,
+                request.delivery,
             )
             .map(Value::Object)
             .map_err(str::to_owned);
@@ -111,9 +187,31 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
     if request.watch_continue {
         params.insert("watch_continue".to_owned(), Value::Bool(true));
     }
-    render(&request.harness, &request.payload, &params, None)
-        .map(Value::Object)
-        .map_err(str::to_owned)
+    let mut document = render(&request.harness, &request.payload, &params, None)?;
+    if request.include_structured_outage {
+        let event = document["event_name"].as_str().ok_or(INVALID)?;
+        let outage = crate::hook_direct::pi::outage_overlay(&request.harness, event, None);
+        attach_structured_outage(&mut document, outage)?;
+    }
+    Ok(Value::Object(document))
+}
+
+pub(super) fn attach_structured_outage(
+    document: &mut Map<String, Value>,
+    outage: Map<String, Value>,
+) -> Result<(), &'static str> {
+    let mut delivery = document
+        .get("response")
+        .and_then(Value::as_object)
+        .ok_or(INVALID)?
+        .clone();
+    delivery.extend(outage.clone());
+    document.insert(
+        "structured_outage_response".to_owned(),
+        Value::Object(delivery),
+    );
+    document.insert("structured_outage".to_owned(), Value::Object(outage));
+    Ok(())
 }
 
 pub(super) fn verdict_response(
@@ -163,6 +261,7 @@ pub(super) fn availability_harness_response(
         reason_code,
         prompt_reason,
         params.get("missing_worker") == Some(&Value::Bool(true)),
+        params.get("delivery") == Some(&Value::Bool(true)),
     )
 }
 
@@ -173,6 +272,7 @@ fn render_availability(
     reason_code: &str,
     prompt_reason: Option<&str>,
     missing_worker: bool,
+    delivery: bool,
 ) -> Result<Map<String, Value>, &'static str> {
     let mut response = guard_command::hook_responses::fail_closed::response(
         harness,
@@ -184,6 +284,13 @@ fn render_availability(
     .map_err(|_| INVALID)?;
     if missing_worker {
         let outage = crate::hook_direct::pi::outage_overlay(harness, event, None);
+        if delivery {
+            response.extend(outage);
+            return Ok(Map::from_iter([(
+                "delivery".to_owned(),
+                Value::Object(response),
+            )]));
+        }
         response.insert("structured_outage".to_owned(), Value::Object(outage));
     }
     Ok(response)
@@ -238,7 +345,7 @@ pub(super) fn render(
         ("response".to_owned(), response),
         (
             "watch_continue".to_owned(),
-            Value::Bool(params.get("watch_continue") == Some(&Value::Bool(true))),
+            Value::Bool(watch_continues(event, params)),
         ),
         (
             "activity_recorded".to_owned(),
@@ -251,7 +358,6 @@ pub(super) fn render(
     ]))
 }
 
-const PERMISSION_HOSTS: &[&str] = &["codex", "copilot", "devin", "zcode", "muse"];
 const POST_ACTIVITY: &[&str] = &["PostToolUse", "PostToolUseFailure"];
 
 fn unavailable_code(event: &str) -> &'static str {
@@ -262,6 +368,10 @@ fn unavailable_code(event: &str) -> &'static str {
     }
 }
 
+fn watch_continues(event: &str, params: &Map<String, Value>) -> bool {
+    event == "PreToolUse" && params.get("watch_continue") == Some(&Value::Bool(true))
+}
+
 fn response(
     harness: &str,
     event: &str,
@@ -270,20 +380,20 @@ fn response(
 ) -> Result<Value, &'static str> {
     let normalized_harness = py_strip(harness).to_lowercase().replace('_', "-");
     if permission {
-        match normalized_harness.as_str() {
-            "claude-code" => {
-                return Ok(json!({
-                    "guard_permission_passthrough": true,
-                    "hookSpecificOutput": {"hookEventName": "PermissionRequest"},
-                }));
-            }
-            host if PERMISSION_HOSTS.contains(&host) => {
-                return Ok(json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}));
-            }
-            _ => {}
+        if normalized_harness == "claude-code" {
+            return Ok(json!({
+                "guard_permission_passthrough": true,
+                "hookSpecificOutput": {"hookEventName": "PermissionRequest"},
+            }));
+        }
+        if let Some(reply) = crate::hook_direct::lifecycle::passthrough_permission_response(
+            &normalized_harness,
+            "PermissionRequest",
+        ) {
+            return Ok(reply);
         }
     }
-    if event == "PreToolUse" && params.get("watch_continue") == Some(&Value::Bool(true)) {
+    if watch_continues(event, params) {
         let reason_code = params
             .get("reason_code")
             .and_then(Value::as_str)
@@ -292,7 +402,7 @@ fn response(
             guard_command::hook_responses::recording_only_pre_tool(
                 harness,
                 reason_code,
-                "Watch recorded this action without stopping it.",
+                crate::hook_policy_fence_window_op::WATCH_REASON,
             ),
         ));
     }

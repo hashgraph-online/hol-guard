@@ -221,7 +221,7 @@ def _no_saved_command_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         hook_worker_native,
         "native_allowed_exact_command_block_response",
-        lambda *_a, **_k: SimpleNamespace(response=None, facts_available=True, command_available=True),
+        lambda *_a, **_k: SimpleNamespace(response=None, failure_code=None),
     )
 
 

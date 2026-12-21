@@ -55,6 +55,8 @@ def test_an_oversized_connector_environment_leaves_an_ordinary_queue_input(
 ) -> None:
     monkeypatch.setattr(native_hook_review_input, "_MAX_REQUEST_BYTES", 2048)
     monkeypatch.setattr(native_hook_review_input, "_STORE_CALL_RESERVE_BYTES", 0)
+    # Keep the mandatory path field within the reduced transport budget.
+    monkeypatch.setenv("PATH", "/daemon/bin")
     monkeypatch.setenv("EXAMPLE_OVERSIZED_VALUE", "a" * 2049)
     ordinary = native_hook_review_input.native_review_input(
         "codex",
@@ -66,4 +68,5 @@ def test_an_oversized_connector_environment_leaves_an_ordinary_queue_input(
     )
 
     assert "connector_env" not in ordinary
+    assert ordinary["path_env"] == "/daemon/bin"
     assert ordinary["harness"] == "codex"

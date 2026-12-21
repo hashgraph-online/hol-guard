@@ -1,4 +1,4 @@
-"""Privacy-safe shadow comparison for the central command decision plane."""
+"""Preserved Python oracle for Rust command-shadow parity and historical CI vectors."""
 
 from __future__ import annotations
 
@@ -10,8 +10,7 @@ from typing import Final, cast
 
 from codex_plugin_scanner.guard.action_lattice import guard_action_severity, is_guard_action
 from codex_plugin_scanner.guard.models import GuardAction
-
-from .effect_decision import EFFECT_DECISION_SCHEMA_VERSION, FinalDisposition
+from codex_plugin_scanner.guard.runtime.effect_decision import EFFECT_DECISION_SCHEMA_VERSION, FinalDisposition
 
 COMMAND_SHADOW_SCHEMA_VERSION: Final = "guard.command-shadow.v1"
 COMMAND_SHADOW_BASELINE_PROPOSAL_VERSION: Final = "guard.command-shadow-proposal.baseline.v1"

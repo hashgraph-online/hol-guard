@@ -7,6 +7,28 @@ from collections.abc import Mapping
 from typing import cast
 
 
+def installed_route_identities(routes: Mapping[str, Mapping[str, str]]) -> set[tuple[str, str]]:
+    expected = {
+        (harness, event)
+        for harness, route in routes.items()
+        for key, event in (("pre_tool_use", "PreToolUse"), ("post_tool_use", "PostToolUse"))
+        if route[key].startswith("installed_")
+    }
+    if not expected:
+        raise RuntimeError("native_default_auto_probe_failed: installed hook corpus is empty")
+    return expected
+
+
+def verify_installed_route_identities(receipts: list[dict[str, str]], expected: set[tuple[str, str]]) -> None:
+    observed = {(receipt["harness"], receipt["event"]) for receipt in receipts}
+    if observed != expected or len(receipts) != len(expected):
+        raise RuntimeError(
+            "native_default_auto_probe_failed: installed route corpus mismatch "
+            f"(missing={sorted(expected - observed)}, unexpected={sorted(observed - expected)}, "
+            f"receipts={len(receipts)}, expected={len(expected)})"
+        )
+
+
 def receipt_corpus_is_complete(stats: Mapping[str, object], *, expected: int) -> bool:
     """Return true when every accepted receipt has been processed or dropped."""
 

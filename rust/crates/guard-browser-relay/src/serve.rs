@@ -10,6 +10,7 @@ use std::time::Duration;
 use crate::capability::{Capability, Route};
 use crate::command::RelayDecider;
 use crate::discovery::{rewrite, DiscoveryKind};
+use crate::downloads::Downloads;
 use crate::handshake::{
     check_upgrade_response, client_request, new_client_key, parse_request, upgrade_response,
     HandshakeError, Request,
@@ -164,7 +165,7 @@ impl Relay {
         let spawned = std::thread::Builder::new()
             .name("guard-browser-relay".to_owned())
             .spawn(move || {
-                handle(&shared, stream, decider.as_ref());
+                handle(&shared, stream, &decider);
                 shared.handlers.fetch_sub(1, Ordering::SeqCst);
             });
         if spawned.is_err() {
@@ -174,7 +175,7 @@ impl Relay {
     }
 }
 
-fn handle(shared: &Shared, mut stream: TcpStream, decider: &DeciderFactory) {
+fn handle(shared: &Shared, mut stream: TcpStream, decider: &Arc<DeciderFactory>) {
     if stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).is_err()
         || stream.set_write_timeout(Some(WRITE_TIMEOUT)).is_err()
     {
@@ -250,8 +251,9 @@ fn relay(
     leftover: Vec<u8>,
     path: &str,
     client_key: &str,
-    decider: &DeciderFactory,
+    deciders: &Arc<DeciderFactory>,
 ) {
+    let decider: &DeciderFactory = deciders.as_ref();
     if !leftover.is_empty() {
         // A driver may not send frames before it has the upgrade answer.
         return http::status(&mut client, 400, "Bad Request");
@@ -259,16 +261,23 @@ fn relay(
     let opened = shared.browser.upstream().ok().and_then(|browser| {
         let driver = open_upstream(&shared.browser, &browser, path)?;
         match shared.browser {
-            Browser::Running(_) => Some((driver, None)),
-            // Page loads are paused before the driver can cause one.
-            Browser::Started(_) => {
+            Browser::Running(_) => Some((driver, None, None)),
+            // Page loads are paused, and downloads sent to the holding folder, before the driver
+            // can cause either.
+            Browser::Started(ref started) => {
                 let (socket, leftover) =
                     open_upstream(&shared.browser, &browser, STARTED_BROWSER_PATH)?;
-                Some((driver, Some(PageGate::attach(socket, leftover)?)))
+                let downloads = started
+                    .holding_folder()
+                    .map(|holding| Arc::new(Downloads::new(holding, deciders.clone())));
+                let behavior = downloads.as_ref().map(|downloads| downloads.behavior(None));
+                let gate =
+                    PageGate::attach(socket, leftover, behavior)?.with_downloads(downloads.clone());
+                Some((driver, Some(gate), downloads))
             }
         }
     });
-    let Some(((upstream, upstream_leftover), gate)) = opened else {
+    let Some(((upstream, upstream_leftover), gate, downloads)) = opened else {
         return http::status(&mut client, 502, "Bad Gateway");
     };
     if std::io::Write::write_all(&mut client, &upgrade_response(client_key)).is_err()
@@ -287,6 +296,7 @@ fn relay(
         upstream,
         upstream_leftover,
         tracker,
+        downloads,
     };
     match gate {
         Some(gate) => {

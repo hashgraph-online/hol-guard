@@ -10,7 +10,7 @@ use super::{
 pub(crate) const DIRECT_LANE_ACK_DIRECTORY: &str = "direct-lane";
 pub(crate) const DIRECT_LANE_ACK_FILE_NAME: &str = "ack.json";
 pub(crate) const DIRECT_LANE_ACK_MAX_BYTES: u64 = 1024;
-pub(super) const DIRECT_LANE_ACK_SCHEMA: &str = "guard-direct-lane-ack.v1";
+pub(crate) const DIRECT_LANE_ACK_SCHEMA: &str = "guard-direct-lane-ack.v1";
 /// A lease further ahead than this is not one the publisher would write.
 pub(super) const DIRECT_LANE_ACK_MAX_LEASE_MS: u64 = 120_000;
 

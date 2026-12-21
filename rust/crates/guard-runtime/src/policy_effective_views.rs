@@ -298,6 +298,29 @@ mod publication_settings_tests {
     }
 
     #[test]
+    fn structured_output_rejects_lossy_and_oversized_views() {
+        for value in [
+            json!({"version": 1.5}),
+            json!({"limit": 9_007_199_254_740_992_i64}),
+            json!({"text": "x".repeat(70_000)}),
+        ] {
+            assert!(!stable_structured_output(&value));
+        }
+        assert!(stable_structured_output(&json!({"harnesses": ["omp"]})));
+    }
+
+    #[test]
+    fn workspace_only_watch_survives_an_unbounded_home() {
+        let home = config(Value::Null, 0, "unreadable");
+        let workspace = config(Value::Null, 1, "2024-01-01T00:00:00Z");
+        let settings = &views(&[home, workspace])["publication_settings"];
+        assert_eq!(
+            settings["watch_ends"]["harnesses"],
+            json!({"codex": 1_704_070_800_000_000_i64})
+        );
+    }
+
+    #[test]
     fn publication_settings_keep_the_common_view_and_each_earliest_watch_end() {
         let structured = json!({
             "managed_policy_status": "valid",

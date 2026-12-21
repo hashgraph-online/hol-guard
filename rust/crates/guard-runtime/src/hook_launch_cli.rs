@@ -13,6 +13,7 @@
 //! - `guard_cli_command`, `daemon_start_command` build the isolated fallback
 //!   commands, `hook_environment` keeps the allowlisted part of an environment, `private_runtime_cwd` validates a manifest directory and
 //!   `system_executable` names a Windows System32 program.
+//! - `run_presentation` projects an already-decided display without launching a child.
 //! - `check_survivors` confirms which previously reported POSIX processes have exited.
 //!
 //! The answer is one JSON object on stdout; a failure is `{"error": "..."}`.
@@ -86,6 +87,10 @@ enum Request {
     FrozenRecovery {
         payload: String,
         failure_kind: Option<String>,
+    },
+    // A pure fixed-shape presentation executed here, not as a launched child.
+    RunPresentation {
+        payload: String,
     },
     HookEnvironment {
         source: BTreeMap<String, String>,
@@ -242,6 +247,12 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
             payload,
             failure_kind,
         } => crate::codex_hook_launch_result::frozen_recovery(&payload, failure_kind.as_deref()),
+        Request::RunPresentation { payload } => {
+            match crate::run_presentation::project(payload.as_bytes()) {
+                Ok(answer) => answer,
+                Err(message) => json!({ "error": message }),
+            }
+        }
         Request::GuardCliCommand {
             python,
             package_root,
