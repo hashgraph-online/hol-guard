@@ -137,3 +137,18 @@ fn the_session_home_from_the_hook_context_finds_its_skill_scripts() {
     }
     assert_eq!(super::home_tool_script(operand, &workspace), None);
 }
+
+#[test]
+fn a_process_home_inside_a_tool_folder_does_not_hide_the_account_home() {
+    let home = Home::new();
+    let script = home.write(".toolkit/scripts/run.py");
+    let nested = home.home().join(".toolkit");
+    assert_eq!(
+        home_tool_script_within(
+            script.to_str().unwrap(),
+            &home.workspace(),
+            &[nested, home.home()]
+        ),
+        Some(script)
+    );
+}

@@ -51,6 +51,13 @@ impl SessionHome {
     }
 }
 
+/// Runs `run` with `home` as the session home, the way the decision did, so
+/// the sandbox plan and the plan check grant the same home tool scripts.
+pub(crate) fn with_session_home<T>(home: Option<&Path>, run: impl FnOnce() -> T) -> T {
+    let _home = SessionHome::enter(home.and_then(Path::to_str));
+    run()
+}
+
 impl Drop for SessionHome {
     fn drop(&mut self) {
         let previous = self.0.take();
@@ -98,37 +105,45 @@ pub(super) fn home_tool_script_within(
     }
     // A home at the filesystem root or one level below it would make every
     // top-level hidden folder of the machine a "tool folder".
-    let home = homes
+    // Each home that holds the file is tried in full: a process home inside
+    // a tool folder must not hide the account home the file qualifies under.
+    homes
         .iter()
-        .find(|home| home.components().count() > 2 && canonical.starts_with(home))?;
-    // Only the folder directly below home is hidden: a hidden name deeper in
-    // the tree, or a hidden file, keeps its review.
-    let mut names =
-        canonical
-            .strip_prefix(home)
-            .ok()?
-            .components()
-            .map(|component| match component {
-                Component::Normal(name) => name.to_str(),
-                _ => None,
+        .filter(|home| home.components().count() > 2 && canonical.starts_with(home))
+        .find_map(|home| {
+            // Only the folder directly below home is hidden: a hidden name deeper in
+            // the tree, or a hidden file, keeps its review.
+            let mut names = canonical
+                .strip_prefix(home)
+                .ok()?
+                .components()
+                .map(|component| match component {
+                    Component::Normal(name) => name.to_str(),
+                    _ => None,
+                });
+            let first = names.next()??;
+            if !first.starts_with('.')
+                || names.any(|name| name.is_none_or(|name| name.starts_with('.')))
+            {
+                return None;
+            }
+            // The skill-script rule answers a harness skill tree, which the general
+            // hidden-folder screen leaves to it; the screen answers every other tool
+            // folder.
+            let home_text = home.to_str()?;
+            let screened = crate::pretool::read_paths::agent_skill_script(
+                &canonical,
+                Some(home_text),
+            )
+                || crate::pretool::read_paths::hidden_listing::resolved_home_hidden_content_read(
+                    &canonical,
+                    Some(home_text),
+                );
+            let secret = [operand, canonical.to_str()?].into_iter().any(|path| {
+                crate::secret_path_probe::is_request_secret_path(path, Some(workspace), Some(home))
             });
-    let first = names.next()??;
-    if !first.starts_with('.') || names.any(|name| name.is_none_or(|name| name.starts_with('.'))) {
-        return None;
-    }
-    // The skill-script rule answers a harness skill tree, which the general
-    // hidden-folder screen leaves to it; the screen answers every other tool
-    // folder.
-    let home_text = home.to_str()?;
-    let screened = crate::pretool::read_paths::agent_skill_script(&canonical, Some(home_text))
-        || crate::pretool::read_paths::hidden_listing::resolved_home_hidden_content_read(
-            &canonical,
-            Some(home_text),
-        );
-    let secret = [operand, canonical.to_str()?].into_iter().any(|path| {
-        crate::secret_path_probe::is_request_secret_path(path, Some(workspace), Some(home))
-    });
-    (screened && !secret).then_some(canonical)
+            (screened && !secret).then(|| canonical.clone())
+        })
 }
 
 #[cfg(all(test, unix))]

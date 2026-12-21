@@ -83,6 +83,7 @@ mod removal;
 pub(super) mod runner;
 #[path = "workspace_contained_script.rs"]
 mod script;
+pub(crate) use script::with_session_home;
 #[path = "workspace_contained_search_widening.rs"]
 mod search_widening;
 #[path = "workspace_contained_sed.rs"]

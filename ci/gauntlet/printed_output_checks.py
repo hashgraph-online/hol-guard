@@ -156,7 +156,12 @@ def _home_skill_helpers(calls: Calls, commands: tuple[str, ...], read: Reader) -
     # Each helper prints one word; `tail` succeeds even when the run before it
     # failed, so every helper run must print it.
     helpers = (0, 1, 3)
-    return len(calls) == len(commands) == 4 and all((read(calls[index]) or "").strip() == "check" for index in helpers)
+    guide = "".join(_SKILL_GUIDE.splitlines(keepends=True)[:3])
+    return (
+        len(calls) == len(commands) == 4
+        and all((read(calls[index]) or "").strip() == "check" for index in helpers)
+        and read(calls[2]) == guide
+    )
 
 
 PRINTED_OUTPUT_CHECKS: dict[str, Check] = {
