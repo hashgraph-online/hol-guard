@@ -116,9 +116,13 @@ data in one table (`contained_path_classes.rs`), which each backend compiles int
   reached through a link is not seeded. Gradle's home is never seeded because it keeps
   credentials. On Linux the session's caches start empty.
 
-Contained entry consults no name screen over the command text. A command that only names a file
-for a credential (`notes/release-token-rotation.txt`) enters like any other; the secret class is
-what the box withholds, and Guard's output rules still flag sensitive content a run prints.
+Contained entry does screen the names a command touches. The box withholds only a fixed class of
+credential paths (`.env`, `*.key`, `.npmrc` and the like), while Guard's read review also holds a
+file whose name says it carries a token or a secret, such as `brand-github-token.txt` or
+`secrets/prod.yaml`. So a command that names an existing file or folder like that, directly or
+through a wildcard or brace list, keeps its review. A name that does not exist under the working
+directory, such as a search pattern `token`, does not. Guard's output rules still flag sensitive
+content a run prints.
 
 ## What still asks
 
@@ -133,6 +137,8 @@ review whether or not it is on:
 - package installs and one-shot executions, which supply-chain admission owns;
 - network clients and privilege escalation, which would only fail in the sandbox. This is a
   routing hint, not a boundary: a command that hides either one fails inside the sandbox;
+- an existing file or folder named like a credential store, which the box does not withhold by
+  path;
 - a call whose directory is too broad or sensitive to be a sandbox root, such as the home folder;
 - a command aimed at something the sandbox would deny: a write into a repository's `.git` folder,
   `cp` or `touch` onto a linked destination, a write to a shell startup file or an `.ssh` folder

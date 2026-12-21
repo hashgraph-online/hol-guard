@@ -148,3 +148,35 @@ def test_a_changed_advisory_verdict_input_fails(catalogs, monkeypatch):
 
     monkeypatch.setattr(cb, "verdict_inputs", drifted)
     assert cb.check(cb.load(), catalogs) == [f"{cb.CORE}: advisory verdict inputs changed: {PROTECTION_CASE}"]
+
+
+def test_a_changed_advisory_judge_fails(catalogs, monkeypatch):
+    monkeypatch.setattr(cb, "judge_digest", lambda: "0" * 64)
+    errors = cb.check(cb.load(), catalogs)
+    assert len(errors) == 1
+    assert errors[0].startswith("advisory judge changed without a recorded reason")
+
+
+def test_a_recorded_judge_reason_is_accepted(catalogs, monkeypatch):
+    manifest = cb.load()
+    monkeypatch.setattr(cb, "judge_digest", lambda: "1" * 64)
+    cb.record_judge(manifest, "Names the function that now holds the check.")
+    assert cb.check(manifest, catalogs) == []
+    monkeypatch.setattr(cb, "judge_digest", lambda: "2" * 64)
+    assert len(cb.check(manifest, catalogs)) == 1
+
+
+@pytest.mark.parametrize("reason", ["", "  ", "two\nlines"])
+def test_a_judge_change_needs_a_one_line_reason(reason):
+    with pytest.raises(ValueError):
+        cb.record_judge(cb.load(), reason)
+
+
+def test_an_unpinned_judge_fails(catalogs):
+    manifest = cb.load()
+    del manifest["advisory_judge"]
+    assert cb.check(manifest, catalogs) == ["the advisory judge is not pinned in the manifest"]
+
+
+def test_the_judge_functions_exist():
+    assert len(cb.judge_digest()) == 64

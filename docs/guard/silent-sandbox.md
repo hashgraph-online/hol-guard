@@ -9,6 +9,18 @@ protects against.
 
 ## What is on today
 
+Every pair is on **rung 0** of the [rollout ladder](adr/0034-rollout-ladder-and-floor.md). No pair is
+on the default list (rung 3) or the enforced list (rung 4), and both lists are empty. The switches
+behind each rung are in [one table](silent-sandbox-gates.md). A maintainer can turn contained entry
+on for a harness by command (rung 1 needs the floor gate green on that build); nobody has it on by
+default.
+
+| Harness and platform pair | Rung | What stops the next rung |
+| --- | --- | --- |
+| every pair, macOS | 0, Advisory | the floor gate and the box self-check are the entry evidence for rung 1 |
+| every pair, Linux | 0, Advisory | the same, and box denials are not captured on Linux yet |
+| every pair, Windows | 0, Advisory | the floor gate and the box self-check are not run for this platform |
+
 Every harness and platform pair is **advisory** until it passes the enforcement gate (GSB-T233).
 In advisory mode the current review model applies in full: Guard asks before it runs a command it
 cannot prove safe, and approval links work as they always have. The pieces below can be turned on

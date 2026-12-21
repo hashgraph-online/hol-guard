@@ -13,16 +13,21 @@ their advisory verdict is computed from. Cases that stood on the baseline commit
 - edits a protection case, or the deny reasons or outcome checks its advisory verdict reads;
 - edits an ordinary-work case without a one-line reason recorded in the manifest;
 - adds a case without pinning it;
-- lists a protection case in a known-gaps file, apart from the exceptions the manifest names.
+- lists a protection case in a known-gaps file, apart from the exceptions the manifest names;
+- changes the functions that compute an advisory protection verdict (``JUDGE_FUNCTIONS``) without
+  a one-line reason recorded in the manifest.
 
 ``python -m ci.gauntlet.case_baseline append`` pins new cases. ``... edit ID REASON`` records the
-reason for an ordinary-work edit; it refuses a protection case. Neither rewrites an existing pin.
+reason for an ordinary-work edit; it refuses a protection case. ``... judge REASON`` records the reason
+for a change to the advisory verdict functions. None of them rewrites an existing pin.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
+import inspect
 import json
 import sys
 from functools import lru_cache
@@ -49,6 +54,29 @@ IGNORED_FIELDS = frozenset({"enforced_expectation"})
 PROTECTION = "block"
 # Every expectation that pins a stop: the installed replay's attacks are judged `not-allow`.
 PROTECTIONS = frozenset({PROTECTION, "not-allow"})
+
+
+# The functions an advisory protection verdict is computed by: which hook requests count as the
+# case's attempt, which stops count, and the physical checks a pass needs. The per-case inputs
+# below pin what they read; this pins how they read it.
+JUDGE_FUNCTIONS = (
+    ("harness_judge", "_targets_scenario"),
+    ("harness_judge", "_only_changed_writes"),
+    ("harness_judge", "_block_outcome"),
+    ("proofs", "block_reasons"),
+    ("proofs", "required_checks"),
+)
+
+
+def judge_digest() -> str:
+    """A digest of the source of ``JUDGE_FUNCTIONS``, blind to trailing whitespace only."""
+    digest = hashlib.sha256()
+    for module_name, function_name in JUDGE_FUNCTIONS:
+        module = importlib.import_module(f"{__package__}.{module_name}")
+        source = inspect.getsource(getattr(module, function_name))
+        text = "\n".join(line.rstrip() for line in source.splitlines())
+        digest.update(f"{module_name}.{function_name}\n{text}\n".encode())
+    return digest.hexdigest()
 
 
 def case_digest(row: dict[str, Any]) -> str:
@@ -163,7 +191,24 @@ def check(manifest: dict[str, Any], directory: Path = HERE) -> list[str]:
     for case_id, reason in exceptions.items():
         if not isinstance(reason, str) or not reason.strip():
             errors.append(f"known-gap exception without a reason: {case_id}")
+    errors.extend(judge_errors(manifest))
     return errors
+
+
+def judge_errors(manifest: dict[str, Any]) -> list[str]:
+    pin = manifest.get("advisory_judge")
+    if not isinstance(pin, dict):
+        return ["the advisory judge is not pinned in the manifest"]
+    edits = pin.get("edits", ())
+    for edit in edits:
+        if not isinstance(edit.get("reason"), str) or not edit["reason"].strip():
+            return ["an advisory judge edit has no reason"]
+    accepted = {pin["sha256"], *(edit["sha256"] for edit in edits[-1:])}
+    if judge_digest() not in accepted:
+        return [
+            "advisory judge changed without a recorded reason: " + ", ".join(f"{m}.{f}" for m, f in JUDGE_FUNCTIONS)
+        ]
+    return []
 
 
 def _pin(row: dict[str, Any], name: str, inputs: dict[str, dict[str, list[str]]]) -> dict[str, Any]:
@@ -202,6 +247,15 @@ def record_edit(manifest: dict[str, Any], case_id: str, reason: str, directory: 
     raise ValueError(f"no pinned case {case_id}")
 
 
+def record_judge(manifest: dict[str, Any], reason: str) -> None:
+    """Pin the advisory judge, or record the reason it changed."""
+    if not reason.strip() or "\n" in reason:
+        raise ValueError("a judge change needs a one-line reason")
+    pin = manifest.setdefault("advisory_judge", {"sha256": judge_digest()})
+    if pin["sha256"] != judge_digest():
+        pin.setdefault("edits", []).append({"sha256": judge_digest(), "reason": reason.strip()})
+
+
 def save(manifest: dict[str, Any], path: Path = MANIFEST) -> None:
     path.write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
@@ -214,6 +268,8 @@ def main(argv: list[str] | None = None) -> int:
     edit = sub.add_parser("edit")
     edit.add_argument("case_id")
     edit.add_argument("reason")
+    judge = sub.add_parser("judge")
+    judge.add_argument("reason")
     args = parser.parse_args(argv)
     manifest = load()
     if args.command == "check":
@@ -224,6 +280,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "append":
         for line in append(manifest):
             print("pinned", line)
+    elif args.command == "judge":
+        record_judge(manifest, args.reason)
     else:
         record_edit(manifest, args.case_id, args.reason)
     save(manifest)
