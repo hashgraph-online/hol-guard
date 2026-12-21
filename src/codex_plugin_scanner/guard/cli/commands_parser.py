@@ -96,6 +96,7 @@ def _configure_guard_parser(guard_parser: argparse.ArgumentParser) -> None:
         "Report how often Guard interrupts tool calls, read-only, aggregate counts only",
         needs_resident=False,
         value_flags=("--days", "--until", "--db", "--exclude-harness"),
+        switch_flags=("--snapshot", "--from-snapshots"),
         schema="guard-friction-metrics.v1",
     )
     configure_forward(

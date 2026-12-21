@@ -53,7 +53,7 @@ pub(crate) fn expire_at(journal: &Journal, retention: Retention, now: u64) -> Re
     let Some(sweep) = journal.try_sweep()? else {
         return Ok(expired);
     };
-    journal.remove_staging(&sweep)?;
+    let unfinished_retirements = journal.remove_staging(&sweep)?;
     let cutoff = now.saturating_sub(retention.max_age.as_secs());
     let marked = journal.expired_groups()?;
     let sessions = journal.sessions_with(&HashSet::new())?;
@@ -118,10 +118,14 @@ pub(crate) fn expire_at(journal: &Journal, retention: Retention, now: u64) -> Re
     }
     // Every member of a marked group is gone now, so its marker can go. A
     // marker whose group has no record left goes too.
-    for group in gone.iter().chain(&shed) {
-        journal.forget_group(&sweep, group);
+    // A pending namespace change may still restore a record after restart.
+    // Keep group expiry markers until all interrupted retirements are settled.
+    if !unfinished_retirements {
+        for group in gone.iter().chain(&shed) {
+            journal.forget_group(&sweep, group);
+        }
+        journal.forget_orphan_markers(&sweep, &marked, &gone);
     }
-    journal.forget_orphan_markers(&sweep, &marked, &gone);
     Ok(expired)
 }
 

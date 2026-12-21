@@ -195,6 +195,9 @@ fn detail(action: &BrowserActionV2) -> BrowserCardDetailV1 {
                         | BrowserInputPreviewClassV1::LooksLikePayment
                 )
         }),
+        files: Vec::new(),
+        more_files: 0,
+        more_strict_files: 0,
     }
 }
 

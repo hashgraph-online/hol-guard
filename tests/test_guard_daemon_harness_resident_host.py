@@ -266,7 +266,6 @@ class _Stoppable:
 class _Host:
     def __init__(self, worker: _Worker) -> None:
         self.hook_worker = worker
-        self.runtime_resident_evidence_dispatch = _Stoppable()
         self.runtime_hook_evidence_writer = _Stoppable()
         self.closed = False
 
@@ -305,7 +304,6 @@ def test_stop_retires_the_in_process_hook_host(tmp_path: Path, monkeypatch: pyte
     daemon = _daemon_with_host(tmp_path, monkeypatch, host)
     daemon.stop()
     assert host.hook_worker.deadline is not None
-    assert host.runtime_resident_evidence_dispatch.stopped
     assert host.runtime_hook_evidence_writer.stopped
     assert host.closed
     assert list(hook_calls._SERVERS) == [str(tmp_path / "other-home")]
@@ -333,7 +331,6 @@ def test_stop_retires_unregistered_request_host(tmp_path: Path, monkeypatch: pyt
     daemon.stop()
 
     assert host.hook_worker.deadline is not None
-    assert host.runtime_resident_evidence_dispatch.stopped
     assert host.runtime_hook_evidence_writer.stopped
     assert host.closed
     assert daemon._finish_service() is closes

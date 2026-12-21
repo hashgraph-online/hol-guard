@@ -75,22 +75,13 @@ def test_daemon_unavailable_routes_withhold_only_required_structured_content(
         assert "structured_content_mediation" not in result
 
 
-@pytest.mark.parametrize("modern", [False, True])
-def test_unavailable_event_route_uses_native_projection_and_activity_marker(
+@pytest.mark.parametrize("resident_replied", [False, True])
+def test_unavailable_event_renders_read_only_and_hands_off_activity_once(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    modern: bool,
+    resident_replied: bool,
 ) -> None:
-    from codex_plugin_scanner.guard.native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE
-
     recorded: list[dict[str, object]] = []
-
-    features = [POST_TOOL_EVIDENCE_ACK_FEATURE] if modern else []
-    monkeypatch.setattr(
-        hook_worker_unavailable,
-        "native_runtime_status",
-        lambda **_kwargs: SimpleNamespace(capabilities=SimpleNamespace(features=features)),
-    )
 
     class StubWorker:
         def _apply_structured_unavailable_overlay(self, response, **_kwargs):
@@ -102,14 +93,16 @@ def test_unavailable_event_route_uses_native_projection_and_activity_marker(
     native = {
         "event_name": "PostToolUse",
         "response": {"decision": "allow"},
-        "activity_recorded": not modern,
+        "activity_recorded": False,
+        "post_tool_activity_pending": True,
     }
 
     def render(*_args, record_post_tool_activity, **_kwargs):
-        assert record_post_tool_activity is not modern
-        return native
+        assert record_post_tool_activity is False
+        return native if resident_replied else None
 
     monkeypatch.setattr(hook_worker_unavailable, "native_unavailable_event_response", render)
+    monkeypatch.setattr(hook_worker_unavailable, "standalone_unavailable_event", lambda *_a, **_k: native)
     payload = {"hook_event_name": "post_toolcall"}
     result = hook_worker_unavailable.unavailable_event_response(
         StubWorker(),
@@ -120,7 +113,7 @@ def test_unavailable_event_route_uses_native_projection_and_activity_marker(
         deadline=None,
     )
     assert result == {"decision": "allow"}
-    assert recorded == ([{"harness": "pi", "payload": payload, "event": "PostToolUse"}] if modern else [])
+    assert recorded == [{"harness": "pi", "payload": payload, "event": "PostToolUse"}]
 
 
 def test_unavailable_event_uses_standalone_rust_without_sending_tool_contents(
@@ -129,9 +122,13 @@ def test_unavailable_event_uses_standalone_rust_without_sending_tool_contents(
     from codex_plugin_scanner.guard.mdm import runtime_request
 
     def standalone(feature, command, request, *, deadline, **_transport):
-        assert feature == "native-hook-unavailable-event-v1"
+        assert feature == "native-hook-unavailable-structured-outage-v1"
         assert command == "hook-unavailable-event"
-        assert request == {"harness": "claude-code", "payload": {"hookEventName": "PermissionRequestV2"}}
+        assert request == {
+            "harness": "claude-code",
+            "payload": {"hookEventName": "PermissionRequestV2"},
+            "include_structured_outage": True,
+        }
         assert deadline == 12.0
         return {
             "event_name": "PermissionRequest",
@@ -144,6 +141,7 @@ def test_unavailable_event_uses_standalone_rust_without_sending_tool_contents(
             return response
 
     monkeypatch.setattr(hook_worker_unavailable, "native_unavailable_event_response", lambda *_a, **_k: None)
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_availability.monotonic", lambda: 11.5)
     monkeypatch.setattr(runtime_request, "runtime_answer", standalone)
     assert hook_worker_unavailable.unavailable_event_response(
         StubWorker(),
@@ -156,13 +154,51 @@ def test_unavailable_event_uses_standalone_rust_without_sending_tool_contents(
 
 
 @pytest.mark.parametrize(
+    ("event", "already_recorded", "expected_handoffs"),
+    [
+        ("PostToolUse", False, 1),
+        ("PostToolUseFailure", False, 1),
+        ("PreToolUse", False, 0),
+        ("PostToolUse", True, 0),
+    ],
+)
+def test_earlier_resident_uses_packaged_activity_without_replacing_its_response(
+    monkeypatch, tmp_path, event, already_recorded, expected_handoffs
+):
+    recorded = []
+
+    class Worker:
+        def _record_post_tool_activity(self, **kwargs):
+            recorded.append(kwargs)
+
+        def _apply_structured_unavailable_overlay(self, response, **_kwargs):
+            return response
+
+    resident = {"decision": "allow", "structured_content_mediation": "resident"}
+    monkeypatch.setattr(hook_worker_unavailable, "monotonic", lambda: 11.98)
+    monkeypatch.setattr(
+        hook_worker_unavailable,
+        "native_unavailable_event_response",
+        lambda *_a, **_k: {"event_name": event, "response": resident, "activity_recorded": already_recorded},
+    )
+
+    def bundled(*args, **kwargs):
+        pytest.fail("a settled resident answer must not trigger another render")
+
+    monkeypatch.setattr(hook_worker_unavailable, "standalone_unavailable_event", bundled)
+    payload = {"event": "PostToolUse"}
+    response = hook_worker_unavailable.unavailable_event_response(
+        Worker(), payload=payload, harness="pi", guard_home=tmp_path, workspace=None, deadline=12.0
+    )
+    assert response == resident
+    assert recorded == [{"harness": "pi", "payload": payload, "event": event}] * expected_handoffs
+
+
+@pytest.mark.parametrize(
     ("harness", "event"),
     [(" Claude_Code ", "PermissionRequest"), ("copilot", "copilotPermissionRequest"), ("codex", "PermissionRequest")],
 )
 def test_offline_permission_reply_is_isolated(monkeypatch, tmp_path, harness, event):
-    monkeypatch.setattr(
-        hook_worker_unavailable, "native_runtime_status", lambda **_: SimpleNamespace(capabilities=None)
-    )
     monkeypatch.setattr(hook_worker_unavailable, "native_unavailable_event_response", lambda *_a, **_k: None)
     monkeypatch.setattr(hook_worker_unavailable, "standalone_unavailable_event", lambda *_a, **_k: None)
     monkeypatch.setattr(
@@ -188,9 +224,6 @@ def test_offline_permission_reply_is_isolated(monkeypatch, tmp_path, harness, ev
 
 
 def test_offline_worker_uses_native_aliases(monkeypatch, tmp_path):
-    monkeypatch.setattr(
-        hook_worker_unavailable, "native_runtime_status", lambda **_: SimpleNamespace(capabilities=None)
-    )
     monkeypatch.setattr(hook_worker_unavailable, "native_unavailable_event_response", lambda *_a, **_k: None)
     monkeypatch.setattr(hook_worker_unavailable, "standalone_unavailable_event", lambda *_a, **_k: None)
     monkeypatch.setattr(
@@ -208,14 +241,17 @@ def test_offline_worker_uses_native_aliases(monkeypatch, tmp_path):
                 harness=kwargs["harness"], event_name=kwargs["event_name"], guard_home=tmp_path, deadline=0
             )
 
-    def offline(event, harness):
+    def offline(event, harness, deadline=None):
         return hook_worker_unavailable.unavailable_event_response(
-            Worker(), payload={"event": event}, harness=harness, guard_home=tmp_path, workspace=None, deadline=None
+            Worker(), payload={"event": event}, harness=harness, guard_home=tmp_path, workspace=None, deadline=deadline
         )
 
     assert offline("PermissionRequestV2", "claude-code")["guard_permission_passthrough"] is True
     assert offline("post_toolcall", "oh-my-pi") == hook_worker_unavailable.withhold_structured_destination({})
-    assert recorded == ["PostToolUse"]
+    expired = offline("post_toolcall", "oh-my-pi", deadline=0)
+    assert expired["hookSpecificOutput"] == {"hookEventName": "PostToolUse"}
+    assert expired["structured_content_mediation"]["action"] == "withhold"
+    assert recorded == ["PostToolUse", "PostToolUse"]
 
 
 def test_structured_outage_overlay_passes_workspace_to_native(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -262,6 +298,21 @@ def test_structured_outage_withholds_unverified_legacy_config(
     assert overlay["structured_content_mediation"]["action"] == "withhold"
 
 
+@pytest.mark.parametrize("expired", [False, True])
+def test_positive_legacy_overlay_cannot_replace_the_decision(monkeypatch, tmp_path, expired):
+    clock = iter([0.0, float(expired)])
+    monkeypatch.setattr(hook_worker_unavailable, "monotonic", lambda: next(clock))
+    result = hook_worker_unavailable.structured_outage_overlay(
+        harness="pi",
+        event_name="PostToolUse",
+        guard_home=tmp_path,
+        deadline=1.0,
+        projection={"decision": "allow", "structured_content_mediation": {"action": "pass"}},
+    )
+    assert set(result) == {"structured_content_mediation"}
+    assert result["structured_content_mediation"]["action"] == "withhold"
+
+
 def test_structured_outage_keeps_the_deadline_on_a_late_checked_reply(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -288,12 +339,6 @@ def test_structured_outage_keeps_the_deadline_on_a_late_checked_reply(
 def test_unavailable_event_reuses_resident_structured_outage(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, required: bool, route: str
 ) -> None:
-    # This fixture models the renderer that records evidence inline.
-    monkeypatch.setattr(
-        hook_worker_unavailable,
-        "native_runtime_status",
-        lambda **_kwargs: SimpleNamespace(capabilities=SimpleNamespace(features=())),
-    )
     withhold = hook_worker_unavailable.withhold_structured_destination({})
     worker = hook_worker.HookWorker(store=GuardStore(tmp_path))
     overlay = withhold if required else {}
@@ -303,7 +348,7 @@ def test_unavailable_event_reuses_resident_structured_outage(
     def render(kind, harness, params, **_transport):
         assert (kind, harness) == ("unavailable_event", "pi")
         assert params["include_structured_outage"] is True
-        assert params["record_post_tool_activity"] is (route == "unknown")
+        assert params["record_post_tool_activity"] is False
         document = {
             "event_name": "PreToolUse" if route == "different_event" else "PostToolUse",
             "response": {"decision": "allow"},

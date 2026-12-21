@@ -151,6 +151,7 @@ mod browser_relay_call_rules;
 mod browser_relay_cli;
 mod browser_relay_cover;
 mod browser_relay_decider;
+mod browser_relay_download;
 mod browser_report_prompt_command;
 mod browser_routes;
 mod browser_session_schema;
@@ -986,9 +987,11 @@ mod provider_conformance_command;
 mod provider_draft_command;
 mod pyyaml_dump;
 mod restricted_backend;
+mod rung_timeline;
 mod runtime_output;
 mod runtime_output_directory;
 mod sandbox_mode_cli;
+mod sandbox_switch_cli;
 #[allow(dead_code)]
 mod secret_audit;
 mod secret_broker;
@@ -1076,6 +1079,7 @@ mod hook_process_spawn;
 mod hook_protection_admission_op;
 mod hook_render_op;
 mod hook_render_posture;
+mod hook_review_admission_plan;
 mod hook_review_binding_op;
 mod hook_review_pause_effect_op;
 mod hook_review_pause_op;
@@ -1335,6 +1339,8 @@ mod scanner_release_diff;
 mod scanner_sarif_projection;
 mod update_release_candidate_plan;
 mod upgrade_nudge_state;
+#[cfg(windows)]
+mod windows_hook_readiness_lease;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;
 use guard_policy_bundle::{
@@ -1376,6 +1382,10 @@ mod policy_snapshot_build;
 mod policy_snapshot_publish;
 mod policy_store;
 mod policy_verifier_key_provision;
+#[cfg(unix)]
+mod posix_hook_ack;
+#[cfg(unix)]
+mod posix_hook_lease;
 mod posix_processes;
 mod pre_tool_extension_evidence_op;
 mod process_identity;
@@ -1411,6 +1421,7 @@ mod provider_noise_session;
 pub mod provider_script_set;
 mod proxy_credentials;
 mod publication_inverse_claims;
+mod run_presentation;
 mod scanner_ci_report;
 mod submit_quality_verification;
 mod supply_chain_bundle_cache_op;
@@ -1439,6 +1450,7 @@ mod resident_endpoint;
 mod resident_health_counters;
 mod resident_health_op;
 mod resident_hook_edge_envelope;
+mod resident_hook_handoff;
 mod resident_inspection_host;
 mod resident_inspection_services;
 mod resident_op_features;

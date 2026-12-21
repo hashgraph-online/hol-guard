@@ -101,6 +101,60 @@ fn encoded(bytes: &[u8]) -> String {
 }
 
 #[test]
+fn legacy_ack_retirement_is_bound_to_the_exact_unowned_publication() {
+    use crate::policy_store::policy_store_direct_lane::DIRECT_LANE_ACK_SCHEMA;
+
+    let store = FakeStore::default();
+    let directory = format!(r"{STATE}\{DIRECT_LANE_ACK_DIRECTORY}");
+    let digest = "a".repeat(64);
+    let retire = json!({
+        "op": "retire_legacy_direct_lane_ack",
+        "directory": directory,
+        "name": DIRECT_LANE_ACK_FILE_NAME,
+        "private_root": HOME,
+        "legacy_ack_target": {"generation": 3, "policy_digest": digest},
+    });
+    let mut ack = json!({
+        "schema": DIRECT_LANE_ACK_SCHEMA,
+        "generation": 3,
+        "policy_digest": digest,
+    });
+    for (field, unexpected) in [
+        ("generation", json!(4)),
+        ("policy_digest", json!("b".repeat(64))),
+        ("evidence_consumer", json!("c".repeat(32))),
+        ("windows_publication", json!("d".repeat(32))),
+    ] {
+        let mut replacement = ack.clone();
+        replacement[field] = unexpected;
+        let body = serde_json::to_vec(&replacement).unwrap();
+        store
+            .write(&directory, DIRECT_LANE_ACK_FILE_NAME, &body, HOME)
+            .unwrap();
+        assert_eq!(
+            ask(&store, retire.clone()).unwrap(),
+            json!({"deleted": false})
+        );
+        assert_eq!(
+            store
+                .read(&directory, DIRECT_LANE_ACK_FILE_NAME, 4096, None)
+                .unwrap(),
+            Some(body),
+        );
+    }
+    ack["lease_expires_at_ms"] = json!(100);
+    let body = serde_json::to_vec(&ack).unwrap();
+    store
+        .write(&directory, DIRECT_LANE_ACK_FILE_NAME, &body, HOME)
+        .unwrap();
+    assert_eq!(
+        ask(&store, retire.clone()).unwrap(),
+        json!({"deleted": true})
+    );
+    assert_eq!(ask(&store, retire).unwrap(), json!({"deleted": false}));
+}
+
+#[test]
 fn written_state_reads_back_and_deletes() {
     let store = FakeStore::default();
     assert_eq!(

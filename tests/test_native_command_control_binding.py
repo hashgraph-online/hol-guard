@@ -33,7 +33,6 @@ from codex_plugin_scanner.guard.native_policy_snapshot_codec import (
     derive_native_policy_verifier_key,
 )
 from codex_plugin_scanner.guard.native_policy_snapshot_contract import _snapshot_integrity_mac_v3
-from codex_plugin_scanner.guard.native_policy_snapshot_storage import _authority_snapshot_v3
 from codex_plugin_scanner.guard.runtime.command_extensions import BUILT_IN_COMMAND_EXTENSION_REGISTRY
 from codex_plugin_scanner.guard.runtime.extension_control_authority import (
     AuthorityHealth,
@@ -50,6 +49,7 @@ from codex_plugin_scanner.guard.runtime.extension_control_contract import (
 from codex_plugin_scanner.guard.runtime.extension_control_limits import MAX_NATIVE_COMMAND_PROGRAM_BYTES
 from codex_plugin_scanner.guard.runtime.extension_control_runtime import ExtensionControlRuntimeSnapshot
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.python_oracles.native_policy_snapshot_authority import _authority_snapshot_v3
 
 from .native_policy_snapshot_test_fixtures import _config
 
