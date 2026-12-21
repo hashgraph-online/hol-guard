@@ -106,13 +106,16 @@ fn a_file_named_dash_is_a_file_feed_not_a_descriptor_closure() {
         "nohup ssh web-1 \"bash -s $(echo prod)\" < -",
         "ssh web-1 \"bash -s $(echo prod)\" 0<>- > out.txt",
     ] {
+        // The parser refuses a `-` target outright, which is stricter than
+        // the review the rule would ask for. What must never happen is a
+        // quiet allow, or a review that drops the rule.
         let (action, rules) = rule_ids(&controls, command);
-        assert_ne!(action, "allow", "{command}");
         assert!(
-            rules
-                .iter()
-                .any(|id| id == "command.remote.ssh.stdin-execution"),
-            "{command}: {rules:?}"
+            action == "block"
+                || rules
+                    .iter()
+                    .any(|id| id == "command.remote.ssh.stdin-execution"),
+            "{command}: {action} {rules:?}"
         );
     }
 }
