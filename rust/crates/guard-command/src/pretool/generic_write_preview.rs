@@ -104,10 +104,10 @@ fn removed_texts(input: &Map<String, Value>) -> Vec<&str> {
     texts
 }
 
-/// Removed text is not part of the write-content screens. Screen it before
-/// displaying it, both separately and together across the displayed edits.
+/// Screen all text again before displaying it, including removed text,
+/// control-stripped text and combined edits or argument aliases.
 /// Control stripping must not turn previously unrecognized text into a secret.
-fn removed_text_is_unsafe(text: &str) -> bool {
+fn text_is_unsafe(text: &str) -> bool {
     if holds_literal_secret(text) || plants_hidden_instruction(text) {
         return true;
     }
@@ -121,7 +121,7 @@ fn removed_text_is_unsafe(text: &str) -> bool {
     false
 }
 
-fn removed_texts_are_unsafe(texts: &[&str]) -> bool {
+fn texts_are_unsafe(texts: &[&str]) -> bool {
     let mut joined = String::new();
     let mut remaining = SCAN_LIMIT;
     for (index, text) in texts.iter().enumerate() {
@@ -132,13 +132,13 @@ fn removed_texts_are_unsafe(texts: &[&str]) -> bool {
             remaining = next;
             joined.push('\n');
         }
-        if text.char_indices().nth(remaining).is_some() || removed_text_is_unsafe(text) {
+        if text.char_indices().nth(remaining).is_some() || text_is_unsafe(text) {
             return true;
         }
         remaining -= text.chars().count();
         joined.push_str(text);
     }
-    !joined.is_empty() && removed_text_is_unsafe(&joined)
+    !joined.is_empty() && text_is_unsafe(&joined)
 }
 
 /// The preview of the change a write makes, or `None` when the write is not
@@ -162,7 +162,12 @@ pub(super) fn preview(payload: &Value, path_values: &[String]) -> Option<String>
         added.extend(super::super::literal_secrets::written_bodies(input));
         removed.extend(removed_texts(input));
     }
-    if removed_texts_are_unsafe(&removed) {
+    let displayed = removed
+        .iter()
+        .copied()
+        .chain(added.iter().map(|body| &**body))
+        .collect::<Vec<_>>();
+    if texts_are_unsafe(&displayed) {
         return None;
     }
     let (added, more_added) = marked(added.iter().map(|body| &**body), '+');
