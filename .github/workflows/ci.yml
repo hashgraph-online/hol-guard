@@ -1266,6 +1266,7 @@ jobs:
             --implementation-digest "$(jq -r '.implementation_digest' "$work/source-compiled.json")" \
             --base-program-digest "$(jq -r '.base_program_digest' "$work/source-compiled.json")"
           test "$(find dashboard-integration-wheel -maxdepth 1 -name 'hol_guard-*.whl' | wc -l)" -eq 1
+          printf '%s\n' "$SOURCE_SHA" > dashboard-integration-wheel/runtime-source-sha.txt
           mkdir -p dashboard-integration-wheel/pure
           cp "$work/pure/hol_guard-${VERSION}-py3-none-any.whl" dashboard-integration-wheel/pure/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -1273,6 +1274,7 @@ jobs:
           name: dashboard-integration-wheel
           path: |
             dashboard-integration-wheel/hol_guard-*.whl
+            dashboard-integration-wheel/runtime-source-sha.txt
             dashboard-integration-wheel/release-assets/**
           if-no-files-found: error
           retention-days: 1
@@ -1390,6 +1392,15 @@ jobs:
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
         run: >-
           "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_run_presentation.py"
+      - name: Prove installed ordered command evidence across restart
+        working-directory: ${{ runner.temp }}
+        env:
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+        run: |
+          source "$GITHUB_WORKSPACE/scripts/ci/native-proof-environment.sh"
+          wheel_dir="$RUNNER_TEMP/dashboard-integration-wheel"
+          "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/ci/native_runtime/probe_installed_evidence_lifecycle.py" \
+            "$wheel_dir"/hol_guard-*.whl --expected-source-sha "$(cat "$wheel_dir/runtime-source-sha.txt")"
 
   dashboard-integration:
     # Drives the committed dashboard bundle against a real, seeded Guard daemon
@@ -1501,6 +1512,12 @@ jobs:
           HOL_GUARD_NATIVE: auto
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
         run: '"$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_scanner_manifest.py"'
+      - name: Check installed native DeepSeek Harness validation
+        working-directory: ${{ runner.temp }}
+        env:
+          HOL_GUARD_NATIVE: auto
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+        run: '"$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_scanner_dsh.py"'
       - name: Dashboard integration suite
         run: cd dashboard && bun run test:e2e:integration
       # Each failure's page snapshot shows what the browser actually rendered.
@@ -1689,7 +1706,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        discovery-shard: [cli-help, click, oclif-colon, oclif-space, mcp, large]
+        discovery-shard: [cli-help, cli-reviewed, click, oclif-colon, oclif-space, mcp, large]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:

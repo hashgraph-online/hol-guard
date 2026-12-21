@@ -26,6 +26,8 @@ use crate::capture::{list, Capture};
 use crate::catalog::Catalog;
 use crate::record::{decode, encode, Prior};
 use crate::store::CallWriter;
+use crate::tree_plan::Plan;
+use crate::trees;
 use crate::{unavailable, Budget, JournalError, Result};
 
 /// The identity a later walk compares against.
@@ -149,46 +151,78 @@ impl Snapshot {
     ) -> Result<Snapshot> {
         let root = writer.root().to_path_buf();
         let root_fd = at::open_root(&root).map_err(unavailable("cannot open a writable root"))?;
+        let root_stat = nix::sys::stat::fstat(root_fd.as_fd())
+            .map_err(unavailable("cannot open a writable root"))?;
         let mut marks = HashMap::new();
         let mut excluded = HashSet::new();
+        let mut plan = Plan::new(root_stat.st_ino);
+        if at::mode(&root_stat) & 0o700 != 0o700 {
+            plan.partial(&[]);
+        }
+        if scope.is_some() {
+            plan.partial(&[]);
+        }
         {
             let mut capture = Capture::new(&mut writer, &root, budget)?;
             let scope = scope.as_deref();
             let mut visit =
                 |dir: BorrowedFd<'_>, path: &[u8], stat: &FileStat, kind: Kind| -> Result<bool> {
-                    match reach(scope, path) {
-                        Reach::Out => return Ok(false),
-                        Reach::Above if kind != Kind::Dir => return Ok(false),
+                    let reached = reach(scope, path);
+                    match reached {
+                        Reach::Out => {
+                            plan.left_out(path);
+                            return Ok(false);
+                        }
+                        Reach::Above if kind != Kind::Dir => {
+                            plan.left_out(path);
+                            return Ok(false);
+                        }
                         _ => {}
                     }
                     capture.tick()?;
-                    let prior = match kind {
-                        Kind::File => capture.keep_file(dir, path, at::mode(stat))?,
+                    marks.insert(path.to_vec(), Mark::of(stat, kind));
+                    match kind {
+                        Kind::File => plan.file(
+                            path,
+                            at::mode(stat),
+                            u64::try_from(stat.st_size).unwrap_or(0),
+                        ),
                         Kind::Link => {
                             let target = at::read_link(dir, crate::capture::leaf_of(path))
                                 .map_err(unavailable("cannot read a link"))?;
-                            Prior::Link {
-                                target: encode(&target),
+                            let target = encode(&target);
+                            plan.link(path, Prior::Link { target });
+                        }
+                        Kind::Dir => {
+                            let mode = at::mode(stat);
+                            plan.dir(path, stat.st_ino, Prior::Dir { mode });
+                            if reached == Reach::Above {
+                                plan.partial(path);
                             }
                         }
-                        Kind::Dir => Prior::Dir {
-                            mode: at::mode(stat),
-                        },
                         // A socket or a pipe has no contents to keep, but it
                         // is marked, so settling never takes it for new.
-                        Kind::Other => {
-                            marks.insert(path.to_vec(), Mark::of(stat, kind));
-                            return Ok(false);
-                        }
-                    };
-                    capture.writer.keep(path, prior);
-                    marks.insert(path.to_vec(), Mark::of(stat, kind));
+                        Kind::Other => plan.left_out(path),
+                    }
                     Ok(kind == Kind::Dir)
                 };
             let mut skip = |parent: &Path, name: &[u8], _: &[u8]| {
                 exclusions && Catalog::shipped().rebuildable(parent, at::name(name))
             };
-            walk(&root, root_fd, &[], &mut visit, &mut skip, &mut excluded)?;
+            walk(
+                &root,
+                root_fd
+                    .try_clone()
+                    .map_err(unavailable("cannot open a writable root"))?,
+                &[],
+                &mut visit,
+                &mut skip,
+                &mut excluded,
+            )?;
+            for path in &excluded {
+                plan.left_out(path);
+            }
+            plan.keep(&mut capture, root_fd.as_fd())?;
         }
         writer.publish()?;
         Ok(Snapshot {
@@ -232,18 +266,42 @@ impl Snapshot {
             }
         }
         let mut drop_blobs = Vec::new();
+        let mut dropped_trees = HashSet::new();
+        let mut kept_trees = HashSet::new();
+        let mut unchanged_in_trees = Vec::new();
         self.writer.retain(|kept| {
             let path = decode(&kept.path).unwrap_or_default();
             let keep = !unchanged.contains(&path);
-            if let (false, Prior::File { blob, .. }) = (keep, &kept.prior) {
-                drop_blobs.push(blob.clone());
+            if let Prior::File { blob, .. } = &kept.prior {
+                match (keep, trees::tree_of(blob)) {
+                    (true, Some(tree)) => {
+                        kept_trees.insert(tree.to_owned());
+                    }
+                    (false, Some(tree)) => {
+                        dropped_trees.insert(tree.to_owned());
+                        unchanged_in_trees.push(blob.clone());
+                    }
+                    (false, None) => drop_blobs.push(blob.clone()),
+                    (true, None) => {}
+                }
             }
             keep
         });
-        let drop_blobs: Vec<PathBuf> = drop_blobs
-            .iter()
-            .map(|blob| self.writer.blob_path(blob))
+        // A tree is removed whole, and only when no kept file is in it.
+        let drop_trees: Vec<PathBuf> = dropped_trees
+            .difference(&kept_trees)
+            .map(|tree| self.writer.blob_path(tree))
             .collect();
+        // A tree that stays holds its unchanged files too: they go, so the
+        // journal keeps no more than the record counts.
+        let drop_blobs: Vec<String> = drop_blobs
+            .into_iter()
+            .chain(unchanged_in_trees.into_iter().filter(|blob| {
+                trees::parse(blob)
+                    .is_some_and(|(tree, inner)| inner.is_some() && kept_trees.contains(tree))
+            }))
+            .collect();
+        let blobs_dir = self.writer.blobs_dir().to_path_buf();
         let mut created: Vec<&Vec<u8>> = now
             .keys()
             .filter(|path| {
@@ -259,12 +317,19 @@ impl Snapshot {
         }
         let Snapshot { writer, .. } = self;
         let gate = writer.restore_gate()?;
+        let session = writer.session_dir();
         let call = writer.commit()?;
         if call.is_some() {
             // No restore that planned from the full snapshot is still
             // applying it. Also make the replacement record durable before
-            // removing blobs that the old record would need after a crash.
-            remove_trimmed_blobs(&drop_blobs, |dir| std::fs::File::open(dir)?.sync_all());
+            // removing copies that the old record would need after a crash.
+            if remove_trimmed_blobs(&blobs_dir, &drop_blobs, |dir| {
+                std::fs::File::open(dir)?.sync_all()
+            }) {
+                for tree in drop_trees {
+                    trees::discard_dir(&tree, &session);
+                }
+            }
         }
         drop(gate);
         Ok(call)
@@ -365,22 +430,20 @@ fn walk(
 /// the old copies in that case; expiry can reclaim them with the call. The
 /// record's atomic logical replacement has already succeeded.
 fn remove_trimmed_blobs(
-    blobs: &[PathBuf],
+    blobs: &Path,
+    names: &[String],
     sync_record_dir: impl FnOnce(&Path) -> std::io::Result<()>,
-) {
-    let Some(dir) = blobs
-        .first()
-        .and_then(|blob| blob.parent())
-        .and_then(Path::parent)
-    else {
-        return;
+) -> bool {
+    let Some(dir) = blobs.parent() else {
+        return false;
     };
     if sync_record_dir(dir).is_err() {
-        return;
+        return false;
     }
-    for blob in blobs {
-        let _ = std::fs::remove_file(blob);
+    for name in names {
+        let _ = trees::prune_file(blobs, name);
     }
+    true
 }
 
 #[cfg(test)]

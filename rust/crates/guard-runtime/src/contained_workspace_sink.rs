@@ -205,6 +205,9 @@ pub(crate) struct Failure {
     /// Which refusal site raised it: a fixed identifier, never text from the call. Recorded on
     /// the failure event so the sites that share one reason code can be told apart.
     site: Option<&'static str>,
+    /// The fixed part of `message` when the rest is operating-system error
+    /// text, so one stop site keeps one digest whatever the error was.
+    fixed_part: Option<String>,
 }
 
 /// Two failures are the same when the agent is told the same thing; the site is a record only.
@@ -227,6 +230,7 @@ impl Failure {
             message: message.into(),
             exit_code,
             site: None,
+            fixed_part: None,
         }
     }
 
@@ -355,6 +359,7 @@ impl Authority<'_> {
                 .then(|| failure_record::NO_ANSWER.to_owned()),
             direct_defer: None,
             authority_elapsed_ms: u64::try_from(asked.elapsed().as_millis()).ok(),
+            message_digest: None,
         };
         answer
     }

@@ -4,6 +4,24 @@ use serde_json::{json, Map, Value};
 use crate::hook_direct::{lifecycle::PASSTHROUGH_PERMISSION_HARNESSES, pi};
 use crate::hook_payload_facts_op as facts;
 
+/// Older renderers omit the pending stamp. A recorded activity takes
+/// precedence even when a peer also claims the write is pending.
+fn outage_activity() -> Value {
+    let mut routes = Map::new();
+    for event in super::POST_ACTIVITY.iter().copied().chain(["*"]) {
+        let mut actions = Vec::new();
+        for recorded in [false, true] {
+            for pending in [None, Some(false), Some(true)] {
+                actions.push(
+                    !recorded && pending.unwrap_or_else(|| super::POST_ACTIVITY.contains(&event)),
+                );
+            }
+        }
+        routes.insert(event.to_owned(), json!(actions));
+    }
+    Value::Object(routes)
+}
+
 pub(super) fn project() -> Result<Value, String> {
     let prompt_aliases: Map<String, Value> = facts::PROMPT_EVENTS
         .iter()
@@ -58,12 +76,14 @@ pub(super) fn project() -> Result<Value, String> {
         "schema": "hol-guard.hook-offline-availability.v1",
         "event_fields": facts::CLI_EVENT_KEYS,
         "worker_routes": crate::hook_worker_route::delivery_plan(),
+        "pre_tool": crate::resident_hook_handoff::delivery_plan(),
         "worker_aliases": worker_aliases,
         "default_event": facts::runtime_event(&Map::new()),
         "wire_aliases": prompt_aliases,
         "passive": facts::PASSIVE_EVENTS,
         "passive_prefix": facts::PASSIVE_PREFIX,
         "activity": super::POST_ACTIVITY,
+        "outage_activity": outage_activity(),
         "reason": super::UNAVAILABLE_REASON,
         "codes": {
             "*": super::unavailable_code("unknown"),

@@ -418,9 +418,10 @@ pub(super) fn run_tracked(
 }
 
 fn not_started(error: &std::io::Error) -> Failure {
-    Failure::new(
+    Failure::at_site(
         SANDBOX_UNAVAILABLE,
-        format!("{}: {error}", box_start::LAUNCH_FAILED),
+        box_start::LAUNCH_FAILED.to_owned(),
+        error,
     )
 }
 

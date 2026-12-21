@@ -77,7 +77,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const selectedNetwork = statusUnavailable ? undefined : savedNetwork;
   function tabRef(value: string) {
     if (value === "context") return contextTab;
-    if (value === "swarm" && selectedNetwork) return focusNetworkName;
+    if (value === "swarm" && selectedNetwork && activeTab === value) return focusNetworkName;
     return undefined;
   }
   const defaultTab = routeNetworkId ? 'swarm' : props.enrollmentAgent !== undefined && route === '/clusters' ? 'agents' : 'activity';

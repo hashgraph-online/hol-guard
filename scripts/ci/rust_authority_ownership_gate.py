@@ -463,7 +463,10 @@ def _assert_containment_routed_by_resident() -> None:
         or 'Some("routed" | "kept")' not in handoff
         or '(true, true) => "exact_then_outage"' not in handoff
         or '(false, true) => "outage"' not in handoff
-        or 'if route in ("outage", "exact_then_outage"):' not in daemon
+        or '"exact_then_outage": ["exact", "outage"]' not in handoff
+        or '"outage": ["outage"]' not in handoff
+        or "steps = handoff_steps(route)" not in daemon
+        or 'if steps[-1] != "rendered":' not in daemon
         or "_EDGE_REWRITE_UNAVAILABLE" not in daemon
         or 'edge.get("containment_rewrite")' in daemon
     ):

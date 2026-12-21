@@ -8,6 +8,10 @@ from enum import Enum
 from .trust_models import TrustReport
 
 
+class RequiredScanEvidenceUnavailableError(RuntimeError):
+    """A required scan verdict is unavailable; do not project a completed scan."""
+
+
 class Severity(str, Enum):
     """Severity levels for actionable findings."""
 

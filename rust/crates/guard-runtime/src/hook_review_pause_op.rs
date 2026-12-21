@@ -129,6 +129,24 @@ pub(crate) fn delivery_plan() -> Value {
     }
     json!({
         "handoff": handoff::project(),
+        "failures": {
+            "binding": {
+                "reason": "HOL Guard could not bind this review to its native policy.",
+                "reason_code": "native_review_policy_binding_invalid"
+            },
+            "completion": {
+                "reason": "HOL Guard could not confirm the native approval completion.",
+                "reason_code": "native_review_reuse_completion_unavailable"
+            }
+        },
+        "steps": {
+            "saved_decision": ["saved"],
+            "custom_response": ["custom"],
+            "reuse": ["reuse"],
+            "containment": ["containment"],
+            "package_response": ["package", "queue"],
+            "queue": ["queue"]
+        },
         "reuse": reuse_delivery(),
         "fields": ["saved_decision", "custom_response", "containment_receipt_only", "package_response"],
         "rows": rows,

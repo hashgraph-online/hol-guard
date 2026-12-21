@@ -22,8 +22,13 @@ from codex_plugin_scanner.guard.extension_builder.listing import (
     validate_listing,
 )
 from codex_plugin_scanner.guard.runtime.extension_contribution import validate_contribution
-from codex_plugin_scanner.guard.runtime.extension_directory_operations import public_operations
 from codex_plugin_scanner.guard.runtime.mcp_server_contribution import validate_mcp_contribution
+
+# The exporter is both a direct script and an importable build helper.
+if __package__ or __name__ not in {"__main__", "export_extension_directory"}:
+    from scripts.extension_directory_operations import public_operations
+else:
+    from extension_directory_operations import public_operations
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_V1 = ROOT / "docs/guard/extensions/catalog.v1.json"

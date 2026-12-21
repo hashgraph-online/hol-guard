@@ -422,12 +422,14 @@ def test_mcp_list_reuses_a_small_enough_capture_after_a_report_size_refusal(
         captured.append(actual_input(source))
         return captured[-1]
 
-    def call(kind: str, args: Mapping[str, object], guard_home: Path | None = None) -> dict[str, object]:
+    def call(
+        kind: str, args: Mapping[str, object], guard_home: Path | None = None, **options: object
+    ) -> dict[str, object]:
         received.append((kind, args["items"]))
         try:
             if kind == "connector_mcp_report" and limit == "response":
                 raise authority.NativeRunnerAuthorityRefusalError("native_runner_authority_response_too_large")
-            return run_authority(kind, args, guard_home=guard_home)
+            return run_authority(kind, args, guard_home=guard_home, **options)
         except authority.NativeRunnerAuthorityRefusalError as error:
             refusals.append(str(error))
             raise

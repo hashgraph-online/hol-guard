@@ -74,7 +74,17 @@ pub(super) fn retire_clients_for_update(
                 }
                 return Err(retirement_failed("old_process_identity_unavailable"));
             }
-            Err(_) => return Err(retirement_failed("recent_process_identity_unavailable")),
+            Err(_) => {
+                // Closing a persistent stream can reap the owner before its
+                // heartbeat drops this fresh lease. Age alone cannot prove
+                // death; ask the kernel and bind the same record again under
+                // the directory lock before unlinking. Never terminate here.
+                if process_is_definitively_gone(record.process_id) != Ok(true) {
+                    return Err(retirement_failed("recent_process_identity_unavailable"));
+                }
+                remove_recent_dead_lease(&path, &private_root, &record)?;
+                continue;
+            }
         };
         if actual_start_marker != record.start_marker {
             let _ = record.identity.remove_if_same(&path);
@@ -109,6 +119,31 @@ pub(super) fn retire_clients_for_update(
             timeout,
         )?;
         let _ = record.identity.remove_if_same(&path);
+    }
+    Ok(())
+}
+
+/// The caller holds the lease directory lock and has already proved death.
+/// Re-read the exact content, confirm death again, and unlink using the
+/// *original* open file identity. A replacement with even identical contents
+/// is not the file the caller observed and cannot authorize removal.
+pub(super) fn remove_recent_dead_lease(
+    path: &Path,
+    private_root: &Path,
+    record: &super::record::LeaseRecord,
+) -> Result<(), String> {
+    let confirmed = match read_lease(path, private_root) {
+        Ok(confirmed) => confirmed,
+        Err(LeaseReadError::Missing) => return Ok(()),
+        Err(_) => return Err(retirement_failed("recent_dead_lease_changed")),
+    };
+    if confirmed.process_id != record.process_id
+        || confirmed.start_marker != record.start_marker
+        || !confirmed.digest.eq_ignore_ascii_case(&record.digest)
+        || process_is_definitively_gone(confirmed.process_id) != Ok(true)
+        || !record.identity.remove_if_same(path)
+    {
+        return Err(retirement_failed("recent_dead_lease_changed"));
     }
     Ok(())
 }
