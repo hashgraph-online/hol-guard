@@ -177,7 +177,15 @@ fn a_grant_saved_on_another_route_answers_this_agents_hook_review() {
         "a call that may be in the user's own browser"
     );
     // Once the harness declares a browser Playwright starts in its own profile, the call is
-    // routine and the other route's grant for this session and site answers it.
+    // routine and the other route's grant for this session and site answers it. A fresh store
+    // keeps the grant saved above out of the checks below.
+    let (path, connection) = local_store("site-grant-route-launched");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let call = Call {
+        payload: navigation("https://docs.example.test/guide/getting-started"),
+        home: home.clone(),
+        workspace: super::super::tests::workspace("site-grant-route-launched"),
+    };
     let state = json!({
         "mcpServers": {"playwright": {"command": "npx", "args": ["@playwright/mcp"]}}
     });
