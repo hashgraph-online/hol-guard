@@ -142,7 +142,7 @@ fn with_contained_entry_off_the_server_starts_as_it_did_before() {
     // is the server's own command, whatever the platform.
     let args = relay_args(&["--arg=--root"]);
     let launch = launch(&args, &[]);
-    assert_eq!(argv(&args, &launch), launch.argv);
+    assert_eq!(argv(&args, &launch), Ok(launch.argv.clone()));
 }
 
 fn scratch() -> tempfile::TempDir {
