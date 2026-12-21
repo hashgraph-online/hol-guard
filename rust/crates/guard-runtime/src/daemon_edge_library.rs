@@ -425,6 +425,7 @@ fn spawn_library(
     let evidence_origin = Arc::downgrade(&resident);
     thread::spawn(move || {
         let mut lines = BufReader::new(stdout);
+        let mut refused_evidence = false;
         loop {
             let mut line = Vec::new();
             let read = (&mut lines)
@@ -433,12 +434,26 @@ fn spawn_library(
             if !matches!(read, Ok(read) if read > 0 && line.last() == Some(&b'\n')) {
                 break;
             }
-            if evidence.take_frame(&line, &evidence_origin, evidence_timeout) {
-                continue;
+            match evidence.take_frame(&line, &evidence_origin, evidence_timeout) {
+                Ok(true) => continue,
+                Ok(false) => {}
+                Err(()) => {
+                    // A library writes the effect frames and its answer as
+                    // one contiguous batch. Keep admitted effects in order,
+                    // but never forward the affected verdict after refusal.
+                    refused_evidence = true;
+                    continue;
+                }
             }
             let Some(id) = answer_id(&line) else {
+                if refused_evidence {
+                    break;
+                }
                 continue;
             };
+            if std::mem::take(&mut refused_evidence) {
+                line = evidence::refusal_line(id);
+            }
             let waiter = answers
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)

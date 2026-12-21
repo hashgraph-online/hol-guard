@@ -145,20 +145,30 @@ def answer_line(guard_home: Path, request: bytes) -> bytes:
     if not effects:
         return line.encode("utf-8")
     frames: list[bytes] = []
+    refused_evidence = False
     for effect in effects:
         try:
-            frame = json.dumps({"hook_evidence": effect}, separators=(",", ":"), ensure_ascii=False, default=str)
+            frame = json.dumps(
+                {"hook_evidence": effect},
+                separators=(",", ":"),
+                ensure_ascii=False,
+                default=str,
+            )
             encoded = frame.encode("utf-8", errors="backslashreplace") + b"\n"
         except (TypeError, ValueError, RecursionError):
-            # Evidence encoding must not replace the already settled reply.
+            refused_evidence = True
             continue
         if len(encoded) <= _EVIDENCE_REQUEST_LIMIT_BYTES:
             frames.append(encoded)
-    frames.append(line.encode("utf-8"))
+        else:
+            refused_evidence = True
+    # Keep encodable effects in order, but never release a settled verdict
+    # whose owed evidence could not cross the frame boundary.
+    frames.append(_worker_failure_line(request, "evidence_not_admitted") if refused_evidence else line.encode("utf-8"))
     return b"".join(frames)
 
 
-def _worker_failure_line(request: bytes) -> bytes:
+def _worker_failure_line(request: bytes, message: str = "worker_failed") -> bytes:
     """Return a bounded answer when a resident worker raises unexpectedly."""
 
     try:
@@ -168,7 +178,7 @@ def _worker_failure_line(request: bytes) -> bytes:
     result: dict[str, object] = {
         "error": {
             "type": "LibraryWorkerError",
-            "message": "worker_failed",
+            "message": message,
             "kind": "library_worker",
         }
     }

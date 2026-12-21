@@ -61,21 +61,21 @@ impl Dispatch {
     }
 
     /// A settled decision still owes evidence after its HTTP caller gives up.
+    /// A rejected frame cannot authorize forwarding the paired hook reply.
     pub(super) fn take_frame(
         &self,
         line: &[u8],
         origin: &Weak<Resident>,
         fallback_timeout: Duration,
-    ) -> bool {
+    ) -> Result<bool, ()> {
         let Some(effect) = line.strip_prefix(FRAME_PREFIX) else {
-            return false;
+            return Ok(false);
         };
-        if let Some(effect) = effect.strip_suffix(b"}\n") {
-            if let Some((method, fields)) = pending::submission(effect) {
-                self.queue_call(method, fields, origin, fallback_timeout);
-            }
+        let effect = effect.strip_suffix(b"}\n").ok_or(())?;
+        if let Some((method, fields)) = pending::submission(effect)? {
+            self.queue_call(method, fields, origin, fallback_timeout)?;
         }
-        true
+        Ok(true)
     }
 
     fn queue_call(
@@ -84,12 +84,13 @@ impl Dispatch {
         effect: &[u8],
         origin: &Weak<Resident>,
         fallback_timeout: Duration,
-    ) {
+    ) -> Result<(), ()> {
         let size = CALL_PREFIX.len() + method.len() + effect.len() + 2;
         // Reserve space before copying a frame. A full queue never stalls
         // the answer reader or falls back inline and overtakes other work.
+        // Refuse the paired decision rather than silently losing its evidence.
         if size > MAX_CALL_BYTES {
-            return;
+            return Err(());
         }
         let room = self
             .bytes
@@ -108,11 +109,20 @@ impl Dispatch {
                 fallback_timeout,
             };
             if self.queue.try_send(submission).is_ok() {
-                return;
+                return Ok(());
             }
         }
         self.bytes.fetch_sub(size, Ordering::SeqCst);
+        Err(())
     }
+}
+
+/// No caller-visible authorization can be released if its evidence failed
+/// admission. The fixed error carries neither request text nor evidence data.
+pub(super) fn refusal_line(id: u64) -> Vec<u8> {
+    format!(
+        "{{\"id\":{id},\"error\":{{\"kind\":\"library_worker\",\"type\":\"LibraryWorkerError\",\"message\":\"evidence_not_admitted\"}}}}\n"
+    ).into_bytes()
 }
 
 // Both parts stay in the original queue slot. Never put a split item back
@@ -206,19 +216,23 @@ mod tests {
             r#"{"hook_evidence":{"edge":"pre","fields":{"receipt_recorded":true,"activity_recorded":false,"activity":null,"receipt":{}}}}"#,
             r#"{"hook_evidence":{"edge":"post","fields":{"payload":null,"receipt":null,"harness":"codex"}}}"#,
         ] {
-            assert!(dispatch.take_frame(
-                format!("{line}\n").as_bytes(),
-                &Weak::new(),
-                DISPATCH_TIMEOUT
-            ));
+            assert!(
+                dispatch.take_frame(
+                    format!("{line}\n").as_bytes(),
+                    &Weak::new(),
+                    DISPATCH_TIMEOUT
+                ) == Ok(true)
+            );
             assert_eq!(dispatch.bytes.load(Ordering::SeqCst), 0);
         }
         let pending = r#"{"hook_evidence":{"edge":"pre","fields":{"receipt_recorded":false,"activity_recorded":true,"activity":null,"receipt":{"decision_id":"pending"}}}}"#;
-        assert!(dispatch.take_frame(
-            format!("{pending}\n").as_bytes(),
-            &Weak::new(),
-            DISPATCH_TIMEOUT
-        ));
+        assert!(
+            dispatch.take_frame(
+                format!("{pending}\n").as_bytes(),
+                &Weak::new(),
+                DISPATCH_TIMEOUT
+            ) == Ok(true)
+        );
         let call = calls.try_recv().unwrap().body;
         assert_eq!(dispatch.bytes.load(Ordering::SeqCst), call.len());
         let envelope: serde_json::Value =
@@ -335,6 +349,95 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn full_queue_refuses_only_the_paired_library_reply() {
+        use std::process::Command;
+
+        let (queue, calls) = mpsc::sync_channel(1);
+        let dispatch = Dispatch {
+            queue,
+            bytes: Arc::default(),
+        };
+        let pending = br#"{"hook_evidence":{"method":"submit_hook_edge_evidence","fields":{"receipt":{"decision_id":"first"}}}}
+"#;
+        assert_eq!(
+            dispatch.take_frame(pending, &Weak::new(), DISPATCH_TIMEOUT),
+            Ok(true)
+        );
+        let size = dispatch.bytes.load(Ordering::SeqCst);
+        let script = r#"
+            read -r line
+            printf '%s\n' '{"hook_evidence":{"method":"submit_hook_edge_evidence","fields":{"receipt":{"decision_id":"unadmitted"}}}}'
+            printf '%s\n' '{"id":1,"ok":{"policy_action":"allow"}}'
+            read -r line
+            printf '%s\n' '{"id":2,"ok":"unrelated"}'
+        "#;
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", script]);
+        super::super::isolate_group(&mut command);
+        let resident = super::super::spawn_library(
+            command,
+            dispatch.clone(),
+            DISPATCH_TIMEOUT,
+            1,
+            |_, _| true,
+            || {},
+        )
+        .unwrap();
+        let call = || super::super::call_body("hook.review", &serde_json::json!({})).unwrap();
+        let wait = Duration::from_secs(5);
+        let first = resident
+            .enqueue(1, call(), Instant::now() + wait)
+            .unwrap()
+            .recv_timeout(wait)
+            .unwrap();
+        let answer: serde_json::Value = serde_json::from_slice(&first).unwrap();
+        assert_eq!(answer["id"], 1);
+        assert_eq!(answer["error"]["message"], "evidence_not_admitted");
+        assert!(answer.get("ok").is_none());
+        assert!(matches!(
+            super::super::decode(&first),
+            Err(super::super::CallError::Raised(_))
+        ));
+        let unrelated = resident
+            .enqueue(2, call(), Instant::now() + wait)
+            .unwrap()
+            .recv_timeout(wait)
+            .unwrap();
+        assert_eq!(
+            super::super::decode(&unrelated),
+            Ok(serde_json::json!("unrelated"))
+        );
+        resident.stop();
+        assert_eq!(dispatch.bytes.load(Ordering::SeqCst), size);
+        let admitted = calls.try_recv().unwrap();
+        assert!(String::from_utf8(admitted.body).unwrap().contains("first"));
+        assert!(calls.try_recv().is_err());
+    }
+
+    #[test]
+    fn disconnected_or_oversized_frames_report_refusal_without_charging_bytes() {
+        let (queue, calls) = mpsc::sync_channel(1);
+        let dispatch = Dispatch {
+            queue,
+            bytes: Arc::default(),
+        };
+        drop(calls);
+        let frame = br#"{"hook_evidence":{"method":"submit_hook_edge_evidence","fields":{}}}
+"#;
+        assert_eq!(
+            dispatch.take_frame(frame, &Weak::new(), DISPATCH_TIMEOUT),
+            Err(())
+        );
+        let large = vec![b'x'; MAX_CALL_BYTES];
+        assert_eq!(
+            dispatch.queue_call(b"", &large, &Weak::new(), DISPATCH_TIMEOUT),
+            Err(())
+        );
+        assert_eq!(dispatch.bytes.load(Ordering::SeqCst), 0);
+    }
+
     #[test]
     fn forwards_a_pair_that_needs_the_writers_split_submission() {
         let (queue, calls) = mpsc::sync_channel(1);
@@ -346,7 +449,10 @@ mod tests {
         let frame = format!(
             "{{\"hook_evidence\":{{\"method\":\"submit_post_tool_edge_evidence\",\"fields\":{{\"receipt\":{{\"data\":\"{part}\"}},\"payload\":{{\"data\":\"{part}\"}}}}}}}}\n"
         );
-        assert!(dispatch.take_frame(frame.as_bytes(), &Weak::new(), DISPATCH_TIMEOUT));
+        assert_eq!(
+            dispatch.take_frame(frame.as_bytes(), &Weak::new(), DISPATCH_TIMEOUT),
+            Ok(true)
+        );
         let call = calls.try_recv().unwrap().body;
         assert!(call.starts_with(CALL_PREFIX));
         assert!(call.len() > crate::hook_evidence_writer_op::MAX_REQUEST_BYTES);
