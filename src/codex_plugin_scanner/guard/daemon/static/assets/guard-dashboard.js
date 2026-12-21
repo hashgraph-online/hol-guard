@@ -34084,6 +34084,22 @@ function harnessRow(value) {
     reissueRoundTrips: count$2(row.reissueRoundTrips ?? 0, "re-issues")
   };
 }
+function rungSide(value, label) {
+  const side = record$5(value, label);
+  return {
+    toolCalls: count$2(side.toolCalls, `${label} tool calls`),
+    asks: count$2(side.asks, `${label} asks`),
+    asksPerThousandToolCalls: rate(side.asksPerThousandToolCalls, `${label} ask rate`)
+  };
+}
+function byRung(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const split2 = value;
+  return {
+    sandboxOff: rungSide(split2.sandboxOff, "sandbox-off"),
+    sandboxOn: rungSide(split2.sandboxOn, "sandbox-on")
+  };
+}
 function normalizeFrictionMetrics(value) {
   const body = record$5(value, "payload");
   if (body.schema !== "guard-friction-metrics.v1" || body.status !== "ok") {
@@ -34105,6 +34121,7 @@ function normalizeFrictionMetrics(value) {
     asksPerThousandToolCalls: rate(summary.asksPerThousandToolCalls, "ask rate"),
     reissueRoundTrips: count$2(summary.reissueRoundTrips ?? 0, "re-issues"),
     harnesses: rows.slice(0, MAX_HARNESS_ROWS).map(harnessRow).filter((row) => row !== null),
+    byRung: byRung(inWindow.byRung),
     containedRuns: {
       finished: count$2(contained.finished, "finished runs"),
       p50Ms: rate(duration.p50, "p50"),
@@ -34142,6 +34159,21 @@ function windowText(days) {
 }
 function rateText(rate2) {
   return rate2 === null ? "n/a" : rate2.toLocaleString(void 0, { maximumFractionDigits: 1 });
+}
+function SandboxSplit(props) {
+  const sides = [
+    { label: "Sandbox off", side: props.split.sandboxOff },
+    { label: "Sandbox on", side: props.split.sandboxOn }
+  ];
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid gap-4 sm:grid-cols-2", children: sides.map(({ label, side }) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+    Metric,
+    {
+      label: `Asks per 1,000 tool calls, ${label.toLowerCase()}`,
+      value: rateText(side.asksPerThousandToolCalls),
+      detail: `${side.asks.toLocaleString()} asks over ${side.toolCalls.toLocaleString()} tool calls`
+    },
+    label
+  )) });
 }
 function HarnessTable(props) {
   const rows = props.metrics.harnesses.filter((row) => props.harness === null || row.harness === props.harness);
@@ -34239,6 +34271,7 @@ function FrictionMetricsPanel(props) {
           }
         )
       ] }),
+      metrics.byRung ? /* @__PURE__ */ jsxRuntimeExports.jsx(SandboxSplit, { split: metrics.byRung }) : null,
       /* @__PURE__ */ jsxRuntimeExports.jsx(HarnessTable, { metrics, harness: props.harness ?? null })
     ] }) : null
   ] });
