@@ -87,6 +87,17 @@ hol-guard metrics --until 2026-12-13 --exclude-harness example-rig
 - **Ask families:** unproven command, package policy, secret-name screen, file tool review,
   persistence, Git context, sandbox cannot run, unreviewed MCP tool, other. Families are matched on
   Guard's own review summary text, so they are good for proportions, not exact counts.
+- **Ask classes:** every ask sorted into the reasons a sandboxed session may ask, plus the one
+  that means Guard asked when it should not have: `protected_object_stop` (a stop a protection
+  case depends on), `held_crossing` (a package install, a network client or privilege the box
+  cannot run), `folder_grant` (a folder grant offered after a denial), `user_rule` (a rule the
+  user or an administrator wrote) and `defect` (everything else; in a sandboxed session each one
+  is a bug, outside one it is the ordinary review of a command Guard could not prove). Classes
+  come from the same summary wording as the families, so they work on rows written before the
+  report existed. A file-tool review counts as a protected-object stop, which can only overstate
+  that class. Each harness row also carries `protectedObjectAsks` and
+  `protectedObjectAsksPerThousandToolCalls`: if protected-object stops alone hold a harness above
+  one ask per 1,000 tool calls, the number is reported and nothing is loosened to bring it down.
 
 A rate is `null` in JSON, and `n/a` in the table, when the window has no tool calls.
 

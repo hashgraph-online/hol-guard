@@ -17,6 +17,8 @@ use serde_json::{json, Value};
 
 #[path = "friction_metrics_broker.rs"]
 mod broker;
+#[path = "friction_metrics_classes.rs"]
+mod classes;
 #[path = "friction_metrics_health.rs"]
 mod health;
 #[path = "friction_metrics_query.rs"]
@@ -271,6 +273,11 @@ fn report(counts: &query::Counts, window: &Window, exclude: &[String]) -> Value 
             "containmentReceipts": row.containment_receipts,
             "reissueRoundTrips": reissues,
             "excludedFromSummary": excluded,
+            "protectedObjectAsks": row.protected_asks,
+            "protectedObjectAsksPerThousandToolCalls": per_thousand(
+                row.protected_asks,
+                row.tool_calls,
+            ),
         }));
     }
     let all = &counts.all_time;
@@ -278,6 +285,11 @@ fn report(counts: &query::Counts, window: &Window, exclude: &[String]) -> Value 
         .families
         .iter()
         .map(|(family, asks)| json!({"family": family, "asks": asks}))
+        .collect();
+    let classes: Vec<Value> = counts
+        .classes
+        .iter()
+        .map(|(class, asks)| json!({"class": class, "asks": asks}))
         .collect();
     let retained = &counts.retained;
     // Covered only when every table still holds a row from before the window
@@ -363,6 +375,7 @@ fn report(counts: &query::Counts, window: &Window, exclude: &[String]) -> Value 
                 },
             },
             "askFamilies": families,
+            "askClasses": classes,
         },
     })
 }
@@ -483,6 +496,14 @@ Box-induced failures: {} of {} runs with captured denials (rate {})\n",
     }
     if !win["brokerRequests"].is_null() {
         text.push_str(&broker::render(&win["brokerRequests"]));
+    }
+    text.push_str("\nAsk classes:\n");
+    for row in win["askClasses"].as_array().into_iter().flatten() {
+        text.push_str(&format!(
+            "  {:<24} {}\n",
+            row["class"].as_str().unwrap_or(""),
+            row["asks"]
+        ));
     }
     text.push_str("\nAsk families:\n");
     for row in win["askFamilies"].as_array().into_iter().flatten() {
