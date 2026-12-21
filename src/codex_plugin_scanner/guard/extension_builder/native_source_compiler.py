@@ -424,7 +424,7 @@ def run_source_compiler(
     fetch: Callable[[dict[str, object]], bytes] | None = None,
 ) -> dict[str, object]:
     """Run one native source-compiler operation using bounded JSON stdin."""
-    operations = {"compile", "validate", "check", "test", "compare"}
+    operations = {"compile", "validate", "check", "test", "compare", "authoring-kit-projection"}
     operations.update({"schema", "descriptor-schema", "authoring-admission", "bundle-metadata", "bundle-compatibility"})
     if subcommand not in operations:
         raise NativeSourceCompilerError("unsupported source compiler subcommand")

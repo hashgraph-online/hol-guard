@@ -6,7 +6,8 @@
 //! conformance. The gate lives in the Guard home
 //! (`guard_command::contained_entry`), where the hook and the sink both read
 //! it. This module only edits that file.
-//! `hol-guard sandbox mode` is handed to `sandbox_mode_cli`.
+//! `hol-guard sandbox mode` is handed to `sandbox_mode_cli`, and `sandbox on`,
+//! `off` and `status` to `sandbox_switch_cli`.
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -56,6 +57,9 @@ pub(crate) fn run(argv: &[String]) -> i32 {
     #[cfg(unix)]
     if let Some(forwarded) = envelope_arguments(argv) {
         return crate::contained_workspace_sink::run_envelope(&forwarded);
+    }
+    if crate::sandbox_switch_cli::is_switch(argv) {
+        return crate::sandbox_switch_cli::run(argv);
     }
     if let Some(index) = subcommand_index(argv).filter(|&index| argv[index] == "mode") {
         let mut rest = argv.to_vec();

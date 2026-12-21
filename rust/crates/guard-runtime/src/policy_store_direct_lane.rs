@@ -34,12 +34,10 @@ use zeroize::Zeroizing;
 
 #[path = "policy_store_direct_lane_ack.rs"]
 mod ack;
-use ack::{
-    live_publisher_ack, DirectLaneAckV1, DIRECT_LANE_ACK_MAX_LEASE_MS, DIRECT_LANE_ACK_SCHEMA,
-};
+use ack::{live_publisher_ack, DirectLaneAckV1, DIRECT_LANE_ACK_MAX_LEASE_MS};
 pub(crate) use ack::{
     windows_ack_owner, DIRECT_LANE_ACK_DIRECTORY, DIRECT_LANE_ACK_FILE_NAME,
-    DIRECT_LANE_ACK_MAX_BYTES,
+    DIRECT_LANE_ACK_MAX_BYTES, DIRECT_LANE_ACK_SCHEMA,
 };
 
 /// What one store has settled about the publisher's ACK.

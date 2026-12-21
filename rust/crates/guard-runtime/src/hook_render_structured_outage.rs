@@ -2,6 +2,65 @@ use crate::policy_store::PolicySnapshotStore;
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
+pub(super) fn workspace(params: &Map<String, Value>) -> Result<Option<&Path>, &'static str> {
+    params
+        .get("workspace")
+        .map(|value| {
+            value
+                .as_str()
+                .map(Path::new)
+                .filter(|path| path.is_absolute())
+                .ok_or("native_hook_render_invalid")
+        })
+        .transpose()
+}
+
+pub(super) fn worker_failure(
+    harness: &str,
+    params: &Map<String, Value>,
+    store: Option<&PolicySnapshotStore>,
+) -> Result<Map<String, Value>, &'static str> {
+    let event = params
+        .get("event_name")
+        .and_then(Value::as_str)
+        .ok_or("native_hook_render_invalid")?;
+    let mut response = guard_command::hook_responses::fail_closed::response(
+        harness,
+        event,
+        "HOL Guard could not complete the native hook decision safely.",
+        "native_hook_worker_exception",
+        None,
+    )
+    .map_err(|_| "native_hook_render_invalid")?;
+    // Without a binding or a workspace-aware config check, absence of a
+    // managed policy alone cannot clear the destination restriction.
+    let outage = unavailable_event(harness, event, store, workspace(params)?)
+        .unwrap_or_else(|| crate::hook_direct::pi::outage_overlay(harness, event, None));
+    response.extend(outage);
+    Ok(response)
+}
+
+pub(super) fn unavailable_event(
+    harness: &str,
+    event: &str,
+    store: Option<&PolicySnapshotStore>,
+    workspace: Option<&Path>,
+) -> Option<Map<String, Value>> {
+    if let Some(outage) = bound(harness, event, store) {
+        return Some(outage);
+    }
+    let workspace = workspace?;
+    let store = store?;
+    if !crate::hook_direct::pi::structured_mediation(harness, event) {
+        return Some(Map::new());
+    }
+    let mut projection = render(harness, event, None, Some(store), Some(workspace));
+    match projection["response"].take() {
+        Value::Object(outage) => Some(outage),
+        _ => None,
+    }
+}
+
 pub(super) fn bound(
     harness: &str,
     event: &str,

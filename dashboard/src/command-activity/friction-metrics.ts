@@ -9,6 +9,19 @@ export interface FrictionHarnessRow {
   reissueRoundTrips: number;
 }
 
+/** Calls and asks on one side of the sandbox switch. */
+export interface FrictionRungSide {
+  toolCalls: number;
+  asks: number;
+  asksPerThousandToolCalls: number | null;
+}
+
+/** The two numbers the sandbox switch is judged by: rung 0 against any higher rung. */
+export interface FrictionByRung {
+  sandboxOff: FrictionRungSide;
+  sandboxOn: FrictionRungSide;
+}
+
 /** The parts of `hol-guard metrics --json` the dashboard shows. */
 export interface FrictionMetrics {
   days: number;
@@ -18,6 +31,7 @@ export interface FrictionMetrics {
   asksPerThousandToolCalls: number | null;
   reissueRoundTrips: number;
   harnesses: FrictionHarnessRow[];
+  byRung: FrictionByRung | null;
   containedRuns: {
     finished: number;
     p50Ms: number | null;
@@ -66,6 +80,25 @@ function harnessRow(value: unknown): FrictionHarnessRow | null {
   };
 }
 
+function rungSide(value: unknown, label: string): FrictionRungSide {
+  const side = record(value, label);
+  return {
+    toolCalls: count(side.toolCalls, `${label} tool calls`),
+    asks: count(side.asks, `${label} asks`),
+    asksPerThousandToolCalls: rate(side.asksPerThousandToolCalls, `${label} ask rate`),
+  };
+}
+
+/** Null when the daemon is older than the split or could not read the timeline. */
+function byRung(value: unknown): FrictionByRung | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const split = value as Record<string, unknown>;
+  return {
+    sandboxOff: rungSide(split.sandboxOff, "sandbox-off"),
+    sandboxOn: rungSide(split.sandboxOn, "sandbox-on"),
+  };
+}
+
 /** Keeps only the aggregate counts the panel renders; anything else is dropped. */
 export function normalizeFrictionMetrics(value: unknown): FrictionMetrics {
   const body = record(value, "payload");
@@ -91,6 +124,7 @@ export function normalizeFrictionMetrics(value: unknown): FrictionMetrics {
       .slice(0, MAX_HARNESS_ROWS)
       .map(harnessRow)
       .filter((row): row is FrictionHarnessRow => row !== null),
+    byRung: byRung(inWindow.byRung),
     containedRuns: {
       finished: count(contained.finished, "finished runs"),
       p50Ms: rate(duration.p50, "p50"),

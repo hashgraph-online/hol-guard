@@ -143,7 +143,7 @@ def test_unavailable_native_prefers_the_rust_event_document(monkeypatch: pytest.
     assert response == {"decision": "allow"}
 
 
-def test_unavailable_native_requires_a_rust_document_when_renderers_are_down(
+def test_unavailable_native_uses_the_fixed_deny_when_renderers_are_down(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
@@ -162,17 +162,18 @@ def test_unavailable_native_requires_a_rust_document_when_renderers_are_down(
 
     monkeypatch.setattr(evidence, "standalone_unavailable_event", unavailable_standalone)
     host = SimpleNamespace(metrics=SimpleNamespace(record_route=lambda _route: None), activity_writer=None)
-    with pytest.raises(RuntimeError, match="native_hook_unavailable_event_render_failed"):
-        evidence._record_unavailable_native(
-            cast(Any, host),
-            {"hook_event_name": "PreToolUse", "tool_name": "Bash"},
-            harness="codex",
-            event_name="PreToolUse",
-            reason_code="native_policy_update_pending",
-            reason="Policy update is still being applied.",
-            guard_home=tmp_path,
-        )
+    response = evidence._record_unavailable_native(
+        cast(Any, host),
+        {"hook_event_name": "PreToolUse", "tool_name": "Bash"},
+        harness="codex",
+        event_name="PreToolUse",
+        reason_code="native_policy_update_pending",
+        reason="Policy update is still being applied.",
+        guard_home=tmp_path,
+    )
     assert called is True
+    assert response["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert response["reason_code"] == "native_policy_update_pending"
 
 
 def test_unavailable_native_uses_standalone_rust_document_when_resident_is_down(
@@ -180,13 +181,24 @@ def test_unavailable_native_uses_standalone_rust_document_when_resident_is_down(
 ) -> None:
     from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
 
-    monkeypatch.setattr(evidence, "native_unavailable_event_response", lambda *_a, **_k: None)
+    def lost_resident_reply(*_args: object, **kwargs: object) -> None:
+        assert kwargs["record_pre_tool_activity"] is False
+        assert kwargs["record_post_tool_activity"] is False
+
+    monkeypatch.setattr(evidence, "native_unavailable_event_response", lost_resident_reply)
     monkeypatch.setattr(
         evidence,
         "standalone_unavailable_event",
         lambda *_a, **_k: {"event_name": "PreToolUse", "response": {"decision": "deny"}},
     )
-    host = SimpleNamespace(metrics=SimpleNamespace(record_route=lambda _route: None), activity_writer=None)
+    handoffs: list[dict[str, object]] = []
+    host = SimpleNamespace(
+        metrics=SimpleNamespace(record_route=lambda _route: None),
+        activity_writer=SimpleNamespace(
+            submit_pre_tool_activity=lambda **_: pytest.fail("outage evidence bypassed the edge writer"),
+            submit_hook_edge_evidence=lambda **fields: handoffs.append(fields),
+        ),
+    )
     response = evidence._record_unavailable_native(
         cast(Any, host),
         {"hook_event_name": "PreToolUse", "tool_name": "Bash"},
@@ -196,6 +208,10 @@ def test_unavailable_native_uses_standalone_rust_document_when_resident_is_down(
         guard_home=tmp_path,
     )
     assert response == {"decision": "deny"}
+    assert len(handoffs) == 1
+    activity = cast("dict[str, object]", handoffs[0]["activity"])
+    assert activity["response"] == response
+    assert activity["settled"] is False
 
 
 @pytest.mark.parametrize("native_reason", [False, True])

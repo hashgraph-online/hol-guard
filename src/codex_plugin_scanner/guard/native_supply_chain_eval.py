@@ -483,10 +483,13 @@ def _review_settlement(value: object, decision: str) -> tuple[str, str | None]:
 
     if isinstance(value, dict) and isinstance(action := value.get("action"), str):
         reason = value.get("reason")
-        if action in {"block", "guide"} and isinstance(reason, str) and reason:
+        if action == "block" and isinstance(reason, str) and reason.strip():
             return (action, reason)
-        if action in {"allow", "review"} and "reason" in value and reason is None:
-            return (action, None)
+        if decision != "block":
+            if action == "guide" and isinstance(reason, str) and reason:
+                return (action, reason)
+            if action in {"allow", "review"} and "reason" in value and reason is None:
+                return (action, None)
     return ("block", "HOL Guard blocked this package install.") if decision == "block" else ("review", None)
 
 
