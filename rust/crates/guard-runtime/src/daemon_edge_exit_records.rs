@@ -90,35 +90,78 @@ fn panic_location(file: &str, line: u32) -> String {
     format!("{name}:{line}")
 }
 
-/// The library frames evidence before the HTTP reply. Its dispatch thread
-/// must hand those frames to the resident before the daemon disappears.
-/// Never wait on the request path or indefinitely on an unavailable writer.
+// Reserve time for the exit journal and process teardown inside the
+// management caller's default signal wait. A particular caller may have a
+// shorter deadline; the drain is only a bounded best-effort observation.
+const TEARDOWN_RESERVE: Duration = Duration::from_millis(250);
+
+fn drain_deadline() -> Instant {
+    Instant::now()
+        + crate::daemon_manage::RETIRE_SIGNAL_GRACE.saturating_sub(TEARDOWN_RESERVE)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum DrainObservation {
+    NoPendingObserved,
+    PendingAtDeadline,
+}
+
+fn observe_drain(deadline: Instant, pending: impl Fn() -> bool) -> DrainObservation {
+    loop {
+        if !pending() {
+            return DrainObservation::NoPendingObserved;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return DrainObservation::PendingAtDeadline;
+        }
+        std::thread::sleep(remaining.min(Duration::from_millis(5)));
+    }
+}
+
+// NoPendingObserved is not a durable acknowledgement: this process only
+// observes currently admitted connections and currently enqueued frames.
+fn observe_settled(reads: &NativeReads, deadline: Instant) -> DrainObservation {
+    observe_drain(deadline, || reads.evidence_drain_pending())
+}
+
+/// Permanent shutdown: stop admitting connections and give existing work a
+/// bounded chance to cross the evidence transport. No durability claim.
 pub(super) fn drain_settled(reads: &NativeReads) {
+    let deadline = drain_deadline();
     reads.close_intake();
-    // Leave time for process teardown within retire_pid's one-second grace.
-    // A connection can enqueue its final frame until it releases its slot.
-    let deadline = Instant::now() + Duration::from_millis(750);
-    while Instant::now() < deadline
-        && (reads.active_connections() != 0
-            || reads
-                .config()
-                .is_some_and(|config| super::super::library::has_pending_evidence(&config)))
-    {
-        std::thread::sleep(Duration::from_millis(5));
+    let _ = observe_settled(reads, deadline);
+}
+
+/// Query the inherited/current disposition without changing it. A process
+/// that ignores SIGTERM (or whose disposition cannot be read) must not have
+/// its still-serving hook intake permanently closed by this watcher.
+#[cfg(unix)]
+fn default_term_disposition() -> bool {
+    let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+    // SAFETY: null new action queries the process disposition without mutation.
+    // The zeroed old-action storage remains valid even if the query fails.
+    unsafe {
+        libc::sigaction(libc::SIGTERM, std::ptr::null(), &mut action) == 0
+            && action.sa_sigaction == libc::SIG_DFL
     }
 }
 
 /// Records `exiting` with reason `signal_term` when SIGTERM arrives, then
 /// lets the signal end the process as it always did.
 ///
-/// SIGTERM is blocked on the calling thread, which every thread spawned after
-/// it inherits, and one watcher thread waits for it. Call this before the
-/// daemon starts any thread. Child processes do not inherit the block: the
-/// standard library clears the signal mask of every process it spawns.
+/// If SIGTERM has its default disposition, it is blocked on the calling
+/// thread, which every thread spawned after it inherits, and one watcher
+/// waits for it. Call this before the daemon starts any thread. Child
+/// processes do not inherit the block: the standard library clears the
+/// signal mask of every process it spawns.
 #[cfg(unix)]
 pub(super) fn record_termination(home: PathBuf, reads: Arc<NativeReads>) {
     use nix::sys::signal::{raise, SigSet, Signal};
 
+    if !default_term_disposition() {
+        return;
+    }
     let mut watched = SigSet::empty();
     watched.add(Signal::SIGTERM);
     if watched.thread_block().is_err() {
@@ -131,16 +174,22 @@ pub(super) fn record_termination(home: PathBuf, reads: Arc<NativeReads>) {
                 std::thread::sleep(std::time::Duration::from_millis(50));
                 continue;
             };
-            exiting(&home, "signal_term");
-            drain_settled(&reads);
-            // The denial collector's log stream would outlive the resident.
-            crate::contained_denial_collector::stop();
-            // Delivered to this thread with it unblocked, the signal takes
-            // its default action and ends the process. Should the launcher
-            // have left it ignored, it is ignored again, and the watch resumes.
+            if default_term_disposition() {
+                let deadline = drain_deadline();
+                reads.close_signal_intake();
+                exiting(&home, "signal_term");
+                let _ = observe_settled(&reads, deadline);
+                // The denial collector's log stream would outlive the resident.
+                crate::contained_denial_collector::stop();
+            }
+            // Preserve the signal's actual disposition, including a handler
+            // or ignored signal installed after the watcher started.
             let _ = watched.thread_unblock();
             let _ = raise(signal);
             let _ = watched.thread_block();
+            // If raise returned, the process did not terminate. Release only
+            // the signal watcher's intake bit, never another shutdown's bit.
+            reads.reopen_signal_intake();
         });
     if spawned.is_err() {
         let _ = watched.thread_unblock();
@@ -165,6 +214,78 @@ mod tests {
         drain_settled(&reads);
         assert_eq!(reads.active_connections(), 0);
         assert!(!reads.begin_connection());
+    }
+
+    #[test]
+    fn drain_observation_distinguishes_pending_at_the_bound() {
+        let now = Instant::now();
+        assert_eq!(
+            observe_drain(now, || false),
+            DrainObservation::NoPendingObserved
+        );
+        assert_eq!(
+            observe_drain(now, || true),
+            DrainObservation::PendingAtDeadline
+        );
+        assert_eq!(
+            crate::daemon_manage::RETIRE_SIGNAL_GRACE.saturating_sub(TEARDOWN_RESERVE),
+            Duration::from_millis(750)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn returning_signal_reopens_only_its_own_intake() {
+        let reads = NativeReads::new(None);
+        assert!(reads.begin_connection());
+        reads.close_signal_intake();
+        assert!(!reads.begin_connection());
+        reads.reopen_signal_intake();
+        assert!(reads.begin_connection());
+        assert_eq!(reads.active_connections(), 2);
+        reads.close_signal_intake();
+        reads.close_intake();
+        reads.reopen_signal_intake();
+        assert!(!reads.begin_connection());
+        reads.end_connection();
+        reads.end_connection();
+        assert_eq!(reads.active_connections(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn inherited_ignored_sigterm_keeps_intake_open() {
+        const CHILD: &str = "HOL_GUARD_TEST_IGNORED_SIGTERM_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            // This test runs in an isolated test process, never changing the
+            // signal disposition of the parent or other tests.
+            // SAFETY: this isolated process only changes its own disposition.
+            let previous = unsafe { libc::signal(libc::SIGTERM, libc::SIG_IGN) };
+            assert_ne!(previous, libc::SIG_ERR);
+            assert!(!default_term_disposition());
+            let home = tempfile::tempdir().unwrap();
+            let reads = Arc::new(NativeReads::new(None));
+            record_termination(home.path().to_path_buf(), Arc::clone(&reads));
+            // SAFETY: this signal targets the isolated child test itself.
+            let sent = unsafe { libc::kill(libc::getpid(), libc::SIGTERM) };
+            assert_eq!(sent, 0);
+            assert!(reads.begin_connection());
+            reads.end_connection();
+            assert!(!reads.intake_closed());
+            println!("ignored-sigterm-child-confirmed");
+            return;
+        }
+        let test = format!(
+            "{}::inherited_ignored_sigterm_keeps_intake_open",
+            module_path!().split_once("::").unwrap().1
+        );
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &test, "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains("ignored-sigterm-child-confirmed"));
     }
 
     #[test]

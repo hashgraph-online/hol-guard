@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import signal
 import subprocess
 import tempfile
 import threading
@@ -126,6 +127,7 @@ class NativeGuardDaemon:
         self.pid = 0
         self._process: subprocess.Popen[bytes] | None = None
         self._log: IO[bytes] | None = None
+        self.requested_stop_completed = False
 
     @property
     def auth_token(self) -> str:
@@ -145,6 +147,7 @@ class NativeGuardDaemon:
 
         if self._process is not None:
             return
+        self.requested_stop_completed = False
         guard_home = self.store.guard_home
         config = launch_configuration(guard_home, self.port, user_home=self.home_dir)
         config["workers"] = self.workers
@@ -254,6 +257,8 @@ class NativeGuardDaemon:
         if process is None:
             return
         self._process = None
+        self.requested_stop_completed = False
+        was_running = process.poll() is None
         if process.stdin is not None:
             process.stdin.close()
         if os.name != "nt":
@@ -261,10 +266,16 @@ class NativeGuardDaemon:
             # stop` stops it.
             process.terminate()
         try:
-            process.wait(timeout=5)
+            returncode = process.wait(timeout=5)
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait(timeout=5)
+        else:
+            # Cleanup is still useful after an unexpected exit or forced kill,
+            # but neither is evidence that the requested stop finished normally.
+            # On POSIX the production watcher journals and re-raises SIGTERM.
+            expected = 0 if os.name == "nt" else -signal.SIGTERM
+            self.requested_stop_completed = was_running and returncode == expected
         if process.stdout is not None:
             process.stdout.close()
         log = self._log

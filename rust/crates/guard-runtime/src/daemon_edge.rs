@@ -146,7 +146,7 @@ fn serve(
             }
         };
         if !slots.try_acquire() {
-            reject_overloaded(client, stalled_write);
+            reject_at_capacity(client, stalled_write, &native_reads);
             continue;
         }
         let relay_slots = Arc::clone(&slots);
@@ -155,17 +155,36 @@ fn serve(
             .name("daemon-edge-conn".into())
             .stack_size(CONNECTION_THREAD_STACK)
             .spawn(move || {
-                if connection_reads.begin_connection() {
-                    serve_connection(client, stalled_write, &connection_reads);
-                    connection_reads.end_connection();
-                } else {
-                    reject_overloaded(client, stalled_write);
-                }
+                serve_admitted_connection(client, stalled_write, &connection_reads);
                 relay_slots.release();
             });
         if spawned.is_err() {
             slots.release();
         }
+    }
+}
+
+/// A retired process must not publish an HTTP answer for work it did not
+/// admit. A closed connection follows the hook transport's existing recovery
+/// path, unlike a capacity refusal from a live daemon.
+fn reject_retiring(client: TcpStream) {
+    let _ = client.shutdown(Shutdown::Both);
+}
+
+fn reject_at_capacity(client: TcpStream, stalled_write: Duration, reads: &NativeReads) {
+    if reads.intake_closed() {
+        reject_retiring(client);
+    } else {
+        reject_overloaded(client, stalled_write);
+    }
+}
+
+fn serve_admitted_connection(client: TcpStream, stalled_write: Duration, reads: &NativeReads) {
+    if reads.begin_connection() {
+        serve_connection(client, stalled_write, reads);
+        reads.end_connection();
+    } else {
+        reject_retiring(client);
     }
 }
 
@@ -255,6 +274,51 @@ mod tests {
         assert!(!slots.try_acquire());
         slots.release();
         assert!(slots.try_acquire());
+    }
+
+    fn connected_pair() -> (TcpStream, TcpStream) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        client.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let (server, _) = listener.accept().unwrap();
+        (client, server)
+    }
+
+    #[test]
+    fn retirement_refuses_connections_without_an_http_reply_or_admission() {
+        use std::io::Read;
+
+        let reads = NativeReads::new(None);
+        reads.close_intake();
+        for full in [false, true] {
+            let (mut client, server) = connected_pair();
+            if full {
+                reject_at_capacity(server, STALLED_WRITE_TIMEOUT, &reads);
+            } else {
+                serve_admitted_connection(server, STALLED_WRITE_TIMEOUT, &reads);
+            }
+            let mut bytes = Vec::new();
+            let result = client.read_to_end(&mut bytes);
+            assert!(
+                result.is_ok()
+                    || result.is_err_and(|error| error.kind() == io::ErrorKind::ConnectionReset)
+            );
+            assert!(bytes.is_empty());
+            assert_eq!(reads.active_connections(), 0);
+        }
+    }
+
+    #[test]
+    fn live_capacity_refusal_keeps_the_existing_overload_response() {
+        use std::io::Read;
+
+        let reads = NativeReads::new(None);
+        let (mut client, server) = connected_pair();
+        reject_at_capacity(server, STALLED_WRITE_TIMEOUT, &reads);
+        let mut bytes = Vec::new();
+        client.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, OVERLOAD_RESPONSE);
+        assert_eq!(reads.active_connections(), 0);
     }
 
     #[test]

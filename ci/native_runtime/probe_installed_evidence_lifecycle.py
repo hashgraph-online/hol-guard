@@ -269,6 +269,29 @@ def _require_resident_routes(routes: object, expected: int) -> None:
     )
 
 
+def _requested_stop_record(guard_home: Path, pid: int, previous: frozenset[Path]) -> bool:
+    """Find a fresh journal record made by this generation's POSIX signal watcher."""
+    if pid <= 0:
+        return False
+    directory = guard_home / "daemon-lifecycle"
+    for path in directory.glob(f"*-{pid:010d}-*.json"):
+        if path in previous:
+            continue
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if (
+            isinstance(record, dict)
+            and type(record.get("pid")) is int
+            and record["pid"] == pid
+            and record.get("event") == "exiting"
+            and record.get("reason") == "signal_term"
+        ):
+            return True
+    return False
+
+
 def _run_generation(
     probe: ModuleType,
     runtime: Path,
@@ -283,6 +306,8 @@ def _run_generation(
         probe.GuardStore(guard_home, allow_system_keyring=False), host="127.0.0.1", port=0, home_dir=root
     )
     ack = guard_home / "native-runtime/direct-lane/ack.json"
+    # Capture names before startup, not between the final hook and shutdown.
+    previous_lifecycle = frozenset((guard_home / "daemon-lifecycle").glob("*.json"))
     metrics = None
     completed = False
     try:
@@ -315,6 +340,10 @@ def _run_generation(
             daemon.stop()
             retired = daemon._finish_service()
             if completed:
+                require(daemon.requested_stop_completed, "daemon_requested_stop_not_completed")
+                require(
+                    _requested_stop_record(guard_home, daemon.native_pid, previous_lifecycle), "daemon_stop_record_missing"
+                )
                 require(retired, "daemon_or_library_not_retired")
                 require(not ack.exists(), "publisher_ack_not_retired")
         finally:

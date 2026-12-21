@@ -185,7 +185,6 @@ impl LaunchConfig {
     }
 }
 
-/// `_launch_nonce_is_valid`: 64 lowercase hex characters.
 /// Stops the daemon once the launcher that holds its standard input open
 /// exits, however it exits: the input then reaches end of file.
 fn exit_when_launcher_leaves(home: PathBuf, reads: Arc<NativeReads>) {
@@ -193,6 +192,7 @@ fn exit_when_launcher_leaves(home: PathBuf, reads: Arc<NativeReads>) {
         .name("daemon-launcher-watch".to_owned())
         .spawn(move || {
             let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
+            reads.close_intake();
             exit_records::exiting(&home, "launcher_input_closed");
             exit_records::drain_settled(&reads);
             std::process::exit(0);
