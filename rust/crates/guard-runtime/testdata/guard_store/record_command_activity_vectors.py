@@ -24,6 +24,7 @@ import sqlite3
 import sys
 import tempfile
 from datetime import date, datetime, timedelta
+from importlib import import_module
 from pathlib import Path
 
 # `auto` selects the runtime bundled beside the imported package and nothing
@@ -37,8 +38,14 @@ try:
     from codex_plugin_scanner.guard.store_command_activity_rollups import (  # noqa: F401
         record_command_activity_rollups,
     )
+    historical_shadow_oracle = import_module("codex_plugin_scanner.guard.runtime.command_shadow_evaluation")
 except ImportError:
-    sys.exit("refusing to record: the original Python rollup implementation is gone")
+    sys.exit("refusing to record: the original Python rollup or shadow implementation is gone")
+
+# The scenarios also run against today's store in tests, where they import the
+# preserved CI oracle. Here they must construct the original store's exact
+# classes; bind only this historical recorder process before loading scenarios.
+sys.modules["scripts.ci.command_shadow_oracle"] = historical_shadow_oracle
 
 from codex_plugin_scanner.guard.runtime.command_activity_contract import CommandActivity
 from codex_plugin_scanner.guard.store import GuardStore
