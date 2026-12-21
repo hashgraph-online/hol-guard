@@ -70,7 +70,7 @@ function doneText(control: BrowserLiveControl, grantsLeft: number): string {
 }
 
 export type LiveStripState = {
-  /** Null until the first answer, and with a Guard that has no strip. */
+  /** Null until the first answer. */
   sessions: BrowserLiveSession[] | null;
   loadError: string | null;
   busy: boolean;
@@ -87,17 +87,15 @@ export function useLiveStrip(onChanged: () => void): LiveStripState {
   // A read that began before a change was made would bring the old state back.
   const generation = useRef(0);
 
-  const read = useCallback(async (): Promise<boolean> => {
+  const read = useCallback(async (): Promise<void> => {
     const started = generation.current;
     try {
       const next = await fetchLiveSessions();
-      if (started !== generation.current) return true;
+      if (started !== generation.current) return;
       setSessions(next);
       setLoadError(null);
-      return next !== null;
     } catch (error: unknown) {
       if (started === generation.current) setLoadError(codeOf(error));
-      return true;
     }
   }, []);
 
@@ -105,8 +103,8 @@ export function useLiveStrip(onChanged: () => void): LiveStripState {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
-      const again = document.visibilityState === "hidden" || (await read());
-      if (live && again) timer = setTimeout(() => void tick(), POLL_MS);
+      if (document.visibilityState !== "hidden") await read();
+      if (live) timer = setTimeout(() => void tick(), POLL_MS);
     };
     void tick();
     return () => {
@@ -326,15 +324,16 @@ export function LiveStripSection(props: { state: LiveStripState; busy: boolean; 
           Stop all
         </button>
       )}
-      {listed.length > 0 ? (
+      {listed.length === 0 ? null : (
         <ul className="border-t border-brand-dark/10">
           {listed.map((live) => (
             <LiveSession key={live.session} live={live} busy={busy} onControl={control} onChange={props.onChange} />
           ))}
         </ul>
-      ) : loadError === null ? (
+      )}
+      {listed.length > 0 || loadError !== null ? null : (
         <Empty icon={HiMiniSignal}>No agent used a browser in the last hour.</Empty>
-      ) : null}
+      )}
     </Section>
   );
 }

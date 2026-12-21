@@ -1,6 +1,7 @@
 //! The pre-tool verdict chain, shared by the hook and by the steps of a
 //! chained command judged one at a time.
 
+pub(super) use crate::browser_live::hook::only_recorded;
 use crate::policy_enforcement::AdmittedPolicySnapshot;
 use crate::{git_rules, runtime_known_vulnerable as runtime_risk};
 use guard_contracts::{GuardHookEnvelopeV2, PreToolResultV1};

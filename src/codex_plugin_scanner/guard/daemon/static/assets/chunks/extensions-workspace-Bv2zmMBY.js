@@ -10502,9 +10502,7 @@ async function answer(response) {
   return payload;
 }
 async function fetchLiveSessions() {
-  const response = await fetchBrowserProtectionApi("/v1/browser/live");
-  if (response.status === 404) return null;
-  return normalizeLiveSessions(await answer(response));
+  return normalizeLiveSessions(await answer(await fetchBrowserProtectionApi("/v1/browser/live")));
 }
 async function controlLive(control) {
   const payload = await answer(
@@ -11078,21 +11076,19 @@ function useLiveStrip(onChanged) {
     const started = generation.current;
     try {
       const next = await fetchLiveSessions();
-      if (started !== generation.current) return true;
+      if (started !== generation.current) return;
       setSessions(next);
       setLoadError(null);
-      return next !== null;
     } catch (error) {
       if (started === generation.current) setLoadError(codeOf(error));
-      return true;
     }
   }, []);
   reactExports.useEffect(() => {
     let live = true;
     let timer;
     const tick = async () => {
-      const again = document.visibilityState === "hidden" || await read();
-      if (live && again) timer = setTimeout(() => void tick(), POLL_MS);
+      if (document.visibilityState !== "hidden") await read();
+      if (live) timer = setTimeout(() => void tick(), POLL_MS);
     };
     void tick();
     return () => {
@@ -11244,7 +11240,8 @@ function LiveStripSection(props) {
           /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniStop, { className: "size-4", "aria-hidden": "true" }),
           "Stop all"
         ] }),
-        listed.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "border-t border-brand-dark/10", children: listed.map((live) => /* @__PURE__ */ jsxRuntimeExports.jsx(LiveSession, { live, busy, onControl: control, onChange: props.onChange }, live.session)) }) : loadError === null ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { icon: HiMiniSignal, children: "No agent used a browser in the last hour." }) : null
+        listed.length === 0 ? null : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "border-t border-brand-dark/10", children: listed.map((live) => /* @__PURE__ */ jsxRuntimeExports.jsx(LiveSession, { live, busy, onControl: control, onChange: props.onChange }, live.session)) }),
+        listed.length > 0 || loadError !== null ? null : /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { icon: HiMiniSignal, children: "No agent used a browser in the last hour." })
       ]
     }
   );

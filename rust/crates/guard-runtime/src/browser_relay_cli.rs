@@ -202,6 +202,9 @@ pub(crate) fn connection_decider(
 ) -> Box<dyn RelayDecider> {
     let mut decider =
         AuthorityDecider::new(ready_authority(args, launch), Vec::new()).covered(coverage);
+    decider = decider.held_by(crate::browser_live::relay::SessionHold::new(
+        args.guard_home.clone(),
+    ));
     if let (Coverage::Started(package), Some(driver)) = (coverage, driver) {
         decider = decider.recording_downloads(args.guard_home.clone());
         decider = decider.page_loads(PageLoads::new(

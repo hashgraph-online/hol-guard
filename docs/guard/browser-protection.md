@@ -157,8 +157,7 @@ What this does not cover:
 - A browser call that names no session cannot be paused or stopped on its own.
 - When Guard's fast path is not running, the approval past the limit can still appear as a site card.
   The session is paused from the next call.
-- Watch files no approvals, so nothing counts toward the limit there. Stop and Pause still hold in Watch,
-  except when Guard's fast path is not running: then Watch only records.
+- Watch files no approvals, so nothing counts toward the limit there. Stop and Pause still hold in Watch.
 
 ## Connect a browser driver
 

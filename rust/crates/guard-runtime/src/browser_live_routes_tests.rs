@@ -149,6 +149,53 @@ fn stop_all_stops_each_session_and_marks_relays_no_call_has_named() {
 }
 
 #[test]
+fn a_session_unused_for_weeks_keeps_its_pause_and_loses_its_grants_on_a_stop_of_all() {
+    let store = store();
+    done(control(&store, json!({"action": "pause", "session": "s"})));
+    store
+        .execute(
+            "update browser_live_sessions set last_unix = ?1",
+            [NOW - 40 * 86_400],
+        )
+        .expect("age");
+    store
+        .execute(
+            "update browser_session_control set changed_unix = ?1",
+            [NOW - 40 * 86_400],
+        )
+        .expect("age");
+    // Another session's call clears old rows, never the paused one.
+    browser_live::strip::seen(&store, "u", "codex", "mcp", "throwaway", NOW).expect("seen");
+    let paused = ("s".to_owned(), "paused".to_owned());
+    assert_eq!(
+        states(&store),
+        vec![paused, ("u".to_owned(), "running".to_owned())]
+    );
+    let Step::Stopped(stop) = control(&store, json!({"action": "stop", "all": true})) else {
+        panic!("not a stop");
+    };
+    // `t` left the list, and its session grants go as well.
+    assert_eq!((stop.sessions, stop.grants.len()), (2, 4));
+}
+
+#[test]
+fn an_old_pause_can_still_be_continued() {
+    let store = store();
+    done(control(&store, json!({"action": "pause", "session": "s"})));
+    store
+        .execute(
+            "update browser_live_sessions set last_unix = ?1",
+            [NOW - 40 * 86_400],
+        )
+        .expect("age");
+    let answer = done(control(
+        &store,
+        json!({"action": "continue", "session": "s"}),
+    ));
+    assert_eq!(answer.body, json!({"state": "running"}));
+}
+
+#[test]
 fn a_stop_says_how_many_grants_are_left() {
     let stop = SessionStop {
         sessions: 1,

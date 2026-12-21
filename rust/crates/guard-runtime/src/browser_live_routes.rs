@@ -118,6 +118,7 @@ fn change(context: &BrowserContext<'_>, body: &[u8]) -> Result<Step, RouteAnswer
     browser_live::prepare(connection).map_err(unavailable)?;
     let transaction = connection.unchecked_transaction().map_err(unavailable)?;
     let mut listed = strip::sessions(&transaction, now).map_err(unavailable)?;
+    let every = matches!(asked, Asked::StopAll);
     let change = match asked {
         Asked::StopAll => {
             // Relays no call has named yet read this row.
@@ -156,7 +157,11 @@ fn change(context: &BrowserContext<'_>, body: &[u8]) -> Result<Step, RouteAnswer
         Change::Continue => State::Running,
         Change::Stop => {
             let mut grants = every_live_grant(context)?;
-            grants.retain(|grant| strip::grants_session(&grant.artifact_id, &names));
+            grants.retain(|grant| match every {
+                // A grant can outlive its session's place in the list.
+                true => strip::grants_a_session(&grant.artifact_id),
+                false => strip::grants_session(&grant.artifact_id, &names),
+            });
             return Ok(Step::Stopped(SessionStop { sessions, grants }));
         }
     };

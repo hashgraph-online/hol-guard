@@ -26,6 +26,7 @@ const MAX_ASKS: usize = 20;
 /// How long after its last browser call a session is still shown.
 const SHOWN_SECONDS: i64 = 60 * 60;
 const SESSION_GRANT: &str = "session:";
+const PAUSED: &str = "select session_key from browser_session_control where state = 'paused'";
 
 /// One step Guard let through.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,17 +47,19 @@ pub(crate) fn seen(
     now_unix: i64,
 ) -> rusqlite::Result<()> {
     let expired = now_unix - super::SESSION_SECONDS;
+    // A paused session stays listed however long it waits, so the user can still continue it.
+    let old = format!("last_unix <= ?1 and session_key not in ({PAUSED})");
     for table in ["browser_live_actions", "browser_live_sites"] {
         connection.execute(
             &format!(
                 "delete from {table} where session_key in \
-                 (select session_key from browser_live_sessions where last_unix <= ?1)"
+                 (select session_key from browser_live_sessions where {old})"
             ),
             params![expired],
         )?;
     }
     connection.execute(
-        "delete from browser_live_sessions where last_unix <= ?1",
+        &format!("delete from browser_live_sessions where {old}"),
         params![expired],
     )?;
     connection.execute(
@@ -125,18 +128,18 @@ pub(crate) struct Live {
     last_unix: i64,
 }
 
-/// The sessions seen in the last [`super::SESSION_SECONDS`], newest first, with the names of one
+/// The sessions seen in the last [`super::SESSION_SECONDS`] or still paused, newest first, with the names of one
 /// harness session joined into one entry. The relay's own entry leads, because it saw the call
 /// that ran.
 pub(crate) fn sessions(connection: &Connection, now_unix: i64) -> rusqlite::Result<Vec<Live>> {
     if !super::has_table(connection, "browser_live_sessions")? {
         return Ok(Vec::new());
     }
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare(&format!(
         "select session_key, harness, route, browser, first_unix, last_unix \
-         from browser_live_sessions where last_unix > ?1 \
-         order by route = 'mcp' desc, last_unix desc, session_key",
-    )?;
+         from browser_live_sessions where last_unix > ?1 or session_key in ({PAUSED}) \
+         order by route = 'mcp' desc, last_unix desc, session_key"
+    ))?;
     let rows = statement.query_map(params![now_unix - super::SESSION_SECONDS], |row| {
         Ok(Live {
             key: row.get(0)?,
@@ -273,13 +276,16 @@ fn asks(connection: &Connection, names: &BTreeSet<String>) -> rusqlite::Result<V
     let mut statement = connection.prepare(
         "select browser_intent_json, created_at from approval_requests \
          where status = 'pending' and browser_intent_json is not null \
-         order by created_at desc limit 200",
+         order by created_at desc",
     )?;
     let rows = statement.query_map([], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
     })?;
     let mut asks = Vec::new();
     for row in rows {
+        if asks.len() == MAX_ASKS {
+            break;
+        }
         let (intent, created_at) = row?;
         let Ok(intent) = serde_json::from_str::<Value>(&intent) else {
             continue;
@@ -288,7 +294,7 @@ fn asks(connection: &Connection, names: &BTreeSet<String>) -> rusqlite::Result<V
             .get("session_ref_digest")
             .and_then(Value::as_str)
             .is_some_and(|session| names.contains(session));
-        if ours && asks.len() < MAX_ASKS {
+        if ours {
             asks.push(Step {
                 verb: super::call::verb(&intent).to_owned(),
                 site: super::call::site(&intent),
@@ -333,6 +339,11 @@ fn lists(
     };
     let (read, act) = (granted("read"), granted("site"));
     (opened.into_iter().chain(read).collect(), act)
+}
+
+/// Whether the grant `selector` was given for a session, whichever it is.
+pub(crate) fn grants_a_session(selector: &str) -> bool {
+    selector.contains(&format!(":{SESSION_GRANT}"))
 }
 
 /// Whether the grant `selector` was given for one of the sessions `names`.

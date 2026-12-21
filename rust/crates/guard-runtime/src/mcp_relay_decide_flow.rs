@@ -239,6 +239,9 @@ fn decide_once(
             return live::refuse(request, &mut resolved, refusal, policy_store);
         }
     }
+    if let (Routed::Terminal { .. }, Some(call)) = (&routed, resolved.live.as_ref()) {
+        call.listed_soon();
+    }
     let answer = match routed {
         Routed::Claim {
             source,

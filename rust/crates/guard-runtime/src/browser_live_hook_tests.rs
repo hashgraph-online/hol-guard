@@ -109,6 +109,46 @@ fn a_stop_mid_task_leaves_no_browser_call_of_that_session_allowed() {
 }
 
 #[test]
+fn watch_records_a_running_session_and_enforces_a_held_one() {
+    let home = home("watch");
+    let recorded = |payload: Value, watch: bool| {
+        only_recorded(&envelope(&home, payload, watch), HARNESS, "PreToolUse")
+    };
+    let shell = json!({
+        "session_id": "task",
+        "tool_name": "Bash",
+        "tool_input": {"command": "git status"},
+    });
+    assert!(recorded(navigation("task"), true));
+    change(&home, "task", Change::Stop);
+    assert!(!recorded(navigation("task"), true));
+    assert!(recorded(navigation("other"), true));
+    assert!(recorded(shell, true), "Watch still records other tools");
+    assert!(!recorded(navigation("other"), false));
+}
+
+#[test]
+fn the_daemon_answers_a_held_session_in_watch_with_a_block() {
+    let answer = |stopped: bool| {
+        let mut asked = crate::edge::tests::envelope("PreToolUse", navigation("task"));
+        asked.recording_only = true;
+        let home = PathBuf::from(&asked.source.guard_home);
+        Connection::open(home.join(STORE_FILE_NAME)).unwrap();
+        if stopped {
+            change(&home, "task", Change::Stop);
+        }
+        let bytes = crate::edge::tests::evaluate_isolated(asked).unwrap();
+        serde_json::from_slice::<Value>(&bytes).unwrap()
+    };
+    let held = answer(true);
+    assert_eq!(held["recording_only_response"], false);
+    assert_eq!(held["result"]["reason_code"], control::STOPPED_REASON);
+    assert_eq!(held["result"]["minimum_action"], "block");
+    let running = answer(false);
+    assert_ne!(running["result"]["reason_code"], control::STOPPED_REASON);
+}
+
+#[test]
 fn a_pause_holds_until_the_user_continues() {
     let home = home("pause");
     let payload = navigation("task");

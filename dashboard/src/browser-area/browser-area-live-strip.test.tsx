@@ -85,8 +85,9 @@ assert.doesNotMatch(strip({ sessions: [sessions[0], sessions[3]] }), /Stop all/)
 const busy = strip({ sessions }, true);
 assert.equal((busy.match(/<button/g) ?? []).length, (busy.match(/disabled=""/g) ?? []).length);
 
-// A Guard without the strip shows nothing; a failed read keeps the rows it had, with Stop.
+// Nothing shows before the first answer. A failed read says so and keeps the rows it had, with Stop.
 assert.equal(strip({ sessions: null }), "");
+assert.match(strip({ sessions: null, loadError: "browser_request_failed" }), /could not refresh live activity/);
 assert.match(strip({}), /No agent used a browser in the last hour/);
 const failed = strip({ sessions: [sessions[0]], loadError: "browser_store_unavailable" });
 assert.match(failed, /could not refresh live activity/);

@@ -91,11 +91,9 @@ async function answer(response: Response): Promise<Json> {
   return payload;
 }
 
-/** The live sessions, or null from a Guard that does not have the strip yet. */
-export async function fetchLiveSessions(): Promise<BrowserLiveSession[] | null> {
-  const response = await fetchBrowserProtectionApi("/v1/browser/live");
-  if (response.status === 404) return null;
-  return normalizeLiveSessions(await answer(response));
+/** The live sessions. A failed read throws, so the page can say so. */
+export async function fetchLiveSessions(): Promise<BrowserLiveSession[]> {
+  return normalizeLiveSessions(await answer(await fetchBrowserProtectionApi("/v1/browser/live")));
 }
 
 export type BrowserLiveControl =

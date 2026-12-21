@@ -30,7 +30,7 @@ mod edge_containment;
 mod edge_local_cli;
 #[path = "edge_pre_tool_chain.rs"]
 mod pre_tool_chain;
-use pre_tool_chain::evaluate_pre_tool_chain;
+use pre_tool_chain::{evaluate_pre_tool_chain, only_recorded};
 #[path = "edge_result_check.rs"]
 mod edge_result_check;
 pub(crate) use edge_result_check::standalone_receipt;
@@ -315,6 +315,7 @@ fn evaluate_validated_envelope<Lease>(
     if kind == GuardHookPayloadKindV2::EncryptedPayloadRef {
         envelope.raw_payload = crate::edge_payload_reference::hydrate(&event_name, &envelope)?;
     }
+    envelope.recording_only = only_recorded(&envelope, &harness, &event_name);
     let (mut result, mut receipt) = match event_name.as_str() {
         "PreToolUse" | "UserPromptSubmit" => {
             let evaluated =
@@ -492,9 +493,8 @@ fn evaluate_validated_envelope<Lease>(
 }
 
 #[cfg(test)]
-#[path = "edge_tests.rs"]
-pub(crate) mod tests;
-
-#[cfg(test)]
 #[path = "edge_request_binding_tests.rs"]
 mod request_binding_tests;
+#[cfg(test)]
+#[path = "edge_tests.rs"]
+pub(crate) mod tests;

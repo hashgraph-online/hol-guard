@@ -250,6 +250,76 @@ fn an_unknown_state_word_is_read_as_a_stop() {
 }
 
 #[test]
+fn a_stop_and_a_pause_do_not_run_out() {
+    let store = store();
+    let pause = Change::Pause {
+        cause: Cause::User,
+        site: None,
+    };
+    let year = NOW + 365 * 86_400;
+    control::apply(&store, "s", "codex", Change::Stop, NOW).expect("stop");
+    control::apply(&store, "p", "codex", pause, NOW).expect("pause");
+    control::apply(&store, "other", "codex", Change::Stop, year).expect("later change");
+    let refused = |key: &str| {
+        control::refusal(&store, key, year)
+            .expect("read")
+            .map(|(reason, _)| reason)
+    };
+    assert_eq!(refused("s"), Some(control::STOPPED_REASON));
+    assert_eq!(refused("p"), Some(control::PAUSED_REASON));
+}
+
+#[test]
+fn calls_at_the_same_moment_do_not_share_the_last_ask() {
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join(crate::local_store_read::STORE_FILE_NAME);
+    prepare(&Connection::open(&file).unwrap()).unwrap();
+    let start = std::sync::Barrier::new(12);
+    let cards = std::thread::scope(|scope| {
+        let asking: Vec<_> = (0..12)
+            .map(|number| {
+                let (file, start) = (&file, &start);
+                scope.spawn(move || {
+                    let store = Connection::open(file).unwrap();
+                    store
+                        .busy_timeout(std::time::Duration::from_secs(20))
+                        .unwrap();
+                    start.wait();
+                    open("s", number).over_cap_in(&store, 5, NOW).unwrap()
+                })
+            })
+            .collect();
+        asking
+            .into_iter()
+            .map(|call| call.join().unwrap())
+            .filter(Option::is_none)
+            .count()
+    });
+    assert_eq!(cards, 5);
+}
+
+#[test]
+fn a_held_session_refuses_the_commands_of_its_relay() {
+    let home = tempfile::tempdir().unwrap();
+    let hold = |key: &str| {
+        super::relay::SessionHold::of(home.path().to_path_buf(), Some(key.to_owned())).line()
+    };
+    assert_eq!(hold("s"), None, "no store yet");
+    let store =
+        Connection::open(home.path().join(crate::local_store_read::STORE_FILE_NAME)).unwrap();
+    prepare(&store).unwrap();
+    let pause = Change::Pause {
+        cause: Cause::User,
+        site: None,
+    };
+    control::apply(&store, "s", "codex", pause, super::now_unix()).unwrap();
+    assert_eq!(hold("s"), Some(control::PAUSED_LINE));
+    assert_eq!(hold("other"), None);
+    control::apply(&store, "s", "codex", Change::Continue, super::now_unix()).unwrap();
+    assert_eq!(hold("s"), None);
+}
+
+#[test]
 fn stop_all_reaches_only_relays_that_were_already_running() {
     let store = store();
     control::apply(&store, control::EVERY_SESSION, "", Change::Stop, NOW).expect("stop");
@@ -337,6 +407,16 @@ fn the_strip_lists_only_this_sessions_unanswered_asks() {
             .execute(
                 "insert into approval_requests values (?1, ?2, '2026-01-01T00:00:00Z')",
                 params![status, filed.to_string()],
+            )
+            .expect("ask");
+    }
+    // Newer asks of other sessions do not push this one out.
+    filed["session_ref_digest"] = json!("t");
+    for _ in 0..250 {
+        store
+            .execute(
+                "insert into approval_requests values ('pending', ?1, '2026-01-02T00:00:00Z')",
+                params![filed.to_string()],
             )
             .expect("ask");
     }

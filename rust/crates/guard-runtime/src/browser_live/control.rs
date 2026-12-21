@@ -31,7 +31,7 @@ pub(crate) const CAP_LINE: &str =
      approvals in ten minutes. The user can continue, stop it or block the site in Guard.";
 /// The row `stop --all` leaves for relays that no call has named yet.
 pub(crate) const EVERY_SESSION: &str = "*";
-/// How long a state is kept.
+/// How long the moment of a continue is kept. A pause and a stop stay until the user changes them.
 const KEEP_SECONDS: i64 = 30 * 24 * 60 * 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -174,7 +174,7 @@ pub(crate) fn apply(
 ) -> rusqlite::Result<BTreeSet<String>> {
     let names = super::aliases(connection, key, now_unix)?;
     connection.execute(
-        "delete from browser_session_control where changed_unix <= ?1",
+        "delete from browser_session_control where state = 'running' and changed_unix <= ?1",
         params![now_unix - KEEP_SECONDS],
     )?;
     let held = read(connection, &names)?;

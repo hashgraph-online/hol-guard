@@ -150,8 +150,7 @@ impl Session<'_> {
                 let grants = grants.get("grants").cloned().unwrap_or(Value::Null);
                 answer.insert("sessions".to_owned(), sessions);
                 answer.insert("grants".to_owned(), grants);
-                // A daemon from before this route still answers the two lists above.
-                let live = daemon.get(LIVE_PATH).unwrap_or_default();
+                let live = daemon.get(LIVE_PATH)?;
                 let live = live.get("sessions").cloned().unwrap_or(Value::Null);
                 answer.insert("live".to_owned(), live);
                 self.emit(&answer, render::status)

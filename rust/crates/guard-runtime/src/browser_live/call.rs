@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use guard_command::browser_first_party_drivers::{
     first_party_server_driver, BROWSERBASE_DRIVER_ID,
 };
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
 
 use super::control::{self, Cause, Change};
@@ -93,6 +93,19 @@ impl Call {
         })
     }
 
+    /// Lists the session of a call Guard blocks, on its own thread, so `stop --all` reaches a
+    /// session none of whose calls went through.
+    pub(crate) fn listed_soon(&self) {
+        let call = self.clone();
+        let _ = std::thread::Builder::new()
+            .name("guard-browser-strip".to_owned())
+            .spawn(move || {
+                if let Some(store) = super::open(&call.guard_home) {
+                    let _ = call.seen(&store.connection, super::now_unix());
+                }
+            });
+    }
+
     /// Records the ask this call raised, once its card is the call's answer. A store that cannot
     /// be written leaves the ask uncounted; the card itself stands either way.
     pub(crate) fn asked(&self) {
@@ -164,8 +177,9 @@ impl Call {
         )
     }
 
-    /// Pauses the session when this ask would pass the cap, and returns the refusal that replaces
-    /// its card. The refusal stands even when the pause cannot be written: the asks still in the
+    /// Counts this ask before its card is raised. One past the cap pauses the session instead, and
+    /// the refusal that replaces its card is returned. The check and the count are one write, so
+    /// two calls at once cannot both take the last place. The refusal stands even when the pause cannot be written: the asks still in the
     /// window refuse the next one too.
     pub(crate) fn over_cap(&self, cap: usize) -> Option<(&'static str, &'static str)> {
         let now = super::now_unix();
@@ -179,16 +193,20 @@ impl Call {
         cap: usize,
         now_unix: i64,
     ) -> rusqlite::Result<Option<(&'static str, &'static str)>> {
-        let Some(site) = control::over_cap(connection, &self.key, &self.digest, cap, now_unix)?
-        else {
+        let write = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
+        let Some(site) = control::over_cap(&write, &self.key, &self.digest, cap, now_unix)? else {
+            self.seen(&write, now_unix)?;
+            self.asked_in(&write, now_unix)?;
+            write.commit()?;
             return Ok(None);
         };
         let change = Change::Pause {
             cause: Cause::AskCap,
             site: site.as_deref(),
         };
-        let _ = self.seen(connection, now_unix);
-        let _ = control::apply(connection, &self.key, &self.harness, change, now_unix);
+        let _ = self.seen(&write, now_unix);
+        let _ = control::apply(&write, &self.key, &self.harness, change, now_unix);
+        let _ = write.commit();
         Ok(Some((control::PAUSED_REASON, control::CAP_LINE)))
     }
 }

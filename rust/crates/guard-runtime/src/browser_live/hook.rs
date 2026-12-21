@@ -65,6 +65,16 @@ pub(crate) fn held(
     }
 }
 
+/// Whether Watch only records this call. A stop or a pause is the user's own order, so a call of a
+/// held session is answered as in Protect.
+pub(crate) fn only_recorded(envelope: &GuardHookEnvelopeV2, harness: &str, event: &str) -> bool {
+    envelope.recording_only
+        && !(event == "PreToolUse"
+            && envelope.raw_payload.as_object().is_some_and(|payload| {
+                held(Path::new(&envelope.source.guard_home), harness, payload).is_some()
+            }))
+}
+
 /// Refuses the call of a stopped or paused session, and lists a call Guard lets through.
 pub(crate) fn apply_to_envelope(
     envelope: &GuardHookEnvelopeV2,
@@ -74,11 +84,21 @@ pub(crate) fn apply_to_envelope(
     let Some(payload) = envelope.raw_payload.as_object() else {
         return result;
     };
-    if result.action.event == "UserPromptSubmit" || result.minimum_action == "block" {
+    if result.action.event == "UserPromptSubmit" {
         return result;
     }
     let source = &envelope.source;
     let guard_home = Path::new(&source.guard_home);
+    let launch = HookLaunch {
+        workspace: source.cwd.as_deref(),
+        home_dir: Some(&source.home_dir),
+    };
+    if result.minimum_action == "block" {
+        if let Some(call) = call(guard_home, harness, payload, launch) {
+            call.listed_soon();
+        }
+        return result;
+    }
     if let Some((reason_code, reason)) = held(guard_home, harness, payload) {
         result.decision = "deny".into();
         result.minimum_action = "block".into();
@@ -89,10 +109,6 @@ pub(crate) fn apply_to_envelope(
         return result;
     }
     if result.decision == "allow" || envelope.recording_only {
-        let launch = HookLaunch {
-            workspace: source.cwd.as_deref(),
-            home_dir: Some(&source.home_dir),
-        };
         if let Some(call) = call(guard_home, harness, payload, launch) {
             call.acted_soon();
         }
