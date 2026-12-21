@@ -139,14 +139,21 @@ fn port_number_setting(upper: &str, value: &str) -> bool {
 /// (`PYTHONHASHSEED=0 python3 - <<'PY'`), and reading the name alone sent
 /// each such probe to review.
 fn hash_seed_setting(upper: &str, value: &str) -> bool {
-    upper == "PYTHONHASHSEED"
-        && (value == "random"
-            || (!value.is_empty()
-                && value.len() <= 10
-                && value.chars().all(|character| character.is_ascii_digit())
-                && value
-                    .parse::<u64>()
-                    .is_ok_and(|seed| seed <= u64::from(u32::MAX))))
+    if upper != "PYTHONHASHSEED" {
+        return false;
+    }
+    if value == "random" {
+        return true;
+    }
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return false;
+    }
+    let significant = value.trim_start_matches('0');
+    significant.is_empty()
+        || (significant.len() <= 10
+            && significant
+                .parse::<u64>()
+                .is_ok_and(|seed| seed <= u64::from(u32::MAX)))
 }
 
 /// One of the switches above, written with one of the words that switch

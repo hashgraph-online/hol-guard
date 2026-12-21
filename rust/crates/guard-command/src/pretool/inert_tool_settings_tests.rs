@@ -180,7 +180,15 @@ fn a_port_setting_carrying_anything_but_a_port_number_is_not() {
 
 #[test]
 fn a_hash_seed_python_accepts_is_inert() {
-    for value in ["0", "42", "4294967295", "random"] {
+    for value in [
+        "0",
+        "00",
+        "42",
+        "007",
+        "4294967295",
+        "04294967295",
+        "random",
+    ] {
         assert!(inert_tool_setting("PYTHONHASHSEED", value), "{value}");
     }
 }
@@ -191,6 +199,7 @@ fn a_hash_seed_python_would_refuse_is_not() {
         ("PYTHONHASHSEED", ""),
         ("PYTHONHASHSEED", "4294967296"),
         ("PYTHONHASHSEED", "99999999999"),
+        ("PYTHONHASHSEED", "004294967296"),
         ("PYTHONHASHSEED", "-1"),
         ("PYTHONHASHSEED", "+1"),
         ("PYTHONHASHSEED", "0 1"),
