@@ -73,16 +73,24 @@ fn desktop_links_are_refused_through_every_opener() {
 }
 
 #[test]
-fn approval_center_addresses_are_refused_to_openers_and_fetchers() {
+fn approval_center_addresses_are_refused_to_openers() {
     for command in [
         format!("open http://127.0.0.1:{PORT}/approvals"),
-        format!("curl -s http://localhost:{PORT}/v1/requests"),
-        format!("curl -X POST --url=http://127.0.0.1:{PORT}/v1/effects/reviews/decision"),
-        format!("wget -qO- 'http://[::1]:{PORT}/v1/requests'"),
         format!("google-chrome --new-window http://127.0.0.1:{PORT}/"),
         format!("python3 -c \"import webbrowser; webbrowser.open('http://127.0.0.1:{PORT}/approvals')\""),
     ] {
         assert!(opens("shell-origin", |_| command.clone()), "{command}");
+    }
+}
+
+#[test]
+fn fetcher_requests_to_the_approval_center_are_left_to_the_other_checks() {
+    for command in [
+        format!("curl -s http://localhost:{PORT}/v1/requests"),
+        format!("curl -X POST --url=http://127.0.0.1:{PORT}/v1/effects/reviews/decision"),
+        format!("wget -qO- 'http://[::1]:{PORT}/v1/requests'"),
+    ] {
+        assert!(!opens("shell-fetch", |_| command.clone()), "{command}");
     }
 }
 
@@ -156,7 +164,7 @@ fn a_bash_call_opening_a_desktop_link_is_a_terminal_block() {
         (
             "codex",
             json!({"tool_name": "Bash", "tool_input": {
-                "command": format!("curl -s http://127.0.0.1:{PORT}/v1/requests")}}),
+                "command": format!("xdg-open http://127.0.0.1:{PORT}/approvals")}}),
         ),
     ] {
         let result = with_guard_home(&home.0, || {

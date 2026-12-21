@@ -80,12 +80,15 @@ pub(super) fn opens_guard_surface(command: &str) -> bool {
     segments(command).iter().any(|words| {
         (names_surface && runs_interpreter(words))
             || opener(words).is_some_and(|program| {
+                // A fetcher's request to the approval center is the approval-forgery case the
+                // other checks already decide; this check covers what a fetcher could only open.
+                let fetcher = FETCHERS.contains(&program.as_str());
                 let mut operands = operands(&program, words);
                 operands.any(|word| {
                     (names_scheme && word.contains('$'))
-                        || addresses(word)
-                            .iter()
-                            .any(|address| guard_surface(address, &homes))
+                        || addresses(word).iter().any(|address| {
+                            guard_surface(address, &homes) && !(fetcher && is_guard_origin(address))
+                        })
                 })
             })
     })
@@ -227,10 +230,8 @@ fn quote_aware_segments(command: &str) -> Vec<Vec<String>> {
             (None, '\\') => word.extend(chars.next()),
             // A comment runs to the end of its line and runs nothing.
             (None, '#') if word.is_empty() => {
-                if chars.by_ref().any(|c| c == '\n') {
-                    if !words.is_empty() {
-                        segments.push(std::mem::take(&mut words));
-                    }
+                if chars.by_ref().any(|c| c == '\n') && !words.is_empty() {
+                    segments.push(std::mem::take(&mut words));
                 }
             }
             (None, c) if c.is_whitespace() || "\n;|&()`".contains(c) => {
