@@ -187,6 +187,7 @@ fn logical_line(text: &str) -> Option<LogicalLine> {
     let mut heredoc_at = None;
     // Whether the next character starts a word.
     let mut word_start = true;
+    let mut before_escape = false;
     let mut after_angle = false;
     for (index, character) in text.char_indices() {
         let mut boundary = false;
@@ -195,8 +196,12 @@ fn logical_line(text: &str) -> Option<LogicalLine> {
             single = character != '\'';
         } else if escaped {
             escaped = false;
+            // A backslash-newline joins two lines and adds nothing, so the
+            // boundary before the backslash still holds after it.
+            boundary = character == '\n' && before_escape;
         } else if character == '\\' {
             escaped = true;
+            before_escape = word_start;
         } else if double {
             double = character != '"';
         } else {

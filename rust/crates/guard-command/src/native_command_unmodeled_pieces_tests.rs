@@ -157,6 +157,12 @@ fn a_hash_inside_a_word_is_not_a_comment() {
         top_level_pieces("printf x\\ #; scp a web-1:/tmp/\nls"),
         ["printf x\\ #", "scp a web-1:/tmp/", "ls"]
     );
+    let continued = top_level_pieces("printf ok \\\n# ; scp a web-1:/tmp/\nls");
+    assert!(
+        !continued.iter().any(|piece| piece.contains("scp")),
+        "{continued:?}"
+    );
+    assert_eq!(continued.last().map(String::as_str), Some("ls"));
     assert_eq!(
         top_level_pieces("echo a#b; scp a web-1:/tmp/"),
         ["echo a#b", "scp a web-1:/tmp/"]
