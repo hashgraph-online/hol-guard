@@ -427,7 +427,6 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       ref={tabRef(value)}
       aria-label={value === "swarm" && selectedNetwork ? `Overview · ${networkLabel(selectedNetwork)}` : undefined} onClick={value === "context" ? () => openContext() : () => setSection({ route, tab: value })} className={`min-h-11 grow ${routeNetworkId ? "basis-[46%] sm:basis-auto" : "basis-[30%]"} sm:flex-none whitespace-nowrap border-b-2 px-1 sm:px-3 text-sm font-medium ${activeTab === value ? 'border-brand-blue text-blue-700' : 'border-transparent text-slate-600'}`} aria-current={activeTab === value ? 'page' : undefined}>{label}</button>)}</nav>
     {showMembershipFirst && membership}
-    {savedNetwork && activeTab === "agents" && profiles}
     {routeNetworkId && !selectedNetwork && !statusUnavailable && !status?.recovery_required && <p role="status">
       {status ? "This Cluster is no longer on this device." : "Checking membership…"}
     </p>}
@@ -447,7 +446,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       </section>
     )}
     {!firstUse && activeTab !== 'swarm' && (!routeNetworkId || selectedNetwork || contextUnavailable) && (
-    <section hidden={contextUnavailable} inert={contextUnavailable} className="rounded-2xl border border-brand-dark/10 bg-white p-3 sm:p-6">
+    <section hidden={contextUnavailable} inert={contextUnavailable} className={selectedNetwork && activeTab === "agents" ? "sr-only" : "rounded-2xl border border-brand-dark/10 bg-white p-3 sm:p-6"}>
       <SectionLabel>{tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity"}</SectionLabel>
       <h2 className="mt-2 text-xl font-semibold text-brand-dark">{sectionTitle}</h2>
       <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{sectionDescription}</p>
@@ -463,6 +462,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
             checks={props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp }} onNavigate={props.onNavigate} />
           <DesktopAppHints apps={status.desktop_apps} onReview={selectedNetwork ? () => openContext() : undefined} />
         </div> : null}
+    {savedNetwork && activeTab === "agents" && profiles}
     {activeTab === 'agents' && rosterState === 'failed' && <div role="status">
       Guard could not read the live agent roster. <ActionButton variant="quiet" onClick={() => setRosterRevision(v => v + 1)}>Retry app list</ActionButton>
     </div>}

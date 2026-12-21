@@ -12,7 +12,7 @@ from .native_business_source_store import ANCHOR_FILE_NAME, SOURCE_FILE_NAME
 from .native_command_control_authority import AUTHORITY_FILE_NAME
 from .native_command_control_binding import read_native_command_control_binding
 from .native_guard_config import WORKSPACE_CONFIG_FILENAMES
-from .native_policy_effective import compose_native_publication_with_settings, compose_native_workspace_publication
+from .native_policy_effective import compose_native_workspace_publication
 from .native_policy_snapshot_codec import _digest_v3
 from .native_policy_snapshot_constants import (
     NATIVE_POLICY_VERIFIER_KEY_NAME,
@@ -182,94 +182,24 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
             return None
         return metadata.st_mtime_ns, metadata.st_size
 
-    def _resident_paths_match(self, observed: tuple[tuple[str, int, int], ...]) -> bool:
-        """Recheck sampled resident paths without enumerating the directory."""
-
-        state_dir = self.guard_home / NATIVE_RUNTIME_STATE_DIRECTORY
-        for path_key, mtime_ns, size in observed:
-            try:
-                metadata = (state_dir / path_key).lstat()
-            except OSError:
-                return False
-            if mtime_ns == FOREIGN_SCOPE_METADATA and size == FOREIGN_SCOPE_METADATA:
-                if not stat.S_ISDIR(metadata.st_mode):
-                    return False
-                continue
-            if not stat.S_ISREG(metadata.st_mode) and not stat.S_ISDIR(metadata.st_mode):
-                return False
-            if metadata.st_mtime_ns != mtime_ns or metadata.st_size != size:
-                return False
-        return True
-
-    def _confirm_resident_fingerprint(
-        self,
-        before: tuple[tuple[str, int, int], ...],
-        observed: tuple[tuple[str, int, int], ...],
-        resident_generation: int,
-        observed_directory: tuple[int, int] | None,
-    ) -> tuple[tuple[str, int, int], ...] | None:
-        """Reject ACKs that do not identify the resident observed after push."""
-
-        if before and before != observed:
-            # resident-stop removes the generation file, not its scope directory.
-            # A new authenticated ACK may create the first generation in those
-            # same empty roots. Treat that like cold startup, not replacement
-            # of a resident observed before publication. A pre-existing generation
-            # still requires the original unchanged-before/after fence.
-            before_roots = {path for path, _mtime, _size in before}
-            observed_roots = {path for path, _mtime, _size in observed if "/" not in path}
-            started_in_empty_roots = (
-                all(path.startswith(RESIDENT_SCOPE_PREFIX) and "/" not in path for path in before_roots)
-                and before_roots == observed_roots
-                and any("/generation-" in path and path.endswith(".json") for path, _mtime, _size in observed)
-            )
-            if not started_in_empty_roots:
-                return None
-        if not self._resident_fingerprint_matches_generation(observed, resident_generation):
-            return None
-        # Re-read only bounded metadata while the barrier is held. A changed
-        # state-directory identity or sampled path means a resident restarted
-        # after the full post-ACK sample; the stale ACK must not open readiness.
-        if observed_directory is None:
-            if observed:
-                return None
-        elif self._resident_directory_fingerprint() != observed_directory or not self._resident_paths_match(observed):
-            return None
-        return observed
-
-    @staticmethod
-    def _resident_generations(fingerprint: tuple[tuple[str, int, int], ...]) -> list[int] | None:
-        generations: list[int] = []
-        for path_key, _mtime_ns, _size in fingerprint:
-            filename = path_key.rsplit("/", 1)[-1]
-            if not filename.startswith("generation-") or not filename.endswith(".json"):
-                continue
-            raw_generation = filename[len("generation-") : -len(".json")]
-            if not raw_generation.isascii() or not raw_generation.isdigit():
-                return None
-            generations.append(int(raw_generation))
-        return generations
-
     def _live_resident_generation(self) -> int | None:
-        """Read one unambiguous generation before sending a publication."""
+        """Ask Rust to bind a lost consumer reply to one live generation."""
+        from .mdm.runtime_request import runtime_answer
 
-        if self._live_resident_scope() is None:
+        identity = getattr(getattr(self, "_last_runtime_status", None), "identity", None)
+        digest = getattr(identity, "sha256", None)
+        if not isinstance(digest, str):
             return None
-        generations = self._resident_generations(self._current_resident_fingerprint())
-        return generations[0] if generations is not None and len(generations) == 1 else None
-
-    @classmethod
-    def _resident_fingerprint_matches_generation(
-        cls, fingerprint: tuple[tuple[str, int, int], ...], resident_generation: int
-    ) -> bool:
-        """Require the ACK generation to be the newest observed resident."""
-
-        generations = cls._resident_generations(fingerprint)
-        # Test doubles may acknowledge without materializing state files. A
-        # real managed resident always publishes at least one generation file;
-        # when files are present, an ACK for anything other than the newest
-        # resident is definitively stale.
-        return generations is not None and (not generations or max(generations) == resident_generation)
+        answer = runtime_answer(
+            "native-policy-snapshot-resident-probe-v1",
+            "policy-snapshot-resident-probe",
+            {"guard_home": str(self.guard_home.absolute()), "runtime_identity": digest},
+            allow_bundled_helper=True,
+            output_limit=1024,
+            timeout_seconds=1.0,
+        )
+        generation = answer.get("generation") if answer else None
+        return generation if type(generation) is int and 0 < generation < 2**64 else None
 
     @staticmethod
     def _overlay_paths(workspaces: tuple[Path, ...]) -> tuple[Path, ...]:
@@ -321,8 +251,6 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
     def _compile_workspace_policy_with_legacy_store(
         self, selected_workspaces: tuple[Path, ...]
     ) -> tuple[dict[str, object], str | None, dict[str, object], PublicationSettings]:
-        from .config import load_guard_config
-
         try:
             observed: dict[str, object] = {"mcp_tool_actions": self.store.read_observed_mcp_tool_actions()}
             provider_reader = getattr(self.store, "read_mcp_provider_choices", None)
@@ -337,11 +265,7 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
                 observed["mcp_provider_catalog_hash"] = provider_hash
         publication = compose_native_workspace_publication(self.guard_home, selected_workspaces, observed=observed)
         if publication is None:
-            configs = [load_guard_config(self.guard_home)]
-            configs.extend(load_guard_config(self.guard_home, workspace=workspace) for workspace in selected_workspaces)
-            publication = compose_native_publication_with_settings(
-                tuple(configs), observed=observed, guard_home=self.guard_home
-            )
+            raise NativePolicySnapshotError("native_policy_snapshot_policy_unavailable")
         return publication
 
     def warm_first_publication(self) -> None:

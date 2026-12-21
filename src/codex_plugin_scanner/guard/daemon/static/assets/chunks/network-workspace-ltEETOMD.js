@@ -1,5 +1,5 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-BUViq5sN.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-femxdyKo.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-C9Wmbtiu.js","assets/chunks/folder-picker-CR_QiE1K.js","assets/chunks/swarm-workspace-maR1U0Do.js"])))=>i.map(i=>d[i]);
-import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, B as Badge, o as harnessDisplayName, p as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, q as fetchWithGuardAuth, S as SettingsSaveProofModal, s as prepareAgentNetworkContext, t as ask, v as submitAgentNetworkHookEffect, w as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, x as fetchSettings, y as previewAgentNetworkContext, z as updateAgentNetworkContextProposal, C as normalizeHarnessSlug, D as isConnectableAppHarness, E as registerAgentNetworkAgent, F as lazyWorkspace, e as HiMiniComputerDesktop, G as createAgentNetworkJoinRequest, I as prepareAgentNetworkInvite, J as applyAgentNetworkMembershipUpdate, K as connectAgentNetworkRelay, L as refreshAgentNetworkKeys, M as listAgentNetworkMembershipUpdates, a as HiMiniCommandLine, N as fetchAgentNetworkStatus, O as fetchAgentNetworkContextProposals, P as fetchAgentNetworkAgents, Q as fetchAgentNetworkAudit, R as fetchAgentNetworkRecovery, U as NetworkUnavailable, W as WorkspacePageHeader, V as HiMiniBeaker, X as SectionLabel, Y as acknowledgeAgentNetworkRecovery, Z as createAgentNetwork, $ as updateAgentNetworkAgent } from "../guard-dashboard.js";
+import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, B as Badge, o as harnessDisplayName, p as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, q as fetchWithGuardAuth, S as SettingsSaveProofModal, s as prepareAgentNetworkContext, t as ask, v as submitAgentNetworkHookEffect, w as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, x as fetchSettings, y as normalizeHarnessSlug, z as previewAgentNetworkContext, C as updateAgentNetworkContextProposal, D as isConnectableAppHarness, E as registerAgentNetworkAgent, F as lazyWorkspace, e as HiMiniComputerDesktop, G as createAgentNetworkJoinRequest, I as prepareAgentNetworkInvite, J as applyAgentNetworkMembershipUpdate, K as connectAgentNetworkRelay, L as refreshAgentNetworkKeys, M as listAgentNetworkMembershipUpdates, a as HiMiniCommandLine, N as fetchAgentNetworkStatus, O as fetchAgentNetworkContextProposals, P as fetchAgentNetworkAgents, Q as fetchAgentNetworkAudit, R as fetchAgentNetworkRecovery, U as NetworkUnavailable, W as WorkspacePageHeader, V as HiMiniBeaker, X as SectionLabel, Y as acknowledgeAgentNetworkRecovery, Z as createAgentNetwork, $ as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QY0PYv0B.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-BX0XeV-7.js";
 import { r as readSwarm, e as enrollmentRef } from "./api-Cg5mW65z.js";
@@ -1277,9 +1277,10 @@ function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequired, rec
 function currentWork(proposal, work) {
   return !!work && work.network_id === proposal.verified_source?.network_id && work.sender_key_id === proposal.verified_source.sender_key_id && work.source_digest === proposal.package.source_digest && (work.mode === "plan" || work.mode === "run") && Number.isSafeInteger(work.budget_units) && work.budget_units > 0 && /^[a-f0-9]{64}$/.test(work.capability_pack_digest) && Date.parse(work.deadline_at) > Date.now() && Date.parse(work.deadline_at) <= Date.parse(proposal.package.expires_at);
 }
+const reviewLabels = { quarantined: "Needs review", admitted: "Added", rejected: "Rejected", reported: "Reported" };
 function projectLabel(scope) {
-  const app = scope.app === "dashboard" ? "Project prompts" : harnessDisplayName(scope.app);
-  return scope.workspace + " · " + (app === "Unknown app" ? scope.app : app);
+  const app = scope.app === "dashboard" ? "Project prompts" : localName(normalizeHarnessSlug(scope.app) ?? scope.app, harnessDisplayName(scope.app));
+  return (app === "Unknown app" ? scope.app : app) + " · " + scope.workspace;
 }
 function matchesSource(review, proposal) {
   const source = proposal?.verified_source;
@@ -1291,7 +1292,8 @@ function isReviewable(proposal) {
 const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-C9Wmbtiu.js"), true ? __vite__mapDeps([9,1,2,10]) : void 0));
 function LocalAgentProjects({ choose, setup, refresh, apps, roster, network, device, detected }) {
   const [projects, setProjects] = reactExports.useState();
-  const [manual, setManual] = reactExports.useState("");
+  const [expanded, setExpanded] = reactExports.useState(false);
+  const added = reactExports.useRef("");
   const focusProject = reactExports.useRef("");
   const [pending, setPending] = reactExports.useState("");
   const [notice, setNotice] = reactExports.useState("");
@@ -1300,22 +1302,23 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, network, dev
     if (roster) lastReady.current = roster;
   }, [roster]);
   const attached = new Set((roster ?? lastReady.current).filter((a) => a.network_id === network && a.state === "local").map((a) => a.provider));
-  const choices = new Set([
-    ...attached,
+  const shortcuts = new Set([
+    ...SUPPORTED_APP_SLUGS.slice(0, 2),
     ...apps?.map((a) => a.harness) ?? [],
     ...detected ?? [],
     ...projects?.map((p) => p.app) ?? []
   ].map(normalizeHarnessSlug).filter(isConnectableAppHarness));
-  if (!attached.has(manual)) choices.delete(manual);
-  const others = SUPPORTED_APP_SLUGS.filter((app) => !choices.has(app));
-  const selected = others.find((app) => app === manual) ?? "";
+  const others = SUPPORTED_APP_SLUGS.filter((app) => !shortcuts.has(app) && !attached.has(app));
+  const choices = /* @__PURE__ */ new Set([...attached, ...expanded ? SUPPORTED_APP_SLUGS : [], ...shortcuts]);
   async function add(app, name) {
     if (pending || !roster) return;
+    added.current = "";
     setPending(app);
     setNotice("");
     try {
       const result = await registerAgentNetworkAgent({ network_id: network, device_ref: device, local_app: app });
       if (result.state !== "local" || result.network_id !== network) throw new Error();
+      added.current = app;
       setNotice(name + " added on this device. No files were shared.");
     } catch {
       setNotice("Couldn’t confirm the change. Check the app list before trying again.");
@@ -1334,27 +1337,50 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, network, dev
     return () => controller.abort();
   }, []);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Local agent projects", className: "mb-4 space-y-3 rounded-2xl border border-blue-100 bg-blue-50 p-5 text-sm text-brand-dark", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { "data-local-agent-title": true, tabIndex: -1, className: "text-lg font-semibold", children: "Use an app on this device" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose an app, even if it’s closed. Adding it saves your choice here. It won’t install or start the app, or share files." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-x-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { "data-local-agent-title": true, tabIndex: -1, className: "text-lg font-semibold", children: "Use an app on this device" }),
+      others.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          type: "button",
+          "aria-expanded": expanded,
+          className: "min-h-11 font-medium text-blue-700 underline",
+          onClick: () => setExpanded((value) => !value),
+          children: expanded ? "Show fewer apps" : "Show all apps"
+        }
+      )
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose an app, even if it’s closed. Adding it here won’t install it, start it or share files." }),
     notice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: notice }),
-    [...choices].map((app) => {
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid gap-2 sm:grid-cols-2 lg:grid-cols-3", children: [...choices].map((app) => {
       const name = localName(app, harnessDisplayName(app));
+      if (!attached.has(app)) return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "button",
+        {
+          type: "button",
+          "aria-label": "Add " + name,
+          disabled: !roster || !!pending,
+          onClick: () => void add(app, name),
+          className: "flex min-h-12 items-center justify-between gap-2 rounded-xl border border-blue-200 bg-white px-4 py-2 text-left font-semibold hover:border-blue-500 focus-visible:outline-2 focus-visible:outline-blue-700 disabled:opacity-60",
+          children: [
+            name,
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium text-blue-700", children: pending === app ? "Adding…" : "+ Add" })
+          ]
+        },
+        app
+      );
       const folders = projects?.filter((p) => normalizeHarnessSlug(p.app) === app);
-      return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-blue-100 bg-white px-4 py-2", children: [
+      return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "col-span-full min-w-0 rounded-xl border border-blue-100 bg-white px-4 py-2", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-2", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: name }),
-          attached.has(app) ? roster ? /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "success", children: "Added here" }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Waiting for app list…" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(
-            ActionButton,
-            {
-              type: "button",
-              "aria-label": "Add " + name,
-              disabled: !roster || !!pending,
-              onClick: () => void add(app, name),
-              children: pending === app ? "Adding…" : "Add"
+          /* @__PURE__ */ jsxRuntimeExports.jsx("h4", { className: "font-semibold", tabIndex: -1, ref: (node) => {
+            if (node && added.current === app) {
+              added.current = "";
+              if (document.activeElement === document.body) node.focus();
             }
-          )
+          }, children: name }),
+          roster ? /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "success", children: "Added here" }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Waiting for app list…" })
         ] }),
-        attached.has(app) && (folders?.length ? folders.map((scope) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        folders?.length ? folders.map((scope) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "button",
           {
             type: "button",
@@ -1386,36 +1412,9 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, network, dev
             }
           },
           network + device + app
-        ) }))
+        ) })
       ] }, app);
-    }),
-    others.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-end gap-2", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "min-w-0 flex-1 font-medium", children: [
-        choices.size ? "Add another app" : "Choose your app",
-        /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "select",
-          {
-            className: "mt-1 block min-h-11 w-full rounded-xl border border-blue-200 bg-white px-3",
-            value: selected,
-            onChange: (event) => setManual(event.target.value),
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Select an app" }),
-              others.map((app) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: app, children: localName(app, harnessDisplayName(app)) }, app))
-            ]
-          }
-        )
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        ActionButton,
-        {
-          type: "button",
-          disabled: !selected || !roster || !!pending,
-          "aria-label": selected ? "Add " + localName(selected, harnessDisplayName(selected)) : "Add selected app",
-          onClick: () => void add(selected, localName(selected, harnessDisplayName(selected))),
-          children: "Add"
-        }
-      )
-    ] }),
+    }) }),
     projects === void 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking projects…" })
   ] });
 }
@@ -1594,9 +1593,10 @@ function NetworkContextPanel({ initialProject, proposals, networkId, epoch, reke
       if (previewRequest.current === controller) setBusy(null);
     }
   }
-  let projectHint = "Open a saved CIGAR project to admit a package.";
+  const itemName = confirmingWork ? "request" : "note";
+  let projectHint = "Set up a project in Agents to save shared notes here.";
   if (workspaces.some((scope) => scope.network_context_workspace_id)) {
-    projectHint = "Update CIGAR and reopen the project to admit Cluster evidence.";
+    projectHint = "Update CIGAR and reopen the project to save shared notes.";
   }
   if (projectStatus === "loading") projectHint = "Checking for saved CIGAR projects…";
   if (projectStatus === "unavailable") projectHint = "Saved CIGAR projects are unavailable.";
@@ -1618,7 +1618,7 @@ function NetworkContextPanel({ initialProject, proposals, networkId, epoch, reke
     ),
     visible.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: "Nothing has been shared with you here yet." }),
     hasQuarantine && scopes.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("label", { htmlFor: selectId, className: "block text-sm font-medium text-brand-dark", children: "CIGAR project" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("label", { htmlFor: selectId, className: "block text-sm font-medium text-brand-dark", children: "Save to project" }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "select",
         {
@@ -1652,14 +1652,14 @@ function NetworkContextPanel({ initialProject, proposals, networkId, epoch, reke
       const isWork = proposal.package.disclosure_class === "work-request-v1";
       const destinationDevice = shown && !isWork && recipients.find((r) => r.key_id === sender);
       const work = isWork && shown && currentWork(proposal, preview.work) ? preview.work : null;
-      let previewLabel = "Preview evidence";
-      let admissionLabel = "Admit to CIGAR";
+      let previewLabel = "Preview note";
+      let admissionLabel = "Add to project";
       if (isWork) {
         previewLabel = "Review request";
         admissionLabel = "Add to Work for review";
       }
       if (shown) previewLabel = "Hide preview";
-      if (proposal.cigar_scope_id) admissionLabel = "Retry admission";
+      if (proposal.cigar_scope_id) admissionLabel = "Try adding again";
       let tone = "info";
       if (proposal.state === "admitted") tone = "success";
       if (proposal.state === "quarantined") tone = "warning";
@@ -1694,7 +1694,7 @@ function NetworkContextPanel({ initialProject, proposals, networkId, epoch, reke
               projectLabel(restoredScope)
             ] })
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone, children: expired && proposal.state === "quarantined" ? "Expired" : proposal.state })
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone, children: expired && proposal.state === "quarantined" ? "Expired" : reviewLabels[proposal.state] })
         ] }),
         proposal.state === "quarantined" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 flex flex-wrap gap-2", children: [
           proposal.contains_local_evidence && /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -1724,7 +1724,7 @@ function NetworkContextPanel({ initialProject, proposals, networkId, epoch, reke
           /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null, onClick: () => void dismiss(id, digest, "reject"), children: proposal.cigar_scope_id ? "Discard local review" : "Reject" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null, onClick: () => void dismiss(id, digest, "report"), children: "Report" })
         ] }) : null,
-        proposal.state === "quarantined" && proposal.cigar_scope_id && !restoredScope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-slate-600", children: "Reopen the original CIGAR project to retry admission." }),
+        proposal.state === "quarantined" && proposal.cigar_scope_id && !restoredScope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-slate-600", children: "Reopen the original project to try again." }),
         work && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-2 rounded-lg bg-slate-50 p-3 text-sm", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-medium", children: [
             work.mode === "plan" ? "Plan only" : "Run requested",
@@ -1743,7 +1743,7 @@ function NetworkContextPanel({ initialProject, proposals, networkId, epoch, reke
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Adding this request shares its details with the selected CIGAR project. No agent starts until you approve execution separately." })
         ] }),
         shown && !isWork && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 rounded-lg bg-slate-50 p-3", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-sm font-medium", children: "Evidence provided by this agent" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-sm font-medium", children: "Shared note" }),
           preview.documents.map((document2) => /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm", children: document2.text }, document2.id)),
           destinationDevice && !rekeyRequired && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-1", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null || confirm !== null, onClick: () => {
@@ -1761,9 +1761,9 @@ function NetworkContextPanel({ initialProject, proposals, networkId, epoch, reke
         open: confirm !== null,
         mode: "verify-save",
         gate,
-        title: "Confirm context admission",
-        detail: confirmProject && confirm ? `Import evidence from ${confirm.sender} into ${projectLabel(confirmProject)}. Agents with project access can use it while the sender remains in the Cluster and the package is current.` : "Review the destination project before admitting evidence.",
-        confirmLabel: confirmingWork ? "Add to Work for review" : "Admit to CIGAR",
+        title: "Confirm project access",
+        detail: confirmProject && confirm ? `Add this ${itemName} from ${confirm.sender} to ${projectLabel(confirmProject)}. Agents with project access can use it while the sender remains in the Cluster and it hasn’t expired.` : "Check the project before you add this item.",
+        confirmLabel: confirmingWork ? "Add to Work for review" : "Add to project",
         pending: busy !== null || projectStatus !== "ready",
         error,
         onCancel: () => {
@@ -2270,8 +2270,9 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
         }
       }
       setRuntime(void 0);
+      if (provisioned === false) return;
       const list = await roster;
-      if (current() && !device && provisioned !== false && !networks.some((n) => n.device_enrollment_ref && !destination)) {
+      if (current() && !device && !networks.some((n) => n.device_enrollment_ref && !destination)) {
         if (!list) return setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
         if (!requireChoice && list.sessions.length === 1) setAgent((previous2) => previous2 || list.sessions[0].ref);
       }
@@ -4535,7 +4536,6 @@ function NetworkWorkspace(props) {
       value
     )) }),
     showMembershipFirst && membership,
-    savedNetwork && activeTab === "agents" && profiles,
     routeNetworkId && !selectedNetwork && !statusUnavailable && !status?.recovery_required && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: status ? "This Cluster is no longer on this device." : "Checking membership…" }),
     activeTab === "swarm" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-4 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-3 sm:p-8", "aria-label": "Cluster overview", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -4558,7 +4558,7 @@ function NetworkWorkspace(props) {
       ] }),
       selectedNetwork.mls_epoch_update_required && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: keyStatus(selectedNetwork) })
     ] }),
-    !firstUse && activeTab !== "swarm" && (!routeNetworkId || selectedNetwork || contextUnavailable) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { hidden: contextUnavailable, inert: contextUnavailable, className: "rounded-2xl border border-brand-dark/10 bg-white p-3 sm:p-6", children: [
+    !firstUse && activeTab !== "swarm" && (!routeNetworkId || selectedNetwork || contextUnavailable) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { hidden: contextUnavailable, inert: contextUnavailable, className: selectedNetwork && activeTab === "agents" ? "sr-only" : "rounded-2xl border border-brand-dark/10 bg-white p-3 sm:p-6", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-xl font-semibold text-brand-dark", children: sectionTitle }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-500", children: sectionDescription }),
@@ -4587,6 +4587,7 @@ function NetworkWorkspace(props) {
       ),
       /* @__PURE__ */ jsxRuntimeExports.jsx(DesktopAppHints, { apps: status.desktop_apps, onReview: selectedNetwork ? () => openContext() : void 0 })
     ] }) : null,
+    savedNetwork && activeTab === "agents" && profiles,
     activeTab === "agents" && rosterState === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", children: [
       "Guard could not read the live agent roster. ",
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setRosterRevision((v) => v + 1), children: "Retry app list" })

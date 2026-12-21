@@ -97,6 +97,11 @@ struct Running {
 
 /// A gate attaching on its own thread. The thread answers whether it attached.
 fn attaching() -> Running {
+    attaching_with(None)
+}
+
+/// [`attaching`], first sending downloads to the holding folder `downloads` names.
+fn attaching_with(downloads: Option<Value>) -> Running {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let ours = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let (theirs, _) = listener.accept().unwrap();
@@ -108,7 +113,7 @@ fn attaching() -> Running {
     let asked = Arc::new(Mutex::new(Vec::new()));
     let mut decider = OneSite(asked.clone());
     let gate = std::thread::spawn(move || {
-        let Some(gate) = PageGate::attach(ours, Vec::new()) else {
+        let Some(gate) = PageGate::attach(ours, Vec::new(), downloads) else {
             return false;
         };
         gate.run(&mut decider);
@@ -357,4 +362,30 @@ fn a_load_reads_as_the_navigation_that_asks_for_it() {
     assert_eq!(get.destination.as_deref(), Some(OTHER_SITE));
     assert!(get.url_bearing);
     assert_ne!(get.params_digest, load("POST").facts().params_digest);
+}
+
+/// BPN-T062: the gate sends downloads to the holding folder before anything else, so the driver's
+/// own choice, which the relay rewrites, can never be the first. A browser that refuses it gets no
+/// gate, and so no driver.
+#[test]
+fn downloads_go_to_the_holding_folder_before_the_gate_attaches() {
+    let behavior =
+        json!({"behavior": "allowAndName", "downloadPath": "/held", "eventsEnabled": true});
+    let mut running = attaching_with(Some(behavior.clone()));
+    let chrome = &mut running.chrome;
+    let holding = chrome.expect("Browser.setDownloadBehavior");
+    assert_eq!(holding["params"], behavior);
+    let listing = chrome.expect("Target.setAutoAttach");
+    chrome.accept(&listing);
+    chrome.accept(&holding);
+    chrome.stream.shutdown(Shutdown::Both).unwrap();
+    assert!(running.gate.join().unwrap());
+
+    let mut running = attaching_with(Some(behavior));
+    let chrome = &mut running.chrome;
+    let holding = chrome.expect("Browser.setDownloadBehavior");
+    let listing = chrome.expect("Target.setAutoAttach");
+    chrome.accept(&listing);
+    chrome.refuse(&holding);
+    assert!(!running.gate.join().unwrap());
 }

@@ -10,6 +10,8 @@ pub(crate) const RETRY_TIMING_FEATURE: &str = "native-policy-snapshot-retry-timi
 pub(crate) const RESIDENT_RECOVERY_FEATURE: &str = "native-policy-snapshot-resident-recovery-v1";
 pub(crate) const RETRY_COMMAND: &str = "policy-snapshot-publication-retry";
 pub(crate) const RETRY_COMMAND_FEATURE: &str = "native-policy-snapshot-publication-retry-v1";
+pub(crate) const RENEWAL_COMMAND: &str = "policy-snapshot-publication-renewal";
+pub(crate) const RENEWAL_COMMAND_FEATURE: &str = "native-policy-snapshot-publication-renewal-v1";
 
 const RESIDENT_REVIVE_FAILURE_STREAK: u64 = 3;
 const RESIDENT_REVIVE_MAX_ATTEMPTS: u64 = 3;
@@ -30,24 +32,57 @@ struct RetryRequest {
     retry: RetryTiming,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RenewalRequest {
+    expires_at_ms: u64,
+    observed_at_ms: u64,
+    generation: u64,
+    policy_digest: String,
+}
+
 /// Plan a worker failure that occurred outside the native publish exchange.
 pub(crate) fn plan_retry(input: impl Read) -> Result<Value, String> {
     const INVALID: &str = "native_policy_snapshot_retry_invalid";
-    const MAX_REQUEST_BYTES: usize = 1_024;
-    let mut bytes = Vec::new();
-    input
-        .take(MAX_REQUEST_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| crate::hardening::read_error(&error, INVALID))?;
-    if bytes.len() > MAX_REQUEST_BYTES {
-        return Err(INVALID.into());
-    }
-    let request: RetryRequest = serde_json::from_slice(&bytes).map_err(|_| INVALID.to_owned())?;
+    let request: RetryRequest = read_request(input, INVALID)?;
     let receipt = failure_response(request.error, Some(request.retry));
     if receipt.get("retry_timing").is_none() {
         return Err(INVALID.into());
     }
     Ok(receipt)
+}
+
+/// Issue the same renewal receipt for an earlier runtime's acknowledged snapshot.
+pub(crate) fn plan_renewal(input: impl Read) -> Result<Value, String> {
+    const INVALID: &str = "native_policy_snapshot_renewal_invalid";
+    let request: RenewalRequest = read_request(input, INVALID)?;
+    if request.generation == 0 || !super::valid_digest(&request.policy_digest) {
+        return Err(INVALID.into());
+    }
+    Ok(json!({
+        "renewal_due_at_ms": due_ms(
+            request.expires_at_ms,
+            request.observed_at_ms,
+            request.generation,
+            &request.policy_digest,
+        )
+    }))
+}
+
+fn read_request<T: serde::de::DeserializeOwned>(
+    input: impl Read,
+    invalid: &'static str,
+) -> Result<T, String> {
+    const MAX_REQUEST_BYTES: usize = 1_024;
+    let mut bytes = Vec::new();
+    input
+        .take(MAX_REQUEST_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| crate::hardening::read_error(&error, invalid))?;
+    if bytes.len() > MAX_REQUEST_BYTES {
+        return Err(invalid.into());
+    }
+    serde_json::from_slice(&bytes).map_err(|_| invalid.to_owned())
 }
 
 pub(super) fn failure_response(code: String, retry: Option<RetryTiming>) -> Value {
@@ -124,6 +159,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn standalone_renewal_returns_the_same_time_as_publish() {
+        let digest = "a".repeat(64);
+        let request = json!({
+            "generation": 4,
+            "policy_digest": digest,
+            "observed_at_ms": 1_000,
+            "expires_at_ms": 86_401_000,
+        });
+        let encoded = serde_json::to_vec(&request).unwrap();
+        let receipt = plan_renewal(encoded.as_slice()).unwrap();
+        assert_eq!(
+            receipt["renewal_due_at_ms"],
+            json!(due_ms(86_401_000, 1_000, 4, &digest))
+        );
+    }
+
+    #[test]
     fn standalone_retry_returns_the_same_receipt_as_publish() {
         let request = json!({
             "error": "native_client_timed_out",
@@ -151,6 +203,37 @@ mod tests {
                 "native_policy_snapshot_retry_invalid"
             );
         }
+    }
+
+    #[test]
+    fn retry_caps_transient_changes_but_backs_off_when_the_runtime_is_unavailable() {
+        let delay = |error, failure_count| {
+            let timing = RetryTiming {
+                failure_count,
+                poll_seconds: 0.25,
+                resident_recovery: None,
+            }
+            .delay(error)
+            .unwrap();
+            (timing[1].as_f64().unwrap(), timing[2].as_f64().unwrap())
+        };
+        for code in [
+            "native_policy_snapshot_resident_changed",
+            "native_command_control_binding_changed",
+            "native_command_pack_projection_changed",
+            "native_business_source_binding_changed",
+            "native_local_cli_revision_changed",
+            "native_provider_catalog_changed",
+        ] {
+            for failure_count in 1..=8 {
+                let (backoff, jitter) = delay(code, failure_count);
+                assert!(backoff + jitter <= 0.6, "{code}");
+            }
+        }
+        let code = "native_policy_snapshot_runtime_unavailable";
+        assert_eq!(delay(code, 1).0, 0.25);
+        assert_eq!(delay(code, 2).0, 0.5);
+        assert!(delay(code, 8).0 >= 4.0);
     }
 
     #[test]

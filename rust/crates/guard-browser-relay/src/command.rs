@@ -7,6 +7,7 @@
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::downloads::Download;
 use crate::page_gate::PageLoad;
 use crate::targets::{origin, Scope, Tracker};
 
@@ -106,6 +107,18 @@ pub trait RelayDecider {
     fn page_load(&mut self, load: &PageLoad) -> RelayDecision {
         self.decide(&load.facts())
     }
+
+    /// Decides a download of a browser the relay started, once it is complete in the holding
+    /// folder. Anything but `Forward` deletes the file. A decider that knows nothing of downloads
+    /// refuses them.
+    fn download(&mut self, _download: &Download) -> RelayDecision {
+        RelayDecision::Hold {
+            reason: String::new(),
+        }
+    }
+
+    /// An allowed download now sits at `path`, where the driver will find it.
+    fn downloaded(&mut self, _download: &Download, _path: &std::path::Path) {}
 }
 
 /// Parses one text message from the driver as a command.

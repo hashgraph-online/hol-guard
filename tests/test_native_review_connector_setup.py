@@ -51,6 +51,7 @@ def _pause(
     binding: str | None = "binding",
     token: str | None = None,
     queue_fails: bool = False,
+    read_back: bool = False,
     rendered: dict[str, object] | None = None,
     reason_code: str = "native_command_review_required",
 ) -> tuple[str, list[dict[str, object]], dict[str, object]]:
@@ -65,6 +66,8 @@ def _pause(
         row: dict[str, object] = {"request_id": "abc", "approval_url": _URL}
         if setup is not None:
             row["connector_setup"] = dict(setup)
+        if read_back:
+            return row
         setup_reason = setup.get("setup_reason") if setup is not None else None
         silent.update(
             queued=True,
@@ -108,7 +111,6 @@ def _pause(
         "native_review_approval_center_url": lambda _store: _CENTER,
         "queue_native_pre_tool_review": queue,
         # Rendering is native; the harness shape is tested with the renderers.
-        "render_pre_tool": lambda _harness, verdict, **_k: dict(verdict),
         "render_pre_tool_review": lambda _harness, verdict, *, approval, **_k: {
             "reason": f"{verdict['reason']} {approval['approval_url']}"
         },
@@ -137,6 +139,13 @@ def _pause(
         },
     )
     return json.dumps(response), queued, silent
+
+
+def test_read_back_uses_native_setup_without_requeuing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    text, queued, _ = _pause(tmp_path, monkeypatch, ask=True, setup=_SETUP, read_back=True)
+    assert "has not been set up for `lanectl`" in text
+    assert _URL in text
+    assert len(queued) == 1
 
 
 def test_default_mode_waits_for_the_users_approval_with_the_link(

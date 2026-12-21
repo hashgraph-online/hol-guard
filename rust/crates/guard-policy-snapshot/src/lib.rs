@@ -26,7 +26,7 @@ mod canonical;
 mod crypto;
 mod direct_lane;
 pub use direct_lane::{
-    DirectLaneBindingV1, DirectLaneEnvironmentV1, DirectLaneInputV1,
+    direct_lane_path_valid, DirectLaneBindingV1, DirectLaneEnvironmentV1, DirectLaneInputV1,
     DirectLanePolicyIntegrityStateV1, DirectLaneSecretV1, DirectLaneStatV1,
     WindowsWorkspaceReadinessLease, WorkspaceReadinessLease, DIRECT_LANE_MAX_INPUTS,
     DIRECT_LANE_MAX_PATH_BYTES, DIRECT_LANE_MAX_WORKSPACES,

@@ -88,7 +88,7 @@ time.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["time"] }
-nix = { workspace = true, features = ["signal", "resource", "socket", "net", "user", "mount", "hostname", "term"] }
+nix = { workspace = true, features = ["signal", "resource", "socket", "net", "user", "mount", "hostname", "term", "uio"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 guard-seatbelt = { path = "../guard-seatbelt" }

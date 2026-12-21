@@ -50,6 +50,39 @@ def test_adapter_records_only_accepted_evidence(status: object) -> None:
     assert isinstance(store.calls[0]["now"], str)
 
 
+def test_live_admission_requires_final_unhandled_allow() -> None:
+    store = _Store()
+    response = {"approval_reuse_status": "accepted"}
+    for result in (
+        {"completed": False, "action": "allow"},
+        {"completed": True, "action": "allow", "review_admission_handled": True},
+        {"completed": True, "action": "deny"},
+        {"completed": True, "action": "allow", "review_admission_handled": 0},
+    ):
+        admit_accepted_call(store, harness="codex", payload=PAYLOAD, response=response, live_result=result)
+        assert not store.calls
+    admit_accepted_call(
+        store, harness="codex", payload=PAYLOAD, response=response, live_result={"completed": True, "action": "allow"}
+    )
+    assert len(store.calls) == 1
+
+
+def test_lost_pause_reply_never_replays_an_accepted_witness() -> None:
+    class LostReply(_Store):
+        def native_review_pause_effect(self, **kwargs: object) -> None:
+            self.calls.append(kwargs)
+            raise OSError("lost acknowledgement")
+
+        def record_native_admitted_call(self, **_kwargs: object) -> None:
+            pytest.fail("unexpected legacy fallback")
+
+    store = LostReply()
+    response = {"approval_reuse_status": "accepted"}
+    admit_accepted_call(store, harness="omp", payload=PAYLOAD, response=response, pause_action="custom_response")
+    assert len(store.calls) == 1
+    assert store.calls[0]["action"] == "custom_response"
+
+
 def test_an_absent_status_never_uses_the_legacy_direct_operation() -> None:
     store = _Store()
     for response in (

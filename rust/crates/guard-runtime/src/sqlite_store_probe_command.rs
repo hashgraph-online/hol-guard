@@ -159,7 +159,16 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
             let deadline = Instant::now().checked_add(wait).ok_or_else(invalid)?;
             quarantine::resume(&guard_home, deadline)?.reply
         }
-        ("recover_evidence", Some(guard_home), None, None, staged, None, None, Some(notice)) => {
+        (
+            op @ ("recover_evidence" | "recover_evidence_with_scratch"),
+            Some(guard_home),
+            None,
+            None,
+            staged,
+            None,
+            None,
+            Some(notice),
+        ) => {
             let guard_home = absolute(&guard_home).ok_or_else(invalid)?;
             if path != guard_home.join("guard.db") {
                 return Err(invalid());
@@ -167,7 +176,10 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
             let staged = staged
                 .as_deref()
                 .map(|path| {
-                    let path = absolute(path).ok_or_else(invalid)?;
+                    let mut path = absolute(path).ok_or_else(invalid)?;
+                    if op == "recover_evidence_with_scratch" {
+                        path.push("guard.db");
+                    }
                     recovery_schema::validate_staging_path(&guard_home, &path)
                         .ok_or_else(invalid)?;
                     Ok::<_, String>(path)

@@ -282,6 +282,7 @@ class StoreExactCloudLocalOnceMixin:
             claim["spend_before_ms"] = spend_before_ms
         if final_review is not None:
             claim["final_review"] = dict(final_review)
+            claim["render_expired_retry"] = True
             return self._native_store_call("finish_claimed_native_review", claim)
         return self._native_store_call("settle_claimed_native_review", claim)
 

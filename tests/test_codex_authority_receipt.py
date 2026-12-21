@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import codex_harness_client as adapter
-from codex_plugin_scanner.guard import codex_hook_integrity as integrity
 from codex_plugin_scanner.guard import codex_hook_manifest as manifests
 from codex_plugin_scanner.guard import codex_hook_recovery as recovery
 from codex_plugin_scanner.guard import native_caller
@@ -102,8 +101,7 @@ def test_signed_receipt_does_not_authenticate_inconsistent_manifest(
     installed,
     failure,
 ):
-    from codex_plugin_scanner.guard.codex_hook_integrity import load_hook_secret
-    from tests.codex_hook_integrity_fixtures import sign_hook_manifest
+    from tests.codex_hook_integrity_fixtures import load_hook_secret, sign_hook_manifest
     from tests.codex_hook_paths_support import canonical_manifest_bytes
 
     context, config, manifest = installed
@@ -132,7 +130,7 @@ def test_replaced_key_refuses_the_receipt_and_preserves_it(
     installed,
     tmp_path,
 ):
-    from tests.codex_hook_integrity_fixtures import load_or_create_hook_secret
+    from tests.codex_hook_integrity_fixtures import load_hook_secret, load_or_create_hook_secret
     from tests.codex_hook_paths_support import hook_secret_path
 
     context, config, manifest = installed
@@ -143,7 +141,7 @@ def test_replaced_key_refuses_the_receipt_and_preserves_it(
     with pytest.raises(CodexHookIntegrityError) as failure:
         recovery.load_hook_authority_receipt(context.guard_home, config)
     assert failure.value.reason.startswith("codex_hook_recovery_")
-    assert integrity.load_hook_secret(context.guard_home) == replacement
+    assert load_hook_secret(context.guard_home) == replacement
     assert (manifest.read_bytes(), config.read_bytes()) == before
 
 
@@ -323,8 +321,7 @@ def test_frozen_retained_repair_pins_both_physical_executables(tmp_path, monkeyp
 
 
 def _replace_generated_receipt(context, config, payload):
-    from codex_plugin_scanner.guard.codex_hook_integrity import load_hook_secret
-    from tests.codex_hook_integrity_fixtures import sign_hook_manifest
+    from tests.codex_hook_integrity_fixtures import load_hook_secret, sign_hook_manifest
     from tests.codex_hook_paths_support import canonical_manifest_bytes
 
     payload.pop("authentication")

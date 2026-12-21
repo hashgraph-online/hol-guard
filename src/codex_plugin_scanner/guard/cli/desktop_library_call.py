@@ -25,7 +25,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from ..library_call_deadline import LIBRARY_CALL_DEADLINE
+from ..library_call_deadline import AFTER_LIBRARY_REPLY, LIBRARY_CALL_DEADLINE
 
 # The native daemon sends at most this much: a request body plus its routing.
 _REQUEST_LIMIT_BYTES = 2_200_000
@@ -46,6 +46,12 @@ _EXPIRES_IN = re.compile(rb'"expires_in_ms":(\d{1,9})[,}]')
 _EVIDENCE_CALLS = ("hook.review", "hook.codex_live_decision", "hook.codex_live_prepared")
 
 
+def _deliver_pending(pending: list[Callable[[], None]]) -> None:
+    for submit in pending:
+        submit()
+    pending.clear()
+
+
 def run_library_call(guard_home: Path) -> int:
     """Answer the call on stdin; 2 when there is none to answer."""
 
@@ -58,15 +64,24 @@ def run_library_call(guard_home: Path) -> int:
     # The call opens a store, whose first native call needs the runtime status
     # this process started resolving beside its imports.
     wait_for_early_runtime_status()
-    result = run(guard_home, request)
-    out = sys.stdout.buffer
-    out.write(json.dumps(result, separators=(",", ":"), default=str).encode("utf-8"))
-    out.flush()
-    # The daemon reads the answer to end of file; close it before letting
-    # work the call started after answering (evidence, audit) finish.
-    devnull = os.open(os.devnull, os.O_WRONLY)
-    os.dup2(devnull, sys.stdout.fileno())
-    os.close(devnull)
+    pending: list[Callable[[], None]] = []
+    reply_context = AFTER_LIBRARY_REPLY.set(pending)
+    try:
+        result = run(guard_home, request)
+    finally:
+        AFTER_LIBRARY_REPLY.reset(reply_context)
+    try:
+        out = sys.stdout.buffer
+        out.write(json.dumps(result, separators=(",", ":"), default=str).encode("utf-8"))
+        out.flush()
+        # The daemon reads to EOF before it accepts the answer.
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(devnull, sys.stdout.fileno())
+        finally:
+            os.close(devnull)
+    finally:
+        _deliver_pending(pending)
     from ..routes.request_host import wait_for_background_work
 
     wait_for_background_work()
@@ -173,6 +188,31 @@ def serve_lines(guard_home: Path, read_line: Callable[[], bytes], write: Callabl
     calls: queue.SimpleQueue[tuple[bytes, float | None] | None] = queue.SimpleQueue()
     workers: list[threading.Thread] = []
 
+    deliveries: queue.Queue[tuple[threading.Event, list[Callable[[], None]]] | None] = queue.Queue(maxsize=1024)
+
+    def _drain() -> None:
+        while (batch := deliveries.get()) is not None:
+            ready, actions = batch
+            ready.wait()
+            _deliver_pending(actions)
+
+    drain: threading.Thread | None = None
+
+    def _reserve(actions: list[Callable[[], None]], ready: threading.Event) -> str | None:
+        nonlocal drain
+        if actions:
+            try:
+                if drain is None:
+                    worker = threading.Thread(target=_drain, daemon=True)
+                    worker.start()
+                    drain = worker
+                deliveries.put_nowait((ready, actions))
+            except queue.Full:
+                return "queue_full"
+            except RuntimeError:
+                return "drain_unavailable"
+        return None
+
     def _work() -> None:
         while True:
             item = calls.get()
@@ -182,10 +222,17 @@ def serve_lines(guard_home: Path, read_line: Callable[[], bytes], write: Callabl
             _taken(len(request))
             if expires_at is not None and time.monotonic() >= expires_at:
                 continue
+            pending: list[Callable[[], None]] = []
+            ready = threading.Event()
+            reserved = False
+            dropped = None
+            reply_context = AFTER_LIBRARY_REPLY.set(pending)
             token = LIBRARY_CALL_DEADLINE.set(expires_at)
             try:
                 line = answer_line(guard_home, request)
                 with write_lock:
+                    dropped = _reserve(pending, ready)
+                    reserved = True
                     write(line)
             except OSError:
                 pass
@@ -203,6 +250,19 @@ def serve_lines(guard_home: Path, read_line: Callable[[], bytes], write: Callabl
                     pass
             finally:
                 LIBRARY_CALL_DEADLINE.reset(token)
+                AFTER_LIBRARY_REPLY.reset(reply_context)
+                if not reserved and pending:
+                    with write_lock:
+                        dropped = _reserve(pending, ready)
+                ready.set()
+                if dropped is not None:
+                    # Inline delivery could overtake an earlier reply. Report the gap
+                    # after releasing the output lock, without copying request data.
+                    from ..runtime_health.background_diagnostics import record_background_event
+
+                    count = len(pending)
+                    pending.clear()
+                    record_background_event("library_delivery_dropped", f"reason={dropped} callbacks={count}")
 
     def _taken(size: int) -> None:
         nonlocal queued_bytes
@@ -235,6 +295,9 @@ def serve_lines(guard_home: Path, read_line: Callable[[], bytes], write: Callabl
         calls.put(None)
     for worker in workers:
         worker.join()
+    if drain is not None:
+        deliveries.put(None)
+        drain.join()
     return status
 
 
