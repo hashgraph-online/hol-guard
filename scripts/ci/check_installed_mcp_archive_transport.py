@@ -125,7 +125,9 @@ def _check_archive(home: Path, directory: Path) -> None:
         is None
     )
     path.chmod(0o600)
-    path.write_bytes(b"substituted archive")
+    substituted = payload[::-1]
+    assert substituted != payload and len(substituted) == len(payload)
+    path.write_bytes(substituted)
     path.chmod(0o400)
     assert (
         native_external_archive_bind(
