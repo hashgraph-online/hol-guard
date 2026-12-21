@@ -28,7 +28,7 @@ const reviewLabels = { quarantined: "Needs review", admitted: "Added", rejected:
 type Review = { packageId: string; digest: string; sender: string; epoch?: number | null };
 
 function projectLabel(scope: ContextWorkspaceScope) {
-  const app = scope.app === "dashboard" ? "Project prompts" : localName(normalizeHarnessSlug(scope.app), harnessDisplayName(scope.app));
+  const app = scope.app === "dashboard" ? "Project prompts" : localName(normalizeHarnessSlug(scope.app) ?? scope.app, harnessDisplayName(scope.app));
   return (app === "Unknown app" ? scope.app : app) + " · " + scope.workspace;
 }
 
@@ -337,6 +337,7 @@ export function NetworkContextPanel({ initialProject, proposals, networkId, epoc
     }
   }
 
+  const itemName = confirmingWork ? "request" : "note";
   let projectHint = "Set up a project in Agents to save shared notes here.";
   if (workspaces.some((scope) => scope.network_context_workspace_id)) {
     projectHint = "Update CIGAR and reopen the project to save shared notes.";
@@ -450,7 +451,7 @@ export function NetworkContextPanel({ initialProject, proposals, networkId, epoc
       </div>;
     })}
     <SettingsSaveProofModal open={confirm !== null} mode="verify-save" gate={gate} title="Confirm project access"
-      detail={confirmProject && confirm ? `Add this ${confirmingWork ? "request" : "note"} from ${confirm.sender} to ${projectLabel(confirmProject)}. Agents with project access can use it while the sender remains in the Cluster and it hasn’t expired.` : "Check the project before you add this item."}
+      detail={confirmProject && confirm ? `Add this ${itemName} from ${confirm.sender} to ${projectLabel(confirmProject)}. Agents with project access can use it while the sender remains in the Cluster and it hasn’t expired.` : "Check the project before you add this item."}
       confirmLabel={confirmingWork ? "Add to Work for review" : "Add to project"} pending={busy !== null || projectStatus !== "ready"} error={error}
       onCancel={() => { if (!busy) setConfirm(null); }}
       onConfirm={(proof) => {
