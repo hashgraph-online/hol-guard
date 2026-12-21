@@ -123,7 +123,11 @@ def removal_preflight(
     dry_run: bool,
     start: dict[str, str] | None = None,
 ) -> dict[str, object]:
-    request = {"op": "preflight", "plan": removal_plan_request(context, harnesses, active), "dry_run": dry_run}
+    request: dict[str, object] = {
+        "op": "preflight",
+        "plan": removal_plan_request(context, harnesses, active),
+        "dry_run": dry_run,
+    }
     if start is not None:
         request["start"] = start
     return _runtime(request, feature=_START_FEATURE if start is not None else _PREFLIGHT_FEATURE)
