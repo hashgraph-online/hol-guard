@@ -180,11 +180,16 @@ impl DirectEvidenceQueue {
         activity: bool,
         record_evidence: impl FnOnce(&Value) -> usize,
     ) -> Result<(), Value> {
-        self.try_offer_recorded_with_progress(record, markers, activity, |record| {
-            (
-                record_evidence(record),
-                super::DirectActivityProgress::default(),
-            )
-        })
+        self.try_offer_recorded_with_progress(
+            record,
+            markers,
+            activity,
+            |record, _activity_allowed| {
+                (
+                    record_evidence(record),
+                    super::DirectActivityProgress::default(),
+                )
+            },
+        )
     }
 }

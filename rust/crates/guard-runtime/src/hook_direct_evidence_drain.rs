@@ -158,9 +158,13 @@ pub(crate) fn drain(
     if paged.iter().any(|item| {
         item.activity_progress
             .partial_post(&item.record, item.activity)
+            || (writer_source.is_some()
+                && !home.is_empty()
+                && item.activity_progress.pending(&item.record, item.activity))
     }) {
-        // An older page consumer cannot acknowledge just discovery. Keep the
-        // partially admitted answer in the native queue for a later retry.
+        // A legacy page cannot acknowledge partial discovery or take over a
+        // native activity refused earlier in this sequence. Let the resident
+        // retry it before issuing a cursor.
         return Err(UNHANDLED.to_owned());
     }
     drop(recording);

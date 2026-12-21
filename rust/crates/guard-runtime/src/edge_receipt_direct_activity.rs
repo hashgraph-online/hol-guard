@@ -176,21 +176,28 @@ pub(crate) fn offer_direct(
         pending.take().is_some_and(|record| {
             let markers = [DIRECT_RECEIPT_RECORDED, DIRECT_ACTIVITY_RECORDED];
             queue
-                .try_offer_recorded_with_progress(record, &markers, record_activity, |record| {
-                    let mut progress = DirectActivityProgress::default();
-                    let Some(receipt) = record.get("receipt").and_then(Value::as_object) else {
-                        return (0, progress);
-                    };
-                    if !writer.submit_native_decision_receipt(receipt) {
-                        return (0, progress);
-                    }
-                    let mut record = record.clone();
-                    if let Some(fields) = record.as_object_mut() {
-                        fields.remove(DIRECT_ACTIVITY_RECORDED);
-                    }
-                    let accepted = record_activity && submit(writer, &record, &mut progress);
-                    (1 + usize::from(accepted), progress)
-                })
+                .try_offer_recorded_with_progress(
+                    record,
+                    &markers,
+                    record_activity,
+                    |record, activity_allowed| {
+                        let mut progress = DirectActivityProgress::default();
+                        let Some(receipt) = record.get("receipt").and_then(Value::as_object) else {
+                            return (0, progress);
+                        };
+                        if !writer.submit_native_decision_receipt(receipt) {
+                            return (0, progress);
+                        }
+                        let mut record = record.clone();
+                        if let Some(fields) = record.as_object_mut() {
+                            fields.remove(DIRECT_ACTIVITY_RECORDED);
+                        }
+                        let accepted = record_activity
+                            && activity_allowed
+                            && submit(writer, &record, &mut progress);
+                        (1 + usize::from(accepted), progress)
+                    },
+                )
                 .is_ok()
         })
     });

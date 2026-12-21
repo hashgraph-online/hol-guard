@@ -309,3 +309,228 @@ fn the_resident_settles_an_activity_the_writer_refuses_instead_of_retrying_it() 
     );
     writer(&home, json!({"action": "stop", "timeout_seconds": 10.0}));
 }
+
+/// Hold the real writer after its first queued activity leaves admission, but
+/// before persistence. The timeout override still delegates to the native
+/// implementation; no evidence store or submission result is mocked.
+type ActivityGate = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
+
+struct ParkFirstActivity(std::sync::Mutex<Option<ActivityGate>>);
+
+impl guard_command::hook_evidence_writer::SqliteTimeoutApi for ParkFirstActivity {
+    fn sqlite_timeout_override(
+        &self,
+        timeout_ms: std::num::NonZeroU32,
+    ) -> Box<dyn std::any::Any + Send> {
+        if let Some((entered, released)) = self.0.lock().unwrap().take() {
+            entered.send(()).expect("writer fixture entered");
+            // Bound the fixture even on assertion panic.
+            let _ = released.recv_timeout(std::time::Duration::from_secs(15));
+        }
+        guard_command::hook_evidence_writer::SqliteTimeoutApi::sqlite_timeout_override(
+            &crate::hook_evidence_store_timeout::NativeSqliteTimeout,
+            timeout_ms,
+        )
+    }
+}
+
+const CORRELATED_ID: &str = "toolu_01R4q8Yt2mZ6nP3x";
+
+fn ordered_pre(padding: usize) -> Value {
+    json!({
+        "harness": "claude-code",
+        "event": "PreToolUse",
+        "payload": {
+            "tool_name": "Bash", "tool_input": {"command": "pwd"},
+            "tool_use_id": CORRELATED_ID, "fixture_padding": "x".repeat(padding),
+        },
+        "harness_response": {"policy_action": "allow"},
+    })
+}
+
+fn ordered_post() -> Value {
+    json!({
+        "harness": "claude-code",
+        "event": "PostToolUse",
+        "payload": {
+            "tool_name": "Bash", "tool_input": {"command": "pwd"},
+            "tool_use_id": CORRELATED_ID, "exit_code": 0,
+        },
+    })
+}
+
+fn ordered_page(
+    queue: &DirectEvidenceQueue,
+    home: &Path,
+    max: usize,
+    ack: Option<u64>,
+    epoch: Option<String>,
+) -> Result<Value, String> {
+    let request = HookDirectEvidenceDrainRequestV1 {
+        guard_home: home.to_string_lossy().into_owned(),
+        max_records: Some(max),
+        ack_through: ack,
+        ack_epoch: epoch,
+    };
+    crate::hook_direct_evidence::drain(&request, queue, Some("guard"))
+        .map(|bytes| serde_json::from_slice(&bytes).unwrap())
+}
+
+fn assert_one_confirmed_pre(home: &Path, total: u64) {
+    let db = rusqlite::Connection::open(home.join("guard.db")).unwrap();
+    let rows: Vec<String> = db
+        .prepare("select execution_status from command_activity where policy_action = 'allow'")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(rows, ["confirmed_success"]);
+    let total_rows: u64 = db
+        .query_row("select count(*) from command_activity", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(total_rows, total, "duplicate or unpaired execution");
+}
+
+#[test]
+fn a_backpressured_pre_keeps_the_matching_post_in_order_across_legacy_pages() {
+    let home = store_home("direct-fifo-pressure");
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (released_tx, released_rx) = std::sync::mpsc::channel();
+    crate::hook_evidence_writer_op::install_bounded_test_writer(
+        &home,
+        64 * 1024,
+        Box::new(ParkFirstActivity(std::sync::Mutex::new(Some((
+            entered_tx,
+            released_rx,
+        ))))),
+    );
+    super::tests::start_writer(&home);
+    entered_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    // Occupy enough bytes that the pre (30 KiB) cannot fit, but the matching
+    // small post can. Both would fit into an empty real writer.
+    let filler = writer(
+        &home,
+        json!({
+            "action": "submit_command_activity",
+            "harness": "claude-code",
+            "event": "PostToolUse",
+            "payload": {
+                "tool_name": "Bash", "tool_input": {"command": "pwd"},
+                "fixture_padding": "x".repeat(50 * 1024),
+            },
+            "succeeded": true,
+        }),
+    );
+    assert_eq!(filler["payload"]["queued"], true);
+    let queue = DirectEvidenceQueue::default();
+    assert!(queue.offer_answer(ordered_pre(30 * 1024), true));
+    assert!(queue.offer_answer(ordered_post(), true));
+
+    assert_eq!(
+        ordered_page(&queue, &home, 1, None, None).unwrap_err(),
+        "direct_hook_evidence_unhandled"
+    );
+    assert_eq!(
+        ordered_page(&queue, &home, 2, None, None).unwrap_err(),
+        "direct_hook_evidence_unhandled"
+    );
+    assert_eq!(
+        activities_accepted(&home),
+        2,
+        "post overtook its retained pre"
+    );
+    assert_eq!(queue.pending_len(), 2);
+    assert_eq!(
+        crate::hook_direct_evidence::commit_test_batch(
+            home.to_str().unwrap(),
+            &queue,
+            Some("guard")
+        )
+        .unwrap_err(),
+        "direct_hook_evidence_unhandled",
+    );
+    assert_eq!(activities_accepted(&home), 2);
+    assert_eq!(queue.pending_len(), 2);
+    released_tx.send(()).unwrap();
+    // The first native writer must finish both fixture activities before the
+    // retry; our direct records have never been acknowledged by a page.
+    assert_eq!(
+        writer(&home, json!({"action": "stop", "timeout_seconds": 10.0}))["payload"]["drained"],
+        true
+    );
+    let first = ordered_page(&queue, &home, 1, None, None).unwrap();
+    assert_eq!(first["records"], json!([]));
+    assert_eq!(first["through"], 1);
+    let second = ordered_page(
+        &queue,
+        &home,
+        1,
+        Some(1),
+        first["epoch"].as_str().map(str::to_owned),
+    )
+    .unwrap();
+    assert_settled(&second);
+    let repeated = ordered_page(&queue, &home, 1, None, None).unwrap();
+    assert_eq!(second, repeated);
+    assert_eq!(activities_accepted(&home), 2);
+    assert_eq!(
+        writer(&home, json!({"action": "stop", "timeout_seconds": 10.0}))["payload"]["drained"],
+        true
+    );
+    assert_one_confirmed_pre(&home, 3);
+}
+
+#[test]
+fn a_fast_receipt_bearing_post_waits_for_the_retained_pre() {
+    let home = store_home("direct-fifo-fast");
+    // The command-activity vector DB intentionally omits receipt tables.
+    // Add the existing Python-captured receipt schema so the real writer
+    // must persist that fast-path receipt, not merely admit or drop it.
+    let receipt_vectors: Value = serde_json::from_str(include_str!(
+        "../testdata/guard_store/native_receipt_vectors.json"
+    ))
+    .unwrap();
+    let db = rusqlite::Connection::open(home.join("guard.db")).unwrap();
+    for statement in receipt_vectors["schema_sql"].as_array().unwrap() {
+        db.execute_batch(statement.as_str().unwrap()).unwrap();
+    }
+    drop(db);
+    let queue = DirectEvidenceQueue::default();
+    assert!(queue.offer_answer(ordered_pre(0), true));
+    super::tests::start_writer(&home);
+    let envelope = crate::edge::tests::envelope("PostToolUse", ordered_post()["payload"].clone());
+    let edge: GuardHookEdgeResultV2 =
+        serde_json::from_slice(&crate::edge::tests::evaluate_isolated(envelope).unwrap()).unwrap();
+    let mut post = ordered_post();
+    post["receipt"] = serde_json::to_value(&edge.receipt).unwrap();
+    assert!(offer_direct(&queue, &home, post, true));
+    assert_eq!(receipts_accepted(&home), 1);
+    assert_eq!(
+        activities_accepted(&home),
+        1,
+        "fast post overtook retained pre"
+    );
+    assert_settled(&drained(&queue, &home, Some("guard")));
+    assert_settled(&drained(&queue, &home, Some("guard")));
+    assert_eq!(receipts_accepted(&home), 1);
+    assert_eq!(activities_accepted(&home), 3);
+    assert_eq!(
+        writer(&home, json!({"action": "stop", "timeout_seconds": 10.0}))["payload"]["drained"],
+        true
+    );
+    assert_one_confirmed_pre(&home, 2);
+    let db = rusqlite::Connection::open(home.join("guard.db")).unwrap();
+    let receipts: u64 = db
+        .query_row(
+            "select count(*) from native_hook_decision_receipts",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(receipts, 1);
+}

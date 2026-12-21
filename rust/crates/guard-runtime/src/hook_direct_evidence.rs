@@ -267,7 +267,7 @@ impl DirectEvidenceQueue {
         mut record: Value,
         markers: &[&str],
         activity: bool,
-        record_evidence: impl FnOnce(&Value) -> (usize, DirectActivityProgress),
+        record_evidence: impl FnOnce(&Value, bool) -> (usize, DirectActivityProgress),
     ) -> Result<(), Value> {
         let Ok(encoded) = serde_json::to_vec(&record) else {
             return Err(record);
@@ -291,7 +291,14 @@ impl DirectEvidenceQueue {
         }
         let (recorded, progress) = if marked_bytes <= MAX_RECORD_BYTES && state.holds(marked_bytes)
         {
-            let (count, progress) = record_evidence(&record);
+            // A later fast answer may not overtake an earlier retained activity.
+            // This check shares the sequence-admission lock with the push.
+            let activity_allowed = !state.records.iter().any(|queued| {
+                queued
+                    .activity_progress
+                    .pending(&queued.record, queued.activity)
+            });
+            let (count, progress) = record_evidence(&record, activity_allowed);
             (count.min(markers.len()), progress)
         } else {
             (0, DirectActivityProgress::default())

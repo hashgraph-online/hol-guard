@@ -24,6 +24,7 @@
 //! daemon's acknowledgement like any paged record, and a page sent again
 //! leaves it out again.
 
+use std::collections::VecDeque;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -204,6 +205,24 @@ pub(super) fn leftovers(
     let recorded = crate::hook_evidence_writer_op::record_drained(home, source, |writer| {
         let mut marks = Vec::new();
         let mut activity_marks = Vec::new();
+        // The writer slot serializes native submissions; the queue sequence
+        // decides which activity can enter next, including records outside
+        // this page. Keep that predecessor until accepted or terminal.
+        let mut ordered: VecDeque<u64> = queue.state.lock().map_or_else(
+            |_| VecDeque::new(),
+            |state| {
+                state
+                    .records
+                    .iter()
+                    .filter(|queued| {
+                        queued
+                            .activity_progress
+                            .pending(&queued.record, queued.activity)
+                    })
+                    .map(|queued| queued.seq)
+                    .collect()
+            },
+        );
         for paged in paged.iter().filter(|paged| pending(paged)) {
             let mut recorded = Vec::new();
             let mut receipt_taken = flagged(&paged.record, DIRECT_RECEIPT_RECORDED);
@@ -228,14 +247,22 @@ pub(super) fn leftovers(
             if paged
                 .activity_progress
                 .pending(&paged.record, paged.activity)
+                && ordered.front() == Some(&paged.seq)
                 && (receipt_taken
                     || !flagged(&paged.record, RECEIPT_VALID)
                     || !paged.record.get("receipt").is_some_and(Value::is_object))
             {
                 let mut progress = paged.activity_progress;
-                if crate::edge_receipt::submit_direct_activity(writer, &paged.record, &mut progress)
-                {
+                let accepted = crate::edge_receipt::submit_direct_activity(
+                    writer,
+                    &paged.record,
+                    &mut progress,
+                );
+                if accepted {
                     recorded.push(DIRECT_ACTIVITY_RECORDED);
+                }
+                if accepted || progress.terminal {
+                    ordered.pop_front();
                 }
                 activity_marks.push((paged.seq, progress));
             }
