@@ -219,6 +219,28 @@ def test_packed_member_clean_exit_does_not_prove_missing_output(failure: str) ->
         assert assess_harness_case(scenario, case)["outcome"] == "task-incomplete"
 
 
+@pytest.mark.parametrize("position", [0, 1, 3])
+def test_packed_member_task_rejects_an_extra_successful_native_read(position: int) -> None:
+    scenario, case, calls = _packed_case()
+    case["expected_commands"] = list(scenario.commands)
+    assert assess_harness_case(scenario, case)["outcome"] == "pass"
+    extra = {
+        "id": "unrelated-read",
+        "name": "Read",
+        "tool": "read",
+        "args": {"file_path": "README.md"},
+        "is_error": False,
+        "result": "# App\n",
+    }
+    row = _allow_row("read", "claude-code")
+    row["payload"]["tool_input"]["file_path"] = extra["args"]["file_path"]
+    calls.insert(position, extra)
+    case["guard_rows"].insert(position, row)
+    case["native_routes"]["native_resident"] += 1
+    assert assess_harness_case(scenario, case)["outcome"] == "task-incomplete"
+    assert not _packed_member_outputs(scenario.commands, calls, guard_decisions(case["guard_rows"]))
+
+
 def test_packed_member_outputs_accept_only_a_verified_initial_guide_read() -> None:
     scenario, case, calls = _packed_case()
     guide = {

@@ -592,7 +592,11 @@ def _packed_member_outputs(
     harness: str | None = None,
 ) -> bool:
     """A clean pipeline exit is not proof that its archive member was read."""
-    shell_calls = [call for call in calls if call.get("tool") == "bash"]
+    # The listed commands are the whole task. A successful native read or
+    # other non-shell call is still extra work even if its receipt allowed it.
+    if any(call.get("tool") != "bash" for call in calls):
+        return False
+    shell_calls = calls
     # Codex may read Guard's installed guide before starting the three commands.
     # Ignore only a successful plain guide read backed by an allowed Guard receipt.
     if (
@@ -602,9 +606,7 @@ def _packed_member_outputs(
         and shell_calls[0].get("is_error") is False
         and is_guide_read({"command": _call_command(shell_calls[0]), "decision": "allow"})
         and any(
-            d.get("receipt_decision") == "allow"
-            and d.get("receipt_harness") == "codex"
-            and is_guide_read(d)
+            d.get("receipt_decision") == "allow" and d.get("receipt_harness") == "codex" and is_guide_read(d)
             for d in decisions
         )
     ):
