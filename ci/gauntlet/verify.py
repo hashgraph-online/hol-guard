@@ -23,9 +23,9 @@ from .interruptions import (
     known_gap_report,
     load_known_gaps,
     observation_interruptions,
-    pin_trusted_catalog,
     stale_gaps,
     summarize_interruptions,
+    trusted_exemptions,
 )
 from .latency import summarize_hook_latency
 from .release_budgets import release_budgets
@@ -387,8 +387,29 @@ def verify_report(
     """Recompute coverage, hashes and outcomes for the exact candidate source.
 
     ``trusted`` is the verifier's catalog captured before the run; without it the
-    catalog on disk now is used.
+    catalog on disk now is used. Interruption exemptions follow the same catalog
+    for this call only.
     """
+    with trusted_exemptions(trusted):
+        return _verify_report(
+            directory,
+            expected_sha=expected_sha,
+            require_qualified=require_qualified,
+            source_root=source_root,
+            source_manifest=source_manifest,
+            trusted=trusted,
+        )
+
+
+def _verify_report(
+    directory: Path,
+    *,
+    expected_sha: str,
+    require_qualified: bool,
+    source_root: Path | None,
+    source_manifest: Path | None,
+    trusted: tuple[Scenario, ...] | None,
+) -> dict[str, Any]:
     if re.fullmatch(r"[0-9a-f]{40}", expected_sha) is None:
         raise ValueError("expected candidate SHA must be a full commit")
     directory = directory.resolve()
@@ -423,9 +444,6 @@ def verify_report(
         catalog_path = repo / "ci/gauntlet/scenarios.json"
         catalog_hash = digest_file(catalog_path)
         expected = load_catalog(catalog_path)
-    if trusted is not None:
-        # Recomputed assessments must take exemptions from the same snapshot.
-        pin_trusted_catalog(trusted)
     retain_trusted_cases(expected, trusted if trusted is not None else load_catalog())
     expected = supported_scenarios(expected, report.get("platform"))
     if report.get("catalog_sha256") != catalog_hash:

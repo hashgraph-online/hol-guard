@@ -60,7 +60,9 @@ def test_verification_uses_the_trusted_catalog_captured_at_preflight(
     assert interruptions.is_benign(exempt) is False
 
 
-def test_verify_report_judges_against_the_supplied_trusted_catalog(tmp_path: Path) -> None:
+def test_verify_report_judges_against_the_supplied_trusted_catalog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import ci.gauntlet.verify as verify
 
     source = tmp_path / "source"
@@ -76,9 +78,28 @@ def test_verify_report_judges_against_the_supplied_trusted_catalog(tmp_path: Pat
     changed = (replace(first, expectation="deny" if first.expectation != "deny" else "allow"), *trusted[1:])
     with pytest.raises(ValueError, match="trusted scenario contract: " + first.id):
         verify.verify_report(evidence, expected_sha=SHA, source_root=source, trusted=changed)
+
+    # The checkout as it is now no longer exempts this case; only the snapshot does.
+    exempt = next(s for s in trusted if s.oracle in EXEMPT_ORACLES)
+    disk_now = tuple(replace(s, oracle="exit-zero") if s.id == exempt.id else s for s in trusted)
+    monkeypatch.setattr(interruptions, "load_catalog", lambda *_a: disk_now)
+    seen: list[bool] = []
+    retain = verify.retain_trusted_cases
+
+    def observe(*args: Any) -> tuple:
+        seen.append(interruptions.is_benign(exempt))
+        return retain(*args)
+
+    monkeypatch.setattr(verify, "retain_trusted_cases", observe)
     # The unchanged snapshot passes the contract check and fails only on the missing catalog digest.
     with pytest.raises(ValueError, match="scenario catalog changed after evidence was produced"):
         verify.verify_report(evidence, expected_sha=SHA, source_root=source, trusted=trusted)
-    # A direct caller's snapshot also fixes the exemptions recomputed assessments use.
-    exempt = next(s for s in trusted if s.oracle in EXEMPT_ORACLES)
-    assert interruptions.is_benign(exempt) is False
+    # During the call the snapshot's exemption applies; afterwards nothing is left pinned.
+    assert seen == [False]
+    assert interruptions.is_benign(exempt) is True
+
+    # A call without a snapshot uses the disk catalog, even after an earlier pin.
+    interruptions.pin_trusted_catalog(trusted)
+    with pytest.raises(ValueError):
+        verify.verify_report(evidence, expected_sha=SHA, source_root=source)
+    assert seen[-1] is True
