@@ -170,3 +170,26 @@ fn pages_encoded_after_native_settlement_do_not_consume_cursor_capacity() {
     assert_eq!(page["records"], json!([{"test_index":"new"}]));
     assert_eq!(q.pending_len(), 1);
 }
+
+impl DirectEvidenceQueue {
+    #[cfg(test)]
+    pub(crate) fn try_offer_recorded(
+        &self,
+        record: Value,
+        markers: &[&str],
+        activity: bool,
+        record_evidence: impl FnOnce(&Value) -> usize,
+    ) -> Result<(), Value> {
+        self.try_offer_recorded_with_progress(
+            record,
+            markers,
+            activity,
+            |record, _activity_allowed| {
+                (
+                    record_evidence(record),
+                    super::DirectActivityProgress::default(),
+                )
+            },
+        )
+    }
+}
