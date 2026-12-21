@@ -1572,15 +1572,7 @@ pub(crate) fn sensitive_path(
     if let Some(m) = classify_secret_path(value, cwd, home_dir) {
         return Some(m.path);
     }
-    let lexical = PathBuf::from(normalize_path(&expand_home(value, home_dir), cwd));
-    let roots: Vec<&Path> = [cwd, home_dir].into_iter().flatten().collect();
-    if !lexical.is_absolute() || !roots.iter().any(|r| path_is_relative_to(&lexical, r)) {
-        return None;
-    }
-    let resolved = match lexical.canonicalize() {
-        Ok(r) => r,
-        Err(_) => return None,
-    };
+    let resolved = resolved_below_roots(value, cwd, home_dir)?;
     if let Some(m) = classify_secret_path(&resolved.to_string_lossy(), cwd, home_dir) {
         return Some(m.path);
     }
@@ -1589,6 +1581,43 @@ pub(crate) fn sensitive_path(
         &resolved,
         crate::shell_secret_read_links::linked_secret_name(&resolved, cwd, home_dir),
     )
+}
+
+/// The credential `value` reaches only as a hard link: neither its own
+/// spelling nor the file a symbolic link leads to is classified, yet the file
+/// is another name of one. The read proofs already judge spellings and
+/// symbolic links; this is the reach they cannot see.
+pub(crate) fn hard_linked_secret(
+    value: &str,
+    cwd: Option<&Path>,
+    home_dir: Option<&Path>,
+) -> Option<String> {
+    if classify_secret_path(value, cwd, home_dir).is_some() {
+        return None;
+    }
+    let resolved = resolved_below_roots(value, cwd, home_dir)?;
+    if classify_secret_path(&resolved.to_string_lossy(), cwd, home_dir).is_some() {
+        return None;
+    }
+    linked_path_for_review(
+        &resolved,
+        crate::shell_secret_read_links::linked_secret_name(&resolved, cwd, home_dir),
+    )
+}
+
+/// `value` resolved on disk, when its spelling stays below the working or
+/// home directory.
+fn resolved_below_roots(
+    value: &str,
+    cwd: Option<&Path>,
+    home_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    let lexical = PathBuf::from(normalize_path(&expand_home(value, home_dir), cwd));
+    let roots: Vec<&Path> = [cwd, home_dir].into_iter().flatten().collect();
+    if !lexical.is_absolute() || !roots.iter().any(|r| path_is_relative_to(&lexical, r)) {
+        return None;
+    }
+    lexical.canonicalize().ok()
 }
 
 fn linked_path_for_review(

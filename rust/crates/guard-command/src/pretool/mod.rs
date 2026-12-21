@@ -1204,7 +1204,7 @@ fn exact_safe_command_with_context(
     }
     // A hard link gives a credential an ordinary name, and a read proof that
     // trusts the work tree's ordinary files would pass it by that name.
-    if secret_aliases::names_secret_alias(model, context) {
+    if secret_aliases::names_hard_linked_secret(model, context) {
         return false;
     }
     // `$((PATH=10))` assigns as it expands, so a later step could run a
