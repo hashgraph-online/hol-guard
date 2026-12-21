@@ -82,9 +82,18 @@ def main() -> None:
         "artifacts": [{"artifact_name": "fixture changed item", "changed": True, "changed_fields": ["unusual_field"]}],
     }
     allowed = {"harness": "fixture-harness", "launched": True, "launch_command": ["fixture-only-command"]}
-    payloads = [blocked_dry, blocked_live, refused, clean_dry, allowed]
+    # A removed row can pair with a later new row, crossing an unrelated
+    # visible row. This is valid display order, not ascending index order.
+    original_artifacts = blocked_live["artifacts"]
+    assert isinstance(original_artifacts, list)
+    paired = {
+        **blocked_live,
+        "artifacts": [original_artifacts[0], original_artifacts[2], original_artifacts[1]],
+    }
+    payloads = [blocked_dry, blocked_live, refused, clean_dry, allowed, paired]
     transport = native.native_launcher_call
     observed: list[object] = []
+    replies: list[dict[str, object]] = []
 
     def observe(operation: Mapping[str, object], **kwargs: Any) -> dict[str, object] | None:
         assert kwargs["launcher"].resolve() == identity.path.resolve()
@@ -95,7 +104,10 @@ def main() -> None:
         facts = json.loads(wire)
         assert facts["schema"] == "guard.run-presentation.v1"
         observed.append(facts)
-        return transport(operation, **kwargs)
+        reply = transport(operation, **kwargs)
+        assert isinstance(reply, dict)
+        replies.append(reply)
+        return reply
 
     def forbidden(*_args: object, **_kwargs: object) -> Any:
         raise AssertionError("verified native receipt unexpectedly entered legacy run presentation")
@@ -115,6 +127,9 @@ def main() -> None:
             render.emit_guard_payload("run", payload, False, actual)
         assert actual.getvalue() == legacy.getvalue()
     assert len(observed) == len(payloads)
+    paired_rows = replies[-1]["artifacts"]
+    assert isinstance(paired_rows, list)
+    assert [row["index"] for row in paired_rows] == [2, 1]
 
     for payload, title, diagnostic in (
         (blocked_live, "Blocked before launch", "fixture human hint"),
@@ -123,7 +138,28 @@ def main() -> None:
         expected = io.StringIO()
         with patch.object(render, "native_run_presentation", return_value=None):
             render.emit_guard_payload("run", payload, False, expected)
-        for failure in (None, {}, OSError("private transport failure"), subprocess.TimeoutExpired("fixture", 1)):
+        failures: list[dict[str, object] | Exception | None] = [
+            None,
+            {},
+            OSError("private transport failure"),
+            subprocess.TimeoutExpired("fixture", 1),
+        ]
+        if payload is blocked_live:
+            # Corrupt an actual selected native answer, not an invented
+            # receipt. Duplicated and missing selectors must both fall back
+            # to the unchanged presentation, never partially render.
+            valid = replies[1]
+            valid_rows = valid["artifacts"]
+            assert isinstance(valid_rows, list) and len(valid_rows) == 2
+            first, second = valid_rows
+            failures.extend(
+                [
+                    {**valid, "artifacts": [first, first]},
+                    {**valid, "artifacts": [{key: value for key, value in first.items() if key != "index"}, second]},
+                    {**valid, "artifacts": [{**first, "unexpected": True}, second]},
+                ]
+            )
+        for failure in failures:
             attempted: list[object] = []
 
             def unavailable(

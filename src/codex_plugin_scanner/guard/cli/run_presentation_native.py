@@ -174,8 +174,17 @@ def _reply(payload: dict[str, object], artifacts: list[dict[str, object]], reply
     if not isinstance(outcome, str):
         raise ValueError("bad outcome")
     rows = []
+    seen_indices: set[int] = set()
     for item in reply["artifacts"]:
-        row = _row_at(artifacts, item["index"])
+        if not isinstance(item, dict) or item.keys() != {"index", "change", "reason", "risk"}:
+            raise ValueError("bad run presentation artifact")
+        index = item["index"]
+        row = _row_at(artifacts, index)
+        if index in seen_indices:
+            raise ValueError("bad run presentation")
+        seen_indices.add(index)
+        # Replacement pairs can display a later primary before an earlier
+        # unrelated artifact. Only uniqueness is invariant, not index order.
         change = item["change"]
         if change in ("one", "two"):
             labels = [_LABELS.get(field, field.replace("_", " ")) for field in _fields(row)]
