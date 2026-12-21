@@ -191,6 +191,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         })
         .is_none()
     {
+        redirect::suggest(result, model);
         return;
     }
     // Last, so a check above that keeps the review keeps its own reason.
@@ -435,6 +436,9 @@ mod made_links;
 
 #[path = "workspace_contained_entry_protected.rs"]
 mod protected;
+
+#[path = "workspace_contained_entry_redirect.rs"]
+mod redirect;
 pub(in crate::pretool) use protected::searches_a_linked_secret;
 
 #[cfg(test)]

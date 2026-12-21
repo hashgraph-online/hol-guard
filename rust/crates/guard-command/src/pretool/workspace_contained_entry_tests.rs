@@ -399,3 +399,21 @@ fn a_call_its_hook_cannot_route_into_the_sink_keeps_its_review() {
     assert_eq!(result.minimum_action, "review");
     assert_eq!(result.reason_code, REVIEW);
 }
+
+#[test]
+fn a_kept_discard_names_the_safer_command_only_with_entry_on() {
+    let ws = workspace("entry-redirect", true);
+    let off = guard_home("redirect-off", &[]);
+    let on = guard_home("redirect-on", &["omp"]);
+    let before = decide("omp", "git reset --hard", &ws, &off);
+    let after = decide("omp", "git reset --hard", &ws, &on);
+    assert_eq!(after.reason_code, before.reason_code);
+    assert_eq!(after.minimum_action, before.minimum_action);
+    assert!(!before.reason.contains("git stash push"));
+    if cfg!(unix) && host() {
+        assert!(after.reason.contains("git stash push"), "{}", after.reason);
+        // The command it names must not itself ask.
+        let named = decide("omp", "git stash push --include-untracked", &ws, &on);
+        assert_ne!(named.minimum_action, "review", "{}", named.reason);
+    }
+}
