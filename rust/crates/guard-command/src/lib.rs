@@ -727,6 +727,7 @@ mod restricted_archive_write;
 pub mod restricted_command;
 #[cfg(unix)]
 pub mod restricted_pytest;
+pub mod rung2_offer;
 pub mod resume_template;
 pub mod safe_decode;
 #[cfg(unix)]

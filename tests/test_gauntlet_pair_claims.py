@@ -11,6 +11,7 @@ GOOD = {
     "floor_gate_run": "https://example.org/runs/1",
     "case_integrity_check": "https://example.org/runs/2",
     "narrowing_record": "https://example.org/records/3",
+    "conformance_kit_run": "https://example.org/runs/5",
     "lane_results": {"case-a": "https://example.org/lanes/4"},
 }
 
