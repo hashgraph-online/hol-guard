@@ -1630,11 +1630,19 @@ jobs:
           PYTHONPATH="$GITHUB_WORKSPACE" python3 -m ci.gauntlet.box_overhead --platform linux \
             --report "$RUNNER_TEMP/box-overhead.json" --markdown "$GITHUB_STEP_SUMMARY" \
             "$RUNNER_TEMP"/shards/scripted-gauntlet-linux-*/summary.json
+      - name: Report Windows as having no box to time
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE" python3 -m ci.gauntlet.box_overhead --platform windows \
+            --report "$RUNNER_TEMP/box-overhead-windows.json" --markdown "$RUNNER_TEMP/box-overhead-windows.md"
+          cat "$RUNNER_TEMP/box-overhead-windows.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: box-overhead-linux
-          path: ${{ runner.temp }}/box-overhead.json
+          path: |
+            ${{ runner.temp }}/box-overhead.json
+            ${{ runner.temp }}/box-overhead-windows.json
           if-no-files-found: warn
 
   cisco-full:

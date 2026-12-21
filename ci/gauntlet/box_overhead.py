@@ -28,6 +28,7 @@ BASELINE = Path(__file__).resolve().with_name("box_overhead_baseline.json")
 BASELINE_SCHEMA = "hol.guard-box-overhead-baseline.v1"
 REPORT_SCHEMA = "hol.guard-box-overhead-report.v1"
 TARGET_P95_MS = 30
+PLATFORMS = ("linux", "darwin")
 MIN_COMMANDS = 20
 
 
@@ -112,7 +113,19 @@ def build_report(summaries: list[dict[str, Any]], platform: str, baseline: dict[
     }
 
 
+def no_box_report(platform: str) -> dict[str, Any]:
+    """Windows has no workspace-write box yet (ADR 0031), so there is no overhead to time.
+
+    The report says so instead of staying silent or timing nothing, and it passes: a platform that
+    cannot contain a command adds no contained-entry time. It turns into a measured report when the
+    box lands and the platform joins ``PLATFORMS``.
+    """
+    return {"schema": REPORT_SCHEMA, "platform": platform, "box": "none", "failures": []}
+
+
 def render(report: dict[str, Any]) -> str:
+    if report.get("box") == "none":
+        return f"### Box entry overhead on {report['platform']}\n\nNo box: this platform has no workspace-write box yet, so there is no overhead to time.\n"
     lines = [
         f"### Box entry overhead on {report['platform']}",
         "",
@@ -135,14 +148,19 @@ def render(report: dict[str, Any]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--platform", required=True, choices=("linux", "darwin"))
+    parser.add_argument("--platform", required=True, choices=(*PLATFORMS, "windows"))
     parser.add_argument("--baseline", type=Path, default=BASELINE)
     parser.add_argument("--report", type=Path, help="Write the JSON report here")
     parser.add_argument("--markdown", type=Path, help="Write the Markdown report here")
-    parser.add_argument("summaries", nargs="+", type=Path, help="Each shard's summary.json")
+    parser.add_argument("summaries", nargs="*", type=Path, help="Each shard's summary.json")
     args = parser.parse_args(argv)
-    summaries = [json.loads(path.read_text(encoding="utf-8")) for path in args.summaries]
-    report = build_report(summaries, args.platform, load_baseline(args.baseline))
+    if args.platform == "windows":
+        report = no_box_report(args.platform)
+    else:
+        if not args.summaries:
+            parser.error("the summaries of the lane are required")
+        summaries = [json.loads(path.read_text(encoding="utf-8")) for path in args.summaries]
+        report = build_report(summaries, args.platform, load_baseline(args.baseline))
     text = render(report)
     if args.report:
         args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

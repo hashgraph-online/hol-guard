@@ -14,7 +14,7 @@
       "p50_ms": null,
       "p95_ms": null,
       "recorded": null,
-      "floor": "No recorded macOS run yet. The nightly scripted lane records the first one; its numbers become this baseline."
+      "floor": "Stage timers of 19 contained runs on one developer Mac: sum of decision, profile preparation, spawn, sink receipt and teardown is 70 ms at best, median 207 ms, 530 ms at worst. Each of profile preparation, sink receipt, decision and teardown averages 40 to 60 ms and spawn about 24 ms, so the floor on macOS is above the 30 ms target. The nightly lane reports the hosted-runner numbers; the baseline stays empty until a run is recorded, so only the target is reported."
     }
   }
 }

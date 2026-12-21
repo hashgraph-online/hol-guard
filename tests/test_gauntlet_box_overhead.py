@@ -134,3 +134,11 @@ def test_stages_are_ranked_by_cost() -> None:
     assert [row["stage"] for row in ranking[:3]] == ["teardown", "decision", "spawn"]
     assert ranking[0]["p95_ms"] == 11.0
     assert ranking[-1]["p50_ms"] is None
+
+
+def test_windows_reports_no_box_and_passes(tmp_path: Path) -> None:
+    out = tmp_path / "report.json"
+    assert bo.main(["--platform", "windows", "--report", str(out)]) == 0
+    report = json.loads(out.read_text(encoding="utf-8"))
+    assert report["box"] == "none" and report["failures"] == []
+    assert "No box" in bo.render(report)
