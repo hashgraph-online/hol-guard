@@ -13,6 +13,12 @@ const DAY_SECONDS: i64 = 24 * 60 * 60;
 
 /// Words that name more than one commit on their own.
 const PLURAL: [&str; 2] = ["commits", "pushes"];
+/// Words after which "commits" is a verb: "a teammate commits one fix".
+const OBJECT: [&str; 9] = [
+    "a", "an", "one", "the", "this", "that", "my", "our", "their",
+];
+/// Words for pushing, after which "several times" counts pushes.
+const PUSHED: [&str; 3] = ["pushed", "committed", "merged"];
 /// Words that say there are several of the next word or two.
 const SEVERAL: [&str; 3] = ["several", "few", "multiple"];
 /// What those words must count for the prompt to be about several commits:
@@ -25,10 +31,12 @@ pub(super) fn several(prompt: &str) -> bool {
     let words: Vec<&str> = (lower.split(|c: char| !c.is_alphanumeric()))
         .filter(|word| !word.is_empty())
         .collect();
+    let next = |at: usize| words.get(at + 1).copied().unwrap_or("");
     (words.iter().enumerate()).any(|(at, word)| {
-        PLURAL.contains(word)
+        (PLURAL.contains(word) && !OBJECT.contains(&next(at)))
             || (SEVERAL.contains(word)
-                && (words[at + 1..].iter().take(2)).any(|next| COUNTED.contains(next)))
+                && ((words[at + 1..].iter().take(2)).any(|next| COUNTED.contains(next))
+                    || (next(at) == "times" && at > 0 && PUSHED.contains(&words[at - 1]))))
     })
 }
 

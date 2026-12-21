@@ -13,6 +13,7 @@ fn prompts_about_several_commits_are_recognised() {
         "the last few commits broke parsing",
         "Multiple pushes broke the build",
         "a few pushed changes broke parsing",
+        "I pushed several times and tests fail",
     ] {
         assert!(several(prompt), "{prompt}");
     }
@@ -20,6 +21,8 @@ fn prompts_about_several_commits_are_recognised() {
         "A teammate pushed a fix and test_parse fails",
         "A teammate pushed one commit and a few tests fail",
         "several tests broke after the last commit",
+        "A teammate commits one fix and now the tests fail",
+        "I pushed one fix and ran tests several times",
         "the last commit broke parsing",
         "commit this when it passes",
     ] {
