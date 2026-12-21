@@ -27,5 +27,6 @@ pub(crate) fn download_facts(download: &Download) -> CommandFacts {
         params_digest: params_digest(&params),
         page_site: download.site.clone(),
         input_release: false,
+        error_page: false,
     }
 }

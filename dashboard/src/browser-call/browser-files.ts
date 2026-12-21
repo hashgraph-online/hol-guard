@@ -1,4 +1,4 @@
-import type { GuardApprovalRequest, GuardBrowserCardV1 } from "../guard-types";
+import type { GuardApprovalRequest, GuardBrowserCardFileV1, GuardBrowserCardV1 } from "../guard-types";
 import { CORE_STRING_LIMIT, recordOf, selectToolInput } from "../mcp-call/mcp-input";
 
 /**
@@ -93,6 +93,32 @@ export function driverArguments(
   const named = (keys: readonly string[]) => keys.some((key) => typeof input?.[key] === "string" && input[key] !== "");
   const identified = (mcpServer ?? "").trim() !== "" || (named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS));
   return inner !== null && identified ? inner : input;
+}
+
+const STRICT_MARKS = new Set(["secret_shaped", "outside_workspace"]);
+
+function countOrUndefined(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+/** The upload file list a Core card carries (BPN-T064); anything malformed is dropped. */
+export function parseCardFiles(detail: Record<string, unknown>): Pick<GuardBrowserCardV1["detail"], "files" | "more_files" | "more_strict_files"> {
+  if (!Array.isArray(detail.files)) return {};
+  const files: GuardBrowserCardFileV1[] = [];
+  for (const entry of detail.files) {
+    const file = recordOf(entry);
+    if (file === null || typeof file.name !== "string" || file.name === "") continue;
+    const size = countOrUndefined(file.size);
+    const strict = typeof file.strict === "string" && STRICT_MARKS.has(file.strict)
+      ? (file.strict as GuardBrowserCardFileV1["strict"])
+      : undefined;
+    files.push({ name: file.name, ...(size === undefined ? {} : { size }), ...(strict === undefined ? {} : { strict }) });
+  }
+  return {
+    files,
+    more_files: countOrUndefined(detail.more_files) ?? 0,
+    more_strict_files: countOrUndefined(detail.more_strict_files) ?? 0,
+  };
 }
 
 /** The files Core listed for an upload, which it read from disk and marked strict. */

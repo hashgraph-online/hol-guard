@@ -15070,6 +15070,26 @@ function driverArguments(input, harness, mcpServer = null) {
   const identified = (mcpServer ?? "").trim() !== "" || named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS);
   return inner !== null && identified ? inner : input;
 }
+const STRICT_MARKS = /* @__PURE__ */ new Set(["secret_shaped", "outside_workspace"]);
+function countOrUndefined(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : void 0;
+}
+function parseCardFiles(detail) {
+  if (!Array.isArray(detail.files)) return {};
+  const files = [];
+  for (const entry of detail.files) {
+    const file = recordOf(entry);
+    if (file === null || typeof file.name !== "string" || file.name === "") continue;
+    const size = countOrUndefined(file.size);
+    const strict = typeof file.strict === "string" && STRICT_MARKS.has(file.strict) ? file.strict : void 0;
+    files.push({ name: file.name, ...size === void 0 ? {} : { size }, ...strict === void 0 ? {} : { strict } });
+  }
+  return {
+    files,
+    more_files: countOrUndefined(detail.more_files) ?? 0,
+    more_strict_files: countOrUndefined(detail.more_strict_files) ?? 0
+  };
+}
 function coreFiles(card) {
   const files = card.detail.files ?? [];
   if (files.length === 0) return null;
@@ -15603,7 +15623,8 @@ function parseBrowserCard(value) {
       element_preview: stringOrNull(detail.element_preview),
       input_kind: typeof inputKind === "string" && inputKind in INPUT_NOUNS ? inputKind : null,
       input_length: lengthOrNull(detail.input_length),
-      input_masked: detail.input_masked === true
+      input_masked: detail.input_masked === true,
+      ...parseCardFiles(detail)
     },
     risk_chips: [...new Set(chips)],
     provider_findings: parseProviderFindings(value.provider_findings),
