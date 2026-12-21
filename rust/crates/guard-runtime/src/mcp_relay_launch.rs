@@ -207,58 +207,24 @@ impl LiveChild {
     }
 }
 
-/// Diagnostic: one line naming a relayed frame's direction, id, method and tool.
-pub(crate) fn trace(direction: &str, frame: &Value) {
-    let text = |pointer: &str| frame.pointer(pointer).and_then(Value::as_str).unwrap_or("");
-    let id = frame.get("id").map_or_else(String::new, Value::to_string);
-    let error = if frame.get("error").is_some() {
-        " error"
-    } else {
-        ""
-    };
-    eprintln!(
-        "hol-guard mcp-relay: trace {direction} id={id} {} {}{error}",
-        text("/method"),
-        text("/params/name")
-    );
-}
-
 impl ChildLink for LiveChild {
     fn send(&mut self, message: &Value) -> Result<(), String> {
-        trace("to-child", message);
         self.session.write(message)
     }
 
     fn next(&mut self, timeout: Duration) -> Result<Option<Value>, ChildEof> {
-        let event = self
-            .session
+        self.session
             .next_event(timeout)
             .map(|event| event.map(event_frame))
-            .map_err(|_| ChildEof);
-        match &event {
-            Ok(Some(frame)) => trace("from-child", frame),
-            Ok(None) if !timeout.is_zero() => {
-                eprintln!("hol-guard mcp-relay: trace child-wait-timeout {timeout:?}");
-            }
-            Ok(None) => {}
-            Err(_) => eprintln!("hol-guard mcp-relay: trace child-eof"),
-        }
-        event
+            .map_err(|_| ChildEof)
     }
 
     fn next_quiet(&mut self, quiet: Duration) -> Result<Quiet, ChildEof> {
         Ok(
             match self.session.next_event_quiet(quiet).map_err(|_| ChildEof)? {
                 QuietEdge::Silent => Quiet::Silent,
-                QuietEdge::Event(event) => {
-                    let frame = event_frame(event);
-                    trace("from-child-quiet", &frame);
-                    Quiet::Frame(frame)
-                }
-                QuietEdge::Busy => {
-                    eprintln!("hol-guard mcp-relay: trace child-busy");
-                    Quiet::Busy
-                }
+                QuietEdge::Event(event) => Quiet::Frame(event_frame(event)),
+                QuietEdge::Busy => Quiet::Busy,
             },
         )
     }

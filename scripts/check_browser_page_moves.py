@@ -16,13 +16,11 @@ names themselves would not do: Guard leaves local development pages alone.
 from __future__ import annotations
 
 import argparse
-import base64
 import contextlib
 import http.server
 import json
 import re
 import socket
-import sqlite3
 import subprocess
 import sys
 import threading
@@ -34,7 +32,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bench_browser_relay import PLAYWRIGHT, RELAY_ON, guarded_session, notices, send, start
-import warm_path_probes
 from warm_path_probes import clean_env
 
 START = "page-moves-start.test"
@@ -214,40 +211,11 @@ class Reviews:
         return True
 
 
-_REVIEW_FACT_KEYS = (
-    "policy_action",
-    "source",
-    "summary",
-    "approval_reuse_status",
-    "approval_reuse_reason_code",
-    "reason_code",
-    "resolution_action",
-    "resolution_scope",
-)
-
-
 def _review_facts(review: dict[str, object]) -> str:
     """The fields of a review that say why it was raised, for a report."""
 
-    facts = {key: str(review.get(key))[:120] for key in _REVIEW_FACT_KEYS if key in review}
-    for key in ("changed_fields", "decision_v2_json", "workspace", "publisher", "applied_scope"):
-        if key in review:
-            facts[key] = str(review.get(key))[:400]
-    facts["context"] = _context(str(review.get("artifact_hash", "")))
-    return str(facts)
-
-
-def _context(token: str) -> str:
-    """An approval context token decoded for a report, or the token's start when it is not one."""
-
-    prefix = "guard-approval-context:v1:"
-    if not token.startswith(prefix):
-        return token[:60]
-    encoded = token.removeprefix(prefix)
-    try:
-        return base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)).decode()[:500]
-    except (ValueError, UnicodeDecodeError):
-        return "undecodable"
+    keys = ("policy_action", "source", "summary", "reason_code", "resolution_action", "resolution_scope")
+    return str({key: str(review.get(key))[:120] for key in keys if key in review})
 
 
 # A stopped call's answer names the review it queued: "(request <id>)" and a link to it.
@@ -316,8 +284,7 @@ class Browser:
         error = answer.get("error")
         if isinstance(error, dict) and error.get("code") == _GUARD_STOPPED:
             # Guard answers a call it holds with this error; the review it queued says why.
-            reuse = error.get("data", {}).get("guardApprovalReuse") if isinstance(error.get("data"), dict) else None
-            return False, str(error.get("message", "")) + (f" [reuse: {reuse}]" if reuse else "")
+            return False, str(error.get("message", ""))
         result = answer.get("result")
         if not isinstance(result, dict):
             message = error.get("message") if isinstance(error, dict) else "no result"
@@ -398,68 +365,6 @@ def check_move(browser: Browser, sites: Sites, reviews: Reviews, move: Move) -> 
     return report
 
 
-_REUSE_FIELD = re.compile(r'"([a-z_]*reason[a-z_]*|changed_fields|validation_[a-z_]+)":\s*("[^"]*"|null|\[[^\]]*\])')
-
-
-_SAVED_COLUMNS = {"decision_id", "artifact_hash", "source", "expires_at", "updated_at"}
-_INTEGRITY_FIELD = re.compile(
-    r'"(integrity_status|message|generation|mode|enforcement|degraded_reasons)":\s*("[^"]*"|-?\d+|\[[^\]]*\])'
-)
-
-
-def _integrity_notes(connection: sqlite3.Connection, tables: list[str]) -> list[str]:
-    """The store's policy integrity state and every integrity event, without key material."""
-
-    notes: list[str] = []
-    for table in tables:
-        if table == "policy_decisions":
-            continue
-        for row in connection.execute(f'SELECT * FROM "{table}"'):
-            text = " ".join(str(value) for value in row)
-            if "integrity" not in text:
-                continue
-            fields = sorted(set(_INTEGRITY_FIELD.findall(text.replace('\\"', '"'))))
-            kind = re.search(r"\b(policy_integrity[a-z_]*|rule\.ignored\.[a-z_]+)\b", text)
-            notes.append(f"integrity {table}: {kind.group(1) if kind else '?'} {fields}"[:300])
-    return notes[:12]
-
-
-def _navigate_receipts(guard_home: Path) -> list[str]:
-    """What each stored navigate decision said about reusing an approval, for a report.
-
-    Reads every table of every store in the check's own Guard home, so the report names the reuse
-    reason wherever this release keeps it.
-    """
-
-    found: list[str] = []
-    for database in sorted(guard_home.rglob("*.db")):
-        try:
-            with contextlib.closing(sqlite3.connect(f"file:{database}?mode=ro", uri=True)) as connection:
-                tables = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")]
-                for table in tables:
-                    for row in connection.execute(f'SELECT * FROM "{table}"'):
-                        text = " ".join(str(value) for value in row)
-                        if "browser_navigate" not in text:
-                            continue
-                        reuse = sorted(set(_REUSE_FIELD.findall(text.replace('\\"', '"'))))
-                        action = re.search(r"\b(allow|review|require-reapproval|block)\b", text)
-                        found.append(f"{table}: {action.group(1) if action else '?'} {reuse}"[:400])
-                        if table == "policy_decisions":
-                            columns = [
-                                column[0] for column in connection.execute(f'SELECT * FROM "{table}"').description
-                            ]
-                            saved = {
-                                key: _context(str(value))[:120] if key == "artifact_hash" else str(value)[:40]
-                                for key, value in zip(columns, row, strict=False)
-                                if key in _SAVED_COLUMNS or (key.startswith("integrity_") and "signature" not in key)
-                            }
-                            found.append(f"saved row {saved}"[:600])
-                found[:0] = _integrity_notes(connection, tables)
-        except sqlite3.Error:
-            continue
-    return found[:60]
-
-
 @contextlib.contextmanager
 def serving() -> Iterator[Sites]:
     sites = Sites()
@@ -479,8 +384,6 @@ def run(python: Path) -> dict[str, object]:
             watch=False,
             guard_config=REVIEW,
             server="playwright",
-            # Diagnostic: Playwright's own account of each action and protocol message.
-            server_env={"DEBUG": "pw:api,pw:protocol"},
         ) as (
             session,
             stderr,
@@ -498,19 +401,10 @@ def run(python: Path) -> dict[str, object]:
             # Guard names why it decided nothing on its stderr; the failure carries it.
             config = (root / "installed-config.toml").read_text(encoding="utf-8", errors="replace")
             said = notices(stderr)
-            receipts = _navigate_receipts(root / "guard-home")
-            raise RuntimeError(
-                f"{error}; Guard said: {said}; receipts: {receipts}; config after install: {config[:400]!r}"
-            ) from error
+            raise RuntimeError(f"{error}; Guard said: {said}; config after install: {config[:400]!r}") from error
         moves = [check_move(browser, sites, reviews, move) for move in MOVES]
         said = notices(stderr)
-        # Diagnostic: Playwright's and Guard's own lines, in order, for the failed moves.
-        log = [
-            line[:300]
-            for line in stderr.read_text(encoding="utf-8", errors="replace").splitlines()
-            if "pw:" in line or "hol-guard" in line
-        ][-700:]
-    return {"moves": moves, "notices": said, "behind_relay": any(RELAY_ON in line for line in said), "log": log}
+    return {"moves": moves, "notices": said, "behind_relay": any(RELAY_ON in line for line in said)}
 
 
 def problems(document: dict[str, object]) -> list[str]:
@@ -576,8 +470,6 @@ def main() -> int:
     if missing := unresolved():
         print(f"add these names to the hosts file first (--hosts prints the lines): {missing}", file=sys.stderr)
         return 2
-    # Diagnostic: a failed request carries the end of Playwright's protocol log.
-    warm_path_probes.STDERR_TAIL = 24000
     document = run(args.python)
     args.json.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     args.markdown.write_text(markdown(document), encoding="utf-8")
