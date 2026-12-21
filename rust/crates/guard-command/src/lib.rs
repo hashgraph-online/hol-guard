@@ -616,6 +616,8 @@ pub mod archive_inspection;
 pub mod composition_rules;
 pub mod contained_argv;
 pub mod contained_entry;
+#[cfg(test)]
+mod contained_entry_tests_support;
 #[cfg(unix)]
 pub mod contained_execution;
 pub mod contained_expectation;

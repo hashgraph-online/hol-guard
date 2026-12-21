@@ -116,7 +116,16 @@ impl Gate {
 ///
 /// The list lives here, beside the gate, because the build crate compiles
 /// this file on its own.
-pub const DEFAULT_ON_PAIRS: [(&str, guard_contracts::HarnessPlatform); 0] = [];
+///
+/// macOS only, for the hooks whose delivery into Guard's sink a live lane has
+/// run. Linux cannot prove every protection case there, Windows has no box,
+/// and the other harnesses have a hook route but no contained lane.
+pub const DEFAULT_ON_PAIRS: [(&str, guard_contracts::HarnessPlatform); 4] = [
+    ("claude-code", guard_contracts::HarnessPlatform::Macos),
+    ("codex", guard_contracts::HarnessPlatform::Macos),
+    ("oh-my-pi", guard_contracts::HarnessPlatform::Macos),
+    ("omp", guard_contracts::HarnessPlatform::Macos),
+];
 
 /// Whether contained entry is on for `harness` when the user has not chosen:
 /// its pair with this platform is on the default-on list.

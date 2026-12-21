@@ -1,5 +1,5 @@
 use super::{REASON, REASON_CODE};
-use crate::contained_entry::{write, Gate};
+use crate::contained_entry::write;
 use crate::pretool::workspace_contained_tests::{controls, workspace};
 use guard_contracts::PreToolResultV1;
 use std::path::{Path, PathBuf};
@@ -9,10 +9,8 @@ fn guard_home(name: &str, gated: bool) -> PathBuf {
         std::env::temp_dir().join(format!("guard-surface-home-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
-    if gated {
-        let gate = Gate::new(std::iter::once("omp".to_owned()).collect()).unwrap();
-        write(&root, &gate).unwrap();
-    }
+    let on: &[&str] = if gated { &["omp"] } else { &[] };
+    write(&root, &crate::contained_entry_tests_support::only(on)).unwrap();
     root
 }
 

@@ -22,7 +22,13 @@ fn run(home: &Path, items: &[&str], box_available: bool) -> (i32, Value, String)
 }
 
 fn everything_off(home: &Path, harness: &str) -> bool {
-    !contained_entry::enabled(Some(home), harness) && broker::enabled(home, harness).is_none()
+    // A harness nobody turned on sits at the platform default.
+    let chosen = contained_entry::read(home).is_some_and(|gate| gate.harnesses.contains(harness));
+    let declined = contained_entry::read(home).is_some_and(|gate| gate.declined.contains(harness));
+    let entry = contained_entry::enabled(Some(home), harness);
+    !chosen
+        && entry == (!declined && contained_entry::on_by_default(harness))
+        && broker::enabled(home, harness).is_none()
 }
 
 #[test]
@@ -146,11 +152,18 @@ fn status_names_the_next_step_for_every_harness() {
     assert_eq!(rows.len(), contained_entry::HARNESSES.len());
     for row in rows {
         assert_eq!(row["rung"], 0);
-        assert_eq!(row["contained_entry"], false);
-        assert!(row["next"]
-            .as_str()
-            .unwrap()
-            .starts_with("run: hol-guard sandbox on --harness "));
+        let harness = row["harness"].as_str().unwrap();
+        assert_eq!(
+            row["contained_entry"],
+            contained_entry::on_by_default(harness)
+        );
+        // A default-on harness has a later step to name than turning on.
+        if !contained_entry::on_by_default(harness) {
+            assert!(row["next"]
+                .as_str()
+                .unwrap()
+                .starts_with("run: hol-guard sandbox on --harness "));
+        }
     }
     let (_, report, _) = run(home.path(), &["status"], false);
     assert!(report["harnesses"][0]["next"]

@@ -8,13 +8,13 @@ fn names(values: &[&str]) -> BTreeSet<String> {
 #[test]
 fn the_gate_is_off_until_written_and_names_only_its_harnesses() {
     let home = tempfile::tempdir().unwrap();
-    assert!(!enabled(Some(home.path()), "claude-code"));
-    write(home.path(), &Gate::new(names(&["claude-code"])).unwrap()).unwrap();
-    assert!(enabled(Some(home.path()), "claude-code"));
-    assert!(!enabled(Some(home.path()), "codex"));
-    assert!(!enabled(None, "claude-code"));
+    assert!(!enabled(Some(home.path()), "cursor"));
+    write(home.path(), &Gate::new(names(&["cursor"])).unwrap()).unwrap();
+    assert!(enabled(Some(home.path()), "cursor"));
+    assert!(!enabled(Some(home.path()), "grok"));
+    assert!(!enabled(None, "cursor"));
     clear(home.path()).unwrap();
-    assert!(!enabled(Some(home.path()), "claude-code"));
+    assert!(!enabled(Some(home.path()), "cursor"));
     clear(home.path()).unwrap();
 }
 
@@ -222,4 +222,25 @@ fn no_harness_is_on_by_default_while_no_pair_has_qualified() {
     for harness in HARNESSES {
         assert!(!on_by_default(harness), "{harness}");
     }
+}
+
+/// Fresh and upgraded installs have no gate file, a user's off stays off, and
+/// a damaged gate is off. Only macOS pairs are on by default.
+#[test]
+fn a_missing_gate_is_the_default_and_nothing_else_is() {
+    let home = tempfile::tempdir().unwrap();
+    let mac = cfg!(target_os = "macos");
+    for harness in ["claude-code", "codex", "oh-my-pi", "omp"] {
+        assert_eq!(enabled(Some(home.path()), harness), mac, "{harness}");
+    }
+    for harness in ["cursor", "grok", "pi", "qoder", "zcode"] {
+        assert!(!enabled(Some(home.path()), harness), "{harness}");
+    }
+    let declined = Gate::with_declined(BTreeSet::new(), names(&["codex"])).unwrap();
+    write(home.path(), &declined).unwrap();
+    assert!(!enabled(Some(home.path()), "codex"));
+    assert_eq!(enabled(Some(home.path()), "claude-code"), mac);
+    std::fs::write(gate_path(home.path()), "not json").unwrap();
+    restrict(&gate_path(home.path()));
+    assert!(enabled_harnesses(home.path()).is_empty());
 }

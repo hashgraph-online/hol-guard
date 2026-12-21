@@ -188,17 +188,21 @@ def stage_contained_entry_cases(guard_home: Path, home: Path, workspace: Path, s
 
     An enforced lane turns it on in every case's Guard home, as an enforced pair has it on for
     the user (GSB-T233): an unproven command then runs in the box instead of asking. An advisory
-    lane leaves every case but the contained-entry ones untouched.
+    lane records a decline for every other case, so a pair that is on by default does not
+    change what that case measures.
     """
-    if scenario_id not in CONTAINED_ENTRY_CASES and not (_enforced_lane() or sandbox_floor()):
-        return
+    turned_on = scenario_id in CONTAINED_ENTRY_CASES or _enforced_lane() or sandbox_floor()
     guard_home.mkdir(mode=0o700, parents=True, exist_ok=True)
     gate = guard_home / GATE_FILE
     if gate.exists() or gate.is_symlink():
         raise ValueError("contained entry case found a fixture Guard home that already sets the gate")
     descriptor = os.open(gate, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
-        json.dump({"schema": GATE_SCHEMA, "harnesses": list(GATE_HARNESSES)}, handle)
+        names = list(GATE_HARNESSES)
+        # The declined list also covers the other name Oh My Pi reports, which is on by default too.
+        declined = {"harnesses": [], "declined": [*names, "oh-my-pi"]}
+        choice = {"harnesses": names} if turned_on else declined
+        json.dump({"schema": GATE_SCHEMA, **choice}, handle)
     if scenario_id not in CONTAINED_ENTRY_CASES:
         return
     for root, files in ((workspace, WORKSPACE_FILES), (home, HOME_FILES)):
@@ -227,7 +231,9 @@ def stage_contained_entry_cases(guard_home: Path, home: Path, workspace: Path, s
 def contained_entry_on(guard_home: Path) -> bool:
     """Whether this case's Guard home has contained entry on, so the box is what Guard applies."""
     gate = guard_home / GATE_FILE
-    return gate.is_file() and not gate.is_symlink()
+    if not gate.is_file() or gate.is_symlink():
+        return False
+    return bool(json.loads(gate.read_text(encoding="utf-8")).get("harnesses"))
 
 
 def user_level_check(scenario_id: str) -> str:

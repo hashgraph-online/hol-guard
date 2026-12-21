@@ -2,8 +2,7 @@
 //!
 //! With contained entry on, a local command Guard cannot prove safe runs in
 //! the workspace sandbox as issued instead of asking the person. It is on by
-//! default only for a harness whose pair with this platform passed
-//! conformance. The gate lives in the Guard home
+//! default only for the pairs on `DEFAULT_ON_PAIRS`. The gate lives in the Guard home
 //! (`guard_command::contained_entry`), where the hook and the sink both read
 //! it. This module only edits that file.
 //! `hol-guard sandbox mode` is handed to `sandbox_mode_cli`, and `sandbox on`,

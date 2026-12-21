@@ -203,7 +203,8 @@ describes capability, not what runs there today: the harness has a direct delive
 route, and the platform has a workspace box (macOS and Linux; Windows has none yet).
 A shell call is routed into the box only when the box is turned on for the harness
 and Guard's verdict for that call is sandbox-required. A call Guard allows runs as
-the agent issued it. The box is off by default, and every harness and platform pair
+the agent issued it. The box is on by default only for the pairs in
+[contained entry](contained-entry.md#which-harnesses-have-it-on), and every harness and platform pair
 is advisory today (see the mode label above). Every other declared tool is decided by
 Guard from its typed arguments. A host UI tool is admitted by name from the profile's
 list and is otherwise held as an unreviewed MCP tool. A tool is outside Guard's reach

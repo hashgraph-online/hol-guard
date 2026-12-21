@@ -22,10 +22,17 @@ fn run_on(home: &std::path::Path, items: &[&str], sandbox: bool) -> (i32, String
     (code, String::from_utf8(out).unwrap())
 }
 
+/// What `status` lists when no one has chosen.
+fn defaults() -> serde_json::Value {
+    contained_entry::HARNESSES
+        .iter()
+        .filter(|harness| contained_entry::on_by_default(harness))
+        .collect()
+}
+
 #[test]
 fn turning_entry_on_and_off_edits_only_the_named_harnesses() {
     let home = tempfile::tempdir().unwrap();
-    assert!(!contained_entry::enabled(Some(home.path()), "codex"));
     let (code, _) = run_in(
         home.path(),
         &["entry", "on", "--harness", "codex", "--harness", "omp"],
@@ -81,7 +88,7 @@ fn status_reads_without_writing() {
     let (code, out) = run_in(home.path(), &["entry", "status", "--json"]);
     assert_eq!(code, 0);
     let report: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(report["harnesses"], serde_json::json!([]));
+    assert_eq!(report["harnesses"], defaults());
     assert!(!contained_entry::gate_path(home.path()).exists());
     let lock = home.path().join(".contained-entry-v1.json.lock");
     assert!(!lock.exists(), "status takes no lock");
@@ -99,7 +106,12 @@ fn status_and_off_succeed_for_a_guard_home_that_is_not_there() {
         let (code, out) = run_in(&home, action);
         assert_eq!(code, 0, "{action:?}");
         let report: serde_json::Value = serde_json::from_str(&out).unwrap();
-        assert_eq!(report["harnesses"], serde_json::json!([]), "{action:?}");
+        let expected = if action[1] == "status" {
+            defaults()
+        } else {
+            serde_json::json!([])
+        };
+        assert_eq!(report["harnesses"], expected, "{action:?}");
     }
     assert!(!home.exists(), "nothing was created");
     let (code, _) = run_in(&home, &["entry", "on", "--harness", "codex"]);

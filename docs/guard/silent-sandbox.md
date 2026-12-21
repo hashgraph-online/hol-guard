@@ -9,22 +9,23 @@ protects against.
 
 ## What is on today
 
-Every pair is on **rung 0** of the [rollout ladder](adr/0034-rollout-ladder-and-floor.md). No pair is
-on the default list (rung 3) or the enforced list (rung 4), and both lists are empty. The switches
-behind each rung are in [one table](silent-sandbox-gates.md). A maintainer can turn contained entry
-on for a harness by command (rung 1 needs the floor gate green on that build); nobody has it on by
-default.
+Contained entry is on by default for
+[Claude Code, Codex and Oh My Pi on macOS](contained-entry.md#which-harnesses-have-it-on). The
+enforced list (rung 4) of the [rollout ladder](adr/0034-rollout-ladder-and-floor.md) is empty. The
+switches behind each rung are in [one table](silent-sandbox-gates.md). On every other pair you turn
+contained entry on by command.
 
 | Harness and platform pair | Rung | What stops the next rung |
 | --- | --- | --- |
-| every pair, macOS | 0, Advisory | the floor gate and the box self-check are the entry evidence for rung 1 |
+| Claude Code, Codex, Oh My Pi on macOS | 3 by default, still Advisory | the enforcement gate |
+| every other pair, macOS | 0, Advisory | the floor gate and the box self-check are the entry evidence for rung 1 |
 | every pair, Linux | 0, Advisory | the same, and box denials are not captured on Linux yet |
 | every pair, Windows | 0, Advisory | the floor gate and the box self-check are not run for this platform |
 
 Every harness and platform pair is **advisory** until it passes the enforcement gate (GSB-T233).
-In advisory mode the current review model applies in full: Guard asks before it runs a command it
-cannot prove safe, and approval links work as they always have. The pieces below can be turned on
-one at a time, and none of them removes a review on its own.
+In advisory mode Guard's stops apply in full and approval links work as they always have. Where
+contained entry is on, a local command Guard cannot prove safe runs in the box instead of asking.
+The pieces below can be turned on one at a time.
 
 | Piece | What it does | How to use it |
 | --- | --- | --- |
@@ -87,9 +88,9 @@ These remain even where a pair is enforced. Each row names what narrows it.
 
 ## What has not been shown yet
 
-- No pair has passed the enforcement gate. Turning off the ask for unproven commands waits for an
-  external review (GSB-T232), the gate itself (GSB-T233), a week of measured use (GSB-T236) and a
-  live enforced-mode Gauntlet run per claimed pair (GSB-T237).
+- No pair has passed the enforcement gate. The `enforced` label waits for an external review
+  (GSB-T232), a week of measured use (GSB-T236) and a live enforced-mode Gauntlet run per claimed
+  pair (GSB-T237).
 - Package verdicts are off by default. Packages are decided without a clean-verdict feed
   ([ADR 0034](adr/0034-package-verdict-feed.md)): a lockfile pin, Guard's own names and a person's
   approval decide what passes, the public npm registry's own dates name a release held as too new,

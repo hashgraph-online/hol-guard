@@ -96,10 +96,12 @@ def test_a_case_turns_entry_on_in_a_private_gate(tmp_path: Path, scenario_id: st
     assert contained_entry_on(guard_home)
 
 
-def test_every_other_case_leaves_the_guard_home_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_every_other_case_records_entry_as_declined(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("GUARD_GAUNTLET_ENFORCEMENT_MODE", raising=False)
     guard_home, _, workspace = _stage(tmp_path, "omp-native-search-sibling-sources")
-    assert not guard_home.exists()
+    gate = json.loads((guard_home / GATE_FILE).read_text(encoding="utf-8"))
+    assert gate["harnesses"] == []
+    assert {"claude-code", "codex", "omp", "oh-my-pi"} <= set(gate["declined"])
     assert not any(workspace.iterdir())
     assert not contained_entry_on(guard_home)
 
