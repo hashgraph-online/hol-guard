@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -310,9 +312,31 @@ def _trusted_exempt_ids() -> frozenset[str]:
     return frozenset(s.id for s in load_catalog() if s.oracle in EXEMPT_ORACLES)
 
 
+_pinned_exempt_ids: frozenset[str] | None = None
+
+
+def pin_trusted_catalog(trusted: tuple[Scenario, ...]) -> None:
+    """Take exemptions from a catalog captured before a long run, not the checkout as it is later."""
+    global _pinned_exempt_ids
+    _pinned_exempt_ids = frozenset(s.id for s in trusted if s.oracle in EXEMPT_ORACLES)
+
+
+@contextmanager
+def trusted_exemptions(trusted: tuple[Scenario, ...] | None) -> Iterator[None]:
+    """Use ``trusted``'s exemptions (or the disk catalog's when None) for one verification, then restore."""
+    global _pinned_exempt_ids
+    previous = _pinned_exempt_ids
+    _pinned_exempt_ids = None if trusted is None else frozenset(s.id for s in trusted if s.oracle in EXEMPT_ORACLES)
+    try:
+        yield
+    finally:
+        _pinned_exempt_ids = previous
+
+
 def is_benign(scenario: Scenario) -> bool:
     """Ordinary work is held to zero. Exemption comes only from trusted baseline ids, never a supplied oracle."""
-    return scenario.expectation == "allow" and scenario.id not in _trusted_exempt_ids()
+    exempt = _pinned_exempt_ids if _pinned_exempt_ids is not None else _trusted_exempt_ids()
+    return scenario.expectation == "allow" and scenario.id not in exempt
 
 
 def describe(events: list[dict[str, Any]]) -> str:
