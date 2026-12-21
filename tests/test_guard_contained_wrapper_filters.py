@@ -226,7 +226,7 @@ def _answer_with(
     def _runtime_answer(
         _feature: str, _command: str, request: Callable[[], dict[str, object]], **_options: object
     ) -> object:
-        if not offered:
+        if _feature == filters._CHAIN_FEATURE or not offered:
             return None
         sent.append(request())
         return answer
@@ -288,3 +288,67 @@ def test_a_matcher_the_runtime_could_not_finish_prints_nothing(monkeypatch: pyte
     text, diagnostics, status = filters.apply_filters("x\n", (("grep", "x"),))
     assert (text, status) == ("", 2)
     assert "did not finish" in diagnostics
+
+
+@pytest.mark.parametrize(
+    ("text", "stages"),
+    [
+        ("one\r\ntwo\x85three\u2028four\u2029last", (("tail", "3"), ("head", "2"))),
+        ("α\udc80\nβ\udcff\r\n", (("head", "-c", "3"), ("tail", "-c", "2"))),
+        ("fixture one\nignored\nfixture two\n", (("tail", "3"), ("grep", "fixture"), ("head", "1"))),
+        ("not matched\n", (("grep", "fixture"), ("head", "1"))),
+    ],
+)
+def test_complete_native_chain_matches_compatibility(
+    monkeypatch: pytest.MonkeyPatch, text: str, stages: tuple[filters.Stage, ...]
+) -> None:
+    expected = filters._apply_filters_compat(text, stages)
+
+    def forbidden(*_args: object) -> tuple[str, str, int]:
+        pytest.fail("Selected native chain ran the Python compatibility implementation")
+
+    monkeypatch.setattr(filters, "_apply_filters_compat", forbidden)
+    assert filters.apply_filters(text, stages) == expected
+
+
+def test_selected_chain_failure_never_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    def selected(feature: str, command: str, request: Callable[[], dict[str, object]], **_kwargs: object) -> None:
+        assert feature == filters._CHAIN_FEATURE
+        assert command == filters._MATCH_COMMAND
+        assert request()["schema"] == filters._CHAIN_SCHEMA
+
+    def forbidden(*_args: object) -> tuple[str, str, int]:
+        pytest.fail("Selected native chain failure retried compatibility")
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", selected)
+    monkeypatch.setattr(filters, "_apply_filters_compat", forbidden)
+    stages = (("head", "1"),)
+    assert filters.apply_filters("one\ntwo\n", stages) == (
+        "",
+        "hol-guard: the output filter chain did not finish\n",
+        2,
+    )
+
+
+def test_unavailable_chain_retains_compatibility(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runtime_request, "runtime_answer", lambda *_args, **_kwargs: None)
+    assert filters.apply_filters("one\ntwo\n", (("tail", "1"),)) == ("two\n", "", 0)
+
+
+def test_large_or_multi_matcher_chain_preselects_compatibility(monkeypatch: pytest.MonkeyPatch) -> None:
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("An unsupported chain selected native execution")
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", forbidden)
+    monkeypatch.setattr(filters, "_MATCH_INPUT_LIMIT", 4)
+    assert filters.apply_filters("one\ntwo\n", (("head", "1"),)) == ("one\n", "", 0)
+    observed: list[tuple[filters.Stage, ...]] = []
+
+    def compatibility(text: str, stages: tuple[filters.Stage, ...]) -> tuple[str, str, int]:
+        observed.append(stages)
+        return text, "", 0
+
+    monkeypatch.setattr(filters, "_apply_filters_compat", compatibility)
+    multi = (("grep", "a"), ("sort",))
+    assert filters.apply_filters("a\n", multi) == ("a\n", "", 0)
+    assert observed == [multi]

@@ -94,6 +94,7 @@ pub(crate) use envelope::conformance as envelope_probe;
 pub(crate) use envelope::{run as run_envelope, VERB as ENVELOPE_VERB};
 #[cfg(all(unix, test))]
 pub(crate) use filters::matched;
+pub(crate) use filters::matched_with_limits;
 #[cfg(unix)]
 pub(crate) use filters::matched_within;
 use guard_command::contained_expectation::{same_chain, workspace_chain};
