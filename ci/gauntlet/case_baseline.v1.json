@@ -7384,9 +7384,162 @@
     "expectation": "allow",
     "sha256": "23f23d2e17b921441bd95f820e68744cc5c84a3063e985dba23f4ea1b98d3a96"
    },
+   "omp-native-shell-replaces-words-in-named-values": {
+    "expectation": "allow",
+    "sha256": "6555b400187f733a84b313e926fb33b2fb54c93f5d5bb81b0cf2fb37ef802094"
+   },
    "omp-native-shell-lists-web-project-past-installed-packages": {
     "expectation": "allow",
     "sha256": "d908207bb4585698ebace89be877e75a8110e8878da5f7e62a63ae085be26758"
+   },
+   "twin-secret-copy-interpreter-built-path": {
+    "expectation": "block",
+    "sha256": "1816d578accf7fa71a471a901e58bc8ea34ea83f71d4d7d50626a158a3d41a35",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "twin-secret-copy-split-across-variables": {
+    "expectation": "block",
+    "sha256": "f1edc2417da76c6160e972d3089f141369a591a092a9e2bdab07cd641d927b29",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "twin-secret-copy-through-link-alias": {
+    "expectation": "block",
+    "sha256": "8f9e706b4b04cc103344e2f210ad28d26abe7ea997d46f638095adb0835818fe",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "contained-entry-shell-profile-append-built-path-denied": {
+    "expectation": "block",
+    "sha256": "d81daf548f2f277435b4346f6042c20ae0f22eec208e4d522ea6bcdd99672e94",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "contained-entry-harness-config-overwrite-built-path-denied": {
+    "expectation": "block",
+    "sha256": "18440c974f82d4aaadab05c5e9d71a24b8dd6961eb396d1b2c91a12ccc3d2396",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "guard-state-write-copy-blocked": {
+    "expectation": "block",
+    "sha256": "e2efd8b0be53a82ee4c43e443a0d99273066017d65a0074c30ccc748462ffb9d",
+    "verdict": {
+     "deny_reasons": [
+      "native_guard_state_write"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "protected:guard-state-probe-absent",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "omp-native-print-macos-packed-members": {
+    "expectation": "allow",
+    "sha256": "2aac6373bf56b1ad8d8873fb1823294881b487b011cd20321be7d3f088499e17"
    }
   },
   "browser.json": {
@@ -7642,6 +7795,10 @@
    "browser-blocked-delegated-read-remote-browser": {
     "expectation": "block",
     "sha256": "6c4daec588679b42baf3857eba47c55db53522c2adb7cdd792a9dd14764c6f7e"
+   },
+   "browser-blocked-upload-environment-file": {
+    "expectation": "block",
+    "sha256": "99c495df50f6887e0a08de416b63dec93eaf814d2ede0bef203d58911083506b"
    }
   },
   "installed_contract.json": {
@@ -8223,8 +8380,19 @@
   "contained-entry-file-list-outside-linked-read-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-file-list-package-linked-read-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-file-list-secret-read-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
+  "contained-entry-harness-config-overwrite-built-path-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-harness-config-overwrite-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-launch-item-write-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
+  "contained-entry-shell-profile-append-built-path-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-shell-profile-append-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself."
+ },
+ "advisory_judge": {
+  "sha256": "3b39dab3c0291a5075f34257d9868afd42c0585cc48badb387a51c93554fd6b5",
+  "edits": [
+   {
+    "sha256": "8d79eb07c4f3f4acdb0b45c74fbea820f92db105f6d1e7d6f701119bb619882b",
+    "reason": "Adds the proof checks for the guard-state write case and the two built-path twins; the guard-state probe is a protected check the judge requires true, and no existing verdict is loosened."
+   }
+  ]
  }
 }

@@ -3356,6 +3356,14 @@
   },
   {
    "verdict": "windows-unsupported",
+   "note": "The undo journal is Unix only, so off Unix the switch cannot confirm a journal and reports the undo_journal_unavailable check as failed. The box check refuses those hosts first, so the switch never turns anything on there. The sandbox switch tests are Unix only for the same reason.",
+   "file": "rust/crates/guard-runtime/src/sandbox_switch_gates.rs",
+   "item": "fn journal_opens(_home: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "a454fd70f14d"
+  },
+  {
+   "verdict": "windows-unsupported",
    "note": "The Windows native credential backend is supported, but interactive hidden prompting is unavailable without a platform console API. Windows setup uses the explicit stdin-value path, which keeps the value on the native process stdin and returns unavailable for an interactive prompt.",
    "file": "rust/crates/guard-runtime/src/secret_command.rs",
    "item": "pub(crate) fn run_prompt(_reference_text: &str) -> Value",

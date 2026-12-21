@@ -43,6 +43,8 @@ from .test_native_command_control_binding_publisher import (
 )
 from .test_native_command_control_binding_publisher import _publish_ready, _publisher
 
+pytestmark = pytest.mark.usefixtures("simulated_native_posture_transport")
+
 KEY = derive_native_policy_verifier_key(b"k" * 32)
 CATALOG = BUILT_IN_COMMAND_EXTENSION_REGISTRY.catalog_digest
 

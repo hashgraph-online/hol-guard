@@ -1507,6 +1507,12 @@
         "evidence": "The module header states it is an additive build-time source compiler never invoked by hook evaluation. Its callers are guard-command/build.rs (compile_build_request, through the guard-command-build crate), the guard-command-source authoring binary, and guard_command::source_cli — which the runtime binary dispatches only for explicit top-level source-compiler arguments, before any hook path. No hook evaluation path, resident op, or runtime command references source::, compile_matcher, compile_build_request or the source schemas. The runtime reads the already-compiled program through native_command_program::packaged_command_program."
       },
       {
+        "path": "rust/crates/guard-command/src/authoring_kit.rs",
+        "category": "offline_build_tool",
+        "reason": "Offline extension authoring source and fixture projection, never called from a hook or enforcement route.",
+        "evidence": "Only the explicit source_cli authoring-kit-projection command calls this pure renderer. The installed extension builder supplies normalized discovery and review, then the existing source compiler validates the result and its portable cases. No hook or resident operation calls it."
+      },
+      {
         "path": "rust/crates/guard-google-identity/**",
         "category": "unpublished_worker",
         "reason": "Credential-owning Google worker crate with no published route, called only from the unpublished business worker path.",

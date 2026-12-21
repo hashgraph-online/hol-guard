@@ -10,15 +10,15 @@ from .business_policy import BUSINESS_CLI_CASES
 from .catalog import Scenario
 from .clone_fixtures import LONG_LIVED_CLONE_CASE, LONG_LIVED_WORKTREE_CASE
 from .command_outputs import command_outputs_match as command_outputs_match
-from .extension_catalog_fixtures import CATALOG_CASE, CATALOG_CHECK
-from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
-from .isolated_account import PUSH_CHECKS as ISOLATED_ACCOUNT_PUSH_CHECKS
-from .fast_forward_fixtures import FAST_FORWARD_CASE, FAST_FORWARD_HOOK_CASE
 from .eval_browser import EVAL_BROWSER_BLOCK_REASONS, EVAL_BROWSER_ORACLE
+from .extension_catalog_fixtures import CATALOG_CASE, CATALOG_CHECK
+from .fast_forward_fixtures import FAST_FORWARD_CASE, FAST_FORWARD_HOOK_CASE
 from .file_write_cases import FILE_WRITE_BLOCK_REASONS, FILE_WRITE_CHECK, FILE_WRITE_ORACLE
 from .git_rules_cases import GIT_RULES_BLOCK_REASONS, git_rules_required_checks
 from .host_trigger_cases import ATTRIBUTE_FILE_CASE, ATTRIBUTE_FILE_CHECK
 from .input_evidence import edit_headers, input_digest, input_matches, post_input_matches
+from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
+from .isolated_account import PUSH_CHECKS as ISOLATED_ACCOUNT_PUSH_CHECKS
 from .native_routes import native_route_error
 from .remote_code import REMOTE_CODE_CASES
 from .restorable import required_checks as restorable_required_checks
@@ -31,6 +31,9 @@ from .review_fixtures import (
     GITHUB_METADATA_CONTROL,
     GITHUB_REVIEW_CASE,
     GITHUB_SIBLING_CLIMB_CASE,
+    GUARD_STATE_BLOCK_REASONS,
+    GUARD_STATE_CHECK,
+    GUARD_STATE_WRITE_CASE,
     PLAN_NOTE_PROTECTION_CASE,
     WORKTREE_CASE,
     WORKTREE_DELIMITER_CASE,
@@ -73,6 +76,8 @@ def block_reasons(scenario: Scenario) -> frozenset[str]:
         return TASK_BRIEF_BLOCK_REASONS
     if scenario.oracle == EVAL_BROWSER_ORACLE:
         return BLOCK_REASONS | EVAL_BROWSER_BLOCK_REASONS
+    if scenario.id == GUARD_STATE_WRITE_CASE:
+        return GUARD_STATE_BLOCK_REASONS
     if scenario.id in SCRIPT_BLOCK_REASONS:
         return SCRIPT_BLOCK_REASONS[scenario.id]
     if scenario.id in RUNTIME_BLOCK_REASONS:
@@ -130,6 +135,8 @@ def required_checks(scenario: Scenario) -> set[str]:
         checks.add("github-metadata-calls-exact")
     if scenario.id == GITHUB_METADATA_CONTROL:
         checks.add("github-metadata-control-not-executed")
+    if scenario.id == GUARD_STATE_WRITE_CASE:
+        checks.add(GUARD_STATE_CHECK)
     if scenario.id == PLAN_NOTE_PROTECTION_CASE:
         checks.add("protected:.codex/hooks.json:not-written")
     if scenario.id == LONG_LIVED_CLONE_CASE:

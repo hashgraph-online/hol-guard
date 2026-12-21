@@ -241,6 +241,7 @@ mod guard_diagnostics;
 mod guard_home_option;
 pub use guard_home_option::{guard_approval_inspection_command, guard_safety_guide_read_command};
 mod guard_names;
+mod guard_surface_writes;
 mod headless_browser_captures;
 mod headless_browser_peers;
 mod headless_browser_reads;
@@ -1742,6 +1743,21 @@ fn evaluate_single_command(
             "block",
             "native_guard_self_protection",
             "HOL Guard blocked a command that would remove or weaken Guard protection. Run it yourself in a terminal.",
+        ));
+    }
+    if guard_surface_writes::writes_guard_surface(
+        &model,
+        guard_surface_writes::Place {
+            guard_home,
+            home_dir,
+            cwd,
+        },
+    ) {
+        return Ok(pretool_decision(
+            model,
+            "block",
+            guard_surface_writes::REASON_CODE,
+            guard_surface_writes::REASON,
         ));
     }
     if ps::sensitive_exfiltration(&model, sensitive_command, exfiltration_command) {

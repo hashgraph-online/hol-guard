@@ -390,6 +390,7 @@ def test_installed_windows_discovery_shards_cover_each_fixture_once():
         "oclif-space",
         "mcp",
         "cli-schema",
+        "cli-reviewed",
         "click-shape",
         "mcp-shape",
         "mcp-replay-binding",

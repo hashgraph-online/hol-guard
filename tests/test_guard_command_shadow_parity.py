@@ -14,12 +14,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
-from codex_plugin_scanner.guard.runtime.command_shadow_evaluation import (
+from codex_plugin_scanner.guard.runtime.effect_decision import FinalDisposition
+from scripts.ci.command_shadow_oracle import (
     _comparison,
     _disposition_matches,
 )
-from codex_plugin_scanner.guard.runtime.effect_decision import FinalDisposition
 
 FIXTURE = Path(__file__).resolve().parents[1] / "tests/fixtures/guard-command-shadow.v1.json"
 
