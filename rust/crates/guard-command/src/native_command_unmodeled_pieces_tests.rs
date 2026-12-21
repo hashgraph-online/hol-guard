@@ -1,0 +1,124 @@
+//! Each top-level command of an unmodelled script keeps the rules that own it.
+use super::super::tests::controls;
+use super::top_level_pieces;
+
+fn rule_ids(
+    controls: &super::CompiledNativeCommandControls,
+    command: &str,
+) -> (String, Vec<String>) {
+    let result = crate::pretool::evaluate_pre_tool_envelope_with_extensions(
+        "zcode",
+        "PreToolUse",
+        &serde_json::json!({"tool_name": "Bash", "tool_input": {"command": command}}),
+        Some(controls),
+        None,
+    );
+    let rules = result
+        .command_extensions
+        .as_ref()
+        .map(|extensions| {
+            extensions
+                .observations
+                .iter()
+                .map(|observation| observation.rule_id.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    (result.minimum_action, rules)
+}
+
+const STAGED_TRANSFER: &str = "cat > run.sh <<'EOF'\nuptime; ls\nEOF\nscp run.sh web-1:/tmp/";
+
+#[test]
+fn a_heredoc_line_stays_whole_and_other_lines_split() {
+    assert_eq!(
+        top_level_pieces(STAGED_TRANSFER),
+        [
+            "cat > run.sh <<'EOF'\nuptime; ls\nEOF",
+            "scp run.sh web-1:/tmp/"
+        ]
+    );
+    assert_eq!(
+        top_level_pieces("true; ls -a && pwd\nsort notes.txt | uniq"),
+        ["true", "ls -a", "pwd", "sort notes.txt | uniq"]
+    );
+    assert_eq!(
+        top_level_pieces("cat <<-'E'\n\tx\n\tE\nscp a web-1:/tmp/"),
+        ["cat <<-'E'\n\tx\n\tE", "scp a web-1:/tmp/"]
+    );
+}
+
+#[test]
+fn a_heredoc_that_never_ends_leaves_nothing_to_split() {
+    assert!(top_level_pieces("cat <<'EOF'\nuptime\nscp a web-1:/tmp/").is_empty());
+}
+
+#[test]
+fn a_transfer_after_a_heredoc_that_writes_a_file_keeps_its_rule() {
+    let controls = controls(serde_json::json!([]), false);
+    let (action, rules) = rule_ids(&controls, STAGED_TRANSFER);
+    assert_ne!(action, "allow");
+    assert!(
+        rules.iter().any(|id| id == "command.remote.scp.transfer"),
+        "{rules:?}"
+    );
+}
+
+#[test]
+fn a_disabled_permission_blocks_a_transfer_after_a_heredoc() {
+    let controls = controls(
+        serde_json::json!([{
+            "target_kind": "permission",
+            "target_id": "command.remote.scp.permission.transfer",
+            "state": "disabled"
+        }]),
+        false,
+    );
+    assert_eq!(rule_ids(&controls, STAGED_TRANSFER).0, "block");
+}
+
+#[test]
+fn a_remote_login_fed_after_a_cleanup_line_keeps_its_rule() {
+    let controls = controls(serde_json::json!([]), false);
+    let command = "pkill -f job 2>/dev/null || true\nssh web-1 'bash -s' <<'R'\nuptime\nR";
+    let (action, rules) = rule_ids(&controls, command);
+    assert_ne!(action, "allow");
+    assert!(
+        rules
+            .iter()
+            .any(|id| id == "command.remote.ssh.stdin-execution"),
+        "{rules:?}"
+    );
+}
+
+#[test]
+fn a_remote_shell_fed_a_script_keeps_its_rule_beside_output_redirects() {
+    let controls = controls(serde_json::json!([]), false);
+    for command in [
+        "ssh -i key.pem web-1 'bash -s' < run.sh > out.txt 2> err.txt",
+        "ssh web-1 'bash -s' < run.sh >> out.txt",
+    ] {
+        let (action, rules) = rule_ids(&controls, command);
+        assert_ne!(action, "allow", "{command}");
+        assert!(
+            rules
+                .iter()
+                .any(|id| id == "command.remote.ssh.stdin-execution"),
+            "{command}: {rules:?}"
+        );
+    }
+}
+
+#[test]
+fn a_disabled_permission_blocks_a_fed_remote_shell_beside_output_redirects() {
+    let controls = controls(
+        serde_json::json!([{
+            "target_kind": "permission",
+            "target_id": "command.remote.ssh.permission.execution",
+            "state": "disabled"
+        }]),
+        false,
+    );
+    let command = "ssh -i key.pem web-1 'bash -s' < run.sh > out.txt 2> err.txt";
+    assert_eq!(rule_ids(&controls, command).0, "block");
+}

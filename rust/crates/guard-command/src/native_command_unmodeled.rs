@@ -76,6 +76,8 @@ mod link_makers;
 mod literal_redirects;
 #[path = "native_command_unmodeled_operands.rs"]
 mod operands;
+#[path = "native_command_unmodeled_pieces.rs"]
+mod pieces;
 #[path = "native_command_unmodeled_quoted_angles.rs"]
 mod quoted_angles;
 #[path = "native_command_unmodeled_quotes.rs"]
@@ -257,8 +259,15 @@ impl CompiledNativeCommandControls {
                     // that program that fails or runs out of time keeps the
                     // floor and records why, so the caller settles the
                     // failure on top of it (see `inner_failure`).
+                    // Each top-level command of a script of several does too.
                     let batch = self
                         .inner_program_observations(command, deadline, context, environment)
+                        .and_then(|mut batch| {
+                            let pieces =
+                                self.piece_observations(command, deadline, context, environment)?;
+                            pieces::merge(&mut batch, pieces);
+                            Ok(batch)
+                        })
                         .unwrap_or_else(|error| NativeCommandObservationBatchV1 {
                             evaluation_error: Some(error.to_owned()),
                             ..NativeCommandObservationBatchV1::default()

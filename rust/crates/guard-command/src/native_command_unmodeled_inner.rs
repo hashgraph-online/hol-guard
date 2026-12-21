@@ -92,7 +92,9 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
     };
     let stripped = without.as_deref().map(without_leading_comments);
     let text = stripped.unwrap_or_else(|| without_leading_comments(source));
-    let text = program_text(text).or(stripped)?;
+    let Some(text) = program_text(text).or(stripped) else {
+        return without_output(command, source);
+    };
     if feeds_input {
         if let Some(piped) = fed_from_cat(command, text) {
             return Some(piped);
@@ -136,6 +138,20 @@ pub(super) fn without_leading_comments(text: &str) -> &str {
         offset += line.len();
     }
     text
+}
+
+/// The exact model of `source` without its output redirects, when it has
+/// any. They only say where output goes, so the command they leave is what
+/// the shell runs: `ssh web-1 'bash -s' < run.sh > out.txt` left unmodelled
+/// matched no rule, while `ssh web-1 'bash -s' < run.sh` matched the rule for
+/// a remote shell fed from standard input.
+fn without_output(command: &CanonicalCommandV1, source: &str) -> Option<CanonicalCommandV1> {
+    let kept = super::redirections::without_output_redirections(source);
+    let kept = kept.trim();
+    if kept == source.trim() {
+        return None;
+    }
+    exact_model(command, kept)
 }
 
 fn exact_model(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
