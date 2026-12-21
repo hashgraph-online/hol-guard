@@ -16,9 +16,7 @@
 //! nothing else.
 
 use std::collections::{HashMap, HashSet};
-use std::ffi::OsStr;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use nix::sys::stat::FileStat;
@@ -26,7 +24,7 @@ use nix::sys::stat::FileStat;
 use crate::at::{self, Kind};
 use crate::capture::{list, Capture};
 use crate::catalog::Catalog;
-use crate::record::{components, decode, encode, Prior};
+use crate::record::{decode, encode, Prior};
 use crate::store::CallWriter;
 use crate::tree_plan::Plan;
 use crate::trees;
@@ -287,17 +285,14 @@ impl Snapshot {
             .collect();
         // A tree that stays holds its unchanged files too: they go, so the
         // journal keeps no more than the record counts.
-        let drop_blobs: Vec<PathBuf> = drop_blobs
-            .iter()
-            .map(|blob| self.writer.blob_path(blob))
-            .chain(unchanged_in_trees.iter().filter_map(|blob| {
-                let (tree, inner) = trees::parse(blob)?;
-                let inner = inner.filter(|inner| components(inner).is_some())?;
-                kept_trees
-                    .contains(tree)
-                    .then(|| self.writer.blob_path(tree).join(OsStr::from_bytes(&inner)))
+        let drop_blobs: Vec<String> = drop_blobs
+            .into_iter()
+            .chain(unchanged_in_trees.into_iter().filter(|blob| {
+                trees::parse(blob)
+                    .is_some_and(|(tree, inner)| inner.is_some() && kept_trees.contains(tree))
             }))
             .collect();
+        let blobs_dir = self.writer.blobs_dir().to_path_buf();
         let mut created: Vec<&Vec<u8>> = now
             .keys()
             .filter(|path| {
@@ -320,7 +315,7 @@ impl Snapshot {
             // planned from the full snapshot is still applying it: until then
             // that snapshot names these copies.
             for blob in drop_blobs {
-                let _ = std::fs::remove_file(blob);
+                let _ = trees::prune_file(&blobs_dir, &blob);
             }
             for tree in drop_trees {
                 trees::discard_dir(&tree, &session);
