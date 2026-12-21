@@ -6,6 +6,7 @@ import json
 import subprocess
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -16,10 +17,12 @@ from ci.gauntlet.business_policy import (
     BUSINESS_POLICY_DOCUMENT,
     BUSINESS_RULE_IDS,
     bind_business_snapshot,
+    prepare_business_workspace,
 )
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.evidence import assess_case
 from ci.gauntlet.fixtures import EXECUTED_FLAG, SOURCE, create_fixture, filesystem_checks
+from ci.native_runtime import probe_installed_pi_output as probe
 from tests.test_guard_gauntlet import observed_case
 
 DIGEST = "a" * 64
@@ -202,6 +205,30 @@ def test_snapshot_from_another_generation_fails_the_run():
 def test_unacknowledged_snapshot_fails_the_run():
     with pytest.raises(RuntimeError, match="was not acknowledged"):
         bind_business_snapshot(_installed(), None, PREPARED)
+
+
+def test_business_workspace_proof_retries_within_the_original_deadline(tmp_path, monkeypatch):
+    prepared = iter((PREPARED, {**PREPARED, "generation": 2}))
+    snapshots = iter((None, {**_snapshot(), "generation": 2}))
+    deadlines = []
+
+    def prepare(_daemon, _workspace, *, deadline):
+        deadlines.append(deadline)
+        return next(prepared)
+
+    def wait_until_ready(deadline, *, workspace):
+        assert workspace == tmp_path
+        assert deadline == deadlines[0]
+        return True
+
+    publisher = SimpleNamespace(current_snapshot=lambda: next(snapshots), wait_until_ready=wait_until_ready)
+    daemon = SimpleNamespace(_server=SimpleNamespace(hook_worker=SimpleNamespace(policy_snapshot_publisher=publisher)))
+    monkeypatch.setattr(probe, "_prepare_installed_daemon_workspace", prepare)
+
+    binding, proof = prepare_business_workspace(daemon, tmp_path, _installed())
+    assert deadlines == [deadlines[0]] * 2
+    assert binding["generation"] == proof["snapshot_generation"] == 2
+    assert proof["snapshot_source_digest"] == DIGEST
 
 
 def _cli_case(scenario_id, reason="native_business_context_unavailable"):

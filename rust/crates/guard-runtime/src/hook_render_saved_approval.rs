@@ -144,24 +144,24 @@ pub(super) fn exact_command_block_answer(
     let payload = inputs.get("payload").ok_or(INVALID)?;
     let command = payload_command(payload)?;
     let command_available = command.is_some();
-    if let Some(command) = command {
+    let mut response = if let Some(command) = command {
         let mut saved_inputs = inputs.clone();
         saved_inputs.insert("check".to_owned(), Value::String("command".to_owned()));
         saved_inputs.insert("command".to_owned(), Value::String(command));
-        let mut response = answer(harness, &saved_inputs, store)?;
-        response.insert("facts_available".to_owned(), Value::Bool(true));
-        response.insert(
-            "command_available".to_owned(),
-            Value::Bool(command_available),
-        );
-        return Ok(response);
-    }
-    let mut response = document(None, false);
-    response.insert("facts_available".to_owned(), Value::Bool(true));
-    response.insert(
-        "command_available".to_owned(),
-        Value::Bool(command_available),
+        answer(harness, &saved_inputs, store)?
+    } else {
+        document(None, false)
+    };
+    let completion = crate::resident_hook_handoff::exact_completion(
+        inputs.get("edge_hint") == Some(&Value::Bool(true)),
+        true,
+        command_available,
+        response["needs_lookup"].as_bool().ok_or(INVALID)?,
+        response["value"].is_object(),
     );
+    response.insert("completion".to_owned(), json!(completion));
+    response.insert("facts_available".to_owned(), Value::Bool(true));
+    response.insert("command_available".to_owned(), json!(command_available));
     Ok(response)
 }
 

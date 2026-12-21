@@ -49,6 +49,7 @@ BACKFILLED_CASES = (
     "omp-native-find-print0-xargs-grep",
     "omp-native-shell-brace-sequence-loops",
     "omp-native-shell-seq-count-loops",
+    "omp-native-shell-replaces-words-in-named-values",
     "omp-native-shell-quoted-path-slug",
     "omp-native-shell-loop-trims-each-word",
     "omp-native-shell-arithmetic-over-counts",

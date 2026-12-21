@@ -1,8 +1,4 @@
-"""Read one canonical native policy snapshot from a private state file.
-
-The runtime's ``policy-snapshot-materialize`` op owns the publisher cache,
-generation state and crash recovery; Python only reads retained records.
-"""
+"""Test oracle for the persisted format emitted by the Rust snapshot publisher."""
 
 from __future__ import annotations
 
@@ -11,18 +7,19 @@ import stat
 from pathlib import Path
 from typing import Any, cast
 
-from .native_policy_snapshot_authority import _authority_snapshot_v3
-from .native_policy_snapshot_constants import (
+from codex_plugin_scanner.guard.native_policy_snapshot_constants import (
     POLICY_SNAPSHOT_AUTHORITY_SCHEMA,
     POLICY_SNAPSHOT_MAX_BYTES,
     NativePolicySnapshotError,
 )
 
+from .native_policy_snapshot_authority import _authority_snapshot_v3
+
 
 def _snapshot_api() -> Any:
     """Resolve façade hooks lazily to preserve the legacy test seams."""
 
-    from . import native_policy_snapshot
+    from codex_plugin_scanner.guard import native_policy_snapshot
 
     return native_policy_snapshot
 

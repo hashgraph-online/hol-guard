@@ -18,6 +18,11 @@ pub trait StartedBrowser: Send + Sync {
     fn start(&self) -> std::io::Result<Upstream>;
     /// The driver's connection ended: the browser is no longer needed.
     fn finished(&self);
+    /// The folder the running browser's downloads wait in until Guard decides each (BPN-T062),
+    /// inside its throwaway profile. `None` sends downloads where the driver asks, undecided.
+    fn holding_folder(&self) -> Option<std::path::PathBuf> {
+        None
+    }
 }
 
 /// Why an upstream endpoint was refused.

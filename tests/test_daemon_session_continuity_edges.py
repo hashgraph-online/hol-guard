@@ -8,7 +8,6 @@ from pathlib import Path
 from codex_plugin_scanner.guard.native_hook_render import (
     availability_harness_response,
     canonical_hook_event_name,
-    hook_event_is_permission_request,
 )
 
 
@@ -72,23 +71,7 @@ def test_native_policy_not_ready_pretool_denies_without_interrupting_session(tmp
     assert payload["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
-def test_copilot_permission_request_v2_uses_behavior_deny_shape(monkeypatch) -> None:
-    from codex_plugin_scanner.guard import native_hook_availability as policy
-
-    monkeypatch.setattr(
-        policy,
-        "_runtime_availability",
-        lambda payload, **_kwargs: {
-            "permission_request": payload["event"]
-            in {"permissionRequestV2", "PermissionRequestV2", "copilotPermissionRequest"}
-        },
-    )
-    assert hook_event_is_permission_request("permissionRequestV2") is True
-    assert hook_event_is_permission_request("PermissionRequestV2") is True
-    assert hook_event_is_permission_request("PermissionResponse") is False
-    assert hook_event_is_permission_request("copilotPermissionRequest") is True
-    assert hook_event_is_permission_request("PermissionDenied") is False
-    assert hook_event_is_permission_request("PermissionRequestFoo") is False
+def test_copilot_permission_request_v2_uses_behavior_deny_shape() -> None:
     availability = availability_harness_response(
         harness="copilot",
         event_name="PermissionRequestV2",

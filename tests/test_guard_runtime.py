@@ -11153,7 +11153,9 @@ def test_guard_hook_claude_notification_notice_falls_back_when_tool_name_is_miss
     assert "keep blocked" in notification_output["systemMessage"].lower()
 
 
-def test_guard_hook_claude_notification_native_lane_outage_is_fail_closed(tmp_path, capsys, monkeypatch):
+def test_guard_hook_claude_notification_native_lane_outage_is_fail_closed(
+    tmp_path, capsys, monkeypatch, native_hook_force
+):
     home_dir = tmp_path / "home"
     workspace_dir = tmp_path / "workspace"
     _build_guard_fixture(home_dir, workspace_dir)
@@ -11221,7 +11223,7 @@ def test_guard_hook_claude_notification_native_lane_outage_is_fail_closed(tmp_pa
     assert notification_output == {
         "continue": True,
         "policy_action": "allow",
-        "reason_code": "native_hook_render_unavailable",
+        "reason_code": "native_hook_event_unavailable",
         "hookSpecificOutput": {"hookEventName": "Notification"},
     }
 

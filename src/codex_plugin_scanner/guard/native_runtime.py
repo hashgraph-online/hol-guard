@@ -446,6 +446,25 @@ def native_runtime_status(
     return status
 
 
+def native_bundled_helper_status(*, deadline_monotonic: float) -> NativeRuntimeStatus:
+    """Verify the installed helper without replacing the selected resident."""
+
+    if time.monotonic() >= deadline_monotonic:
+        return NativeRuntimeStatus(mode=native_mode(), available=False, compatible=False, reason="native_unavailable")
+    candidates = (_bundled_runtime_candidate(),)
+    # A sidecar lookup must not seed or reuse the resident-selection scope.
+    key = (native_mode(), ("bundled-helper", str(candidates[0])))
+    cached = process_status(key, candidates)
+    if cached is not None and cached.manifest is not None:
+        return cached
+    before = process_snapshot(candidates)
+    status = _compute_runtime_status(candidates, deadline_monotonic=deadline_monotonic)
+    if status.manifest is None:
+        return NativeRuntimeStatus(mode=native_mode(), available=False, compatible=False, reason="native_unavailable")
+    remember_process_status(key, status, before)
+    return status
+
+
 def native_runtime_probe_missed() -> bool:
     """True when a runtime binary is installed but its capability probe has not succeeded yet.
 

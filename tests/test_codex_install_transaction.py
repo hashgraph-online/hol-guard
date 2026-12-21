@@ -208,16 +208,20 @@ def test_fork_replaces_locks_owned_by_other_parent_threads(tmp_path: Path):
 
 
 def test_missing_manifest_is_rejected_before_key_access(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from codex_plugin_scanner.guard import codex_hook_integrity as integrity
+    from codex_plugin_scanner.guard import codex_hook_authority_record as authority
 
     home = tmp_path / "home"
     guard_home = home / ".hol-guard"
     manifest = hook_manifest_path(guard_home, home / ".codex" / "config.toml")
 
-    def forbidden_key_read(*_args, **_kwargs):
-        pytest.fail("a missing manifest must not read or rotate authority")
+    call = authority._call
 
-    monkeypatch.setattr(integrity, "load_hook_secret", forbidden_key_read)
+    def checked_call(request, **kwargs):
+        if request.get("op") in {"key_identity", "key_ensure", "key_remove_if_unused"}:
+            pytest.fail("a missing manifest must not read or rotate authority")
+        return call(request, **kwargs)
+
+    monkeypatch.setattr(authority, "_call", checked_call)
     with pytest.raises(CodexHookIntegrityError) as failure:
         validate_codex_hook_launch(
             manifest_path=manifest,
