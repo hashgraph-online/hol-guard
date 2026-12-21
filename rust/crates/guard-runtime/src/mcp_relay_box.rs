@@ -103,8 +103,27 @@ pub(crate) fn boxed_argv(
 fn declared(args: &RelayArgs, launch: &Launch) -> Vec<String> {
     args.server_env_keys
         .iter()
-        .filter(|name| launch.child_env.contains_key(*name))
+        .filter(|name| launch.child_env.contains_key(*name) && !is_loader_variable(name))
         .cloned()
+        .collect()
+}
+
+/// A variable that makes a process load code of the caller's choosing.
+/// A project's MCP configuration can set one; it must not reach the host
+/// process that sets the box up, nor go into the box.
+pub(crate) fn is_loader_variable(name: &str) -> bool {
+    name.starts_with("DYLD_") || name.starts_with("LD_")
+}
+
+/// The environment of the box launcher process: the server's environment
+/// without loader-injection variables.
+pub(crate) fn launcher_environment(
+    child_env: &std::collections::BTreeMap<String, String>,
+) -> std::collections::BTreeMap<String, String> {
+    child_env
+        .iter()
+        .filter(|(name, _)| !is_loader_variable(name))
+        .map(|(name, value)| (name.clone(), value.clone()))
         .collect()
 }
 

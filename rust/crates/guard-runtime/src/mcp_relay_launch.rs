@@ -157,14 +157,23 @@ pub(crate) fn spawn(args: &RelayArgs, launch: &Launch) -> Result<LiveChild, Stri
         .map(PathBuf::from);
     // The server's own command, or the box launcher around it (GSR-T065).
     let argv = crate::mcp_relay_box::argv(args, launch);
+    let boxed = argv != launch.argv;
+    // The box launcher runs in the host before the box exists, so a loader
+    // variable from the server's configuration must not reach it.
+    let launcher_env;
+    let env = if boxed {
+        launcher_env = crate::mcp_relay_box::launcher_environment(&launch.child_env);
+        &launcher_env
+    } else {
+        &launch.child_env
+    };
     let (session, process) = LiveMcpSession::spawn(
         &argv,
-        Some(&launch.child_env),
+        Some(env),
         home.as_deref(),
         Some(&launch.cwd),
         Arc::new(AtomicBool::new(false)),
     )?;
-    let boxed = argv != launch.argv;
     let mut child = LiveChild {
         session,
         process,

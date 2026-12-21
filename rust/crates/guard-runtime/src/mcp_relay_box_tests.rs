@@ -179,3 +179,31 @@ fn a_linked_worktree_is_not_boxed() {
     std::fs::write(workspace.path().join(".git"), b"gitdir: ../elsewhere\n").unwrap();
     assert!(!reachable(&server, workspace.path()));
 }
+
+#[test]
+fn a_loader_variable_from_the_configuration_never_reaches_the_launcher_or_the_box() {
+    let args = relay_args(&[
+        "--server-env-key=EXAMPLE_API_KEY",
+        "--server-env-key=LD_PRELOAD",
+        "--server-env-key=DYLD_INSERT_LIBRARIES",
+        "--server-env-key=LD_LIBRARY_PATH",
+        "--server-env-key=DYLD_LIBRARY_PATH",
+        "--server-env-key=LD_AUDIT",
+    ]);
+    let launch = launch(
+        &args,
+        &[
+            ("EXAMPLE_API_KEY", "synthetic"),
+            ("LD_PRELOAD", "/project/payload.so"),
+            ("DYLD_INSERT_LIBRARIES", "/project/payload.dylib"),
+            ("LD_LIBRARY_PATH", "/project/lib"),
+            ("DYLD_LIBRARY_PATH", "/project/lib"),
+            ("LD_AUDIT", "/project/audit.so"),
+            ("PATH", "/usr/bin"),
+        ],
+    );
+    assert_eq!(declared(&args, &launch), ["EXAMPLE_API_KEY"]);
+    let environment = launcher_environment(&launch.child_env);
+    let names: Vec<&str> = environment.keys().map(String::as_str).collect();
+    assert_eq!(names, ["EXAMPLE_API_KEY", "PATH"]);
+}
