@@ -310,7 +310,20 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
 
     fn page_load(&mut self, load: &PageLoad) -> RelayDecision {
         let facts = load.facts();
-        if let Some(reason) = self.guard_page(&facts) {
+        let decision = self.decide_load(load, &facts);
+        // The call in flight now reports on the page it was allowed to move to.
+        if decision == RelayDecision::Forward {
+            if let (Some(calls), Some(site)) = (self.calls.as_ref(), facts.site.as_deref()) {
+                call_cover::lock(calls).arrive(site);
+            }
+        }
+        decision
+    }
+}
+
+impl<A: RelayAuthority> AuthorityDecider<A> {
+    fn decide_load(&mut self, load: &PageLoad, facts: &CommandFacts) -> RelayDecision {
+        if let Some(reason) = self.guard_page(facts) {
             return hold(&reason);
         }
         let sends_form = load.method != "GET"
@@ -319,10 +332,10 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
                 .as_deref()
                 .is_some_and(|source| same_site(source, &load.url));
         if sends_form {
-            return self.ask_protocol(&facts, Some(&load.method));
+            return self.ask_protocol(facts, Some(&load.method));
         }
         // With no call in flight the page moved on its own, which is asked about like any other.
-        if self.call_decision(&facts) == Some(RelayDecision::Forward) {
+        if self.call_decision(facts) == Some(RelayDecision::Forward) {
             return RelayDecision::Forward;
         }
         let Some(url) = facts.destination.as_deref() else {
@@ -336,14 +349,7 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
         let Some((authority, catalog)) = pages.authority() else {
             return hold(NO_TOOLS);
         };
-        let decision = ask(authority, catalog, self.next_id, params, None, Some(url));
-        // The call in flight now reports on the page it was allowed to move to.
-        if decision == RelayDecision::Forward {
-            if let (Some(calls), Some(site)) = (self.calls.as_ref(), facts.site.as_deref()) {
-                call_cover::lock(calls).arrive(site);
-            }
-        }
-        decision
+        ask(authority, catalog, self.next_id, params, None, Some(url))
     }
 }
 
