@@ -23,8 +23,9 @@ the local dashboard.
 ## What is kept
 
 - Every file, link and directory a sandboxed command creates, changes or deletes in the workspace.
-  In a linked worktree this includes the refs, reflogs, objects and worktree entry in the shared
-  Git directory, under the same call as the workspace. Earlier content is kept as
+  In a linked worktree this includes the refs, reflogs and worktree entry in the shared Git
+  directory, under the same call as the workspace. On macOS its objects are sealed instead (see
+  [Git objects on macOS](#git-objects-on-macos)). Earlier content is kept as
   a copy-on-write clone where the filesystem supports it, and as a bounded copy otherwise.
 - Repository metadata: refs, reflogs, stashes and the objects they reach, so a deleted branch or a
   cleared stash comes back with its history.
@@ -33,6 +34,23 @@ the local dashboard.
   Installation inputs beside them, such as `.yarn/patches/` or Terraform's local state, are kept.
 
 Records are kept for 14 days and within a size budget; the oldest go first.
+
+### Git objects on macOS
+
+A repository's object store can hold tens of thousands of files and gigabytes of packs, more than
+the journal could copy before a command starts. On macOS the sandbox seals it instead: a command may
+add objects, as a commit or a fetch does, but cannot remove, rewrite, rename or change the mode of
+an existing loose object, pack, pack index, reverse index or bitmap, or remove the directories that
+hold them. This applies to the workspace's own `.git` and to a linked worktree's shared one. Since
+no object a command started with can be lost, the journal does not copy them, and a deleted branch
+still comes back with its history.
+
+Two consequences:
+
+- `git gc`, `git repack -d` and `git prune` in a sandboxed command cannot delete objects. They warn,
+  or fail, and the repository keeps every object. Run them outside the sandbox.
+- Remote-tracking refs (`refs/remotes/`) and their reflogs are not kept. A fetch rebuilds them from
+  the remote. Local branches, tags, `HEAD`, `packed-refs` and their reflogs are kept as before.
 
 ## When Guard holds a command instead
 

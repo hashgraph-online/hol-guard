@@ -14,6 +14,11 @@
 //! directories above them: a linked worktree's shared `.git`, where a run may
 //! write the refs, the reflogs, the objects and its own admin entry, and
 //! nothing else.
+//!
+//! The sealed variants, [`Snapshot::take_sealed`] and
+//! [`Snapshot::take_metadata_sealed`], are for a run whose sandbox seals the
+//! repository's objects: they leave the object store and the remote-tracking
+//! refs out.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -26,6 +31,7 @@ use nix::sys::stat::FileStat;
 use crate::at::{self, Kind};
 use crate::capture::{list, Capture};
 use crate::catalog::Catalog;
+use crate::git_seal::GitSeal;
 use crate::record::{components, decode, encode, Prior};
 use crate::store::CallWriter;
 use crate::tree_plan::Plan;
@@ -76,6 +82,8 @@ pub struct Snapshot {
     /// Whether rebuildable directories are left out (see
     /// [`Snapshot::take_metadata`]).
     exclusions: bool,
+    /// The Git entries the run's sandbox seals, left out of both walks.
+    seal: GitSeal,
 }
 
 /// Where a path sits against a scope.
@@ -112,7 +120,13 @@ impl Snapshot {
     /// Keeps every entry under the writer's root outside rebuildable
     /// directories.
     pub fn take(writer: CallWriter, budget: Budget) -> Result<Snapshot> {
-        Self::capture(writer, None, budget, true)
+        Self::capture(writer, None, budget, true, GitSeal::Off)
+    }
+
+    /// [`Snapshot::take`] for a run whose sandbox seals the objects of the
+    /// root's `.git`: those, and its remote-tracking refs, are left out.
+    pub fn take_sealed(writer: CallWriter, budget: Budget) -> Result<Snapshot> {
+        Self::capture(writer, None, budget, true, GitSeal::Checkout)
     }
 
     /// Keeps each of `scope`, paths relative to the writer's root, with
@@ -123,7 +137,7 @@ impl Snapshot {
         scope: Vec<Vec<u8>>,
         budget: Budget,
     ) -> Result<Snapshot> {
-        Self::capture(writer, Some(scope), budget, true)
+        Self::capture(writer, Some(scope), budget, true, GitSeal::Off)
     }
 
     /// [`Snapshot::take_scoped`] for Git metadata: nothing in it is a
@@ -135,9 +149,28 @@ impl Snapshot {
         scope: Vec<Vec<u8>>,
         budget: Budget,
     ) -> Result<Snapshot> {
-        let mut writer = writer;
+        Self::metadata(writer, scope, budget, GitSeal::Off)
+    }
+
+    /// [`Snapshot::take_metadata`] for a run whose sandbox seals the objects
+    /// of the shared `.git` at the root: those, and its remote-tracking
+    /// refs, are left out.
+    pub fn take_metadata_sealed(
+        writer: CallWriter,
+        scope: Vec<Vec<u8>>,
+        budget: Budget,
+    ) -> Result<Snapshot> {
+        Self::metadata(writer, scope, budget, GitSeal::Shared)
+    }
+
+    fn metadata(
+        mut writer: CallWriter,
+        scope: Vec<Vec<u8>>,
+        budget: Budget,
+        seal: GitSeal,
+    ) -> Result<Snapshot> {
         writer.mark_metadata();
-        Self::capture(writer, Some(scope), budget, false)
+        Self::capture(writer, Some(scope), budget, false, seal)
     }
 
     /// Removes the published snapshot of a run that never started.
@@ -150,6 +183,7 @@ impl Snapshot {
         scope: Option<Vec<Vec<u8>>>,
         budget: Budget,
         exclusions: bool,
+        seal: GitSeal,
     ) -> Result<Snapshot> {
         let root = writer.root().to_path_buf();
         let root_fd = at::open_root(&root).map_err(unavailable("cannot open a writable root"))?;
@@ -206,8 +240,11 @@ impl Snapshot {
                     }
                     Ok(kind == Kind::Dir)
                 };
-            let mut skip = |parent: &Path, name: &[u8], _: &[u8]| {
-                exclusions && Catalog::shipped().rebuildable(parent, at::name(name))
+            let mut skip = |parent: &Path, name: &[u8], path: &[u8], kind: Kind| {
+                seal.left_out(path, kind)
+                    || (exclusions
+                        && kind == Kind::Dir
+                        && Catalog::shipped().rebuildable(parent, at::name(name)))
             };
             walk(
                 &root,
@@ -232,6 +269,7 @@ impl Snapshot {
             excluded,
             scope,
             exclusions,
+            seal,
         })
     }
 
@@ -353,14 +391,18 @@ impl Snapshot {
                 Ok(kind == Kind::Dir && marks.get(path).is_some_and(|mark| mark.kind == Kind::Dir))
             };
         // A walk that fails part way leaves the rest unjudged, which keeps it.
-        let exclusions = self.exclusions;
+        let (exclusions, seal) = (self.exclusions, self.seal);
         // A directory the capture entered is entered again, even when a
         // marker file the run added now makes it rebuildable, so what the
         // run did inside it is still judged.
-        let mut skip = |parent: &Path, name: &[u8], path: &[u8]| {
-            exclusions
-                && !marks.get(path).is_some_and(|mark| mark.kind == Kind::Dir)
-                && Catalog::shipped().rebuildable(parent, at::name(name))
+        // What the seal leaves out is never marked, so the run's new objects
+        // and remote-tracking refs are not recorded as created either.
+        let mut skip = |parent: &Path, name: &[u8], path: &[u8], kind: Kind| {
+            seal.left_out(path, kind)
+                || exclusions
+                    && kind == Kind::Dir
+                    && !marks.get(path).is_some_and(|mark| mark.kind == Kind::Dir)
+                    && Catalog::shipped().rebuildable(parent, at::name(name))
         };
         let complete = walk(
             &self.root,
@@ -376,14 +418,13 @@ impl Snapshot {
 }
 
 type Visit<'v> = dyn FnMut(BorrowedFd<'_>, &[u8], &FileStat, Kind) -> Result<bool> + 'v;
-/// Whether to skip a directory, by its parent, its name and its path.
-type Skip<'s> = dyn FnMut(&Path, &[u8], &[u8]) -> bool + 's;
+/// Whether to skip an entry, by its parent, its name, its path and its kind.
+type Skip<'s> = dyn FnMut(&Path, &[u8], &[u8], Kind) -> bool + 's;
 
 /// Walks `dir` (the root, or the directory at `prefix` under it) depth
-/// first, in name order, never following a link and never entering a
-/// rebuildable directory (one `skip` names by its parent, name and path),
-/// whose path goes into
-/// `excluded`. `visit` says whether to enter a directory.
+/// first, in name order, never following a link and never looking at an
+/// entry `skip` names (a rebuildable directory, or one the seal leaves out),
+/// whose path goes into `excluded`. `visit` says whether to enter a directory.
 fn walk(
     root: &Path,
     dir: OwnedFd,
@@ -405,7 +446,7 @@ fn walk(
             continue;
         };
         let kind = at::kind(&stat);
-        if kind == Kind::Dir && skip(&parent_path, &name, &path) {
+        if skip(&parent_path, &name, &path, kind) {
             excluded.insert(path);
             continue;
         }
@@ -422,3 +463,7 @@ fn walk(
 #[cfg(test)]
 #[path = "snapshot_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "snapshot_seal_tests.rs"]
+mod seal_tests;

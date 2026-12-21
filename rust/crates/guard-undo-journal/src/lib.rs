@@ -30,6 +30,8 @@ mod at;
 pub mod capture;
 #[cfg(unix)]
 mod expiring;
+
+mod git_seal;
 #[cfg(unix)]
 pub mod locate;
 #[cfg(unix)]
