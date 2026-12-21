@@ -51,6 +51,10 @@ fn desktop_links_are_refused_through_every_opener() {
         "echo \"$((1 << 2))\"\nopen hol-guard-desktop://requests/req-synthetic-1",
         "echo $((1 << 2))\nopen hol-guard-desktop://requests/req-synthetic-1",
         "(( x = 1 << 2 ))\nopen hol-guard-desktop://requests/req-synthetic-1",
+        "echo $((1 +\n1 << 2))\nopen hol-guard-desktop://requests/req-synthetic-1",
+        "echo \"$((1 +\n1 << 2))\"\nopen hol-guard-desktop://requests/req-synthetic-1",
+        "((x = 1 +\n1 << 2))\nopen hol-guard-desktop://requests/req-synthetic-1",
+        "bash -c 'open hol-guard-desktop://requests/req-synthetic-1'",
         "cat <<A <<'B C'\nx\nA\ny\nB C\nopen hol-guard-desktop://requests/req-synthetic-1",
         "true # note\nopen hol-guard-desktop://requests/req-synthetic-1",
         "echo '<<EOF'; open hol-guard-desktop://requests/req-synthetic-1",
@@ -74,6 +78,7 @@ fn approval_center_addresses_are_refused_to_openers_and_fetchers() {
         format!("curl -X POST --url=http://127.0.0.1:{PORT}/v1/effects/reviews/decision"),
         format!("wget -qO- 'http://[::1]:{PORT}/v1/requests'"),
         format!("google-chrome --new-window http://127.0.0.1:{PORT}/"),
+        format!("python3 -c \"import webbrowser; webbrowser.open('http://127.0.0.1:{PORT}/approvals')\""),
     ] {
         assert!(opens("shell-origin", |_| command.clone()), "{command}");
     }
@@ -125,6 +130,9 @@ fn ordinary_commands_stay_with_the_other_checks() {
         "true # documentation; open hol-guard-desktop://requests/req-synthetic-1".to_owned(),
         "bash notes.sh 'open hol-guard-desktop://requests/req-synthetic-1'".to_owned(),
         "python3 -c \"import webbrowser; webbrowser.open('https://docs.example.test/')\"".to_owned(),
+        "echo $(( $(cat <<'EOF'\nopen hol-guard-desktop://requests/req-synthetic-1\nEOF\n) + 1 )) > notes.md".to_owned(),
+        "bash -c \"cat <<'EOF' > notes.md\nopen hol-guard-desktop://requests/req-synthetic-1\nEOF\"".to_owned(),
+        "bash -n -c 'open hol-guard-desktop://requests/req-synthetic-1'".to_owned(),
         "echo \"$(cat <<'EOF'\nopen hol-guard-desktop://requests/req-synthetic-1\nEOF\n)\" > notes.md".to_owned(),
         "cat <<A <<'B' > notes.md\nx\nA\nopen hol-guard-desktop://requests/req-synthetic-1\nB"
             .to_owned(),

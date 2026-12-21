@@ -72,8 +72,13 @@ pub(super) fn opens_guard_surface(command: &str) -> bool {
         .replace(['\'', '"', '\\'], "")
         .to_ascii_lowercase()
         .contains(&format!("{DESKTOP_LINK_SCHEME}:"));
+    // Code handed to an interpreter can open any address it names.
+    let names_surface = names_scheme
+        || addresses(&command.replace(['(', ')', ',', ';', '[', ']'], " "))
+            .iter()
+            .any(|address| guard_surface(address, &homes));
     segments(command).iter().any(|words| {
-        (names_scheme && runs_interpreter(words))
+        (names_surface && runs_interpreter(words))
             || opener(words).is_some_and(|program| {
                 let mut operands = operands(&program, words);
                 operands.any(|word| {
@@ -176,7 +181,7 @@ fn segments(command: &str) -> Vec<Vec<String>> {
         let nested: Vec<Vec<String>> = pending
             .iter()
             .filter_map(|words| nested_command(words))
-            .flat_map(|text| quote_aware_segments(&text))
+            .flat_map(|text| quote_aware_segments(&heredoc::without_data_heredocs(&text)))
             .collect();
         if nested.is_empty() {
             break;
