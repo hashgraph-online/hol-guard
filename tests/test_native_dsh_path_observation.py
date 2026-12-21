@@ -538,3 +538,115 @@ def test_invalid_utf8_observation_finishes_only_if_stable(tmp_path: Path, monkey
     with pytest.raises(native.NativeDshValidationError):
         native.native_validation(package)
     assert phases == ["plan"]
+
+
+@pytest.mark.parametrize("ancestor", [False, True])
+def test_selected_long_patch_name_is_a_completed_negative(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ancestor: bool
+) -> None:
+    root = tmp_path.resolve()
+    package = _package(root)
+    name = "x" * 4096
+    invalid = root / name
+    try:
+        invalid.lstat()
+    except OSError as error:
+        if error.errno != errno.ENAMETOOLONG or error.filename != str(invalid):
+            pytest.skip("filesystem does not report ENAMETOOLONG for this entry")
+    else:
+        pytest.skip("filesystem supports this name")
+    path = f"{name}/patch.yml" if ancestor else name
+    package.raw_manifest["dsh"] = {"bundle": {"patch": path}}
+    phases: list[str] = []
+
+    def answer(_feature: str, _command: str, request: Callable[[], str], **_kwargs: object) -> dict[str, object]:
+        value = json.loads(request())
+        phase = value["phase"]
+        phases.append(phase)
+        common = {
+            "metadata_ok": True,
+            "bundle_ok": True,
+            "runtime_required": True,
+            "runtime_path": "index.js",
+        }
+        if phase == "plan":
+            return {
+                "schema": native._SCHEMA,
+                "phase": "plan",
+                "plan": {**common, "patches": [path]},
+            }
+        assert value["patches"] == [{"path": path, "regular": False}]
+        return {
+            "schema": native._SCHEMA,
+            "phase": "finish",
+            "validation": {**common, "patch_ok": False, "runtime_ok": True},
+        }
+
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("selected long path retried Python")
+
+    monkeypatch.setattr(native, "runtime_answer", answer)
+    monkeypatch.setattr(support, "_validate_dsh_package_compat", forbidden)
+    checks = run_deepseek_harness_checks(package)
+    assert phases == ["plan", "finish"]
+    assert all(check.completed for check in checks)
+    assert "DSH_BUNDLE_PATH_UNSAFE" in {finding.rule_id for check in checks for finding in check.findings}
+
+
+@pytest.mark.parametrize("second", [errno.EACCES, errno.ENOENT, errno.ENAMETOOLONG])
+def test_transient_or_different_long_leaf_name_is_incomplete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, second: int
+) -> None:
+    root = tmp_path.resolve()
+    root_before = native._root_identity(root)
+    target = root / "patch.yml"
+    real = Path.lstat
+    calls = 0
+
+    def refused(path: Path, *args: object, **kwargs: object):
+        nonlocal calls
+        if path == target:
+            calls += 1
+            filename = target if calls == 1 or second != errno.ENAMETOOLONG else root / "different.yml"
+            raise OSError(errno.ENAMETOOLONG if calls == 1 else second, "fixture", str(filename))
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "lstat", refused)
+    with pytest.raises(native.NativeDshValidationError):
+        native._regular_path(root, "patch.yml", root_before)
+    assert calls == 2
+
+
+@pytest.mark.parametrize("ancestor", [False, True])
+def test_replaced_parent_after_long_name_observation_is_incomplete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ancestor: bool
+) -> None:
+    root = tmp_path.resolve()
+    directory = root / "nested"
+    directory.mkdir()
+    root_before = native._root_identity(root)
+    name = "x" * 4096
+    entry = directory / name
+    try:
+        entry.lstat()
+    except OSError as error:
+        if error.errno != errno.ENAMETOOLONG:
+            pytest.skip("filesystem does not report ENAMETOOLONG")
+    else:
+        pytest.skip("filesystem supports this name")
+    real = native._root_identity
+    path = f"nested/{name}/patch.yml" if ancestor else f"nested/{name}"
+    calls = 0
+
+    def changed(target: Path):
+        nonlocal calls
+        observed = real(target)
+        if target == directory:
+            calls += 1
+            if not ancestor or calls > 1:
+                return observed[0], observed[1], observed[2] + 1
+        return observed
+
+    monkeypatch.setattr(native, "_root_identity", changed)
+    with pytest.raises(native.NativeDshValidationError):
+        native._regular_path(root, path, root_before)

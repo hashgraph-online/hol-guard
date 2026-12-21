@@ -196,6 +196,10 @@ def _same_metadata(before: os.stat_result, after: os.stat_result) -> bool:
     return all(getattr(before, key) == getattr(after, key) for key in _METADATA_KEYS)
 
 
+def _same_long_name_error(error: OSError, path: Path) -> bool:
+    return error.errno == errno.ENAMETOOLONG and error.filename == os.fspath(path)
+
+
 def _observe_leaf(target: Path, leaf: Path) -> bool:
     try:
         before = leaf.lstat()
@@ -205,6 +209,16 @@ def _observe_leaf(target: Path, leaf: Path) -> bool:
             leaf.lstat()
         except FileNotFoundError:
             return False
+        raise NativeDshValidationError(_ERROR) from None
+    except OSError as error:
+        if not _same_long_name_error(error, leaf):
+            raise
+        try:
+            leaf.lstat()
+        except OSError as second:
+            if _same_long_name_error(second, leaf):
+                return False
+            raise
         raise NativeDshValidationError(_ERROR) from None
     regular = stat.S_ISREG(before.st_mode)
     if regular and target.resolve(strict=True) != leaf:
@@ -248,6 +262,36 @@ def _confirmed_parent_loop(root: Path, parent: Path) -> bool:
     return False
 
 
+def _confirmed_parent_long_name(root: Path, parent: Path) -> bool:
+    """Confirm the same invalid name beneath a stable, in-package directory."""
+    try:
+        os.path.realpath(parent, strict=True)
+    except OSError as first:
+        if first.errno != errno.ENAMETOOLONG or not isinstance(first.filename, str):
+            return False
+        entry = Path(first.filename)
+        if not entry.is_absolute() or ".." in entry.parts or not entry.is_relative_to(root):
+            return False
+        directory = _root_identity(entry.parent)
+        if directory[0] != entry.parent:
+            return False
+        try:
+            entry.lstat()
+        except OSError as observed:
+            if not _same_long_name_error(observed, entry):
+                return False
+        else:
+            return False
+        try:
+            os.path.realpath(parent, strict=True)
+        except OSError as second:
+            if not _same_long_name_error(second, entry):
+                return False
+            _require_root(entry.parent, directory)
+            return True
+    return False
+
+
 def _regular_path(root: Path, path: str, root_before: _RootIdentity) -> bool:
     """Observe a selected path against the same pinned package generation."""
     try:
@@ -261,10 +305,14 @@ def _regular_path(root: Path, path: str, root_before: _RootIdentity) -> bool:
         except (FileNotFoundError, NotADirectoryError):
             regular = False
         except (OSError, RuntimeError) as error:
-            if isinstance(error, OSError) and error.errno != errno.ELOOP:
-                raise
-            if not _confirmed_parent_loop(root_before[0], target.parent):
-                raise
+            if isinstance(error, OSError) and error.errno == errno.ENAMETOOLONG:
+                if not _confirmed_parent_long_name(root_before[0], target.parent):
+                    raise
+            else:
+                if isinstance(error, OSError) and error.errno != errno.ELOOP:
+                    raise
+                if not _confirmed_parent_loop(root_before[0], target.parent):
+                    raise
             regular = False
         else:
             try:

@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import sys
@@ -393,3 +394,31 @@ def test_selected_read_refusal_never_finishes_or_retries_python(
     checks = run_deepseek_harness_checks(package)
     assert all(not check.completed and not check.findings for check in checks)
     assert phases == ["plan", "plan"]
+
+
+@pytest.mark.parametrize("ancestor", [False, True])
+def test_native_long_patch_name_matches_completed_legacy_negative(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ancestor: bool
+) -> None:
+    _require_native()
+    name = "x" * 4096
+    try:
+        (tmp_path.resolve() / name).lstat()
+    except OSError as error:
+        if error.errno != errno.ENAMETOOLONG:
+            pytest.skip("filesystem does not report ENAMETOOLONG")
+    else:
+        pytest.skip("filesystem supports this name")
+    path = f"{name}/patch.yml" if ancestor else name
+    package = _package(tmp_path, dsh={"bundle": {"patch": path}})
+    expected = support._validate_dsh_package_compat(package)
+    assert not expected.patch_ok
+
+    def unexpected_legacy(_package: object) -> None:
+        pytest.fail("selected long patch name retried Python")
+
+    monkeypatch.setattr(support, "_validate_dsh_package_compat", unexpected_legacy)
+    assert support.validate_dsh_package(package) == expected
+    checks = run_deepseek_harness_checks(package)
+    assert all(check.completed for check in checks)
+    assert "DSH_BUNDLE_PATH_UNSAFE" in {finding.rule_id for check in checks for finding in check.findings}
