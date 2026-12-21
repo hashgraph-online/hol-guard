@@ -26,18 +26,20 @@ impl CompiledNativeCommandControls {
     /// of `command`, or none when the text holds a single command or cannot be
     /// split plainly. A piece whose check fails or runs out of time ends the
     /// read with that failure recorded beside the matches already made, so
-    /// the card reports a check that did not finish and loses no rule.
+    /// the card reports a check that did not finish and loses no rule. The
+    /// strictest floor a piece takes comes back beside the matches.
     pub(super) fn piece_observations(
         &self,
         command: &CanonicalCommandV1,
         deadline: Option<std::time::Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
-    ) -> NativeCommandObservationBatchV1 {
+    ) -> (NativeCommandObservationBatchV1, Option<&'static str>) {
         let mut batch = NativeCommandObservationBatchV1::default();
+        let mut floor = None;
         let pieces = top_level_pieces(&command.normalized_text);
         if pieces.len() < 2 || pieces.len() > MAX_PIECES {
-            return batch;
+            return (batch, floor);
         }
         for piece in pieces {
             let Ok(model) = parse_command(&CommandModelRequestV1 {
@@ -49,7 +51,10 @@ impl CompiledNativeCommandControls {
                 continue;
             };
             match self.observe_command(&model, deadline, context, environment) {
-                Ok((observed, _)) => merge(&mut batch, observed),
+                Ok((observed, piece_floor)) => {
+                    merge(&mut batch, observed);
+                    floor = stronger(floor, piece_floor);
+                }
                 // A piece this evaluator does not model, and that no floor
                 // bounds, leaves the floor of the whole text to decide.
                 Err(error) if super::UNMODELED_ERRORS.contains(&error) => {}
@@ -61,7 +66,25 @@ impl CompiledNativeCommandControls {
                 }
             }
         }
-        batch
+        (batch, floor)
+    }
+}
+
+/// The stricter of two floors. A piece's floor, such as the block a disabled
+/// permission sets for an unmodelled command, holds for the whole script.
+pub(super) fn stronger(
+    current: Option<&'static str>,
+    next: Option<&'static str>,
+) -> Option<&'static str> {
+    match (current, next) {
+        (Some(current), Some(next)) => Some(
+            if super::super::floor::rank(next) > super::super::floor::rank(current) {
+                next
+            } else {
+                current
+            },
+        ),
+        (current, next) => current.or(next),
     }
 }
 

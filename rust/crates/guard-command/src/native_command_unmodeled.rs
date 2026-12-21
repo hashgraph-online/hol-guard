@@ -266,11 +266,10 @@ impl CompiledNativeCommandControls {
                             evaluation_error: Some(error.to_owned()),
                             ..NativeCommandObservationBatchV1::default()
                         });
-                    pieces::merge(
-                        &mut batch,
-                        self.piece_observations(command, deadline, context, environment),
-                    );
-                    (batch, Some(floor))
+                    let (observed, piece_floor) =
+                        self.piece_observations(command, deadline, context, environment);
+                    pieces::merge(&mut batch, observed);
+                    (batch, pieces::stronger(Some(floor), piece_floor))
                 })
                 .ok_or(error),
             observed => observed.map(|batch| (batch, None)),

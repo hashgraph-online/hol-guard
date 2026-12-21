@@ -175,3 +175,15 @@ fn a_fed_remote_shell_keeps_its_rule_beside_an_output_redirect() {
         "{rules:?}"
     );
 }
+
+#[test]
+fn the_strictest_piece_floor_holds_for_the_script() {
+    use super::stronger;
+    assert_eq!(stronger(Some("review"), Some("block")), Some("block"));
+    assert_eq!(stronger(Some("block"), Some("review")), Some("block"));
+    assert_eq!(stronger(Some("review"), None), Some("review"));
+    assert_eq!(
+        stronger(None, Some("require-reapproval")),
+        Some("require-reapproval")
+    );
+}
