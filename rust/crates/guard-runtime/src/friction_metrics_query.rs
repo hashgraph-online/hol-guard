@@ -183,6 +183,7 @@ const UNAVAILABLE: &str = "guard_store_unavailable";
 const QUERY_FAILED: &str = "guard_store_query_failed";
 
 /// Open the store read-only and collect every count.
+#[cfg(test)]
 pub(in crate::friction_metrics_cli) fn collect(
     path: &Path,
     window: &Window,
@@ -207,6 +208,7 @@ pub(in crate::friction_metrics_cli) fn collect_path_with<T>(
     collect_with(&connection, window, extra).map_err(|_| QUERY_FAILED)
 }
 
+#[cfg(test)]
 pub(in crate::friction_metrics_cli) fn collect_from(
     connection: &Connection,
     window: &Window,
