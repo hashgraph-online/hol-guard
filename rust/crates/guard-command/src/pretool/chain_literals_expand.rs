@@ -122,7 +122,7 @@ fn trim(value: &str, pattern: &[char], suffix: bool, longest: bool) -> String {
 
 /// Whether `text` matches the `*` / `?` glob `pattern`, in time linear in
 /// `text` times `pattern`: on a miss it only retries from the latest `*`.
-fn matches(text: &[char], pattern: &[char]) -> bool {
+pub(crate) fn matches(text: &[char], pattern: &[char]) -> bool {
     let (mut t, mut p) = (0usize, 0usize);
     let mut star: Option<(usize, usize)> = None;
     while t < text.len() {

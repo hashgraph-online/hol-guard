@@ -71,6 +71,7 @@ fn settle(
                 let none = (need["kind"] == "extension_decision").then_some(Value::Null);
                 let result = none
                     .or_else(|| crate::browser_grant_scope::answer(None, Some(home), &need))
+                    .or_else(|| crate::browser_agent_site_grants::answer(None, Some(home), &need))
                     .or_else(|| crate::relay_session_handoff::answer(Some(home), &need))
                     .or_else(|| crate::relay_approved_call::answer(Some(home), &need))
                     .map(Ok)
@@ -88,10 +89,10 @@ fn a_browser_call_in_a_session_settles_within_the_round_bound() {
     let without = rounds(&navigate(None));
     let within = rounds(&navigate(Some(&"a".repeat(32))));
     eprintln!("rounds without a session {without}, within one {within}");
-    // The session-site grant is one more lookup, the hook identity's site grants are one more
-    // again, the hook's session handoff is one more, and the hook's approval of the call is one
-    // more; the call still settles within the bound.
-    assert_eq!(within, without + 4);
+    // The session-site grants to read and to act are two more lookups, the hook identity's are two
+    // more again, the hook's session handoff is one more, and the hook's approval of the call is
+    // one more; the call still settles within the bound.
+    assert_eq!(within, without + 6);
     assert!(within <= super::MAX_POLICY_ROUNDS);
 }
 
@@ -146,4 +147,22 @@ fn a_relayed_call_the_hook_approved_is_allowed_once() {
     );
     let other = navigate(Some(&"b".repeat(32)));
     assert_eq!(reviewed, settle(&other, home.path()).1, "another relay");
+}
+
+#[test]
+fn a_site_opened_in_this_session_opens_again_without_a_review() {
+    use guard_command::effect_decision::GuardAction;
+    let home = tempfile::tempdir().expect("home");
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).expect("random session");
+    let subject = navigate(Some(&hex::encode(bytes)));
+    let reviewed = settle(&subject, home.path()).1;
+    assert_eq!(reviewed, GuardAction::Review);
+    let intent = crate::mcp_tool_policy_grants::browser_intent(&subject).expect("normalizes");
+    crate::browser_read_sites::OpenedSite::of(&subject, intent.as_ref())
+        .expect("a navigation opens a site")
+        .remember();
+    assert_eq!(GuardAction::Allow, settle(&subject, home.path()).1);
+    let other = navigate(Some(&"b".repeat(32)));
+    assert_eq!(reviewed, settle(&other, home.path()).1, "another session");
 }

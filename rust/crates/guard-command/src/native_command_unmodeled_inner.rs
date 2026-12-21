@@ -1,5 +1,5 @@
-//! The rules that own the program behind a leading `nohup` or around a
-//! heredoc.
+//! The rules that own the program behind a leading `nohup` or `env`, or
+//! around a heredoc or a literal here-string.
 //!
 //! The parser leaves `nohup` unmodelled on purpose: when its standard output is
 //! a terminal it appends the program's output to `nohup.out`, a file the text
@@ -62,12 +62,83 @@ impl CompiledNativeCommandControls {
     }
 }
 
-/// The exact model of the program a leading `nohup` runs, read from the
-/// command without its heredocs, or of that command when no `nohup` leads it.
+/// The exact model of the program a leading `nohup` or `env` runs, read from
+/// the command without its heredocs or literal here-string, or of that
+/// command when no prefix leads it.
+///
+/// When the heredoc or here-string fed the standard input of a single command,
+/// that command is read as `cat | command`, the way a plain `< file` is. Taking
+/// the body out without saying something still writes to standard input left
+/// `ssh web-1 <<'EOF'` looking like an interactive login, so the rule for a
+/// remote shell fed from standard input never matched it, while
+/// `cat script | ssh web-1` and `ssh web-1 < script` matched.
 pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
-    let without = super::heredoc::without_heredoc_bodies(&command.normalized_text);
-    let text = without.as_deref().unwrap_or(&command.normalized_text);
-    let text = program_text(text).or(without.as_deref())?;
+    // The here-string reader refuses a second line, so leading comments go
+    // before either input is looked for.
+    let source = without_leading_comments(&command.normalized_text);
+    let (without, feeds_input) = match super::heredoc::heredocs_removed(source) {
+        Some((text, feeds)) => (Some(text), feeds),
+        None => match super::here_string::without_here_string(source) {
+            Some(text) => {
+                let feeds =
+                    super::here_string::here_string_span(source).is_some_and(|(at, end)| {
+                        feeds_standard_input(&source[..at])
+                            && !super::heredoc::redirects_standard_input(&source[end..])
+                    });
+                (Some(text), feeds)
+            }
+            None => (None, false),
+        },
+    };
+    let stripped = without.as_deref().map(without_leading_comments);
+    let text = stripped.unwrap_or_else(|| without_leading_comments(source));
+    let text = program_text(text).or(stripped)?;
+    if feeds_input {
+        if let Some(piped) = fed_from_cat(command, text) {
+            return Some(piped);
+        }
+    }
+    exact_model(command, text)
+}
+
+/// The exact model of `cat | text` when `text`, without the input redirects
+/// the heredoc or here-string replaced, is a single command. A redirect after
+/// it has already ruled the pipe out, so each one left in `text`, as
+/// `</dev/null` in `ssh web-1 </dev/null <<'E'`, came first and is never read.
+/// Kept, it would hide the pipe the shell builds. Those redirects go before
+/// `text` is parsed at all, so one the parser does not model exactly cannot
+/// stop the pipe from being read.
+fn fed_from_cat(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
+    let mut text = text.to_owned();
+    for (start, end) in super::heredoc::standard_input_redirects(&text)?
+        .into_iter()
+        .rev()
+    {
+        text.replace_range(start..end, "");
+    }
+    let text = text.trim_end();
+    if exact_model(command, text)?.segments.len() != 1 {
+        return None;
+    }
+    exact_model(command, &format!("cat | {text}"))
+}
+
+/// `text` from its first line that is not blank or a comment. Those lines
+/// run nothing, but a leading `# note` hid the command after it from the
+/// `nohup`/`env` unwrapping and the `cat |` that models a fed standard input.
+pub(super) fn without_leading_comments(text: &str) -> &str {
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_start_matches([' ', '\t']);
+        if !body.trim().is_empty() && !body.starts_with('#') {
+            return &text[offset + (line.len() - body.len())..];
+        }
+        offset += line.len();
+    }
+    text
+}
+
+fn exact_model(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
     let program = parse_command(&CommandModelRequestV1 {
         command: text.to_owned(),
         dialect: command.dialect.clone(),
@@ -78,7 +149,17 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
     (program.confidence == "exact" && !program.segments.is_empty()).then_some(program)
 }
 
-/// The text after one or more leading `nohup` words and an optional `--`.
+/// Whether a redirect written right after `before` writes to standard input:
+/// it names no descriptor, or names descriptor 0 in any spelling, since the
+/// shell reads `00` as 0 too. `cmd 3<<'EOF'` and `cmd 03<<'EOF'` feed
+/// descriptor 3, which the command never reads as its input.
+fn feeds_standard_input(before: &str) -> bool {
+    let kept = super::heredoc::without_descriptor(before);
+    before[kept.len()..].bytes().all(|digit| digit == b'0')
+}
+
+/// The text after one or more leading `nohup` words and an optional `--`, or
+/// `env` prefixes that only clear or unset names.
 ///
 /// GNU `nohup` takes only `--help` and `--version`, which run no program, so a
 /// word starting with `-` after the prefix leaves nothing to read. The prefix
@@ -87,18 +168,74 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
 fn program_text(text: &str) -> Option<&str> {
     let mut rest = text.trim_start();
     let mut levels = 0;
-    while let Some(after) = strip_word(rest, is_nohup) {
+    loop {
+        let next = match strip_word(rest, is_nohup) {
+            Some(after) => Some(strip_word(after, |word| word == "--").unwrap_or(after)),
+            None => env_program(rest),
+        };
+        let Some(after) = next else { break };
         levels += 1;
         if levels > MAX_LEVELS {
             return None;
         }
-        rest = strip_word(after, |word| word == "--").unwrap_or(after);
+        rest = after;
     }
     (levels > 0 && !rest.is_empty() && !rest.starts_with('-')).then_some(rest)
 }
 
+/// The text after an `env` that only clears the environment or unsets names:
+/// `-i`, `-v`, `-u NAME`, `--ignore-environment`, `--unset NAME`, `--debug`
+/// and a closing `--`. An assignment, any other option, or a program spelled
+/// like an option leaves the prefix to the floor, which keeps its failure for
+/// them.
+fn env_program(text: &str) -> Option<&str> {
+    let mut rest = strip_word(text, |word| is_plain_command(word, "env"))?;
+    loop {
+        let end = rest.find([' ', '\t']).unwrap_or(rest.len());
+        let word = &rest[..end];
+        let after = rest[end..].trim_start_matches([' ', '\t']);
+        rest = match word {
+            "--" => return plain_program(after),
+            "-u" | "--unset" => strip_word(after, is_name)?,
+            "--ignore-environment" | "--debug" => after,
+            _ if word.starts_with("--unset=") && is_name(&word[8..]) => after,
+            // A short cluster reads like the launcher grammar: `-i` and `-v`
+            // stack, and `u` takes the rest of the cluster or the next word.
+            _ if word.len() > 1 && word.starts_with('-') && !word.starts_with("--") => {
+                let flags = &word[1..];
+                match flags.find(|flag| !matches!(flag, 'i' | 'v')) {
+                    None => after,
+                    Some(at) if flags[at..].starts_with('u') => match &flags[at + 1..] {
+                        "" => strip_word(after, is_name)?,
+                        name if is_name(name) => after,
+                        _ => return None,
+                    },
+                    Some(_) => return None,
+                }
+            }
+            _ => return plain_program(rest),
+        };
+    }
+}
+
+fn plain_program(rest: &str) -> Option<&str> {
+    let word = rest.split([' ', '\t']).next()?;
+    (!word.is_empty() && !word.starts_with('-') && !word.contains('=')).then_some(rest)
+}
+
+fn is_name(word: &str) -> bool {
+    !word.is_empty()
+        && word
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
 fn is_nohup(word: &str) -> bool {
-    word.rsplit('/').next() == Some("nohup")
+    is_plain_command(word, "nohup")
+}
+
+fn is_plain_command(word: &str, name: &str) -> bool {
+    word.rsplit('/').next() == Some(name)
         && word
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'.' | b'_' | b'-'))
@@ -114,3 +251,7 @@ fn strip_word(text: &str, accept: impl Fn(&str) -> bool) -> Option<&str> {
 #[cfg(test)]
 #[path = "native_command_unmodeled_inner_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_comment_tests.rs"]
+mod comment_tests;

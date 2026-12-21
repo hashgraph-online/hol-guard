@@ -23,7 +23,7 @@ for (const identified of [true, false]) test(`the local task composer respects t
   } }));
   await page.route("**/v1/swarm/launch", route => {
     started = true;
-    return route.fulfill({ json: { agent: identified ? agent : makeAgent({ id: "starting" }) } });
+    return route.fulfill({ json: { agent: identified ? { ...agent, state: "starting", agent_ref: undefined } : makeAgent({ id: "starting" }) } });
   });
   await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
   await page.getByRole("button", { name: "Add an agent" }).click();
@@ -103,6 +103,16 @@ for (const denied of [false, true]) test(`an owner can share steps from the rost
   expect(steps).not.toMatch(/Labs|alpha|uaid|key_package/i);
   if (denied) await expect(page.getByLabel("Steps to share")).toHaveValue(steps);
   else await expect(page.locator("body")).toHaveAttribute("data-copied", steps);
+  await page.getByText("Security and devices", { exact: true }).click();
+  const toggle = page.getByText("Open the join screen on another device", { exact: true });
+  await toggle.scrollIntoViewIfNeeded();
+  await toggle.press("Enter");
+  const code = page.getByLabel("Open the Guard Desktop join screen").locator("..");
+  await expect.poll(() => code.evaluate(box => {
+    const { top, bottom, left, width } = box.getBoundingClientRect();
+    return [top + 2, bottom - 2].every(y => box.contains(document.elementFromPoint(left + width / 2, y)));
+  })).toBe(true);
+  await expect(toggle).toBeFocused();
   await page.getByRole("button", { name: "Review a request" }).click();
   await expect(page.getByRole("heading", { name: "Invite a member" })).toBeFocused();
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
@@ -175,13 +185,27 @@ test("free lookup can retry, page and distinguish names without buying", async (
   expect(calls).toEqual([]);
 });
 
-for (const outcome of ["success", "reconnect", "wrong address", "blur", "lost", "changed", "wrong runtime", "invalid status", "uncertain"]) test(`link and connect an owned identity without a purchase (${outcome})`, async ({ page }) => {
+for (const outcome of ["success", "device", "reconnect", "wrong address", "blur", "lost", "changed", "wrong runtime", "invalid status", "uncertain"]) test(`link and connect an owned identity without a purchase (${outcome})`, async ({ page }) => {
   const lost = outcome === "lost";
   await page.setViewportSize({ width: 375, height: 800 });
   const { calls, openTab } = await openNetwork(page, "manual");
   const link = { display_name: "Research", declared_provider: "other", link_existing_uaid: uaid };
+  const device = outcome === "device";
+  const deviceRef = "device:" + "d".repeat(64);
+  if (device) {
+    await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+      enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 1,
+      local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: true, device_enrollment_ref: deviceRef }],
+    } }));
+    await page.route("**/v1/swarm", route => route.fulfill({ json: {
+      schema: "guard-swarm-snapshot.v1", epoch: "one", observed_at_ms: 1, adapters: [],
+      discovery: { state: "ready", limited: false, detail: "" }, agents: [makeAgent({ origin: "observed",
+        controls: { message: false, stop: false, steer: false, interrupt: false } })],
+    } }));
+    await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
+  }
   await page.route("**/broker/quote", route => {
-    expect(route.request().postDataJSON()).toEqual({ ...selection, ...link });
+    expect(route.request().postDataJSON()).toEqual({ ...selection, ...link, agent_ref: device ? deviceRef : selection.agent_ref });
     return route.fulfill({ json: { intent_id, quote_id: null, registration_fee_credits: 0,
       expires_at: new Date(Date.now() + 60000).toISOString(),
       billing: { account_suffix: "aa11bb22", workspace_suffix: "cc33dd44" } } });
@@ -227,8 +251,14 @@ for (const outcome of ["success", "reconnect", "wrong address", "blur", "lost", 
   });
   await openTab("Agents");
   const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
-  await expect(panel.getByLabel("Managed agent")).toHaveValue(selection.agent_ref);
-  await expect(panel.getByLabel("Cluster for registration")).toHaveValue("alpha");
+  if (device) {
+    await expect(panel).toContainText("This device · Labs");
+    await expect(panel.getByRole("combobox")).toHaveCount(0);
+    await expect(panel).not.toContainText("Open Swarm");
+  } else {
+    await expect(panel.getByLabel("Managed agent")).toHaveValue(selection.agent_ref);
+    await expect(panel.getByLabel("Cluster for registration")).toHaveValue("alpha");
+  }
   await panel.getByLabel(/Link an existing agent/).check();
   await expect(panel.getByRole("combobox", { name: "Registered agent" })).toHaveValue(uaid);
   await expect(panel.getByLabel("Agent name")).toHaveValue("Research");
@@ -237,7 +267,7 @@ for (const outcome of ["success", "reconnect", "wrong address", "blur", "lost", 
   await expect(panel.getByText(/No credits will be spent/)).toBeVisible();
   expect(calls).toEqual([]);
   await panel.getByRole("button", { name: "Link and connect for free" }).click();
-  if (outcome === "success" || outcome === "reconnect") {
+  if (device || outcome === "success" || outcome === "reconnect") {
     await expect(panel.getByText(/Agent connected/)).toBeVisible();
     expect(calls).toEqual([{ action: "pair", body: { intent_id, runtime_id: runtimeId } }]);
     expect(await page.evaluate(key => sessionStorage.getItem(key), storageKey)).toBeNull();

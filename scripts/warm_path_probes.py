@@ -32,6 +32,8 @@ from warm_path_services import alive_pids, ensure_daemon, role_cpu_ms_per_call, 
 from warm_path_stats import describe
 
 _CALL_TIMEOUT_SECONDS = 30
+# How much of the session stderr a failed request carries.
+STDERR_TAIL = int(os.environ.get("WARM_PATH_STDERR_TAIL", "1500"))
 _BENIGN_HOOK_PAYLOAD = {
     "session_id": "warm-path-probe",
     "hook_event_name": "PreToolUse",
@@ -355,6 +357,8 @@ class _ProxySession:
         )
         self._lines: queue.Queue[bytes] = queue.Queue()
         self.server_requests = 0
+        # How many times the server said its tool list changed; a client lists the tools again.
+        self.tools_changed = 0
         self._stderr_path = stderr_path
         threading.Thread(target=self._pump, daemon=True).start()
 
@@ -375,9 +379,10 @@ class _ProxySession:
             try:
                 line = self._lines.get(timeout=_CALL_TIMEOUT_SECONDS)
             except queue.Empty as error:
-                raise TimeoutError(f"proxy did not answer request {message.get('id')}") from error
+                tail = self._stderr_path.read_text(encoding="utf-8", errors="replace")[-STDERR_TAIL:]
+                raise TimeoutError(f"proxy did not answer request {message.get('id')}: {tail}") from error
             if not line:
-                tail = self._stderr_path.read_text(encoding="utf-8", errors="replace")[-1500:]
+                tail = self._stderr_path.read_text(encoding="utf-8", errors="replace")[-STDERR_TAIL:]
                 raise RuntimeError(f"proxy closed stdout before answering request {message.get('id')}: {tail}")
             elapsed = (time.perf_counter_ns() - started) / 1e6
             try:
@@ -396,6 +401,8 @@ class _ProxySession:
                     }
                 )
                 self.server_requests += 1
+            elif isinstance(decoded, dict) and decoded.get("method") == "notifications/tools/list_changed":
+                self.tools_changed += 1
 
     def close(self) -> None:
         try:
@@ -426,9 +433,9 @@ def classify_mcp_response(response: dict[str, object], *, expected_text: str = "
     return "unknown"
 
 
-def _codex_proxy_command(home: Path) -> tuple[list[str], dict[str, str]]:
+def _codex_proxy_command(home: Path, server: str = "canary") -> tuple[list[str], dict[str, str]]:
     with (home / ".codex" / "config.toml").open("rb") as handle:
-        entry = tomllib.load(handle)["mcp_servers"]["canary"]
+        entry = tomllib.load(handle)["mcp_servers"][server]
     return [str(entry["command"]), *map(str, entry["args"])], {
         str(k): str(v) for k, v in dict(entry.get("env", {})).items()
     }

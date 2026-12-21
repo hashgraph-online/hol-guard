@@ -97,6 +97,7 @@ pub(crate) use filters::matched;
 #[cfg(unix)]
 pub(crate) use filters::matched_within;
 use guard_command::contained_expectation::{same_chain, workspace_chain};
+use guard_command::contained_stage_clock::{self as clock, Stage};
 pub(crate) use plan_check::entered_sibling;
 pub(crate) use process::{launch, supervise_backend};
 #[cfg(test)]
@@ -311,6 +312,16 @@ impl Authority<'_> {
     /// with the environment this process launches the command from, or the
     /// daemon's when the resident does not answer.
     fn authorize(&self, payload: &Map<String, Value>) -> Option<Map<String, Value>> {
+        self.authorize_as(Stage::Decision, payload)
+    }
+
+    /// [`Self::authorize`], timed as `stage`.
+    fn authorize_as(
+        &self,
+        stage: Stage,
+        payload: &Map<String, Value>,
+    ) -> Option<Map<String, Value>> {
+        let _timer = clock::start(stage);
         let asked = Instant::now();
         let answer = self.ask(payload);
         *self.diagnosis.borrow_mut() = failure_record::Diagnosis {
@@ -380,24 +391,29 @@ fn run_workspace_contained(
         .filter(|(name, _)| name.starts_with("GIT_CONFIG") || name == "XDG_CONFIG_HOME")
         .map(|(name, value)| (name, Value::String(value)))
         .collect();
-    let store = grant::request(&authority.arguments.guard_home, &home, &root, command)?;
+    let grants = Stage::RootsAndGrants;
+    let store = clock::time(grants, || {
+        grant::request(&authority.arguments.guard_home, &home, &root, command)
+    })?;
     // The Git steps after the checks run on the host, so no grant widens them.
     let publish = chain == Some("publish");
     let decided = if publish {
         None
     } else {
-        grant::decided(&store)?
+        clock::time(grants, || grant::decided(&store))?
     };
     let entry = guard_command::contained_entry::enabled(
         Some(&authority.arguments.guard_home),
         &authority.arguments.harness,
     );
-    let (session_reads, session_tmp) = crate::contained_prompt_grants::session_inputs(
-        entry,
-        &authority.arguments.guard_home,
-        &authority.arguments.harness,
-        payload,
-    );
+    let (session_reads, session_tmp) = clock::time(grants, || {
+        crate::contained_prompt_grants::session_inputs(
+            entry,
+            &authority.arguments.guard_home,
+            &authority.arguments.harness,
+            payload,
+        )
+    });
     let mut input = json!({
         "text": command,
         "workspace": root,
@@ -417,11 +433,13 @@ fn run_workspace_contained(
         }
         None => None,
     };
-    let plan = native("prepare_workspace_contained", input)?;
-    let plan = validated_plan(plan, command, &root, publish, expected.as_ref())?;
+    let plan = clock::time(Stage::Profile, || {
+        let plan = native("prepare_workspace_contained", input)?;
+        validated_plan(plan, command, &root, publish, expected.as_ref())
+    })?;
     // A second receipt taken after planning must still bind the same evidence.
     let second = authority
-        .authorize(payload)
+        .authorize_as(Stage::SinkReceipt, payload)
         .filter(receipt_matches)
         .ok_or_else(|| {
             Failure::invalid("Guard could not re-authorize this workspace sandbox execution.")
@@ -433,17 +451,22 @@ fn run_workspace_contained(
         ));
     }
     if !publish {
-        grant::unchanged(&decided, grant::decided(&store))?;
+        clock::time(grants, || {
+            grant::unchanged(&decided, grant::decided(&store))
+        })?;
     }
     let authorized = Path::new(&authority.workspace);
-    let granted_roots = roots::granted(
-        entry,
-        first_receipt,
-        &second,
-        authority.arguments,
-        authorized,
-    );
-    let session_reads = roots::read_roots(&granted_roots, session_reads);
+    let (granted_roots, session_reads) = clock::time(grants, || {
+        let granted_roots = roots::granted(
+            entry,
+            first_receipt,
+            &second,
+            authority.arguments,
+            authorized,
+        );
+        let session_reads = roots::read_roots(&granted_roots, session_reads);
+        (granted_roots, session_reads)
+    });
     let exec_roots = plan_paths(&plan.exec_roots)?;
     let mut write_denials = plan_paths(&plan.write_denials)?;
     // A Guard home inside the workspace holds the contained-entry gate and the
@@ -454,6 +477,9 @@ fn run_workspace_contained(
     ) {
         write_denials.push(wire_path(&inside));
     }
+    // Declared before what it times, so it ends after the box's values drop.
+    let teardown = clock::Deferred::new(Stage::Teardown);
+    let preparing = clock::start(Stage::Profile);
     let private = PrivateRoot::create().ok_or_else(|| {
         Failure::new(
             SANDBOX_UNAVAILABLE,
@@ -468,6 +494,7 @@ fn run_workspace_contained(
         .and_then(Value::as_str)
         .unwrap_or_default();
     let journal = journal::Keeper::open(&authority.arguments.guard_home, session)?;
+    drop(preparing);
     let mut launch = Launch {
         plan: &plan,
         workspace,
@@ -489,6 +516,9 @@ fn run_workspace_contained(
         upstream_refused: std::cell::Cell::new(None),
         config_refused: std::cell::Cell::new(None),
     };
+    // Declared after the box's values, so on every exit it drops first and
+    // the teardown interval covers their drops, early returns included.
+    let _teardown_on_exit = teardown.begin_on_drop();
     self_check::gate(&mut launch, authority.arguments, session, &root)?;
     if let Some(prefix) = &plan.prefix {
         // `prefix && git init && rest`: a failed prefix ends the command.

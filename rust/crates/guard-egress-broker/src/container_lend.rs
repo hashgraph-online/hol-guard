@@ -176,6 +176,9 @@ pub(crate) fn serve(
         return held(&mut stream, session, &destination, "container.not_owned");
     }
     let upgrade = wants_upgrade(head) && upgradable(&head.target);
+    let outbound = rebuilt(head, &body, upgrade);
+    // The broker's own work is done: the engine's answer is not its time.
+    crate::request_clock::ready();
     let Ok(mut upstream) = connect(engine) else {
         return deny(&mut stream, 502, Refusal::Upstream);
     };
@@ -183,7 +186,7 @@ pub(crate) fn serve(
     if stream.set_read_timeout(idle).is_err()
         || upstream.set_read_timeout(idle).is_err()
         || upstream.set_write_timeout(idle).is_err()
-        || upstream.write_all(&rebuilt(head, &body, upgrade)).is_err()
+        || upstream.write_all(&outbound).is_err()
     {
         return deny(&mut stream, 502, Refusal::Upstream);
     }

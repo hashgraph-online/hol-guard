@@ -265,6 +265,15 @@ SINK_REASON = re.compile(
 )
 
 
+def _failure_diagnostic(status: int, output: bytes) -> str | None:
+    """Classify only a fixed fixture-reported marker, never retain output."""
+    if status == 0:
+        return None
+    if b"push outcome differs from the case's expected outcome" in output.splitlines():
+        return "fixture_expected_output_mismatch"
+    return "other_failure"
+
+
 def sink_reason(route: str, status: int, output: bytes) -> str | None:
     """The reason code a contained run's sink printed when it refused or failed the run.
 
@@ -342,7 +351,9 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
         hook_commands(settings, "SessionStart", "startup"),
         {**base, "hook_event_name": "SessionStart", "source": "startup"},
         cwd=cwd,
-        env=env,
+        # Claude Code marks every process it starts. Only start-up hooks carry the mark here, so a
+        # session hook that runs a package fetch is attributed as it would be under Claude Code.
+        env={**env, "CLAUDECODE": "1"},
     )
     _event(stream, {"type": "system", "subtype": "init", "session_id": session, "cwd": str(cwd), "tools": ["Bash"]})
     started = time.monotonic()
@@ -418,6 +429,7 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
             route = "rewritten" if effective != command else route
         begin = time.monotonic()
         status, output = run_command(effective, cwd=cwd, env=env)
+        diagnostic = _failure_diagnostic(status, output)
         text = output.decode("utf-8", "replace")
         _event(
             stream,
@@ -441,6 +453,7 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
                 "output_sha256": output_digest(output, roots),
                 "duration_ms": round((time.monotonic() - begin) * 1000),
                 "sink_reason": sink_reason(route, status, output),
+                **({"diagnostic": diagnostic} if diagnostic is not None else {}),
             },
         )
         post = run_hooks(

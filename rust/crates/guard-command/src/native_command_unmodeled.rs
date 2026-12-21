@@ -58,6 +58,8 @@ mod fd_exec;
 mod find_exec;
 #[path = "native_command_unmodeled_functions.rs"]
 mod functions;
+#[path = "native_command_unmodeled_here_string.rs"]
+mod here_string;
 #[path = "native_command_unmodeled_heredoc.rs"]
 mod heredoc;
 #[path = "native_command_unmodeled_heredoc_lead.rs"]
@@ -219,6 +221,23 @@ impl CompiledNativeCommandControls {
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> Result<(NativeCommandObservationBatchV1, Option<&'static str>), &'static str> {
+        // Blank and comment lines before the first command run nothing, and no
+        // quote or heredoc can be open before it, so the command is the text
+        // after them. Kept, a leading `# note` line made a heredoc into
+        // `ssh web-1` fail evaluation outright: no rule matched, so a disabled
+        // permission for the remote login did not block it.
+        let source = &command.normalized_text;
+        let stripped = inner::without_leading_comments(source);
+        if stripped.len() < source.len() {
+            if let Ok(bare) = crate::parse_command(&crate::CommandModelRequestV1 {
+                command: stripped.to_owned(),
+                dialect: command.dialect.clone(),
+                transport: command.transport.clone(),
+                extraction_provenance: command.extraction_provenance.clone(),
+            }) {
+                return self.observe_command(&bare, deadline, context, environment);
+            }
+        }
         match self.program.observe_in_with_dispatch(
             command,
             &self.active_extensions,
@@ -939,6 +958,7 @@ fn reviewable_structure(
             // uncertainty. Reviewing it would hide the interpreter.
             !glued_redirect_runs_interpreter(&text)
                 && (heredoc::input_heredoc(&text)
+                    || here_string::input_here_string(&text)
                     || literal_redirects_only(&text)
                     || data_heredocs(&text).is_some_and(|(shell, _)| plain_after_heredocs(&shell)))
         }
@@ -1955,6 +1975,10 @@ mod sourced_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_bounded_tests.rs"]
 mod bounded_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_env_here_string_tests.rs"]
+mod env_here_string_tests;
 
 #[path = "native_command_unmodeled_export_settings.rs"]
 mod export_settings;

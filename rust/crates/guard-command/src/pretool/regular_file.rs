@@ -81,3 +81,66 @@ fn open_nonblocking(path: &Path) -> io::Result<File> {
     }
     File::open(path)
 }
+
+/// Reads `path` as UTF-8 text of at most `max_bytes`, opening it without
+/// following a final symlink and without waiting on a named pipe, and
+/// checking the opened handle. A file the caller checked first and someone
+/// then replaced with a link, a pipe or a larger file fails here instead of
+/// being read in its place. Text over `max_bytes` fails rather than being cut
+/// to a prefix.
+pub(crate) fn read_small_regular_no_follow(path: &Path, max_bytes: u64) -> io::Result<String> {
+    let file = open_no_follow(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.len() > max_bytes {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a small regular file",
+        ));
+    }
+    let mut bytes = Vec::new();
+    file.take(max_bytes + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "file grew past its limit",
+        ));
+    }
+    String::from_utf8(bytes).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "not UTF-8"))
+}
+
+#[cfg(unix)]
+fn open_no_follow(path: &Path) -> io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)
+}
+
+/// Windows has no `O_NOFOLLOW`. `FILE_FLAG_OPEN_REPARSE_POINT` opens a final
+/// link or junction itself instead of its target, and the opened handle's
+/// attributes then say it is one, so a link put in place after any earlier
+/// check is refused rather than followed.
+#[cfg(windows)]
+fn open_no_follow(path: &Path) -> io::Result<File> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    if file.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "a link"));
+    }
+    Ok(file)
+}
+
+/// No way to open without following a link elsewhere: nothing is read.
+#[cfg(not(any(unix, windows)))]
+fn open_no_follow(_path: &Path) -> io::Result<File> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "no no-follow open on this platform",
+    ))
+}

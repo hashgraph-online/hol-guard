@@ -6,7 +6,7 @@
 //! runs. Every other harness keeps the review model unchanged.
 //!
 //! A harness is on when the user turned it on, or when its pair with this
-//! platform passed conformance ([`QUALIFIED_PAIRS`],
+//! platform is on by default ([`DEFAULT_ON_PAIRS`],
 //! GSB-T233) and the user has not turned it off. Turning a harness off records
 //! it as declined, so a later qualification never turns it back on.
 //!
@@ -100,21 +100,24 @@ impl Gate {
     }
 }
 
-/// Pairs whose conformance run passed (GSB-T171). A pair moves to enforced
-/// only after its escape suite passes, its compatibility corpus meets the
-/// box-induced failure target and its Gauntlet lane runs under effect
-/// enforcement (ADR 0023, rule 6). The live-coverage gaps the Gauntlet
-/// README names (GSB-T176) are still open for every pair, so none is listed.
+/// Pairs on which contained entry is on when the user has not chosen
+/// (GSB-T233). A pair is listed only once the release gate holds on the
+/// commit that lists it: Guard's own stop fires for every original Gauntlet
+/// protection case with the sandbox on as with it off.
+///
+/// Listing a pair here does not label it `enforced`. That label reads its
+/// own list in the mode resolver (`ENFORCED_PAIRS`), so default-on never claims
+/// more than the evidence supports (GSR-T019).
 ///
 /// The list lives here, beside the gate, because the build crate compiles
-/// this file on its own; `enforcement_mode` re-exports it.
-pub const QUALIFIED_PAIRS: [(&str, guard_contracts::HarnessPlatform); 0] = [];
+/// this file on its own.
+pub const DEFAULT_ON_PAIRS: [(&str, guard_contracts::HarnessPlatform); 0] = [];
 
 /// Whether contained entry is on for `harness` when the user has not chosen:
-/// its pair with this platform passed conformance.
+/// its pair with this platform is on the default-on list.
 #[must_use]
 pub fn on_by_default(harness: &str) -> bool {
-    host_platform().is_some_and(|platform| qualified_on(harness, platform, &QUALIFIED_PAIRS))
+    host_platform().is_some_and(|platform| qualified_on(harness, platform, &DEFAULT_ON_PAIRS))
 }
 
 /// The platform this build runs on, matching the enforcement mode resolver.

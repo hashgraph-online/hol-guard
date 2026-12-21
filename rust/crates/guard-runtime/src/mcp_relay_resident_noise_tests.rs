@@ -29,3 +29,10 @@ fn a_relay_whose_session_draw_failed_still_sends_its_browser_calls() {
     let (request, _) = decide_request(&facts, &call, None, &catalog, &no_prompt()).unwrap();
     assert!(request.get("noise_session").is_none());
 }
+
+#[test]
+fn every_part_of_one_relay_process_names_the_same_session() {
+    let session = facts().noise_session;
+    assert!(session.is_some());
+    assert_eq!(facts().noise_session, session);
+}

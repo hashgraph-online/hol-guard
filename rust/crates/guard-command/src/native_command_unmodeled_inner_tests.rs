@@ -3,7 +3,7 @@
 use super::super::tests::controls;
 use super::program_text;
 
-fn rule_ids(
+pub(super) fn rule_ids(
     controls: &super::CompiledNativeCommandControls,
     command: &str,
 ) -> (String, Vec<String>) {
@@ -238,4 +238,218 @@ fn a_heredoc_body_is_not_a_command() {
         !rules.iter().any(|id| id.starts_with("command.remote.ssh.")),
         "{rules:?}"
     );
+}
+
+#[test]
+fn rules_for_the_program_behind_env_or_a_here_string_apply() {
+    let controls = controls(serde_json::json!([]), false);
+    for (command, rule) in [
+        ("env -i ssh web-1 uptime", "command.remote.ssh.execution"),
+        (
+            "env -u HOME ssh web-1 uptime",
+            "command.remote.ssh.execution",
+        ),
+        (
+            "env --unset=HOME -i ssh web-1 uptime",
+            "command.remote.ssh.execution",
+        ),
+        (
+            "nohup env -i ssh web-1 uptime",
+            "command.remote.ssh.execution",
+        ),
+        ("ssh web-1 uptime <<< x", "command.remote.ssh.execution"),
+        (
+            "ssh web-1 'bash -s' <<< 'uptime'",
+            "command.remote.ssh.execution",
+        ),
+        (
+            "env -i git push --force origin main",
+            "command.git.force-push",
+        ),
+        (
+            "git push --force origin main <<< yes",
+            "command.git.force-push",
+        ),
+        (
+            "env -i ssh web-1 uptime <<< x",
+            "command.remote.ssh.execution",
+        ),
+    ] {
+        let (action, rules) = rule_ids(&controls, command);
+        assert_ne!(action, "allow", "{command}");
+        assert!(rules.iter().any(|id| id == rule), "{command}: {rules:?}");
+    }
+}
+
+#[test]
+fn only_an_env_that_clears_or_unsets_is_read_through() {
+    for (text, program) in [
+        ("env git status", "git status"),
+        ("env -i git status", "git status"),
+        ("env -iv git status", "git status"),
+        ("env -u HOME git status", "git status"),
+        ("env -uHOME git status", "git status"),
+        ("env -iuHOME git status", "git status"),
+        ("env -viu HOME git status", "git status"),
+        ("env --unset HOME -- git status", "git status"),
+        ("env -i whoami", "whoami"),
+        ("/usr/bin/env -i git status", "git status"),
+    ] {
+        assert_eq!(program_text(text), Some(program), "{text}");
+    }
+    for text in [
+        "env",
+        "env -i",
+        "env -i LD_PRELOAD=./x.so git status",
+        "env FOO=1 git status",
+        "env -i A-B=1 LD_PRELOAD=./x.so git status",
+        "env -S 'git status'",
+        "env -C /tmp git status",
+        "env -u 'A B' git status",
+        "env -iC /tmp git status",
+        "env -iuA=B git status",
+        "env -- -i git status",
+        "'env' -i git status",
+    ] {
+        assert_eq!(program_text(text), None, "{text}");
+    }
+}
+
+#[test]
+fn a_here_string_descriptor_is_not_an_argument() {
+    use super::super::here_string::without_here_string;
+    for (text, inner) in [
+        (
+            "git 0<<< x push --force origin main",
+            "git push --force origin main",
+        ),
+        ("git status <<< x", "git status"),
+        ("echo a0<<< x", "echo a0"),
+        ("echo 10 <<< x", "echo 10"),
+    ] {
+        assert_eq!(without_here_string(text).as_deref(), Some(inner), "{text}");
+    }
+    assert_eq!(without_here_string("echo x\\ 0<<< y"), None);
+    // U+00A0 joins the digit to the remote; bash does not split there.
+    assert_eq!(
+        without_here_string("git push --force origin\u{a0}1<<< x main"),
+        None
+    );
+}
+
+#[test]
+fn a_heredoc_or_here_string_into_a_remote_login_is_stdin_execution() {
+    let controls = controls(serde_json::json!([]), false);
+    for command in [
+        "ssh web-1 <<'EOF'\nuptime\nEOF",
+        "ssh web-1 <<EOF\nuptime\nEOF",
+        "ssh web-1 0<<'EOF'\nuptime\nEOF",
+        "nohup ssh web-1 <<'EOF'\nuptime\nEOF",
+        "ssh web-1 <<< uptime",
+        "ssh web-1 0<<< 'sudo reboot'",
+        "ssh web-1 00<<'EOF'\nuptime\nEOF",
+        "ssh web-1 00<<< uptime",
+        // An input redirect before the heredoc or here-string is replaced by it.
+        "ssh web-1 </dev/null <<'EOF'\nuptime\nEOF",
+        "ssh web-1 0< /dev/null <<< uptime",
+        "env -i ssh web-1 <<< uptime",
+    ] {
+        let (action, rules) = rule_ids(&controls, command);
+        assert_ne!(action, "allow", "{command}");
+        assert!(
+            rules
+                .iter()
+                .any(|id| id == "command.remote.ssh.stdin-execution"),
+            "{command}: {rules:?}"
+        );
+    }
+}
+
+#[test]
+fn input_on_another_descriptor_or_a_closed_stdin_is_not_stdin_execution() {
+    let controls = controls(serde_json::json!([]), false);
+    for command in [
+        "ssh web-1 3<<'EOF'\nuptime\nEOF",
+        "ssh web-1 3<<< uptime",
+        "ssh web-1 03<<< uptime",
+        "ssh -n web-1 <<< uptime",
+        // An input redirect after the heredoc or here-string replaces it.
+        "ssh web-1 <<'EOF' </dev/null\nuptime\nEOF",
+        "ssh web-1 <<< uptime </dev/null",
+        "ssh web-1 <<< uptime 0<&-",
+        "cat > notes.md <<'EOF'\nssh web-1\nEOF",
+    ] {
+        let (_, rules) = rule_ids(&controls, command);
+        assert!(
+            !rules
+                .iter()
+                .any(|id| id == "command.remote.ssh.stdin-execution"),
+            "{command}: {rules:?}"
+        );
+    }
+}
+
+#[test]
+fn only_a_real_input_redirect_after_the_input_replaces_it() {
+    use super::super::heredoc::redirects_standard_input;
+    for tail in [
+        " </dev/null",
+        " 0<&-",
+        " 00< in.txt",
+        " <>log",
+        "x0<in",
+        " 0>&-",
+        " 0>/dev/null",
+        " 0>>file",
+        " 00>|out",
+        // An escaped or quoted `#` does not start a comment.
+        " key\\ #part </dev/null",
+        " \\;#x </dev/null",
+        " '#' </dev/null",
+    ] {
+        assert!(redirects_standard_input(tail), "{tail:?}");
+    }
+    for tail in [
+        "",
+        " # not </dev/null",
+        "\t#0<&-",
+        " 3< in.txt",
+        " 2>/dev/null",
+        " >out.log",
+        " >>out.log",
+        " 1>&2",
+        "x0>out",
+        " '<x'",
+        " \"0< y\"",
+        " <(true)",
+        " a#b",
+        // An operator ends the word before it, so `#` after one is a comment.
+        " ;#x </dev/null",
+        " |#x 0<&-",
+        "#x <in",
+        // A redirect after a separator belongs to the next command.
+        "; cat </dev/null",
+        " && cat <in.txt",
+        " | cat 0<&-",
+        " & cat </dev/null",
+        "\ncat </dev/null",
+    ] {
+        assert!(!redirects_standard_input(tail), "{tail:?}");
+    }
+}
+
+#[test]
+fn the_operator_characters_of_a_redirect_do_not_end_the_command() {
+    use super::super::heredoc::redirects_standard_input;
+    for tail in [" 2>&1 </dev/null", " >|out </dev/null", " 2>&1 0<&-"] {
+        assert!(redirects_standard_input(tail), "{tail:?}");
+    }
+}
+
+#[test]
+fn a_later_command_redirecting_its_own_input_leaves_the_heredoc_on_the_login() {
+    let (_, feeds) =
+        super::super::heredoc::heredocs_removed("ssh web-1 <<'EOF' ; cat </dev/null\nuptime\nEOF")
+            .expect("plain heredoc");
+    assert!(feeds);
 }
