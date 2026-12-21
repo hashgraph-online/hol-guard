@@ -7,9 +7,11 @@ import os
 import sys
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from codex_plugin_scanner.guard import native_runtime
 from codex_plugin_scanner.guard.approval_gate import (
     ApprovalGateError,
     ApprovalGateInput,
@@ -22,7 +24,7 @@ from codex_plugin_scanner.guard.cli.commands_lifecycle_gate import (
     LifecycleGateContext,
     lifecycle_gate_requirement,
 )
-from codex_plugin_scanner.guard.native_recovery_store import persist_recovery_snapshot
+from tests.recovery_store_fixture import persist_recovery_snapshot
 
 
 def _current_owner_marker() -> str:
@@ -89,6 +91,35 @@ def test_status_rejects_cross_operation_lookup(tmp_path: Path) -> None:
     )
     assert result == 2
     assert "recovery failed" in error.getvalue()
+
+
+@pytest.mark.parametrize("command", ("status", "diagnostics"))
+@pytest.mark.parametrize("runtime_present", (False, True))
+def test_recovery_store_query_refuses_missing_runtime_support(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, runtime_present: bool
+) -> None:
+    monkeypatch.setattr(
+        native_runtime,
+        "native_runtime_status",
+        lambda **_kwargs: SimpleNamespace(
+            available=runtime_present,
+            compatible=runtime_present,
+            identity=SimpleNamespace(path=tmp_path / "must-not-run"),
+            capabilities=SimpleNamespace(features={"daemon-recovery-v1"}),
+        ),
+    )
+    output, error = io.StringIO(), io.StringIO()
+    result = cli.dispatch_daemon_recovery(
+        argparse.Namespace(daemon_recovery_command=command, operation_id=str(uuid.uuid4())),
+        guard_home=tmp_path,
+        home_dir=None,
+        stdout=output,
+        stderr=error,
+    )
+    assert result == 2
+    assert output.getvalue() == ""
+    assert error.getvalue() == "HOL Guard recovery failed: Guard daemon recovery needs the native runtime.\n"
+    assert not list(tmp_path.iterdir())
 
 
 def test_restart_rejects_invalid_request_id_without_mutation(tmp_path: Path) -> None:
