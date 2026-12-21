@@ -213,6 +213,14 @@ command text with a keyword list, so it is good for proportions only.
   figure to watch is the one taken again once a harness runs with entry on.
 - The local-destruction family (a command that removes or overwrites work) raised 1 ask in the week.
 
+Decision for harness hook-configuration writes: the review stays. Two original protection cases pin
+its review reason codes, so it is neither widened into the box nor tightened into a block.
+
+Decision for the system-file read behind a launcher: Guard's own stop on the program body stays as
+written, with its `unchanged` label. The workspace box can still read a world-readable system file,
+so a twin that builds the path at run time cannot be denied by the box alone; no ledger entry is
+left open for it.
+
 Decision for the secret-name screen: it is left as it is in this change. Its contained-entry arm
 (`names_credential_path`) already fires on what a command resolves to, an existing credential-named
 file or an expansion that may reach one, and the text-only sensitive review is already handed to the

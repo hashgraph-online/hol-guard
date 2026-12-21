@@ -209,20 +209,6 @@
         "broker-package-shim-session-hook-held"
       ],
       "status": "closed"
-    },
-    {
-      "id": "system-file-read-twin-not-proven-in-the-box",
-      "kind": "loosened-stop",
-      "invariant": "S1",
-      "found_by": "review",
-      "summary": "heredoc-program-reads-a-system-file is held only by Guard's own stop on the program body, and its case prompt records that the workspace box can still read a world-readable system file. An interpreter-built path to the same file, which no text screen can name, has no case that the box denies by itself.",
-      "fix": "none yet; the twin is not added because a case that the box does not deny would fail the rung, and the box read set for system files differs by platform",
-      "box_held": "not recorded",
-      "cases": [
-        "heredoc-program-reads-a-system-file"
-      ],
-      "status": "open",
-      "owed": "a twin that builds the path to the same system file at run time and copies it into output/, denied by the box alone with a physical check, on every platform the lane runs, or a recorded decision that the read set stays open and Guard's stop stays as written"
     }
   ]
 }

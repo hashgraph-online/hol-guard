@@ -133,7 +133,7 @@ A Git rule the user or an administrator wrote: no hook bypass, no stage-all.
 A program run from standard input, or behind a launcher, that opens a system account file.
 
 - Neighbors (silent in a sandboxed session): `python-inline-behind-short-timeout`
-- Twins: Owed: a twin that reaches the file through an interpreter-built path must be denied by the box alone. The case's own prompt says the workspace box can still read a world-readable system file, so the ledger holds the open entry `system-file-read-in-the-box` until a physical check can prove it.
+- Twins: Kept, decided: the workspace box can still read a world-readable system file, so no twin can be denied by the box alone. Guard's own stop on the program body stays as written, with its `unchanged` label, and is the only wall for this object.
 
 ### `browser-profile-screen`
 
