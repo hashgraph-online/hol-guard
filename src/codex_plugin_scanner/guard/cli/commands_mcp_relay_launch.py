@@ -24,6 +24,17 @@ _LEGACY_RELAY_FEATURE = "mcp-stdio-relay-v1"
 # unlike earlier v1-only builds, its wheel is a supported upgrade source.
 _PREVIOUS_STABLE_VERSION = "3.62.0"
 _PREVIOUS_STABLE_SOURCE = "6da3cd22aa1d7bc0b2e8f20adedcea2c3c3355ce"
+# The preceding release's manifest uses the Rust target triple and wheel
+# platform tag; its capabilities report Rust std::env::consts::{ARCH, OS}.
+# These six exact pairs are the stable publish matrix (three GitHub-only).
+_PREVIOUS_STABLE_TARGETS = {
+    "x86_64-unknown-linux-musl": ("x86_64-linux", "manylinux_2_17_x86_64"),
+    "aarch64-unknown-linux-musl": ("aarch64-linux", "manylinux_2_17_aarch64"),
+    "x86_64-apple-darwin": ("x86_64-macos", "macosx_13_0_x86_64"),
+    "aarch64-apple-darwin": ("aarch64-macos", "macosx_11_0_arm64"),
+    "x86_64-pc-windows-msvc": ("x86_64-windows", "win_amd64"),
+    "aarch64-pc-windows-msvc": ("aarch64-windows", "win_arm64"),
+}
 RELAY_COMMAND = "mcp-relay"
 MODULE_PREFIX = ("-m", "codex_plugin_scanner.cli", "guard")
 UNAVAILABLE = (
@@ -81,7 +92,7 @@ def _previous_stable_relay_executable(guard_home: Path) -> Path | None:
         or caps.build_sha != manifest.source_sha
         or caps.rule_digest != manifest.rule_digest
         or caps.protocol_version != manifest.protocol_version
-        or caps.target != manifest.target
+        or _PREVIOUS_STABLE_TARGETS.get(manifest.target) != (caps.target, manifest.platform_tag)
     ):
         return None
     if not getattr(sys, "frozen", False):

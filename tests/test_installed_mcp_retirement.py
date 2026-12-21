@@ -15,7 +15,7 @@ import pytest
 import codex_plugin_scanner
 from codex_plugin_scanner.guard.cli import commands_mcp_relay_launch as launch
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
-from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+from codex_plugin_scanner.guard.native_runtime import _manifest_for_bundled_identity, native_runtime_status
 from tests import benign_fp_gate_mcp as mcp_gate
 from tests.benign_fp_gate_fixture import BenignFixture
 from tests.benign_fp_gate_mcp_drain import evidence_drained
@@ -72,6 +72,13 @@ def test_installed_mcp_relay_uses_real_native_decisions(
         assert launch.RELAY_FEATURE in status.capabilities.features
     else:
         assert kind == "previous" and status.capabilities.build_sha == _PREVIOUS_SOURCE
+        previous, _ = _manifest_for_bundled_identity(status.identity, expected_package_version="3.62.0")
+        assert previous is not None and previous.source_sha == _PREVIOUS_SOURCE
+        assert (previous.target, previous.platform_tag, status.capabilities.target) == (
+            "x86_64-unknown-linux-musl",
+            "manylinux_2_17_x86_64",
+            "x86_64-linux",
+        )
         assert launch._previous_stable_relay_executable(fixture.guard_home) == status.identity.path
     original = mcp_gate._relay_command
 

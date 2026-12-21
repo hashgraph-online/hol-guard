@@ -185,10 +185,42 @@ def test_each_proxy_command_relays_its_server(
 
 
 @pytest.mark.parametrize(
-    "defect", [None, "absent", "old-source", "size", "digest", "rule", "build", "version", "feature"]
+    ("target", "capability_target", "platform_tag"),
+    [
+        ("x86_64-unknown-linux-musl", "x86_64-linux", "manylinux_2_17_x86_64"),
+        ("aarch64-unknown-linux-musl", "aarch64-linux", "manylinux_2_17_aarch64"),
+        ("x86_64-apple-darwin", "x86_64-macos", "macosx_13_0_x86_64"),
+        ("aarch64-apple-darwin", "aarch64-macos", "macosx_11_0_arm64"),
+        ("x86_64-pc-windows-msvc", "x86_64-windows", "win_amd64"),
+        ("aarch64-pc-windows-msvc", "aarch64-windows", "win_arm64"),
+    ],
+)
+@pytest.mark.parametrize(
+    "defect",
+    [
+        None,
+        "absent",
+        "old-source",
+        "size",
+        "digest",
+        "rule",
+        "build",
+        "version",
+        "feature",
+        "target",
+        "wrong-target",
+        "platform-tag",
+        "capability-target",
+        "protocol",
+    ],
 )
 def test_a_previous_no_handoff_relay_requires_its_verified_release_manifest(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, defect: str | None
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    defect: str | None,
+    target: str,
+    capability_target: str,
+    platform_tag: str,
 ) -> None:
     binary = tmp_path / "hol-guard-runtime"
     binary.write_bytes(b"synthetic runtime identity")
@@ -201,13 +233,20 @@ def test_a_previous_no_handoff_relay_requires_its_verified_release_manifest(
     old_source = "dce81d85485dbc0bb1d88847ffeb0f66db1436b2"
     version = "3.62.0"
     rule = "a" * 64
-    target = "x86_64-unknown-linux-gnu"
+    wrong_target = "x86_64-unknown-linux-musl" if target != "x86_64-unknown-linux-musl" else "aarch64-unknown-linux-musl"
+    wrong_platform = "win_amd64" if platform_tag != "win_amd64" else "manylinux_2_17_x86_64"
+    if defect == "target":
+        manifest_target = "x86_64-unknown-linux-gnu"
+    elif defect == "wrong-target":
+        manifest_target = wrong_target
+    else:
+        manifest_target = target
     manifest = {
         "schema": "hol-guard-native-runtime.v1",
         "protocol_version": 1,
         "package_version": version,
-        "target": target,
-        "platform_tag": "manylinux_2_28_x86_64",
+        "target": manifest_target,
+        "platform_tag": wrong_platform if defect == "platform-tag" else platform_tag,
         "source_sha": old_source if defect == "old-source" else source,
         "rule_digest": "b" * 64 if defect == "rule" else rule,
         "runtime_size": metadata.st_size + int(defect == "size"),
@@ -217,12 +256,13 @@ def test_a_previous_no_handoff_relay_requires_its_verified_release_manifest(
         path = tmp_path / "runtime-manifest.json"
         path.write_text(json.dumps(manifest))
         path.chmod(0o600)
+    wrong_capability = "x86_64-linux" if capability_target != "x86_64-linux" else "aarch64-linux"
     caps = NativeRuntimeCapabilities(
-        protocol_version=1,
+        protocol_version=2 if defect == "protocol" else 1,
         runtime_version="3.61.0" if defect == "version" else version,
         rule_digest=rule,
         build_sha=old_source if defect in {"old-source", "build"} else source,
-        target=target,
+        target=wrong_capability if defect == "capability-target" else capability_target,
         features=() if defect == "feature" else ("mcp-stdio-relay-v1",),
     )
     status = NativeRuntimeStatus("force", True, True, "native_ready", identity, caps)
