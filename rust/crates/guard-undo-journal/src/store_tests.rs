@@ -134,6 +134,10 @@ fn interrupted_retirement_is_hidden_and_the_next_sweep_finishes_it() {
     journal.expire_group(&sweep, "expiring").unwrap();
     let retired = super::mark_retired(&public).unwrap();
     assert!(!public.exists());
+    fs::File::open(public.parent().unwrap())
+        .unwrap()
+        .sync_all()
+        .unwrap();
     // Simulate interruption after deleting record.json, before the retired
     // directory is removed. The surviving group member remains unpublished
     // to readers; unrelated strict restore can still inventory its session.

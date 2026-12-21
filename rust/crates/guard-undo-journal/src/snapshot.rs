@@ -211,8 +211,16 @@ impl Snapshot {
     /// kept. When settling fails, the full snapshot stays published. A walk
     /// that could not read the whole root keeps the record provisional: what
     /// it could not judge is still restorable, but not known to be changed.
-    pub fn settle(mut self) -> Result<Option<String>> {
+    pub fn settle(self) -> Result<Option<String>> {
         let (now, complete) = self.current();
+        self.settle_against(now, complete)
+    }
+
+    fn settle_against(
+        mut self,
+        now: HashMap<Vec<u8>, Mark>,
+        complete: bool,
+    ) -> Result<Option<String>> {
         if !complete {
             self.writer.keep_provisional();
         }
@@ -247,6 +255,12 @@ impl Snapshot {
         created.sort();
         for path in created {
             self.writer.keep(path, Prior::Absent);
+        }
+        if !complete && self.writer.entries().is_empty() {
+            // No changed entry was proved, but neither was a complete walk.
+            // Keep the provisional record publish wrote, including its blobs.
+            // A later restore can still use the full snapshot.
+            return Ok(Some(self.writer.call().to_owned()));
         }
         let Snapshot { writer, .. } = self;
         let gate = writer.restore_gate()?;

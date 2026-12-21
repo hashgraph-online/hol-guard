@@ -27,10 +27,15 @@ use crate::{unavailable, JournalError, Result};
 const RECORD: &str = "record.json";
 const BLOBS: &str = "blobs";
 const STAGING_PREFIX: &str = ".staging-";
-const RETIRED_PREFIX: &str = ".retired-";
 const LOCK: &str = "lock";
 const RESTORE_LOCK: &str = "restore.lock";
 const RECORD_SCRATCH: &str = ".record.json.new";
+
+#[path = "store_retirement.rs"]
+mod retirement;
+#[cfg(test)]
+use retirement::mark_retired;
+use retirement::retire_published_call;
 
 /// An opened journal.
 #[derive(Clone, Debug)]
@@ -83,49 +88,6 @@ impl Journal {
     /// holds a pin.
     pub(crate) fn try_sweep(&self) -> Result<Option<Sweep>> {
         Sweep::try_take(&self.lock)
-    }
-
-    /// Removes staging directories of dead writers and already retired
-    /// published records. Only a [`Sweep`] proves no writer is live.
-    pub(crate) fn remove_staging(&self, _sweep: &Sweep) -> Result<usize> {
-        let mut removed = 0;
-        for entry in fs::read_dir(&self.sessions).map_err(unavailable("cannot read the journal"))? {
-            let entry = entry.map_err(unavailable("cannot read the journal"))?;
-            let Some(digest) = entry.file_name().to_str().map(str::to_owned) else {
-                continue;
-            };
-            if !is_digest(&digest) {
-                continue;
-            }
-            let session = self.sessions.join(&digest);
-            let Ok(listing) = fs::read_dir(&session) else {
-                continue;
-            };
-            for call in listing.flatten() {
-                let name = call.file_name();
-                let staged = name
-                    .to_str()
-                    .and_then(|name| name.strip_prefix(STAGING_PREFIX))
-                    .is_some_and(is_call_id);
-                let retired = name
-                    .to_str()
-                    .and_then(|name| name.strip_prefix(RETIRED_PREFIX))
-                    .is_some_and(is_call_id);
-                // A prior rename may have stopped before syncing its parent.
-                // Do not destroy a retired record until the namespace change
-                // is durable; a staging directory was never published.
-                if retired {
-                    File::open(&session)
-                        .and_then(|dir| dir.sync_all())
-                        .map_err(unavailable("cannot retire a call record"))?;
-                }
-                if (staged || retired) && fs::remove_dir_all(call.path()).is_ok() {
-                    removed += 1;
-                }
-            }
-            let _ = fs::remove_dir(session);
-        }
-        Ok(removed)
     }
 
     pub(crate) fn sessions_dir(&self) -> &Path {
@@ -199,7 +161,11 @@ impl Journal {
             return Err(JournalError::Unavailable("cannot remove a call record"));
         }
         let session = self.sessions.join(digest);
-        retire_published_call(&session.join(call))?;
+        if !retire_published_call(&session.join(call))? {
+            return Err(JournalError::Unavailable(
+                "a retired call still needs cleanup",
+            ));
+        }
         let _ = fs::remove_dir(session);
         Ok(())
     }
@@ -317,8 +283,16 @@ impl CallWriter {
     pub fn commit(mut self) -> Result<Option<String>> {
         if self.record.entries.is_empty() {
             if self.published {
+                if self.record.provisional {
+                    return Err(JournalError::Unavailable(
+                        "cannot retire a provisional snapshot",
+                    ));
+                }
                 self.committed = true;
-                retire_published_call(&self.done)?;
+                // A complete, empty snapshot changed nothing. Its atomic
+                // retirement is the logical commit; deferred cleanup cannot
+                // make this no-change settle an error.
+                let _ = retire_published_call(&self.done)?;
                 if let Some(session) = self.done.parent() {
                     let _ = fs::remove_dir(session);
                 }
@@ -348,7 +322,11 @@ impl CallWriter {
         let _gate = self.published.then(|| self.restore_gate()).transpose()?;
         self.committed = true;
         if self.published {
-            retire_published_call(&self.done)?;
+            if !retire_published_call(&self.done)? {
+                return Err(JournalError::Unavailable(
+                    "a retired call still needs cleanup",
+                ));
+            }
         } else {
             fs::remove_dir_all(&self.staging)
                 .map_err(unavailable("cannot remove a call record"))?;
@@ -381,35 +359,6 @@ impl Drop for CallWriter {
             let _ = fs::remove_dir_all(&self.staging);
         }
     }
-}
-
-/// Atomically leave the published namespace before any recursive removal.
-fn mark_retired(path: &Path) -> Result<PathBuf> {
-    let invalid = || JournalError::Unavailable("cannot retire a call record");
-    let call = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .filter(|name| is_call_id(name))
-        .ok_or_else(invalid)?;
-    let session = path.parent().ok_or_else(invalid)?;
-    let retired = session.join(format!("{RETIRED_PREFIX}{call}"));
-    // Do not replace a leftover retirement or invent identity for it.
-    match fs::symlink_metadata(&retired) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        _ => return Err(invalid()),
-    }
-    fs::rename(path, &retired).map_err(unavailable("cannot retire a call record"))?;
-    // If syncing fails, leave the complete record in the hidden namespace.
-    // A future exclusive sweep retries this sync before removing its bytes.
-    File::open(session)
-        .and_then(|dir| dir.sync_all())
-        .map_err(unavailable("cannot retire a call record"))?;
-    Ok(retired)
-}
-
-fn retire_published_call(path: &Path) -> Result<()> {
-    let retired = mark_retired(path)?;
-    fs::remove_dir_all(retired).map_err(unavailable("cannot remove a call record"))
 }
 
 /// Creates `path` owner-only, or checks an existing one is a directory this

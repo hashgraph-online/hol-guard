@@ -323,3 +323,36 @@ fn a_settling_walk_that_reads_the_whole_root_settles_the_record() {
     let (_, record) = journal.find_call(&call).unwrap().unwrap();
     assert!(!record.provisional);
 }
+
+#[test]
+fn an_incomplete_empty_settle_keeps_the_full_published_snapshot_and_blobs() {
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let journal = Journal::open(home.path()).unwrap();
+    let writer = journal.begin("session", root.path(), Origin::Run).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
+    let call = snapshot.call().to_owned();
+    let (now, complete) = snapshot.current();
+    assert!(complete);
+    // Every earlier entry was observed unchanged, but a traversal could not
+    // prove that the rest of the root was completely read.
+    assert_eq!(
+        snapshot.settle_against(now, false).unwrap(),
+        Some(call.clone())
+    );
+    let (_, record) = journal.find_call(&call).unwrap().unwrap();
+    assert!(record.provisional);
+    assert!(!record.entries.is_empty());
+    fs::write(root.path().join("README.md"), "later edit").unwrap();
+    let restored = crate::restore::restore(
+        &journal,
+        &crate::restore::Selection::Call(call),
+        Budget::default(),
+    )
+    .unwrap();
+    assert_eq!(restored.skipped, 0);
+    assert_eq!(
+        fs::read_to_string(root.path().join("README.md")).unwrap(),
+        "readme\n"
+    );
+}
