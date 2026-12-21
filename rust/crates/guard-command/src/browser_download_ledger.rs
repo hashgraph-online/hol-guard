@@ -6,6 +6,7 @@
 //! the file and its source site. The ledger only adds that line and that review: it never allows
 //! anything.
 
+use std::borrow::Cow;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -50,6 +51,8 @@ struct Interpreter {
     checks_only: &'static [&'static str],
     /// The option that moves the interpreter to another folder before it reads its files.
     changes_folder: Option<&'static str>,
+    /// The option whose value names a module the interpreter finds from its folder and runs.
+    module: Option<&'static str>,
 }
 
 const INTERPRETERS: &[Interpreter] = &[
@@ -61,6 +64,7 @@ const INTERPRETERS: &[Interpreter] = &[
         plus_options: true,
         checks_only: &[],
         changes_folder: None,
+        module: None,
     },
     Interpreter {
         names: &["python", "python3"],
@@ -70,6 +74,7 @@ const INTERPRETERS: &[Interpreter] = &[
         plus_options: false,
         checks_only: &[],
         changes_folder: None,
+        module: Some("-m"),
     },
     Interpreter {
         names: &["node"],
@@ -79,6 +84,7 @@ const INTERPRETERS: &[Interpreter] = &[
         plus_options: false,
         checks_only: &[],
         changes_folder: None,
+        module: None,
     },
     // `-n` and `-p` run the script in a loop over its input, so they are not listed here.
     Interpreter {
@@ -89,6 +95,7 @@ const INTERPRETERS: &[Interpreter] = &[
         plus_options: false,
         checks_only: &[],
         changes_folder: None,
+        module: None,
     },
     Interpreter {
         names: &["ruby"],
@@ -98,6 +105,7 @@ const INTERPRETERS: &[Interpreter] = &[
         plus_options: false,
         checks_only: &["-c"],
         changes_folder: Some("-C"),
+        module: None,
     },
 ];
 
@@ -288,18 +296,22 @@ fn named(guard_home: &Path, cwd: Option<&Path>, word: &str) -> Option<DownloadRe
 
 /// The files a segment runs or opens: its executable, every file an opener is given, and the
 /// script an interpreter runs.
-fn operands(segment: &CommandSegment) -> Vec<&str> {
+fn operands(segment: &CommandSegment) -> Vec<Cow<'_, str>> {
     let Some(executable) = segment.executable.as_deref() else {
         return Vec::new();
     };
     let mut words = Vec::new();
     if executable.contains('/') {
-        words.push(executable);
+        words.push(Cow::Borrowed(executable));
     }
     let program = executable.rsplit('/').next().unwrap_or(executable);
     let arguments = segment.arguments.iter().map(String::as_str);
     if OPENERS.contains(&program) {
-        words.extend(arguments.filter(|word| !word.starts_with('-')));
+        words.extend(
+            arguments
+                .filter(|word| !word.starts_with('-'))
+                .map(Cow::Borrowed),
+        );
     } else if let Some(interpreter) = INTERPRETERS
         .iter()
         .find(|interpreter| interpreter.names.contains(&program))
@@ -309,13 +321,36 @@ fn operands(segment: &CommandSegment) -> Vec<&str> {
     words
 }
 
+/// The files `python -m dotted.name` may run from the folder it starts in: the module, a
+/// package's `__main__.py`, and the `__init__.py` of every package on the way.
+fn module_files(name: &str) -> Vec<Cow<'static, str>> {
+    let parts: Vec<&str> = name.split('.').collect();
+    if parts
+        .iter()
+        .any(|part| part.is_empty() || part.contains('/'))
+    {
+        return Vec::new();
+    }
+    let mut files = Vec::new();
+    for depth in 1..=parts.len() {
+        files.push(Cow::Owned(format!(
+            "{}/__init__.py",
+            parts[..depth].join("/")
+        )));
+    }
+    let path = parts.join("/");
+    files.push(Cow::Owned(format!("{path}.py")));
+    files.push(Cow::Owned(format!("{path}/__main__.py")));
+    files
+}
+
 /// The files an interpreter runs: its preloads and its script. After inline code only preloads
 /// are read; a syntax check runs neither. Once the interpreter moves to another folder, a
 /// relative name is not one the shell would find, so only absolute names are kept.
 fn interpreted<'a>(
     interpreter: &Interpreter,
     mut arguments: impl Iterator<Item = &'a str>,
-) -> Vec<&'a str> {
+) -> Vec<Cow<'a, str>> {
     let mut found = Vec::new();
     let (mut inline, mut checking, mut moved) = (false, false, false);
     while let Some(word) = arguments.next() {
@@ -324,8 +359,19 @@ fn interpreted<'a>(
             _ => (word, None),
         };
         if interpreter.preloads.contains(&flag) {
-            found.extend(attached.or_else(|| arguments.next()));
+            found.extend(attached.or_else(|| arguments.next()).map(Cow::Borrowed));
             continue;
+        }
+        if let Some(option) = interpreter.module.filter(|_| !inline) {
+            if let Some(attached) = word.strip_prefix(option) {
+                let name = if attached.is_empty() {
+                    arguments.next()
+                } else {
+                    Some(attached)
+                };
+                found.extend(name.map(module_files).unwrap_or_default());
+                break;
+            }
         }
         if let Some(option) = interpreter.changes_folder {
             if word.starts_with(option) {
@@ -348,12 +394,12 @@ fn interpreted<'a>(
             continue;
         }
         if word == "--" {
-            found.extend(arguments.next());
+            found.extend(arguments.next().map(Cow::Borrowed));
             break;
         }
         let option = word.starts_with('-') || (interpreter.plus_options && word.starts_with('+'));
         if !option {
-            found.push(word);
+            found.push(Cow::Borrowed(word));
             break;
         }
     }
@@ -361,7 +407,7 @@ fn interpreted<'a>(
         return Vec::new();
     }
     if moved {
-        found.retain(|word| Path::new(word).is_absolute());
+        found.retain(|word| Path::new(word.as_ref()).is_absolute());
     }
     found
 }
@@ -402,7 +448,7 @@ pub fn segment_download(
         }
         let found = operands(segment)
             .into_iter()
-            .find_map(|word| named(guard_home, folder.as_deref(), word));
+            .find_map(|word| named(guard_home, folder.as_deref(), &word));
         if found.is_some() {
             return found;
         }

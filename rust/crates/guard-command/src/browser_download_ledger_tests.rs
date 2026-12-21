@@ -58,6 +58,32 @@ fn running_or_opening_a_downloaded_file_names_where_it_came_from() {
 }
 
 #[test]
+fn python_running_a_downloaded_module_by_name_names_where_it_came_from() {
+    let (_root, home, work) = setup();
+    fs::create_dir_all(work.join("setup_pkg")).unwrap();
+    for file in [
+        "setup_tool.py",
+        "setup_pkg/__main__.py",
+        "setup_pkg/__init__.py",
+    ] {
+        let path = work.join(file);
+        fs::write(&path, b"x").unwrap();
+        record(&home, &entry(&path, 1)).unwrap();
+    }
+    for command in [
+        "python3 -m setup_tool",
+        "python3 -msetup_tool",
+        "python3 -W ignore -m setup_pkg",
+        "python -m setup_pkg.inner",
+    ] {
+        assert!(found(&home, &work, command).is_some(), "{command}");
+    }
+    for command in ["python3 -m other_tool", "python3 -c 'pass' -m setup_tool"] {
+        assert_eq!(found(&home, &work, command), None, "{command}");
+    }
+}
+
+#[test]
 fn reading_a_downloaded_file_or_running_another_names_nothing() {
     let (_root, home, work) = setup();
     fs::write(work.join("other.sh"), b"x").unwrap();
