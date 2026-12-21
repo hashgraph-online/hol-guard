@@ -980,6 +980,8 @@ mod html_unescape;
 mod mcp_config_discovery_tests;
 #[path = "adapters/detection/muse_detect.rs"]
 mod muse_detect;
+#[cfg(unix)]
+mod native_write_journal;
 mod pack_lifecycle;
 mod pack_preparation;
 mod provider_conformance_command;

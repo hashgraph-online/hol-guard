@@ -86,12 +86,14 @@ These remain even where a pair is enforced. Each row names what narrows it.
   allow covers those bytes only. The review says whether the package runs install scripts, and
   shows the publisher only as the author the package names for itself.
 
-- Not yet built or shown for built-in tools and the network (GSR slices R5 and R6): journaling a
-  harness's own file writes, previews for instruction and config edits, hook and attribute file
-  handling, and stdio MCP servers in the box have no code yet. Twin cases for registry reads, a week
-  of measured package and git reviews at rung 1 ([git reviews](git-reviews-at-rung-1.md)), and live
-  lane evidence are also open. Harnesses without a profile stay capped, as
-  [harness profiles](harness-profiles.md) states.
+- Built-in tools and the network (GSR slices R5 and R6): the resident hook lane journals a
+  harness's own allowed file writes, reviews of instruction, hook and attribute file edits show a
+  bounded preview, and the registry twins, measured package, git and MCP reviews and the host UI
+  tool decision are recorded in
+  [network, packages and tools](network-packages-tools-decisions.md). Not built: journaling for a
+  call the daemon path answers, running a stdio MCP server in the box (a product decision), and live
+  lane evidence. Harnesses without a profile stay capped, as [harness profiles](harness-profiles.md)
+  states.
 
 ## Testing
 

@@ -58,3 +58,28 @@ def test_the_cap_section_is_published() -> None:
     assert "### Harnesses without a profile: the stated cap" in section
     for harness in coverage.CAPPED:
         assert f"| {harness} |" in section
+
+
+def test_host_ui_exemptions_are_published_per_harness() -> None:
+    section = coverage.generate()
+    assert "### Host UI tools by harness" in section
+    for profile in coverage.load_profiles():
+        declared = len(profile.get("hostUiTools", []))
+        assert f"| {profile['harness']} | {declared}" in section
+
+
+def test_no_gauntlet_protection_case_calls_a_host_ui_tool() -> None:
+    """The page says a host UI exemption removes no protection review; keep that true."""
+    servers = {
+        server["server"]
+        for profile in coverage.load_profiles()
+        for server in profile.get("hostUiTools", [])
+        if server["server"].startswith("ccd_")
+    }
+    assert servers
+    cases = sorted((coverage.ROOT / "ci" / "gauntlet").rglob("*.py"))
+    assert cases
+    for path in cases:
+        text = path.read_text(encoding="utf-8")
+        for server in servers:
+            assert f"{server}__" not in text, f"{path.name} calls host UI tool on {server}"

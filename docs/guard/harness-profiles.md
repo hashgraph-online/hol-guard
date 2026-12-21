@@ -251,6 +251,26 @@ Platforms: macOS, Linux. Delivery: hook-rewrite.
 | `Bash` | shell | command: `command` | Can be routed to the box (macOS, Linux) |
 | any other built-in tool | not in the profile | not declared | Unverified |
 
+### Host UI tools by harness
+
+A host UI tool opens the harness's own window, picker or pane and touches no file,
+process or network. Guard admits one by name from the profile, so the user is not asked
+to approve a button the harness itself draws. Only profiles built into Guard can declare
+them, and no Gauntlet protection case calls one, so the exemption removes no protection
+review. A harness that declares none keeps the ordinary MCP review for any tool it sends.
+
+| Harness | Host UI servers | Evidence |
+| --- | --- | --- |
+| claude-code | 12: `ccd_turn`, `ccd_session`, `ccd_session_mgmt`, `ccd_view`, `ccd_window`, `ccd_sidebar`, `ccd_pr`, `ccd_settings`, `ccd_host`, `ccd_directory`, `ccd_connectors`, `terminal` | Declared in the profile; see [Claude Code app tools](claude-code-app-tools.md). |
+| codex | 0 | None declared. No host UI tool from this harness appeared in the approval center's enforcing rows since 2026-11-28, so no exemption is added. |
+| cursor | 0 | None declared. No host UI tool from this harness appeared in the approval center's enforcing rows since 2026-11-28, so no exemption is added. |
+| devin | 0 | None declared. No host UI tool from this harness appeared in the approval center's enforcing rows since 2026-11-28, so no exemption is added. |
+| grok | 0 | None declared. No host UI tool from this harness appeared in the approval center's enforcing rows since 2026-11-28, so no exemption is added. |
+| omp | 0 | None declared. No host UI tool from this harness appeared in the approval center's enforcing rows since 2026-11-28, so no exemption is added. |
+| opencode | 0 | None declared. No host UI tool from this harness appeared in the approval center's enforcing rows since 2026-11-28, so no exemption is added. |
+| qoder | 0 | None declared. No host UI tool from this harness appeared in the approval center's enforcing rows since 2026-11-28, so no exemption is added. |
+| zcode | 0 | None declared. No host UI tool from this harness appeared in the approval center's enforcing rows since 2026-11-28, so no exemption is added. |
+
 ### Harnesses without a profile: the stated cap
 
 A harness with no built-in profile has no delivery route to Guard's box. Every call it

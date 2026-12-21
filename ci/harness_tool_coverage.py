@@ -141,6 +141,43 @@ def capped_section() -> list[str]:
     return lines
 
 
+# Why a profile with no host UI tools needs no exemption (GSR-T064). The approval center's
+# enforcing rows since 2026-11-28 held no tool of this kind from any other harness: the
+# non-shell tools they did hold were file, search and fetch tools, a JavaScript evaluator
+# and one remote connector, none of which draws host UI.
+HOST_UI_NONE = (
+    "None declared. No host UI tool from this harness appeared in the approval center's "
+    "enforcing rows since 2026-11-28, so no exemption is added."
+)
+
+
+def host_ui_section() -> list[str]:
+    lines = [
+        "### Host UI tools by harness",
+        "",
+        "A host UI tool opens the harness's own window, picker or pane and touches no file,",
+        "process or network. Guard admits one by name from the profile, so the user is not asked",
+        "to approve a button the harness itself draws. Only profiles built into Guard can declare",
+        "them, and no Gauntlet protection case calls one, so the exemption removes no protection",
+        "review. A harness that declares none keeps the ordinary MCP review for any tool it sends.",
+        "",
+        "| Harness | Host UI servers | Evidence |",
+        "| --- | --- | --- |",
+    ]
+    for profile in load_profiles():
+        servers = profile.get("hostUiTools", [])
+        if servers:
+            names = ", ".join(f"`{server['server']}`" for server in servers)
+            lines.append(
+                f"| {profile['harness']} | {len(servers)}: {names} | Declared in the profile; "
+                "see [Claude Code app tools](claude-code-app-tools.md). |"
+            )
+        else:
+            lines.append(f"| {profile['harness']} | 0 | {HOST_UI_NONE} |")
+    lines.append("")
+    return lines
+
+
 def generate() -> str:
     lines = [
         BEGIN,
@@ -161,6 +198,7 @@ def generate() -> str:
     ]
     for profile in load_profiles():
         lines.extend(harness_section(profile))
+    lines.extend(host_ui_section())
     lines.extend(capped_section())
     lines.append(END)
     return "\n".join(lines)
