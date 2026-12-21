@@ -860,6 +860,14 @@
   },
   {
    "verdict": "windows-unsupported",
+   "note": "Windows has no workspace sandbox, so no outside file is ever granted: the stub grants nothing and respells nothing, and the review stays as it was. Fails closed.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained.rs",
+   "item": "mod named_reads",
+   "cfg": "not(unix)",
+   "body": "04b5bad6924f"
+  },
+  {
+   "verdict": "windows-unsupported",
    "note": "Windows has no workspace sandbox, so contained entry never admits a review there and the review stays as it was. Fails closed: the arm only keeps the existing answer.",
    "file": "rust/crates/guard-command/src/pretool/workspace_contained_entry.rs",
    "item": "fn admit -- cfg! expression",

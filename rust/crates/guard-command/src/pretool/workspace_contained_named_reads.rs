@@ -84,7 +84,7 @@ pub(super) fn grantable(program: &str, operand: &str, workspace: &Path) -> Optio
     // A second name for the file could be a credential's own.
     if !metadata.is_file()
         || metadata.nlink() != 1
-        || metadata.uid() != unsafe { libc::geteuid() }
+        || metadata.uid() != nix::unistd::geteuid().as_raw()
         || metadata.len() > MAX_BYTES
     {
         return None;

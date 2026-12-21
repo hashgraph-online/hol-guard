@@ -377,6 +377,7 @@ pub(crate) fn command_shape(
         {
             return None;
         }
+        let has_script = script.is_some();
         if let Some((_, path)) = script {
             // One script only: a second grant would let the first read it.
             if read_files.first().is_some_and(|first| *first != path) {
@@ -386,7 +387,7 @@ pub(crate) fn command_shape(
                 read_files.push(path);
             }
         }
-        if script.is_none() {
+        if !has_script {
             named.extend(named_reads::files(&spelled, name, workspace));
         }
         if PRIVILEGE_DENY.contains(&name)
