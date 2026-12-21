@@ -12,6 +12,14 @@ hol-guard sandbox entry status
 hol-guard sandbox entry off --harness claude-code   # or: entry off, for every harness
 ```
 
+`hol-guard sandbox on --harness NAME` turns contained entry and the egress broker on together. It
+first checks that the sandbox runs on this host, that both settings pass their own checks and that
+the undo journal opens, then reads each setting back. If a check fails it names the check and leaves
+every piece off for that harness. `hol-guard sandbox off` returns the harness to Protected behavior,
+and `hol-guard sandbox status` shows each harness's pieces, its rung and the next step. The box
+self-check runs on a session's first brokered command, so `status` reports it as not run until then
+and says so.
+
 The setting is one file in the Guard home, `contained-entry-v1.json`. Guard reads it only when it
 is a regular file owned by you, not writable by group or others, and no larger than 4 KiB. A
 missing file leaves every harness at its default. A linked, shared, damaged or unknown-version file

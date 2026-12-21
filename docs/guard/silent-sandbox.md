@@ -16,6 +16,7 @@ one at a time, and none of them removes a review on its own.
 
 | Piece | What it does | How to use it |
 | --- | --- | --- |
+| One switch | Turns contained entry and the egress broker on together for a harness, after checking each piece and the undo journal, and refuses with the failed check named. `off` returns the harness to Protected behavior. `status` shows each harness's pieces, rung and next step | `hol-guard sandbox on --harness NAME`, `hol-guard sandbox off`, `hol-guard sandbox status` |
 | Mode report | Shows the mode Guard can claim for each harness on this host, from verified state | `hol-guard sandbox mode --harness NAME`, see [harness profiles](harness-profiles.md) |
 | Contained entry | Runs a command Guard cannot prove into the workspace sandbox as issued, instead of asking | `hol-guard sandbox entry on --harness NAME`, see [contained entry](contained-entry.md) |
 | Session envelope | Runs the whole harness in one box (Linux namespaces, or a strict VM on macOS) | `hol-guard sandbox envelope`, see [ADR 0032](adr/0032-linux-session-envelope.md) and [ADR 0033](adr/0033-strict-vm-provider.md) |
