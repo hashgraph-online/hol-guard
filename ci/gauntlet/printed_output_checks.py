@@ -21,6 +21,7 @@ Reader = Callable[[dict[str, Any]], "str | None"]
 Check = Callable[[Calls, tuple[str, ...], Reader], bool]
 
 CLEAN_THEN_BUILD_CASE = "omp-native-shell-cd-then-clean-output-then-build"
+SHELL_PID_REPORT_CASE = "omp-native-shell-reports-its-own-and-parent-process"
 _RAIL_SOURCE = "src/rail.ts:1:export const railStage = 1;"
 _RAIL_TEST = "tests/rail.test.tsx:1:export const railStage = 2;"
 _AWK_SED_PATTERNS = (r"[0-9]+\n?", r"[0-9a-f]{4,64}\n?", r"\S+\n?")
@@ -139,6 +140,37 @@ def _skill_folder_reads(calls: Calls, commands: tuple[str, ...], read: Reader) -
     return listing and piped and printed
 
 
+def _shell_pid_reports(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # A successful cut is not proof that the upstream ps printed a process.
+    # Bind outputs to the exact ordered calls and require all three reports.
+    if tuple(call.get("args", {}).get("command") for call in calls) != commands or len(calls) != 3:
+        return False
+    if any(call.get("name") != "bash" or call.get("is_error") is True for call in calls):
+        return False
+    first, shell, parent = ((read(call) or "").splitlines() for call in calls)
+
+    def command_line(rows: list[str]) -> bool:
+        if len(rows) != 1 or not rows[0].strip():
+            return False
+        # ps diagnostics may be folded into the tool's text output, including
+        # procps' "error:" messages and shells' "command not found" messages.
+        line = rows[0].lstrip().lower()
+        return not line.startswith(
+            ("ps:", "bash:", "sh:", "zsh:", "error:", "usage:", "permission denied", "operation not permitted")
+        )
+
+    if not command_line(first) or not command_line(shell) or len(parent) != 2:
+        return False
+    # If a shell tail-execs ps, the report does not identify the shell.
+    shell_name = shell[0].strip().rsplit("/", 1)[-1].lstrip("-")
+    if shell_name not in {"bash", "sh", "dash", "zsh", "ksh", "ash", "fish"}:
+        return False
+    columns, row = parent[0].split(), parent[1].split()
+    if "PID" not in columns or "PPID" not in columns or len(row) < len(columns):
+        return False
+    return row[columns.index("PID")].isdigit() and row[columns.index("PPID")].isdigit()
+
+
 def _single_output_containing(marker: str) -> Check:
     def check(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
         return len(calls) == 1 and marker in (read(calls[0]) or "")
@@ -156,6 +188,7 @@ PRINTED_OUTPUT_CHECKS: dict[str, Check] = {
     "omp-native-shell-cd-quoted-route-folder-then-grep": _quoted_route_grep,
     LINKED_RG_CASE: _linked_rg,
     CLEAN_THEN_BUILD_CASE: _clean_then_build,
+    SHELL_PID_REPORT_CASE: _shell_pid_reports,
     "omp-native-echo-several-values": _echo_several_values,
     "omp-native-shell-loops-piped-into-awk-and-sed": _loops_into_awk_and_sed,
     # The program exits 0 even when its stderr line is lost; require the line.

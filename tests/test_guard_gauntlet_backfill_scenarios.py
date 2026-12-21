@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -24,7 +25,6 @@ from ci.gauntlet.backfill_fixtures import (
 )
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.fixtures import create_fixture, scratch_checkout
-from ci.gauntlet.nested_package_fixtures import NESTED_PACKAGE_CASES
 from ci.gauntlet.review_fixtures import recorded_gh_calls
 
 SCENARIOS = {scenario.id: scenario for scenario in load_catalog()}
@@ -95,6 +95,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-loops-over-a-pattern-read-through-redirects",
     "omp-native-shell-loops-over-a-folder-pattern-among-other-steps",
     "omp-native-shell-lists-sibling-notes-without-a-file-type-test",
+    "omp-native-shell-lists-web-project-past-installed-packages",
     "omp-native-shell-reads-sibling-notes-one-folder-down",
     "omp-native-shell-labelled-counts-beside-quiet-reads-and-plain-variables",
     "omp-native-shell-glob-over-spaced-and-accented-names",
@@ -159,10 +160,14 @@ def test_every_listed_command_exits_cleanly(tmp_path: Path, scenario_id: str) ->
             "scratch": str(scratch_checkout(fixture.root)),
         }
     )
+    # Existing pgrep cases require both programs. Other cases that call ps
+    # also need it, even without pgrep.
     if any("pgrep" in command for command in scenario.commands):
         for program in ("pgrep", "ps"):
             if shutil.which(program) is None:
                 pytest.skip(f"needs {program}")
+    elif any(re.search(r"\bps\b", command) for command in scenario.commands) and shutil.which("ps") is None:
+        pytest.skip("needs ps")
     # A case that polls GitHub reads the fixture's recording `gh` stand-in, as
     # the live runner's PATH does, and must reach it.
     calls_gh = any("gh " in command for command in scenario.commands)
@@ -190,14 +195,23 @@ def test_every_listed_command_exits_cleanly(tmp_path: Path, scenario_id: str) ->
     # The sibling-notes listing pipes `find` into `head`, so the status of
     # `head` alone would hide a failed walk; this case must also list a note.
     strict = scenario_id == "omp-native-shell-lists-sibling-notes-without-a-file-type-test"
+    parent_report = scenario_id == "omp-native-shell-reports-its-own-and-parent-process"
     for index, command in enumerate(scenario.commands):
         completed = _run(
-            f"set -o pipefail; {command}" if strict else command, fixture.workspace, fixture.home, stub_dir
+            f"set -o pipefail; {command}" if strict or parent_report else command,
+            fixture.workspace,
+            fixture.home,
+            stub_dir,
         )
         assert completed.returncode == 0, (command, completed.stderr)
         if strict:
             assert ".md" in completed.stdout, (command, completed.stdout)
             assert not completed.stderr, (command, completed.stderr)
+        if parent_report:
+            assert completed.stdout.strip(), (command, completed.stderr)
+            if index == 1:
+                shell_name = completed.stdout.strip().rsplit("/", 1)[-1].lstrip("-")
+                assert shell_name in {"bash", "sh", "dash", "zsh", "ksh", "ash", "fish"}, (command, completed.stdout)
         if expected_outputs is not None:
             assert not completed.stderr, (command, completed.stderr)
             assert completed.stdout.splitlines() == [expected_outputs[index]], (command, completed.stdout)

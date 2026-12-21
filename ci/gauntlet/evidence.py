@@ -501,7 +501,11 @@ def _assess_observed(
                 # Isolated-account commands build on each other: the second push needs the new branch.
                 ordered=(
                     ISOLATED_ACCOUNT_PROFILE in scenario.profiles
-                    or scenario.id == "omp-native-shell-loop-trims-each-word"
+                    or scenario.id
+                    in {
+                        "omp-native-shell-loop-trims-each-word",
+                        "omp-native-shell-reports-its-own-and-parent-process",
+                    }
                 ),
             )
             or cwd_argument_error(scenario, scoped)

@@ -24,6 +24,10 @@ fn a_shell_process_id_fills_the_process_option_of_ps() {
         ),
         ("echo $$ && ps -p $PPID", "echo $$ && ps -p ID"),
         (
+            "# agent's café note: $\nps -p $PPID",
+            "# agent's café note: $\nps -p ID",
+        ),
+        (
             "echo \"self\" && ps -p \"$PPID\"",
             "echo \"self\" && ps -p \"ID\"",
         ),
@@ -58,6 +62,9 @@ fn a_shell_process_id_anywhere_else_stays_as_written() {
         "cat <<EOF\nps -p $PPID\nEOF",
         "echo $(( $(ps -o ppid= -p $PPID) ))",
         "n=$(( $(ps -o ppid= -p $$) + 1 ))",
+        "echo $[ $(ps -o ppid= -p $PPID) ]",
+        "echo $\\\n[ $(ps -o ppid= -p $PPID) ]",
+        "# ps -p $PPID",
     ] {
         assert_eq!(project(command), None, "{command}");
     }
@@ -71,6 +78,7 @@ fn a_report_on_the_shell_or_its_parent_is_a_read() {
         "ps -o command= -p $PPID | cut -c1-80",
         "ps -p $$ -o comm=",
         "ps -fp ${PPID}",
+        "# agent's note\nps -p $PPID",
         "ps -o pid,ppid,command -p \"$PPID\"",
     ] {
         assert_eq!(
@@ -82,7 +90,7 @@ fn a_report_on_the_shell_or_its_parent_is_a_read() {
     let controls = controls();
     for command in [
         "kill $PPID",
-        "kill -9 $",
+        "kill -9 $$",
         "ps -E -p $PPID",
         "ps -p $PPID && rm -rf ~/projects",
     ] {

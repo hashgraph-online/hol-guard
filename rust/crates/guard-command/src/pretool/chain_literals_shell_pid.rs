@@ -21,14 +21,21 @@ const MAX_COMMAND_CHARS: usize = 4096;
 /// The command with each process-id use in a `ps -p` slot written as the
 /// stand-in; `None` when there is none.
 pub(crate) fn project(command: &str) -> Option<String> {
-    if command.len() > MAX_COMMAND_CHARS
-        || !command.contains('$')
-        || command.contains("<<")
-        || command.contains("$((")
-    {
+    if command.len() > MAX_COMMAND_CHARS || !command.contains('$') {
         return None;
     }
-    let chars: Vec<char> = command.chars().collect();
+    // Shell line continuation is removed before heredoc or arithmetic syntax
+    // is recognized. Never project operands in either of those forms.
+    let joined = command.replace("\\\n", "");
+    if joined.contains("<<") || joined.contains("$((") || joined.contains("$[") {
+        return None;
+    }
+    let original: Vec<char> = command.chars().collect();
+    let masked = crate::shell_comment_lines::mask_comments(command);
+    let chars: Vec<char> = masked.chars().collect();
+    if chars.len() != original.len() {
+        return None;
+    }
     let (mut single, mut escaped) = (false, false);
     let mut out = String::with_capacity(command.len());
     let mut replaced = false;
@@ -51,7 +58,8 @@ pub(crate) fn project(command: &str) -> Option<String> {
                 }
             }
         }
-        out.push(character);
+        // Scan masked text, but retain the original comment and every other byte.
+        out.push(original[at]);
         at += 1;
     }
     replaced.then_some(out)

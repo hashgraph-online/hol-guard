@@ -268,3 +268,16 @@ def test_optional_duration_restore_is_bounded_and_publishes_only_valid_complete_
     durations, selected = load_latest_duration_manifest([fallback, published], now=now, max_age=timedelta(days=28))
     assert selected == (published if mode == "valid" else fallback)
     assert durations == {node_id_digest("tests/test_example.py::test_one"): expected}
+
+
+def test_scripted_gauntlet_provisions_ripgrep_without_new_search_gap() -> None:
+    job = _workflow("ci.yml")["jobs"]["gauntlet-scripted"]
+    assert job["runs-on"] == "ubuntu-24.04"
+    names = [step.get("name") for step in job["steps"]]
+    index = names.index("Install the search and package-manager tools the corpus runs")
+    assert index < names.index("Scripted Gauntlet gate and box compatibility corpus")
+    provision = job["steps"][index]["run"]
+    assert "install -y -qq --no-install-recommends ripgrep" in provision
+    assert "rg --version" in provision
+    gaps = json.loads((ROOT / "ci/gauntlet/scripted_known_gaps.json").read_text())
+    assert "omp-native-shell-lists-web-project-past-installed-packages" not in gaps["linux"]
