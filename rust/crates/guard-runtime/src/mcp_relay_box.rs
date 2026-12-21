@@ -99,7 +99,7 @@ fn facts(args: &RelayArgs, launch: &Launch) -> Facts {
 /// Preserve the existing direct guarded route only for launches that did not
 /// qualify for boxed MCP. An eligible route must refuse without spawning a
 /// wrapper or falling back to an unboxed child.
-fn guarded_argv(facts: &Facts, server: &[String]) -> Result<Vec<String>, String> {
+pub(crate) fn guarded_argv(facts: &Facts, server: &[String]) -> Result<Vec<String>, String> {
     if in_box(facts) {
         Err(BOX_REFUSED.to_owned())
     } else {
