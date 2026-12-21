@@ -83,13 +83,12 @@ fn a_write_through_a_link_the_command_made_is_kept_and_matches_the_sandbox_off_r
     let ws = workspace("made-links-ordinary-write", true);
     let off = guard_home("write-off", &[]);
     let on = guard_home("write-on", &["omp"]);
-    for command in ["ln -s src lib && cp src/one.ts lib/two.ts"] {
-        assert!(kept(command), "{command}");
-        let before = decide(command, &ws, &off);
-        let after = decide(command, &ws, &on);
-        assert_eq!(after.minimum_action, before.minimum_action, "{command}");
-        assert_eq!(after.reason_code, before.reason_code, "{command}");
-    }
+    let command = "ln -s src lib && cp src/one.ts lib/two.ts";
+    assert!(kept(command), "{command}");
+    let before = decide(command, &ws, &off);
+    let after = decide(command, &ws, &on);
+    assert_eq!(after.minimum_action, before.minimum_action, "{command}");
+    assert_eq!(after.reason_code, before.reason_code, "{command}");
 }
 
 #[test]
