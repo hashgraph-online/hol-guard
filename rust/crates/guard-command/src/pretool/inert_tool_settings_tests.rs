@@ -177,3 +177,39 @@ fn a_port_setting_carrying_anything_but_a_port_number_is_not() {
         assert!(!inert_tool_setting(name, value), "{name}={value}");
     }
 }
+
+#[test]
+fn a_hash_seed_python_accepts_is_inert() {
+    for value in [
+        "0",
+        "00",
+        "42",
+        "007",
+        "4294967295",
+        "04294967295",
+        "random",
+    ] {
+        assert!(inert_tool_setting("PYTHONHASHSEED", value), "{value}");
+    }
+}
+
+#[test]
+fn a_hash_seed_python_would_refuse_is_not() {
+    for (name, value) in [
+        ("PYTHONHASHSEED", ""),
+        ("PYTHONHASHSEED", "4294967296"),
+        ("PYTHONHASHSEED", "99999999999"),
+        ("PYTHONHASHSEED", "004294967296"),
+        ("PYTHONHASHSEED", "-1"),
+        ("PYTHONHASHSEED", "+1"),
+        ("PYTHONHASHSEED", "0 1"),
+        ("PYTHONHASHSEED", "Random"),
+        ("PYTHONHASHSEED", "/tmp/seed"),
+        // Neighbours that load code or move where Python looks for it.
+        ("PYTHONSTARTUP", "0"),
+        ("PYTHONPATH", "0"),
+        ("PYTHONHASHSEED_FILE", "0"),
+    ] {
+        assert!(!inert_tool_setting(name, value), "{name}={value}");
+    }
+}

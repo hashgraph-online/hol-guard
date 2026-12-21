@@ -70,8 +70,9 @@ fn outside_shell_script(segment: &CommandSegmentV1, workspace: &Path) -> Option<
     // can neither block this read nor exceed the bound.
     let read = guard_secure_fs::read_bounded(&canonical, MAX_SCRIPT_BYTES as usize).ok()?;
     let text = std::str::from_utf8(&read.bytes).ok()?;
-    script_content::fed::shell_source_clean(text, super::NETWORK_CLIENTS)
-        .then(|| (operand.to_owned(), canonical))
+    (script_content::fed::shell_source_clean(text, super::NETWORK_CLIENTS)
+        && !super::credential_names::script_patterns_reach_credential(text, workspace))
+    .then(|| (operand.to_owned(), canonical))
 }
 
 /// The operand and canonical file of the message file `git commit -F <file>`

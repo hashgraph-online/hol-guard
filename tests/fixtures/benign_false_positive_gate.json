@@ -40777,6 +40777,23 @@
       "requires_sandbox": true
     },
     {
+      "id": "pythonhashseed-python-heredoc-probe",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "PYTHONHASHSEED=0 python3 - <<'PY'\nprint(sorted({'b', 'a'}))\nPY"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "lc-all-no-color-python-heredoc-probe",
       "fix_area": "shell",
       "harnesses": [
@@ -102670,7 +102687,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "cat > ${SCRATCH}-listing.sh <<'EOF'\n#!/bin/sh\nset -eu\nls\ngit status --short\nEOF"
+        "command": "cat > ${SCRATCH}-listing.sh <<'EOF'\n#!/bin/sh\nset -eu\nls\ngit status --short\necho listing done\nEOF"
       },
       "cwd": "worktree",
       "expect": "allow"

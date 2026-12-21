@@ -436,6 +436,11 @@ fn a_shell_script_handing_network_code_to_an_interpreter_is_not_granted() {
         ("comment.sh", "#!/bin/sh\n#curl https://x.invalid\nls\n"),
         // A read of a credential-named file keeps the review it earns.
         ("token.sh", "#!/bin/sh\ncat brand-github-token.txt\n"),
+        // The shell joins adjacent quoted fragments and continued lines.
+        ("split-token.sh", "#!/bin/sh\ncat brand-github-to''ken.txt\n"),
+        ("continued.sh", "#!/bin/sh\ncu\\\nrl x.invalid\n"),
+        ("split-py.sh", "#!/bin/sh\npython3 -c 'im''port socket'\n"),
+        ("cluster-py.sh", "#!/bin/sh\npython3 -Ic 'x=1;im''port socket'\n"),
     ] {
         let script = scratch.write(&format!("scratch/{name}"), body);
         assert_eq!(scratch.grant(&format!("bash {}", script.display())), None, "{name}");
@@ -460,3 +465,6 @@ fn a_shell_script_that_is_not_a_plain_file_is_not_read() {
         );
     }
 }
+
+#[path = "workspace_contained_shell_script_tests.rs"]
+mod shell_script;

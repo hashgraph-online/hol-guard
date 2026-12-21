@@ -3,7 +3,9 @@
 //! standard input.
 
 use super::{code_lines, python_network, Language, CREDENTIAL_STORE, NODE_NETWORK};
+use regex::Regex;
 use std::path::Path;
+use std::sync::LazyLock;
 
 /// Whether `source` needs neither the network nor a credential store, the
 /// bar a script launched in the workspace sandbox has to meet.
@@ -110,31 +112,51 @@ fn assessed(
 /// Python or Node code the script carries inline (`python3 -c`, a heredoc,
 /// `node -e`) is held to the same network screens as a script file, and an
 /// interpreter whose network calls those screens do not read keeps the review.
+/// A git command that discards work keeps the review too: the sandbox lets the
+/// script write the workspace, so it could not undo the loss.
 pub(in crate::pretool) fn shell_source_clean(text: &str, network_clients: &[&str]) -> bool {
+    // The shell joins continued lines and adjacent quoted fragments before a
+    // command or an interpreter sees them, so `brand-to''ken.txt` and
+    // `python3 -c 'im''port socket'` are read with those marks removed. The
+    // code after `-c` then starts its own line, as the import screen expects.
+    let unescaped = text.replace("\\\n", "").replace('\\', "");
+    let joined = unescaped.replace(['\'', '"'], "");
+    let inline = INLINE_CODE_FLAG
+        .replace_all(&joined, "\n")
+        .replace(';', "\n");
     // `python3 -c 'import urllib.request; ...'` starts its import after a
     // quote or a semicolon, so each such piece is read as its own line too.
     let pieces = text.replace(['\'', '"', ';', '`'], "\n");
-    // The shell drops the backslashes of `node -e "require(\"https\")"`
-    // before the interpreter reads the code.
-    let unescaped = text.replace('\\', "");
-    let words = || {
-        text.split(|c: char| c.is_whitespace() || ";&|()<>`$'\"{}=#".contains(c))
-            .filter(|word| !word.is_empty())
-    };
     !CREDENTIAL_STORE.is_match(text)
-        && !python_network(text)
-        && !python_network(&pieces)
-        && !python_network(&unescaped)
+        && !CREDENTIAL_STORE.is_match(&joined)
+        && ![text, &pieces, &unescaped, &inline]
+            .into_iter()
+            .any(python_network)
         && !NODE_NETWORK.is_match(text)
         && !NODE_NETWORK.is_match(&unescaped)
-        // A file the script reads by a credential name, such as
-        // `brand-github-token.txt`, keeps the review the read itself earns.
-        && !words().any(|word| guard_secure_fs::credential_named_path(Path::new(word)))
-        && !words()
-            .map(|word| word.rsplit('/').next().unwrap_or(word))
-            // `ruby3.1` and `perl5.34` are the interpreters themselves.
-            .map(|word| word.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.'))
-            .any(|word| network_clients.contains(&word) || UNSCREENED_INTERPRETERS.contains(&word))
+        && !names_withheld_word(text, network_clients)
+        && !names_withheld_word(&joined, network_clients)
+        && !super::destructive_git::shell_text_spells_destructive_git(text)
+}
+
+/// The option that hands an interpreter inline code, alone (`-c`) or at the
+/// end of a cluster (`-Ic`), with the space after it.
+static INLINE_CODE_FLAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)(?:^|\s)-[A-Za-z]*c\s*").unwrap());
+
+/// Whether a word of `text` names a file by a credential name, such as
+/// `brand-github-token.txt`, one of `network_clients`, or an interpreter whose
+/// code is not screened. `ruby3.1` and `perl5.34` are the interpreters.
+fn names_withheld_word(text: &str, network_clients: &[&str]) -> bool {
+    text.split(|c: char| c.is_whitespace() || ";&|()<>`$'\"{}=#".contains(c))
+        .filter(|word| !word.is_empty())
+        .any(|word| {
+            let program = word.rsplit('/').next().unwrap_or(word);
+            let program = program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+            guard_secure_fs::credential_named_path(Path::new(word))
+                || network_clients.contains(&program)
+                || UNSCREENED_INTERPRETERS.contains(&program)
+        })
 }
 
 /// Interpreters a shell script can hand inline code to whose network calls

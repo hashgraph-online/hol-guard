@@ -293,6 +293,28 @@ pub(super) fn spells_destructive_git(code: &str) -> bool {
     })
 }
 
+/// Whether the shell script `text` runs a git command that discards work, or
+/// removes a repository's `.git` directory. The command counts wherever it
+/// stands on its line, so one behind `if`, `env` or an assignment is found; a
+/// message that only mentions it is read as running it, which keeps a review.
+pub(super) fn shell_text_spells_destructive_git(text: &str) -> bool {
+    let text = text.replace("\\\n", "");
+    // Read once with quoted words kept whole and once with every quote gone,
+    // which also reads the command a nested `sh -c '...'` is handed.
+    let unquoted = text.replace(['\'', '"', '\\'], "");
+    spells_destructive_git(&text)
+        || [text.as_str(), unquoted.as_str()].iter().any(|text| {
+            text.split(['&', '|', ';', '\n', '(', ')', '{', '}', '`'])
+                .map(shell_words)
+                .any(|words| {
+                    (0..words.len()).any(|at| {
+                        let argv = &words[at..];
+                        removes_git_directory(argv) || (is_git(&argv[0]) && discards_work(argv))
+                    })
+                })
+        })
+}
+
 /// Inline source given to an interpreter the shared program reader does not
 /// model (`ruby -e`, `perl -e`, `php -r`).
 pub(super) fn other_inline_sources(
