@@ -19,10 +19,25 @@ from datetime import datetime, timezone
 from itertools import pairwise
 from pathlib import Path
 from types import ModuleType
-from typing import cast
+from typing import NamedTuple, cast
 from zipfile import ZipFile
 
-ActivityRow = tuple[str, str, str, str, str, str, str, str]
+StoredRow = tuple[tuple[str, object], ...]
+
+
+class ActivityRow(NamedTuple):
+    activity_id: str
+    occurred_at: str
+    harness: str
+    hook_phase: str
+    execution_status: str
+    proof_level: str
+    key_id: str
+    digest: str
+    activity: StoredRow
+    related: tuple[tuple[str, tuple[StoredRow, ...]], ...]
+
+
 RequestHandle = tuple[str, str]
 _ROOT = Path(__file__).resolve().parents[2]
 _LOOPBACK_ONLY = "HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY"
@@ -74,32 +89,82 @@ def _expected_source(actual: object, expected: str) -> None:
     require(actual == expected, "unexpected_wheel_source")
 
 
+# Stable, immutable activity evidence. Daily rollups and maintenance cursors
+# may legitimately advance during a restart and are not per-request evidence.
+_RELATED_READS = (
+    ("correlations", "select * from command_activity_correlations where activity_id=? order by kind"),
+    ("matches", "select * from command_activity_matches where activity_id=? order by ordinal"),
+    ("effects", "select * from command_activity_match_effects where activity_id=? order by ordinal,effect_class"),
+    ("invocation", "select * from command_activity_invocation where activity_id=?"),
+    ("feedback", "select * from command_activity_feedback where activity_id=?"),
+    ("shadow", "select * from command_activity_shadow_evaluations where activity_id=?"),
+)
+_RECEIPT_READS = (
+    ("runtime_receipt", "select * from runtime_receipts where receipt_id=?"),
+    ("runtime_envelope", "select * from runtime_receipt_envelopes where receipt_id=?"),
+    ("native_receipt", "select * from native_hook_decision_receipts where decision_id=?"),
+)
+
+
+def _stored(row: sqlite3.Row) -> StoredRow:
+    # Include labels and values for every column, even nullable fields. Never
+    # print the snapshot: the fixture needs equality, not raw evidence output.
+    return tuple((name, row[name]) for name in row.keys())
+
+
 def ordered_activity(db: Path, expected: tuple[RequestHandle, ...]) -> tuple[ActivityRow, ...]:
-    """Read only; never reopen through a store accessor that can run repairs."""
+    """Read one consistent read-only snapshot; never run a repair-capable accessor."""
+    rows: list[ActivityRow] = []
     with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)) as connection:
-        rows = cast(
-            list[ActivityRow],
-            connection.execute(
-                """select a.activity_id, a.occurred_at, a.harness,
-                          a.hook_phase, a.execution_status, a.proof_level, c.key_id, c.digest
-                   from command_activity a
-                   left join command_activity_correlations c
-                     on c.activity_id = a.activity_id and c.kind = 'request'
-                   order by a.occurred_at, a.activity_id"""
-            ).fetchall(),
-        )
-    require(len(rows) == len(expected), "activity_count")
-    require(len({row[0] for row in rows}) == len(expected), "duplicate_activity_id")
-    require(all(isinstance(row[0], str) and bool(row[0]) for row in rows), "invalid_activity_id")
+        connection.row_factory = sqlite3.Row
+        connection.execute("begin")
+        activity = connection.execute("select * from command_activity order by occurred_at,activity_id").fetchall()
+        require(len(activity) == len(expected), "activity_count")
+        activity_ids = [row["activity_id"] for row in activity]
+        require(len(set(activity_ids)) == len(expected), "duplicate_activity_id")
+        require(all(isinstance(value, str) and bool(value) for value in activity_ids), "invalid_activity_id")
+        for row in activity:
+            related = tuple(
+                (name, tuple(_stored(entry) for entry in connection.execute(query, (row["activity_id"],))))
+                for name, query in _RELATED_READS
+            )
+            requests = [dict(entry) for entry in related[0][1] if dict(entry).get("kind") == "request"]
+            require(len(requests) == 1, "request_order_or_identity")
+            request = requests[0]
+            require(request.get("harness") == row["harness"], "request_order_or_identity")
+            receipt_id = row["receipt_id"]
+            if receipt_id is not None:
+                related += tuple(
+                    (name, tuple(_stored(entry) for entry in connection.execute(query, (receipt_id,))))
+                    for name, query in _RECEIPT_READS
+                )
+            rows.append(
+                ActivityRow(
+                    row["activity_id"],
+                    row["occurred_at"],
+                    row["harness"],
+                    row["hook_phase"],
+                    row["execution_status"],
+                    row["proof_level"],
+                    cast(str, request["key_id"]),
+                    cast(str, request["digest"]),
+                    _stored(row),
+                    related,
+                )
+            )
     require(
         all(row[2:6] == ("claude-code", "post_success", "confirmed_success", "post_hook") for row in rows),
         "unconfirmed_or_wrong_activity",
     )
-    require(tuple((row[6], row[7]) for row in rows) == expected, "request_order_or_identity")
-    times = [datetime.fromisoformat(row[1].replace("Z", "+00:00")) for row in rows]
+    require(tuple((row.key_id, row.digest) for row in rows) == expected, "request_order_or_identity")
+    times = [datetime.fromisoformat(row.occurred_at.replace("Z", "+00:00")) for row in rows]
     require(all(value.utcoffset() == timezone.utc.utcoffset(None) for value in times), "non_utc_timestamp")
     require(all(left < right for left, right in pairwise(times)), "timestamp_order")
     return tuple(rows)
+
+
+def require_prior_unchanged(first: tuple[ActivityRow, ...], final: tuple[ActivityRow, ...]) -> None:
+    require(final[: len(first)] == first, "prior_evidence_changed")
 
 
 def _load_probe() -> ModuleType:
@@ -303,7 +368,7 @@ def main(wheel: Path, expected_source_sha: str) -> dict[str, object]:
         handles = _request_handles(guard_home, ids)
         require(handles[:2] == first_handles, "correlation_key_changed")
         final = ordered_activity(guard_home / "guard.db", handles)
-        require(final[:2] == first, "prior_evidence_changed")
+        require_prior_unchanged(first, final)
         repeated_runtime, repeated_source, repeated_sha = _installed_identity(wheel, probe, expected_source_sha)
         require(
             (repeated_runtime, repeated_source, repeated_sha) == (runtime, source_sha, runtime_sha256),
