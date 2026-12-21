@@ -35,7 +35,6 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
   const [page, setPage] = useState<DeviceProfilePage>();
   const [devices, setDevices] = useState<string>();
   const [draft, setName] = useState<string>();
-  useNetworkDraft(draft !== undefined);
   const resume = useRef<Exclude<ProfileAction, { action: "list" }> | undefined>(undefined);
   const [edit, setEdit] = useState<{ create: string } | { rename: string }>();
   const returnFocus = useRef<HTMLButtonElement | HTMLAnchorElement | null>(null);
@@ -52,7 +51,9 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
   const profileLabel = profileLabels(page?.profiles);
   const suggestion = cloudProfile?.display_name?.trim() ?? "";
   const target = edit && "rename" in edit ? page?.profiles.find(p => p.id === edit.rename) : undefined;
-  const name = draft ?? target?.name ?? (!current && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
+  const original = target?.name ?? (!current && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
+  const name = draft ?? original;
+  useNetworkDraft(!!draft?.trim() && (!page || draft.trim() !== original));
   const duplicate = page?.profiles.some(p => p.id !== target?.id && p.name.normalize("NFC") === name.trim().normalize("NFC"));
   const problem = name.trim().length > 80 ? "Shorten your work name to 80 characters or fewer."
     : /[\p{Cc}\p{Bidi_Control}]/u.test(name.trim()) ? "Retype your name without hidden formatting or control characters."

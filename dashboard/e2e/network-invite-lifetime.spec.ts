@@ -126,5 +126,8 @@ test("retrying a status read preserves the scoped work name", async ({ page }) =
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(draft).toHaveValue("Design");
-  expect(await page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(false);
+  const canReload = () => page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  expect(await canReload()).toBe(false);
+  await draft.fill("");
+  expect(await canReload()).toBe(true);
 });
