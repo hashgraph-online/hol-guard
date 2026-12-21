@@ -17,6 +17,7 @@ def test_cleanup_retires_only_known_fixture_homes(tmp_path: Path, monkeypatch: p
     root = tmp_path / "fixture"
     root.mkdir()
     monkeypatch.setenv("HOME", str(root))
+    monkeypatch.setenv("USERPROFILE", str(root))
     monkeypatch.setenv("PRIVATE_FIXTURE", "not forwarded")
     default = root / ".hol-guard"
     monkeypatch.setattr(config, "resolve_guard_home", lambda: default)
@@ -38,7 +39,7 @@ def test_cleanup_retires_only_known_fixture_homes(tmp_path: Path, monkeypatch: p
 
     def retire(*, executable: Path, guard_home: Path, environment: dict[str, str]) -> bool:
         assert executable == tmp_path / "verified-runtime"
-        assert environment["HOME"] == str(root)
+        assert environment["HOME"] == environment["USERPROFILE"] == str(root)
         assert "PRIVATE_FIXTURE" not in environment
         retired.append(guard_home)
         return True
@@ -53,10 +54,34 @@ def test_cleanup_rejects_unconfirmed_resident_stop(tmp_path: Path, monkeypatch: 
     root = tmp_path / "fixture"
     (root / "guard" / "native-runtime").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(root))
+    monkeypatch.setenv("USERPROFILE", str(root))
     monkeypatch.setattr(config, "resolve_guard_home", lambda: root / ".hol-guard")
     monkeypatch.setattr(native_resident_client, "close_native_resident_clients", lambda _home: True)
     monkeypatch.setattr(native_resident_client, "retire_native_resident_for_update", lambda **_kwargs: False)
     with pytest.raises(RuntimeError, match="native teardown was not confirmed"):
+        probe._cleanup_fixture_residents(root, tmp_path / "verified-runtime")  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.parametrize("home_variable", ["HOME", "USERPROFILE"])
+def test_cleanup_requires_the_fixture_as_platform_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, home_variable: str
+) -> None:
+    root = tmp_path / "fixture"
+    root.mkdir()
+    monkeypatch.setenv("HOME", str(root))
+    monkeypatch.setenv("USERPROFILE", str(root))
+    unrelated = tmp_path / "unrelated"
+    monkeypatch.setenv(home_variable, str(unrelated))
+    # Exercise both POSIX and Windows home selection on every test runner.
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: cls(os.environ[home_variable])))
+
+    def unexpected(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("cleanup must not inspect or stop unrelated state")
+
+    monkeypatch.setattr(config, "resolve_guard_home", unexpected)
+    monkeypatch.setattr(native_resident_client, "close_native_resident_clients", unexpected)
+    monkeypatch.setattr(native_resident_client, "retire_native_resident_for_update", unexpected)
+    with pytest.raises(RuntimeError, match="requires its temporary HOME"):
         probe._cleanup_fixture_residents(root, tmp_path / "verified-runtime")  # pyright: ignore[reportPrivateUsage]
 
 
@@ -69,6 +94,8 @@ def test_main_closes_fixture_before_removal_on_failed_proof(
     wheel = tmp_path / "wheel.whl"
     wheel.touch()
     monkeypatch.delenv("HOL_GUARD_NATIVE_BINARY", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path / "unrelated-home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "unrelated-profile"))
     monkeypatch.setattr(probe, "mkdtemp", lambda **_kwargs: str(root))
     monkeypatch.setattr(
         probe,
@@ -80,13 +107,16 @@ def test_main_closes_fixture_before_removal_on_failed_proof(
     calls: list[str] = []
 
     def cleanup() -> None:
-        assert root.is_dir() and os.environ["HOME"] == str(root)
+        assert root.is_dir() and os.environ["HOME"] == os.environ["USERPROFILE"] == str(root)
+        assert Path.home().resolve() == root.resolve()
         calls.append("cleanup")
         if cleanup_fails:
             raise RuntimeError("fixture stop failed")
 
     def check(given_root: Path, given_wheel: Path, stack: ExitStack) -> None:
         assert given_root == root and given_wheel == wheel
+        assert Path.home().resolve() == root.resolve()
+        assert os.environ["HOME"] == os.environ["USERPROFILE"] == str(root)
         stack.callback(cleanup)
         raise AssertionError("fixture proof failed")
 
@@ -100,3 +130,5 @@ def test_main_closes_fixture_before_removal_on_failed_proof(
             probe.main()
         assert not root.exists()
     assert calls == ["cleanup"]
+    assert os.environ["HOME"] == str(tmp_path / "unrelated-home")
+    assert os.environ["USERPROFILE"] == str(tmp_path / "unrelated-profile")

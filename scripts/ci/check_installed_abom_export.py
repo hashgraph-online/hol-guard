@@ -409,7 +409,10 @@ def main() -> int:
     wheel = Path(sys.argv[1]).resolve()
     root = Path(mkdtemp(prefix="guard-installed-abom-"))
     cleanup = ExitStack()
-    with patch.dict(os.environ, {"HOME": str(root), "XDG_CACHE_HOME": str(root / "cache")}):
+    with patch.dict(
+        os.environ,
+        {"HOME": str(root), "USERPROFILE": str(root), "XDG_CACHE_HOME": str(root / "cache")},
+    ):
         try:
             _check(root, wheel, cleanup)
         finally:
