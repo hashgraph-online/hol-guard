@@ -7387,6 +7387,10 @@
    "omp-native-shell-quoted-path-slug": {
     "expectation": "allow",
     "sha256": "ae9b08ce4765e3d0a29b801eac0d817e237ef7146195686aefd43c127c518321"
+   },
+   "omp-native-shell-lists-web-project-past-installed-packages": {
+    "expectation": "allow",
+    "sha256": "d908207bb4585698ebace89be877e75a8110e8878da5f7e62a63ae085be26758"
    }
   },
   "browser.json": {

@@ -68,16 +68,27 @@ fn a_plain_double_quoted_parameter_still_splits() {
 /// the quoted word reads as it does without the escape.
 #[test]
 fn an_escaped_ordinary_character_in_a_quoted_operand_still_splits() {
-    for command in [
-        r#"echo "${PWD//\//_}" && ls"#,
-        r#"echo "${b//\//-}""#,
-        r#"echo "${f%\.md}.txt" && ls"#,
-        r#"echo "${x//\ /_}" && ls"#,
-        r#"echo "${x#\-}" && ls"#,
-    ] {
-        assert!(
-            split_execution_segments(command, false).is_ok(),
-            "{command}"
-        );
+    let cases: &[(&str, &[&str])] = &[
+        (r#"echo "${PWD//\//_}" && ls"#, &[r#"echo "${PWD//\//_}""#, "ls"]),
+        (r#"echo "${b//\//-}""#, &[r#"echo "${b//\//-}""#]),
+        (r#"echo "${f%\.md}.txt" && ls"#, &[r#"echo "${f%\.md}.txt""#, "ls"]),
+        (r#"echo "${x//\ /_}" && ls"#, &[r#"echo "${x//\ /_}""#, "ls"]),
+        (r#"echo "${x#\-}" && ls"#, &[r#"echo "${x#\-}""#, "ls"]),
+    ];
+    for (command, expected) in cases {
+        let segments = split_execution_segments(command, false).unwrap();
+        let chars: Vec<char> = command.chars().collect();
+        let actual: Vec<String> = segments
+            .iter()
+            .map(|segment| {
+                chars[segment.start..segment.end]
+                    .iter()
+                    .collect::<String>()
+                    .trim()
+                    .to_owned()
+            })
+            .collect();
+        let actual: Vec<&str> = actual.iter().map(String::as_str).collect();
+        assert_eq!(actual.as_slice(), *expected, "{command}");
     }
 }

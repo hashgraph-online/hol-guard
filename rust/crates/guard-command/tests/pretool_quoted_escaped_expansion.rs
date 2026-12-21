@@ -114,6 +114,25 @@ fn an_assigned_quoted_slug_can_be_approved() {
 }
 
 #[test]
+fn an_isolated_escaped_quote_keeps_its_extension_evaluation_refusal() {
+    let (_root, home, project) = workspace();
+    let controls = crate::pretool_git_session_ops::default_controls();
+    let command = r#"echo "${PWD//\"/_}""#;
+    for harness in HARNESSES {
+        let decided = action(&home, &project, harness, command);
+        assert_eq!(
+            decided, "review native_command_review_required",
+            "{harness}: {command}"
+        );
+        let decided = action_with(&home, &project, harness, command, Some(&controls));
+        assert_eq!(
+            decided, "block native_command_extension_evaluation_failed",
+            "extensions on: {harness}: {command}"
+        );
+    }
+}
+
+#[test]
 fn an_escaped_quote_or_a_risky_step_beside_the_slug_keeps_its_stop() {
     let (_root, home, project) = workspace();
     for command in [
