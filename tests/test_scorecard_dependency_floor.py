@@ -89,15 +89,20 @@ def test_dashboard_vite_fix_is_consistent_across_locks() -> None:
     assert package["devDependencies"]["vite"] == f"^{floor}"
     assert lock["packages"][""]["devDependencies"]["vite"] == f"^{floor}"
     assert "node_modules/vite" in lock["packages"]
-    for version in _npm_versions("dashboard/package-lock.json", "vite"):
-        assert Version(version) >= floor, version
+    versions = set(_npm_versions("dashboard/package-lock.json", "vite"))
     for lock_path in ("dashboard/pnpm-lock.yaml", "dashboard/bun.lock"):
         text = (ROOT / lock_path).read_text(encoding="utf-8")
         # Anchor on the bare package so scoped names such as
         # "@tailwindcss/vite" never stand in for the Vite pin itself.
         resolved = set(re.findall(r"(?<![\w/@.-])vite@(\d+\.\d+\.\d+[-\w.+]*)", text))
         assert resolved, lock_path
-        assert all(Version(version) >= floor for version in resolved), lock_path
+        versions.update(resolved)
+    for version in versions:
+        # SemVer ignores build metadata and ranks even numeric prereleases below release.
+        core, separator, _ = version.partition("+")[0].partition("-")
+        assert re.fullmatch(r"\d+\.\d+\.\d+", core), version
+        release = Version(core)
+        assert release > floor or (release == floor and not separator), version
 
 
 def test_action_runtime_pins_match_python_floors() -> None:
