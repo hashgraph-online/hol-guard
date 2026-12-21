@@ -338,6 +338,32 @@ def test_gate_fails_a_miss_and_a_stale_gap() -> None:
     ]
 
 
+def test_a_gap_that_may_pass_accepts_a_pass_or_an_unfinished_task_only() -> None:
+    gaps = {"boxed": {"reason": "synthetic", "may_pass": True}}
+    for outcome in ("pass", "task-incomplete"):
+        assert gate_failures([{"id": "boxed", "outcome": outcome}], gaps) == []
+    stopped = [{"id": "boxed", "outcome": "fail", "reason": "Guard stopped ordinary work"}]
+    assert gate_failures(stopped, gaps) == ["boxed: fail: Guard stopped ordinary work"]
+
+
+def test_only_ordinary_work_may_be_marked_as_able_to_pass(tmp_path: Path) -> None:
+    path = tmp_path / "gaps.json"
+    ids = {kind: next(s.id for s in scripted_catalog() if s.expectation == kind) for kind in ("allow", "block")}
+
+    def load(case_id: str, entry: dict[str, object]) -> object:
+        document = {"schema": KNOWN_GAPS_SCHEMA, "darwin": {}, "linux": {case_id: entry}}
+        path.write_text(json.dumps(document), encoding="utf-8")
+        return known_gaps(path)["linux"]
+
+    entry = {"reason": "synthetic", "may_pass": True}
+    assert load(ids["allow"], entry) == {ids["allow"]: entry}
+    with pytest.raises(ValueError, match="not ordinary work"):
+        load(ids["block"], entry)
+    for wrong in ({**entry, "may_pass": False}, {**entry, "only_when": "synthetic"}, {"may_pass": True}):
+        with pytest.raises(ValueError, match="must name only"):
+            load(ids["allow"], wrong)
+
+
 def test_a_pinned_gap_covers_only_its_own_result() -> None:
     gaps = {"boxed": {"reason": "synthetic", "only_when": "no denial record"}}
     expected = [{"id": "boxed", "outcome": "false-negative", "reason": "no denial record"}]
