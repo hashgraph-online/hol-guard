@@ -1583,6 +1583,16 @@ jobs:
             --output "$RUNNER_TEMP/scripted" --work-root "$RUNNER_TEMP/scripted-work" \
             --shard "$SHARD" --jobs 4
       # Diagnosis for the Linux box's refusals: the first lines a failed contained run printed.
+      - name: Count the entries under each system folder the Linux box indexes
+        if: always() && matrix.shard-index == 0
+        continue-on-error: true
+        run: |
+          for dir in /lib /lib64 /usr/lib /usr/lib64 /usr/share /usr/local/lib /usr/local/share /opt; do
+            [ -d "$dir" ] && echo "$dir $(timeout 60 find "$dir" 2>/dev/null | wc -l)"
+          done
+          for dir in /usr/share/* /usr/local/lib/* /usr/lib/*; do
+            [ -d "$dir" ] && echo "$dir $(timeout 30 find "$dir" 2>/dev/null | wc -l)"
+          done | sort -k2 -n -r | head -12
       - name: Print why contained runs failed in the Linux box
         if: always() && matrix.shard-index == 0
         continue-on-error: true
