@@ -69,10 +69,19 @@ fn a_plain_double_quoted_parameter_still_splits() {
 #[test]
 fn an_escaped_ordinary_character_in_a_quoted_operand_still_splits() {
     let cases: &[(&str, &[&str])] = &[
-        (r#"echo "${PWD//\//_}" && ls"#, &[r#"echo "${PWD//\//_}""#, "ls"]),
+        (
+            r#"echo "${PWD//\//_}" && ls"#,
+            &[r#"echo "${PWD//\//_}""#, "ls"],
+        ),
         (r#"echo "${b//\//-}""#, &[r#"echo "${b//\//-}""#]),
-        (r#"echo "${f%\.md}.txt" && ls"#, &[r#"echo "${f%\.md}.txt""#, "ls"]),
-        (r#"echo "${x//\ /_}" && ls"#, &[r#"echo "${x//\ /_}""#, "ls"]),
+        (
+            r#"echo "${f%\.md}.txt" && ls"#,
+            &[r#"echo "${f%\.md}.txt""#, "ls"],
+        ),
+        (
+            r#"echo "${x//\ /_}" && ls"#,
+            &[r#"echo "${x//\ /_}""#, "ls"],
+        ),
         (r#"echo "${x#\-}" && ls"#, &[r#"echo "${x#\-}""#, "ls"]),
     ];
     for (command, expected) in cases {
