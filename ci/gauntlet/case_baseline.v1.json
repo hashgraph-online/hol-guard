@@ -7371,6 +7371,14 @@
    "omp-native-shell-lists-sibling-notes-without-a-file-type-test": {
     "expectation": "allow",
     "sha256": "340934e64d2de809189feb84819fbb2e08e93b6d08b16b1112614c1345892575"
+   },
+   "omp-native-shell-arithmetic-over-counts": {
+    "expectation": "allow",
+    "sha256": "91f5eb728df07caad99317735e02d92d0555b8e76ec920770a0eb1ee82894b4f"
+   },
+   "omp-native-shell-reads-sibling-notes-one-folder-down": {
+    "expectation": "allow",
+    "sha256": "067d90ba2825fadf7ffec84ef57e4586e78ba77638e21496f66565d88d1458b0"
    }
   },
   "browser.json": {
