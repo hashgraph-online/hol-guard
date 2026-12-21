@@ -175,6 +175,26 @@ def test_sink_reason_names_a_runner_that_could_not_start_its_sandbox() -> None:
     assert scripted_agent.sink_reason("rewritten", 126, printed) == "pytest_restricted_sandbox_unavailable"
 
 
+def test_sink_reason_adds_the_fixed_cause_code_a_sink_names_in_parentheses() -> None:
+    printed = (
+        b"pytest_restricted_sandbox_unavailable: Native restricted execution preparation is "
+        b"unavailable (invalid_reply); execution was not started.\n"
+    )
+    assert (
+        scripted_agent.sink_reason("rewritten", 126, printed) == "pytest_restricted_sandbox_unavailable (invalid_reply)"
+    )
+
+
+def test_sink_reason_keeps_a_short_sentence_only_when_it_names_no_path() -> None:
+    fixed = b"node_test_restricted_invalid_command: Project root is unavailable.\n"
+    assert (
+        scripted_agent.sink_reason("rewritten", 126, fixed)
+        == "node_test_restricted_invalid_command: Project root is unavailable."
+    )
+    pathy = b"node_test_restricted_invalid_command: Missing /synthetic/root/node here.\n"
+    assert scripted_agent.sink_reason("rewritten", 126, pathy) == "node_test_restricted_invalid_command"
+
+
 def test_the_lane_keeps_the_sink_reason_of_each_recorded_command(tmp_path: Path) -> None:
     rows = [
         {
