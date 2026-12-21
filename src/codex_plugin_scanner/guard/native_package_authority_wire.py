@@ -44,6 +44,25 @@ def _intent_from_response(response: dict[str, object] | None, *, require_answer:
     return PackageIntent.from_dict(payload, runtime_private_metadata=runtime_private_metadata)
 
 
+def _bound_intent_from_response(
+    response: dict[str, object], request: dict[str, object]
+) -> PackageIntent | None:
+    """Validate the entire required intent answer before recording transport success."""
+    from .native_context import _canonical_request_sha256
+
+    try:
+        intent = _intent_from_response(response, require_answer=True)
+        # The Rust request type omits absent optionals when hashing.
+        request_sha256 = "sha256:" + _canonical_request_sha256(
+            {key: value for key, value in request.items() if value is not None}
+        )
+    except (TypeError, ValueError) as error:
+        raise NativePackageIntentUnavailableError("native_package_intent_malformed") from error
+    if response.get("request_id") != request["request_id"] or response.get("request_sha256") != request_sha256:
+        raise NativePackageIntentUnavailableError("native_package_intent_unbound")
+    return intent
+
+
 class NativePackageArtifactUnavailableError(RuntimeError):
     """The resident gave no usable name for a package request review."""
 

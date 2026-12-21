@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -36,6 +36,7 @@ from .native_package_authority_wire import (
     _evaluation_from_view as _evaluation_from_view,
 )
 from .native_package_authority_wire import (
+    _bound_intent_from_response,
     _intent_from_response,
 )
 from .native_resident_client import native_resident_client_request
@@ -99,6 +100,7 @@ def _resident_request(
     required_features: tuple[str, ...] = (_PACKAGE_AUTHORITY_FEATURE,),
     max_request_bytes: int = _MAX_REQUEST_BYTES,
     result_schema: str = _RESULT_SCHEMA,
+    validate_reply: Callable[[dict[str, object]], None] | None = None,
 ) -> dict[str, object] | None:
     """Transport shared by package-authority operations; callers own failure handling.
 
@@ -155,16 +157,26 @@ def _resident_request(
         native_record_resident_failure(status.identity.sha256, guard_home, reason=f"native_{operation}_malformed")
         return None
     if not isinstance(decoded, dict):
+        if validate_reply is not None:
+            native_record_resident_failure(status.identity.sha256, guard_home, reason=f"native_{operation}_malformed")
         return None
     if decoded.get("schema") != result_schema:
         native_record_resident_failure(status.identity.sha256, guard_home, reason=f"native_{operation}_schema")
         return None
     if decoded.get("status") != "ok":
+        if validate_reply is not None and decoded.get("status") != "error":
+            native_record_resident_failure(status.identity.sha256, guard_home, reason=f"native_{operation}_malformed")
         # No successful native result. Terminal callers must not reinterpret
         # this as permission to reuse a cached Python decision.
         return None
+    if validate_reply is not None:
+        try:
+            validate_reply(decoded)
+        except NativePackageIntentUnavailableError as error:
+            native_record_resident_failure(status.identity.sha256, guard_home, reason=str(error))
+            raise
     native_record_resident_success(status.identity.sha256, guard_home)
-    return decoded if isinstance(decoded, dict) else None
+    return decoded
 
 
 def _resident_environment(environment: Mapping[str, str] | None) -> dict[str, str] | None:
@@ -224,30 +236,23 @@ def package_intent_parse_native(
         "canonical_command": dict(canonical_command) if canonical_command else None,
         "environment": _resident_environment(environment),
     }
+    intent: PackageIntent | None = None
+
+    def validate_reply(reply: dict[str, object]) -> None:
+        nonlocal intent
+        intent = _bound_intent_from_response(reply, request)
+
     response = _resident_request(
         operation="package_intent_parse",
         request=request,
         guard_home=guard_home,
         timeout_seconds=timeout_seconds,
         deadline_monotonic=deadline_monotonic,
+        validate_reply=validate_reply if require_answer else None,
     )
-    intent = _intent_from_response(response, require_answer=require_answer)
-    if require_answer:
-        # The Rust request type omits absent optionals when hashing. An
-        # explicit no-intent answer is authority only for this exact command.
-        try:
-            request_sha256 = "sha256:" + _canonical_request_sha256(
-                {key: value for key, value in request.items() if value is not None}
-            )
-        except (TypeError, ValueError) as error:
-            raise NativePackageIntentUnavailableError("native_package_intent_malformed") from error
-        if (
-            response is None
-            or response.get("request_id") != request["request_id"]
-            or response.get("request_sha256") != request_sha256
-        ):
-            raise NativePackageIntentUnavailableError("native_package_intent_unbound")
-    return intent
+    if require_answer and response is not None:
+        return intent
+    return _intent_from_response(response, require_answer=require_answer)
 
 
 def package_intent_extract_native(
