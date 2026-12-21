@@ -92,32 +92,45 @@ fn typed_relative(prompt: &str, name: &str) -> bool {
         let next = after.next();
         let ends_sentence =
             matches!(next, Some('.' | ':')) && after.next().is_none_or(char::is_whitespace);
-        !split_quote(prompt, at, end)
+        !split_quote(prompt, at)
             && !prompt[..at].chars().next_back().is_some_and(continues_path)
             && (ends_sentence || !next.is_some_and(continues_path))
     })
 }
 
-/// Whether the match at `at..end` lies inside a quoted path that holds a
-/// space: an opening quote that starts a word earlier on the same line, and
-/// its closing quote later on that line, ending a word. An apostrophe inside a
-/// word (`Let's`) or an inch mark (`5"`) opens nothing.
-fn split_quote(prompt: &str, at: usize, end: usize) -> bool {
-    let before = &prompt[..at];
-    if !before.chars().next_back().is_some_and(char::is_whitespace) {
+/// Whether the match at `at` is a piece of a quoted path that holds a space:
+/// it follows whitespace inside a quoted span. Quotes pair left to right, and
+/// a quote opens a span only at the start of a word, so an apostrophe
+/// (`Let's`) or an inch mark (`5"`) opens nothing. A span may cross lines; a
+/// quote that never closes opens no span.
+fn split_quote(prompt: &str, at: usize) -> bool {
+    if !prompt[..at]
+        .chars()
+        .next_back()
+        .is_some_and(char::is_whitespace)
+    {
         return false;
     }
-    ['"', '`', '\''].into_iter().any(|quote| {
-        before.rfind(quote).is_some_and(|open| {
-            let opens = (prompt[..open].chars().next_back())
-                .is_none_or(|c| c.is_whitespace() || matches!(c, '(' | '['));
-            let line_rest = prompt[end..].split('\n').next().unwrap_or_default();
-            let closes = (line_rest.match_indices(quote)).any(|(i, _)| {
-                (line_rest[i + 1..].chars().next()).is_none_or(|c| !c.is_alphanumeric())
-            });
-            opens && !before[open..].contains('\n') && closes
-        })
-    })
+    let mut open: Option<(char, usize)> = None;
+    let mut previous = None;
+    for (i, c) in prompt.char_indices() {
+        match open {
+            Some((quote, start)) if c == quote => {
+                if start < at && at < i {
+                    return true;
+                }
+                open = None;
+            }
+            None if matches!(c, '"' | '`' | '\'')
+                && previous.is_none_or(|p: char| p.is_whitespace() || matches!(p, '(' | '[')) =>
+            {
+                open = Some((c, i));
+            }
+            _ => {}
+        }
+        previous = Some(c);
+    }
+    false
 }
 
 /// A character that can sit inside a path, so a match beside it is part of a

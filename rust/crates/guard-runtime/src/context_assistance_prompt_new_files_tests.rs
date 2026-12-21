@@ -76,6 +76,8 @@ fn a_quoted_path_with_a_space_is_not_cut_to_its_tail() {
         "Using brand/guide.md, write taglines to `brand assets/tagline_options.md`.",
         "Using brand/guide.md, write taglines to 'brand assets/tagline_options.md'.",
         "Using brand/guide.md, write taglines to \"brand assets/tagline_options.md draft.md\".",
+        "Using brand/guide.md, write taglines to \"brand\nassets/tagline_options.md\".",
+        "Using brand/guide.md, write taglines to \"brand assets/tagline_options.md\"というファイル。",
     ] {
         assert_eq!(line_for(prompt, dir.path()), None, "{prompt}");
     }
@@ -128,6 +130,8 @@ fn prose_around_a_path_does_not_hide_it() {
         "Make the banner 5\" wide, then write brand/tagline_options.md.",
         "Let's write brand/tagline_options.md for the launch.",
         "Write brand/tagline_options.md: five short lines.",
+        "Make the banner 5\" wide.\nThen write brand/tagline_options.md.",
+        "Use \" \" as a separator; write brand/tagline_options.md with heading \"Launch\".",
     ] {
         let line = line_for(prompt, dir.path()).unwrap_or_default();
         assert!(line.contains("`brand/tagline_options.md`"), "{prompt}");
