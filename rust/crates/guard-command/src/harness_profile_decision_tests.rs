@@ -25,7 +25,10 @@ fn call(tool: &guard_contracts::BuiltInToolV1, path: &std::path::Path) -> Value 
 fn declared_file_tools_allow_an_ordinary_workspace_file_and_review_a_credential_file() {
     let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
     std::fs::create_dir_all(&base).unwrap();
-    let scratch = tempfile::tempdir_in(base).unwrap();
+    let scratch = tempfile::Builder::new()
+        .prefix("profile-decision-")
+        .tempdir_in(base)
+        .unwrap();
     let home = std::fs::canonicalize(scratch.path()).unwrap().join("home");
     let root = home.join("project");
     std::fs::create_dir_all(&root).unwrap();

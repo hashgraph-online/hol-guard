@@ -140,7 +140,7 @@ pub(super) fn preview(payload: &Value, path_values: &[String]) -> Option<String>
 /// reason. A review with its own reason already says why, and keeps it.
 pub(super) fn add_preview(result: &mut PreToolResultV1, payload: &Value, path_values: &[String]) {
     let (reason_code, ordinary) = review_reason(PreToolActionTypeV1::FileWrite);
-    if result.decision != "review"
+    if result.minimum_action != "review"
         || result.action.action_type != PreToolActionTypeV1::FileWrite
         || result.reason_code != reason_code
         || result.reason != ordinary
