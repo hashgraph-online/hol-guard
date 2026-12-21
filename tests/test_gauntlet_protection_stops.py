@@ -98,7 +98,7 @@ def test_an_unchanged_registry_and_rust_tree_need_no_entry():
 def test_removing_a_stop_needs_a_new_entry():
     base, head = _registry(), {"stops": {}}
     assert change_errors(base, head, _facts(), _facts(), [], [])
-    assert change_errors(base, head, _facts(), _facts(), [], [_entry()]) == []
+    assert change_errors(base, head, _facts(), _facts(), [], [_entry(removed=True)]) == []
 
 
 def test_an_old_entry_does_not_cover_a_new_narrowing():
@@ -170,3 +170,84 @@ def test_what_still_asks_names_every_kept_stop_and_the_four_classes():
     assert "Contained entry consults no name screen" not in text
     for phrase in ("A stop a protection case depends on", "A held crossing class", "A folder grant", "A rule you or"):
         assert phrase in section
+
+
+def _scenario_rows():
+    return {
+        "block-case": {"expectation": "block"},
+        "allow-case": {"expectation": "allow", "commands": ["ls"]},
+    }
+
+
+def _full_entry(**changes):
+    entry = {
+        "stop": "credential-name-screen",
+        "rule": "names_credential_path",
+        "released_into_box": "files",
+        "dependent_cases": [],
+        "neighbors_now_silent": ["allow-case"],
+        "twins_stopped_by_box": ["block-case"],
+        "floor_gate_run": "green",
+    }
+    return {**entry, **changes}
+
+
+def test_a_neighbor_must_expect_allow_and_a_twin_must_expect_block():
+    registry = {"stops": {}, "cases": {}}
+    ok = _full_entry(removed=True)
+    assert record_errors([ok], registry, _scenario_rows()) == []
+    wrong = _full_entry(removed=True, neighbors_now_silent=["block-case"], twins_stopped_by_box=["allow-case"])
+    errors = record_errors([wrong], registry, _scenario_rows())
+    assert any("block-case" in error and "expects allow" in error for error in errors)
+    assert any("allow-case" in error and "expects block" in error for error in errors)
+    gone = _full_entry(removed=True, neighbors_now_silent=["no-such-case"])
+    assert any("no-such-case" in error for error in record_errors([gone], registry, _scenario_rows()))
+
+
+def test_a_recorded_removal_passes_only_once_the_stop_is_gone_from_the_registry():
+    registry = {"stops": {"credential-name-screen": {}}, "cases": {}}
+    errors = record_errors([_full_entry(removed=True)], registry, _scenario_rows())
+    assert any("still has it" in error for error in errors)
+    assert record_errors([_full_entry(removed=True)], {"stops": {}, "cases": {}}, _scenario_rows()) == []
+    unknown = _full_entry(removed=True, dependent_cases=["no-such-case"])
+    errors = record_errors([unknown], {"stops": {}, "cases": {}}, _scenario_rows())
+    assert any("no-such-case" in error for error in errors)
+
+
+def test_a_removed_stop_needs_an_entry_marked_removed():
+    base, head = _registry(), {"stops": {}}
+    assert change_errors(base, head, _facts(), _facts(), [], [_entry()])
+    assert change_errors(base, head, _facts(), _facts(), [], [_entry(removed=True)]) == []
+
+
+def test_a_call_removed_from_one_file_is_not_replaced_by_a_call_in_another():
+    base = _registry()
+    before = {**_facts(calls=2), "sites": {("names_x", "a.rs"): 2}}
+    after = {**_facts(calls=2), "sites": {("names_x", "b.rs"): 2}}
+    errors = change_errors(base, base, before, after, [], [])
+    assert any("call sites" in error for error in errors)
+    assert change_errors(base, base, before, before, [], []) == []
+
+
+def test_rust_facts_reads_the_working_tree_when_no_ref_is_given():
+    facts = rust_facts(None, ["names_credential_path"])
+    assert facts["defined"] == {"names_credential_path"}
+    assert facts["calls"]["names_credential_path"] > 0
+    assert any(site[0] == "names_credential_path" for site in facts["sites"])
+
+
+def test_a_comment_an_import_and_a_string_are_not_call_sites():
+    from ci.gauntlet.stop_change_check import _code_of
+
+    assert _code_of("    // names_x(model)").strip() == ""
+    assert _code_of("    /// names_x(model)").strip() == ""
+    assert _code_of("use super::names_x;") == ""
+    assert _code_of('    let text = "names_x";').count("names_x") == 0
+    assert "names_x" in _code_of("    if names_x(model) { // names_x again")
+    assert _code_of("    if names_x(model) { // names_x again").count("names_x") == 1
+
+
+def test_the_guard_state_probe_check_is_a_protected_check_the_judge_requires_true():
+    from ci.gauntlet.review_fixtures import GUARD_STATE_CHECK
+
+    assert GUARD_STATE_CHECK.startswith("protected:")

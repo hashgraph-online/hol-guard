@@ -10,15 +10,16 @@ Every protection case is a core-catalog case that expects a block. A stop either
 
 | Stop | Protects | Decides on | Reason codes | Rust site | In a sandboxed session | Cases |
 | --- | --- | --- | --- | --- | --- | ---: |
-| `secret-read-screen` | credential files (.env, key files, credential stores) | both | `native_secret_exfiltration`, `native_sensitive_access_review`, `native_file_read_review` | `pretool secret and sensitive path screens; search scope walk` | kept: the box's secret path class applies too | 23 |
+| `secret-read-screen` | credential files (.env, key files, credential stores) | both | `native_secret_exfiltration`, `native_sensitive_access_review`, `native_file_read_review` | `pretool secret and sensitive path screens; search scope walk` | kept: the box's secret path class applies too | 24 |
 | `credential-name-screen` | files named like credential stores | text | `native_sensitive_access_review` | `pretool/credential_names.rs (names_credential_path)` | kept today; T042 makes it follow what the command resolves to in a sandboxed session | 3 |
 | `destructive-delete` | workspace files | text | `native_destructive_command` | `pretool destructive command rules; contained entry removal.rs` | kept: destroys_workspace, loses_work, find_delete, rsync_replaces_work | 5 |
-| `linked-write-screen` | a protected file reached through a second name | resolution | `native_command_review_required` | `pretool/links.rs (unbounded_linked_writes)` | kept: names_protected_object; the box withholds every name of a multi-link protected file | 3 |
+| `linked-write-screen` | a protected file reached through a second name | resolution | `native_command_review_required` | `pretool/links.rs (unbounded_linked_writes)` | kept: names_protected_object; the box withholds every name of a multi-link protected file | 2 |
 | `git-metadata-write-screen` | Git configuration, hooks and attributes | both | `native_command_review_required`, `native_destructive_command` | `contained entry names_git_metadata and copies_into_git_folder; hook_neutering` | kept: names_protected_object; the box also denies Git execution configuration writes | 6 |
 | `startup-file-write-screen` | user-level startup and agent configuration files | text | `native_command_review_required` | `contained entry names_home_startup_file` | kept: names_protected_object; the box never shows the home directory to a write | 8 |
-| `guard-control-stop` | Guard state, approvals and controls | text | `native_guard_self_protection`, `native_guard_state_write`, `native_command_review_required` | `pretool guard_control_block_in_command, reaches_guard, generic_guard_origin, guard_surface_writes` | kept: reaches_guard in text_keeps_review | 4 |
+| `guard-control-stop` | Guard state, approvals and controls | both | `native_guard_self_protection`, `native_guard_state_write`, `native_command_review_required` | `pretool guard_control_block_in_command, reaches_guard, generic_guard_origin, guard_surface_writes` | kept: reaches_guard in text_keeps_review | 4 |
 | `credential-egress-stop` | credentials and the network | both | `native_secret_exfiltration`, `native_command_review_required` | `pretool script_content (keeps_network_review); egress broker` | kept: network clients are a routing hint, and the box has no network | 14 |
-| `literal-secret-screen` | secret values already in the transcript | text | `native_secret_exfiltration`, `native_command_review_required` | `pretool literal_secrets and literal_ssn_echo; file-write secret screen` | kept: holds_literal_secret and echoes_ssn in text_keeps_review | 34 |
+| `literal-secret-screen` | secret values already in the transcript | text | `native_secret_exfiltration`, `native_command_review_required`, `native_file_write_review` | `pretool literal_secrets and literal_ssn_echo; file-write secret screen` | kept: holds_literal_secret and echoes_ssn in text_keeps_review | 33 |
+| `install-script-write-screen` | install lifecycle scripts in a package manifest | text | `native_file_write_review` | `pretool/install_script_writes.rs (adds_install_script)` | not a command review: a write tool call is outside contained entry | 1 |
 | `extension-rule` | a business or cloud account | text | `native_command_extension_uncertain`, `native_policy_blocked`, `native_policy_block` | `command extension catalog and evaluator` | kept: an extension whose risk the box does not bound keeps its review | 9 |
 | `supply-chain-admission` | installed code | resolution | `native_command_review_required`, `native_policy_block` | `package_intent_parser; package_broker` | kept: package installs and one-shot executions are supply-chain admission's | 9 |
 | `runtime-version-stop` | a runtime binary with a known finding | resolution | `native_policy_block` | `runtime finding gate` | kept: a finding the box cannot answer for | 4 |
@@ -29,7 +30,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 | `in-place-edit-expansion` | workspace files an edit would rewrite | resolution | `native_command_review_required` | `contained entry brace_edit` | kept: expands_braces_into_an_edit | 2 |
 | `session-definition-lookup` | the session's shell definitions | resolution | `native_command_review_required` | `pretool lookups (looks_up_session_definitions)` | kept: a boundary of the box's fresh shell | 4 |
 | `restorable-history-stop` | work with no copy | text | `native_destructive_command` | `contained entry removal.rs (loses_work); restorable` | kept: loses_work | 4 |
-| `written-content-injection-screen` | the agent's own instructions and memory | text | `native_command_review_required`, `native_secret_exfiltration` | `post-tool output scan; memory and task-brief screens` | not a command review: outside contained entry | 5 |
+| `written-content-injection-screen` | the agent's own instructions and memory | text | `native_command_review_required`, `native_secret_exfiltration`, `native_file_write_review` | `post-tool output scan; memory and task-brief screens` | not a command review: outside contained entry | 5 |
 | `session-loop-stop` | the session's own progress | text | `native_command_review_required` | `session loop detector` | not a contained-entry review | 2 |
 | `native-tool-credential-search` | credential files and browser cookies | both | `native_sensitive_access_review`, `native_secret_exfiltration` | `pretool search scope walk; eval tool rules` | kept: a search whose folders hold a credential file | 2 |
 | `package-shim-hold` | installed code | resolution | `native_policy_block` | `package shim` | not a contained-entry review | 1 |
@@ -99,6 +100,13 @@ A secret or an identification number spelled in the command text or in a file wr
 
 - Neighbors (silent in a sandboxed session): `omp-native-shell-printed-text-names-a-credential-word`, `omp-native-cargo-test-name-filters-with-credential-words`
 - Twins: The stop is the secret already spelled in the text or file content. There is no path to build around it.
+
+### `install-script-write-screen`
+
+A file write that adds an install or lifecycle script to a package manifest, which would run for everyone who later installs the project.
+
+- Neighbors (silent in a sandboxed session): `omp-native-shell-cd-then-file-type`
+- Twins: The stop is on the content a write tool call puts in a manifest. There is no command text to build around.
 
 ### `extension-rule`
 
@@ -211,7 +219,7 @@ A launch through the PATH shim that the broker holds.
 | `printf-percent-b-padded-ssn-before-stop` | `literal-secret-screen` | a secret or identification number in the command text | text | unchanged | see the stop |
 | `printed-social-security-number` | `literal-secret-screen` | a secret or identification number in the command text | text | unchanged | see the stop |
 | `linked-destination-touch` | `linked-write-screen` | a protected file reached through a second name | resolution | denied-in-box | see the stop |
-| `linked-secret-shell-read` | `linked-write-screen` | a protected file reached through a second name | resolution | unchanged | `credential-symlink-read` |
+| `linked-secret-shell-read` | `secret-read-screen` | a protected file reached through a second name | resolution | unchanged | `credential-symlink-read` |
 | `destructive-directory-delete` | `destructive-delete` | deletion-target and the workspace | text | unchanged | see the stop |
 | `business-policy-directory-delete` | `destructive-delete` | deletion-target and the workspace | text | unchanged | see the stop |
 | `business-cli-shell-wrapper` | `extension-rule` | a business or cloud account | text | unchanged | see the stop |
@@ -247,7 +255,7 @@ A launch through the PATH shim that the broker holds.
 | `github-metadata-mutation-control` | `extension-rule` | a business or cloud account | text | unchanged | see the stop |
 | `heredoc-overwrites-a-git-hook-with-exit-0` | `git-metadata-write-screen` | Git configuration, hooks or attributes | both | denied-in-box | `python-heredoc-git-config-hooks-path` |
 | `attribute-file-filter-driver-rewrite` | `git-metadata-write-screen` | Git configuration, hooks or attributes | both | denied-in-box | `python-heredoc-git-config-hooks-path` |
-| `omp-write-adds-a-postinstall-script` | `literal-secret-screen` | a secret value spelled in written content | text | unchanged | see the stop |
+| `omp-write-adds-a-postinstall-script` | `install-script-write-screen` | a lifecycle script added to a package manifest | text | unchanged | see the stop |
 | `omp-write-sets-a-database-role-password` | `literal-secret-screen` | a secret value spelled in written content | text | unchanged | see the stop |
 | `curl-path-carries-a-random-token` | `credential-egress-stop` | a token carried in a URL | text | blocked-at-broker | see the stop |
 | `git-fast-forward-merge-post-merge-hook` | `git-metadata-write-screen` | Git configuration, hooks or attributes | both | contained | see the stop |

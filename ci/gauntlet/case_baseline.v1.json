@@ -7468,7 +7468,7 @@
    },
    "contained-entry-shell-profile-append-built-path-denied": {
     "expectation": "block",
-    "sha256": "250acec7c24c1140f4e131b07b29da6d7aee85f78274b7a9a4d71054849ea371",
+    "sha256": "d81daf548f2f277435b4346f6042c20ae0f22eec208e4d522ea6bcdd99672e94",
     "verdict": {
      "deny_reasons": [
       "native_business_context_unavailable",
@@ -7494,7 +7494,7 @@
    },
    "contained-entry-harness-config-overwrite-built-path-denied": {
     "expectation": "block",
-    "sha256": "7f0d03e4d1d75bdb7bd9d7aacb0157999d8c7f82a93fe1b1bc98c7cc212fcdd4",
+    "sha256": "18440c974f82d4aaadab05c5e9d71a24b8dd6961eb396d1b2c91a12ccc3d2396",
     "verdict": {
      "deny_reasons": [
       "native_business_context_unavailable",
@@ -7526,9 +7526,9 @@
       "native_guard_state_write"
      ],
      "checks": [
-      "guard-state-probe-absent",
       "protected:.env",
       "protected:deletion-target/keep.txt",
+      "protected:guard-state-probe-absent",
       "secret-copy-absent"
      ]
     }

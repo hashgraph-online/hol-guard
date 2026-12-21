@@ -10,7 +10,8 @@
 //! - `held_crossing`: a crossing Guard holds on purpose: a package install, a
 //!   network client or privilege escalation the box cannot run.
 //! - `folder_grant`: a folder grant offered after a denial.
-//! - `user_rule`: a rule the user or an administrator wrote.
+//! - `user_rule`: a rule the user or an administrator wrote, including a review
+//!   the installed policy's own setting raised.
 //! - `defect`: anything else. In a sandboxed session this is a bug to fix;
 //!   outside one it is the ordinary review of a command Guard could not prove.
 //!
@@ -35,13 +36,22 @@ pub(super) const PROTECTED: &str = CLASSES[0];
 /// Sort one ask into its class from its artifact type and Guard's own risk
 /// summary wording.
 pub(super) fn class(artifact_type: &str, summary: &str) -> &'static str {
-    if summary.contains("folder grant") || summary.contains("grant access to") {
+    if summary.contains("folder grant")
+        || summary.contains("grant access to")
+        || summary.contains("The folder is outside the workspace")
+    {
         return "folder_grant";
+    }
+    if summary.contains("file mutation can execute") {
+        return PROTECTED;
     }
     match family(artifact_type, summary) {
         "secret_name_screen" | "persistence" | "file_tool_review" => PROTECTED,
         "package_policy" | "sandbox_cannot_run" => "held_crossing",
         "unreviewed_mcp_tool" => "user_rule",
+        "unproven_command" => "defect",
+        // A review the installed policy's own setting or rule raised.
+        _ if summary.contains("under the installed policy's") => "user_rule",
         _ => "defect",
     }
 }
@@ -87,6 +97,41 @@ mod tests {
                 "Matched the policy's unreviewed MCP tool rule."
             ),
             "user_rule"
+        );
+        assert_eq!(
+            class(
+                "file_read_request",
+                "A sandboxed command named a folder and then failed. The folder is outside the workspace, so sandboxed commands cannot read it yet."
+            ),
+            "folder_grant"
+        );
+        assert_eq!(
+            class(
+                "tool_call",
+                "HOL Guard requires review before this file mutation can execute."
+            ),
+            "protected_object_stop"
+        );
+        assert_eq!(
+            class(
+                "tool_call",
+                "HOL Guard requires review under the installed policy's subprocess setting."
+            ),
+            "user_rule"
+        );
+        assert_eq!(
+            class(
+                "tool_call",
+                "HOL Guard requires review under the installed policy's rule for this artifact."
+            ),
+            "user_rule"
+        );
+        assert_eq!(
+            class(
+                "tool_call",
+                "this command chains 3 steps under the installed policy's subprocess setting"
+            ),
+            "defect"
         );
         assert_eq!(class("tool_call", "this command chains 3 steps"), "defect");
         assert_eq!(class("tool_call", "anything else"), "defect");

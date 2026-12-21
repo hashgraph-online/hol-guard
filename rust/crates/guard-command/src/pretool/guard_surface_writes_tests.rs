@@ -62,6 +62,8 @@ const UNTOUCHED: &[&str] = &[
     "cp notes/settings.toml notes/hol-guard-notes.md",
     "cp notes/settings.toml scripts/hol-guard",
     "sed -i s/hol-guard/guard/ notes/settings.toml",
+    "sed -i -e s/.hol-guard/.guard/g notes/settings.toml",
+    "printf %s '>~/.hol-guard/config.toml'",
     "rm notes/old-settings.toml 2>/dev/null",
     "touch notes/a.md && ls ~/.hol-guard",
 ];
@@ -90,10 +92,10 @@ fn a_write_into_the_active_guard_home_is_a_block_wherever_it_lives() {
     let home = guard_home("custom", true);
     let target = home.join("approvals.json");
     for command in [
-        format!("cp notes/settings.toml {}", target.display()),
-        format!("tee {} < notes/settings.toml", target.display()),
+        format!("cp notes/settings.toml '{}'", target.display()),
+        format!("tee '{}' < notes/settings.toml", target.display()),
         format!(
-            "cp notes/settings.toml {}/../{}/x",
+            "cp notes/settings.toml '{}/../{}/x'",
             home.display(),
             home.file_name().unwrap().to_string_lossy()
         ),
@@ -124,6 +126,66 @@ fn git_and_the_interpreters_keep_their_review_of_guard_state() {
     ] {
         let result = decide(command, &ws, &home);
         assert_ne!(result.reason_code, REASON_CODE, "{command}");
-        assert_ne!(result.minimum_action, "block", "{command}");
+        assert_eq!(result.minimum_action, "review", "{command}");
     }
+}
+
+#[test]
+fn a_shell_inside_the_guard_home_is_exempt_only_for_relative_writes() {
+    let home = guard_home("inside", true);
+    let target = home.join("approvals.json");
+    let absolute = decide(
+        &format!("cp notes/settings.toml '{}'", target.display()),
+        &home,
+        &home,
+    );
+    assert_eq!(absolute.minimum_action, "block");
+    assert_eq!(absolute.reason_code, REASON_CODE);
+    let relative = decide("touch approvals.json", &home, &home);
+    assert_ne!(relative.reason_code, REASON_CODE);
+}
+
+#[test]
+fn a_relative_write_after_a_cd_into_the_guard_home_is_a_block() {
+    let ws = workspace("guard-surface-cd", true);
+    let home = guard_home("after-cd", true);
+    let result = decide(
+        &format!("cd '{}' && touch probe", home.display()),
+        &ws,
+        &home,
+    );
+    assert_eq!(result.minimum_action, "block");
+    assert_eq!(result.reason_code, REASON_CODE);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_write_through_a_link_into_the_guard_home_is_a_block() {
+    let ws = workspace("guard-surface-link", true);
+    let home = guard_home("linked", true);
+    let made = decide(
+        &format!(
+            "ln -s '{}' alias && touch alias/approvals.json",
+            home.display()
+        ),
+        &ws,
+        &home,
+    );
+    assert_eq!(made.minimum_action, "block");
+    assert_eq!(made.reason_code, REASON_CODE);
+    // A link that was already there is resolved, including before a `..`.
+    let sub = home.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::os::unix::fs::symlink(&sub, ws.join("existing-alias")).unwrap();
+    let before_dots = decide("cp notes/settings.toml existing-alias/../probe", &ws, &home);
+    assert_eq!(before_dots.minimum_action, "block");
+    assert_eq!(before_dots.reason_code, REASON_CODE);
+}
+
+#[test]
+fn a_link_to_a_workspace_folder_is_not_a_guard_write() {
+    let ws = workspace("guard-surface-plain-link", true);
+    let home = guard_home("plain-link", true);
+    let result = decide("ln -s notes alias && touch alias/a.md", &ws, &home);
+    assert_ne!(result.reason_code, REASON_CODE);
 }

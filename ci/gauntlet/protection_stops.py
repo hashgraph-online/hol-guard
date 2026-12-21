@@ -176,7 +176,12 @@ def render_markdown(registry: Mapping[str, Any]) -> str:
         "| --- | --- | --- | --- | --- | --- |",
     ]
     for case_id, row in cases.items():
-        twin = f"`{row['twin']}`" if row.get("twin") else ("is a twin" if row.get("is_twin") else "see the stop")
+        if row.get("twin"):
+            twin = f"`{row['twin']}`"
+        elif row.get("is_twin"):
+            twin = "is a twin"
+        else:
+            twin = "see the stop"
         cells = [f"`{case_id}`", f"`{row['stop']}`", _cell(row["object"]), row["fires_on"], row["label"], twin]
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"

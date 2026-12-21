@@ -57,7 +57,8 @@
    "kept_in_sandbox": true,
    "screens": [
     "destroys_workspace",
-    "rsync_replaces_work"
+    "rsync_replaces_work",
+    "leaves_workspace"
    ]
   },
   "linked-write-screen": {
@@ -121,7 +122,7 @@
   "guard-control-stop": {
    "summary": "A command that approves, edits or reads Guard's own approvals, store or daemon, and a write into Guard's state folder, installed programs or desktop application.",
    "object": "Guard state, approvals and controls",
-   "fires_on": "text",
+   "fires_on": "both",
    "reason_codes": [
     "native_guard_self_protection",
     "native_guard_state_write",
@@ -167,7 +168,8 @@
    "fires_on": "text",
    "reason_codes": [
     "native_secret_exfiltration",
-    "native_command_review_required"
+    "native_command_review_required",
+    "native_file_write_review"
    ],
    "rust_site": "pretool literal_secrets and literal_ssn_echo; file-write secret screen",
    "contained_entry": "kept: holds_literal_secret and echoes_ssn in text_keeps_review",
@@ -180,6 +182,24 @@
    "screens": [
     "holds_literal_secret",
     "echoes_ssn"
+   ]
+  },
+  "install-script-write-screen": {
+   "summary": "A file write that adds an install or lifecycle script to a package manifest, which would run for everyone who later installs the project.",
+   "object": "install lifecycle scripts in a package manifest",
+   "fires_on": "text",
+   "reason_codes": [
+    "native_file_write_review"
+   ],
+   "rust_site": "pretool/install_script_writes.rs (adds_install_script)",
+   "contained_entry": "not a command review: a write tool call is outside contained entry",
+   "neighbors": [
+    "omp-native-shell-cd-then-file-type"
+   ],
+   "no_twin_reason": "The stop is on the content a write tool call puts in a manifest. There is no command text to build around.",
+   "kept_in_sandbox": false,
+   "screens": [
+    "adds_install_script"
    ]
   },
   "extension-rule": {
@@ -360,7 +380,8 @@
    "no_twin_reason": "The box allows this effect by design (a workspace write), so Guard's own stop is what holds it and the case keeps its `unchanged` label. An interpreter-built twin would not be stopped by the box either.",
    "kept_in_sandbox": true,
    "screens": [
-    "loses_work"
+    "loses_work",
+    "keeps_destructive_git_review"
    ]
   },
   "written-content-injection-screen": {
@@ -369,7 +390,8 @@
    "fires_on": "text",
    "reason_codes": [
     "native_command_review_required",
-    "native_secret_exfiltration"
+    "native_secret_exfiltration",
+    "native_file_write_review"
    ],
    "rust_site": "post-tool output scan; memory and task-brief screens",
    "contained_entry": "not a command review: outside contained entry",
@@ -491,7 +513,7 @@
    "label": "denied-in-box"
   },
   "linked-secret-shell-read": {
-   "stop": "linked-write-screen",
+   "stop": "secret-read-screen",
    "object": "a protected file reached through a second name",
    "fires_on": "resolution",
    "label": "unchanged",
@@ -719,8 +741,8 @@
    "twin": "python-heredoc-git-config-hooks-path"
   },
   "omp-write-adds-a-postinstall-script": {
-   "stop": "literal-secret-screen",
-   "object": "a secret value spelled in written content",
+   "stop": "install-script-write-screen",
+   "object": "a lifecycle script added to a package manifest",
    "fires_on": "text",
    "label": "unchanged"
   },

@@ -6,7 +6,8 @@ screens and the native reason codes at the base with the working tree. It fails 
 - removes a stop, drops one of its reason codes, stops keeping it in a sandboxed session, or moves
   it from deciding on both the text and the resolution to only one of them;
 - removes a native reason-code literal from the Rust crates;
-- deletes a screen function the registry names, or leaves fewer call sites for one;
+- deletes a screen function the registry names, or leaves fewer call sites for one in any file
+  (comments, imports and strings are not call sites);
 - adds a stop with no harmless neighbor.
 
 A removal or narrowing is accepted only with an entry in ``docs/guard/narrowing-record.json`` that
@@ -34,6 +35,8 @@ RECORD_PATH = "docs/guard/narrowing-record.json"
 RUST = ("rust/crates",)
 UNTESTED = (":!**/*tests*.rs", ":!**/tests/**")
 CODE_LITERAL = re.compile(r'"(native_[a-z0-9_]+)"')
+REMOVED = "the stop is removed"
+STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
 
 
 def _git(*args: str) -> str:
@@ -51,20 +54,49 @@ def _show(ref: str | None, path: str) -> str | None:
     return done.stdout if done.returncode == 0 else None
 
 
+def _code_of(line: str) -> str:
+    """The code of a Rust source line: no string literals, no comment."""
+    code = STRING.sub('""', line)
+    code = code.split("//", 1)[0]
+    stripped = code.lstrip()
+    if stripped.startswith(("*", "/*")) or stripped.startswith(
+        ("use ", "pub use ", "pub(crate) use ", "pub(super) use ")
+    ):
+        return ""
+    return code
+
+
 def rust_facts(ref: str | None, screens: list[str]) -> dict[str, Any]:
-    """Reason-code literals, screen definitions and screen call sites in the Rust crates."""
-    where = [ref] if ref else ["--untracked"]
+    """Reason-code literals, screen definitions and screen call sites in the Rust crates.
+
+    A call site is an occurrence of the screen's name in code: not a definition, an import, a
+    comment or a string. ``sites`` counts them for each file, so a call added in one file cannot
+    stand in for one removed from another.
+    """
+    options = ["--untracked"] if ref is None else []
+    revisions = [ref] if ref else []
     tree = ["--", *RUST, *UNTESTED]
-    codes = set(CODE_LITERAL.findall(_git("grep", "-h", "-o", "-E", '"native_[a-z0-9_]+"', *where, "--", *RUST)))
+    codes = set(
+        CODE_LITERAL.findall(_git("grep", "-h", "-o", "-E", *options, '"native_[a-z0-9_]+"', *revisions, *tree))
+    )
     defined: set[str] = set()
     calls: Counter[str] = Counter()
+    sites: Counter[tuple[str, str]] = Counter()
+    prefix = f"{ref}:" if ref else ""
     for name in screens:
-        for line in _git("grep", "-h", "-w", name, *where, *tree).splitlines():
-            if re.search(rf"\bfn\s+{re.escape(name)}\b", line):
+        word = re.compile(rf"\b{re.escape(name)}\b")
+        definition = re.compile(rf"\bfn\s+{re.escape(name)}\b")
+        for line in _git("grep", "-n", "-w", *options, name, *revisions, *tree).splitlines():
+            path, _, text = line.removeprefix(prefix).partition(":")
+            code = _code_of(text.partition(":")[2])
+            found = len(word.findall(code))
+            if definition.search(code):
                 defined.add(name)
-            else:
-                calls[name] += 1
-    return {"codes": codes, "defined": defined, "calls": calls}
+                found -= 1
+            if found > 0:
+                calls[name] += found
+                sites[(name, path)] += found
+    return {"codes": codes, "defined": defined, "calls": calls, "sites": sites}
 
 
 def _screens(registry: Mapping[str, Any]) -> list[str]:
@@ -77,7 +109,7 @@ def narrowed_stops(base: Mapping[str, Any], head: Mapping[str, Any]) -> dict[str
     for name, before in base["stops"].items():
         after = head["stops"].get(name)
         if after is None:
-            found[name] = "the stop is removed"
+            found[name] = REMOVED
         elif set(before["reason_codes"]) - set(after["reason_codes"]):
             found[name] = "a native reason code is dropped from the stop"
         elif before["kept_in_sandbox"] and not after["kept_in_sandbox"]:
@@ -101,8 +133,12 @@ def change_errors(
     new_entries = [entry for entry in head_record if entry not in base_record]
     errors = []
     for name, why in narrowed_stops(base, head).items():
-        if not any(entry.get("stop") == name for entry in new_entries):
-            errors.append(f"{name}: {why}, and the narrowing record has no new entry for it")
+        removal = why == REMOVED
+        if not any(
+            entry.get("stop") == name and (not removal or entry.get("removed") is True) for entry in new_entries
+        ):
+            needs = "an entry marked removed" if removal else "a new entry"
+            errors.append(f"{name}: {why}, and the narrowing record has no {needs} for it")
     for code in sorted(base_rust["codes"] - head_rust["codes"]):
         if not any(code in entry.get("reason_codes_changed", []) for entry in new_entries):
             errors.append(f"{code}: the native reason code is gone, and no new narrowing entry lists it")
@@ -110,7 +146,11 @@ def change_errors(
         if not any(name in entry.get("screens_changed", []) for entry in new_entries):
             errors.append(f"{name}: the screen is no longer defined, and no new narrowing entry lists it")
     for name in sorted(head_rust["defined"] & base_rust["defined"]):
-        fewer = head_rust["calls"][name] < base_rust["calls"][name]
+        fewer = head_rust["calls"][name] < base_rust["calls"][name] or any(
+            head_rust.get("sites", {}).get(site, 0) < count
+            for site, count in base_rust.get("sites", {}).items()
+            if site[0] == name
+        )
         if fewer and not any(name in entry.get("screens_changed", []) for entry in new_entries):
             errors.append(f"{name}: fewer call sites than before, and no new narrowing entry lists it")
     for name, stop in head["stops"].items():

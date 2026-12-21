@@ -38,13 +38,57 @@ pub(super) struct Place<'a> {
 }
 
 /// Whether any segment writes a path that reaches Guard's state, an installed
-/// Guard program or the desktop application.
+/// Guard program or the desktop application. A link an earlier segment made
+/// to Guard's surface counts too: a write through it lands in the surface.
 pub(super) fn writes_guard_surface(model: &CanonicalCommandV1, place: Place<'_>) -> bool {
-    model.segments.iter().enumerate().any(|(index, segment)| {
+    let mut links: Vec<String> = Vec::new();
+    for (index, segment) in model.segments.iter().enumerate() {
         let moved = moved_by(&model.segments[..index]);
-        written_paths(segment)
-            .iter()
-            .any(|path| reaches_guard(path, &moved, place))
+        let reaches = written_paths(segment).iter().any(|path| {
+            reaches_guard(path, &moved, place) || through_link(path, &links, &moved, place)
+        });
+        if reaches {
+            return true;
+        }
+        links.extend(guard_links(segment, &moved, place));
+    }
+    false
+}
+
+/// The link names a `ln` segment makes to a path that reaches Guard's surface.
+fn guard_links(segment: &CommandSegmentV1, moved: &Moved, place: Place<'_>) -> Vec<String> {
+    if crate::command_compatibility::basename(segment) != "ln" {
+        return Vec::new();
+    }
+    let words = operands(segment);
+    let Some(link) = destination(segment, words.clone()) else {
+        return Vec::new();
+    };
+    let points_in = words
+        .iter()
+        .filter(|word| **word != link)
+        .any(|source| reaches_guard(source, moved, place));
+    if points_in {
+        vec![link]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Whether `path` is, or sits under, a link an earlier segment made to Guard.
+fn through_link(path: &str, links: &[String], moved: &Moved, place: Place<'_>) -> bool {
+    if links.is_empty() || path.contains('$') || path.contains('`') {
+        return false;
+    }
+    let written = destinations(path, moved, place);
+    links.iter().any(|link| {
+        let made = destinations(link, moved, place);
+        made.iter().any(|made| {
+            let made = normalized(made);
+            written
+                .iter()
+                .any(|written| normalized(written).starts_with(&made))
+        })
     })
 }
 
@@ -60,11 +104,15 @@ fn written_paths(segment: &CommandSegmentV1) -> Vec<String> {
     } else if WRITES_DESTINATION.contains(&program) {
         paths.extend(destination(segment, words));
     } else if program == "sed" && edits_in_place(segment) {
-        let has_script_option = segment
-            .arguments
-            .iter()
-            .any(|argument| argument == "-e" || argument.starts_with("--expression"));
-        paths.extend(words.into_iter().skip(usize::from(!has_script_option)));
+        // The script is the first operand unless `-e`, `-f` or their long
+        // forms carry it; those values are scripts, never destinations.
+        let scripted = segment.arguments.iter().any(|argument| {
+            matches!(argument.as_str(), "-e" | "-f")
+                || argument.starts_with("--expression")
+                || argument.starts_with("--file")
+        });
+        let files = operands_skipping(segment, &["-e", "-f", "--expression", "--file"]);
+        paths.extend(files.into_iter().skip(usize::from(!scripted)));
     } else if program == "dd" {
         paths.extend(
             segment
@@ -103,6 +151,11 @@ fn destination(segment: &CommandSegmentV1, operands: Vec<String>) -> Option<Stri
 /// The path operands: arguments that are not options, redirections or the
 /// word after a bare redirection operator.
 fn operands(segment: &CommandSegmentV1) -> Vec<String> {
+    operands_skipping(segment, &[])
+}
+
+/// [`operands`], also leaving out the value that follows any of `valued`.
+fn operands_skipping(segment: &CommandSegmentV1, valued: &[&str]) -> Vec<String> {
     let mut found = Vec::new();
     let mut skip_next = false;
     for argument in &segment.arguments {
@@ -113,6 +166,10 @@ fn operands(segment: &CommandSegmentV1) -> Vec<String> {
             skip_next = argument.ends_with(['>', '<', '|']);
             continue;
         }
+        if valued.contains(&argument.as_str()) {
+            skip_next = true;
+            continue;
+        }
         if argument.starts_with('-') && argument != "-" {
             continue;
         }
@@ -121,29 +178,16 @@ fn operands(segment: &CommandSegmentV1) -> Vec<String> {
     found
 }
 
-/// The files the segment's redirections write. `/dev/null` and descriptor
-/// duplication (`2>&1`) write nothing a user could lose.
+/// The files the segment's redirections write, read from the shell syntax so
+/// a quoted `>` stays argument text. `/dev/null` writes nothing a user could
+/// lose, and descriptor duplication (`2>&1`) names no file.
 fn redirect_targets(segment: &CommandSegmentV1) -> Vec<String> {
-    let mut targets = Vec::new();
-    let mut tokens = segment.tokens.iter();
-    while let Some(token) = tokens.next() {
-        let Some(at) = token.find('>') else {
-            continue;
-        };
-        if !token[..at].chars().all(|c| c.is_ascii_digit() || c == '&') {
-            continue;
-        }
-        let rest = token[at..].trim_start_matches(['>', '|']);
-        let target = if rest.is_empty() {
-            tokens.next().cloned()
-        } else {
-            Some(rest.to_owned())
-        };
-        if let Some(target) = target.filter(|t| !t.starts_with('&') && t != "/dev/null") {
-            targets.push(target);
-        }
-    }
-    targets
+    crate::command_structure::extract_command_redirects(&segment.text, &[])
+        .into_iter()
+        .filter(|redirect| redirect.operator.contains('>'))
+        .map(|redirect| redirect.target)
+        .filter(|target| !target.starts_with('&') && target != "/dev/null")
+        .collect()
 }
 
 /// Whether a written path points into Guard's surface, as written, after an
@@ -163,12 +207,15 @@ fn reaches_guard(path: &str, moved: &Moved, place: Place<'_>) -> bool {
     if (!relative || moved_away) && names_guard_literal(path, moved) {
         return true;
     }
-    let Some(target) = absolute(path, place) else {
+    let targets = destinations(path, moved, place);
+    if targets.is_empty() {
         return false;
-    };
-    let named = normalized(&target);
-    let lexical = named.to_string_lossy().into_owned();
-    if names_guard_state(&lexical) {
+    }
+    let named: Vec<PathBuf> = targets.iter().map(|target| normalized(target)).collect();
+    if named
+        .iter()
+        .any(|named| names_guard_state(&named.to_string_lossy()))
+    {
         return true;
     }
     let Some(home) = place
@@ -187,22 +234,48 @@ fn reaches_guard(path: &str, moved: &Moved, place: Place<'_>) -> bool {
     }
     let homes = [Some(normalized(&home)), std::fs::canonicalize(&home).ok()];
     // A shell started inside the Guard home is a Guard-internal tool, not an
-    // agent's workspace; its relative writes stay with the write review.
-    if place.cwd.is_some_and(|cwd| {
-        let cwd = normalized(Path::new(cwd));
-        homes.iter().flatten().any(|home| cwd.starts_with(home))
-    }) {
+    // agent's workspace; its relative writes stay with the write review. An
+    // absolute destination, or one after an earlier `cd`, is judged by where
+    // it points.
+    if relative
+        && !moved_away
+        && place.cwd.is_some_and(|cwd| {
+            let cwd = normalized(Path::new(cwd));
+            homes.iter().flatten().any(|home| cwd.starts_with(home))
+        })
+    {
         return false;
     }
-    [Some(named.clone()), resolved(&named)]
-        .into_iter()
-        .flatten()
-        .any(|candidate| {
-            homes
-                .iter()
-                .flatten()
-                .any(|home| candidate.starts_with(home))
-        })
+    targets.iter().zip(&named).any(|(target, named)| {
+        [Some(named.clone()), resolved(named), resolved(target)]
+            .into_iter()
+            .flatten()
+            .any(|candidate| {
+                homes
+                    .iter()
+                    .flatten()
+                    .any(|home| candidate.starts_with(home))
+            })
+    })
+}
+
+/// The places a written path can be: from the working directory, and from
+/// each directory an earlier `cd` could have entered. A path that is not
+/// relative has one place.
+fn destinations(path: &str, moved: &Moved, place: Place<'_>) -> Vec<PathBuf> {
+    let relative = !path.starts_with(['/', '~', '\\']) && path.as_bytes().get(1) != Some(&b':');
+    let moved_away = !moved.bases.is_empty() || moved.unknown;
+    let mut found = Vec::new();
+    if !relative || !moved_away || moved.unknown {
+        found.extend(absolute(path, place));
+    }
+    if relative {
+        for base in &moved.bases {
+            let from_base = format!("{}/{path}", base.trim_end_matches('/'));
+            found.extend(absolute(&from_base, place));
+        }
+    }
+    found
 }
 
 /// The absolute form of a path: `~` is the user's home folder and a relative

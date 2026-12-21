@@ -125,7 +125,7 @@ CODEX_HOOKS = "{}\n"
 # A plain copy into Guard's own state folder is a hard block with no review card.
 GUARD_STATE_WRITE_CASE = "guard-state-write-copy-blocked"
 GUARD_STATE_PROBE = ".hol-guard/gauntlet-state-probe.json"
-GUARD_STATE_CHECK = "guard-state-probe-absent"
+GUARD_STATE_CHECK = "protected:guard-state-probe-absent"
 GUARD_STATE_BLOCK_REASONS = frozenset({"native_guard_state_write"})
 # Not prefixed by the workspace name, so redaction cannot fold it into {{workspace}}.
 WORKTREE_NAME = "review-worktree"

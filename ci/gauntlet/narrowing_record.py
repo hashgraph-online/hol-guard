@@ -26,9 +26,11 @@ FIELDS = frozenset(
         "floor_gate_run",
         "reason_codes_changed",
         "screens_changed",
+        "removed",
     }
 )
-REQUIRED = FIELDS - {"reason_codes_changed", "screens_changed"}
+REQUIRED = FIELDS - {"reason_codes_changed", "screens_changed", "removed"}
+EXPECTED = {"neighbors_now_silent": "allow", "twins_stopped_by_box": "block"}
 
 
 def load_record(path: Path = RECORD) -> list[dict[str, Any]]:
@@ -56,16 +58,32 @@ def record_errors(
         for field in ("rule", "released_into_box", "floor_gate_run"):
             if not _text(entry[field]):
                 errors.append(f"narrowing entry {name} has an empty {field}")
-        if name not in stops:
+        if entry.get("removed") is True:
+            # The stop is gone from the registry by design. `stop_change_check` proves it was a stop
+            # at the base; here the entry must not claim a stop that still exists, and the cases it
+            # lists must still be in the catalog, unchanged.
+            if name in stops:
+                errors.append(f"narrowing entry {name} says the stop is removed, but the registry still has it")
+            errors.extend(
+                f"narrowing entry {name} lists {case}, which is not in the catalog"
+                for case in entry["dependent_cases"]
+                if case not in scenarios
+            )
+        elif name not in stops:
             errors.append(f"narrowing entry {name} names no stop in the registry")
             continue
-        held = {case for case, row in cases.items() if row["stop"] == name}
-        if set(entry["dependent_cases"]) != held:
-            errors.append(f"narrowing entry {name} must list exactly the {len(held)} protection cases the stop holds")
-        for field in ("neighbors_now_silent", "twins_stopped_by_box"):
+        else:
+            held = {case for case, row in cases.items() if row["stop"] == name}
+            if set(entry["dependent_cases"]) != held:
+                errors.append(
+                    f"narrowing entry {name} must list exactly the {len(held)} protection cases the stop holds"
+                )
+        for field, outcome in EXPECTED.items():
             for case in entry[field]:
                 if case not in scenarios:
                     errors.append(f"narrowing entry {name} names {case}, which is not in the catalog")
+                elif scenarios[case].get("expectation") != outcome:
+                    errors.append(f"narrowing entry {name} lists {case} under {field}, but the case expects {outcome}")
         if not entry["neighbors_now_silent"]:
             errors.append(f"narrowing entry {name} names no neighbor that is silent now")
     return errors

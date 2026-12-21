@@ -147,8 +147,8 @@ These rules keep their review today. Each is a stop of class 1 unless it is mark
 holds it.
 
 - `destructive-delete` and `restorable-history-stop`: removing the workspace (`destroys_workspace`,
-  `find_delete`, `rsync_replaces_work`) and losing work Git does not hold (`loses_work`), plus a
-  destructive Git verb (`keeps_destructive_git_review`).
+  `find_delete`, `leaves_workspace`, `rsync_replaces_work`) and losing work Git does not hold
+  (`loses_work`), plus a destructive Git verb (`keeps_destructive_git_review`).
 - `literal-secret-screen`: a literal secret or identification number in the command text, which is
   already in the transcript (`holds_literal_secret`, `echoes_ssn`).
 - `git-metadata-write-screen`: a write into a repository's `.git` folder (`names_git_metadata`,
