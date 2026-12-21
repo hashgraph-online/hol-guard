@@ -1106,6 +1106,13 @@ fn heredoc_after_plain_commands(text: &str) -> bool {
 /// A command with its heredocs removed that moves no data, or only to
 /// literal paths.
 fn plain_after_heredocs(shell: &str) -> bool {
+    // A `>` inside double quotes is text the command receives, as in
+    // `ssh web-1 "cat > /tmp/app.py" <<'EOF'`, which writes the file on the
+    // remote host. Read as a local redirect, it blocked that upload outright
+    // with no approval left to give, while the single-quoted spelling
+    // reached review.
+    let inert = quoted_angles::with_quoted_angles_inert(shell);
+    let shell = inert.as_deref().unwrap_or(shell);
     !moves_data(&unquoted_literal(shell)) || literal_redirects_only(shell)
 }
 
@@ -2019,6 +2026,10 @@ mod export_settings;
 #[cfg(test)]
 #[path = "native_command_unmodeled_heredoc_lead_tests.rs"]
 mod heredoc_lead_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_heredoc_quoted_tests.rs"]
+mod heredoc_quoted_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_locate_read_tests.rs"]

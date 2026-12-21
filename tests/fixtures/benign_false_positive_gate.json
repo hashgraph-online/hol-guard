@@ -1175,6 +1175,20 @@
       "expect": "not_allow"
     },
     {
+      "id": "openssh-heredoc-double-quoted-remote-write",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ssh web-1 \"cat > /tmp/app.py\" <<'EOF'\nprint(1)\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
       "id": "codex-exit-status-binding",
       "fix_area": "shell",
       "harnesses": [
