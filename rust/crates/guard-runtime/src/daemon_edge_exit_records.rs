@@ -138,13 +138,7 @@ pub(super) fn drain_settled(reads: &NativeReads) {
 /// its still-serving hook intake permanently closed by this watcher.
 #[cfg(unix)]
 fn default_term_disposition() -> bool {
-    let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
-    // SAFETY: null new action queries the process disposition without mutation.
-    // The zeroed old-action storage remains valid even if the query fails.
-    unsafe {
-        libc::sigaction(libc::SIGTERM, std::ptr::null(), &mut action) == 0
-            && action.sa_sigaction == libc::SIG_DFL
-    }
+    guard_contained_process::termination_signal_is_default()
 }
 
 /// Records `exiting` with reason `signal_term` when SIGTERM arrives, then
@@ -257,18 +251,13 @@ mod tests {
     fn inherited_ignored_sigterm_keeps_intake_open() {
         const CHILD: &str = "HOL_GUARD_TEST_IGNORED_SIGTERM_CHILD";
         if std::env::var_os(CHILD).is_some() {
-            // This test runs in an isolated test process, never changing the
-            // signal disposition of the parent or other tests.
-            // SAFETY: this isolated process only changes its own disposition.
-            let previous = unsafe { libc::signal(libc::SIGTERM, libc::SIG_IGN) };
-            assert_ne!(previous, libc::SIG_ERR);
+            // The isolated child inherits an ignored SIGTERM from its
+            // launcher; the parent and other tests never change disposition.
             assert!(!default_term_disposition());
             let home = tempfile::tempdir().unwrap();
             let reads = Arc::new(NativeReads::new(None));
             record_termination(home.path().to_path_buf(), Arc::clone(&reads));
-            // SAFETY: this signal targets the isolated child test itself.
-            let sent = unsafe { libc::kill(libc::getpid(), libc::SIGTERM) };
-            assert_eq!(sent, 0);
+            nix::sys::signal::raise(nix::sys::signal::Signal::SIGTERM).unwrap();
             assert!(reads.begin_connection());
             reads.end_connection();
             assert!(!reads.intake_closed());
@@ -279,7 +268,9 @@ mod tests {
             "{}::inherited_ignored_sigterm_keeps_intake_open",
             module_path!().split_once("::").unwrap().1
         );
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
+        let output = std::process::Command::new("/bin/sh")
+            .args(["-c", "trap '' TERM; exec \"$@\"", "sigterm-fixture"])
+            .arg(std::env::current_exe().unwrap())
             .args(["--exact", &test, "--nocapture"])
             .env(CHILD, "1")
             .output()
