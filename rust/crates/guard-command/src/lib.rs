@@ -47,6 +47,7 @@ pub(crate) mod browser_launch_args;
 pub mod browser_lookalike;
 pub(crate) mod browser_loopback_quiet;
 pub mod browser_mcp_intent;
+mod browser_new_tab;
 pub mod browser_omp_eval_action;
 pub mod browser_page_origin;
 pub mod browser_provider_switches;
@@ -520,6 +521,7 @@ mod shell_secret_read_flow;
 mod shell_secret_read_glob;
 #[cfg(test)]
 mod shell_secret_read_glob_tests;
+mod shell_secret_read_links;
 #[cfg(test)]
 mod shell_secret_read_script_operand_tests;
 #[cfg(test)]
@@ -615,6 +617,7 @@ pub mod contained_execution;
 pub mod contained_expectation;
 mod contained_git;
 mod contained_inline_target;
+pub mod contained_stage_clock;
 
 /// Whether `argv` is a protected Git read the contained planner admits, for
 /// the `contained_path` fuzz target, which no operation reaches it through.

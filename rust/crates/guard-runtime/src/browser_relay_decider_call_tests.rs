@@ -25,6 +25,7 @@ fn in_flight(verb: BrowserVerbV1) -> CallLedger {
             verb,
             destination: None,
             origin: None,
+            arrived: Vec::new(),
         };
         open.open("1", scope, Instant::now());
         open.arm("1");

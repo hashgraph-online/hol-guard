@@ -88,6 +88,7 @@ fn a_url_bearing_command_is_decided_on_its_destination() {
                 .to_owned(),
             page_site: None,
             input_release: false,
+            error_page: false,
         }
     );
     let blank =

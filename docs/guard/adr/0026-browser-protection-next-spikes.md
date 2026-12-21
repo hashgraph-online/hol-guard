@@ -10,43 +10,62 @@ Question: can the DevTools relay pause a top-level document request, decide on i
 continue, with Playwright MCP and Chrome DevTools MCP as the driver, including a driver that also
 intercepts requests itself?
 
-Read in code:
+Decision: **go**, for browsers Guard starts. Guard opens a second DevTools connection of its own to
+that browser and pauses page loads there. The driver's connection is left alone.
 
-- The relay (`rust/crates/guard-browser-relay`) decides on commands the client sends
-  (`pump.rs`, `client_loop`). It never sends a command of its own to the browser and does not use
-  the `Fetch` domain. Pausing page loads is new relay behavior, not a setting.
-- Navigations a driver asks for are already decided as `Page.navigate` commands. What the relay
-  cannot see today is a load the page starts itself: a link the driver clicks, a form submit, a
-  script redirect.
+Measured on 2026-12-15 on one macOS host with headless Chrome 159.0.8154.59, Playwright MCP 0.0.86
+and Chrome DevTools MCP 1.14.0. The pause was driven by a small lab script, not by the Rust relay.
 
-Design constraint for the pause: `Fetch.enable` is per session, and a driver that routes requests
-(Playwright's `route`, a DevTools `Fetch.enable` of its own) sets its own patterns. In Chromium's
-source, each `Fetch.enable` on a session replaces the patterns set before it; the two sides do not
-share one pattern set. Because the relay forwards the driver's commands on the same session, a
-driver `Fetch.enable` would silently drop the relay's top-level `Document` pattern, and a relay
-`Fetch.enable` would drop the driver's. The relay must therefore own the session's pattern list:
-it adds its top-frame `resourceType: Document` pattern to every `Fetch.enable` the driver sends.
-It never forwards a driver `Fetch.disable`: Chromium removes the interceptor on disable, so a
-disable followed by a fresh enable would leave a gap in which a navigation starts unpaused. The
-relay instead sends a `Fetch.enable` carrying only its own pattern, which replaces the driver's
-patterns in one command, and answers the driver's `Fetch.disable` itself. A driver `Fetch.enable` that omits
-`patterns` means "every request", so the relay keeps that meaning by sending an explicit
-`urlPattern: "*"` entry next to its own pattern rather than narrowing the driver to documents.
+How the pause works:
 
-The relay sits between the browser and the driver, so it sees each `Fetch.requestPaused` event
-first. It decides every paused top-frame navigation before the driver can act on it, including one
-that a driver wildcard also matches. A denied navigation is failed by the relay and the event never
-reaches the driver. An allowed navigation that a driver pattern also matches is passed to the driver,
-which answers it as it would without Guard; an allowed navigation no driver pattern matches is
-continued by the relay. Every paused event that does not match the relay's pattern goes to the driver
-unchanged and unanswered by the relay.
+- Request interception belongs to the connection that asked for it. A driver that turns `Fetch` on or
+  off on its own session does not change Guard's, so the relay never merges pattern lists and never
+  rewrites a driver's `Fetch` commands. An earlier version of this section proposed sharing one
+  session and one pattern list; that is not needed.
+- Guard's connection sends `Target.setAutoAttach` with `waitForDebuggerOnStart` and `flatten`. Each new
+  tab starts halted. Guard sends `Fetch.enable` for `Document` requests on its session, then
+  `Runtime.runIfWaitingForDebugger`, so no load of that tab starts before the pause is in place.
+- Each top-level load arrives as `Fetch.requestPaused` with a `frameId` equal to the tab's target id.
+  Guard answers with `Fetch.continueRequest` or `Fetch.failRequest`. Frames inside a page have another
+  `frameId` and are continued. Each hop of a server redirect pauses again and names the request it
+  came from.
 
-Unverified: that the replace behavior holds on every browser release Guard supports. It was read
-in Chromium's main branch only; the bench below must confirm it per supported release.
+Loads that were paused, and that sent nothing to the other site when failed: a link click, a script
+move, a timed move, a meta refresh, each hop of a redirect chain, a cross-site form post, a
+`window.open` popup, a `target=_blank` link with and without an opener, a blank popup that moves
+later, and `Page.navigate`.
 
-Unverified: the latency numbers and the go or no-go. No bench has run. The PRD C2 relay gate stays
-blocked until a bench records the added time per page load with both drivers, with and without
-driver interception, on one host. BPN-T006 stays open.
+Both drivers kept working with loads paused, including Playwright with its own request blocking on. A
+step whose load was failed returned normally, and a direct navigation returned
+`net::ERR_BLOCKED_BY_CLIENT`.
+
+What a pause cannot do:
+
+- **`Target.createTarget` with an address loads before the pause is ready.** One request reached the
+  other site. Neither driver opens a tab that way: both open `about:blank` and then navigate. The
+  relay must refuse an address in that command on a browser Guard started.
+- Going back to a page Chrome kept in memory is not a request, and neither is a `data:` or `blob:`
+  move. None of them pauses.
+- A pause must not wait for a person. A load held for 12 seconds made Playwright's click fail at its
+  5 second limit, and the page still loaded afterwards. A load held for 3 seconds was fine with both
+  drivers. Guard therefore fails a load that needs a review at once and leaves the review open.
+- Pausing every load of a browser the person also uses would pause their own tabs. Attaching to such
+  a browser needs its own design, so the go does not cover it.
+
+Added time per page load, 60 loads with the pause and 60 without for each driver, alternated:
+
+| Driver | Added at p50 | Added at p95 | Median of the paired differences |
+| --- | --- | --- | --- |
+| Playwright MCP | -3.8 ms | -7.0 ms | -0.6 ms |
+| Playwright MCP with its own request blocking | +4.2 ms | -7.2 ms | +3.6 ms |
+| Chrome DevTools MCP | +11.1 ms | +4.1 ms | +7.0 ms |
+
+The host was busy during the run, so differences of a few milliseconds either way are noise. The
+result supports "no large cost", not an exact figure.
+
+Unverified: other Chrome releases and other platforms, a browser with a visible window, pages Chrome
+prerenders (the lab page asked for a prerender and saw neither a pause nor a request, which does not
+show that one was tried), and the time the Rust relay adds. The relay bench covers the last one.
 
 ## 2. Where a site-bound secret is swapped in (BPN-T007)
 

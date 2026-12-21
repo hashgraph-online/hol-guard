@@ -217,7 +217,7 @@ fn settled_for(subject: &McpToolPolicySubjectV1, home: &Path) -> Vec<String> {
         .expect("browser intent");
     let risks = vec![RISKS[0].to_owned()];
     let mut observed = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..6 {
         let ctx = Ctx {
             observations: &observed,
             lookup: None,
@@ -233,7 +233,8 @@ fn settled_for(subject: &McpToolPolicySubjectV1, home: &Path) -> Vec<String> {
                 let result = if crate::relay_session_handoff::is_need(&need) {
                     crate::relay_session_handoff::answer(Some(home), &need)
                 } else {
-                    answer(None, Some(home), &need)
+                    crate::browser_agent_site_grants::answer(None, Some(home), &need)
+                        .or_else(|| answer(None, Some(home), &need))
                 };
                 observed.push(McpToolPolicyObservationV1 {
                     need,

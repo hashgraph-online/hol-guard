@@ -223,6 +223,23 @@ impl CompiledNativeCommandControls {
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> Result<(NativeCommandObservationBatchV1, Option<&'static str>), &'static str> {
+        // Blank and comment lines before the first command run nothing, and no
+        // quote or heredoc can be open before it, so the command is the text
+        // after them. Kept, a leading `# note` line made a heredoc into
+        // `ssh web-1` fail evaluation outright: no rule matched, so a disabled
+        // permission for the remote login did not block it.
+        let source = &command.normalized_text;
+        let stripped = inner::without_leading_comments(source);
+        if stripped.len() < source.len() {
+            if let Ok(bare) = crate::parse_command(&crate::CommandModelRequestV1 {
+                command: stripped.to_owned(),
+                dialect: command.dialect.clone(),
+                transport: command.transport.clone(),
+                extraction_provenance: command.extraction_provenance.clone(),
+            }) {
+                return self.observe_command(&bare, deadline, context, environment);
+            }
+        }
         match self.program.observe_in_with_dispatch(
             command,
             &self.active_extensions,

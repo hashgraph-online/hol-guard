@@ -24,3 +24,17 @@ The suite gives X25519 key establishment, AES-128-GCM HPKE, SHA-256 HKDF, and Ed
 3. Removal invalidates the removed member at the next epoch.
 4. A broker row, log, webhook, admin projection, or A2A response contains no application plaintext.
 5. The provider and ciphersuite are pinned in the Rust lockfile and reviewed before the alpha artifact is built.
+
+## Checking local decisions
+
+Clusters → Audit shows the latest decisions across Clusters on this device. Expand a reference to compare the full value. A send approval authorizes an attempt. Check delivery separately. Accepting a request into a project does not authorize execution.
+
+For a verified context delivery, compare the sender’s `context_send` approval with the recipient’s `context_review` decision. Both use the same target digest. Decode the envelope ciphertext from unpadded base64url, compute SHA-256 and encode that digest as lowercase hex. Prefix the hex string with `hol-agent-network-audit-target|v1|`, then compute SHA-256 of the resulting ASCII bytes and encode as lowercase hex. No project path, text or review reason belongs in the receipt.
+
+To verify a snapshot, use a local dashboard session to request `GET /v1/agent-network/audit?proof=1`. Require a nonempty history, `recovery_required: false`, the exact proof schema `hol-cluster-audit/v1` and an independently pinned device public key. Treat missing proof or a key mismatch as unverified. Keep this device-wide record local.
+
+1. Preserve the response order, oldest first. Map each item to an array of five strings in order `[event_id, action, target_digest, outcome, at]`. Keep the original timestamp string.
+2. Serialize the array of rows as compact UTF-8 JSON. Prefix it with the ASCII bytes of `hol-cluster-audit/v1` and one zero byte.
+3. Decode `proof.public_key` and `proof.signature` as unpadded base64url. Compare the raw public key with the pinned key, then verify the Ed25519 signature over the prefixed bytes.
+
+The signature authenticates the ordered rows at export. It cannot prove freshness, completeness or who operated the device. At most 4,096 events are retained. Even recent decisions can be absent when a proposal lacks a verified source and the review omits the ciphertext digest. Existing histories may predate context receipts.

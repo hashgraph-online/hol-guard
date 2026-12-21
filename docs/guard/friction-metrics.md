@@ -46,6 +46,44 @@ hol-guard metrics --until 2026-12-13 --exclude-harness example-rig
   proxy for the common clients, so a client here is one that bypassed those settings. Clients come
   from a fixed list (`curl`, `git`, `node`, `python` and other common tools); every other program
   is `other`, so the report never names the user's own programs.
+- **Broker time per request** (`brokerRequests`): the time the egress broker itself spends on a
+  request, in microseconds, from the moment it holds the request head to the moment it is ready to
+  reach the destination. It covers sign-in, the lent-value scan, the route decision, the opening
+  audit record and, on a terminated route, the handshake's cryptography. Time spent waiting for the
+  box to send its next bytes, looking up and connecting to the destination, the container engine's
+  answer, and carrying bytes are the box's or the network's time and are not counted. Database
+  and container requests are timed the same way. A refused request, including one refused before
+  its route is chosen, is timed to its refusal; a connection that never named its session, and a
+  push the git outbox runs locally, are not timed. The broker writes the duration on the
+  connection's audit record as `setup_us`; the report reads only that duration, the record's time
+  and its route class, never a host, session or payload, and drops a row that is not a JSON object,
+  has no duration or names a route it does not know. It reads each log the way the broker's own
+  audit reader does. On Unix, a log that is missing, linked, not a regular file, shared or over the
+  broker's size cap reads as no records; on Windows, only a missing, non-regular or oversized log
+  does. A read that straddles a log rotation is repeated. The window's bounds keep their
+  microseconds. With `--db`
+  the report names a store that may come from another install, so the broker rows are left out
+  (`timedRequests` is 0) rather than read from the live install's log. It gives `timedRequests`, the nearest-rank `p50Us` and `p95Us`
+  overall and per route, and `p95WithinTarget` against the parent plan's 5,000 microsecond (5 ms) p95
+  target (`targetP95Us`). Whether a real install meets the target is answered by this row over real
+  use, which needs the broker's audit log from that machine; a build's tests prove the recording,
+  not the number. The report reads the broker's two retained audit logs, which hold the most recent
+  records, so a long window can reach past what they keep. Measurement only: no request's decision
+  depends on its timing.
+- **Stage timings** (`containedRuns.stageTimings`): each contained run records how long the steps
+  around its command took, one row per stage in the order a run reaches them. The report gives, per
+  stage, the finished runs that timed it, the intervals timed, and the p50 and p95 of a run's total
+  for that stage in microseconds. The stages are `decision` (the sink's ask of the user's rules),
+  `profile_preparation` (the plan, the compiled profile or mount list, the scratch directory, the
+  change journal and the broker session), `protected_name_search` (the search for protected files
+  that have a second name), `root_and_grant_checks`, `cache_seeding` (linking the shared tool caches
+  into the box), `spawn` (building the child and starting it), `sink_receipt` (the second receipt
+  taken after planning) and `teardown` (the copy back, the box marks, settling the change journal and
+  removing the scratch directory and overlay, on every exit). Read-only runs (an evaluation, a Git
+  inspection, a test runner) time the same stages they pass through. Stages are exclusive: a stage nested inside another is taken out of the outer one, so a run's stages never
+  add up to more than its wall time. Counts and durations only; a record holds no command, path or
+  payload. A run recorded before stages were timed, or one that never reported an exit, counts for
+  none. Measurement only: no stage changes a decision.
 - **Ask families:** unproven command, package policy, secret-name screen, file tool review,
   persistence, Git context, sandbox cannot run, unreviewed MCP tool, other. Families are matched on
   Guard's own review summary text, so they are good for proportions, not exact counts.

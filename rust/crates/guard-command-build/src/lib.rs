@@ -110,6 +110,8 @@ pub mod contained_runner;
 #[cfg(unix)]
 #[path = "../../guard-command/src/contained_session_tmp.rs"]
 pub mod contained_session_tmp;
+#[path = "../../guard-command/src/contained_stage_clock.rs"]
+pub mod contained_stage_clock;
 #[path = "../../guard-command/src/containment_compatibility.rs"]
 mod containment_compatibility;
 #[path = "../../guard-command/src/contributed_mcp_decision.rs"]
@@ -386,6 +388,8 @@ mod shell_model_limits;
 mod shell_plain_ansi_c;
 #[path = "../../guard-command/src/shell_secret_read_glob.rs"]
 mod shell_secret_read_glob;
+#[path = "../../guard-command/src/shell_secret_read_links.rs"]
+mod shell_secret_read_links;
 #[path = "../../guard-command/src/shell_secret_read_stdin_search.rs"]
 mod shell_secret_read_stdin_search;
 #[path = "../../guard-command/src/shell_secret_read_support.rs"]

@@ -351,7 +351,7 @@ test("manual relay codes clear immediately and never go to enrollment", async ({
     return route.fulfill({ status: 403, json: { error: "broker_authorization_failed" } });
   });
   await page.getByRole("button", { name: "Join a Cluster", exact: true }).click();
-  await page.getByText("Connect a relay for automatic membership updates").click();
+  await page.getByText("Set up automatic updates with a pairing code (optional)").click();
   const input = page.getByLabel("One-time relay pairing code");
   await expect(input).toHaveAttribute("type", "password");
   await input.fill(code);

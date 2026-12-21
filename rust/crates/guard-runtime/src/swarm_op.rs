@@ -10,6 +10,33 @@ mod tests;
 
 pub(crate) const FEATURE: &str = "swarm-v1";
 
+#[cfg(all(unix, feature = "agent_network_mls"))]
+pub(crate) fn desktop_launcher(harness: &str) -> Option<std::path::PathBuf> {
+    if !matches!(harness, "codex" | "claude-code") {
+        return None;
+    }
+    let home = nix::unistd::User::from_uid(nix::unistd::getuid())
+        .ok()??
+        .dir;
+    installed_launcher(&home, harness)
+}
+
+#[cfg(all(unix, feature = "agent_network_mls"))]
+fn installed_launcher(home: &std::path::Path, harness: &str) -> Option<std::path::PathBuf> {
+    let (binary, target) = match harness {
+        "codex" => ("codex", ".codex/packages/standalone/releases"),
+        "claude-code" => ("claude", ".local/share/claude/versions"),
+        _ => return None,
+    };
+    let candidate = home.join(".local/bin").join(binary);
+    let resolved = candidate.canonicalize().ok()?;
+    if !home.is_absolute() || !(resolved == candidate || resolved.starts_with(home.join(target))) {
+        return None;
+    }
+    crate::grok_executable_paths::security_error(&candidate, &resolved).ok()?;
+    Some(resolved)
+}
+
 #[cfg(feature = "agent_network_mls")]
 fn enrollment_ref(epoch: &str, agent: &guard_swarm::Agent) -> Option<String> {
     use guard_swarm::{AgentOrigin, AgentState};
@@ -182,13 +209,28 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
             }
             Input::Snapshot {} => {
                 let snapshot = swarm.service.snapshot().map_err(str::to_owned)?;
+                #[cfg(feature = "agent_network_mls")]
+                let enabled = crate::guard_config_load::agent_networks_enabled(home);
+                #[cfg(all(unix, feature = "agent_network_mls"))]
+                let snapshot = {
+                    let mut snapshot = snapshot;
+                    if enabled {
+                        for adapter in &mut snapshot.adapters {
+                            if !adapter.installed && desktop_launcher(&adapter.id).is_some() {
+                                adapter.installed = true;
+                                adapter.launch_supported = true;
+                                adapter.detail =
+                                    "Uses your installed app and its permissions.".into();
+                            }
+                        }
+                    }
+                    snapshot
+                };
                 let payload = json!({"snapshot": snapshot});
                 #[cfg(feature = "agent_network_mls")]
                 let mut payload = payload;
                 #[cfg(feature = "agent_network_mls")]
-                if crate::guard_config_load::network_alpha_eligible()
-                    && crate::guard_config_load::agent_networks_enabled(home)
-                {
+                if enabled {
                     for (i, agent) in snapshot.agents.iter().enumerate() {
                         if let Some(reference) = enrollment_ref(&snapshot.epoch, agent) {
                             payload["snapshot"]["agents"][i]["agent_ref"] = json!(reference);
@@ -222,7 +264,17 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
                 json!({"id":agent.id,"harness":agent.harness,"started":agent.started_at_ms})
             }
             Input::Launch { launch } => {
-                json!({"agent": swarm.service.launch(launch.clone()).map_err(str::to_owned)?})
+                #[cfg(all(unix, feature = "agent_network_mls"))]
+                let result = swarm
+                    .service
+                    .launch_with_fallback(launch.clone(), |harness| {
+                        crate::guard_config_load::agent_networks_enabled(home)
+                            .then(|| desktop_launcher(harness))
+                            .flatten()
+                    });
+                #[cfg(not(all(unix, feature = "agent_network_mls")))]
+                let result = swarm.service.launch(launch.clone());
+                json!({"agent": result.map_err(str::to_owned)?})
             }
             Input::Direct { request } => {
                 json!({"agent": swarm.service.action(request.clone()).map_err(str::to_owned)?})

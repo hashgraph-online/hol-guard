@@ -9,6 +9,7 @@ use std::path::Path;
 use rusqlite::{params, Connection, OpenFlags};
 use serde_json::Value;
 
+use super::stages::StageSummary;
 use super::Window;
 
 /// Per-harness counts inside the window.
@@ -86,6 +87,8 @@ pub(in crate::friction_metrics_cli) struct ContainedRuns {
     /// Nearest-rank duration percentiles, in milliseconds.
     pub(in crate::friction_metrics_cli) duration_p50_ms: Option<u64>,
     pub(in crate::friction_metrics_cli) duration_p95_ms: Option<u64>,
+    /// How long each stage around the command took, per stage.
+    pub(in crate::friction_metrics_cli) stages: Vec<StageSummary>,
     /// Captured denials summed over the finished runs, by operation class
     /// and by path class.
     pub(in crate::friction_metrics_cli) denials_by_operation: BTreeMap<String, u64>,
@@ -444,6 +447,7 @@ pub(in crate::friction_metrics_cli) fn contained_runs(
     durations.sort_unstable();
     runs.duration_p50_ms = percentile(&durations, 50);
     runs.duration_p95_ms = percentile(&durations, 95);
+    runs.stages = super::stages::summaries(connection, since, until)?;
     Ok(runs)
 }
 

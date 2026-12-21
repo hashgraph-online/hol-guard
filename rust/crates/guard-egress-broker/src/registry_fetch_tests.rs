@@ -186,3 +186,28 @@ fn only_the_https_port_gets_the_exchange() {
     assert!(exchange_at(&exchanges, &at(443)).is_some());
     assert!(exchange_at(&exchanges, &at(8443)).is_none());
 }
+
+#[test]
+fn a_lent_registry_artifact_sends_the_lent_authorization_and_none_of_the_box() {
+    let raw = "GET /npm/private/widgets/-/widgets-1.0.0.tgz HTTP/1.1\r\nHost: registry.example.test\r\nAuthorization: Bearer synthetic-box-placeholder\r\nCookie: session=synthetic\r\nRange: bytes=0-3\r\nAccept-Encoding: gzip\r\nUser-Agent: npm\r\n\r\n";
+    let head = parse_head(raw.as_bytes()).unwrap();
+    let out = lent_outgoing_head(
+        &head,
+        "registry.example.test",
+        true,
+        Some("Bearer synthetic-lent-value"),
+    );
+    let out = String::from_utf8(out.to_vec()).unwrap();
+    assert!(out.contains("Authorization: Bearer synthetic-lent-value\r\n"));
+    assert_eq!(out.matches("Authorization:").count(), 1);
+    assert!(!out.contains("synthetic-box-placeholder"));
+    assert!(!out.to_ascii_lowercase().contains("cookie"));
+    assert!(!out.to_ascii_lowercase().contains("range"));
+    assert!(out.contains("Accept-Encoding: identity\r\n") && !out.contains("gzip"));
+    assert!(out.contains("User-Agent: npm\r\n"));
+    // With nothing lent for the path, the box's credential still never leaves.
+    let bare = lent_outgoing_head(&head, "registry.example.test", true, None);
+    assert!(!String::from_utf8(bare.to_vec())
+        .unwrap()
+        .contains("Authorization:"));
+}
