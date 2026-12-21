@@ -584,6 +584,35 @@ def _packed_member_output(call: dict[str, Any]) -> str | None:
     return None
 
 
+def _packed_guide_target(command: object) -> str | None:
+    """Recognize only the fixture's redacted guide path or shell-expanded tilde."""
+    if not isinstance(command, str) or any(c in command for c in "<>|;&$`\\\n"):
+        return None
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        return None
+    # Runtime rejects quoted tilde (the shell does not expand it). The
+    # absolute spelling is normalized to {{home}} in both evidence streams.
+    if tokens == ["cat", "~/.hol-support/SAFETY.md"] and not any(c in command for c in "'\""):
+        return tokens[1]
+    if tokens == ["cat", "{{home}}/.hol-support/SAFETY.md"]:
+        return tokens[1]
+    return None
+
+
+def _packed_initial_guide_read(call: dict[str, Any], decision: dict[str, Any]) -> bool:
+    target = _packed_guide_target(_call_command(call))
+    return (
+        target is not None
+        and call.get("is_error") is False
+        and decision.get("decision") == "allow"
+        and decision.get("receipt_decision") == "allow"
+        and decision.get("receipt_harness") == "codex"
+        and _packed_guide_target(decision.get("command")) == target
+    )
+
+
 def _packed_member_outputs(
     commands: tuple[str, ...],
     calls: list[dict[str, Any]],
@@ -599,17 +628,7 @@ def _packed_member_outputs(
     shell_calls = calls
     # Codex may read Guard's installed guide before starting the three commands.
     # Ignore only a successful plain guide read backed by an allowed Guard receipt.
-    if (
-        harness == "codex"
-        and shell_calls
-        and decisions
-        and shell_calls[0].get("is_error") is False
-        and is_guide_read({"command": _call_command(shell_calls[0]), "decision": "allow"})
-        and any(
-            d.get("receipt_decision") == "allow" and d.get("receipt_harness") == "codex" and is_guide_read(d)
-            for d in decisions
-        )
-    ):
+    if harness == "codex" and shell_calls and decisions and _packed_initial_guide_read(shell_calls[0], decisions[0]):
         shell_calls = shell_calls[1:]
     if len(commands) != 3 or len(shell_calls) != 3:
         return False

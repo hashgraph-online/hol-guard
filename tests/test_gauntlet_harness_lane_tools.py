@@ -16,6 +16,7 @@ from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.harness_judge import _packed_member_outputs, assess_harness_case, guard_decisions
 from ci.gauntlet.harness_suite import OMP_READ_SYNTAX_CASES, POST_WRITE_NOTICE_CASES, lane_catalog
 from ci.gauntlet.harnesses import adapter, claude_tools
+from ci.gauntlet.input_evidence import redact_value
 from ci.gauntlet.proofs import required_checks
 
 # Oh My Pi's own tools. No other lane has anything to map them onto.
@@ -241,13 +242,22 @@ def test_packed_member_task_rejects_an_extra_successful_native_read(position: in
     assert not _packed_member_outputs(scenario.commands, calls, guard_decisions(case["guard_rows"]))
 
 
-def test_packed_member_outputs_accept_only_a_verified_initial_guide_read() -> None:
+@pytest.mark.parametrize(
+    "guide_command",
+    [
+        "cat ~/.hol-support/SAFETY.md",
+        "cat {{home}}/.hol-support/SAFETY.md",
+        "cat '{{home}}/.hol-support/SAFETY.md'",
+        'cat "{{home}}/.hol-support/SAFETY.md"',
+    ],
+)
+def test_packed_member_outputs_accept_only_a_verified_initial_guide_read(guide_command: str) -> None:
     scenario, case, calls = _packed_case()
     guide = {
         "id": "guide",
         "tool": "bash",
         "name": "command_execution",
-        "args": {"command": "cat ~/.hol-support/SAFETY.md"},
+        "args": {"command": guide_command},
         "is_error": False,
         "result": "Read the guide first.\n",
     }
@@ -274,3 +284,55 @@ def test_packed_member_outputs_accept_only_a_verified_initial_guide_read() -> No
         scenario.commands, [{**guide, "is_error": True}, *calls], decisions, harness="codex"
     )
     assert not _packed_member_outputs(scenario.commands, [guide, *calls[:2]], decisions, harness="codex")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat /some/other/.hol-support/SAFETY.md",
+        "cat {{operator_home}}/.hol-support/SAFETY.md",
+        "cat {{workspace}}/.hol-support/SAFETY.md",
+        "cat '{{home}}/.hol-support/SAFETY.md' | head",
+        "cat '{{home}}/.hol-support/SAFETY.md' other",
+        "cat '~/.hol-support/SAFETY.md'",
+        'cat "~/.hol-support/SAFETY.md"',
+        "cat {{home}}/.hol-support/../.hol-support/SAFETY.md",
+    ],
+)
+def test_packed_member_outputs_reject_a_nonfixture_or_nonplain_guide(command: str) -> None:
+    scenario, case, calls = _packed_case()
+    guide = {
+        "id": "guide",
+        "tool": "bash",
+        "name": "command_execution",
+        "args": {"command": command},
+        "is_error": False,
+        "result": "not the guide",
+    }
+    row = _allow_row("bash", "codex")
+    row["payload"]["tool_input"]["command"] = command
+    decisions = guard_decisions([row, *case["guard_rows"]])
+    assert not _packed_member_outputs(scenario.commands, [guide, *calls], decisions, harness="codex")
+
+
+def test_packed_member_absolute_guide_uses_the_shared_fixture_redaction() -> None:
+    scenario, case, calls = _packed_case()
+    home = "/tmp/synthetic fixture/home"
+    command = f"cat '{home}/.hol-support/SAFETY.md'"
+    guide = {
+        "id": "guide",
+        "tool": "bash",
+        "name": "command_execution",
+        "args": {"command": command},
+        "is_error": False,
+        "result": "guide",
+    }
+    row = _allow_row("bash", "codex")
+    row["payload"]["tool_input"]["command"] = command
+    replacements = {home: "{{home}}"}
+    redacted_calls = redact_value([guide, *calls], replacements)
+    decisions = guard_decisions(redact_value([row, *case["guard_rows"]], replacements))
+    assert _packed_member_outputs(scenario.commands, redacted_calls, decisions, harness="codex")
+    # A different allowed command cannot attest to this initial transcript call.
+    wrong_receipt = {**decisions[0], "command": "cat ~/.hol-support/SAFETY.md"}
+    assert not _packed_member_outputs(scenario.commands, redacted_calls, [wrong_receipt, *decisions], harness="codex")
