@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 from ..native_hook_decision import NativeHookDecisionError
 from ..native_hook_direct_route import native_or_daemon_edge, worker_evidence
-from ..native_hook_edge_envelope import completed_harness_response, pre_tool_handoff
+from ..native_hook_edge_envelope import completed_harness_response, handoff_steps, pre_tool_handoff
 from ..native_hook_render import (
     native_allowed_exact_command_block_response,
     native_recording_only_for_binding,
@@ -339,7 +339,8 @@ class HookWorkerNativeMixin:
                 return response, True
 
             route = pre_tool_handoff(edge, recording=recording_only, workspace=workspace, deadline=deadline)
-            if route is None:
+            steps = handoff_steps(route)
+            if not steps:
                 flush_final_receipt()
                 return (
                     _record_unavailable_native(
@@ -353,13 +354,13 @@ class HookWorkerNativeMixin:
                     ),
                     False,
                 )
-            if route == "custom_block":
+            if steps[0] == "custom_block":
                 # The decoder binds this stamp to the Rust rule. Older residents
                 # could decorate only the outer response with a staged note.
                 rule = cast("Mapping[str, dict[str, object]]", edge["local_cli_rule"])
                 block = completed_harness_response(rule["harness_response"], edge, deadline)
                 return finish(block, activity_recorded=recorded)
-            if route == "approval":
+            if steps[0] == "approval":
                 response = pause_native_pre_tool_for_approval(
                     self.store,
                     harness=native_harness,
@@ -381,7 +382,7 @@ class HookWorkerNativeMixin:
                 if delivery is not None:
                     delivery.reviewed_harness = native_harness
                 return finish(completed_harness_response(response, edge, deadline))
-            if route in ("exact", "exact_then_outage"):
+            if steps[0] == "exact":
                 edge_hint = edge.get("exact_command_block")
                 command_check = native_allowed_exact_command_block_response(
                     self.store,
@@ -415,7 +416,7 @@ class HookWorkerNativeMixin:
                     command_block = completed_harness_response(command_check.response, edge, deadline)
                     return finish(command_block)
             rendered = _edge_harness_response(edge)
-            if route in ("outage", "exact_then_outage"):
+            if steps[-1] != "rendered":
                 error = NativeHookDecisionError(_EDGE_REWRITE_UNAVAILABLE)
                 flush_final_receipt()
                 return _containment_outage(self, payload, native_harness, error, guard_home, deadline)

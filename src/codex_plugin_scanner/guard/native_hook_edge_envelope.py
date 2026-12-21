@@ -8,11 +8,11 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from .hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
+from .native_hook_availability import offline_availability
 
 _MAX_REQUEST_BYTES = 6 * 1024 * 1024
 QUEUE_FEATURE = "native-hook-queue-delivery-v1"
 HANDOFF_FEATURE = "native-hook-edge-handoff-v1"
-HANDOFF_ROUTES = ("custom_block", "approval", "exact", "exact_then_outage", "outage", "rendered")
 
 
 def _completion_fields(stamp: Mapping[str, object], deadline: float | None) -> dict[str, object]:
@@ -96,39 +96,47 @@ def queue_delivery(harness: str, stamp: object, deadline: float | None) -> tuple
     return channel, reserve / 1000
 
 
+def handoff_steps(route: object) -> tuple[str, ...]:
+    if not isinstance(route, str):
+        return ()
+    return tuple(offline_availability()["pre_tool"]["routes"].get(route, ()))
+
+
 def pre_tool_handoff(
     edge: Mapping[str, object], *, recording: bool, workspace: Path | None, deadline: float | None = None
 ) -> str | None:
     """Use the bundled projector for an older launcher without replaying the review."""
     route = edge.get("worker_handoff")
-    if route is None and deadline is not None and time.monotonic() >= deadline:
-        # Only an explicit older native recording-only stamp authorizes the
-        # already-rendered Watch response. Do not re-run the review on expiry.
-        if recording and edge.get("recording_only_response") is True and edge.get("local_cli_rule_blocked") is not True:
-            return "rendered"
-        return None
     if route is None:
+        plan = offline_availability()["pre_tool"]
+        now = time.monotonic()
+
+        def expired_route() -> str | None:
+            flags = [
+                recording is True,
+                edge.get("recording_only_response") is True,
+                edge.get("local_cli_rule_blocked") is True,
+            ]
+            return next((action for match, action in plan["expired"] if match == flags), None)
+
+        if deadline is not None and now >= deadline:
+            return expired_route()
         from .mdm.runtime_request import runtime_answer
 
-        stamps = (
-            "local_cli_rule_blocked",
-            "recording_only_response",
-            "requires_approval",
-            "exact_command_block",
-            "containment_route",
-            "containment_rewrite",
-        )
+        stamps = plan["stamps"]
         answer = runtime_answer(
             HANDOFF_FEATURE,
             "hook-edge-handoff",
             {"recording": recording, "workspace": workspace is not None, **{k: edge.get(k) for k in stamps}},
             output_limit=1024,
             timeout_seconds=1.0,
-            deadline=time.monotonic() + 1.0,
+            deadline=now + 1.0 if deadline is None else min(deadline, now + 1.0),
             allow_bundled_helper=True,
         )
+        if answer is None and deadline is not None and time.monotonic() >= deadline:
+            return expired_route()
         route = answer.get("worker_handoff") if answer else None
-    return route if isinstance(route, str) and route in HANDOFF_ROUTES else None
+    return route if isinstance(route, str) and handoff_steps(route) else None
 
 
 def _encode_hook_envelope(

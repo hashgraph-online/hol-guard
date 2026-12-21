@@ -18,6 +18,21 @@
     "reason_code": "native_review_queue_failed"
   },
   "offline_availability": {
+    "pre_tool": {
+      "stamps": [
+        "local_cli_rule_blocked", "recording_only_response", "requires_approval",
+        "exact_command_block", "containment_route", "containment_rewrite"
+      ],
+      "expired": [[[true, true, false], "rendered"]],
+      "routes": {
+        "custom_block": ["custom_block"],
+        "approval": ["approval"],
+        "exact": ["exact", "rendered"],
+        "exact_then_outage": ["exact", "outage"],
+        "outage": ["outage"],
+        "rendered": ["rendered"]
+      }
+    },
     "schema": "hol-guard.hook-offline-availability.v1",
     "event_fields": ["event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName"],
     "worker_routes": {

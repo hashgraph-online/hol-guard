@@ -113,7 +113,9 @@ The remaining production paths to verify and retire in this pull request are:
   that only a superseded Watch snapshot can keep recording after expiry.
   Rust selects custom blocks, Watch responses, approval, exact-command
   review and containment outages in `resident_hook_handoff.rs`. For older
-  launchers the bundled helper reads only the decision stamps. The worker
+  launchers the bundled helper reads only the decision stamps. Verify the
+  packaged Rust steps and expiry rules with the earlier launcher in the
+  same PR, including a helper timeout during a custom block. The worker
   still invokes the selected operation and delivers evidence through
   the routes Rust selects in `hook_review_admission_plan.rs`, and
   `hook_review/hook_native_review_approval.py` still sequences approval delivery.
