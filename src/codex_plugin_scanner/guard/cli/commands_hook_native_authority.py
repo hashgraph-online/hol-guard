@@ -31,6 +31,7 @@ from ..native_hook_direct import native_hook_direct
 from ..native_hook_edge_envelope import completed_harness_response
 from ..native_hook_render import (
     native_cli_hook_emit,
+    native_render_cli,
 )
 from ..native_payload_facts import CliAdmission, native_cli_hook_admission
 from ..resident_evidence_client import ResidentEvidenceClient
@@ -244,6 +245,22 @@ def try_native_hook_authority(
             event_name=event_name,
         )
         _log_worker_exception(error, harness=harness)
+        if worker is not None:
+            params = {"event_name": event_name}
+            if workspace is not None:
+                params["workspace"] = str(workspace)
+            with suppress(OSError, RuntimeError, TypeError, ValueError):
+                rendered = native_render_cli(
+                    "cli_worker_failure", harness, params, guard_home=guard_home, deadline=deadline
+                )
+                if (
+                    rendered
+                    and rendered[0] == "document"
+                    and isinstance(rendered[1], dict)
+                    and (deadline is None or time.monotonic() < deadline)
+                ):
+                    return rendered[1]
+        # Earlier residents deliver the envelope and destination separately.
         response = _unavailable_cli_response(
             harness,
             event_name,

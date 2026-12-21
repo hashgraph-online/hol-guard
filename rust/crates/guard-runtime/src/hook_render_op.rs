@@ -135,6 +135,11 @@ fn render(
             crate::hook_package_review_settlement::answer(harness, inputs),
         )));
     }
+    if request.kind == "cli_worker_failure" {
+        let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
+        let response = structured_outage::worker_failure(harness, params, store)?;
+        return Ok(cli_payload(CliOutcome::Document(response)));
+    }
     if request.kind == "structured_outage" {
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
         let event = params

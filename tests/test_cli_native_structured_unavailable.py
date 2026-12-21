@@ -68,6 +68,28 @@ class _OverlayWorker(HookWorkerNativeMixin):
         raise RuntimeError("injected native failure")
 
 
+@pytest.mark.usefixtures("native_hook_force")
+def test_worker_failure_delivers_one_native_response(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, _native_context_home: Path
+) -> None:
+    monkeypatch.setattr(authority, "native_hook_direct", lambda **_kwargs: None)
+    monkeypatch.setattr(authority, "ResidentEvidenceClient", lambda **_kwargs: None)
+    monkeypatch.setattr(authority, "HookWorker", lambda **_kwargs: _OverlayWorker())
+    monkeypatch.setattr(authority, "_unavailable_cli_response", lambda *a, **kw: pytest.fail("second render"))
+    response = authority.try_native_hook_authority(
+        payload={"hook_event_name": "PostToolUse"},
+        harness="pi",
+        home_dir=tmp_path,
+        guard_home=_native_context_home,
+        workspace=None,
+        store=GuardStore(_native_context_home),
+        event_name="PostToolUse",
+    )
+    assert response["decision"] == "allow"
+    assert response["reason_code"] == "native_hook_worker_exception"
+    assert response["structured_content_mediation"]["action"] == "withhold"
+
+
 def _emit_unavailable(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -87,6 +109,8 @@ def _emit_unavailable(
     monkeypatch.setattr(authority, "ResidentEvidenceClient", lambda **_kwargs: None)
     monkeypatch.setattr(authority, "HookWorker", lambda **_kwargs: _OverlayWorker())
     monkeypatch.setattr(hook_worker_unavailable, "native_render_cli", render_outage)
+    # An earlier resident only exposes the separate structured_outage operation.
+    monkeypatch.setattr(authority, "native_render_cli", lambda *a, **kw: None)
     context = HarnessContext(
         home_dir=tmp_path / "home",
         workspace_dir=tmp_path / "workspace",

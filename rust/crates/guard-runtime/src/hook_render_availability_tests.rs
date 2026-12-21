@@ -45,6 +45,34 @@ fn structured_outage_uses_the_native_renderer_with_an_unreadable_view() {
 }
 
 #[test]
+fn worker_failure_keeps_the_availability_floor_and_withholds_unverified_destinations() {
+    let mut req = request("cli_worker_failure");
+    req.harness = "omp".into();
+    for (event, decision, reason, withheld) in [
+        ("PostToolUse", "allow", "native_hook_worker_exception", true),
+        (
+            "UserPromptSubmit",
+            "block",
+            "native_prompt_unavailable",
+            false,
+        ),
+    ] {
+        req.cli = Some(json!({"event_name": event, "view": {}, "reason": "private detail"}));
+        let result = decode(evaluate_hook_render_request(&req).unwrap())
+            .payload
+            .unwrap();
+        let response = &result["response"];
+        assert_eq!(response["decision"], decision);
+        assert_eq!(response["reason_code"], reason);
+        assert_eq!(
+            response["structured_content_mediation"]["action"] == "withhold",
+            withheld
+        );
+        assert!(!response.to_string().contains("private detail"));
+    }
+}
+
+#[test]
 fn availability_response_uses_the_contract_envelope() {
     let mut req = request("availability_response");
     req.harness = "cursor".into();

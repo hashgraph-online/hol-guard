@@ -15,6 +15,31 @@ pub(super) fn workspace(params: &Map<String, Value>) -> Result<Option<&Path>, &'
         .transpose()
 }
 
+pub(super) fn worker_failure(
+    harness: &str,
+    params: &Map<String, Value>,
+    store: Option<&PolicySnapshotStore>,
+) -> Result<Map<String, Value>, &'static str> {
+    let event = params
+        .get("event_name")
+        .and_then(Value::as_str)
+        .ok_or("native_hook_render_invalid")?;
+    let mut response = guard_command::hook_responses::fail_closed::response(
+        harness,
+        event,
+        "HOL Guard could not complete the native hook decision safely.",
+        "native_hook_worker_exception",
+        None,
+    )
+    .map_err(|_| "native_hook_render_invalid")?;
+    // Without a binding or a workspace-aware config check, absence of a
+    // managed policy alone cannot clear the destination restriction.
+    let outage = unavailable_event(harness, event, store, workspace(params)?)
+        .unwrap_or_else(|| crate::hook_direct::pi::outage_overlay(harness, event, None));
+    response.extend(outage);
+    Ok(response)
+}
+
 pub(super) fn unavailable_event(
     harness: &str,
     event: &str,

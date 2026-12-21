@@ -98,6 +98,8 @@ Exercise mixed-version installations through the supported entry points. Cover t
 
 For a missing worker, the Rust renderer delivers one complete harness response, including any required structured content restriction. Keep the legacy overlay response for older callers. When an older resident supplies only an overlay, use the bundled renderer within the original deadline. A failed projection must preserve the fixed outage restriction.
 
+If a running CLI worker fails during review, Rust must render the verdict and destination restriction together without retrying the action or receiving exception text. Accept the response only within the review deadline. An unbound destination stays withheld unless the resident can verify the workspace configuration.
+
 For a separate legacy overlay, package the Rust delivery plan with the fixed replies. Only a timely empty projection with no unresolved configuration check can remove the offline restriction. A nonempty projection selects the fixed restriction and cannot change the underlying decision.
 
 Keep outage rendering read-only across runtime versions. If the selected resident omits the activity flag, obtain it from the verified bundled renderer for the same event and retain the resident's policy-bound response. Deliver activity through the native writer once so an unanswered rendering call can fall back without replaying evidence.
