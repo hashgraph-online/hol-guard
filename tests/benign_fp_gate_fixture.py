@@ -321,7 +321,7 @@ def build_fixture(root: Path) -> BenignFixture:
     # A scratch script outside the workspace and the data files a session hands it.
     _write(private_tmp / "data-check" / "check.py", "import sys\nprint(len(sys.argv), sys.stdin.read()[:20])\n")
     _write(private_tmp / "data-check" / "check.mjs", "console.log(process.argv.length);\n")
-    _write(private_tmp / "data-check" / "report.json", "{\"rows\": 2}\n")
+    _write(private_tmp / "data-check" / "report.json", '{"rows": 2}\n')
     _write(private_tmp / "data-check" / "rows.csv", "a,b\n1,2\n")
     _write(private_tmp / "data-check" / ".cache" / "report.json", "{}\n")
     _git(private_tmp / "scratch-repo", "init", "--quiet", "--initial-branch=main", home=home)
@@ -480,6 +480,8 @@ def build_fixture(root: Path) -> BenignFixture:
         user_tmp_worktree,
     )
     _write(fixture.scratch_script, "# Synthetic fixture\n")
+    for path, text in fixture.scratch_data_files().items():
+        _write(path, text)
     _write(fixture.scratch_copy, "export const reportWindow = 'report-window-marker';\n")
     _write(
         fixture.scratch_patch,

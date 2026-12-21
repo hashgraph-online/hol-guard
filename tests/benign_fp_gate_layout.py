@@ -90,6 +90,18 @@ class BenignFixture:
         self.scratch_copy.unlink(missing_ok=True)
         self.scratch_patch.unlink(missing_ok=True)
         self.scratch_script.unlink(missing_ok=True)
+        for path in self.scratch_data_files():
+            path.unlink(missing_ok=True)
+
+    def scratch_data_files(self) -> dict[Path, str]:
+        """A check script and its data file written straight in /tmp beside the scratch leaf."""
+        return {
+            Path(f"{self.scratch}-rows.json"): '{"rows": [1, 2, 3]}\n',
+            Path(f"{self.scratch}-count.py"): (
+                "import json, sys\nsource = open(sys.argv[1]) if len(sys.argv) > 1 else sys.stdin\n"
+                'print(len(json.load(source)["rows"]))\n'
+            ),
+        }
 
     @property
     def scratch_script(self) -> Path:

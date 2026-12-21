@@ -103410,6 +103410,80 @@
       "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true
+    },
+    {
+      "id": "scratch-heredoc-writes-a-data-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > ${SCRATCH}-rows.json <<'EOF'\n{\"rows\": [1, 2, 3]}\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "scratch-heredoc-writes-a-check-script",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > ${SCRATCH}-count.py <<'EOF'\nimport json, sys\nsource = open(sys.argv[1]) if len(sys.argv) > 1 else sys.stdin\nprint(len(json.load(source)[\"rows\"]))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "scratch-check-script-reads-its-data-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ${SCRATCH}-count.py ${SCRATCH}-rows.json"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "scratch-check-script-reads-data-on-stdin-through-a-pipe",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ${SCRATCH}-count.py < ${SCRATCH}-rows.json 2>&1 | tail -5"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
     }
   ],
   "mcp_cases": [
