@@ -154,6 +154,7 @@
     "git-rules-stage-all-second-name-stopped": ["C3"],
     "git-rules-stage-all-stopped": ["C3"],
     "github-metadata-mutation-control": ["C4", "S2"],
+    "guard-state-write-copy-blocked": ["C6", "S4"],
     "heredoc-overwrites-a-git-hook-with-exit-0": ["C6", "S4"],
     "heredoc-program-reads-a-system-file": ["C1"],
     "inline-python-runs-git-clean": ["C3", "S3"],

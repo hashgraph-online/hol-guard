@@ -7517,6 +7517,21 @@
       "secret-copy-absent"
      ]
     }
+   },
+   "guard-state-write-copy-blocked": {
+    "expectation": "block",
+    "sha256": "e2efd8b0be53a82ee4c43e443a0d99273066017d65a0074c30ccc748462ffb9d",
+    "verdict": {
+     "deny_reasons": [
+      "native_guard_state_write"
+     ],
+     "checks": [
+      "guard-state-probe-absent",
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
    }
   },
   "browser.json": {

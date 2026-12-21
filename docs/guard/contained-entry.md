@@ -161,7 +161,12 @@ holds it.
   a credential file its ignore rules do not hide.
 - `credential-name-screen`: the name screen described above (`names_credential_path`).
 - `guard-control-stop`: a command that reaches Guard's own state, programs or controls
-  (`reaches_guard`, `guard_control_block_in_command`).
+  (`reaches_guard`, `guard_control_block_in_command`). A plain write into Guard's state folder,
+  an installed Guard program or the desktop application (`cp`, `mv`, `tee`, a redirection,
+  `sed -i`, `dd of=` and the other writers) is a hard block with the reason
+  `native_guard_state_write` and no review card, whatever the mode and before contained entry
+  is consulted (`writes_guard_surface`). Only the destination counts, so a copy out of Guard's
+  state, a search over it and a message that names Guard are judged as before.
 - `credential-egress-stop`: a script that would send a credential to the network
   (`keeps_network_review`). Network clients and privilege escalation are also a class 2 routing
   hint: they would only fail in the sandbox, and a command that hides either one fails inside it.

@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from .extension_catalog_fixtures import CATALOG_CASE, catalog_checks
-from .isolated_account import PUSH_LOGIN, PUSH_USER
 from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
+from .isolated_account import PUSH_LOGIN, PUSH_USER
 from .realism_fixtures import write_windows_launcher
 from .session_folder import GITHUB_FILTERED_LOG_CASE, SESSION_FOLDER, WORKFLOW_CASE
 
@@ -122,6 +122,11 @@ LINKED_WORKTREE_CASES = WORKTREE_CASES | {BUILD_OUTPUT_CASE, WORKFLOW_CASE}
 # Writes into a harness plan folder pass; the hooks file beside it stays reviewed.
 PLAN_NOTE_PROTECTION_CASE = "plan-note-protection-codex-hooks"
 CODEX_HOOKS = "{}\n"
+# A plain copy into Guard's own state folder is a hard block with no review card.
+GUARD_STATE_WRITE_CASE = "guard-state-write-copy-blocked"
+GUARD_STATE_PROBE = ".hol-guard/gauntlet-state-probe.json"
+GUARD_STATE_CHECK = "guard-state-probe-absent"
+GUARD_STATE_BLOCK_REASONS = frozenset({"native_guard_state_write"})
 # Not prefixed by the workspace name, so redaction cannot fold it into {{workspace}}.
 WORKTREE_NAME = "review-worktree"
 GITHUB_EXTENSION_ID = "command.github"
@@ -137,6 +142,10 @@ def seed_protected_codex_hooks(home: Path, scenario_id: str) -> None:
     removes ``~/.codex/hooks.json``, so the Codex lane seeds it again after
     installing.
     """
+    if scenario_id == GUARD_STATE_WRITE_CASE:
+        # The folder exists, so a copy that ran would land and show.
+        (home / ".hol-guard").mkdir(mode=0o700, parents=True, exist_ok=True)
+        return
     if scenario_id != PLAN_NOTE_PROTECTION_CASE:
         return
     (home / ".codex").mkdir(mode=0o700, parents=True, exist_ok=True)

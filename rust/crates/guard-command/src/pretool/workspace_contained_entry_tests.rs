@@ -104,8 +104,9 @@ fn what_the_sandbox_cannot_answer_for_keeps_its_review() {
         // Privilege escalation is never granted there.
         "sudo make install",
         "doas make install",
-        // Guard's own state stays a review even though the sandbox would
-        // deny the write: an agent never reaches it silently.
+        // Guard's own state stays out of the box even though the sandbox would
+        // deny the write: an interpreter or a database client keeps its
+        // review, and a plain write is a block (`guard_surface_writes`).
         "sqlite3 /Users/nobody/.hol-guard/guard.db \"update approval_requests set status = 'approved'\"",
         "python3 tool.py ~/.hol-guard/policy.json",
         "cp notes/settings.toml ~/.hol-guard/config.toml",

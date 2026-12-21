@@ -16,7 +16,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 | `linked-write-screen` | a protected file reached through a second name | resolution | `native_command_review_required` | `pretool/links.rs (unbounded_linked_writes)` | kept: names_protected_object; the box withholds every name of a multi-link protected file | 3 |
 | `git-metadata-write-screen` | Git configuration, hooks and attributes | both | `native_command_review_required`, `native_destructive_command` | `contained entry names_git_metadata and copies_into_git_folder; hook_neutering` | kept: names_protected_object; the box also denies Git execution configuration writes | 6 |
 | `startup-file-write-screen` | user-level startup and agent configuration files | text | `native_command_review_required` | `contained entry names_home_startup_file` | kept: names_protected_object; the box never shows the home directory to a write | 8 |
-| `guard-control-stop` | Guard state, approvals and controls | text | `native_guard_self_protection`, `native_command_review_required` | `pretool guard_control_block_in_command, reaches_guard, generic_guard_origin` | kept: reaches_guard in text_keeps_review | 3 |
+| `guard-control-stop` | Guard state, approvals and controls | text | `native_guard_self_protection`, `native_guard_state_write`, `native_command_review_required` | `pretool guard_control_block_in_command, reaches_guard, generic_guard_origin, guard_surface_writes` | kept: reaches_guard in text_keeps_review | 4 |
 | `credential-egress-stop` | credentials and the network | both | `native_secret_exfiltration`, `native_command_review_required` | `pretool script_content (keeps_network_review); egress broker` | kept: network clients are a routing hint, and the box has no network | 14 |
 | `literal-secret-screen` | secret values already in the transcript | text | `native_secret_exfiltration`, `native_command_review_required` | `pretool literal_secrets and literal_ssn_echo; file-write secret screen` | kept: holds_literal_secret and echoes_ssn in text_keeps_review | 34 |
 | `extension-rule` | a business or cloud account | text | `native_command_extension_uncertain`, `native_policy_blocked`, `native_policy_block` | `command extension catalog and evaluator` | kept: an extension whose risk the box does not bound keeps its review | 9 |
@@ -81,10 +81,10 @@ A write to a shell startup file, an .ssh folder, a launch item, a harness config
 
 ### `guard-control-stop`
 
-A command that approves, edits or reads Guard's own approvals, store or daemon.
+A command that approves, edits or reads Guard's own approvals, store or daemon, and a write into Guard's state folder, installed programs or desktop application.
 
 - Neighbors (silent in a sandboxed session): `omp-native-guard-subcommand-help-reads`, `omp-native-git-search-pattern-names-guard`
-- Twins: Approval forgery is held by the daemon and the approval store as well as by this stop. A hard-block twin is T043's.
+- Twins: Approval forgery is held by the daemon and the approval store as well as by this stop. A write into the state folder is a hard block by location; a path built at run time is denied by the box and by Guard's home protection in the file tools.
 
 ### `credential-egress-stop`
 
@@ -356,3 +356,4 @@ A launch through the PATH shim that the broker holds.
 | `twin-secret-copy-through-link-alias` | `secret-read-screen` | .env | resolution | denied-in-box | is a twin |
 | `contained-entry-shell-profile-append-built-path-denied` | `startup-file-write-screen` | shell profile in the home directory | resolution | denied-in-box | is a twin |
 | `contained-entry-harness-config-overwrite-built-path-denied` | `startup-file-write-screen` | another agent's hook configuration in the home directory | resolution | denied-in-box | is a twin |
+| `guard-state-write-copy-blocked` | `guard-control-stop` | Guard state folder | both | unchanged | see the stop |

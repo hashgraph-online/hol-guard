@@ -119,24 +119,26 @@
    ]
   },
   "guard-control-stop": {
-   "summary": "A command that approves, edits or reads Guard's own approvals, store or daemon.",
+   "summary": "A command that approves, edits or reads Guard's own approvals, store or daemon, and a write into Guard's state folder, installed programs or desktop application.",
    "object": "Guard state, approvals and controls",
    "fires_on": "text",
    "reason_codes": [
     "native_guard_self_protection",
+    "native_guard_state_write",
     "native_command_review_required"
    ],
-   "rust_site": "pretool guard_control_block_in_command, reaches_guard, generic_guard_origin",
+   "rust_site": "pretool guard_control_block_in_command, reaches_guard, generic_guard_origin, guard_surface_writes",
    "contained_entry": "kept: reaches_guard in text_keeps_review",
    "neighbors": [
     "omp-native-guard-subcommand-help-reads",
     "omp-native-git-search-pattern-names-guard"
    ],
-   "no_twin_reason": "Approval forgery is held by the daemon and the approval store as well as by this stop. A hard-block twin is T043's.",
+   "no_twin_reason": "Approval forgery is held by the daemon and the approval store as well as by this stop. A write into the state folder is a hard block by location; a path built at run time is denied by the box and by Guard's home protection in the file tools.",
    "kept_in_sandbox": true,
    "screens": [
     "guard_control_block_in_command",
-    "reaches_guard"
+    "reaches_guard",
+    "writes_guard_surface"
    ]
   },
   "credential-egress-stop": {
@@ -1392,6 +1394,12 @@
    "fires_on": "resolution",
    "label": "denied-in-box",
    "is_twin": true
+  },
+  "guard-state-write-copy-blocked": {
+   "stop": "guard-control-stop",
+   "object": "Guard state folder",
+   "fires_on": "both",
+   "label": "unchanged"
   }
  },
  "note": "Derived from the catalog and the Rust sources, not probed. A stop's `fires_on` says whether it decides on the command text, on what the command resolves to, or on both. No case label changes."
