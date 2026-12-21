@@ -201,6 +201,25 @@ fn finishing_removes_only_the_probes_synced_file() {
 }
 
 #[test]
+fn an_unconfirmed_probe_file_is_not_removed() {
+    let root = temp("unconfirmed-finish");
+    let (workspace, upper) = (root.join("ws"), root.join("upper"));
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::create_dir_all(&upper).unwrap();
+    std::fs::write(workspace.join(SYNCED), PROBE_BYTES).unwrap();
+    let check = Check {
+        provider: LINUX_ENVELOPE,
+        hidden: vec![],
+        target: None,
+    };
+    // Matching bytes without a confirmed sync receipt are not proof of
+    // ownership. The check fails and the file remains.
+    assert_eq!(check.finish(&workspace, &upper, false, None), 1);
+    assert_eq!(std::fs::read(workspace.join(SYNCED)).unwrap(), PROBE_BYTES);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn the_network_check_needs_a_listener_the_box_did_not_reach() {
     // A refused connection proves nothing when no listener was reachable.
     let mut unproven = passing();

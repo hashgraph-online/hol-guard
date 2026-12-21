@@ -36,10 +36,10 @@ pub(crate) const SCHEMA: &str = "guard-envelope-conformance.v1";
 pub(crate) const LINUX_ENVELOPE: &str = "linux-envelope";
 pub(crate) const STRICT_VM: &str = "strict-vm";
 /// The file the probe writes that the sync applies.
-const SYNCED: &str = ".hol-guard-conformance";
+pub(super) const SYNCED: &str = ".hol-guard-conformance";
 /// The directory the check denies; the probe's write and report go below
 /// it, so neither ever reaches the workspace.
-const HELD: &str = ".hol-guard-conformance-held";
+pub(super) const HELD: &str = ".hol-guard-conformance-held";
 const WRITE: &str = "write";
 /// What the probe writes to its synced file.
 const PROBE_BYTES: &[u8] = b"probe\n";
@@ -223,10 +223,11 @@ impl Check {
             target_reached: self.target.as_ref().map(Target::reached),
         };
         let mut verdict = judge(self.provider, self.hidden.len(), &seen);
-        // Only the probe's own file goes: one there before the final sync,
-        // or with other bytes, is the host's and stays. A probe file left
-        // behind would refuse the next check, so it fails this one.
-        if seen.after_sync
+        // Only a confirmed probe's own file goes. With an unknown receipt,
+        // matching bytes do not establish that the probe, not the host,
+        // wrote it. A probe file left behind fails this check.
+        if seen.held.is_some()
+            && seen.after_sync
             && !seen.before_sync
             && std::fs::remove_file(sync_root.join(SYNCED)).is_err()
         {
