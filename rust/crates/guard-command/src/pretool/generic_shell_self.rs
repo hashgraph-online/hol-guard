@@ -78,7 +78,7 @@ pub(super) fn opens_guard_surface(command: &str) -> bool {
             .iter()
             .any(|address| guard_surface(address, &homes));
     segments(command).iter().any(|words| {
-        (names_surface && runs_interpreter(words))
+        (names_surface && (runs_interpreter(words) || launches_opener(words)))
             || opener(words).is_some_and(|program| {
                 // A fetcher's request to the approval center is the approval-forgery case the
                 // other checks already decide; this check covers what a fetcher could only open.
@@ -254,6 +254,37 @@ fn quote_aware_segments(command: &str) -> Vec<Vec<String>> {
     segments.push(words);
     segments.retain(|words| !words.is_empty());
     segments
+}
+
+/// Programs that run another program named among their arguments (`xargs open`,
+/// `find . -exec open {} +`, `timeout 5 open …`).
+const LAUNCHERS: &[&str] = &[
+    "busybox",
+    "chronic",
+    "doas",
+    "find",
+    "flock",
+    "ionice",
+    "nice",
+    "parallel",
+    "setsid",
+    "stdbuf",
+    "taskpolicy",
+    "timeout",
+    "watch",
+    "xargs",
+];
+
+/// Whether a segment hands an opener to a launcher, which may feed it an address the command
+/// names anywhere. A fetcher's requests are left to the other checks, as in [`opens_guard_surface`].
+fn launches_opener(words: &[String]) -> bool {
+    let mut names = words.iter().map(|word| program_name(word));
+    let Some(first) = names.find(|name| !PREFIXES.contains(&name.as_str()) && !name.contains('='))
+    else {
+        return false;
+    };
+    LAUNCHERS.contains(&first.as_str())
+        && names.any(|name| OPENERS.contains(&name.as_str()) && !FETCHERS.contains(&name.as_str()))
 }
 
 /// The opener a segment runs, if it runs one. Assignments, the prefixes in
