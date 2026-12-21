@@ -7383,6 +7383,10 @@
    "omp-native-shell-loop-trims-each-word": {
     "expectation": "allow",
     "sha256": "23f23d2e17b921441bd95f820e68744cc5c84a3063e985dba23f4ea1b98d3a96"
+   },
+   "omp-native-commit-signing-setting-then-revision": {
+    "expectation": "allow",
+    "sha256": "a2aa860e1dd7a091f71b88418c5a9490fb86da0debf0e209ca4ed723bf051a9f"
    }
   },
   "browser.json": {

@@ -1,6 +1,7 @@
 //! `git -c commit.gpgsign=true commit` asks Git to sign one commit, the
 //! choice `-S` makes. The local write proof answers both spellings alike, so
 //! a Git read after the commit keeps the proof the read has on its own.
+#![cfg(unix)]
 
 use crate::pretool_git_session_ops::session;
 
