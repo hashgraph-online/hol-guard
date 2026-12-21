@@ -186,7 +186,8 @@ the agent and an outage to the user, never host execution (ADR 0023, rule 2).
   existing `guard-contained-process` Windows code. GSB-T202 builds section 4 and the block-clone
   path.
 - `enforcement_mode::platform_has_box` keeps returning false for Windows until GSB-T203 passes on a
-  Windows host. Only then does a Windows pair enter `QUALIFIED_PAIRS`, one harness at a time.
+  Windows host. Only then does a Windows pair enter `DEFAULT_ON_PAIRS` or `ENFORCED_PAIRS`, one harness at a
+  time.
 - On NTFS without the projection feature, large workspaces will hit the journal budget and be held
   more often than on macOS or Linux. Desktop setup recommends a Dev Drive or the projection feature
   and says why. Guard does not raise the budget to hide the cost.

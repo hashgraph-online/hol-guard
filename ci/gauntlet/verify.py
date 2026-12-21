@@ -12,7 +12,14 @@ from typing import Any
 
 from .case_retry import WORKER_DEATH_FIELDS, worker_death_assessment
 from .case_retry import retryable as retry_eligible
-from .catalog import Scenario, load_catalog, load_catalog_data, retain_trusted_cases, supported_scenarios
+from .catalog import (
+    OMP_UNDRIVEN_ORACLES,
+    Scenario,
+    load_catalog,
+    load_catalog_data,
+    retain_trusted_cases,
+    supported_scenarios,
+)
 from .contained_core import contained_wrapper_argv as _contained_wrapper_argv
 from .evidence import assess_case, reconcile
 from .fixtures import digest_file
@@ -446,6 +453,8 @@ def _verify_report(
         expected = load_catalog(catalog_path)
     retain_trusted_cases(expected, trusted if trusted is not None else load_catalog())
     expected = supported_scenarios(expected, report.get("platform"))
+    # The runner selects none of these, so their evidence is not expected.
+    expected = [scenario for scenario in expected if scenario.oracle not in OMP_UNDRIVEN_ORACLES]
     if report.get("catalog_sha256") != catalog_hash:
         raise ValueError("scenario catalog changed after evidence was produced")
     ids = [scenario.id for scenario in expected]

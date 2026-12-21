@@ -520,6 +520,7 @@ mod shell_secret_read_flow;
 mod shell_secret_read_glob;
 #[cfg(test)]
 mod shell_secret_read_glob_tests;
+mod shell_secret_read_links;
 #[cfg(test)]
 mod shell_secret_read_script_operand_tests;
 #[cfg(test)]

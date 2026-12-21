@@ -66,3 +66,10 @@ fn scoped(judges: bool) -> Scope {
 pub(crate) fn judges_fetches() -> bool {
     JUDGES.with(Cell::get)
 }
+
+/// The registry package a package shim's runner would fetch where the hook
+/// route sends the same runner to the broker, or `None`. See
+/// `workspace_contained_runner::shim_registry_fetch`.
+pub fn shim_registry_fetch(command: &[String], cwd: &Path, home: Option<&str>) -> Option<String> {
+    super::workspace_contained::runner::shim_registry_fetch(command, cwd, home)
+}
