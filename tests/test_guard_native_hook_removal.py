@@ -14,7 +14,7 @@ def test_packaged_native_removal_updates_the_store_and_preserves_the_backup(tmp_
     from codex_plugin_scanner.guard.hook_removal_sweep import supports_removal_controller
     from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
 
-    if not runtime_offers("native-hook-removal-controller-v1"):
+    if not runtime_offers("native-hook-removal-recovery-report-v1", allow_bundled_helper=True):
         pytest.skip("runtime does not support native removal control")
     assert supports_removal_controller()
     context = _context(tmp_path)
@@ -29,6 +29,8 @@ def test_packaged_native_removal_updates_the_store_and_preserves_the_backup(tmp_
     report = remove_all_guard_hooks(context=context, store=store)
 
     assert report["status"] == "removed"
+    receipt_dir = context.guard_home / "hook-removal-receipts"
+    assert {path.suffix for path in receipt_dir.iterdir()} == {".attempt", ".retired"}
     assert report["remaining"] == []
     assert store.managed_install_revision() == revision + 1
     assert store.list_managed_installs()[0]["active"] is False

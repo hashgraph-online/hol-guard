@@ -330,10 +330,9 @@ def _retire_resident_hosts(guard_home: Path, extra_hosts: list[Any], deadline: f
             worker = state.get("hook_worker")
             if worker is not None and worker.close(deadline_monotonic=deadline) is False:
                 retired = False
-            for name in ("runtime_resident_evidence_dispatch", "runtime_hook_evidence_writer"):
-                stop = getattr(state.get(name), "stop", None)
-                if callable(stop) and stop(timeout_seconds=max(0.0, deadline - time.monotonic())) is False:
-                    retired = False
+            stop_writer = getattr(state.get("runtime_hook_evidence_writer"), "stop", None)
+            if callable(stop_writer) and stop_writer(timeout_seconds=max(0.0, deadline - time.monotonic())) is False:
+                retired = False
             if server.server_close(timeout_seconds=max(0.0, deadline - time.monotonic())) is False:
                 retired = False
         except Exception:

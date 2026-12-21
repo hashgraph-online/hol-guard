@@ -509,6 +509,7 @@ fn rg_arguments_pass(
                 &unscreened_globs,
                 context.home_dir,
                 context.cwd,
+                paths_only && super::rg_widened::screens_every_glob(arguments, &unscreened_globs),
             ))
 }
 
@@ -545,6 +546,7 @@ fn names_only_globs_proven(arguments: &[String], roots: &[&str], context: ReadCo
         &globs,
         context.home_dir,
         context.cwd,
+        super::rg_widened::names_only_listing(arguments),
     )
 }
 
@@ -574,7 +576,7 @@ fn narrowing_globs(arguments: &[String]) -> Vec<&str> {
 }
 
 /// Every `-g`, `--glob` or `--iglob` value that selects rather than excludes.
-fn inclusion_globs(arguments: &[String]) -> Vec<&str> {
+pub(super) fn inclusion_globs(arguments: &[String]) -> Vec<&str> {
     parsed_inclusion_globs(arguments).0
 }
 

@@ -72,7 +72,8 @@ const PERMISSION_PROMPT: &str = "permission_prompt";
 /// The Claude event the daemon ends a turn on.
 const STOP: &str = "Stop";
 /// Harnesses whose `PermissionRequest` the daemon passes through.
-const PASSTHROUGH_PERMISSION_HARNESSES: [&str; 5] = ["codex", "copilot", "devin", "zcode", "muse"];
+pub(crate) const PASSTHROUGH_PERMISSION_HARNESSES: [&str; 5] =
+    ["codex", "copilot", "devin", "zcode", "muse"];
 /// The events `runtime_hook_event_name` names `PermissionRequest`.
 const CLAUDE_PERMISSION_EVENTS: [&str; 2] = ["permissionrequest", "permissionrequestv2"];
 /// A longer or unusual name is left to the daemon.

@@ -387,6 +387,43 @@ pub struct BrowserCardDetailV1 {
     pub input_kind: Option<BrowserInputKindV1>,
     pub input_length: Option<u64>,
     pub input_masked: bool,
+    /// The files an upload sends, in the order the call names them, at most
+    /// [`BROWSER_CARD_MAX_FILES`] (BPN-T064).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<BrowserCardFileV1>,
+    /// Files past the listed ones.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub more_files: usize,
+    /// Files past the listed ones that are strict.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub more_strict_files: usize,
+}
+
+/// The most files an upload card lists.
+pub const BROWSER_CARD_MAX_FILES: usize = 8;
+
+/// One file an upload sends.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserCardFileV1 {
+    /// Workspace-relative for a file in the workspace, else the path with the home folder as `~`.
+    pub name: String,
+    /// Bytes, when the file exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    /// Why the file is strict, when it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strict: Option<BrowserUploadStrictV1>,
+}
+
+/// Why an uploaded file is strict (PRD C6).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserUploadStrictV1 {
+    /// Environment files, keys, credential stores, browser profile folders, Guard's own folder.
+    SecretShaped,
+    /// Outside the workspace the agent works in.
+    OutsideWorkspace,
 }
 
 /// A durable or scoped choice offered under "More choices".

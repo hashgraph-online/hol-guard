@@ -1,0 +1,90 @@
+{
+  "schema": "hook-removal-offline.v1",
+  "unknown_reasons": [
+    [
+      "hook_scan_unavailable"
+    ],
+    [
+      "managed_install",
+      "hook_scan_unavailable"
+    ]
+  ],
+  "preview": {
+    "dry_run": true,
+    "status": "planned",
+    "removed_hook_count": 0,
+    "reinstall_command": "hol-guard install --all"
+  },
+  "partial": {
+    "dry_run": false,
+    "status": "partial",
+    "removed_hook_count": 0,
+    "affected_harness_count": 0,
+    "backup_dir": null,
+    "backups": [],
+    "reinstall_command": "hol-guard install --all"
+  },
+  "failures": {
+    "scan": {
+      "report": {},
+      "row": {
+        "adapter_uninstall": "skipped",
+        "backup_error": "native hook removal plan unavailable"
+      }
+    },
+    "controller": {
+      "report": {
+        "reason": "native_hook_removal_controller_unavailable"
+      },
+      "row": {
+        "adapter_uninstall": "skipped",
+        "backup_error": "native hook removal controller unavailable; update Guard and retry"
+      }
+    },
+    "prepare": {
+      "report": {
+        "reason": "native_hook_removal_preparation_failed"
+      },
+      "row": {
+        "adapter_uninstall": "skipped",
+        "backup_error": "native hook removal request could not be prepared"
+      }
+    },
+    "size": {
+      "report": {
+        "reason": "native_hook_removal_request_too_large"
+      },
+      "row": {
+        "adapter_uninstall": "skipped",
+        "backup_error": "native hook removal request exceeds the size limit"
+      }
+    },
+    "launch": {
+      "report": {
+        "reason": "native_hook_removal_not_dispatched"
+      },
+      "row": {
+        "adapter_uninstall": "skipped",
+        "backup_error": "native hook removal controller refused the request before launch"
+      }
+    },
+    "unconfirmed": {
+      "report": {
+        "dry_run": false,
+        "status": "partial",
+        "removed_hook_count": null,
+        "affected_harness_count": null,
+        "backup_dir": null,
+        "backups": [],
+        "reinstall_command": "hol-guard install --all",
+        "outcome_unconfirmed": true,
+        "possible_backup_dir": null,
+        "remaining": null
+      },
+      "row": {
+        "adapter_uninstall": "error",
+        "backup_error": "native hook removal result could not be confirmed"
+      }
+    }
+  }
+}

@@ -40,7 +40,7 @@ PROGRAM_FOLDER_VECTORS_CASE = "omp-native-grep-word-across-program-folder-vector
 COMMITTED_ARCHIVE_SEARCH_CASE = "omp-native-grep-folder-with-committed-token-archive"
 # Listing the members of a committed release archive with `tar -t`.
 RELEASE_ARCHIVE_CASE = "omp-native-list-release-archive-members"
-RELEASE_MEMBER_CASE = "omp-native-print-release-archive-members"
+RELEASE_MEMBER_CASES = ("omp-native-print-release-archive-members", "omp-native-print-macos-packed-members")
 # Printed source whose placeholder values, code-span settings and labelled
 # sentences only look like credentials.
 PLACEHOLDER_TEXT_CASE = "omp-native-prints-source-with-placeholder-and-label-text"
@@ -257,18 +257,19 @@ def token_stream_archive() -> bytes:
 
 
 def release_archive() -> bytes:
-    """A packed release: two small members, gzip-compressed, the same bytes every time."""
+    """A packed release as macOS `tar` writes it: two members with pax attribute headers, gzipped."""
     packed = io.BytesIO()
-    with tarfile.open(fileobj=packed, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+    with tarfile.open(fileobj=packed, mode="w", format=tarfile.PAX_FORMAT) as archive:
         for name, data in (("package/README.md", b"# App\n"), ("package/index.js", b"export default 1;\n")):
             member = tarfile.TarInfo(name)
             member.size = len(data)
+            member.pax_headers = {"SCHILY.xattr.com.apple.provenance": "\x01\x02"}
             archive.addfile(member, io.BytesIO(data))
     return gzip.compress(packed.getvalue(), mtime=0)
 
 
 def _files(scenario_id: str | None) -> dict[str, bytes]:
-    if scenario_id in (RELEASE_ARCHIVE_CASE, RELEASE_MEMBER_CASE):
+    if scenario_id == RELEASE_ARCHIVE_CASE or scenario_id in RELEASE_MEMBER_CASES:
         return {"release/app-1.4.0.tgz": release_archive()}
     if scenario_id == PROGRAM_FOLDER_VECTORS_CASE:
         value = "ghp_" + "Zq3W" * 9
