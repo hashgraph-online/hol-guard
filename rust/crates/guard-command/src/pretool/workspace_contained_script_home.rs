@@ -26,10 +26,18 @@ fn homes() -> Vec<PathBuf> {
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .and_then(|path| path.canonicalize().ok());
-    process
-        .into_iter()
-        .chain(crate::workspace_roots::host_home_directory())
-        .collect()
+    process.into_iter().chain(account_home()).collect()
+}
+
+#[cfg(unix)]
+fn account_home() -> Option<PathBuf> {
+    crate::workspace_roots::host_home_directory()
+}
+
+/// The account lookup is a passwd read; elsewhere only the process home counts.
+#[cfg(not(unix))]
+fn account_home() -> Option<PathBuf> {
+    None
 }
 
 pub(super) fn home_tool_script_within(
