@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+import os
 import shutil
 import sys
 from contextlib import redirect_stderr, redirect_stdout
@@ -237,7 +238,9 @@ if not universal and included("cli-reviewed"):
     from codex_plugin_scanner.guard.native_policy_snapshot_constants import (
         NATIVE_POLICY_VERIFIER_KEY_NAME, NATIVE_RUNTIME_STATE_DIRECTORY,
     )
-    from codex_plugin_scanner.guard.native_resident_client import close_native_residents
+    from codex_plugin_scanner.guard.native_resident_client import (
+        close_native_residents, native_resident_client_failure_code,
+    )
 
     kit_module = import_module("codex_plugin_scanner.guard.extension_builder.kit")
     expected_revision = "9a9c41fc624b175316c99b8e7b461e6e63e44730e423e50897a9fc249aa0bf8c"
@@ -301,11 +304,50 @@ if not universal and included("cli-reviewed"):
     # normal HOME; retain the existing no-HOME-state assertion for discovery.
     guard_home = root / "reviewed-cli-guard"
     guard_home.mkdir(mode=0o700)
-    state = guard_home / NATIVE_RUNTIME_STATE_DIRECTORY
-    state.mkdir(mode=0o700, parents=True)
-    key = state / NATIVE_POLICY_VERIFIER_KEY_NAME
-    key.write_bytes(b"\x07" * 32)
-    key.chmod(0o600)
+    if os.name == "nt":
+        # Like tests/native_guard_home_key.py, use the real Windows provisioner:
+        # chmod cannot establish the protected owner+SYSTEM DACL the resident
+        # requires. This is synthetic authority for this temporary home only.
+        from codex_plugin_scanner.guard.native_policy_snapshot_windows_key import (
+            provision_native_policy_verifier_key,
+        )
+        provision_native_policy_verifier_key(guard_home, b"\x07" * 32)
+    else:
+        state = guard_home / NATIVE_RUNTIME_STATE_DIRECTORY
+        state.mkdir(mode=0o700, parents=True)
+        key = state / NATIVE_POLICY_VERIFIER_KEY_NAME
+        key.write_bytes(b"\x07" * 32)
+        key.chmod(0o600)
+
+    def reviewed_failure(code, stdout, stderr, projection_count):
+        # --json reports BuilderError on stdout, not stderr. Keep only known
+        # status codes and counts; never include request/approval/key material.
+        try:
+            answer = json.loads(stdout)
+        except ValueError:
+            answer = None
+        error = answer.get("error") if isinstance(answer, dict) else None
+        cli_code = error.get("code") if isinstance(error, dict) else None
+        cli_codes = {
+            "native_unavailable", "native_source", "native_fixtures", "native_descriptor",
+            "filesystem_error", "safe_variant_limit", "fixture_case_limit", "stale_review",
+            "review_required", "review_evidence", "safe_variant_scope", "safe_variant_option",
+            "unsafe_variant", "safe_variant_conflict",
+        }
+        resident_code = native_resident_client_failure_code()
+        resident_codes = {
+            "native_policy_verifier_key_not_private", "native_policy_verifier_key_invalid",
+            "native_policy_verifier_key_missing", "native_policy_verifier_key_read_failed",
+            "native_policy_snapshot_parent_not_private", "native_policy_snapshot_parent_invalid",
+            "native_client_deadline_exceeded", "native_resident_timeout",
+            "native_resident_unavailable", "native_runtime_unavailable",
+        }
+        cli_reason = cli_code if isinstance(cli_code, str) and cli_code in cli_codes else "other_or_missing"
+        resident_reason = resident_code if resident_code in resident_codes else "other_or_missing"
+        return (
+            f"exit={code} projections={projection_count} cli_code={cli_reason} "
+            f"resident_code={resident_reason} stderr_present={bool(stderr)}"
+        )
     original = (snapshot.read_bytes(), review.read_bytes())
     target, replay_target = root / "reviewed-cli-kit", root / "reviewed-cli-replay"
     milestone("cli-reviewed", "start")
@@ -320,7 +362,8 @@ if not universal and included("cli-reviewed"):
                 "native",
             )
             if code != 0 or len(projections) <= before_count:
-                raise AssertionError(f"Installed reviewed native CLI generation failed: {stderr[-512:]}")
+                reason = reviewed_failure(code, stdout, stderr, len(projections) - before_count)
+                raise AssertionError(f"Installed reviewed native CLI generation failed: {reason}")
             summary = json.loads(stdout)
             if (
                 summary["revisionDigest"] != expected_revision or summary["reviewedOperations"] != 3
@@ -344,7 +387,8 @@ if not universal and included("cli-reviewed"):
                 "native",
             )
             if code != 0 or len(projections) <= before_count or json.loads(stdout) != summary:
-                raise AssertionError(f"Installed reviewed CLI replay failed: {stderr[-512:]}")
+                reason = reviewed_failure(code, stdout, stderr, len(projections) - before_count)
+                raise AssertionError(f"Installed reviewed CLI replay failed: {reason}")
             if files(replay_target) != contents:
                 raise AssertionError("Installed reviewed replay changed kit bytes")
     finally:
