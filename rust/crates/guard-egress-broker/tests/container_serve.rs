@@ -6,7 +6,7 @@
 
 mod rig;
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::net::UnixListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -25,9 +25,13 @@ fn counting_engine() -> (Engine, Arc<AtomicUsize>, tempfile::TempDir) {
     let reached = Arc::new(AtomicUsize::new(0));
     let count = reached.clone();
     thread::spawn(move || {
-        for connection in listener.incoming() {
+        for mut connection in listener.incoming().flatten() {
             count.fetch_add(1, Ordering::SeqCst);
-            drop(connection);
+            // Read the request and answer it before closing, so the broker's
+            // write never meets a closed peer.
+            let mut buffer = [0u8; 4096];
+            let _ = connection.read(&mut buffer);
+            let _ = connection.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
         }
     });
     (Engine::new(socket, &[]).expect("engine"), reached, dir)
@@ -76,4 +80,17 @@ fn an_image_create_with_a_form_body_is_held_before_the_engine() {
     assert_eq!(status, 403);
     thread::sleep(Duration::from_millis(100));
     assert_eq!(reached.load(Ordering::SeqCst), 0);
+    // The refusal is timed like any other request.
+    assert!(rig.audit.wait_for("deny").setup_us.is_some());
+}
+
+#[test]
+fn a_container_request_records_the_broker_own_time() {
+    let rig = rig(Config::default());
+    let (engine, reached, _dir) = counting_engine();
+    let _ = send(&rig, engine, "GET /v1.43/containers/json", b"");
+    assert_eq!(reached.load(Ordering::SeqCst), 1);
+    let event = rig.audit.wait_for("credential");
+    let micros = event.setup_us.expect("a container request is timed");
+    assert!(micros < 5_000_000, "{micros}");
 }

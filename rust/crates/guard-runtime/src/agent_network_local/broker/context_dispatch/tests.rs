@@ -135,6 +135,11 @@ fn cancellation_and_first_submission_are_mutually_exclusive() {
         approve_context_envelope_enabled(home, "workspace-1", 4, "uaid:aid:peer", envelope)
             .unwrap();
     assert_eq!(replay["status"]["state"], "stale");
+    let events = &load(home).audit;
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].outcome, "approved");
+    assert_eq!(events[1].outcome, "cancelled");
+    assert_eq!(events[0].target_digest, events[1].target_digest);
     assert_eq!(
         dispatch_context_enabled(
             home,

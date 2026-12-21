@@ -250,3 +250,42 @@ pub(in crate::pretool) fn runners_admitted(
                 .is_some_and(|tools| intent_only_runs(&intent, tools))
         })
 }
+
+/// The registry package a runner that a package `PATH` shim intercepted
+/// would fetch, when the hook route sends the same runner to the broker:
+/// `npx`, `bunx` or `bun x` naming a plain registry package that no
+/// `node_modules/.bin` at or above `cwd` holds, with no registry settings
+/// file beside the project or under `home`. `None` for anything else, which
+/// keeps the shim's own rules.
+pub(in crate::pretool) fn shim_registry_fetch(
+    command: &[String],
+    cwd: &Path,
+    home: Option<&str>,
+) -> Option<String> {
+    let quoted: Vec<String> = command
+        .iter()
+        .map(|word| format!("'{}'", word.replace('\'', r"'\''")))
+        .collect();
+    let model = crate::parse_command(&crate::CommandModelRequestV1 {
+        command: quoted.join(" "),
+        dialect: "posix".into(),
+        transport: "shell_string".into(),
+        extraction_provenance: "pre-tool-generic".into(),
+    })
+    .ok()?;
+    let [segment] = model.segments.as_slice() else {
+        return None;
+    };
+    if !fetching_runner(segment) || !user_registry_config_absent(home) {
+        return None;
+    }
+    let tools = installed_tools(&model, cwd, true)?;
+    let [tool] = tools.as_slice() else {
+        return None;
+    };
+    let installed = cwd.ancestors().any(|directory| {
+        std::fs::metadata(directory.join("node_modules").join(".bin").join(tool))
+            .is_ok_and(|metadata| metadata.is_file())
+    });
+    (registry_package(tool) && !installed).then(|| tool.clone())
+}

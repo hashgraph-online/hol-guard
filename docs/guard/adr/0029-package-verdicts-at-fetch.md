@@ -26,8 +26,11 @@ it last changed the lockfile.
   registry; anything else is refused with `broker_registry_write`, so a box cannot publish.
 - Artifacts are requested with `Accept-Encoding: identity`, so the bytes hashed are the bytes a
   lockfile records. A response with a content coding is refused rather than hashed.
-- A registry the broker lends a credential for is not mediated yet. Its traffic keeps the
-  credential route.
+- A registry the broker lends a credential for keeps the credential route for its package
+  documents, but each artifact from it is judged the same way. The box's own credential headers
+  never leave; the broker adds the lent one where the registry rule lends it, and refuses an
+  artifact whose bytes repeat the lent secret. A host where the broker lends a different family,
+  such as a git credential, keeps that family's route and is not judged.
 - A package runner the hook route sees fetching its tool meets the same check. Where the broker is
   in force for the harness and `package_verdicts` is on, `npx`, `bunx` and `bun x` naming a registry
   package the workspace does not hold run in the workspace sandbox instead of keeping a package
@@ -109,11 +112,23 @@ unpinned package.
   default). An artifact over that limit is refused. This is a broker setting, not the session's
   web-read budget, which limits what goes up to a host rather than what comes back.
 
+## The `PATH` shim route
+
+A process that runs on the host, such as a session hook the harness starts or a command the person
+approved, reaches a package runner through Guard's `PATH` shim rather than the sandbox. The shim
+takes the broker's decision for an `npx`, `bunx` or `bun x` registry fetch when the harness that
+started it has the broker in force with package verdicts on: a refused package is blocked and a
+package the broker would hold is sent for review, with Allow once and Always allow, before the
+fetch. The harness is the one Guard verified by its signed executable, which only macOS checks, and
+otherwise the one the process's own harness markers name. A marker can only add this review, never
+remove one, and the person's own terminal keeps the shim's own rules. The scripted case
+`broker-package-shim-session-hook-held` runs `npx` from a Claude Code session hook and expects the
+fetch held.
+
 ## Open work
 
 - Clean verdicts. The supply-chain bundle names what to refuse, not the integrity or publish time of
   what is safe, so `package-verdicts-v1.json` still holds only the person's approvals until a feed
   that names both fills it.
 - Showing the publisher on the review card, which waits on that feed.
-- Mediating a registry that also takes a lent credential.
-- The `PATH` shim route still answers a runner from its own rules.
+- Judging downloads from a host the broker lends a git or other non-registry credential for.

@@ -26,7 +26,7 @@ use launch::{launches_as_judged, reviewed};
 mod exit_status;
 use exit_status::{bindable, Receives};
 #[path = "chain_literals_expand.rs"]
-mod expand;
+pub(crate) mod expand;
 #[path = "chain_literals_home.rs"]
 mod home;
 #[path = "chain_literals_pwd.rs"]

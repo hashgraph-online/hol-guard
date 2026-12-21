@@ -1,6 +1,18 @@
 import { HiMiniLockClosed } from "react-icons/hi2";
 import { ActionButton } from "./approval-center-primitives";
 
+// Let the new label reach the accessibility tree before moving focus.
+export function focusNetworkName(node: HTMLElement | null) {
+  if (!node) return;
+  const timer = window.setTimeout(() => {
+    if (node.isConnected && document.activeElement === document.body) node.focus();
+  }, 120);
+  return () => window.clearTimeout(timer);
+}
+export function focusSetupError(node: HTMLParagraphElement | null) {
+  if (node && document.activeElement === document.body) node.focus();
+}
+
 export function NetworkStart({ navigate }: { navigate: (path: string) => void }) {
   return <section className="grid items-center gap-4 py-3 sm:py-8 lg:grid-cols-2 lg:gap-8 lg:py-16" aria-labelledby="network-start">
     <div className="mx-auto w-full max-w-[25rem] lg:order-last" aria-hidden="true">

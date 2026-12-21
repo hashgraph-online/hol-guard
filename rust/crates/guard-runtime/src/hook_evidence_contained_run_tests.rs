@@ -1,5 +1,6 @@
 use super::*;
 use crate::codex_hook_bridge_direct::STATE_DIRECTORY;
+use guard_command::contained_stage_clock::Stage;
 
 const RUN_ID: &str = "0123456789abcdef0123456789abcdef";
 
@@ -130,6 +131,62 @@ fn a_run_without_capture_says_so_instead_of_counting_zero() {
     assert_eq!(event["denial_capture"], "unavailable");
     assert_eq!(event["denial_count"], Value::Null);
     assert!(!event.contains_key("denials_by_operation"));
+}
+
+fn timed_run() -> ContainedRun {
+    let mut stages = StageTimes::default();
+    stages.add(Stage::Decision, 1_200);
+    stages.add(Stage::ProtectedNames, 300);
+    stages.add(Stage::Spawn, 2_500);
+    stages.add(Stage::Spawn, 500);
+    run(0).with_stages(stages)
+}
+
+#[test]
+fn the_event_carries_stage_counts_and_microseconds_only() {
+    let event = timed_run().event_with(&unavailable());
+    assert_eq!(
+        event["stages"],
+        serde_json::json!({
+            "decision": {"count": 1, "micros": 1_200},
+            "protected_name_search": {"count": 1, "micros": 300},
+            "spawn": {"count": 2, "micros": 3_000},
+        })
+    );
+    assert!(!run(0).event_with(&unavailable()).contains_key("stages"));
+}
+
+#[test]
+fn stage_timers_survive_the_saved_copy() {
+    let home = tempfile::tempdir().unwrap();
+    assert!(record(home.path(), &timed_run()));
+    let mut seen = Vec::new();
+    spool::claim_with_of::<ContainedRun>(
+        home.path(),
+        |_| Handling::Submit,
+        |saved| {
+            seen.push(saved.clone());
+            true
+        },
+    );
+    assert_eq!(seen, [timed_run()]);
+}
+
+#[test]
+fn a_copy_saved_without_timers_has_no_stage_field_and_reads_back_empty() {
+    let text = serde_json::to_string(&run(0)).unwrap();
+    assert!(!text.contains("stages"), "{text}");
+    assert!(serde_json::from_str::<ContainedRun>(&text)
+        .unwrap()
+        .stages
+        .is_empty());
+}
+
+#[test]
+fn a_copy_naming_an_unknown_stage_is_not_valid_json_for_a_run() {
+    let mut value = serde_json::to_value(timed_run()).unwrap();
+    value["stages"]["command_line"] = serde_json::json!({"count": 1, "micros": 1});
+    assert!(serde_json::from_value::<ContainedRun>(value).is_err());
 }
 
 #[test]

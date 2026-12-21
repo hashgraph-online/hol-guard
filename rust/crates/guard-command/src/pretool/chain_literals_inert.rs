@@ -181,7 +181,10 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
                         if inner.trim() != substitution.body {
                             return None;
                         }
-                        let value = match stand_in(&substitution.body) {
+                        // A count arithmetic reads is a number (`display::arithmetic`).
+                        let counted =
+                            display::arithmetic::stand_in(&masked, &substitutions, substitution);
+                        let value = match counted.or_else(|| stand_in(&substitution.body)) {
                             // The message of the last commit, printed by Git
                             // into the message slot of a new one (`commit_message`).
                             _ if message && commit_message::logged_message(&substitution.body) => {
@@ -252,8 +255,9 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
     // too; so must the one a bare `rev-parse` that misses prints into, in
     // every combination with the other lookups.
     judged.extend(readings.others()?);
-    // A substitution the scan did not delimit is still in the text.
-    if shell.contains("$(") || shell.contains('`') {
+    // A substitution the scan did not delimit is still in the text; a `$((`
+    // left is arithmetic whose substitutions the scan did delimit.
+    if shell.replace("$((", "").contains("$(") || shell.contains('`') {
         return None;
     }
     if temporary

@@ -235,6 +235,8 @@ struct Resolved {
     mode: String,
     /// The bound `receipt_redaction_level`, which the inbox row is written with.
     redaction_level: Option<String>,
+    /// The site this navigation opens, listed for reading once the call is let through.
+    opened: Option<crate::browser_read_sites::OpenedSite>,
     /// The call's provider noise session, written once the call is answered with a review.
     noise: Option<crate::provider_noise_session::NoiseCall>,
 }

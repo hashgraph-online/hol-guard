@@ -15,6 +15,7 @@ pub mod frame;
 pub mod handshake;
 mod http;
 pub mod message;
+pub mod page_gate;
 pub mod peer;
 mod pump;
 pub mod serve;
@@ -57,6 +58,8 @@ mod handshake_tests;
 mod http_tests;
 #[cfg(test)]
 mod message_tests;
+#[cfg(test)]
+mod page_gate_tests;
 #[cfg(test)]
 mod peer_tests;
 #[cfg(test)]
