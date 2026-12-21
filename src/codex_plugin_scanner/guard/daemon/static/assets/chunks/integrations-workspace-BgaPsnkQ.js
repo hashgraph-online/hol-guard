@@ -366,6 +366,7 @@ const TARGET_LABELS = {
   "site-group": "Routine actions on a site and its related sites",
   "site-category": "One kind of action on one site",
   "session-site": "One site, this browser session only",
+  "session-site-read": "Opening and reading one site, this browser session only",
   "site-verb": "One action on one site",
   "deny-site": "Blocked on one site",
   "deny-site-group": "Blocked on a site and its related sites"

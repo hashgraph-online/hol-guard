@@ -197,6 +197,8 @@ fn decide_once(
         // about the decision the route names, gate and override included.
         |tool| asks.then(|| ask::native_prompt_allows(&request.build.harness, tool)),
     );
+    let mut proxy = proxy;
+    queue::apply_gate(&mut proxy, &mut resolved.decision)?;
     let (proxy, downgraded) = observe::downgrade(proxy, &resolved.mode, &resolved.decision)?;
     let routed = route(
         &proxy,
