@@ -102729,7 +102729,8 @@
         "command": "bash ${PRIVATE_TMP}/shell-check/fetch.sh"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-outside-zsh-scratch-script",
@@ -102747,7 +102748,8 @@
         "command": "zsh ${PRIVATE_TMP}/shell-check/check.sh"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-outside-login-shell-scratch-script",
@@ -102765,7 +102767,8 @@
         "command": "bash -l ${PRIVATE_TMP}/shell-check/check.sh"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "node-help-usage-probe",

@@ -7398,7 +7398,7 @@
    },
    "omp-native-scratch-shell-script-outside-the-project": {
     "expectation": "allow",
-    "sha256": "f3cc8302c629526ed28987d5c1fb9e016863271992401d88b2d063fe58c4642a"
+    "sha256": "dd78bf835425fd410c58ab4a96402f6d5c16c982f1ea0629e989a4eab6560f00"
    }
   },
   "browser.json": {

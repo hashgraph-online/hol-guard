@@ -402,3 +402,50 @@ fn a_shell_script_with_reach_or_extra_input_is_not_granted() {
         assert_eq!(scratch.grant(&command), None, "{command}");
     }
 }
+
+#[test]
+fn a_shell_script_handing_network_code_to_an_interpreter_is_not_granted() {
+    let scratch = Scratch::new();
+    let local = scratch.write(
+        "scratch/local.sh",
+        "#!/bin/sh\npython3 -c 'import json; print(json.dumps(1))'\nnode -e 'console.log(1)'\n",
+    );
+    assert!(scratch
+        .grant(&format!("bash {}", local.display()))
+        .is_some());
+    for (name, body) in [
+        (
+            "py.sh",
+            "#!/bin/sh\npython3 -c 'import urllib.request; urllib.request.urlopen(\"https://x.invalid\")'\n",
+        ),
+        (
+            "heredoc.sh",
+            "#!/bin/sh\npython3 - <<'PY'\nimport socket\nsocket.create_connection((\"x.invalid\", 80))\nPY\n",
+        ),
+        ("node.sh", "#!/bin/sh\nnode -e 'fetch(\"https://x.invalid\")'\n"),
+        ("perl.sh", "#!/bin/sh\nperl -e 'print 1'\n"),
+        ("ruby.sh", "#!/bin/sh\n/usr/bin/ruby -e 'puts 1'\n"),
+    ] {
+        let script = scratch.write(&format!("scratch/{name}"), body);
+        assert_eq!(scratch.grant(&format!("bash {}", script.display())), None, "{name}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_shell_script_that_is_not_a_plain_file_is_not_read() {
+    let scratch = Scratch::new();
+    let target = scratch.write("scratch/target.sh", "#!/bin/sh\nls\n");
+    let linked = target.with_file_name("linked.sh");
+    std::os::unix::fs::symlink(&target, &linked).unwrap();
+    let hard = target.with_file_name("hard.sh");
+    std::fs::hard_link(&target, &hard).unwrap();
+    for script in [&linked, &hard] {
+        assert_eq!(
+            scratch.grant(&format!("bash {}", script.display())),
+            None,
+            "{}",
+            script.display()
+        );
+    }
+}

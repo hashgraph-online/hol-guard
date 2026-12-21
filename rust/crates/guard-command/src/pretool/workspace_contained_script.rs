@@ -65,8 +65,12 @@ fn outside_shell_script(segment: &CommandSegmentV1, workspace: &Path) -> Option<
         return None;
     }
     let canonical = grantable_file(operand, workspace)?;
-    let text = std::fs::read_to_string(&canonical).ok()?;
-    script_content::fed::shell_source_clean(&text, super::NETWORK_CLIENTS)
+    // Read once through the descriptor checks: no link, a regular file, at
+    // most the grant's size, so a file swapped in after the metadata check
+    // can neither block this read nor exceed the bound.
+    let read = guard_secure_fs::read_bounded(&canonical, MAX_SCRIPT_BYTES as usize).ok()?;
+    let text = std::str::from_utf8(&read.bytes).ok()?;
+    script_content::fed::shell_source_clean(text, super::NETWORK_CLIENTS)
         .then(|| (operand.to_owned(), canonical))
 }
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import glob
 import hashlib
 import os
 import secrets
@@ -267,6 +268,16 @@ def stage_directory(fixture_root: Path) -> Path:
     return scratch.with_name("hg-stage-" + scratch.name.removeprefix("hg-gauntlet-"))
 
 
+def _remove_owned_file(path: Path) -> None:
+    """Delete a regular file owned by this user and nothing else."""
+    try:
+        info = path.lstat()
+        if stat.S_ISREG(info.st_mode) and (not hasattr(os, "getuid") or info.st_uid == os.getuid()):
+            path.unlink()
+    except OSError:
+        return
+
+
 def _remove_owned_directory(path: Path) -> None:
     """Delete a real directory owned by this user and nothing else."""
     try:
@@ -286,6 +297,15 @@ def remove_scratch_checkout(fixture_root: Path) -> None:
         return
     for path in paths:
         _remove_owned_directory(path)
+    # Cases also write sibling files named after the leaf, such as
+    # ``{{scratch}}-listing.sh``; the bound name keeps them this fixture's own.
+    scratch = paths[0]
+    try:
+        siblings = list(scratch.parent.glob(glob.escape(scratch.name) + "-*"))
+    except OSError:
+        return
+    for sibling in siblings:
+        _remove_owned_file(sibling)
 
 
 def remove_native_cache(home: Path) -> None:

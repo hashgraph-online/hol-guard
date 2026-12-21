@@ -106,10 +106,34 @@ fn assessed(
 /// the workspace; the screen keeps the review a user expects for a script that
 /// visibly fetches or reads keys. Words are read without regard to quoting or
 /// comments, so a client named only in a comment or a string keeps it too.
+/// Python or Node code the script carries inline (`python3 -c`, a heredoc,
+/// `node -e`) is held to the same network screens as a script file, and an
+/// interpreter whose network calls those screens do not read keeps the review.
 pub(in crate::pretool) fn shell_source_clean(text: &str, network_clients: &[&str]) -> bool {
+    // `python3 -c 'import urllib.request; ...'` starts its import after a
+    // quote or a semicolon, so each such piece is read as its own line too.
+    let pieces = text.replace(['\'', '"', ';', '`'], "\n");
     !CREDENTIAL_STORE.is_match(text)
+        && !python_network(text)
+        && !python_network(&pieces)
+        && !NODE_NETWORK.is_match(text)
         && !text
             .split(|c: char| c.is_whitespace() || ";&|()<>`$'\"{}=".contains(c))
             .map(|word| word.rsplit('/').next().unwrap_or(word))
-            .any(|word| network_clients.contains(&word))
+            .any(|word| network_clients.contains(&word) || UNSCREENED_INTERPRETERS.contains(&word))
 }
+
+/// Interpreters a shell script can hand inline code to whose network calls
+/// no screen here reads.
+const UNSCREENED_INTERPRETERS: &[&str] = &[
+    "perl",
+    "ruby",
+    "php",
+    "lua",
+    "tclsh",
+    "wish",
+    "Rscript",
+    "osascript",
+    "jshell",
+    "groovy",
+];
