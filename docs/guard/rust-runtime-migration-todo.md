@@ -155,9 +155,12 @@ The remaining production paths to verify and retire in this pull request are:
   publish or promote after a concurrent registration. Verify the packaged
   program with an earlier publisher and a late arrival during publication.
 - `cli/commands_hook_native_authority.py` handles deferred CLI reviews.
-  Rust now selects a continuation after attempting question settlement.
-  Check that the installed worker neither repeats the transaction nor
-  claims a saved grant, even when it still needs the event name.
+  Rust selects the continuation after question settlement and packages
+  the route for an uncertain reply. Test the installed worker with a lost
+  answer, an earlier resident and missing event metadata. It must neither
+  repeat the transaction nor claim a saved grant. A confirmed pre-send
+  refusal must still allow one settlement attempt. Verify that stateless
+  permissions use the packaged reply without another resident call.
   Rust supplies complete structured replies for a missing CLI worker and
   expired worker fallback. Verify the original event name, reason code and
   withheld destination on the installed package. Earlier replies can still

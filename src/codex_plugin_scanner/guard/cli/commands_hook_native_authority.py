@@ -204,8 +204,15 @@ def try_native_hook_authority(
     the daemon.
     """
     worker: HookWorker | None = None
+    direct_uncertain = False
+
+    def lost_reply() -> None:
+        nonlocal direct_uncertain
+        direct_uncertain = True
+
     try:
         direct = native_hook_direct(
+            on_uncertain=lost_reply,
             harness=harness,
             guard_home=guard_home,
             payload=payload,
@@ -237,6 +244,7 @@ def try_native_hook_authority(
             deadline=deadline,
             event_name=event_name,
             worker_route=worker_route if isinstance(worker_route, str) else None,
+            direct_uncertain=direct_uncertain,
         )
     except Exception as error:
         event_name = event_name or canonical_hook_event_name(payload, guard_home=guard_home, deadline=deadline)

@@ -40,7 +40,7 @@
       "review_without_claim": {"call": "review", "claim": false, "continuation": true},
       "cursor_pretool": {"call": "cursor", "claim": true},
       "permission_passthrough": {"call": "permission", "next": "hook_review"},
-      "claude_question": {"call": "question", "next": "review_without_claim"}
+      "claude_question": {"call": "question", "next": "review_without_claim", "after_loss": "review_without_claim"}
     },
     "worker_aliases": {
       "pretool": "PreToolUse",
