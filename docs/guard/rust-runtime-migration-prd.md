@@ -64,6 +64,8 @@ When the direct lane has already attempted to settle a question, Rust must tell 
 
 Publish the offline worker contract from the same Rust routes that answer live permission prompts. Preserve each wire label. A permission answer that needs a resident transaction must never appear in the stateless table. Both the frozen launcher and the previous renderer must use the Rust choice of prompt or tool guidance.
 
+When both renderers fail, use the packaged worker event aliases and denial envelopes without retrying event discovery. Preserve the distinct pre-tool reason code for shell, file and tool aliases. Only a structured destination may need a separate configuration lookup.
+
 Keep approval and evidence handoffs local to the final observation. Rust supplies the packaged rules for inspecting a grant, spending it under a lease or after a binding check, and retaining a pending retry. When an older resident returns only acknowledgement identifiers, apply the Rust rules to the current writer cursors. A reply for an earlier failure must leave a replacement failure pending.
 
 Recheck workspace membership under the publisher lock after a probe. A concurrent registration must not be published twice. Promote a deferred workspace when its own overlay requires a new acknowledgement. Ship these instructions separately so earlier publishers can keep validating the original transition program.
@@ -136,7 +138,7 @@ Use the same Rust retirement rule and sidecar writer for current and earlier pub
 
 The same Rust publication planner handles retries and renewals from the resident and from a verified standalone runtime. Retry receipts apply only to the current publication attempt. During a resident outage, the standalone renderer returns the final harness response and withholds structured destinations that lack a trusted policy binding.
 
-Rust renders containment review receipts through the selected resident or the manifest-verified bundled helper. Both preserve the review marker on a refused action so the contained sink can re-ask with the issued call. If both renderers fail, the current call remains denied and no approval is queued.
+Return the containment receipt in the Rust approval selection when requested, including when a concurrent retry took the last grant. Earlier peers can still render through the resident or manifest-verified bundled helper. Preserve the review marker on a refused action so the contained sink can re-ask with the issued call. If both renderers fail, the current call remains denied and no approval is queued.
 
 The selected runtime or the manifest-verified bundled helper prepares read-only repair and inverse plans. Rust issues a fresh operation ID and checks that the plan binds that ID. Preparation cannot select a publication operation or accept an ID from the client. The runtime creates, opens, and verifies private repair requests, binds verifier dependencies, and reconstructs reviewed inverse plans. An unanswered operation ends the request without replay. The review artifact carries no grant and cannot authorize repair.
 

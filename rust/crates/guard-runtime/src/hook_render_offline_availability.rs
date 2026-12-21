@@ -12,9 +12,11 @@ pub(super) fn project() -> Result<Value, String> {
             (alias.into(), json!(facts::runtime_event(&payload)))
         })
         .collect();
-    let worker_aliases: Map<String, Value> = facts::POST_EVENTS
+    let worker_aliases: Map<String, Value> = facts::PRE_EVENTS
         .iter()
+        .chain(facts::POST_EVENTS)
         .chain(facts::PERMISSION_EVENTS)
+        .chain(facts::PROMPT_EVENTS)
         .map(|&alias| {
             let payload = Map::from_iter([("event".into(), json!(alias))]);
             (alias.into(), json!(facts::runtime_event(&payload)))

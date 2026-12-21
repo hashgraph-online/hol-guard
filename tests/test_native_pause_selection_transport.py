@@ -172,10 +172,14 @@ def test_non_spending_selection_keeps_approval_for_the_caller(older: bool) -> No
     assert len(fallback_calls) == int(older)
 
 
-@pytest.mark.parametrize("peer", ["current", "older", "lost_reply", "late", "invalid_deny"])
+@pytest.mark.parametrize(
+    "peer", ["current", "older", "lost_reply", "late", "invalid_deny", "receipt", "receipt_allow", "receipt_old"]
+)
 def test_terminal_selection_keeps_the_legacy_request_read_only(peer: str) -> None:
     observed: list[str] = []
-    response = {"approval_reuse_status": "accepted"}
+    response: dict[str, object] = {"approval_reuse_status": "accepted"}
+    receipt: dict[str, object] = {"decision": "deny", "policy_action": "review"}
+    containment = peer.startswith("receipt")
     deadline = time.monotonic() + 30
 
     class Store:
@@ -185,9 +189,13 @@ def test_terminal_selection_keeps_the_legacy_request_read_only(peer: str) -> Non
             assert args["spend"] is False
             assert args["peek"] is True
             assert "spend_before_ms" not in args
-            assert args["terminal_selection"] == terminal
+            assert args["terminal_selection"] == ({**terminal, "render_containment": True} if containment else terminal)
             assert args["render_expired_retry"] is True
             assert sqlite_operation_deadline_monotonic() == deadline
+            if containment:
+                if peer == "receipt_allow":
+                    receipt.update(decision="allow")
+                return {"reuse": None, "action": "containment", "response": None if peer == "receipt_old" else receipt}
             if peer == "older":
                 return {"reuse": "pending", "action": "reuse", "without_reuse": "queue"}
             if peer == "lost_reply":
@@ -213,16 +221,18 @@ def test_terminal_selection_keeps_the_legacy_request_read_only(peer: str) -> Non
             inputs={
                 "saved_decision": False,
                 "custom_response": False,
-                "containment_receipt_only": False,
+                "containment_receipt_only": containment,
                 "package_response": False,
             },
             terminal=terminal,
             deadline=deadline,
         )
 
-    if peer in ("lost_reply", "invalid_deny"):
+    if peer in ("lost_reply", "invalid_deny", "receipt_allow"):
         with pytest.raises(NativeHookReviewReuseCompletionError):
             preview()
+    elif containment:
+        assert preview() == PauseSelection("containment", response=None if peer == "receipt_old" else receipt)
     elif peer == "late":
         assert preview() == PauseSelection("reuse", "pending", kept_for_retry("codex"))
     elif peer == "older":
@@ -235,7 +245,12 @@ def test_terminal_selection_keeps_the_legacy_request_read_only(peer: str) -> Non
 @pytest.mark.parametrize("reply", [{"action": "reuse", "reuse": "blocked", "without_reuse": "queue"}, "allowed"])
 @pytest.mark.parametrize("claim", [True, False])
 def test_claimed_selection_requires_a_native_plan(reply: object, claim: bool) -> None:
-    inputs = dict.fromkeys(("saved_decision", "custom_response", "containment_receipt_only", "package_response"), False)
+    inputs: dict[str, object] = {
+        "saved_decision": False,
+        "custom_response": False,
+        "containment_receipt_only": False,
+        "package_response": False,
+    }
 
     class Store:
         def settle_claimed_native_review(self, **args: object) -> object:

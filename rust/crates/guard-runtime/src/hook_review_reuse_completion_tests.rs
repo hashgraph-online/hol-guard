@@ -96,6 +96,24 @@ fn selection_preserves_precedence_and_spends_only_the_selected_allow() {
         select(&args),
         json!({"action": "queue", "reuse": null, "response": null})
     );
+    args["pause_plan"]["containment_receipt_only"] = json!(true);
+    assert_eq!(
+        select(&args),
+        json!({"action": "containment", "reuse": null, "response": null})
+    );
+    args["terminal_selection"]["render_containment"] = json!(true);
+    let receipt = select(&args);
+    assert_eq!(receipt["action"], "containment");
+    assert_eq!(receipt["response"]["policy_action"], "review");
+    assert!(receipt["reuse"].is_null());
+    // Simulate another retry spending the approval between lookup and lock.
+    let selected = super::selection_args(args.as_object().unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        complete_selection(&writer, home.to_str().unwrap(), &Args(&selected)).unwrap(),
+        receipt
+    );
     writer.execute_batch("ROLLBACK").unwrap();
     drop(writer);
     assert_eq!(witness_count(&home), 1);

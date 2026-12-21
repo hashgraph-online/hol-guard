@@ -208,6 +208,15 @@ pub(crate) const PASSIVE_EVENTS: &[&str] = &[
     "posttoolcall",
 ];
 pub(crate) const PASSIVE_PREFIX: &str = "after";
+pub(crate) const PRE_EVENTS: &[&str] = &[
+    "pretool",
+    "pretooluse",
+    "pretoolcall",
+    "beforeshellexecution",
+    "beforereadfile",
+    "beforewritefile",
+    "beforemcpexecution",
+];
 pub(crate) const POST_EVENTS: &[&str] = &[
     "posttool",
     "posttooluse",
@@ -260,13 +269,7 @@ pub(crate) fn runtime_event(payload: &Map<String, Value>) -> String {
             .filter(|character| *character != '_' && *character != '-')
             .collect();
         return match compact.as_str() {
-            "pretool"
-            | "pretooluse"
-            | "pretoolcall"
-            | "beforeshellexecution"
-            | "beforereadfile"
-            | "beforewritefile"
-            | "beforemcpexecution" => "PreToolUse",
+            name if PRE_EVENTS.contains(&name) => "PreToolUse",
             name if POST_EVENTS.contains(&name) => "PostToolUse",
             name if PERMISSION_EVENTS.contains(&name) => "PermissionRequest",
             name if PROMPT_EVENTS.contains(&name) => "UserPromptSubmit",

@@ -119,6 +119,8 @@ def native_hook_review_pause_preview(
         args["select_expired_retry"] = True
         args["render_expired_retry"] = True
     if terminal is not None:
+        if inputs.get("containment_receipt_only") is True:
+            terminal = {**terminal, "render_containment": True}
         candidate = {**args, "terminal_selection": dict(terminal), "render_expired_retry": True}
         request = {"action": "reuse", "method": method, "args": candidate}
         try:
@@ -172,6 +174,25 @@ def native_hook_review_pause_preview(
         elif action in ("expired", "saved_decision", "custom_response", "containment", "package_response", "queue"):
             if reuse is None and response is None:
                 return PauseSelection(action)
+            if (
+                action == "containment"
+                and inputs.get("containment_receipt_only") is True
+                and reuse is None
+                and isinstance(response, dict)
+                and response.get("policy_action") in ("review", "sandbox-required", "block")
+                and response.get("decision", "deny") == "deny"
+                and (
+                    ("hookSpecificOutput" not in response and response.get("decision") == "deny")
+                    or (
+                        isinstance(specific := response.get("hookSpecificOutput"), dict)
+                        and specific.get("permissionDecision") == "deny"
+                        and specific.get("hookEventName") == "PreToolUse"
+                    )
+                )
+                and "continue" not in response
+                and "approval_reuse_status" not in response
+            ):
+                return PauseSelection(action, response=response)
         raise NativeHookReviewReuseCompletionError("native_hook_review_reuse_completion_unavailable")
     return _pause_preview(result, select_without_spend=select_without_spend)
 

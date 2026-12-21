@@ -38,7 +38,7 @@ def offline_availability() -> dict[str, Any]:
     return OFFLINE_AVAILABILITY
 
 
-def _wire_event_name(payload: Mapping[str, object]) -> str:
+def offline_event_name(payload: Mapping[str, object], *, worker: bool = False) -> str:
     """Preserve a caller's wire label when Rust itself is unavailable."""
 
     for key in _EVENT_FIELDS:
@@ -46,7 +46,8 @@ def _wire_event_name(payload: Mapping[str, object]) -> str:
         if isinstance(value, str) and value.strip():
             stripped = value.strip()
             compact = stripped.lower().replace("_", "").replace("-", "")
-            return str(offline_availability()["wire_aliases"].get(compact, stripped))
+            aliases = offline_availability()["worker_aliases" if worker else "wire_aliases"]
+            return str(aliases.get(compact, stripped))
     return str(offline_availability()["default_event"])
 
 
@@ -269,7 +270,7 @@ def canonical_hook_event_name(
     fields = {key: payload[key] for key in _EVENT_FIELDS if key in payload}
     native = _native_availability(fields, guard_home=guard_home, deadline=deadline)
     event = native.get("event_name") if native is not None else None
-    return event if isinstance(event, str) and event else _wire_event_name(fields)
+    return event if isinstance(event, str) and event else offline_event_name(fields)
 
 
 def permission_prompt_reply(harness: str, event: str) -> dict[str, object] | None:

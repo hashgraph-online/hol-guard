@@ -11,6 +11,13 @@
   "offline_availability": {
     "schema": "hol-guard.hook-offline-availability.v1",
     "worker_aliases": {
+      "pretool": "PreToolUse",
+      "pretooluse": "PreToolUse",
+      "pretoolcall": "PreToolUse",
+      "beforeshellexecution": "PreToolUse",
+      "beforereadfile": "PreToolUse",
+      "beforewritefile": "PreToolUse",
+      "beforemcpexecution": "PreToolUse",
       "posttool": "PostToolUse",
       "posttooluse": "PostToolUse",
       "posttoolcall": "PostToolUse",
@@ -19,7 +26,10 @@
       "afterwritefile": "PostToolUse",
       "aftermcpexecution": "PostToolUse",
       "permissionrequest": "PermissionRequest",
-      "permissionrequestv2": "PermissionRequest"
+      "permissionrequestv2": "PermissionRequest",
+      "prompt": "UserPromptSubmit",
+      "userpromptsubmit": "UserPromptSubmit",
+      "userpromptsubmitted": "UserPromptSubmit"
     },
     "default_event": "PreToolUse",
     "wire_aliases": {

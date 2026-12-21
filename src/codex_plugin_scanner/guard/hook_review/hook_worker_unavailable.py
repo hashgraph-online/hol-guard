@@ -12,13 +12,8 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, cast
 
-from ..native_hook_availability import offline_availability, standalone_unavailable_event
-from ..native_hook_render import (
-    availability_harness_response,
-    canonical_hook_event_name,
-    native_render_cli,
-    native_unavailable_event_response,
-)
+from ..native_hook_availability import offline_availability, offline_event_name, standalone_unavailable_event
+from ..native_hook_render import native_render_cli, native_unavailable_event_response
 
 if TYPE_CHECKING:
     from .hook_worker import HookWorker
@@ -171,9 +166,9 @@ def unavailable_event_response(
 
     # A missing renderer leaves only the bounded compatibility response. This
     # path is itself fail-closed and cannot claim that evidence was recorded.
-    wire_event = canonical_hook_event_name(payload, guard_home=guard_home, deadline=deadline)
-    compact = wire_event.strip().lower().replace("_", "").replace("-", "")
-    fallback_event = offline_availability()["worker_aliases"].get(compact, wire_event)
+    from .hook_fail_closed import fail_closed_response
+
+    fallback_event = offline_event_name(payload, worker=True)
     if fallback_event in offline_availability()["activity"]:
         worker._record_post_tool_activity(
             harness=harness,
@@ -184,14 +179,14 @@ def unavailable_event_response(
     reply = offline_availability()["permission"].get(fallback_event, {}).get(normalized_harness)
     if isinstance(reply, dict):
         return deepcopy(reply)
-    response = availability_harness_response(
+    response = fail_closed_response(
         harness=harness,
         event_name=fallback_event,
         reason_code=unavailable_event_code(fallback_event),
         reason=offline_availability()["reason"],
-        guard_home=guard_home,
-        deadline=deadline,
     )
+    if not withholds_structured_destination(harness=harness, event_name=fallback_event):
+        return response
     return worker._apply_structured_unavailable_overlay(
         response,
         harness=harness,
