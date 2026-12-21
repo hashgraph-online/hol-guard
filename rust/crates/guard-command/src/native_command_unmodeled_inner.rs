@@ -164,6 +164,15 @@ fn without_output(command: &CanonicalCommandV1, source: &str) -> Option<Canonica
     if kept == source.trim() {
         return None;
     }
+    // A file fed to the command, as `< run.sh`, reaches it the way `cat`
+    // piped into it would.
+    let fed = super::heredoc::standard_input_redirects(kept)
+        .is_some_and(|redirects| !redirects.is_empty());
+    if fed {
+        if let Some(piped) = fed_from_cat(command, kept) {
+            return Some(piped);
+        }
+    }
     exact_model(command, kept).filter(|model| model.segments.len() == 1)
 }
 

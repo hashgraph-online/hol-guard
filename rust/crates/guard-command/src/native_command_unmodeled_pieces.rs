@@ -24,8 +24,10 @@ const MAX_PIECES: usize = 32;
 impl CompiledNativeCommandControls {
     /// The observations the extension rules record for each top-level command
     /// of `command`, or none when the text holds a single command or cannot be
-    /// split plainly. A piece whose check fails or runs out of time ends the
-    /// read and keeps the matches already made. Its failure is not recorded:
+    /// split plainly. A piece whose check fails is passed over, so a cleanup
+    /// line the evaluator cannot read does not hide the rule of the remote
+    /// login after it, and the read ends once the deadline passes. A piece's
+    /// failure is not recorded:
     /// the floor of the whole text already holds the script, and a piece
     /// check is only extra evidence, so it never turns a held script into a
     /// check that could not run. The strictest floor a piece takes comes
@@ -44,6 +46,9 @@ impl CompiledNativeCommandControls {
             return (batch, floor);
         }
         for piece in pieces {
+            if deadline.is_some_and(|deadline| std::time::Instant::now() >= deadline) {
+                break;
+            }
             let Ok(model) = parse_command(&CommandModelRequestV1 {
                 command: piece,
                 dialect: command.dialect.clone(),
@@ -54,17 +59,14 @@ impl CompiledNativeCommandControls {
             };
             match self.observe_command(&model, deadline, context, environment) {
                 Ok((mut observed, piece_floor)) => {
-                    let failed = observed.evaluation_error.take().is_some();
+                    observed.evaluation_error = None;
                     merge(&mut batch, observed);
                     floor = stronger(floor, piece_floor);
-                    if failed {
-                        break;
-                    }
                 }
                 // A piece this evaluator does not model, and that no floor
                 // bounds, leaves the floor of the whole text to decide.
                 Err(error) if super::UNMODELED_ERRORS.contains(&error) => {}
-                Err(_) => break,
+                Err(_) => {}
             }
         }
         (batch, floor)
