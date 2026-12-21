@@ -334,10 +334,16 @@ pub(super) fn render(
 ({all}). {NOT_INSTRUCTIONS}",
             &base[..7]
         ),
-        Since::Newest(_) => format!(
-            "HOL Guard CIGAR: the newest commit in this project and any uncommitted changes \
+        Since::Newest(_) => {
+            let newest = match commits.len() {
+                0 | 1 => "the newest commit".to_owned(),
+                count => format!("the newest {count} commits"),
+            };
+            format!(
+                "HOL Guard CIGAR: {newest} in this project and any uncommitted changes \
 ({all}). {NOT_INSTRUCTIONS}"
-        ),
+            )
+        }
         Since::Nothing => {
             format!(
                 "HOL Guard CIGAR: uncommitted changes in this project ({all}). {NOT_INSTRUCTIONS}"

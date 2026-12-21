@@ -168,14 +168,17 @@ fn started(session: &Session, git: &Git, until: Instant) -> Option<String> {
     Some(head.to_owned())
 }
 
-/// The newest commit's parent, for a prompt about someone else's change or
-/// a failure.
+/// The newest commit's parent, or the parent of the newest few for a prompt
+/// about several commits, for a prompt about someone else's change or a
+/// failure.
 fn newest(git: &Git, prompt: &str, until: Instant) -> Option<String> {
     if !about_others(prompt) {
         return None;
     }
-    let parent = git.run(&["rev-parse", "--verify", "--quiet", "HEAD^"], until)?;
-    Some(parent.trim().to_owned()).filter(|parent| commit_id(parent))
+    let several = newest::several(prompt);
+    let count = newest::log_count(several);
+    let log = git.run(&["log", "--first-parent", &count, "--format=%H %ct"], until)?;
+    newest::base(&log, several).filter(|parent| commit_id(parent))
 }
 
 fn recorded(session: &Session) -> Option<String> {
@@ -460,6 +463,8 @@ mod fix;
 pub(super) mod grep;
 #[path = "context_assistance_prompt_changes_labels.rs"]
 mod labels;
+#[path = "context_assistance_prompt_changes_newest.rs"]
+mod newest;
 #[path = "context_assistance_prompt_changes_removed.rs"]
 pub(super) mod removed;
 #[path = "context_assistance_prompt_changes_used.rs"]
