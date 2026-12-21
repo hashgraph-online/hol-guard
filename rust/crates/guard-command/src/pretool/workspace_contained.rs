@@ -746,6 +746,8 @@ pub(super) fn convert(
         cwd: Some(root),
         ..context
     };
+    // A home skill script is found under the session's home, not the runtime's.
+    let _home = script::SessionHome::enter(context.home_dir);
     // `npx vite` with vite installed runs `node_modules/.bin/vite`. `npx` and
     // `bunx` arrive as commands rather than package actions, so a runner is
     // held to every package check below whichever way it arrived.

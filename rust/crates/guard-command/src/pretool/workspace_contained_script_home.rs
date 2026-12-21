@@ -19,14 +19,43 @@ pub(super) fn home_tool_script(operand: &str, workspace: &Path) -> Option<PathBu
     home_tool_script_within(operand, workspace, &homes())
 }
 
-/// The process `HOME` and the account home, canonical. The hook and the
-/// launcher both run in the session, so both see the same pair.
+/// The session home the decision was handed, the process `HOME` and the
+/// account home, canonical. A resident runtime decides with its own process
+/// environment, so the session's home arrives through the hook context; the
+/// launcher runs in the session itself and sees it as its own `HOME`.
 fn homes() -> Vec<PathBuf> {
     let process = std::env::var_os("HOME")
         .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .and_then(|path| path.canonicalize().ok());
-    process.into_iter().chain(account_home()).collect()
+        .filter(|path| path.is_absolute());
+    SESSION_HOME
+        .with(|home| home.borrow().clone())
+        .into_iter()
+        .chain(process)
+        .filter_map(|path| path.canonicalize().ok())
+        .chain(account_home())
+        .collect()
+}
+
+std::thread_local! {
+    static SESSION_HOME: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Holds the hook context's home for the decision on this thread, and clears
+/// it again when dropped.
+pub(in crate::pretool) struct SessionHome(Option<PathBuf>);
+
+impl SessionHome {
+    pub(in crate::pretool) fn enter(home: Option<&str>) -> Self {
+        let home = home.map(PathBuf::from).filter(|path| path.is_absolute());
+        Self(SESSION_HOME.with(|slot| slot.replace(home)))
+    }
+}
+
+impl Drop for SessionHome {
+    fn drop(&mut self) {
+        let previous = self.0.take();
+        SESSION_HOME.with(|slot| *slot.borrow_mut() = previous);
+    }
 }
 
 #[cfg(unix)]

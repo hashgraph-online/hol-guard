@@ -15,6 +15,7 @@ use super::super::script_content::{self, Language};
 
 #[path = "workspace_contained_script_home.rs"]
 mod home;
+pub(super) use home::SessionHome;
 
 /// Scripts this large are not read whole, so they are not granted.
 const MAX_SCRIPT_BYTES: u64 = 256 * 1024;

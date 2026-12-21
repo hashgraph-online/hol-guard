@@ -115,3 +115,25 @@ fn a_root_level_home_opens_nothing() {
         None
     );
 }
+
+/// A resident runtime decides with its own `HOME`, so the session's home comes
+/// from the hook context, and only while that decision runs.
+#[test]
+fn the_session_home_from_the_hook_context_finds_its_skill_scripts() {
+    let home = Home::new();
+    let script = home.write(".agents/skills/review-loop/scripts/check.py");
+    let operand = script.to_str().unwrap();
+    let workspace = home.workspace();
+    assert_eq!(super::home_tool_script(operand, &workspace), None);
+    {
+        let _entered = super::SessionHome::enter(home.home().to_str());
+        assert_eq!(
+            super::home_tool_script(operand, &workspace),
+            Some(script.clone())
+        );
+        // A relative home names nothing.
+        let _relative = super::SessionHome::enter(Some("home"));
+        assert_eq!(super::home_tool_script(operand, &workspace), None);
+    }
+    assert_eq!(super::home_tool_script(operand, &workspace), None);
+}
