@@ -23,18 +23,32 @@
 //! withheld all the same. Symbolic links are never counted as names of a
 //! file, since only hard links raise its link count.
 //!
-//! Package trees and a `.git` folder's `objects` are not entered. Package managers and Git
-//! link files there on purpose, and neither holds the user's credentials. A
-//! workspace name linked into one of them is still caught, because its link
-//! count cannot be matched by the names the search finds. Every other
-//! directory is read completely: one that cannot be listed, or an entry whose
-//! kind cannot be read, refuses the box instead of being passed over.
+//! A file with more than one link is readable in the box only when every one
+//! of its names is inside the roots and none of them is protected. An
+//! ordinary-named file whose link count is higher than the names the search
+//! finds has a name elsewhere, which may be a credential, so every name of it
+//! under the roots is withheld.
+//!
+//! Package trees and a `.git` folder's `objects` are entered too, since a
+//! protected name there may have a second name anywhere. Package managers and
+//! Git link files there on purpose, so only protected names are examined in
+//! them; the rest are read only when they may be another name of a file found
+//! elsewhere. Every directory is read completely: one that cannot be listed,
+//! or an entry whose kind cannot be read, refuses the box instead of being
+//! passed over.
+//!
+//! The same search finds the files whose names mark them as credential
+//! stores, such as `secrets/prod.yaml` or `brand-github-token.txt`, by the
+//! rule the read review applies to a name (`credential_named_path`). The box
+//! withholds those too, unless the file is a tracked, secret-free document
+//! the read review would open. Without that, a command that builds such a
+//! path at run time, or reads it from a file list, would get from the box the
+//! contents a literal read of the same name is stopped for.
 //!
 //! The search is bounded. A workspace too large to search within the bounds
 //! refuses the box as well, so a name is never missed because the search
-//! stopped early. Workspaces with no linked protected file, which is nearly
-//! all of them, pay only for listing names: a file's link count is read only
-//! when its name is protected, and every file is examined only when one is
+//! stopped early. Outside package trees every file's link count is read once;
+//! every file, package trees included, is examined again only when one is
 //! linked.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -56,8 +70,18 @@ pub(super) const LINK_CHECK_BUDGET_REASON_CODE: &str = "workspace_contained_link
 const MAX_ENTRIES: usize = 250_000;
 /// The longest one root's search may take.
 const MAX_WALK: Duration = Duration::from_millis(1_500);
+/// Reason code for a workspace with more credential-named files than the box
+/// withholds by name.
+pub(super) const CREDENTIAL_NAMES_REASON_CODE: &str = "workspace_contained_credential_names_budget";
 /// The most other names the box withholds.
 const MAX_ALIASES: usize = 64;
+/// The most credential-named files the box withholds by name.
+const MAX_CREDENTIAL_NAMES: usize = 256;
+/// Reason code for a workspace with more files linked from outside it than
+/// the box withholds by name.
+pub(super) const MULTI_LINK_REASON_CODE: &str = "workspace_contained_multi_link_budget";
+/// The most names of files linked from outside the roots the box withholds.
+const MAX_UNACCOUNTED: usize = 256;
 /// A stand-in root, so the root-anchored protected patterns compile without
 /// carrying the real workspace path into a regular expression.
 const PLACEHOLDER_ROOT: &str = "/w";
@@ -90,13 +114,26 @@ pub(in crate::restricted_pytest) fn linked_protected_aliases(
     patterns.push(super::git_exec_pattern(Path::new(PLACEHOLDER_ROOT))?);
     patterns.extend(crate::credential_patterns::patterns());
     let set = RegexSet::new(&patterns).map_err(|_| invalid())?;
-    aliases(roots, &set, BOUNDS)
+    withheld(roots, &set, BOUNDS, true)
 }
 
+#[cfg(test)]
 fn aliases(
     roots: &[&Path],
     set: &RegexSet,
     bounds: Bounds,
+) -> Result<Vec<PathBuf>, RestrictedPytestError> {
+    withheld(roots, set, bounds, false)
+}
+
+/// The other names of the linked protected files under `roots`, every name of
+/// a linked file whose other names are not all inside them, and with
+/// `credentials` the credential-named files there no pattern in `set` covers.
+fn withheld(
+    roots: &[&Path],
+    set: &RegexSet,
+    bounds: Bounds,
+    credentials: bool,
 ) -> Result<Vec<PathBuf>, RestrictedPytestError> {
     let roots: Vec<PathBuf> = roots
         .iter()
@@ -110,15 +147,54 @@ fn aliases(
     // Files outside the roots, reached through a protected link, whose other
     // names may sit inside them. Their names outside cannot all be counted.
     let mut outside: BTreeSet<FileId> = BTreeSet::new();
-    // A protected name whose link count cannot be read may have other names
-    // the search would pass over, so it refuses the box.
+    // Ordinary files with more than one link, outside package trees, with
+    // their link count and the names seen so far.
+    let mut ordinary: BTreeMap<FileId, (u64, BTreeSet<PathBuf>)> = BTreeMap::new();
+    // A name whose link count cannot be read may have other names the search
+    // would pass over, so it refuses the box.
     let mut unreadable = false;
+    // Credential-named files no pattern covers, each with the root it is in.
+    let mut named: Vec<(PathBuf, &Path)> = Vec::new();
     for root in &roots {
-        walk(root, bounds, |path, relative, link, metadata| {
+        walk(root, bounds, |path, relative, entry| {
             if !set.is_match(&format!("{PLACEHOLDER_ROOT}/{relative}")) {
+                // In a package tree only the file's own name is screened: a
+                // package named for a secrets service holds its code, not
+                // stored secrets, and hiding its manifest would break every
+                // import of it.
+                let screened = if entry.package {
+                    relative.rsplit('/').next().unwrap_or(relative)
+                } else {
+                    relative
+                };
+                let in_git = relative
+                    .split('/')
+                    .any(|part| part.eq_ignore_ascii_case(".git"));
+                if credentials && !entry.link && !in_git && credential_named(root, screened) {
+                    named.push((path.to_path_buf(), root.as_path()));
+                }
+                // In a package tree only protected names are examined; a
+                // store links the rest on purpose, and the second pass
+                // still finds them as other names of a file seen here.
+                if entry.link || entry.package {
+                    return;
+                }
+                match (entry.metadata)() {
+                    Some(metadata) if metadata.nlink() > 1 => {
+                        ordinary
+                            .entry((metadata.dev(), metadata.ino()))
+                            .or_insert_with(|| (metadata.nlink(), BTreeSet::new()))
+                            .1
+                            .insert(path.to_path_buf());
+                    }
+                    Some(_) => {}
+                    // A file removed since it was listed has no other name.
+                    None if vanished(path) => {}
+                    None => unreadable = true,
+                }
                 return;
             }
-            if link {
+            if entry.link {
                 let target = std::fs::canonicalize(path).ok();
                 let inside =
                     target.is_some_and(|target| roots.iter().any(|r| target.starts_with(r)));
@@ -141,7 +217,7 @@ fn aliases(
                     }
                 }
             } else {
-                match metadata() {
+                match (entry.metadata)() {
                     Some(metadata) if metadata.nlink() > 1 => {
                         linked.insert((metadata.dev(), metadata.ino()), metadata.nlink());
                     }
@@ -154,19 +230,33 @@ fn aliases(
     if unreadable {
         return Err(unfound());
     }
-    if linked.is_empty() {
-        return Ok(Vec::new());
+    let named = untracked(named)?;
+    // A withheld credential file is withheld under every name it has, so a
+    // hard link with an ordinary name does not hand its bytes to the box.
+    for name in &named {
+        if let Some(metadata) = std::fs::metadata(name).ok().filter(|m| m.nlink() > 1) {
+            linked
+                .entry((metadata.dev(), metadata.ino()))
+                .or_insert(metadata.nlink());
+        }
     }
-    // Second pass, only when one was found: every name of those files.
+    // An ordinary file whose names were all seen, none of them protected,
+    // needs nothing more.
+    ordinary.retain(|id, (count, names)| (names.len() as u64) < *count && !linked.contains_key(id));
+    if linked.is_empty() && ordinary.is_empty() {
+        return Ok(named);
+    }
+    // Second pass, only when one was found: every name of those files,
+    // package trees included.
     let mut names: BTreeMap<FileId, BTreeSet<PathBuf>> = BTreeMap::new();
     for root in &roots {
-        walk(root, bounds, |path, _, link, metadata| {
-            if link {
+        walk(root, bounds, |path, _, entry| {
+            if entry.link {
                 return;
             }
-            if let Some(metadata) = metadata() {
+            if let Some(metadata) = (entry.metadata)() {
                 let id = (metadata.dev(), metadata.ino());
-                if linked.contains_key(&id) {
+                if linked.contains_key(&id) || ordinary.contains_key(&id) {
                     names.entry(id).or_default().insert(path.to_path_buf());
                 }
             }
@@ -186,7 +276,86 @@ fn aliases(
     if found.len() > MAX_ALIASES || found.iter().any(|name| name.to_str().is_none()) {
         return Err(unfound());
     }
+    // A file with a name outside the roots may be a credential under that
+    // name, so every name of it inside them is withheld.
+    let mut unaccounted = Vec::new();
+    for (id, (count, _)) in &ordinary {
+        let seen = names.remove(id).unwrap_or_default();
+        if (seen.len() as u64) < *count {
+            unaccounted.extend(seen);
+        }
+    }
+    if unaccounted.len() > MAX_UNACCOUNTED || unaccounted.iter().any(|n| n.to_str().is_none()) {
+        return Err(RestrictedPytestError::new(
+            MULTI_LINK_REASON_CODE,
+            "HOL Guard did not run this command in its workspace sandbox: the workspace holds \
+             more files linked from outside it than the sandbox can withhold by name.",
+        ));
+    }
+    found.extend(unaccounted);
+    found.extend(named);
     Ok(found)
+}
+
+/// Whether `path`, listed a moment ago, no longer exists.
+fn vanished(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// Whether `relative`, a path below `root`, is named like a credential store
+/// by the rule the read review applies. A name inside `.git` is Git's own
+/// bookkeeping, such as a branch named for a feature, not a stored secret.
+/// A name inside a Cargo build directory is a compiled file named for the
+/// source it was built from, such as the test binary of `tests/secret_scan.rs`;
+/// source names are exempt, so their build outputs are too.
+fn credential_named(root: &Path, relative: &str) -> bool {
+    !relative
+        .split('/')
+        .any(|part| part.eq_ignore_ascii_case(".git"))
+        && guard_secure_fs::credential_named_path(Path::new(relative))
+        && !in_cargo_build_directory(root, relative)
+}
+
+/// Whether `relative` lies under a `target` directory beside a `Cargo.toml`.
+fn in_cargo_build_directory(root: &Path, relative: &str) -> bool {
+    let parts: Vec<&str> = relative.split('/').collect();
+    parts
+        .iter()
+        .enumerate()
+        .take(parts.len().saturating_sub(1))
+        .any(|(at, part)| {
+            *part == "target"
+                && std::fs::symlink_metadata(root.join(parts[..at].join("/")).join("Cargo.toml"))
+                    .is_ok_and(|metadata| metadata.is_file())
+        })
+}
+
+/// The credential-named files the box withholds: all of `named` but the
+/// tracked, secret-free documents the read review opens and the files that
+/// still hold the blob their repository committed. The object store under
+/// `.git` already gives a command the second kind, so withholding them hides
+/// nothing and only breaks `git add -u` or a reader handed `git ls-files`.
+/// Too many to name, or a name that is not text, refuses the box, so the
+/// command keeps its review.
+fn untracked(named: Vec<(PathBuf, &Path)>) -> Result<Vec<PathBuf>, RestrictedPytestError> {
+    use crate::pretool::search_scope_tracked::blobs::CommittedBlobs;
+    use crate::pretool::search_scope_tracked::names::{document_walk, tracked_document};
+    let _walk = document_walk();
+    let mut committed = CommittedBlobs::default();
+    let kept: Vec<PathBuf> = named
+        .into_iter()
+        .filter(|(path, root)| !tracked_document(path, root.to_str()))
+        .filter(|(path, _)| !committed.unchanged(path))
+        .map(|(path, _)| path)
+        .collect();
+    if kept.len() > MAX_CREDENTIAL_NAMES || kept.iter().any(|name| name.to_str().is_none()) {
+        return Err(RestrictedPytestError::new(
+            CREDENTIAL_NAMES_REASON_CODE,
+            "HOL Guard did not run this command in its workspace sandbox: the workspace holds \
+             more credential-named files than the sandbox can withhold by name.",
+        ));
+    }
+    Ok(kept)
 }
 
 /// Every directory between a root and each withheld name. Seatbelt matches
@@ -216,22 +385,32 @@ pub(in crate::restricted_pytest) fn alias_ancestors(
     pinned.into_iter().collect()
 }
 
+/// One entry the search visits.
+struct Entry<'a> {
+    /// A symbolic link, never followed.
+    link: bool,
+    /// Inside a package tree or a `.git` folder's `objects`, where a store
+    /// links files on purpose.
+    package: bool,
+    /// The entry's own metadata, read only when asked for.
+    metadata: &'a dyn Fn() -> Option<std::fs::Metadata>,
+}
+
 /// Visit every regular file and symbolic link under `root`, giving its path,
-/// its path relative to `root`, whether it is a link, and a way to read its
-/// metadata without following a link. Package trees are not entered: a
-/// package store links vendored files on purpose. Nor is `.git/objects`,
-/// whose objects a local clone links. A directory that cannot be listed, or
-/// an entry that cannot be read, refuses: the search may not pass over a
-/// protected file it could not see.
+/// its path relative to `root`, and the entry. Package trees and `.git`
+/// folders' `objects` are entered too, with the entry marked, so no name
+/// under a root goes unseen. A directory that cannot be listed, or an entry
+/// that cannot be read, refuses: the search may not pass over a protected
+/// file it could not see.
 fn walk(
     root: &Path,
     bounds: Bounds,
-    mut visit: impl FnMut(&Path, &str, bool, &dyn Fn() -> Option<std::fs::Metadata>),
+    mut visit: impl FnMut(&Path, &str, Entry<'_>),
 ) -> Result<(), RestrictedPytestError> {
     let started = Instant::now();
     let mut seen = 0usize;
-    let mut pending = vec![(root.to_path_buf(), String::new())];
-    while let Some((directory, relative)) = pending.pop() {
+    let mut pending = vec![(root.to_path_buf(), String::new(), false)];
+    while let Some((directory, relative, package)) = pending.pop() {
         let entries = std::fs::read_dir(&directory).map_err(|_| unfound())?;
         for entry in entries {
             seen += 1;
@@ -249,18 +428,23 @@ fn walk(
                 format!("{relative}/{name}")
             };
             if kind.is_dir() {
-                let skipped = name == "node_modules"
+                let store = name == "node_modules"
                     || (name == "objects" && (relative == ".git" || relative.ends_with("/.git")));
-                if !skipped {
-                    pending.push((entry.path(), path));
-                }
+                pending.push((entry.path(), path, package || store));
                 continue;
             }
             if kind.is_file() || kind.is_symlink() {
                 let full = entry.path();
-                visit(&full, &path, kind.is_symlink(), &|| {
-                    entry.metadata().ok().filter(|m| m.is_file())
-                });
+                let metadata = || entry.metadata().ok().filter(|m| m.is_file());
+                visit(
+                    &full,
+                    &path,
+                    Entry {
+                        link: kind.is_symlink(),
+                        package,
+                        metadata: &metadata,
+                    },
+                );
             }
         }
     }
@@ -283,6 +467,9 @@ fn budget() -> RestrictedPytestError {
     )
 }
 
+#[cfg(test)]
+#[path = "workspace_profile_links_credential_tests.rs"]
+mod credential_tests;
 #[cfg(test)]
 #[path = "workspace_profile_links_tests.rs"]
 mod tests;

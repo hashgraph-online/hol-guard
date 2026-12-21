@@ -50,3 +50,45 @@ fn package_path(rest: &str) -> bool {
 #[cfg(test)]
 #[path = "registry_lend_tests.rs"]
 mod tests;
+
+/// The session gate `lend::forward` applies, run for a lent registry's
+/// package download before the registry fetch connects upstream or attaches
+/// the credential. The package verdict applies after it, not in its place.
+/// `Some` is the refusal already answered to the box.
+pub(crate) fn refused(
+    box_tls: &mut crate::terminate::BoxTls,
+    request: &crate::lend::Request<'_>,
+) -> Option<crate::audit::Event> {
+    use crate::http_effect::{self, CredentialRequest};
+    use crate::policy::Refusal;
+    let crate::lend::Request {
+        session,
+        destination,
+        name,
+        head,
+        ..
+    } = *request;
+    let lent = session.context.credentials.lent(&destination.host)?;
+    let usage =
+        crate::credential::family_use(lent, &head.method, &head.target).unwrap_or(Use::Held);
+    let effect = http_effect::credential_governed(
+        &session.context,
+        &CredentialRequest {
+            family: lent.family(),
+            usage,
+            host: name,
+            method: &head.method,
+            target: &head.target,
+            body: &[],
+            credential: true,
+        },
+    );
+    if usage != Use::Held && effect.passes() {
+        return None;
+    }
+    let _ = crate::server::respond(box_tls, 403, Refusal::HeldEffect);
+    Some(crate::audit::Event {
+        effect: Some(effect.id),
+        ..crate::audit::refusal_event(&session.id, Refusal::HeldEffect, Some(destination))
+    })
+}

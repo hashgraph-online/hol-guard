@@ -263,6 +263,33 @@ def _unlisted_command(scenario: Scenario, row: Any) -> bool:
     return command is not None and unlisted_command(scenario, command)
 
 
+def _quiet_detail(row: dict[str, Any], harness: str | None) -> dict[str, Any]:
+    """The reason a quiet hook answer gave, and whether it was judged with a workspace.
+
+    Holds no command, path or payload text: only codes the runtime emitted.
+    """
+    receipt = row.get("receipt") if isinstance(row.get("receipt"), dict) else {}
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    response = row.get("response") if isinstance(row.get("response"), dict) else {}
+    return {
+        "harness": row.get("route_harness") or receipt.get("harness") or row.get("harness") or harness,
+        "tool": payload.get("tool_name") or row.get("tool"),
+        "event": receipt.get("event_name") or payload.get("hook_event_name") or row.get("event"),
+        "reason_code": response.get("reason_code") or receipt.get("reason_code") or row.get("reason_code"),
+        "workspace_bound": receipt.get("workspace_bound"),
+        # The action before and after the installed policy joined, so a quiet
+        # answer shows whether the native check or the policy let it through.
+        **{
+            name: value
+            for name in ("model_output_action", "policy_action", "observe_mode", "minimum_action", "decision")
+            if (value := response.get(name, receipt.get(name))) is not None
+        },
+        "sensitive_target": (response.get("action") or {}).get("sensitive_target")
+        if isinstance(response.get("action"), dict)
+        else None,
+    }
+
+
 def case_interruptions(
     scenario: Scenario,
     observations: list[dict[str, Any]],
@@ -279,6 +306,9 @@ def case_interruptions(
     events: list[dict[str, Any]] = []
     notices: list[dict[str, Any]] = []
     decisions = quiet = 0
+    benign = is_benign(scenario)
+    # A protection case's quiet answers are what it must explain when it fails.
+    allowed: list[dict[str, Any]] = []
     for row in observations:
         decisions += 1
         found = observation_interruptions(row, harness) if isinstance(row, dict) else [_unproven({}, "malformed row")]
@@ -288,6 +318,8 @@ def case_interruptions(
         if _unlisted_command(scenario, row):
             found = [{**event, "unlisted": True} if event["kind"] in UNLISTED_KINDS else event for event in found]
         quiet += not found
+        if not found and not benign and isinstance(row, dict):
+            allowed.append(_quiet_detail(row, harness))
         events.extend(found)
     rows = [row for row in approvals if isinstance(row, dict)]
     approval_events = [
@@ -298,9 +330,10 @@ def case_interruptions(
         approval_events.extend(_event("approval", {"harness": harness}) for _ in range(approval_delta - len(rows)))
     events.extend(approval_events)
     return {
-        "benign": is_benign(scenario),
+        "benign": benign,
         "decisions": decisions,
         "quiet_decisions": quiet,
+        **({"quiet": allowed} if allowed else {}),
         "approval_rows": len(approval_events),
         "events": events,
         "prompt_notices": notices,

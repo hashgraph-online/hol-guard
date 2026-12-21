@@ -212,7 +212,19 @@ def main() -> int:
     else:
         scenario = next(s for s in load_catalog() if s.id == spec["scenario_id"])
     if spec.get("harness", "omp") != "omp":
+        from .contained_entry_cases import SANDBOX_FLOOR_VARIABLE
+        from .enforced_mode import ADVISORY, MODE_VARIABLE
         from .harness_case import run_harness_case
+        from .scripted_lane import SCRIPTED_DRIVER
+
+        # Only the scripted lane's floor pass sets this; an inherited value never turns it on.
+        os.environ.pop(SANDBOX_FLOOR_VARIABLE, None)
+        if spec.get("sandbox_floor"):
+            os.environ[SANDBOX_FLOOR_VARIABLE] = "on"
+        # Both scripted passes judge in advisory mode, so the floor compares the sandbox off and on.
+        # An enforced mode inherited from the lane would turn the box on in the nominal pass too.
+        if spec.get("driver") == SCRIPTED_DRIVER:
+            os.environ[MODE_VARIABLE] = ADVISORY
 
         case = run_harness_case(
             scenario,
@@ -247,6 +259,9 @@ def main() -> int:
                 "guard_observations": case["guard_observations"],
                 # A scripted run's per-command routes and exits, for the box compatibility report.
                 **({"scripted": case["scripted"]} if "scripted" in case else {}),
+                # Redacted when recorded; names the refusal a bare class name hides.
+                **({"execution_error_chain": case["execution_error_chain"]} if "execution_error_chain" in case else {}),
+                **({"fixture_links": case["fixture_links"]} if "fixture_links" in case else {}),
             }
         ),
         encoding="utf-8",
