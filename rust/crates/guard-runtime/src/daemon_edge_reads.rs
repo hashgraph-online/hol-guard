@@ -197,6 +197,10 @@ impl ReadConfig {
 /// How long after reporting ready a daemon still counts as starting.
 const STARTUP_SETTLE: Duration = Duration::from_secs(60);
 
+// The slot limit bounds the count well below the high bit. One atomic
+// transition closes admission without overlooking a racing connection.
+const INTAKE_CLOSED: usize = 1 << (usize::BITS - 1);
+
 pub(super) type CodexOutboxWakeSlot = Arc<Mutex<Option<(Arc<ReadConfig>, i64)>>>;
 
 pub(super) struct CodexOutboxWake {
@@ -261,9 +265,22 @@ impl NativeReads {
         }
     }
 
-    pub(super) fn begin_connection(&self) {
-        self.connections.fetch_add(1, Ordering::AcqRel);
+    pub(super) fn begin_connection(&self) -> bool {
+        if self
+            .connections
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
+                (state < INTAKE_CLOSED).then(|| state + 1)
+            })
+            .is_err()
+        {
+            return false;
+        }
         self.touch();
+        true
+    }
+
+    pub(super) fn close_intake(&self) {
+        self.connections.fetch_or(INTAKE_CLOSED, Ordering::AcqRel);
     }
 
     pub(super) fn end_connection(&self) {
@@ -272,7 +289,7 @@ impl NativeReads {
     }
 
     pub(super) fn active_connections(&self) -> usize {
-        self.connections.load(Ordering::Acquire)
+        self.connections.load(Ordering::Acquire) & !INTAKE_CLOSED
     }
 
     /// How long since a connection began or ended.

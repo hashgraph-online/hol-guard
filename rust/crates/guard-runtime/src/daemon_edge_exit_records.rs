@@ -94,11 +94,17 @@ fn panic_location(file: &str, line: u32) -> String {
 /// must hand those frames to the resident before the daemon disappears.
 /// Never wait on the request path or indefinitely on an unavailable writer.
 pub(super) fn drain_settled(reads: &NativeReads) {
-    if let Some(config) = reads.config() {
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while super::super::library::has_pending_evidence(&config) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(5));
-        }
+    reads.close_intake();
+    // Leave time for process teardown within retire_pid's one-second grace.
+    // A connection can enqueue its final frame until it releases its slot.
+    let deadline = Instant::now() + Duration::from_millis(750);
+    while Instant::now() < deadline
+        && (reads.active_connections() != 0
+            || reads
+                .config()
+                .is_some_and(|config| super::super::library::has_pending_evidence(&config)))
+    {
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
@@ -147,6 +153,19 @@ pub(super) fn record_termination(_home: PathBuf, _reads: Arc<NativeReads>) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retirement_closes_intake_without_forgetting_admitted_connections() {
+        let reads = NativeReads::new(None);
+        assert!(reads.begin_connection());
+        reads.close_intake();
+        assert!(!reads.begin_connection());
+        assert_eq!(reads.active_connections(), 1);
+        reads.end_connection();
+        drain_settled(&reads);
+        assert_eq!(reads.active_connections(), 0);
+        assert!(!reads.begin_connection());
+    }
 
     #[test]
     fn panic_locations_keep_only_the_file_name() {

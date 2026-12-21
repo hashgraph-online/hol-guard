@@ -155,9 +155,12 @@ fn serve(
             .name("daemon-edge-conn".into())
             .stack_size(CONNECTION_THREAD_STACK)
             .spawn(move || {
-                connection_reads.begin_connection();
-                serve_connection(client, stalled_write, &connection_reads);
-                connection_reads.end_connection();
+                if connection_reads.begin_connection() {
+                    serve_connection(client, stalled_write, &connection_reads);
+                    connection_reads.end_connection();
+                } else {
+                    reject_overloaded(client, stalled_write);
+                }
                 relay_slots.release();
             });
         if spawned.is_err() {
