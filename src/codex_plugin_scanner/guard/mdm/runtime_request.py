@@ -34,6 +34,7 @@ def runtime_answer(
     environment_keys: tuple[str, ...] = (),
     on_dispatch: Callable[[], None] | None = None,
     bounded_input: bool = False,
+    allow_bundled_helper: bool = False,
 ) -> dict[str, object] | None:
     """The runtime's JSON object answer to one request.
 
@@ -50,23 +51,33 @@ def runtime_answer(
     kills the command and answers `None`. `environment_keys` names variables
     the command inherits beyond the isolated environment. `on_dispatch` runs
     after preflight, when the request is handed to the process transport.
+    Local control commands may opt into a manifest-verified bundled helper
+    when the selected resident's executable lacks the required features.
     """
 
     from ..native_process_stop_scope import native_process_stop_requested
-    from ..native_runtime import _run_native_process, native_runtime_status
+    from ..native_runtime import _run_native_process, native_bundled_helper_status, native_runtime_status
 
     if native_process_stop_requested():
         return None
     status_deadline = time.monotonic() + status_timeout_seconds
-    status = native_runtime_status(
-        deadline_monotonic=status_deadline if deadline is None else min(deadline, status_deadline)
-    )
+    status_deadline = status_deadline if deadline is None else min(deadline, status_deadline)
+    features = (feature, *extra_features)
+    status = native_runtime_status(deadline_monotonic=status_deadline)
+    if allow_bundled_helper and (
+        not status.available
+        or not status.compatible
+        or status.identity is None
+        or status.capabilities is None
+        or any(name not in status.capabilities.features for name in features)
+    ):
+        status = native_bundled_helper_status(deadline_monotonic=status_deadline)
     if (
         not status.available
         or not status.compatible
         or status.identity is None
         or status.capabilities is None
-        or any(name not in status.capabilities.features for name in (feature, *extra_features))
+        or any(name not in status.capabilities.features for name in features)
     ):
         return None
     if isinstance(request, RequestWithFeatures):
@@ -116,17 +127,25 @@ def runtime_offers(
     *,
     status_timeout_seconds: float = _STATUS_TIMEOUT_SECONDS,
     runtime_version: str | None = None,
+    allow_bundled_helper: bool = False,
 ) -> bool:
     """Whether a compatible runtime offers `feature`, without asking it anything."""
 
-    from ..native_runtime import native_runtime_status
+    from ..native_runtime import native_bundled_helper_status, native_runtime_status
 
-    status = native_runtime_status(deadline_monotonic=time.monotonic() + status_timeout_seconds)
-    return bool(
-        status.available
-        and status.compatible
-        and status.identity is not None
-        and status.capabilities is not None
-        and (runtime_version is None or status.capabilities.runtime_version == runtime_version)
-        and feature in status.capabilities.features
+    deadline = time.monotonic() + status_timeout_seconds
+    providers = (
+        (native_runtime_status, native_bundled_helper_status) if allow_bundled_helper else (native_runtime_status,)
     )
+    for provider in providers:
+        status = provider(deadline_monotonic=deadline)
+        if (
+            status.available
+            and status.compatible
+            and status.identity is not None
+            and status.capabilities is not None
+            and (runtime_version is None or status.capabilities.runtime_version == runtime_version)
+            and feature in status.capabilities.features
+        ):
+            return True
+    return False

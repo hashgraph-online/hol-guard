@@ -13,6 +13,8 @@ from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePo
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.store import GuardStore
 
+from .native_resident_confirmation_support import resident_confirmed
+
 
 @pytest.fixture
 def publisher(tmp_path: Path):
@@ -34,9 +36,14 @@ def generation(publisher, value: int = 7) -> Path:
 
 def confirm(publisher, before, acknowledged: int = 7):
     observed = publisher._current_resident_fingerprint()
-    return observed, publisher._confirm_resident_fingerprint(
-        before, observed, acknowledged, publisher._resident_directory_fingerprint()
+    accepted = resident_confirmed(
+        publisher.guard_home,
+        before=before,
+        observed=observed,
+        resident_generation=acknowledged,
+        directory=publisher._resident_directory_fingerprint(),
     )
+    return observed, observed if accepted else None
 
 
 def test_first_generation_after_contained_stop_is_accepted_in_one_publication(publisher):
@@ -103,7 +110,9 @@ def test_empty_root_case_still_rechecks_generation_after_ack(publisher):
     observed = publisher._current_resident_fingerprint()
     directory = publisher._resident_directory_fingerprint()
     path.write_text('{"changed-after-ack":true}', encoding="utf-8")
-    assert publisher._confirm_resident_fingerprint(before, observed, 7, directory) is None
+    assert not resident_confirmed(
+        publisher.guard_home, before=before, observed=observed, resident_generation=7, directory=directory
+    )
 
 
 def test_empty_root_case_still_rechecks_runtime_directory_after_ack(publisher):
@@ -117,7 +126,9 @@ def test_empty_root_case_still_rechecks_runtime_directory_after_ack(publisher):
     assert directory is not None
     os.utime(state, ns=(metadata.st_atime_ns, directory[0] + 1_000_000_000))
     assert publisher._resident_directory_fingerprint() != directory
-    assert publisher._confirm_resident_fingerprint(before, observed, 7, directory) is None
+    assert not resident_confirmed(
+        publisher.guard_home, before=before, observed=observed, resident_generation=7, directory=directory
+    )
 
 
 def test_empty_root_case_cannot_change_scope(publisher):

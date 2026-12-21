@@ -20,6 +20,8 @@ pub(crate) const HOOK_POLICY_FENCE_WINDOW_WRITE_FEATURE: &str = "hook-policy-fen
 pub(crate) const HOOK_POLICY_FENCE_WINDOW_WAIT_FEATURE: &str = "hook-policy-fence-window-wait-v1";
 pub(crate) const REVIEW_REFRESH_COMMAND: &str = "hook-review-refresh";
 pub(crate) const REVIEW_REFRESH_FEATURE: &str = "hook-review-refresh-v1";
+pub(crate) const REVIEW_LEASE_COMMAND: &str = "hook-review-lease";
+pub(crate) const REVIEW_LEASE_FEATURE: &str = "native-hook-review-lease-v1";
 const REQUEST_SCHEMA: &str = "guard-hook-policy-fence-window-request.v1";
 const RESULT_SCHEMA: &str = "guard-hook-policy-fence-window-result.v1";
 const EVENT_NAME: &str = "policy_source_fence_window";
@@ -146,6 +148,10 @@ fn review_lease(guard_home: &str, timeout_ms: u64) -> Result<Option<File>, Strin
         thread::sleep(Duration::from_millis(REVIEW_FENCE_POLL_MS));
     }
 }
+
+#[path = "hook_review_lease_command.rs"]
+mod lease_command;
+pub(crate) use lease_command::run_review_lease;
 
 fn now_micros() -> Result<i64, String> {
     let duration = SystemTime::now()
@@ -475,7 +481,7 @@ mod persistence;
 
 #[path = "hook_policy_fence_window_review.rs"]
 mod review;
-pub(crate) use review::run_refresh_command;
+pub(crate) use review::{refresh_plan, run_refresh_command, WATCH_REASON};
 
 #[cfg(test)]
 #[path = "hook_policy_fence_window_op_tests.rs"]

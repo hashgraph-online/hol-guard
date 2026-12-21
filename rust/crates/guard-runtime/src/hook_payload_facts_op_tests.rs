@@ -41,9 +41,44 @@ fn cli_availability_projects_worker_routes_only_for_the_matching_event_and_harne
         let output = cli_availability(payload.to_string().as_bytes()).unwrap();
         assert_eq!(output["worker_event_name"], worker_event);
         assert_eq!(output["worker_route"], route);
+        if route == "permission_passthrough" {
+            assert_eq!(
+                output["worker_response"],
+                json!({"hookSpecificOutput":{"hookEventName":worker_event}})
+            );
+        } else {
+            assert!(output.get("worker_response").is_none());
+        }
     }
     let ordinary = cli_availability(br#"{"event":"PreToolUse"}"#).unwrap();
     assert!(ordinary.get("worker_route").is_none());
+    assert!(ordinary.get("worker_response").is_none());
+}
+
+#[test]
+fn permission_replies_follow_the_explicit_event_and_never_settle_a_notice() {
+    for host in [
+        "codex",
+        " Copilot ",
+        "devin",
+        "zcode",
+        "muse",
+        "claude-code",
+    ] {
+        let request = json!({
+            "event": "Stop",
+            "worker_route_request": {"event_name": "PermissionRequest", "harness": host}
+        });
+        let answer = cli_availability(request.to_string().as_bytes()).unwrap();
+        if host == "claude-code" {
+            assert!(answer.get("worker_response").is_none());
+        } else {
+            assert_eq!(
+                answer["worker_response"],
+                json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest"}})
+            );
+        }
+    }
 }
 
 #[test]
@@ -169,7 +204,11 @@ fn cli_availability_owns_event_posture_without_a_resident() {
         ("user_prompt_submitted", true, false),
         ("PreToolUse", true, false),
         ("beforeShellExecution", true, false),
+        ("permissionRequestV2", true, true),
         ("PermissionRequestV2", true, true),
+        ("PermissionResponse", true, false),
+        ("PermissionDenied", false, false),
+        ("PermissionRequestFoo", true, false),
         ("copilotPermissionRequest", true, true),
         ("PostToolUse", false, false),
         ("post_tool", false, false),
@@ -181,6 +220,7 @@ fn cli_availability_owns_event_posture_without_a_resident() {
         let output = cli_availability(input.as_bytes()).unwrap();
         assert_eq!(output["pauses"], pauses, "{event}");
         assert_eq!(output["permission_request"], permission_request, "{event}");
+        assert_eq!(is_permission_request(event), permission_request, "{event}");
     }
 
     let output = cli_availability(br#"{"hook_event_name":"copilotPermissionRequest"}"#).unwrap();

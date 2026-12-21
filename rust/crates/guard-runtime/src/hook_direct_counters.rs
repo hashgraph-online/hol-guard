@@ -297,7 +297,7 @@ impl DirectHookCounters {
 pub(crate) fn counted(
     request: HookDirectRequestV1,
     policy_store: &PolicySnapshotStore,
-    answer: fn(HookDirectRequestV1, &PolicySnapshotStore) -> Result<Value, HookDirectDefer>,
+    answer: impl FnOnce(HookDirectRequestV1, &PolicySnapshotStore) -> Result<Value, HookDirectDefer>,
 ) -> Result<Value, HookDirectDefer> {
     let harness = HarnessSlot::of(&request.harness);
     let via_daemon = request.via_daemon;

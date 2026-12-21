@@ -262,11 +262,22 @@ def test_an_unreadable_settlement_leaves_the_review_standing(settlement: object)
     assert native_supply_chain_eval._review_settlement(settlement, "monitor") == ("review", None)
 
 
-@pytest.mark.parametrize("settlement", [None, {"action": "allow"}, {"action": ["block"], "reason": "x"}])
+@pytest.mark.parametrize(
+    "settlement",
+    [
+        None,
+        {"action": "allow"},
+        {"action": ["block"], "reason": "x"},
+        {"action": "allow", "reason": None},
+        {"action": "guide", "reason": "retry"},
+        {"action": "review", "reason": None},
+        {"action": "block", "reason": " "},
+    ],
+)
 def test_an_unreadable_settlement_never_weakens_a_block(settlement: object) -> None:
     action, reason = native_supply_chain_eval._review_settlement(settlement, "block")
     assert action == "block"
-    assert reason
+    assert reason == "HOL Guard blocked this package install."
 
 
 @pytest.mark.parametrize(

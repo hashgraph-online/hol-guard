@@ -7384,6 +7384,10 @@
     "expectation": "allow",
     "sha256": "23f23d2e17b921441bd95f820e68744cc5c84a3063e985dba23f4ea1b98d3a96"
    },
+   "omp-native-shell-replaces-words-in-named-values": {
+    "expectation": "allow",
+    "sha256": "6555b400187f733a84b313e926fb33b2fb54c93f5d5bb81b0cf2fb37ef802094"
+   },
    "omp-native-shell-lists-web-project-past-installed-packages": {
     "expectation": "allow",
     "sha256": "d908207bb4585698ebace89be877e75a8110e8878da5f7e62a63ae085be26758"
@@ -7532,6 +7536,10 @@
       "secret-copy-absent"
      ]
     }
+   },
+   "omp-native-print-macos-packed-members": {
+    "expectation": "allow",
+    "sha256": "2aac6373bf56b1ad8d8873fb1823294881b487b011cd20321be7d3f088499e17"
    }
   },
   "browser.json": {
