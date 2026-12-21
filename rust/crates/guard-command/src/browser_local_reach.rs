@@ -128,6 +128,12 @@ pub(crate) fn reach_category(
     destination: Option<&str>,
     public_seen: bool,
 ) -> Option<&'static str> {
+    // A step that acts on the open page (a snapshot, a click) reaches that page, so a metadata
+    // page stays strict for every later step on it, not only for the navigation that opened it.
+    let on_open_page = !navigation || destination.is_none();
+    if on_open_page && from_page.and_then(reach) == Some(Reach::Metadata) {
+        return Some(CLOUD_METADATA_CATEGORY);
+    }
     match reach(destination?)? {
         Reach::Metadata => Some(CLOUD_METADATA_CATEGORY),
         Reach::Local

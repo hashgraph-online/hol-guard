@@ -32,6 +32,10 @@ fn desktop_links_are_refused_through_every_opener() {
         "sleep 1 && nohup open hol-guard-desktop://requests/req-synthetic-1",
         "env DISPLAY=:0 xdg-open hol-guard-desktop://requests/req-synthetic-1",
         "wslview hol-guard-desktop://requests/req-synthetic-1",
+        "env -- xdg-open hol-guard-desktop://requests/req-synthetic-1",
+        "env -i PATH=/usr/bin open hol-guard-desktop://requests/req-synthetic-1",
+        "sudo -u nobody open hol-guard-desktop://requests/req-synthetic-1",
+        "cat <<EOF > notes.md\n$(open hol-guard-desktop://requests/req-synthetic-1)\nEOF",
     ] {
         assert!(opens("shell-desktop", |_| command.to_owned()), "{command}");
     }
@@ -78,6 +82,9 @@ fn ordinary_commands_stay_with_the_other_checks() {
         "curl -s https://api.example.test/v1/items".to_owned(),
         "open file:///tmp/synthetic-report.html".to_owned(),
         "xdg-open ./build/index.html".to_owned(),
+        "cat <<'EOF' > notes.md\nopen hol-guard-desktop://requests/req-synthetic-1\nEOF".to_owned(),
+        "printf '%s\\n' 'open hol-guard-desktop://requests/req-synthetic-1' > notes.md".to_owned(),
+        "git commit -m 'Document: open hol-guard-desktop://requests/<id>'".to_owned(),
     ] {
         assert!(!opens("shell-benign", |_| command.clone()), "{command}");
     }

@@ -58,8 +58,8 @@ const PREFIXES: &[&str] = &["command", "env", "exec", "nohup", "sudo", "time"];
 /// Whether `command` opens or fetches one of Guard's own surfaces.
 pub(super) fn opens_guard_surface(command: &str) -> bool {
     let homes = guard_homes();
-    segments(command).any(|words| {
-        opener(&words)
+    segments(command).iter().any(|words| {
+        opener(words)
             && words
                 .iter()
                 .flat_map(|word| addresses(word))
@@ -67,27 +67,127 @@ pub(super) fn opens_guard_surface(command: &str) -> bool {
     })
 }
 
-/// The command's simple commands, each as its words with quotes removed.
-fn segments(command: &str) -> impl Iterator<Item = Vec<String>> + '_ {
-    command
-        .split(['\n', ';', '|', '&', '(', ')', '`'])
-        .map(|segment| {
-            segment
-                .split_whitespace()
-                .map(|word| word.trim_matches(['\'', '"', '\\']).to_owned())
-                .filter(|word| !word.is_empty())
-                .collect::<Vec<_>>()
-        })
-        .filter(|words| !words.is_empty())
+/// The command's simple commands, each as its program and arguments. The shell parser keeps
+/// here-document bodies and quoted text out of the command words, so a link written into a file
+/// is not read as one opened; where it cannot parse the text, every line and operator splits it.
+fn segments(command: &str) -> Vec<Vec<String>> {
+    let command = without_data_heredocs(command);
+    let command = command.as_str();
+    let request = crate::CommandModelRequestV1 {
+        command: command.to_owned(),
+        dialect: "posix".to_owned(),
+        transport: "shell_string".to_owned(),
+        extraction_provenance: "pre-tool-generic".to_owned(),
+    };
+    match crate::parse_command_unbound(&request) {
+        Ok(parsed) if !parsed.segments.is_empty() => parsed
+            .segments
+            .into_iter()
+            .map(|segment| {
+                segment
+                    .executable
+                    .into_iter()
+                    .chain(segment.arguments)
+                    .collect()
+            })
+            .collect(),
+        _ => command
+            .split(['\n', ';', '|', '&', '(', ')', '`'])
+            .map(|segment| {
+                segment
+                    .split_whitespace()
+                    .map(|word| word.trim_matches(['\'', '"', '\\']).to_owned())
+                    .filter(|word| !word.is_empty())
+                    .collect()
+            })
+            .collect(),
+    }
 }
 
-/// Whether the program a segment runs, past assignments and prefixes, opens addresses.
+/// `command` without the bodies of its here-documents that only feed text: a quoted delimiter,
+/// or a body with no command substitution. A body the shell would expand stays, and so does every
+/// command line. An unclosed here-document runs to the end, as in the shell.
+fn without_data_heredocs(command: &str) -> String {
+    let mut kept = Vec::new();
+    let mut lines = command.split('\n');
+    while let Some(line) = lines.next() {
+        kept.push(line);
+        let Some((quoted, strip_tabs, delimiter)) = heredoc_delimiter(line) else {
+            continue;
+        };
+        let mut body = Vec::new();
+        for body_line in lines.by_ref() {
+            let end = if strip_tabs {
+                body_line.trim_start_matches('\t')
+            } else {
+                body_line
+            };
+            if end == delimiter {
+                break;
+            }
+            body.push(body_line);
+        }
+        if !quoted
+            && body
+                .iter()
+                .any(|line| line.contains("$(") || line.contains('`'))
+        {
+            kept.extend(body);
+        }
+    }
+    kept.join("\n")
+}
+
+/// The first here-document a line opens: whether its delimiter is quoted, whether `<<-` strips
+/// leading tabs, and the delimiter.
+fn heredoc_delimiter(line: &str) -> Option<(bool, bool, String)> {
+    let at = line
+        .match_indices("<<")
+        .find(|(at, _)| !line[at + 2..].starts_with('<'))?
+        .0;
+    let rest = &line[at + 2..];
+    let strip_tabs = rest.starts_with('-');
+    let rest = rest.strip_prefix('-').unwrap_or(rest).trim_start();
+    let word: String = rest
+        .chars()
+        .take_while(|c| !c.is_whitespace() && !matches!(c, ';' | '|' | '&' | '<' | '>' | ')'))
+        .collect();
+    let quoted = word.contains(['\'', '"', '\\']);
+    let delimiter: String = word
+        .chars()
+        .filter(|c| !matches!(c, '\'' | '"' | '\\'))
+        .collect();
+    (!delimiter.is_empty()).then_some((quoted, strip_tabs, delimiter))
+}
+
+/// Whether the program a segment runs opens addresses. Assignments, the prefixes in
+/// [`PREFIXES`] and their options (`env --`, `sudo -u name`) are passed over; after an option the
+/// word that may be its value and the word after it are both read as the program.
 fn opener(words: &[String]) -> bool {
-    words
-        .iter()
-        .map(|word| program_name(word))
-        .find(|name| !name.contains('=') && !PREFIXES.contains(&name.as_str()))
-        .is_some_and(|name| OPENERS.contains(&name.as_str()))
+    let mut after_prefix = false;
+    let mut after_option = false;
+    for word in words {
+        let name = program_name(word);
+        if PREFIXES.contains(&name.as_str()) {
+            after_prefix = true;
+            continue;
+        }
+        if name.contains('=') && !name.starts_with('-') {
+            continue;
+        }
+        if after_prefix && name.starts_with('-') {
+            after_option = true;
+            continue;
+        }
+        if OPENERS.contains(&name.as_str()) {
+            return true;
+        }
+        if !after_option {
+            return false;
+        }
+        after_option = false;
+    }
+    false
 }
 
 fn program_name(word: &str) -> String {
@@ -96,8 +196,14 @@ fn program_name(word: &str) -> String {
     base.strip_suffix(".exe").unwrap_or(&base).to_owned()
 }
 
-/// The addresses inside one word, from each scheme to the end of the word.
-fn addresses(word: &str) -> Vec<&str> {
+/// The addresses inside an argument, each from its scheme to the end of its word.
+fn addresses(text: &str) -> Vec<&str> {
+    text.split(|c: char| c.is_whitespace() || matches!(c, '\'' | '"'))
+        .flat_map(word_addresses)
+        .collect()
+}
+
+fn word_addresses(word: &str) -> Vec<&str> {
     let lower = word.to_ascii_lowercase();
     let mut found = Vec::new();
     let mut from = 0;

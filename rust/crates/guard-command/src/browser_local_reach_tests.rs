@@ -82,6 +82,23 @@ fn a_cloud_metadata_address_is_always_strict() {
     }
 }
 
+#[test]
+fn a_step_on_an_open_metadata_page_is_strict() {
+    let page = Some("http://169.254.169.254/latest/meta-data/");
+    assert_eq!(
+        reach_category(false, page, None, false),
+        Some(CLOUD_METADATA_CATEGORY)
+    );
+    assert_eq!(
+        reach_category(false, page, page, false),
+        Some(CLOUD_METADATA_CATEGORY)
+    );
+    assert_eq!(
+        reach_category(true, page, Some("https://docs.example.test/"), false),
+        None
+    );
+}
+
 fn navigate(page: Option<&str>, public_seen: bool) -> BrowserMcpArtifactV1 {
     let mut metadata = json!({
         "server_name": "playwright",
