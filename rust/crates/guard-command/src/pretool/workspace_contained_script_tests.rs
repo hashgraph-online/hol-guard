@@ -425,6 +425,17 @@ fn a_shell_script_handing_network_code_to_an_interpreter_is_not_granted() {
         ("node.sh", "#!/bin/sh\nnode -e 'fetch(\"https://x.invalid\")'\n"),
         ("perl.sh", "#!/bin/sh\nperl -e 'print 1'\n"),
         ("ruby.sh", "#!/bin/sh\n/usr/bin/ruby -e 'puts 1'\n"),
+        // A versioned interpreter name is the interpreter.
+        ("ruby31.sh", "#!/bin/sh\nruby3.1 -e 'puts 1'\n"),
+        // The shell drops these backslashes before node reads the code.
+        (
+            "node-escaped.sh",
+            "#!/bin/sh\nnode -e \"const h=require(\\\"https\\\")\"\n",
+        ),
+        // A client named right after a comment marker is still named.
+        ("comment.sh", "#!/bin/sh\n#curl https://x.invalid\nls\n"),
+        // A read of a credential-named file keeps the review it earns.
+        ("token.sh", "#!/bin/sh\ncat brand-github-token.txt\n"),
     ] {
         let script = scratch.write(&format!("scratch/{name}"), body);
         assert_eq!(scratch.grant(&format!("bash {}", script.display())), None, "{name}");

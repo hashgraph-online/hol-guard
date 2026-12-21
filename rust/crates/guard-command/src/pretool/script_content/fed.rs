@@ -3,6 +3,7 @@
 //! standard input.
 
 use super::{code_lines, python_network, Language, CREDENTIAL_STORE, NODE_NETWORK};
+use std::path::Path;
 
 /// Whether `source` needs neither the network nor a credential store, the
 /// bar a script launched in the workspace sandbox has to meet.
@@ -113,13 +114,26 @@ pub(in crate::pretool) fn shell_source_clean(text: &str, network_clients: &[&str
     // `python3 -c 'import urllib.request; ...'` starts its import after a
     // quote or a semicolon, so each such piece is read as its own line too.
     let pieces = text.replace(['\'', '"', ';', '`'], "\n");
+    // The shell drops the backslashes of `node -e "require(\"https\")"`
+    // before the interpreter reads the code.
+    let unescaped = text.replace('\\', "");
+    let words = || {
+        text.split(|c: char| c.is_whitespace() || ";&|()<>`$'\"{}=#".contains(c))
+            .filter(|word| !word.is_empty())
+    };
     !CREDENTIAL_STORE.is_match(text)
         && !python_network(text)
         && !python_network(&pieces)
+        && !python_network(&unescaped)
         && !NODE_NETWORK.is_match(text)
-        && !text
-            .split(|c: char| c.is_whitespace() || ";&|()<>`$'\"{}=".contains(c))
+        && !NODE_NETWORK.is_match(&unescaped)
+        // A file the script reads by a credential name, such as
+        // `brand-github-token.txt`, keeps the review the read itself earns.
+        && !words().any(|word| guard_secure_fs::credential_named_path(Path::new(word)))
+        && !words()
             .map(|word| word.rsplit('/').next().unwrap_or(word))
+            // `ruby3.1` and `perl5.34` are the interpreters themselves.
+            .map(|word| word.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.'))
             .any(|word| network_clients.contains(&word) || UNSCREENED_INTERPRETERS.contains(&word))
 }
 

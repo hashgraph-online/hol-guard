@@ -163,6 +163,9 @@ def test_scratch_cleanup_removes_the_files_a_case_writes_beside_the_leaf(tmp_pat
     sibling = scratch.with_name(scratch.name + "-listing.sh")
     other = scratch.with_name(scratch.name + "x-listing.sh")
     try:
+        # Windows puts the leaf under the fixture home's temp folder, which
+        # the fixture does not create.
+        scratch.parent.mkdir(parents=True, exist_ok=True)
         sibling.write_text("ls\n", encoding="utf-8")
         other.write_text("ls\n", encoding="utf-8")
         remove_scratch_checkout(fixture.root)
