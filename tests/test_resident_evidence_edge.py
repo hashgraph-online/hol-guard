@@ -50,6 +50,21 @@ def test_split_writer_follows_native_post_routes(receipt_recorded, activity_reco
     assert calls == expected
 
 
+@pytest.mark.parametrize("settled", [False, True])
+def test_completed_pre_edge_never_reaches_writer(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch, settled: bool
+) -> None:
+    queued = Mock()
+    monkeypatch.setattr(writer, "_queued", queued)
+    assert not writer.submit_hook_edge_evidence(
+        receipt={"decision_id": "already-recorded"},
+        receipt_recorded=True,
+        activity={"harness": "codex", "payload": {}, "response": {}, "settled": settled},
+        activity_recorded=True,
+    )
+    queued.assert_not_called()
+
+
 @pytest.mark.parametrize("lost", [False, True])
 @pytest.mark.parametrize("native_handoff", [False, True])
 def test_partial_post_tool_ack_submits_only_remaining_activity(

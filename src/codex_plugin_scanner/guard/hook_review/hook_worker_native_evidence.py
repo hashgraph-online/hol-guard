@@ -64,10 +64,11 @@ def _handoff(
     }
     if frame_edge_facts("pre", fields):
         return
+    settled = activity is not None and activity.get("settled") is True
+    if not writer_steps("pre", (receipt is not None and not receipt_recorded, fields["activity"] is not None, settled)):
+        return
     submit = getattr(host.activity_writer, "submit_hook_edge_evidence", None)
-    if callable(submit) and (
-        (receipt is not None and not receipt_recorded) or (activity is not None and not activity_recorded)
-    ):
+    if callable(submit):
         dispatch_hook_evidence("submit_hook_edge_evidence", fields, submit)
 
 

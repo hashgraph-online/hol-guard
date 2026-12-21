@@ -305,15 +305,19 @@
   },
   "evidence_delivery": {
     "worker": {
-      "PreToolUse": {"edge": "review", "receipt": ["split", "final"], "settled_activity": true},
-      "PostToolUse": {"edge": "post", "receipt": ["post", "post"], "settled_activity": false},
-      "UserPromptSubmit": {"edge": "prompt", "receipt": ["split", "split"], "settled_activity": false},
-      "*": {"edge": "return", "receipt": ["split", "split"], "settled_activity": false}
+      "PreToolUse": {"edge": "review", "receipt": ["split", "final"], "settled_activity": true,
+        "claimed": [[["receipt", "activity"], ["flush_on_failure", "activity"]], [[], []]]},
+      "PostToolUse": {"edge": "post", "receipt": ["post", "post"], "settled_activity": false,
+        "claimed": [[["receipt"], ["receipt"]], [[], []]]},
+      "UserPromptSubmit": {"edge": "prompt", "receipt": ["split", "split"], "settled_activity": false,
+        "claimed": [[["receipt"], ["receipt"]], [[], []]]},
+      "*": {"edge": "return", "receipt": ["split", "split"], "settled_activity": false,
+        "claimed": [[["receipt"], ["receipt"]], [[], []]]}
     },
     "writer": {
       "pre": [
-        [[false, false, false], ["edge"]],
-        [[false, false, true], ["edge"]],
+        [[false, false, false], []],
+        [[false, false, true], []],
         [[false, true, false], ["edge", "pre"]],
         [[false, true, true], ["edge", "final", "pre"]],
         [[true, false, false], ["edge", "receipt"]],

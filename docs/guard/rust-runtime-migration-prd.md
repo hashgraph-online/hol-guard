@@ -114,6 +114,8 @@ When an approval is already queued, completing its reply must never enqueue it a
 
 Treat the combined branch as the release candidate. Keep review fixes with the migration they cover. A newer candidate supersedes earlier installation results. Verify cold Windows readiness, long UTF-8 workspace receipts, cancellation during descriptor transfer, and ordered evidence delivery to older daemons. Publisher shutdown must share one deadline across readiness release, ACK retirement and thread exit. Retain ownership for a retry when retirement is unconfirmed.
 
+Require one evidence handoff per decision across upgrade. After the policy fence, the Rust plan must distinguish split and combined writers. A combined writer links an outstanding activity to its receipt even when the receipt was already recorded. A failed settlement must flush an outstanding receipt without inventing an activity. An uncertain post-tool submission must never replay, and a completed pair must make no further writer call.
+
 Rust may settle a stateless permission prompt while classifying its event. A prompt that can settle an outstanding question still goes through the store. Verify both paths on the combined candidate.
 
 When the CLI cannot encode a completed answer or fit it within the transport limit, send the renderer a delivery failure marker without the answer. Rust must preserve each harness's failure status and never treat the missing answer as an empty success.

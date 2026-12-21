@@ -52,6 +52,8 @@ Use one PR for the remaining worker, CLI, control-plane and evidence changes, in
 - [x] Retire the duplicate claimed-approval path in the Python retry adapter. The Rust selector requires the exact claim. The earlier settlement operation can consume an inbox approval instead, so keep separate deadline and single-use tests for both operations.
 - [x] Derive permitted approval replies and fallback actions from the Rust pause plan. Check expired replies, contradictory containment receipts and lost terminal replies before returning an answer.
 - [x] Use the Rust writer order for split post-tool handoffs. A writer without a discovery continuation can still submit an outstanding receipt, but must never repeat discovery.
+- [x] Move deferred claim evidence selection and the completed pre-tool no-op into the Rust writer plan. Preserve the recorded receipt as the link for any outstanding activity.
+- [x] Check the review policy binding against the queue input in Rust before connector lookup. Remove the Python verification switch and separate binding request. The edge still validates review evidence for earlier stores, and the Bash owner verifies its prepared reply.
 - [x] Render failed queue writes from the fixed Rust denial contract. Give older resident renderers an empty verdict object and use the bundled renderer without submitting another write.
 - [x] Complete exact-command checks in Rust. Deny missing required commands, contradictory replies and unfinished lookups.
 - [x] Select admission evidence routes in Rust for worker, pause, and live reviews. Hold borrowed claims until final settlement and stop after any uncertain store write.
