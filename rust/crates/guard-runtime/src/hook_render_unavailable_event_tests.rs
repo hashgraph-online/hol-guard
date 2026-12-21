@@ -122,6 +122,15 @@ fn an_unavailable_resident_asks_for_one_retry_of_the_same_action() {
     }
 }
 
+#[test]
+fn evidence_delivery_matches_the_packaged_upgrade_paths() {
+    let contract: Value =
+        serde_json::from_str(crate::hook_fail_closed_envelopes::ENVELOPES).unwrap();
+    let plan = super::cli(br#"{"kind":"evidence_delivery_plan"}"#).unwrap();
+    assert_eq!(contract["evidence_delivery"], plan);
+    assert!(super::cli(br#"{"kind":"evidence_delivery_plan","payload":{}}"#).is_err());
+}
+
 /// Offline transport has no runtime to call. Project the complete lookup table
 /// from the native rules and reject any drift in the packaged copy.
 #[test]

@@ -42,6 +42,7 @@ enum ProjectionRequest {
     ReviewRefreshPlan {},
     CliFailureDelivery {},
     ReviewPauseDelivery {},
+    EvidenceDeliveryPlan {},
 }
 
 #[path = "hook_render_offline_availability.rs"]
@@ -124,6 +125,9 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
         .map_err(|_| "hook_unavailable_event_request_invalid")?
     {
         Request::Event(event) => event,
+        Request::Projection(ProjectionRequest::EvidenceDeliveryPlan {}) => {
+            return Ok(crate::hook_direct_evidence::delivery_plan());
+        }
         Request::Projection(ProjectionRequest::OfflineAvailability {}) => {
             return offline::project();
         }

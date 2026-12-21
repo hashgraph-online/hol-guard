@@ -21,6 +21,10 @@ use batch_outcome::CommittedPage;
 mod commit;
 pub(crate) use commit::commit_page;
 
+#[path = "hook_direct_evidence_delivery.rs"]
+mod delivery;
+pub(crate) use delivery::delivery_plan;
+
 #[path = "hook_direct_evidence_observation.rs"]
 mod observation;
 pub(crate) use observation::legacy_observation;
@@ -50,15 +54,13 @@ pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_TRANSITION_FEATURE: &str =
     "hook-direct-evidence-health-transition-v1";
 pub(crate) const HOOK_DIRECT_EVIDENCE_POLL_FEATURE: &str = "hook-direct-evidence-poll-v1";
 const MAX_IDLE_POLL: Duration = Duration::from_secs(2);
+const IDLE_MULTIPLIER: u32 = 2;
 #[cfg(any(unix, windows))]
 pub(crate) const HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE: &str = "hook-direct-evidence-consumer-v1";
-#[cfg(any(unix, windows))]
 pub(crate) const HOOK_DIRECT_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE: &str =
     "hook-direct-evidence-scheduled-observation-v1";
-#[cfg(any(unix, windows))]
 pub(crate) const HOOK_DIRECT_EVIDENCE_SHUTDOWN_WAIT_FEATURE: &str =
     "hook-direct-evidence-shutdown-wait-v1";
-#[cfg(any(unix, windows))]
 pub(crate) const HOOK_DIRECT_EVIDENCE_CANDIDATE_SHUTDOWN_WAIT_FEATURE: &str =
     "hook-direct-evidence-candidate-shutdown-wait-v1";
 #[cfg(windows)]

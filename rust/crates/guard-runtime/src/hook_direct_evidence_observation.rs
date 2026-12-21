@@ -36,7 +36,8 @@ impl PollCursor {
         } else if records > 0 {
             base
         } else {
-            (previous * 2.0).clamp(base, MAX_IDLE_POLL.as_secs_f64().max(base))
+            (previous * f64::from(super::IDLE_MULTIPLIER))
+                .clamp(base, MAX_IDLE_POLL.as_secs_f64().max(base))
         })
     }
 }

@@ -66,6 +66,8 @@ After a scalar approval spend, only an explicit empty result permits the planned
 
 For earlier evidence consumers, reconcile changed cumulative counters with the same Rust calculation used by the resident. An epoch change resets the baseline. A regression or an unconfirmed cursor cannot advance the counters or establish shutdown. Idle polls must not launch a helper.
 
+Use one resident capability snapshot per evidence batch. Rust supplies separate recovery plans for polling and shutdown. Never combine capabilities from different generations to authorize a repair, drop a pending acknowledgement or claim quiescence. The packaged polling limits must match the native scheduler.
+
 The Rust failure renderer selects prompt guidance separately from tool refusal text. A previous resident may reject the extended request. Only a bound invalid-request response permits a legacy retry within the original deadline. An unavailable renderer must still leave a fixed refusal.
 
 Only the Rust preflight may start removal after confirmation. Bind the ordered targets, scan counts, backup timestamp and fresh receipt ID to the same scan. A preview, incomplete scan or empty scope must never start the controller. If the selected executable lacks this operation, use the verified bundled helper. Never turn an earlier plan-only reply into a write.

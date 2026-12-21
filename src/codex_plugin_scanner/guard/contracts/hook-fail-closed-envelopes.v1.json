@@ -170,6 +170,171 @@
       "reason_code": "native_policy_not_ready"
     }
   },
+  "evidence_delivery": {
+    "observation": [
+      "hook-direct-evidence-observation-v1"
+    ],
+    "poll": {
+      "consumer": [
+        {
+          "requires": [
+            "hook-direct-evidence-scheduled-recovery-v1"
+          ],
+          "send": [
+            "resident"
+          ]
+        },
+        {
+          "requires": [
+            "hook-direct-evidence-health-v1",
+            "hook-direct-evidence-health-ack-v1",
+            "hook-direct-evidence-recovery-v1"
+          ],
+          "send": [
+            "handoff",
+            "check",
+            "native",
+            "repair"
+          ],
+          "writer": true
+        },
+        {
+          "requires": [
+            "hook-direct-evidence-health-v1",
+            "hook-direct-evidence-health-ack-v1"
+          ],
+          "send": [
+            "handoff",
+            "check",
+            "native"
+          ],
+          "writer": true
+        },
+        {
+          "requires": [
+            "hook-direct-evidence-health-v1"
+          ],
+          "send": [
+            "handoff"
+          ],
+          "writer": true
+        },
+        {
+          "requires": [],
+          "send": []
+        }
+      ],
+      "unbound": [
+        {
+          "requires": [
+            "hook-direct-evidence-health-v1"
+          ],
+          "send": [
+            "handoff"
+          ],
+          "writer": true
+        },
+        {
+          "requires": [],
+          "send": []
+        }
+      ]
+    },
+    "poll_cursor": [
+      "hook-direct-evidence-observation-v1",
+      "hook-direct-evidence-poll-v1"
+    ],
+    "schema": "hol-guard.hook-evidence-delivery.v1",
+    "shutdown": {
+      "consumer": [
+        {
+          "requires": [
+            "hook-direct-evidence-shutdown-recovery-v1",
+            "hook-direct-evidence-shutdown-recovery-v2"
+          ],
+          "send": [
+            "resident",
+            "select"
+          ]
+        },
+        {
+          "requires": [
+            "hook-direct-evidence-shutdown-recovery-v1",
+            "hook-direct-evidence-health-ack-v1"
+          ],
+          "send": [
+            "handoff",
+            "check",
+            "native",
+            "repair"
+          ]
+        },
+        {
+          "requires": [
+            "hook-direct-evidence-shutdown-recovery-v1"
+          ],
+          "send": [
+            "handoff"
+          ]
+        },
+        {
+          "requires": [
+            "hook-direct-evidence-health-v1",
+            "hook-direct-evidence-health-ack-v1"
+          ],
+          "send": [
+            "handoff",
+            "check"
+          ],
+          "writer": true
+        },
+        {
+          "requires": [
+            "hook-direct-evidence-health-v1"
+          ],
+          "send": [
+            "handoff"
+          ],
+          "writer": true
+        },
+        {
+          "requires": [],
+          "send": []
+        }
+      ],
+      "unbound": [
+        {
+          "requires": [
+            "hook-direct-evidence-health-v1"
+          ],
+          "send": [
+            "handoff"
+          ],
+          "writer": true
+        },
+        {
+          "requires": [],
+          "send": []
+        }
+      ]
+    },
+    "transition": [
+      "hook-direct-evidence-observation-v1",
+      "hook-direct-evidence-health-transition-v1"
+    ],
+    "scheduled": [
+      "hook-direct-evidence-scheduled-observation-v1",
+      "hook-direct-evidence-scheduled-recovery-v1",
+      "hook-direct-evidence-shutdown-recovery-v2"
+    ],
+    "wait": {
+      "published": "hook-direct-evidence-shutdown-wait-v1",
+      "candidate": "hook-direct-evidence-candidate-shutdown-wait-v1"
+    },
+    "interval_seconds": 0.25,
+    "max_idle_seconds": 2.0,
+    "idle_multiplier": 2
+  },
   "review_pause_delivery": {
     "reuse": {
       "pending": {"operation": "kept_for_retry"},

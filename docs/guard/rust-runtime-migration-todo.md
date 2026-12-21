@@ -88,6 +88,10 @@ The remaining production paths to verify and retire in this pull request are:
   wording and a transition observation without another review. The worker
   still transports the approved fields to the store.
 - `workers/host.py` owns publisher and evidence-drain lifetime.
+  `resident_evidence_drain.py` matches a single runtime snapshot to the
+  packaged Rust delivery plan. It still runs the transport timer and
+  reconciles legacy writer acknowledgements. Exercise the installed plan
+  across replacement before retiring those paths.
   `native_policy_snapshot_workspace_readiness.py` still matches exact ancestor
   keys against the live pending set and applies the Rust transitions.
 - `cli/commands_hook_native_authority.py` handles deferred CLI reviews.
