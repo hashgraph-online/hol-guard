@@ -64,6 +64,8 @@ The cutover is complete when Rust owns every production hook path, including ins
 
 Require the same installed restart proof on the combined candidate. Wait for worker readiness before recording routes, then shut down immediately after the final reply in each generation. Verify confirmed activities and their linked evidence across restart without giving the writer an extra grace period in the test.
 
+On normal retirement, stop accepting requests before draining admitted connections and evidence. Reserve 250 ms of the default one-second retirement wait for teardown. A shorter caller deadline can end the process sooner. Evidence still in the process-local queue at exit can be lost. The drain does not guarantee durable delivery after a forced kill. An inherited ignored termination signal must leave the daemon serving.
+
 [PR #10628](https://github.com/hashgraph-online/hol-guard/pull/10628) merged at `9e37581716`. Combine the remaining hook changes and installed lifecycle verification in [PR #10707](https://github.com/hashgraph-online/hol-guard/pull/10707). Keep the Rust implementation, compatibility cutover, Python deletions, parity tests, and completion evidence on the same branch. Batch locally verified changes before triggering hosted checks. Complete local tests, required hosted checks, installed-runtime verification, and review on the final candidate before merging.
 
 The package evaluator's block must take precedence over a saved allow, an inconsistent settlement or a missing explanation. Deliver the packaged Rust denial immediately without another resident call or an approval request.

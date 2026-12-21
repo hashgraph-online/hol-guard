@@ -96,8 +96,7 @@ fn panic_location(file: &str, line: u32) -> String {
 const TEARDOWN_RESERVE: Duration = Duration::from_millis(250);
 
 fn drain_deadline() -> Instant {
-    Instant::now()
-        + crate::daemon_manage::RETIRE_SIGNAL_GRACE.saturating_sub(TEARDOWN_RESERVE)
+    Instant::now() + crate::daemon_manage::RETIRE_SIGNAL_GRACE.saturating_sub(TEARDOWN_RESERVE)
 }
 
 #[derive(Debug, PartialEq, Eq)]

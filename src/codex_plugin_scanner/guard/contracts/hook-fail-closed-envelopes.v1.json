@@ -91,6 +91,11 @@
       "PostToolUse",
       "PostToolUseFailure"
     ],
+    "outage_activity": {
+      "*": [false, false, true, false, false, false],
+      "PostToolUse": [true, false, true, false, false, false],
+      "PostToolUseFailure": [true, false, true, false, false, false]
+    },
     "reason": "HOL Guard could not check this action right now. Retry the same action once.",
     "codes": {
       "*": "native_hook_event_unavailable",

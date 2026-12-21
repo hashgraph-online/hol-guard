@@ -4,6 +4,10 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 ## Hook migration completion
 
+Keep one delivery branch through merge. Batch the remaining worker, CLI, control-plane and evidence changes with their tests in #10707. Run focused checks locally between commits. Push the combined changes together, then record the source inventory, packaged upgrade results and hosted checks against the same commit.
+
+- [ ] Confirm that inherited ignored SIGTERM keeps the daemon serving, normal retirement closes intake before draining, and the installed shutdown probe observes a requested stop before counting evidence after restart.
+
 - [ ] Verify cold replacement under the earlier daemon on the final candidate. At `f85466bf45` all 1,294 installed modules matched, 27 of 27 routes used the resident, and 319 tests passed with each runtime. After interrupting the inner library, one older-daemon run returned `daemon_hook_deadline_exhausted`. An isolated repeat preserved both verdicts and persisted two distinct activities. Keep the original deadline and require `output_scan_allow` before and after replacement.
 
 - [x] Recheck the installed shutdown probe after the Rust daemon drains pending submissions. At `99e02fc4bd`, the final tool after restart remained unconfirmed on macOS despite 271 passing checks with each resident. At `f85466bf45`, four consecutive installed runs each used six native requests, confirmed two activities at shutdown and three after restart, and preserved linked evidence. The probe waits for worker initialization before sampling routes. It never polls for evidence before shutdown.

@@ -7,8 +7,8 @@ import os
 import signal
 import subprocess
 from pathlib import Path
-from types import SimpleNamespace
 from typing import cast
+from unittest.mock import Mock
 
 import pytest
 
@@ -40,7 +40,8 @@ def test_requested_stop_proof_does_not_confuse_cleanup(
             raise subprocess.TimeoutExpired("synthetic", timeout)
         return code
 
-    process = SimpleNamespace(
+    process = Mock(
+        spec=subprocess.Popen,
         stdin=None,
         stdout=None,
         poll=lambda: None if was_running else code,
@@ -48,7 +49,7 @@ def test_requested_stop_proof_does_not_confuse_cleanup(
         kill=lambda: calls.append("kill"),
         wait=wait,
     )
-    daemon = NativeGuardDaemon(cast(GuardStore, SimpleNamespace(guard_home=tmp_path)))
+    daemon = NativeGuardDaemon(cast(GuardStore, Mock(spec=GuardStore, guard_home=tmp_path)))
     # This is the real stop method with an inert process double; no signal or
     # daemon launch takes place in this unit test.
     daemon._process = cast("subprocess.Popen[bytes]", process)
