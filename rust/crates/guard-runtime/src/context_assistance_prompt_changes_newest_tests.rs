@@ -18,6 +18,7 @@ fn prompts_about_several_commits_are_recognised() {
         "The commits this morning broke parsing",
         "The pushes this morning broke parsing",
         "The commits that broke parsing need fixing",
+        "Your commits this morning broke parsing",
     ] {
         assert!(several(prompt), "{prompt}");
     }

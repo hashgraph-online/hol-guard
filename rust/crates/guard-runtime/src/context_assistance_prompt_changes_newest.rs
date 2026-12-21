@@ -19,8 +19,9 @@ const OBJECT: [&str; 9] = [
     "a", "an", "one", "the", "this", "that", "my", "our", "their",
 ];
 /// Words before "commits" or "pushes" that make it a noun.
-const NOUN: [&str; 12] = [
-    "the", "these", "those", "recent", "new", "last", "latest", "some", "my", "our", "their", "his",
+const NOUN: [&str; 15] = [
+    "the", "these", "those", "recent", "new", "last", "latest", "some", "my", "our", "their",
+    "his", "her", "its", "your",
 ];
 /// Words for pushing, after which "several times" counts pushes.
 const PUSHED: [&str; 3] = ["pushed", "committed", "merged"];
