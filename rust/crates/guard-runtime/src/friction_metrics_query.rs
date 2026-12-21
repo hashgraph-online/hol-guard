@@ -9,6 +9,7 @@ use std::path::Path;
 use rusqlite::{params, Connection, OpenFlags};
 use serde_json::Value;
 
+use super::classes;
 use super::stages::StageSummary;
 use super::Window;
 
@@ -20,6 +21,8 @@ pub(in crate::friction_metrics_cli) struct HarnessCounts {
     /// `PreToolUse` calls answered with a containment receipt (a
     /// `sandbox-required` deny) instead of being routed into the sink.
     pub(in crate::friction_metrics_cli) containment_receipts: u64,
+    /// Asks that were a stop a protection case depends on.
+    pub(in crate::friction_metrics_cli) protected_asks: u64,
 }
 
 /// Ask outcomes over the whole store up to the end of the window.
@@ -50,6 +53,8 @@ pub(in crate::friction_metrics_cli) struct Counts {
     pub(in crate::friction_metrics_cli) retained: Retained,
     pub(in crate::friction_metrics_cli) contained_runs: ContainedRuns,
     pub(in crate::friction_metrics_cli) families: Vec<(&'static str, u64)>,
+    /// Asks per class, in [`classes::CLASSES`] order.
+    pub(in crate::friction_metrics_cli) classes: Vec<(&'static str, u64)>,
 }
 
 /// The oldest row each table still holds. Maintenance prunes receipts, asks
@@ -273,6 +278,7 @@ pub(in crate::friction_metrics_cli) fn collect_with<T>(
     }
 
     let mut families: BTreeMap<&'static str, u64> = BTreeMap::new();
+    let mut classes: BTreeMap<&'static str, u64> = BTreeMap::new();
     let mut statement = connection.prepare(
         "select harness, coalesce(artifact_type, ''), coalesce(risk_summary, '')
          from approval_requests
@@ -283,11 +289,21 @@ pub(in crate::friction_metrics_cli) fn collect_with<T>(
         let harness: String = row.get(0)?;
         let artifact_type: String = row.get(1)?;
         let summary: String = row.get(2)?;
-        counts.harnesses.entry(harness).or_default().asks += 1;
+        let ask_class = classes::class(&artifact_type, &summary);
+        let entry = counts.harnesses.entry(harness).or_default();
+        entry.asks += 1;
+        if ask_class == classes::PROTECTED {
+            entry.protected_asks += 1;
+        }
+        *classes.entry(ask_class).or_default() += 1;
         *families
             .entry(family(&artifact_type, &summary))
             .or_default() += 1;
     }
+    counts.classes = classes::CLASSES
+        .iter()
+        .map(|name| (*name, classes.get(name).copied().unwrap_or(0)))
+        .collect();
     counts.families = FAMILIES
         .iter()
         .map(|name| (*name, families.get(name).copied().unwrap_or(0)))

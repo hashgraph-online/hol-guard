@@ -63,6 +63,15 @@ pub fn restore(journal: &Journal, selection: &Selection, budget: Budget) -> Resu
     let _gate = journal.restore_gate()?;
     let _pin = journal.pin()?;
     let (digest, plan) = plan(journal, selection)?;
+    if plan
+        .values()
+        .flat_map(|root| root.targets.values())
+        .any(|target| matches!(target.prior, Prior::File { .. }) && target.blob.is_none())
+    {
+        return Err(JournalError::Unavailable(
+            "an unsupported undo blob prevents a complete restore",
+        ));
+    }
     let group = crate::store::new_call_id()?;
     // Open and keep every root before writing any. A writer dropped before
     // its commit leaves nothing behind, so a root that cannot be opened or
@@ -134,22 +143,35 @@ fn plan(journal: &Journal, selection: &Selection) -> Result<(String, Plan)> {
     let not_found = JournalError::Unavailable("nothing in the journal matches");
     let digest = match selection {
         Selection::Call(call) => {
-            let (digest, record) = journal.find_call(call)?.ok_or(not_found)?;
+            let (digest, record) = journal.find_call_for_restore(call)?.ok_or(not_found)?;
             match &record.group {
                 // One record of a restore's group: undo every root it wrote.
+                // Re-read its full session and require the chosen member
+                // still belongs to the group before building the plan.
                 Some(group) => {
-                    for member in journal.calls_in(&digest)? {
+                    let records = journal.calls_for_restore(&digest)?;
+                    if !records
+                        .iter()
+                        .any(|member| member.call == *call && member.group.as_ref() == Some(group))
+                    {
+                        return Err(JournalError::Unavailable(
+                            "the selected undo group changed during planning",
+                        ));
+                    }
+                    for member in &records {
                         if member.group.as_ref() == Some(group) {
-                            add(journal, &digest, &member, &mut plan, |_, _| true);
+                            add(journal, &digest, member, &mut plan, |_, _| true);
                         }
                     }
                 }
+                // A supported standalone call has no group membership
+                // to discover. Unrelated history cannot change its plan.
                 None => add(journal, &digest, &record, &mut plan, |_, _| true),
             }
             digest
         }
         Selection::Session(digest) => {
-            for record in journal.calls_in(digest)? {
+            for record in journal.calls_for_restore(digest)? {
                 add(journal, digest, &record, &mut plan, |_, _| true);
             }
             if plan.is_empty() {
@@ -163,7 +185,7 @@ fn plan(journal: &Journal, selection: &Selection) -> Result<(String, Plan)> {
             let root_hex = crate::record::encode(root.as_os_str().as_encoded_bytes());
             let path_hex = crate::record::encode(path);
             let mut newest: Option<(String, CallRecord)> = None;
-            for session in journal.sessions()? {
+            for session in journal.sessions_for_restore()? {
                 for record in session.calls {
                     let holds = record.root == root_hex
                         && record.entries.iter().any(|kept| kept.path == path_hex);
@@ -404,3 +426,7 @@ impl Opened {
 #[cfg(test)]
 #[path = "restore_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "restore_preflight_tests.rs"]
+mod preflight_tests;

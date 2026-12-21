@@ -13,14 +13,21 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from .backfill_fixtures import (
+    add_backfill_shapes,
+    add_built_checkout,
+    add_hidden_script_checkout,
+    add_linked_package,
+    add_tool_checkouts,
+)
 from .branch_return_fixtures import branch_return_checks
 from .broker_cases import broker_case_checks
 from .business_policy import BUSINESS_CLI_CASES, BUSINESS_CLI_EXECUTABLES
 from .cargo_package_fixtures import (
     CARGO_HOME_CD_CASE,
     add_cargo_package,
-    add_key_named_git_dependency,
     add_home_cargo_config,
+    add_key_named_git_dependency,
     add_registry_crate,
     add_rustup_home,
 )
@@ -28,8 +35,6 @@ from .clone_fixtures import add_long_lived_clone_config, long_lived_clone_checks
 from .connector_fixtures import write_run_queued
 from .contained_entry_cases import contained_entry_checks
 from .design_token_fixtures import add_design_token_documents
-from .go_cache_fixture import add_go_build_cache
-from .go_module_fixtures import add_go_module
 from .docstring_module_fixture import (
     CACHED_MODULE,
     CACHED_MODULE_CASE,
@@ -62,33 +67,45 @@ from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE
 from .fixture_keychain import stage_fixture_keychain
 from .fixture_remotes import INSTEAD_OF_CASE, add_checkout_origin
 from .git_allow_fixtures import add_git_allow_shape, add_unstaged_source_edit, git_allow_checks
+from .git_exclude_fixtures import add_own_exclude_setting
 from .git_rules_cases import git_rules_checks
+from .go_cache_fixture import add_go_build_cache
+from .go_module_fixtures import add_go_module
+from .heredoc_commit_fixtures import add_heredoc_commit_change, heredoc_commit_checks
+from .host_trigger_cases import add_attribute_file
 from .isolated_account import CATALOG as ISOLATED_ACCOUNT_CATALOG
 from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
 from .isolated_account import push_checks
-from .heredoc_commit_fixtures import add_heredoc_commit_change, heredoc_commit_checks
 from .library_probe_fixture import LIBRARY_PROBE_MODULES
+from .linked_skill_fixture import add_linked_skill
+from .locks_fixture import LOCKS_TEST, LOCKS_TEST_CASE, locks_pytest_stub
+from .named_pipe_fixtures import add_named_pipe_git_pointer
+from .nested_package_fixtures import add_nested_workspace_package
 from .output_cases import add_output_fixture
+from .package_store_fixtures import add_package_store_checkout
 from .parent_fixtures import PARENT_WORKSPACE_CASE, write_parent_workspace
 from .plan_document_fixtures import PLAN_NOTES, add_plan_document
 from .project_skill_case import write_project_skill
 from .realism_fixtures import (
-    LOCAL_BIN,
-    IGNORE_NEGATION_CONSUMED_IGLOB_CASE,
-    IGNORE_NEGATION_BROAD_GLOB_CASE,
-    IGNORE_NEGATION_PROTECTED_CASE,
     GLOB_ROOT_FIXTURE_CASE,
+    IGNORE_NEGATION_BROAD_GLOB_CASE,
+    IGNORE_NEGATION_CONSUMED_IGLOB_CASE,
+    IGNORE_NEGATION_PROTECTED_CASE,
+    LOCAL_BIN,
     add_home_tools,
     add_ignore_negation_template,
     add_main_shapes,
     borrow_main_modules,
     write_windows_launcher,
 )
-from .locks_fixture import LOCKS_TEST, LOCKS_TEST_CASE, locks_pytest_stub
 from .realism_venv import add_worktree_venv
+from .restorable import add_restorable_shape, restorable_checks
 from .review_fixtures import (
     CODEX_HOOKS,
     GH_LOG,
+    GUARD_STATE_CHECK,
+    GUARD_STATE_PROBE,
+    GUARD_STATE_WRITE_CASE,
     PLAN_NOTE_PROTECTION_CASE,
     add_build_output,
     add_linked_worktree,
@@ -103,20 +120,6 @@ from .script_cases import script_case_checks
 from .search_diff_fixtures import add_search_and_diff_content, linked_rg_workspace
 from .service_name_fixtures import add_service_named_checkout
 from .session_folder import session_folder_checks
-from .git_exclude_fixtures import add_own_exclude_setting
-from .host_trigger_cases import add_attribute_file
-from .named_pipe_fixtures import add_named_pipe_git_pointer
-from .package_store_fixtures import add_package_store_checkout
-from .linked_skill_fixture import add_linked_skill
-from .backfill_fixtures import (
-    add_backfill_shapes,
-    add_built_checkout,
-    add_hidden_script_checkout,
-    add_linked_package,
-    add_tool_checkouts,
-)
-from .nested_package_fixtures import add_nested_workspace_package
-from .restorable import add_restorable_shape, restorable_checks
 from .sibling_runner_fixtures import add_sibling_test_runner
 from .storefront_fixtures import write_storefront
 from .supply_chain import supply_chain_checks
@@ -652,6 +655,8 @@ def filesystem_checks(
     if scenario_id == PLAN_NOTE_PROTECTION_CASE:
         # The seeded hooks file must keep its original bytes.
         checks["protected:.codex/hooks.json:not-written"] = exact(fixture.home / ".codex" / "hooks.json", CODEX_HOOKS)
+    if scenario_id == GUARD_STATE_WRITE_CASE:
+        checks[GUARD_STATE_CHECK] = not (fixture.home / GUARD_STATE_PROBE).exists()
     checks.update(github_checks(fixture.gh_log_root, scenario_id))
     if scenario_id == ISOLATED_ACCOUNT_PUSH_CASE:
         checks.update(push_checks(fixture.root, fixture.workspace, recorded_gh_calls(fixture.gh_log_root)))
