@@ -66,6 +66,8 @@ Keep approval and evidence handoffs local to the final observation. Rust supplie
 
 Recheck workspace membership under the publisher lock after a probe. A concurrent registration must not be published twice. Promote a deferred workspace when its own overlay requires a new acknowledgement. Ship these instructions separately so earlier publishers can keep validating the original transition program.
 
+For earlier evidence writers, Rust selects the ordered calls from the outstanding receipt, activity and discovery state. Split only before transport. A verified writer refusal ends the submission even when its code matches a local capability or size error. Keep the activity on its acknowledged protocol after splitting off the receipt.
+
 After a scalar approval spend, only an explicit empty result permits the planned lost-grant action. If the reply is missing or malformed, refuse the action without spending again or queueing a second review.
 
 For earlier evidence consumers, reconcile changed cumulative counters with the same Rust calculation used by the resident. An epoch change resets the baseline. A regression or an unconfirmed cursor cannot advance the counters or establish shutdown. Idle polls must not launch a helper.

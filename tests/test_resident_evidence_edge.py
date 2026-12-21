@@ -39,12 +39,17 @@ def test_partial_post_tool_ack_submits_only_remaining_activity(
         return None if lost else answer(**kwargs)
 
     _install(monkeypatch, respond)
-    args = {"harness": "codex", "receipt": None, "payload": {"tool_name": "fixture"}}
+
+    def submit() -> bool:
+        return writer.submit_post_tool_edge_evidence(
+            harness="codex", receipt=None, payload={"tool_name": "fixture"}, discovery_recorded=True
+        )
+
     if lost:
         with pytest.raises(ResidentEvidenceUnavailableError, match="client_unavailable"):
-            writer.submit_post_tool_edge_evidence(**args, discovery_recorded=True)
+            submit()
     else:
-        assert writer.submit_post_tool_edge_evidence(**args, discovery_recorded=True)
+        assert submit()
 
     (submission,) = calls
     if native_handoff:
@@ -239,6 +244,45 @@ def test_single_post_tool_item_falls_back_before_transport_when_envelope_is_too_
         assert request["action"] == "submit_post_tool_activity"
         assert request["payload"] == activity
     assert writer._fatal_ack is None
+
+
+def test_oversized_activity_keeps_the_ack_protocol_after_receipt_split(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    status = _Status()
+    status.capabilities = SimpleNamespace(
+        features=[POST_TOOL_EVIDENCE_ACK_FEATURE, "hook-evidence-writer-v1", "hook-evidence-post-tool-v1"]
+    )
+    monkeypatch.setattr(resident_evidence_client, "native_runtime_status", lambda: status)
+    monkeypatch.setattr(resident_evidence_client, "_MAX_REQUEST_BYTES", 1000)
+    answer = _answer({"queued": True})
+    _install(monkeypatch, answer)
+    with pytest.raises(ResidentEvidenceUnavailableError, match="exceeds the transport limit"):
+        writer.submit_post_tool_edge_evidence(
+            harness="codex", receipt={"decision_id": "decision-1"}, payload={"sample": "x" * 2000}
+        )
+    assert [frame["action"] for frame in answer.sent] == ["submit_native_decision_receipt"]
+
+
+@pytest.mark.parametrize("post", [True, False])
+def test_bound_feature_refusal_never_replays_a_receipt(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch, post: bool
+) -> None:
+    status = _Status()
+    status.capabilities = SimpleNamespace(features=["hook-edge-evidence-v1", "hook-post-tool-edge-evidence-v1"])
+    monkeypatch.setattr(resident_evidence_client, "native_runtime_status", lambda: status)
+    reason = "post_tool_edge_feature_missing" if post else "hook_edge_evidence_feature_missing"
+    answer = _answer({}, status="error", code=reason)
+    _install(monkeypatch, answer)
+    receipt = {"decision_id": "decision-1"}
+    with pytest.raises(ResidentEvidenceUnavailableError, match=reason):
+        if post:
+            writer.submit_post_tool_edge_evidence(harness="codex", receipt=receipt, payload={})
+        else:
+            writer.submit_hook_edge_evidence(
+                receipt=receipt, receipt_recorded=False, activity=None, activity_recorded=True
+            )
+    assert len(answer.sent) == 1
 
 
 @pytest.mark.parametrize("reason", ["writer_unavailable", "post_tool_edge_request_too_large"])

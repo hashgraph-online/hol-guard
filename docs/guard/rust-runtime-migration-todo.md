@@ -73,6 +73,11 @@ resident. The previous daemon persisted both activities across a library
 restart. The hosted run passed 242 checks and skipped 40. Repeat the
 package checks after the remaining Python paths are removed.
 
+At `a40050b7e5`, the installed Apple Silicon wheel passed 367 tests with
+two platform skips. All 1,294 modules matched source. An earlier executable
+passed 17 cases covering workspace publication, evidence and repair.
+The original publisher instructions matched across both executables.
+
 The Apple Silicon wheel at `f1a132d0a6` matched all 1,294 source modules.
 It passed 88 focused checks and six mixed-version handoffs. Selecting an
 earlier runtime after setup exercised one repair publication and application.
@@ -103,6 +108,9 @@ The remaining production paths to verify and retire in this pull request are:
   Rust acknowledgement rules to legacy replies. All 7,500 sampled combinations
   matched the previous cursor updates. Exercise the installed plan
   across replacement before retiring those paths.
+  Rust now orders the writer calls for outstanding receipts and activity.
+  Recheck `resident_evidence_edge.py` transport against the installed
+  program, including a bound refusal and an oversized split submission.
   `native_policy_snapshot_workspace_readiness.py` still matches exact ancestor
   keys against the live pending set. Rust chooses when to probe, defer,
   publish or promote after a concurrent registration. Verify the packaged

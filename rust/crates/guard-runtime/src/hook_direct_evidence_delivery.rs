@@ -13,6 +13,9 @@ use super::{
 };
 use serde_json::{json, Value};
 
+#[path = "hook_evidence_writer_routes.rs"]
+mod routes;
+
 /// Ordered by precedence. A consumer can own recovery while polling even
 /// when the same resident needs a writer handoff during shutdown. A v2 flag
 /// alone never authorizes v1 shutdown requests.
@@ -22,6 +25,7 @@ pub(crate) fn delivery_plan() -> Value {
     let unbound = json!([writer, legacy]);
     json!({
         "schema": "hol-guard.hook-evidence-delivery.v1",
+        "writer": routes::project(),
         "poll": {
             "unbound": unbound,
             "consumer": [

@@ -16,7 +16,7 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 18] = [
     crate::hook_evidence_writer_op::HOOK_POST_TOOL_EDGE_EVIDENCE_FEATURE,
     crate::hook_evidence_writer_op::HOOK_POST_TOOL_EDGE_EVIDENCE_V2_FEATURE,
     crate::hook_evidence_writer_op::HOOK_POST_TOOL_SINGLE_EVIDENCE_ROUTE_FEATURE,
-    "hook-post-tool-discovery-handoff-v1",
+    crate::hook_evidence_writer_op::HOOK_POST_TOOL_DISCOVERY_HANDOFF_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_PRE_TOOL_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_FINAL_PRE_TOOL_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EDGE_EVIDENCE_FEATURE,
