@@ -318,6 +318,43 @@ def test_selected_hostless_failure_keeps_setup_only(monkeypatch: pytest.MonkeyPa
             assert "check the coverage matrix for the host that loads it" in unavailable.bridge["boundary"]
 
 
+@pytest.mark.parametrize("form", ["markdown", "text"])
+def test_selected_render_disagreement_withholds_all_host_claims(monkeypatch: pytest.MonkeyPatch, form: str) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner import guard_coverage_bridge as coverage
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    result = SimpleNamespace(
+        ecosystems=("codex",), packages=(SimpleNamespace(ecosystem="codex", components=("skills",)),)
+    )
+    monkeypatch.setattr(coverage, "_project_coverage", coverage._legacy_projection)
+    bridge = coverage._build_guard_coverage_bridge_compat(result)
+    assert bridge is not None and bridge["harnesses"]
+    markdown = coverage.guard_coverage_markdown_lines(bridge)
+    text = coverage.guard_coverage_text_lines(bridge)
+    report = {"bridge": bridge, "markdown": markdown, "text": text}
+
+    def answer(feature, _command, request, **_kwargs):
+        assert feature == coverage._REPORT_FEATURE
+        assert request()["harnesses"]
+        return {"schema": coverage._REPORT_SCHEMA, "report": report}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    monkeypatch.setattr(
+        coverage, "_build_guard_coverage_bridge_compat", lambda _result: pytest.fail("selected response retried")
+    )
+    native = coverage.build_guard_coverage_presentation(result)
+    assert native is not None and native.bridge == bridge
+    assert native.markdown is markdown and native.text is text
+    report[form] = [""]  # Well-shaped, but not a rendering of the validated bridge.
+    rejected = coverage.build_guard_coverage_presentation(result)
+    assert rejected is not None and rejected.bridge["harnesses"] == []
+    assert "is unavailable; no host-coverage claims were returned" in rejected.bridge["boundary"]
+    assert rejected.markdown == coverage.guard_coverage_markdown_lines(rejected.bridge)
+    assert rejected.text == coverage.guard_coverage_text_lines(rejected.bridge)
+
+
 def test_bound_native_no_claims_reply_is_not_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
     from types import SimpleNamespace
 

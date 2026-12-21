@@ -27,28 +27,57 @@ def _stable(result: ScanResult) -> ScanResult:
 def _check_coverage_report() -> None:
     """Require real standalone v2 output on the packaged current runtime."""
     assert runtime_offers("native-scanner-guard-coverage-report-v2")
-    result = SimpleNamespace(
-        ecosystems=("codex", "claude", "mcp"),
-        packages=(
-            SimpleNamespace(ecosystem="claude", components=("mcp_files",)),
-            SimpleNamespace(ecosystem="codex", components=("skills", "hooks")),
-            SimpleNamespace(ecosystem="mcp", components=("mcp_servers",)),
-        ),
+
+    def compare(result: SimpleNamespace) -> None:
+        with patch.object(coverage, "_project_coverage", coverage._legacy_projection):
+            bridge = coverage._build_guard_coverage_bridge_compat(result)
+        expected = (
+            None
+            if bridge is None
+            else (
+                bridge,
+                coverage.guard_coverage_markdown_lines(bridge),
+                coverage.guard_coverage_text_lines(bridge),
+            )
+        )
+        with patch.object(
+            coverage,
+            "_build_guard_coverage_bridge_compat",
+            side_effect=AssertionError("legacy coverage report used"),
+        ):
+            assert coverage.build_guard_coverage_presentation(result) == expected
+
+    compare(
+        SimpleNamespace(
+            ecosystems=("codex", "claude", "mcp"),
+            packages=(
+                SimpleNamespace(ecosystem="claude", components=("mcp_files",)),
+                SimpleNamespace(ecosystem="codex", components=("skills", "hooks")),
+                SimpleNamespace(ecosystem="mcp", components=("mcp_servers",)),
+            ),
+        )
     )
-    with patch.object(coverage, "_project_coverage", coverage._legacy_projection):
-        bridge = coverage._build_guard_coverage_bridge_compat(result)
-    assert bridge is not None
-    expected = (
-        bridge,
-        coverage.guard_coverage_markdown_lines(bridge),
-        coverage.guard_coverage_text_lines(bridge),
+    # Every surface mask, all five mapped harnesses in non-native order,
+    # with and without the portable boundary. Batching the harnesses keeps
+    # this proof to 30 real native reports plus 15 standalone reports.
+    hosts = ("codex", "claude", "gemini", "opencode", "kimi")
+    components = ("mcp_files", "skills", "clients", "hooks")
+    portable = SimpleNamespace(ecosystem="mcp", components=("mcp_files",))
+    for mask in range(1, 1 << len(components)):
+        selected = tuple(component for bit, component in enumerate(components) if mask & (1 << bit))
+        packages = tuple(SimpleNamespace(ecosystem=host, components=selected) for host in hosts)
+        compare(SimpleNamespace(ecosystems=hosts, packages=packages))
+        compare(SimpleNamespace(ecosystems=(*hosts, "mcp"), packages=(*packages, portable)))
+        compare(
+            SimpleNamespace(
+                ecosystems=("agent-plugins",),
+                packages=(SimpleNamespace(ecosystem="agent-plugins", components=selected),),
+            )
+        )
+    # Preserve a bound null answer rather than inventing an unavailable report.
+    compare(
+        SimpleNamespace(ecosystems=("gemini",), packages=(SimpleNamespace(ecosystem="gemini", components=("skills",)),))
     )
-    with patch.object(
-        coverage,
-        "_build_guard_coverage_bridge_compat",
-        side_effect=AssertionError("legacy coverage report used"),
-    ):
-        assert coverage.build_guard_coverage_presentation(result) == expected
 
 
 def main() -> None:

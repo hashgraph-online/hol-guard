@@ -186,4 +186,11 @@ def _validated_report(
         "coverageUrl": bridge["coverageUrl"],
         "installUrl": bridge["installUrl"],
     }
+    # Keep the native lines only when they describe exactly the validated
+    # claims. A well-shaped but contradictory selected reply is unavailable,
+    # not an invitation to construct host claims from the compatibility path.
+    if markdown != bridge_api.guard_coverage_markdown_lines(ordered_bridge) or (
+        text != bridge_api.guard_coverage_text_lines(ordered_bridge)
+    ):
+        return None
     return bridge_api.CoveragePresentation(ordered_bridge, markdown, text)
