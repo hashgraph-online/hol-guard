@@ -141,7 +141,7 @@ fn a_taken_failure_is_not_saved_and_names_its_authority_time() {
         panic!("expected one record request, got {sent:?}");
     };
     let diagnosis = &request["request"]["diagnosis"];
-    assert_eq!(diagnosis["cause"], "authority_no_answer");
+    assert_eq!(diagnosis["cause"], "first_authorize:authority_no_answer");
     assert!(diagnosis["authority_elapsed_ms"].is_u64());
     assert_eq!(spool::drain(guard_home.path(), |_| true), 0);
 }
