@@ -20,8 +20,9 @@ writing that packages are decided without it and what that leaves open.
 
 - "Too new" comes from the registry's own package document, read by the broker on its own
   connection (see the minimum release age section of ADR 0029). A release whose version or package
-  is younger than the minimum age is held, and a release the registry dates as old enough, on the
-  bytes the registry lists, passes unless an advisory or a pin refuses it first.
+  is younger than the minimum age is held and named as too new. The document never releases an
+  artifact: one it dates as old enough is still held as unknown, so the unpinned-held Gauntlet case
+  stands as written. Only a lockfile pin, Guard's own names or a person's approval pass an artifact.
 - "Flagged" comes from the signed supply-chain bundle, which already refuses by name and version
   on the hook route and at fetch.
 - "Pinned" comes from the lockfile, and "first party" from Guard's own names on the public hosts.

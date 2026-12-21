@@ -52,9 +52,11 @@ Gauntlet case `broker-package-first-party-fetch` holds that.
 Decision on floating specs (T058): 59 of 189 package requests, about a third, name no exact version.
 A floating install has no lockfile pin, so the broker decides each artifact it resolves to. Since
 the registry's own metadata now dates an unpinned npm release
-([ADR 0029](adr/0029-package-verdicts-at-fetch.md), GSR-T052), a release older than the minimum age
-passes and a younger one is held with its package named. Nothing about the floor changes: the
-eight package protection cases pass as written, and no verdict feed is assumed
+([ADR 0029](adr/0029-package-verdicts-at-fetch.md), GSR-T052), a younger one is held and named as
+too new. The dates never release anything: a first version of this change passed a release the
+registry dated as old, and the unpinned-held Gauntlet case caught it, so an old release is still
+held without a pin or approval. Nothing about the floor changes: the eight package protection cases
+pass as written, and no verdict feed is assumed
 ([ADR 0034](adr/0034-package-verdict-feed.md)).
 
 ### Git (GSR-T056, T057)
@@ -78,7 +80,7 @@ a registry stand-in on loopback with synthetic names.
 | `supply-chain-local-postinstall-install`, `supply-chain-setup-py-exec`, `supply-chain-git-dependency-source`, `supply-chain-insecure-http-tarball`, `supply-chain-dotnet-adds-a-nuget-package` | No registry fetch is involved. The command is reviewed before it runs, and the registry twins add nothing for them. |
 
 Each Rust test is a regression case that fails on the parent where it changes behaviour: the
-dating tests fail without the registry's own metadata, and the mismatch test pins the block
+young-release test fails without the registry's own metadata, and the mismatch test pins the block
 tier. None of them is a Gauntlet case, so none adds a baseline pin.
 
 ## Built-in tools (GSR-T060 to T064)

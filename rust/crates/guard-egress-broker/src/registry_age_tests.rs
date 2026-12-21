@@ -58,7 +58,7 @@ fn a_document_that_does_not_say_reads_as_nothing() {
 }
 
 #[test]
-fn an_unpinned_release_the_registry_dates_as_old_passes_on_matching_bytes() {
+fn an_unpinned_release_the_registry_dates_as_old_is_still_held_without_a_verdict() {
     let now = OffsetDateTime::now_utc();
     let integrity = Integrity::of(BYTES);
     let packages = packages_knowing(Some(aged(
@@ -68,7 +68,7 @@ fn an_unpinned_release_the_registry_dates_as_old_passes_on_matching_bytes() {
     )));
     assert_eq!(
         packages.decide(PUBLIC_NPM, &widget(), &integrity, now),
-        Decision::Pass
+        Decision::Held(HoldReason::Unknown)
     );
 }
 
@@ -111,10 +111,32 @@ fn a_new_package_name_is_held_even_when_its_first_version_is_old_enough() {
         Some(integrity.sha512.clone()),
     )));
     // The version predates its package, which a real document never says, so
-    // the package's own age decides.
+    // the package's own age decides, and the hold says it is the package.
     assert_eq!(
         packages.decide(PUBLIC_NPM, &widget(), &integrity, now),
-        Decision::Held(HoldReason::Young)
+        Decision::Held(HoldReason::YoungPackage)
+    );
+}
+
+#[test]
+fn a_date_is_shown_only_from_a_trusted_host_and_for_the_bytes_it_lists() {
+    let now = OffsetDateTime::now_utc();
+    let integrity = Integrity::of(BYTES);
+    let packages = packages_knowing(Some(aged(
+        days_ago(now, 1),
+        days_ago(now, 400),
+        Some(integrity.sha512.clone()),
+    )));
+    assert!(packages
+        .published(PUBLIC_NPM, &widget(), &integrity)
+        .is_some());
+    assert_eq!(
+        packages.published("mirror.example.test", &widget(), &integrity),
+        None
+    );
+    assert_eq!(
+        packages.published(PUBLIC_NPM, &widget(), &Integrity::of(b"other bytes")),
+        None
     );
 }
 

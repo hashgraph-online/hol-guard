@@ -78,9 +78,9 @@ These remain even where a pair is enforced. Each row names what narrows it.
   external review (GSB-T232), the gate itself (GSB-T233), a week of measured use (GSB-T236) and a
   live enforced-mode Gauntlet run per claimed pair (GSB-T237).
 - Package verdicts are off by default. Packages are decided without a clean-verdict feed
-  ([ADR 0034](adr/0034-package-verdict-feed.md)): a lockfile pin, Guard's own names, and the public
-  npm registry's own dates decide what passes, and the signed supply-chain bundle decides what is
-  refused. Python artifacts with no pin are still held as unknown, and no review names a confirmed
+  ([ADR 0034](adr/0034-package-verdict-feed.md)): a lockfile pin, Guard's own names and a person's
+  approval decide what passes, the public npm registry's own dates name a release held as too new,
+  and the signed supply-chain bundle decides what is refused. Python artifacts with no pin are still held as unknown, and no review names a confirmed
   publisher. A registry the broker lends a credential to has each artifact judged the same way.
 - A held package install becomes a review bound to the exact bytes the registry served. Always
   allow covers those bytes only. The review says whether the package runs install scripts, and

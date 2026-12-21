@@ -284,6 +284,9 @@ pub enum HoldReason {
     Unknown,
     /// A clean verdict, released less than the minimum age ago.
     Young,
+    /// The registry's own document dates the package itself younger than the
+    /// minimum age, though the version may be older.
+    YoungPackage,
     /// A verdict for other bytes than the registry served.
     Different,
 }
@@ -435,10 +438,12 @@ impl Packages {
             .is_some_and(|old_enough| old_enough <= now)
     }
 
-    /// An artifact no pin and no verdict covers, decided from the age its
-    /// public registry's own document gave it. Without that, it is unknown.
-    /// Both the version and the package must be old enough, and the bytes
-    /// must be the ones the registry lists.
+    /// An artifact no pin and no verdict covers, read against the age its
+    /// public registry's own document gave it. The document can only tighten:
+    /// a release it dates too recently is held as young, and bytes other than
+    /// it lists are held as different. A release it dates as old enough is
+    /// still held as unknown, because age alone is not a clean verdict, so
+    /// nothing passes here that an empty cache would have held.
     fn decide_aged(
         &self,
         host: &str,
@@ -449,17 +454,17 @@ impl Packages {
         let Some(aged) = self.ages.get(host, artifact) else {
             return Decision::Held(HoldReason::Unknown);
         };
-        match (integrity, aged.integrity.as_deref()) {
-            (Some(served), Some(listed)) if !served.matches(listed) => {
+        if let (Some(served), Some(listed)) = (integrity, aged.integrity.as_deref()) {
+            if !served.matches(listed) {
                 return Decision::Held(HoldReason::Different);
             }
-            (Some(_), None) => return Decision::Held(HoldReason::Unknown),
-            _ => {}
         }
-        if self.old_enough(aged.published, now) && self.old_enough(aged.created, now) {
-            Decision::Pass
-        } else {
+        if !self.old_enough(aged.published, now) {
             Decision::Held(HoldReason::Young)
+        } else if !self.old_enough(aged.created, now) {
+            Decision::Held(HoldReason::YoungPackage)
+        } else {
+            Decision::Held(HoldReason::Unknown)
         }
     }
 
@@ -482,11 +487,21 @@ impl Packages {
 
     /// When the version a clean verdict covers was published, in Unix
     /// seconds, if the cache knows.
-    pub fn published(&self, artifact: &Artifact) -> Option<i64> {
+    ///
+    /// A registry's own date counts only from a host whose documents are
+    /// trusted and only when the document lists the bytes served, so a mirror
+    /// never shows a date cached from the public registry and a mismatched
+    /// document supplies none.
+    pub fn published(&self, host: &str, artifact: &Artifact, served: &Integrity) -> Option<i64> {
         match self.verdicts.get(artifact) {
             Some(Verdict::Clean { published, .. }) => *published,
             Some(Verdict::Bad { .. }) => None,
-            None => self.ages.known(artifact).map(|aged| aged.published),
+            None => {
+                let aged = self.ages.get(host, artifact)?;
+                served
+                    .matches(aged.integrity.as_deref()?)
+                    .then_some(aged.published)
+            }
         }
     }
 

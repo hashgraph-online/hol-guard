@@ -1,6 +1,6 @@
 //! Package artifacts the registry's own metadata or a lockfile decides
-//! (GSR-T052, GSR-T054): an old release is handed on, a new one is held, a
-//! lockfile pin that does not match the bytes is blocked. Every name is
+//! (GSR-T052, GSR-T054): the registry's dates only tighten, so an old release
+//! and a new one are both held without a verdict, a lockfile pin that does not match the bytes is blocked. Every name is
 //! synthetic.
 
 mod package_verdict_support;
@@ -12,19 +12,20 @@ use guard_egress_broker::registry_verdict::{
 use package_verdict_support::*;
 
 /// GSR-T052: with no pin and no verdict, the public registry's own package
-/// document dates the release. An old one on the bytes the registry lists is
-/// handed on; a release dated too recently is still held.
+/// document dates the release. Age alone is not a clean verdict, so an old one
+/// is still held (the unpinned-held Gauntlet case stands as written); the dates
+/// only name why a release is held.
 #[test]
-fn an_unpinned_release_the_registry_dates_as_old_is_handed_on() {
+fn an_unpinned_release_the_registry_dates_as_old_is_still_held_without_a_verdict() {
     let setup = setup();
     let mut packages = Packages::new(DEFAULT_MIN_RELEASE_AGE);
     packages.trust_metadata(REGISTRY);
     let (context, packages) = context(packages);
     let (status, refusal, body) =
         request(&setup, context, "GET /aged-widget/-/aged-widget-1.0.0.tgz");
-    assert_eq!((status, refusal.as_str()), (200, ""));
-    assert_eq!(body, TARBALL);
-    assert!(packages.holds().is_empty());
+    assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));
+    assert!(!body.windows(TARBALL.len()).any(|window| window == TARBALL));
+    assert_eq!(packages.holds().len(), 1);
     let seen = setup.seen.lock().unwrap();
     assert!(seen
         .iter()

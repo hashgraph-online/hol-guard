@@ -207,7 +207,7 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
             // the person gets a review that names the package (GSB-T182).
             let now = OffsetDateTime::now_utc().unix_timestamp();
             let age = packages
-                .published(&artifact)
+                .published(name, &artifact, &integrity)
                 .and_then(|published| u64::try_from(now.checked_sub(published)?).ok());
             let served = crate::package_effect::Served {
                 registry: name,

@@ -99,12 +99,12 @@ skips it too, so a person who needs a same-day release can let it through.
 
 A release's age does not have to come from a verdict. When an npm artifact from the public npm
 registry has no pin and no verdict, the broker reads the registry's own package document for it, on
-a connection of its own and never through the box, once per artifact. The version and the package
-must both be at least the minimum age old, and the integrity the document lists for the version must
-match the bytes served: only then does the artifact pass. A document that is missing, unreadable,
-silent about the integrity, or from any other host leaves the artifact held as unknown, as before.
-The lookup runs only after the order above has found nothing to decide with, so it never releases
-what a bad verdict, an advisory or a pin mismatch refuses ([ADR 0034](0034-package-verdict-feed.md)).
+a connection of its own and never through the box, once per artifact. The document can only tighten
+and never releases: a version or package younger than the minimum age is held as young, bytes other
+than the document lists are held as different, and an artifact the document dates as old enough is
+still held as unknown, because age alone is not a clean verdict. A document that is missing,
+unreadable or from any other host leaves the artifact held as unknown, as before. The lookup runs
+only after the order above has found nothing to decide with ([ADR 0034](0034-package-verdict-feed.md)).
 
 ### Why it is off by default
 
@@ -139,7 +139,7 @@ fetch held.
 - Clean verdicts. The supply-chain bundle names what to refuse, not the integrity or publish time of
   what is safe, so `package-verdicts-v1.json` still holds only the person's approvals. Packages are
   decided without a feed ([ADR 0034](0034-package-verdict-feed.md)); the registry's own document
-  dates npm releases.
+  names why an npm release is held as too new, and releases nothing.
 - The registry document for Python artifacts, which needs the index host rather than the file host.
 - Showing the publisher on the review card, which waits on that feed.
 - Judging downloads from a host the broker lends a git or other non-registry credential for.

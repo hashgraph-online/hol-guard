@@ -92,11 +92,6 @@ impl Ages {
         }
     }
 
-    /// What was learned about `artifact`, whichever host it came from.
-    pub fn known(&self, artifact: &Artifact) -> Option<Aged> {
-        self.seen.lock().ok()?.get(artifact)?.clone()
-    }
-
     /// What was learned about `artifact` from `host`, if anything.
     pub fn get(&self, host: &str, artifact: &Artifact) -> Option<Aged> {
         if !self.hosts.contains(host) {
