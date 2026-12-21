@@ -73,6 +73,12 @@ resident. The previous daemon persisted both activities across a library
 restart. The hosted run passed 242 checks and skipped 40. Repeat the
 package checks after the remaining Python paths are removed.
 
+At `12d960c3be`, 383 installed Apple Silicon tests passed with two
+platform skips. All 1,294 Guard modules matched source. The earlier
+executable passed 70 tests covering workspace publication, evidence
+transport and repair. Repeat on the final combined candidate, including
+the negotiated question continuation and the original lifecycle route.
+
 At `a40050b7e5`, the installed Apple Silicon wheel passed 367 tests with
 two platform skips. All 1,294 modules matched source. An earlier executable
 passed 17 cases covering workspace publication, evidence and repair.
@@ -83,6 +89,9 @@ It passed 88 focused checks and six mixed-version handoffs. Selecting an
 earlier runtime after setup exercised one repair publication and application.
 Fresh setup with the older runtime forced from the start remains open.
 It still expects two retired Python files. Keep the integrity checks intact.
+The stable package created its own installation successfully. A second
+build with different bytes and the same package version correctly refused
+reauthentication. Verify an upgrade between distinct package versions.
 
 The remaining production paths to verify and retire in this pull request are:
 
@@ -116,6 +125,9 @@ The remaining production paths to verify and retire in this pull request are:
   publish or promote after a concurrent registration. Verify the packaged
   program with an earlier publisher and a late arrival during publication.
 - `cli/commands_hook_native_authority.py` handles deferred CLI reviews.
+  Rust now selects a continuation after attempting question settlement.
+  Check that the installed worker neither repeats the transaction nor
+  claims a saved grant, even when it still needs the event name.
   `hook_review/hook_worker_unavailable.py` and
   `hook_review/hook_fail_closed.py` still assemble replies when both native
   renderers are unavailable. `runtime/bound_bash_sink.py` waits for the

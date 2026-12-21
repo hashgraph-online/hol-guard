@@ -60,6 +60,8 @@ The cutover is complete when Rust owns every production hook path, including ins
 
 Deliver the remaining hook cutover in [PR #10628](https://github.com/hashgraph-online/hol-guard/pull/10628). Keep the Rust implementation, compatibility cutover, Python deletions, parity tests, and completion evidence on the same branch. Batch locally verified changes before triggering hosted checks. Complete local tests, required hosted checks, installed-runtime verification, and review on the final candidate before merging.
 
+When the direct lane has already attempted to settle a question, Rust must tell a compatible worker to resume ordinary review without replaying settlement or claiming a saved approval. A deferral before the attempt must preserve the lifecycle route. Keep the original route vocabulary for clients that have not negotiated the continuation.
+
 Publish the offline worker contract from the same Rust routes that answer live permission prompts. Preserve each wire label. A permission answer that needs a resident transaction must never appear in the stateless table. Both the frozen launcher and the previous renderer must use the Rust choice of prompt or tool guidance.
 
 Keep approval and evidence handoffs local to the final observation. Rust supplies the packaged rules for inspecting a grant, spending it under a lease or after a binding check, and retaining a pending retry. When an older resident returns only acknowledgement identifiers, apply the Rust rules to the current writer cursors. A reply for an earlier failure must leave a replacement failure pending.

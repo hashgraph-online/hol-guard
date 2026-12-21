@@ -6,6 +6,9 @@ use crate::claude_hook_bridge_render::py_strip;
 use crate::hook_direct::lifecycle::passthrough_permission_response;
 
 pub(crate) const FEATURE: &str = "hook-worker-route-v1";
+pub(crate) const CONTINUATION_FEATURE: &str = "hook-worker-continuation-v1";
+pub(crate) const QUESTION: &str = "claude_question";
+pub(crate) const REVIEW_WITHOUT_CLAIM: &str = "review_without_claim";
 pub(crate) const DEFAULT: &str = "hook_review";
 
 pub(crate) fn select(harness: &str, event: &str, payload: &Map<String, Value>) -> &'static str {
@@ -27,7 +30,7 @@ pub(crate) fn project(
             .and_then(Value::as_str)
             .is_some_and(|tool| py_strip(tool).to_lowercase() == "askuserquestion")
     {
-        return ("claude_question", None);
+        return (QUESTION, None);
     }
     if let Some(response) = passthrough_permission_response(&harness, event) {
         return ("permission_passthrough", Some(response));

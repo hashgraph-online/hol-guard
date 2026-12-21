@@ -60,6 +60,37 @@ def test_hook_worker_uses_native_library_harness_override(
     assert result == {"harness": expected_harness}
 
 
+@pytest.mark.parametrize("event", ["PostToolUse", None])
+def test_question_continuation_does_not_replay_settlement_or_claim(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str | None
+) -> None:
+    from codex_plugin_scanner.guard import native_hook_direct as direct
+
+    guard_home = tmp_path / "guard-home"
+    calls = []
+    monkeypatch.setattr(direct, "native_hook_direct", lambda **kwargs: calls.append(kwargs))
+    monkeypatch.setattr(
+        hook_worker, "native_worker_event_route", lambda *a, **kw: ("PostToolUse", "claude_question", None)
+    )
+    monkeypatch.setattr(HookWorker, "_review_native_edge", lambda _self, **kw: {"claim": kw["claim_saved_approval"]})
+    worker = HookWorker(store=GuardStore(guard_home), publish_native_policy=False)
+    try:
+        result = worker.review_http_payload(
+            payload={"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion"},
+            params={},
+            default_harness="claude-code",
+            home_dir=tmp_path,
+            guard_home=guard_home,
+            workspace=None,
+            event_name=event,
+            worker_route="review_without_claim",
+        )
+    finally:
+        worker.close()
+    assert result == {"claim": False}
+    assert calls == []
+
+
 @pytest.mark.parametrize("modern", [False, True])
 def test_native_edge_transports_the_trusted_source_route(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, modern: bool

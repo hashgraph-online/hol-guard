@@ -362,6 +362,7 @@ class HookWorker(HookWorkerNativeMixin):
         harness = runtime_harness or default_harness
         # Direct library callers may omit the daemon's Rust route. Project it
         # alongside the event so that they use the same routing rules.
+        lifecycle_settlement_attempted = worker_route == "review_without_claim"
         if worker_route is None or not event_name:
             event_name, worker_route, reply = native_worker_event_route(
                 payload, harness=harness, event_name=event_name, guard_home=guard_home, deadline=deadline
@@ -377,8 +378,7 @@ class HookWorker(HookWorkerNativeMixin):
                 workspace=workspace,
                 deadline=deadline,
             )
-        lifecycle_settlement_attempted = False
-        if worker_route in ("claude_question", "permission_passthrough"):
+        if not lifecycle_settlement_attempted and worker_route in ("claude_question", "permission_passthrough"):
             # Earlier callers send only a route. Ask the resident before the
             # review fence, even when no policy snapshot is leased.
             from ..native_hook_direct import native_hook_direct
