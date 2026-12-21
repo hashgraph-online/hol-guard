@@ -342,7 +342,7 @@ fn an_incomplete_empty_settle_keeps_only_provisional_status_without_later_edit_r
         })
         .collect();
     assert!(!blobs.is_empty());
-    assert!(blobs.iter().all(|blob| blob.exists()));
+    assert!(blobs.iter().all(|blob| blob.open().is_some()));
     let (now, complete) = snapshot.current();
     assert!(complete);
     // Every captured entry was observed unchanged, but a traversal could not
@@ -355,7 +355,7 @@ fn an_incomplete_empty_settle_keeps_only_provisional_status_without_later_edit_r
     let (_, record) = journal.find_call(&call).unwrap().unwrap();
     assert!(record.provisional);
     assert!(record.entries.is_empty());
-    assert!(blobs.iter().all(|blob| !blob.exists()));
+    assert!(blobs.iter().all(|blob| blob.open().is_none()));
     fs::write(root.path().join("README.md"), "later edit").unwrap();
     let restored = crate::restore::restore(
         &journal,
