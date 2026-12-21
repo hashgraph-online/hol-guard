@@ -6,11 +6,12 @@ only standard input, with no file operand, pattern file, recursion or other
 output, so a stage can only reshape the text it is given. That grammar lives
 there alone. This module carries out the chain it chose.
 
-On a matching runtime the whole chain of up to one matcher and any head/tail
-stages runs natively. Older runtimes, multiple matchers (whose combined reply
-can exceed the one-stage bound), and too-large captures take compatibility
-before selection. In that compatibility path, head and tail run in-process,
-bounded by lines (`head`, `N`) or by bytes
+On a matching runtime a complete chain of exactly one matcher and any head/tail
+stages runs natively. Pure head/tail chains keep the always-available host cuts.
+Older runtimes, multiple matchers (whose combined reply can exceed the one-stage
+bound), and too-large captures take compatibility before selection. In that
+compatibility path, head and tail run in-process, bounded by lines
+(`head`, `N`) or by bytes
 (`head`, `-c`, `N`). Every other stage is the native runtime's: it runs the
 installed binary, located by ownership rather than by the caller's `PATH`,
 with an environment it builds, on the text the core already produced.
@@ -34,7 +35,9 @@ _MATCH_TIMEOUT_SECONDS = 70.0
 # The runtime refuses requests over 192 MiB and the input travels as base64,
 # a third larger, so a capture past this bound is refused here instead.
 _MATCH_INPUT_LIMIT = 128 * 1024 * 1024
-_CHAIN_REQUEST_LIMIT = 192 * 1024 * 1024
+# The one-shot command's own request cap is larger, but its enclosing
+# hook-launch request line is capped at 16 MiB.
+_CHAIN_REQUEST_LIMIT = 16 * 1024 * 1024
 # A string assembled from separate writes can contain adjacent surrogateescaped
 # bytes that together encode a valid scalar. Only those strings need the
 # exact UTF-8 roundtrip check before line cuts run over their byte encoding.
@@ -161,24 +164,30 @@ def _chain_supported(stages: tuple[Stage, ...]) -> bool:
         else:
             return False
     # Cutting lines and bytes never expands the one matcher reply.
-    return matchers <= 1
+    return matchers == 1
+
+
+def _chain_escaped_input_bound(data_size: int, stages: tuple[Stage, ...]) -> int:
+    # runtime_answer's ASCII JSON travels as a string in the launcher's JSON.
+    # The twice-escaped argument can expand to <= 24 bytes per character,
+    # plus its quotes and comma; base64's alphabet needs no double escaping.
+    # The margin covers the fixed schema, fields, arrays and separators.
+    metadata = 512 + sum(8 + 24 * len(word) for stage in stages for word in stage)
+    return metadata + 4 * ((data_size + 2) // 3)
 
 
 def _chain_request_fits(data_size: int, stages: tuple[Stage, ...]) -> bool:
-    # runtime_answer uses ASCII JSON. Each argument can expand to at most 12
-    # bytes per character (a UTF-16 surrogate pair) plus its quotes and comma.
-    # The 256-byte margin covers schema, field names, arrays and separators.
-    # Count the conservative bound without allocating another large wire.
-    metadata = 256 + sum(4 + 12 * len(word) for stage in stages for word in stage)
-    encoded_input = 4 * ((data_size + 2) // 3)
-    return metadata + encoded_input <= _CHAIN_REQUEST_LIMIT
+    # Early conservative selection before allocating encoded input. The
+    # selected runtime's exact path and isolated environment are accounted
+    # for separately, before the request callback runs.
+    return _chain_escaped_input_bound(data_size, stages) <= _CHAIN_REQUEST_LIMIT
 
 
 def _native_chain(text: str, stages: tuple[Stage, ...]) -> tuple[str, str, int] | None:
     from ..mdm.runtime_request import runtime_answer
     from ..native_process_stop_scope import native_process_stop_requested
 
-    if not _chain_supported(stages) or len(text) > _MATCH_INPUT_LIMIT:
+    if not _chain_supported(stages) or len(text) > _MATCH_INPUT_LIMIT or not _chain_request_fits(len(text), stages):
         return None
     try:
         data = text.encode("utf-8", "surrogateescape")
@@ -207,6 +216,7 @@ def _native_chain(text: str, stages: tuple[Stage, ...]) -> tuple[str, str, int] 
         output_limit=_MATCH_OUTPUT_LIMIT,
         timeout_seconds=_MATCH_TIMEOUT_SECONDS,
         bounded_input=True,
+        launcher_escaped_input_upper_bound=_chain_escaped_input_bound(len(data), stages),
     )
     if answer is None:
         return unavailable if selected or native_process_stop_requested() else None

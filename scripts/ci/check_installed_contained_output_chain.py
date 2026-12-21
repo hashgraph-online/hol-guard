@@ -32,12 +32,12 @@ def main() -> None:
     cases: list[tuple[str, tuple[filters.Stage, ...], tuple[str, str, int]]] = [
         (
             "one\r\ntwo\x85three\u2028four\u2029last",
-            (("tail", "3"), ("head", "2")),
+            (("tail", "3"), ("head", "2"), ("cat",)),
             ("three\u2028four\u2029", "", 0),
         ),
         (
             "α\udc80\nβ\udcff\r\n",
-            (("head", "-c", "3"), ("tail", "-c", "2")),
+            (("head", "-c", "3"), ("tail", "-c", "2"), ("cat",)),
             ("\udcb1\udc80", "", 0),
         ),
         (
@@ -72,11 +72,23 @@ def main() -> None:
             assert filters.apply_filters(text, stages) == expected
     assert len(observed) == len(cases)
 
-    # Non-roundtripping surrogateescape text belongs to Python's original
-    # code-point semantics, before native selection.
+    # Pure bounds keep the old always-available host behavior.
     with patch.object(runtime_request, "runtime_answer", forbidden):
+        assert filters.apply_filters("one\ntwo\n", (("tail", "1"),)) == ("two\n", "", 0)
+
+    # Non-roundtripping surrogateescape text and inputs that exceed the
+    # launcher cap need the old stage-wise compatibility path.
+    answer = runtime_request.runtime_answer
+
+    def legacy_only(feature: str, *args: Any, **kwargs: Any) -> dict[str, object] | None:
+        assert feature == filters._MATCH_FEATURE
+        return answer(feature, *args, **kwargs)
+
+    with patch.object(runtime_request, "runtime_answer", legacy_only):
         text = "\udcc2\udc85remaining"
-        assert filters.apply_filters(text, (("head", "1"),)) == (text, "", 0)
+        assert filters.apply_filters(text, (("head", "1"), ("cat",))) == ("\x85remaining", "", 0)
+        text = "fixture\n" + "x" * (13 * 1024 * 1024)
+        assert filters.apply_filters(text, (("head", "1"), ("grep", "fixture"))) == ("fixture\n", "", 0)
 
     # A failed selected response must never replay through compatibility.
     def refused(*args: Any, **kwargs: Any) -> None:
@@ -87,7 +99,7 @@ def main() -> None:
         patch.object(runtime_request, "runtime_answer", refused),
         patch.object(filters, "_apply_filters_compat", forbidden),
     ):
-        assert filters.apply_filters("one\ntwo\n", (("head", "1"),)) == (
+        assert filters.apply_filters("one\ntwo\n", (("grep", "fixture"), ("head", "1"))) == (
             "",
             "hol-guard: the output filter chain did not finish\n",
             2,
@@ -95,7 +107,11 @@ def main() -> None:
 
     # An older advertised feature set explicitly takes the old path.
     with patch.object(runtime_request, "runtime_answer", return_value=None):
-        assert filters.apply_filters("one\ntwo\n", (("tail", "1"),)) == ("two\n", "", 0)
+        assert filters.apply_filters("one\ntwo\n", (("grep", "one"), ("head", "1"))) == (
+            "",
+            "hol-guard: grep: native runtime unavailable\n",
+            0,
+        )
 
 
 if __name__ == "__main__":

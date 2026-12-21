@@ -23,7 +23,7 @@ from ..native_contained_wrapper_plan import (
     ContainedWrapperPlanUnavailableError,
     native_contained_wrapper_plan,
 )
-from .contained_output_filters import Stage, apply_filters
+from .contained_output_filters import Stage, apply_filters, keep_lines
 
 
 @dataclass(frozen=True)
@@ -56,7 +56,7 @@ class OutputFilter:
         if self.kind == "pipe":
             return self.pipe_status[-1] if self.pipe_status else 0
         if self.kind in {"head", "tail"}:
-            return self.pipe_status[-1] if self.pipe_status else 0
+            return 0
         return exit_code
 
     def status_line(self, exit_code: int) -> str | None:
@@ -260,9 +260,9 @@ def bounded_output(output: OutputFilter | None) -> Iterator[None]:
     """Apply the output filters to the contained core's captured output.
 
     A bare `2>&1` is one file descriptor in the sandbox, so this wrapper does
-    not buffer that full stream. The native output-chain owner handles the
-    bounded captured text, with explicit compatibility before selection (see
-    `contained_output_filters`).
+    not buffer that full stream. Head and tail keep only the requested lines
+    in-process; a grep stage runs the system grep on the captured text alone,
+    with arguments that name no file (see `contained_output_filters`).
     """
     if output is None or (output.kind == "all" and not output.merge_stderr):
         yield
@@ -290,11 +290,7 @@ def bounded_output(output: OutputFilter | None) -> Iterator[None]:
             encoding = "utf-8" if _carries_a_byte_bound(output.stages) else (destination.encoding or "utf-8")
             _write_through(destination, text, encoding)
         else:
-            text, diagnostics, status = apply_filters(captured.getvalue(), ((output.kind, str(output.count)),))
-            output.pipe_status.append(status)
-            if diagnostics:
-                sys.stderr.write(diagnostics)
-                sys.stderr.flush()
+            text = "".join(keep_lines(captured.getvalue().splitlines(keepends=True), output.kind, output.count))
             # A line bound cuts between characters, so this text keeps the
             # stream's own encoding rather than being re-encoded as UTF-8. A
             # host step's bytes that are not UTF-8 arrive escaped and go back
