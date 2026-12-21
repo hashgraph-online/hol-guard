@@ -74,6 +74,9 @@ def test_superseded_post_tool_snapshot_retries_under_refreshed_binding(
         None,
         {"decision": "refresh"},
         {"decision": "refresh", "replacement_mode": "unknown"},
+        {"decision": "refresh", "replacement_mode": "enforce"},
+        {"decision": "refresh", "replacement_mode": "any_acknowledged", "generation": 4},
+        {"decision": "refresh", "replacement_mode": "any_acknowledged", "generation": 3.0},
     ],
 )
 def test_post_tool_snapshot_requires_native_refresh_plan(

@@ -59,11 +59,16 @@ class NativePolicyBindingRefreshError(RuntimeError):
         self.recording_only = recording_only is True
 
 
-def _refresh_binding_mode(decision: Mapping[str, object] | None) -> str | None:
+def _refresh_binding_mode(decision: Mapping[str, object] | None, failure: str, generation: object) -> str | None:
     if decision is None or decision.get("decision") != "refresh":
         return None
+    # Earlier planners omit the generation. Compare only when the rejection
+    # identified a generation and the planner echoed one.
+    echoed = decision.get("generation", generation)
+    if type(generation) is int and (type(echoed) is not int or echoed != generation):
+        return None
     mode = decision.get("replacement_mode")
-    return mode if isinstance(mode, str) and mode in _REFRESH["accepted"] else None
+    return mode if isinstance(mode, str) and mode == _REFRESH["modes"].get(failure) else None
 
 
 def _accepts_refreshed_binding(snapshot: Mapping[str, object] | None, mode: str) -> bool:
@@ -125,7 +130,7 @@ def superseded_post_tool_snapshot(
             generation=generation,
             deadline=deadline,
         )
-        replacement_mode = _refresh_binding_mode(decision)
+        replacement_mode = _refresh_binding_mode(decision, SNAPSHOT_NOT_CURRENT_ERROR, generation)
         if replacement_mode is None:
             return None
         if time.monotonic() >= deadline:
@@ -261,13 +266,8 @@ def review_native_edge(
                     generation=error.generation,
                     deadline=deadline,
                 )
-                replacement_mode = _refresh_binding_mode(decision)
-                if (
-                    not refreshed_once
-                    and replacement_mode is not None
-                    and replacement_mode == _REFRESH["modes"][error.code]
-                    and deadline is not None
-                ):
+                replacement_mode = _refresh_binding_mode(decision, error.code, error.generation)
+                if not refreshed_once and replacement_mode is not None and deadline is not None:
                     publisher = getattr(worker, "policy_snapshot_publisher", None)
                     request_refresh = getattr(publisher, "request_control_binding_refresh", None)
                     if callable(request_refresh) and time.monotonic() < deadline:
