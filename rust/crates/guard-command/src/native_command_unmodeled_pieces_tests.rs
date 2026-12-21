@@ -122,3 +122,44 @@ fn a_disabled_permission_blocks_a_fed_remote_shell_beside_output_redirects() {
     let command = "ssh -i key.pem web-1 'bash -s' < run.sh > out.txt 2> err.txt";
     assert_eq!(rule_ids(&controls, command).0, "block");
 }
+
+const QUOTED_TRANSFER_TEXT: &str = "printf '%s\\n' 'example\nscp a web-1:/tmp/\n' > notes.txt";
+
+#[test]
+fn a_quoted_word_across_lines_stays_one_piece() {
+    assert_eq!(
+        top_level_pieces(&format!("{QUOTED_TRANSFER_TEXT}\nls")),
+        [QUOTED_TRANSFER_TEXT, "ls"]
+    );
+    assert_eq!(top_level_pieces("ls \\\n  -a\npwd"), ["ls \\\n  -a", "pwd"]);
+    assert_eq!(
+        top_level_pieces("# don't stop\nscp a web-1:/tmp/"),
+        ["# don't stop", "scp a web-1:/tmp/"]
+    );
+    assert!(top_level_pieces("echo 'open\nscp a web-1:/tmp/").is_empty());
+}
+
+#[test]
+fn quoted_text_that_names_a_transfer_matches_no_transfer_rule() {
+    let controls = controls(serde_json::json!([]), false);
+    let command = format!("{QUOTED_TRANSFER_TEXT}\nls");
+    let (_, rules) = rule_ids(&controls, &command);
+    assert!(
+        !rules.iter().any(|id| id == "command.remote.scp.transfer"),
+        "{rules:?}"
+    );
+}
+
+#[test]
+fn a_fed_remote_shell_keeps_its_rule_beside_an_output_redirect() {
+    let controls = controls(serde_json::json!([]), false);
+    let command = "ssh web-1 'bash -s' <<'E' > out.txt\nuptime\nE";
+    let (action, rules) = rule_ids(&controls, command);
+    assert_ne!(action, "allow");
+    assert!(
+        rules
+            .iter()
+            .any(|id| id == "command.remote.ssh.stdin-execution"),
+        "{rules:?}"
+    );
+}

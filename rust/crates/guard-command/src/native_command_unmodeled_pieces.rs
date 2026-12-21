@@ -24,19 +24,20 @@ const MAX_PIECES: usize = 32;
 impl CompiledNativeCommandControls {
     /// The observations the extension rules record for each top-level command
     /// of `command`, or none when the text holds a single command or cannot be
-    /// split plainly. A piece whose check fails or runs out of time returns
-    /// that failure, so the card reports a check that did not finish.
+    /// split plainly. A piece whose check fails or runs out of time ends the
+    /// read with that failure recorded beside the matches already made, so
+    /// the card reports a check that did not finish and loses no rule.
     pub(super) fn piece_observations(
         &self,
         command: &CanonicalCommandV1,
         deadline: Option<std::time::Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
-    ) -> Result<NativeCommandObservationBatchV1, &'static str> {
+    ) -> NativeCommandObservationBatchV1 {
         let mut batch = NativeCommandObservationBatchV1::default();
         let pieces = top_level_pieces(&command.normalized_text);
         if pieces.len() < 2 || pieces.len() > MAX_PIECES {
-            return Ok(batch);
+            return batch;
         }
         for piece in pieces {
             let Ok(model) = parse_command(&CommandModelRequestV1 {
@@ -52,10 +53,15 @@ impl CompiledNativeCommandControls {
                 // A piece this evaluator does not model, and that no floor
                 // bounds, leaves the floor of the whole text to decide.
                 Err(error) if super::UNMODELED_ERRORS.contains(&error) => {}
-                Err(error) => return Err(error),
+                Err(error) => {
+                    batch
+                        .evaluation_error
+                        .get_or_insert_with(|| error.to_owned());
+                    break;
+                }
             }
         }
-        Ok(batch)
+        batch
     }
 }
 
@@ -81,18 +87,26 @@ pub(super) fn merge(
 /// The top-level commands of `text`. A line that opens a heredoc stays whole
 /// together with its body, since the body is that line's input and may hold
 /// any separator. Every other line is split at an unquoted `;`, `&&`, `||`, a
-/// background `&` or a line break; a pipeline stays one piece. A heredoc whose
-/// end cannot be found leaves nothing to split.
+/// background `&` or a line break; a pipeline stays one piece. A line is read
+/// on past a line break inside quotes or after a backslash, so text a quoted
+/// word spans is never taken for a command. A heredoc whose end cannot be
+/// found, or a quote that never closes, leaves nothing to split.
 pub(super) fn top_level_pieces(text: &str) -> Vec<String> {
     let mut pieces = Vec::new();
     let mut rest = text;
     while !rest.is_empty() {
-        let line_end = rest.find('\n').map_or(rest.len(), |at| at + 1);
+        let Some(line_end) = logical_line_end(rest) else {
+            return Vec::new();
+        };
         let line = &rest[..line_end];
         if !line.contains("<<") || line.contains("<<<") {
             pieces.extend(crate::data_flow::split_top_level_commands(line));
             rest = &rest[line_end..];
             continue;
+        }
+        // The heredoc reader takes the opening line to be one physical line.
+        if line.trim_end_matches('\n').contains('\n') {
+            return Vec::new();
         }
         let Some(heredoc) = super::heredoc::first_heredoc(rest) else {
             return Vec::new();
@@ -122,6 +136,41 @@ pub(super) fn top_level_pieces(text: &str) -> Vec<String> {
         rest = &rest[end..];
     }
     pieces
+}
+
+/// The byte offset just past the line break that ends the first logical line
+/// of `text`: one outside quotes, not escaped by a backslash, or the one that
+/// ends a comment. `None` when a quote is still open at the end of the text.
+fn logical_line_end(text: &str) -> Option<usize> {
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    let mut previous = '\n';
+    for (index, character) in text.char_indices() {
+        if single {
+            single = character != '\'';
+        } else if escaped {
+            escaped = false;
+        } else if character == '\\' {
+            escaped = true;
+        } else if double {
+            double = character != '"';
+        } else {
+            match character {
+                '\'' => single = true,
+                '"' => double = true,
+                '\n' => return Some(index + 1),
+                '#' if previous.is_whitespace() || matches!(previous, ';' | '&' | '|') => {
+                    return Some(
+                        text[index..]
+                            .find('\n')
+                            .map_or(text.len(), |at| index + at + 1),
+                    );
+                }
+                _ => {}
+            }
+        }
+        previous = character;
+    }
+    (!single && !double).then_some(text.len())
 }
 
 #[cfg(test)]

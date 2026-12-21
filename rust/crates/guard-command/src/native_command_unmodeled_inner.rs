@@ -95,12 +95,23 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
     let Some(text) = program_text(text).or(stripped) else {
         return without_output(command, source);
     };
-    if feeds_input {
-        if let Some(piped) = fed_from_cat(command, text) {
-            return Some(piped);
+    // An output redirect left beside the removed heredoc or prefix, as
+    // `> out.txt` in `ssh web-1 'bash -s' <<'E' > out.txt`, only says where
+    // output goes, so the command is read without it when it is not read
+    // with it.
+    let kept = super::redirections::without_output_redirections(text);
+    let kept = kept.trim();
+    for text in [text, kept] {
+        if feeds_input {
+            if let Some(piped) = fed_from_cat(command, text) {
+                return Some(piped);
+            }
+        }
+        if let Some(model) = exact_model(command, text) {
+            return Some(model);
         }
     }
-    exact_model(command, text)
+    None
 }
 
 /// The exact model of `cat | text` when `text`, without the input redirects

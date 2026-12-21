@@ -260,18 +260,16 @@ impl CompiledNativeCommandControls {
                     // floor and records why, so the caller settles the
                     // failure on top of it (see `inner_failure`).
                     // Each top-level command of a script of several does too.
-                    let batch = self
+                    let mut batch = self
                         .inner_program_observations(command, deadline, context, environment)
-                        .and_then(|mut batch| {
-                            let pieces =
-                                self.piece_observations(command, deadline, context, environment)?;
-                            pieces::merge(&mut batch, pieces);
-                            Ok(batch)
-                        })
                         .unwrap_or_else(|error| NativeCommandObservationBatchV1 {
                             evaluation_error: Some(error.to_owned()),
                             ..NativeCommandObservationBatchV1::default()
                         });
+                    pieces::merge(
+                        &mut batch,
+                        self.piece_observations(command, deadline, context, environment),
+                    );
                     (batch, Some(floor))
                 })
                 .ok_or(error),
