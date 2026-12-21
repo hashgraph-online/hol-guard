@@ -1934,6 +1934,9 @@ mod for_loop_bracket_word_tests;
 #[path = "for_loop_counted_label_tests.rs"]
 mod for_loop_counted_label_tests;
 #[cfg(test)]
+#[path = "for_loop_parameter_tests.rs"]
+mod for_loop_parameter_tests;
+#[cfg(test)]
 #[path = "for_loop_sequence_tests.rs"]
 mod for_loop_sequence_tests;
 #[cfg(test)]

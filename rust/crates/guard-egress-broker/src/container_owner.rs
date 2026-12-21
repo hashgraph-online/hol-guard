@@ -129,9 +129,6 @@ pub(crate) fn ask(
     path: &str,
     body: &[u8],
 ) -> Option<(u16, Vec<u8>)> {
-    let mut upstream = connect(engine).ok()?;
-    upstream.set_read_timeout(Some(CHECK_DEADLINE)).ok()?;
-    upstream.set_write_timeout(Some(CHECK_DEADLINE)).ok()?;
     // The path carries names the box chose: anything but visible ASCII would
     // end the request line early, so such a path is never sent.
     if !path.bytes().all(|b| b.is_ascii_graphic()) {
@@ -143,11 +140,21 @@ pub(crate) fn ask(
         request.push_str(&format!("Content-Length: {}\r\n", body.len()));
     }
     request.push_str("\r\n");
-    upstream.write_all(request.as_bytes()).ok()?;
+    // Connecting, writing and reading are the engine's time, not the
+    // broker's; building the request and parsing the answer are.
+    let answer = crate::request_clock::waiting(|| exchange(engine, request.as_bytes(), body))?;
+    parse_answer(&answer)
+}
+
+fn exchange(engine: &Engine, request: &[u8], body: &[u8]) -> Option<Vec<u8>> {
+    let mut upstream = connect(engine).ok()?;
+    upstream.set_read_timeout(Some(CHECK_DEADLINE)).ok()?;
+    upstream.set_write_timeout(Some(CHECK_DEADLINE)).ok()?;
+    upstream.write_all(request).ok()?;
     upstream.write_all(body).ok()?;
     let mut answer = Vec::new();
     upstream.take(MAX_CHECK).read_to_end(&mut answer).ok()?;
-    parse_answer(&answer)
+    Some(answer)
 }
 
 /// The status and body of an HTTP/1.0 answer.
