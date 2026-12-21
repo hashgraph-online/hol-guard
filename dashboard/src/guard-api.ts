@@ -2806,7 +2806,7 @@ export class AgentNetworkContextApprovalStaleError extends Error {
 
 export type AgentNetworkDeliveryState = "accepted" | "acknowledged" | "peer_verified" | "expired";
 
-export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<{
+export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<"rate_limited" | {
   review: { decision: string; reason_code: string };
   dispatch?: { message_id: string; state: AgentNetworkDeliveryState };
 }> {
@@ -2816,6 +2816,7 @@ export async function submitAgentNetworkHookEffect(effect: Record<string, unknow
     body: JSON.stringify(effect),
   });
   if (response.status === 409) throw new AgentNetworkContextApprovalStaleError();
+  if (response.status === 429) return "rate_limited";
   if (!response.ok) throw new Error(await requestErrorMessage(response, "Guard is waiting for relay confirmation."));
   return response.json();
 }

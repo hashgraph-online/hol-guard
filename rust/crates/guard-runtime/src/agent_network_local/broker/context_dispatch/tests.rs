@@ -228,6 +228,8 @@ fn dispatch_only_promotes_a_receipt_signed_for_the_original_envelope() {
     }
 }
 
+mod recovery;
+
 #[test]
 fn context_hooks_spend_only_the_exact_current_policy_approval() {
     let Fixture {
