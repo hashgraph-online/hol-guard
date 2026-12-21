@@ -2,10 +2,8 @@
 
 Python forwards the raw harness hook payload plus the host facts the resident
 may not read (home, cwd, ``PATH``); the resident prepares the payload, builds the
-typed action envelope, and derives command text views. There is no Python
-implementation behind this module: anything but a bound, strictly decoded ``ok``
-answer raises ``NativeHookAdapterError`` (infrastructure) or the same
-``ValueError`` family the in-process adapters raised (payload rejection).
+typed action envelope, and derives command text views. Infrastructure failures
+raise ``NativeHookAdapterError`` and rejected payloads raise ``ValueError``.
 
 Payload values travel in an order-preserving tagged form (``["d", key, value,
 ...]`` objects, ``["l", item, ...]`` lists, raw scalars) because the envelope
@@ -373,6 +371,27 @@ def _envelope_facts(
     }, tagger
 
 
+def _envelope_builder(
+    harness: str,
+    event_name: str,
+    payload: Mapping[str, object],
+    query: Callable[[dict[str, object]], dict[str, object]],
+    *,
+    workspace: Path | str | None,
+    home_dir: Path | str | None,
+) -> _Builder:
+    """Share request framing between live revalidation and action normalization."""
+
+    def build(shrunk: bool) -> _Built | None:
+        source = _without_pass_through_blobs(payload) if shrunk else payload
+        if source is None:
+            return None
+        facts, tagger = _envelope_facts(harness, event_name, source, workspace=workspace, home_dir=home_dir)
+        return query(facts), tagger
+
+    return build
+
+
 def native_action_envelope(
     harness: str,
     event_name: str,
@@ -385,13 +404,14 @@ def native_action_envelope(
 ) -> dict[str, object]:
     """Return the resident's typed action envelope (``GuardActionEnvelope.to_dict`` shape)."""
 
-    def build(shrunk: bool) -> _Built | None:
-        source = _without_pass_through_blobs(payload) if shrunk else payload
-        if source is None:
-            return None
-        facts, tagger = _envelope_facts(harness, event_name, source, workspace=workspace, home_dir=home_dir)
-        return {"kind": "action_envelope", **facts}, tagger
-
+    build = _envelope_builder(
+        harness,
+        event_name,
+        payload,
+        lambda facts: {"kind": "action_envelope", **facts},
+        workspace=workspace,
+        home_dir=home_dir,
+    )
     result = _call(build, guard_home=guard_home, deadline=deadline, shape="envelope")
     if not isinstance(result, dict) or set(result) != _ENVELOPE_KEYS:
         raise NativeHookAdapterError(_INVALID)
