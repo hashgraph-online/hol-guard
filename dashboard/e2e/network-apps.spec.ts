@@ -4,7 +4,7 @@ import { defaultSettingsPayload, freeStateSnapshot } from "./fixture-states";
 import { enrollFixture, openNetwork, runtimeId } from "./network-enrollment-fixtures";
 import { PROTECTION_CHECK_IDS } from "../src/protection-health";
 
-test("a late app scan preserves the selected app and keyboard focus", async ({ page }) => {
+test("app shortcuts work before discovery and keep keyboard focus when it completes", async ({ page }) => {
   await openNetwork(page);
   const device = "device:" + "a".repeat(64);
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
@@ -23,14 +23,19 @@ test("a late app scan preserves the selected app and keyboard focus", async ({ p
   });
   await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
   await page.getByRole("button", { name: "Add an agent" }).click();
-  const choice = page.getByRole("combobox", { name: /Choose your app|Add another app/ });
-  await choice.selectOption("codex");
   const add = page.getByRole("button", { name: "Add Codex", exact: true });
+  await expect(add).toBeEnabled();
+  await expect(page.getByText(/Cloud registration isn’t active/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add Cursor", exact: true })).toHaveCount(0);
   await add.focus();
   release();
   await expect(page.getByRole("button", { name: "Add Cursor", exact: true })).toBeVisible();
-  await expect(choice).toHaveValue("codex");
   await expect(add).toBeFocused();
+  const more = page.getByRole("button", { name: "Show all apps" });
+  await more.press("Enter");
+  await expect(page.getByRole("button", { name: "Add Grok CLI" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Add Muse Code" })).toBeEnabled();
+  await expect(add).toHaveCount(1);
 });
 
 test("device history shows recent decisions first and reveals full references on demand", async ({ page }) => {
@@ -155,10 +160,11 @@ for (const gated of [false, true]) test("a closed app can open a private project
   await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
   const open = page.getByRole("button", { name: "Add an agent" });
   await open.click();
-  await page.getByRole("combobox", { name: "Choose your app" }).selectOption("codex");
   const add = page.getByRole("button", { name: "Add Codex", exact: true });
-  await add.click();
+  await add.press("Enter");
   await expect(page.getByText("Added here", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Codex", exact: true })).toBeFocused();
+  await expect(add).toHaveCount(0);
   await page.reload();
   await open.click();
   const setup = page.getByRole("button", { name: "Set up a project for Codex" });
