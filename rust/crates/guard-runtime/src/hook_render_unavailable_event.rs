@@ -40,6 +40,7 @@ enum ProjectionRequest {
     StructuredDeliveryPlan {},
     ReviewRefreshPlan {},
     CliFailureDelivery {},
+    ReviewPauseDelivery {},
 }
 
 /// Project the table packaged for a worker which cannot reach either renderer.
@@ -119,6 +120,9 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
         .map_err(|_| "hook_unavailable_event_request_invalid")?
     {
         Request::Event(event) => event,
+        Request::Projection(ProjectionRequest::ReviewPauseDelivery {}) => {
+            return Ok(crate::hook_review_pause_op::delivery_plan());
+        }
         Request::Projection(ProjectionRequest::CliFailureDelivery {}) => {
             return Ok(crate::hook_failure_op::offline_delivery());
         }

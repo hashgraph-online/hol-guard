@@ -83,6 +83,39 @@ impl PauseContinuation {
     }
 }
 
+/// Pack the same continuations for checking a legacy peer before a spend.
+/// Each leaf contains the dispositions without and with a reuse candidate.
+pub(crate) fn delivery_plan() -> Value {
+    let mut rows = Vec::new();
+    for saved_decision in [false, true] {
+        for custom_response in [false, true] {
+            for containment_receipt_only in [false, true] {
+                for package_response in [false, true] {
+                    let plan = PauseContinuation {
+                        saved_decision,
+                        custom_response,
+                        containment_receipt_only,
+                        package_response,
+                    };
+                    rows.push(json!([
+                        [
+                            saved_decision,
+                            custom_response,
+                            containment_receipt_only,
+                            package_response
+                        ],
+                        [plan.action(false), plan.action(true)],
+                    ]));
+                }
+            }
+        }
+    }
+    json!({
+        "fields": ["saved_decision", "custom_response", "containment_receipt_only", "package_response"],
+        "rows": rows,
+    })
+}
+
 /// Let a read-only reuse lookup also choose the disposition in the same store call.
 pub(crate) fn settle_reuse(connection: &Connection, args: &Args<'_>) -> StoreResult<Value> {
     let invalid = || StoreError::Invalid("native_hook_review_pause_plan_invalid");

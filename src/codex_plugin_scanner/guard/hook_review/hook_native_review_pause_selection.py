@@ -18,8 +18,12 @@ from ..native_hook_review_pause import (
     terminal_review_selection,
 )
 from ..native_review_payload_facts import ReviewPayloadFacts
+from .hook_fail_closed import PAUSE_DELIVERY
 
 _PENDING_RETRY_PLAN_SECONDS = 0.20
+_DELIVERY: dict[tuple[bool, ...], tuple[str, str]] = {
+    tuple(flags): (absent, present) for flags, (absent, present) in PAUSE_DELIVERY["rows"]
+}
 
 
 class _ReuseIdentity(TypedDict):
@@ -81,6 +85,14 @@ def select_review_pause(
         "package_response": facts["package_review_reason"] is not None,
     }
     preview: PausePreview | PauseSelection | None
+    # Check earlier peers against the packaged Rust continuation before
+    # spending a grant. No extra RPC is available on an expired retry.
+    actions = _DELIVERY[tuple(continuation[field] for field in PAUSE_DELIVERY["fields"])]
+
+    def check_action(action: str, reuse: str | None, fallback: str | None = None) -> None:
+        if action != actions[int(reuse is not None)] or (fallback is not None and fallback != actions[0]):
+            raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
+
     if claimed_saved_allow_hash is not None:
         preview = native_hook_review_claimed_selection(
             store,
@@ -108,6 +120,7 @@ def select_review_pause(
     if isinstance(preview, PauseSelection):
         if preview.disposition == "expired":
             raise TimeoutError("Native approval review deadline expired")
+        check_action(preview.disposition, preview.reuse)
         if expired and claimed_saved_allow_hash is None:
             return preview
         if preview.disposition != "reuse" or (claimed_saved_allow_hash is not None and preview.reuse != "pending"):
@@ -142,14 +155,14 @@ def select_review_pause(
                 deadline=time.monotonic() + _PENDING_RETRY_PLAN_SECONDS,
                 confirmed_pending=True,
             )
-        if plan.action not in {"saved_decision", "custom_response", "reuse"}:
-            raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
+        check_action(plan.action, reuse_hint, plan.without_reuse)
         return PauseSelection(plan.action, "pending" if plan.action == "reuse" else None, plan.pending_response)
 
     if plan is None:
         plan = standalone_plan(plan_inputs, guard_home=guard_home, deadline=deadline)
     else:
         require_review_time(deadline)
+    check_action(plan.action, reuse_hint, plan.without_reuse)
     if preview is not None and preview.selected_without_spend:
         return PauseSelection(plan.action, reuse_hint if plan.action == "reuse" else None)
     if plan.action != "reuse":
@@ -184,4 +197,5 @@ def select_review_pause(
     fallback = standalone_plan(
         {**plan_inputs, "reuse": None, "retry_peek": False}, guard_home=guard_home, deadline=deadline
     )
+    check_action(fallback.action, None)
     return PauseSelection(fallback.action)

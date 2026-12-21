@@ -87,6 +87,43 @@ def test_expired_retry_selection_is_read_only(reply: dict[str, object], selectio
         assert select() == selection
 
 
+@pytest.mark.parametrize("saved,receipt_only", [(True, False), (False, True)])
+def test_inconsistent_legacy_plan_cannot_spend(saved: bool, receipt_only: bool) -> None:
+    class Store:
+        def native_review_pause_effect(self, *, action: str, method: str, args: Mapping[str, object]) -> object:
+            assert args["spend"] is False and args["peek"] is True
+            return {"reuse": "pending", "action": "reuse", "without_reuse": "queue"}
+
+    with pytest.raises(NativeHookReviewPauseError, match="native_hook_review_pause_unavailable"):
+        select_review_pause(
+            Store(),
+            harness="codex",
+            facts={
+                "is_command": True,
+                "tool_name": "Bash",
+                "launch_target": "git status",
+                "artifact_id": "codex:bash",
+                "connector_candidate": False,
+                "receipt_only": receipt_only,
+                "package_review_reason": None,
+            },
+            workspace=None,
+            identity="bound-identity",
+            guard_home=Path("."),
+            deadline=time.monotonic() + 5,
+            claim_saved_approval=True,
+            claimed_saved_allow_hash=None,
+            claimed_approval_request_id=None,
+            saved=saved,
+            custom=False,
+            verdict={},
+            payload={},
+            relay_launch=None,
+            settle=lambda *_a, **_k: pytest.fail("inconsistent preview must not spend"),
+            standalone_plan=lambda *_a, **_k: pytest.fail("resident already sent a plan"),
+        )
+
+
 @pytest.mark.parametrize("older", [False, True])
 def test_non_spending_selection_keeps_approval_for_the_caller(older: bool) -> None:
     class Store:

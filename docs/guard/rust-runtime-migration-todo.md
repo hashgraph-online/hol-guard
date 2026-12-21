@@ -23,6 +23,7 @@ Deliver the remaining work in [PR #10628](https://github.com/hashgraph-online/ho
 - [x] Select signed Watch deadlines in the Rust workspace composer. Require the selected or bundled composer to supply the final deadlines before publication. Keep the earlier Python encoder only in compatibility fixtures.
 - [ ] Verify posture retirement and publication on the final mixed-version package. A posture change must retire the old Watch generation even if the new sidecar is never written.
 - [x] Project the Watch event, rejected binding and recording posture together in Rust. Preserve the earlier runtime's refresh fields and require a native response before continuing.
+- [x] Bind the pause action and the lost-grant fallback to the Rust planner before spending. Reject reuse ahead of a saved decision and queueing in place of containment.
 - [x] Move publication retry and resident revival planning into Rust. The installed Rust helper handles recovery and renewal when an earlier runtime is selected. The publisher releases the failed attempt's readiness lease before requesting a plan and discards results invalidated by a newer attempt. Without a plan it schedules a short poll and leaves the resident alone.
 - [x] Require a Rust plan to provide the mode for a replacement policy binding. If an earlier resident omits the mode, the verified Rust planner can answer within the original deadline. A missing or unknown mode cannot authorize a refresh.
 - [x] Verify complete missing-worker responses on the combined wheel with both current and earlier runtime selection. Both matched the current standalone responses for a restricted structured destination and an unaffected harness.
@@ -95,6 +96,13 @@ The remaining production paths to verify and retire in this pull request are:
 The semantic call-graph gate follows explicit imports into repository hook
 helpers, including compatibility modules. Verify worker mixins, callback
 dispatch, and package entry points separately through source and installed tests.
+
+At `453bb81778`, 247 installed Apple Silicon checks passed. All 1,294
+Guard modules matched source. The installed removal and CLI failure tables
+matched Rust. All 27 routes used the resident and the six upgrade routes
+preserved the earlier runtime. After shutdown, the stored activities were
+distinct and ordered across replacement and restart. Watch retirement,
+replacement and removal recovery passed with the earlier runtime selected.
 
 The Apple Silicon wheel at `0ac832f8a3` passed 119 focused tests. All 1,294
 Guard modules matched source. All 27 contract routes used the resident.

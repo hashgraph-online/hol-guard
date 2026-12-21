@@ -4,6 +4,13 @@ use guard_command::hook_responses::Object;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
+#[test]
+fn packaged_delivery_matches_pause_precedence() {
+    let contract: Value =
+        serde_json::from_str(crate::hook_fail_closed_envelopes::ENVELOPES).unwrap();
+    assert_eq!(contract["review_pause_delivery"], super::delivery_plan());
+}
+
 fn base_request() -> Request {
     Request {
         schema: "guard-hook-review-pause-request.v1".into(),

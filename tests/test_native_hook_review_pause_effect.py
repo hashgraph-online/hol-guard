@@ -195,7 +195,8 @@ def test_terminal_reuse_owns_the_spend_and_receipt_without_retry(
             if len(calls) == 1:
                 assert method == "settle_native_review_reuse" and args["spend"] is False
                 assert args["include_terminal_reuse"] is True
-                return {"reuse": "pending", "action": "reuse", "without_reuse": "containment", "terminal_reuse": True}
+                fallback = "containment" if outcome == "gone" else "queue"
+                return {"reuse": "pending", "action": "reuse", "without_reuse": fallback, "terminal_reuse": True}
             assert len(calls) == 2 and args["spend"] is True
             assert args["spend_before_ms"] == 101000
             if outcome == "oversize":

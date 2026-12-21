@@ -154,6 +154,27 @@
     "qoder": "render_failure",
     "zcode": "render_failure"
   },
+  "review_pause_delivery": {
+    "fields": ["saved_decision", "custom_response", "containment_receipt_only", "package_response"],
+    "rows": [
+      [[false, false, false, false], ["queue", "reuse"]],
+      [[false, false, false, true], ["package_response", "reuse"]],
+      [[false, false, true, false], ["containment", "reuse"]],
+      [[false, false, true, true], ["containment", "reuse"]],
+      [[false, true, false, false], ["custom_response", "custom_response"]],
+      [[false, true, false, true], ["custom_response", "custom_response"]],
+      [[false, true, true, false], ["custom_response", "custom_response"]],
+      [[false, true, true, true], ["custom_response", "custom_response"]],
+      [[true, false, false, false], ["saved_decision", "saved_decision"]],
+      [[true, false, false, true], ["saved_decision", "saved_decision"]],
+      [[true, false, true, false], ["saved_decision", "saved_decision"]],
+      [[true, false, true, true], ["saved_decision", "saved_decision"]],
+      [[true, true, false, false], ["saved_decision", "saved_decision"]],
+      [[true, true, false, true], ["saved_decision", "saved_decision"]],
+      [[true, true, true, false], ["saved_decision", "saved_decision"]],
+      [[true, true, true, true], ["saved_decision", "saved_decision"]]
+    ]
+  },
   "cli_failure_delivery": {
     "bridges": {
       "block_stderr": ["stderr", "HOL Guard blocked this action."],
