@@ -26,8 +26,7 @@ use self::handoff::{handed_off, Handoff};
 #[cfg(any(unix, windows))]
 pub(crate) use scheduler::start_native_consumer;
 
-#[cfg(any(unix, windows))]
-const POLL: Duration = Duration::from_millis(250);
+pub(super) const POLL: Duration = Duration::from_millis(250);
 const RETRY: Duration = Duration::from_millis(5);
 const BUSY: &str = "direct_hook_evidence_consumer_busy";
 const STALE: &str = "direct_hook_evidence_consumer_stale";

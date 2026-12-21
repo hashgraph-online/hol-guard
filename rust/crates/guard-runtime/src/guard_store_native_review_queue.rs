@@ -477,11 +477,17 @@ pub(crate) fn delegate_with_request_id(
         delegated.remove(crate::codex_live_wait_build::FACTS_KEY);
     }
     let connector_setup = connector.as_ref().map(|connector| {
-        json!({
+        let mut setup = json!({
             "name": connector.display_name(),
             "is_local": connector.is_local(),
-            "setup_reason": respond.as_ref().and_then(|respond| respond.setup_reason.clone()),
-        })
+            "setup_reason": respond.as_ref().and_then(|respond| respond.setup_reason.as_deref()),
+        });
+        // A readback may lack the rendered response. Include its presentation
+        // fields now so a second process isn't needed after the write.
+        if let Some(reason) = setup["setup_reason"].as_str() {
+            setup["verdict_fields"] = json!({"reason": reason});
+        }
+        setup
     });
     // The envelope's payload is wire-tagged; `built.fields` is plain JSON.
     let session = crate::mcp_tool_policy_provider::hook::session_id_of(
