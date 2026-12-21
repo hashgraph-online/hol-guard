@@ -105,6 +105,8 @@ pub(crate) struct CallScope {
     pub(crate) destination: Option<String>,
     /// The origin of the page the call was allowed on, when it was known.
     pub(crate) origin: Option<String>,
+    /// The sites the call moved its page to with an approved load while it ran.
+    pub(crate) arrived: Vec<String>,
 }
 
 /// Whether the command only sets a page up, so it is forwarded with or without a call.
@@ -172,9 +174,10 @@ fn on_call_site(scope: &CallScope, facts: &CommandFacts) -> bool {
     }
 }
 
-/// The command reads or runs script on one of the call's pages: the site it was allowed on or
-/// the destination it names. A page another tab shows, or the one a session moved on to, is not
-/// one; nor is a page not known yet, when the call was allowed on a known site.
+/// The command reads or runs script on one of the call's pages: the site it was allowed on, the
+/// destination it names, or a site it moved to with an approved load. A page another tab shows,
+/// or one a session moved on to unasked, is not one; nor is a page not known yet, when the call
+/// was allowed on a known site.
 fn on_call_pages(scope: &CallScope, facts: &CommandFacts) -> bool {
     let Some(allowed) = scope.origin.as_deref() else {
         return true;
@@ -183,10 +186,11 @@ fn on_call_pages(scope: &CallScope, facts: &CommandFacts) -> bool {
         .destination
         .as_deref()
         .and_then(|url| origin(&with_scheme(url.trim())));
-    facts
-        .page_site
-        .as_deref()
-        .is_some_and(|page| page == allowed || named.as_deref() == Some(page))
+    facts.page_site.as_deref().is_some_and(|page| {
+        page == allowed
+            || named.as_deref() == Some(page)
+            || scope.arrived.iter().any(|site| site == page)
+    })
 }
 
 /// Commands that belong to a call of another verb than their row in the protocol table.

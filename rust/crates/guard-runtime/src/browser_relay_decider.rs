@@ -336,7 +336,14 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
         let Some((authority, catalog)) = pages.authority() else {
             return hold(NO_TOOLS);
         };
-        ask(authority, catalog, self.next_id, params, None, Some(url))
+        let decision = ask(authority, catalog, self.next_id, params, None, Some(url));
+        // The call in flight now reports on the page it was allowed to move to.
+        if decision == RelayDecision::Forward {
+            if let (Some(calls), Some(site)) = (self.calls.as_ref(), facts.site.as_deref()) {
+                call_cover::lock(calls).arrive(site);
+            }
+        }
+        decision
     }
 }
 

@@ -7,6 +7,7 @@ fn scope(verb: Verb) -> CallScope {
         verb,
         destination: None,
         origin: Some(SITE.to_owned()),
+        arrived: Vec::new(),
     }
 }
 

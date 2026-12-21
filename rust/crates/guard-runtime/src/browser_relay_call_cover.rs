@@ -30,6 +30,8 @@ use crate::browser_relay_call_rules::{covers, is_setup, CallScope};
 const CALL_TTL: Duration = Duration::from_secs(600);
 /// The most covers open at once; the oldest is dropped past it.
 const MAX_CALLS: usize = 16;
+/// The most sites one call keeps for the pages it moved to.
+const MAX_ARRIVED: usize = 8;
 
 /// Which covers the MCP relay in this process opens for the calls it allows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -115,6 +117,21 @@ impl Calls {
         CallAnswer::Ask
     }
 
+    /// An approved top-level load took the page to `site` while the armed calls ran, so the page
+    /// they report on is there now.
+    pub(crate) fn arrive(&mut self, site: &str) {
+        for call in self.open.iter_mut().filter(|call| call.armed) {
+            let arrived = &mut call.scope.arrived;
+            if arrived.iter().any(|known| known == site) {
+                continue;
+            }
+            if arrived.len() >= MAX_ARRIVED {
+                arrived.remove(0);
+            }
+            arrived.push(site.to_owned());
+        }
+    }
+
     fn expire(&mut self, now: Instant) {
         self.open
             .retain(|call| now.saturating_duration_since(call.opened) < CALL_TTL);
@@ -159,6 +176,7 @@ impl ProbeCover {
             verb: BrowserVerbV1::Read,
             destination: None,
             origin: None,
+            arrived: Vec::new(),
         };
         let mut calls = lock(shared());
         calls.open(&key, scope, Instant::now());
@@ -205,6 +223,7 @@ fn call_scope(package: &str, params: &Map<String, Value>, origin: Option<String>
             .and_then(Value::as_str)
             .map(str::to_owned),
         origin,
+        arrived: Vec::new(),
     }
 }
 

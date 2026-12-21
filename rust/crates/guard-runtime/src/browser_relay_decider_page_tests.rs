@@ -39,6 +39,7 @@ fn calls(navigating: bool) -> CallLedger {
             verb: BrowserVerbV1::Navigate,
             destination: Some(OPENED.to_owned()),
             origin: None,
+            arrived: Vec::new(),
         };
         open.open("1", scope, Instant::now());
         open.arm("1");
@@ -131,6 +132,43 @@ fn a_form_sent_within_one_site_reads_like_any_page_of_it() {
     assert_eq!(decider.page_load(&sent), RelayDecision::Forward);
     assert_eq!(asked(&mut decider).len(), 1);
     assert!(decider.authority.decided.is_empty());
+}
+
+#[test]
+fn a_call_reads_the_page_it_was_allowed_to_move_to() {
+    let mut decider = gate(&[], &["block", "forward"], false);
+    {
+        let calls = decider.calls.as_ref().expect("a ledger");
+        let mut open = call_cover::lock(calls);
+        let scope = CallScope {
+            verb: BrowserVerbV1::Click,
+            destination: None,
+            origin: Some("https://docs.example.test".to_owned()),
+            arrived: Vec::new(),
+        };
+        open.open("1", scope, Instant::now());
+        open.arm("1");
+    }
+    let snapshot = super::tests::facts("Runtime.evaluate", Some("https://bank.example.org"), None);
+    assert_eq!(
+        decider.call_decision(&snapshot),
+        None,
+        "not the call's page yet"
+    );
+    assert!(is_held(&decider.page_load(&load(OTHER))));
+    assert_eq!(
+        decider.call_decision(&snapshot),
+        None,
+        "a refused load moves nothing"
+    );
+    assert_eq!(decider.page_load(&load(OTHER)), RelayDecision::Forward);
+    assert_eq!(
+        decider.call_decision(&snapshot),
+        Some(RelayDecision::Forward)
+    );
+    let elsewhere =
+        super::tests::facts("Runtime.evaluate", Some("https://other.example.net"), None);
+    assert_eq!(decider.call_decision(&elsewhere), None);
 }
 
 #[test]
