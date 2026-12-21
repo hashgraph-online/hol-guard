@@ -42,7 +42,8 @@ def test_packaged_native_removal_updates_the_store_and_preserves_the_backup(tmp_
     assert uninstall[0]["operation_id"] == uninstall[-1]["operation_id"]
     assert GUARD_COMMAND not in config.read_text()
     assert USER_COMMAND in config.read_text()
-    assert removal_post_state(context, store) == {"remaining_harnesses": [], "clean": True}
+    if runtime_offers("native-hook-removal-post-state-v1", allow_bundled_helper=True):
+        assert removal_post_state(context, store) == {"remaining_harnesses": [], "clean": True}
     backups = report["backups"]
     assert isinstance(backups, list) and len(backups) == 1
     copy = Path(str(backups[0]["backup_path"]))

@@ -6,6 +6,9 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 Use one PR for the remaining worker, CLI, control-plane and evidence changes, including their tests and Python deletions. Run focused checks locally between commits. Push the combined changes together, then record the source inventory, packaged upgrade results and hosted checks against the same commit.
 
+- [x] Consolidate delivery in [PR #10731](https://github.com/hashgraph-online/hol-guard/pull/10731). At `fb456cc010`, 528 installed checks passed with each of the current and earlier runtimes. All 1,293 packaged modules matched source. All 27 probes reached the resident and eight daemon fault scenarios passed. Ordered evidence survived restart and library replacement.
+- [ ] Rebuild after the contract split and Python query removal. Verify both packaged plans against Rust, exercise dashboard queueing with a bound command receipt and confirm the isolated dashboard resident retires before cleanup.
+
 - [x] Confirm shutdown behavior at `3f1a765f01`. Ignored SIGTERM preserved intake and ordinary retirement refused new connections. The installed macOS probe verified a requested stop and six native requests. Two activities survived the first shutdown and three survived the second, in order. All eight daemon fault scenarios passed.
 
 - [x] Verify cold replacement under the earlier daemon at `3f1a765f01`. The earlier daemon started the current evidence relay. Both verdicts remained `output_scan_allow` across library replacement and two distinct activities persisted within the original deadline. Each resident passed 323 installed checks.

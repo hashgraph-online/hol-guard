@@ -12,6 +12,8 @@ Python remains the control plane for CLI and API presentation, configuration and
 
 The hook cutover includes hook-specific control flow and evidence in those shared components. Check the normal CLI, daemon, generated launchers and installed upgrade paths for Python decisions, including failure and recovery paths. A native fast path alone does not complete the migration.
 
+Keep implementation, deletion, review fixes and installed checks together in [PR #10731](https://github.com/hashgraph-online/hol-guard/pull/10731). Test dashboard presentation and receipt redaction through the same raw facts that production sends to the Rust queue. Compare both packaged delivery and offline availability contracts with their Rust producers.
+
 The bundled standalone Rust runtime now provides:
 
 - Bounded PostToolUse payload traversal and secret scanning.

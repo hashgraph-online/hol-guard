@@ -14,7 +14,7 @@ import pytest
 
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval
 from codex_plugin_scanner.guard.native_guard_store import GUARD_STORE_MAX_REQUEST_BYTES, NativeGuardStoreUnavailable
-from codex_plugin_scanner.guard.native_hook_adapter import native_review_query
+from codex_plugin_scanner.guard.native_hook_review_input import native_review_input
 from codex_plugin_scanner.guard.store_approval_facade import StoreApprovalsMixin
 
 _QUERY: dict[str, object] = {"envelope": {"harness": "claude-code"}, "request_id": "req-1"}
@@ -241,7 +241,7 @@ def test_a_review_query_leaves_room_for_the_store_call_around_it(tmp_path: Path)
     # A pass-through blob just under the adapter's own cap would push the store
     # call over its cap once the queue arguments wrap it; the query drops it.
     blob = "x" * (GUARD_STORE_MAX_REQUEST_BYTES - 16 * 1024)
-    query = native_review_query(
+    query = native_review_input(
         "codex",
         {"tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_response": blob},
         {"result": {"decision": "review"}, "request_id": "req-1"},

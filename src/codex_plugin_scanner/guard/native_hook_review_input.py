@@ -11,11 +11,8 @@ from .native_hook_adapter import (
     _REQUEST_TOO_LARGE,
     _STORE_CALL_RESERVE_BYTES,
     NativeHookAdapterError,
-    _host_facts,
-    _optional_text,
+    _envelope_facts,
     _request_bytes,
-    _tagged,
-    _Tagger,
     _without_pass_through_blobs,
 )
 
@@ -34,18 +31,8 @@ def native_review_input(
     limit = _MAX_REQUEST_BYTES - _STORE_CALL_RESERVE_BYTES
 
     def build(source: Mapping[str, object]) -> dict[str, object]:
-        tagger = _Tagger()
-        return {
-            "harness": harness,
-            "event_name": "PreToolUse",
-            "payload": _tagged(tagger, source),
-            "workspace": _optional_text(workspace),
-            "home_dir": _optional_text(home_dir),
-            "devin_project_dir": os.environ.get("DEVIN_PROJECT_DIR") or None,
-            "path_env": os.environ.get("PATH") or None,
-            "host": _host_facts(),
-            **review,
-        }
+        facts, _ = _envelope_facts(harness, "PreToolUse", source, workspace=workspace, home_dir=home_dir)
+        return {**facts, **review}
 
     review_input = build(payload)
     if connector_candidate:
