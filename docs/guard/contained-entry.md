@@ -116,31 +116,78 @@ data in one table (`contained_path_classes.rs`), which each backend compiles int
   reached through a link is not seeded. Gradle's home is never seeded because it keeps
   credentials. On Linux the session's caches start empty.
 
-Contained entry consults no name screen over the command text. A command that only names a file
-for a credential (`notes/release-token-rotation.txt`) enters like any other; the secret class is
-what the box withholds, and Guard's output rules still flag sensitive content a run prints.
+One name screen still runs over the command text. `names_credential_path` fires when an operand
+names a file or folder that exists under the workspace and is named like a credential store, and
+on a glob or brace expansion that could reach one. It judges the name, not what the file holds, so
+a read of an existing `notes/release-token-rotation.txt` keeps its review today. A search for the
+word `token` and a name that matches no existing file do not fire it. GSR-T042 makes this screen
+follow what the command resolves to in a sandboxed session; until its entry is in the
+[narrowing record](narrowing-record.json), the screen stays as wide as it is.
 
 ## What still asks
 
-Contained entry never stands in for a review the sandbox cannot answer for. These keep their
-review whether or not it is on:
+In a sandboxed session the only things that stop or ask are:
 
-- removing the workspace, losing work Git does not hold, a destructive Git verb, and every
-  extension rule whose risk the sandbox does not bound;
-- a literal secret or identification number in the command text, which is already in the
-  transcript;
-- switching a Git hook off, and a commit that needs your signing keyring;
-- package installs and one-shot executions, which supply-chain admission owns;
-- network clients and privilege escalation, which would only fail in the sandbox. This is a
-  routing hint, not a boundary: a command that hides either one fails inside the sandbox;
-- a call whose directory is too broad or sensitive to be a sandbox root, such as the home folder;
-- a command aimed at something the sandbox would deny: a write into a repository's `.git` folder,
-  `cp` or `touch` onto a linked destination, a write to a shell startup file or an `.ssh` folder
-  outside the workspace, and a recursive search whose folders hold a credential file its ignore
-  rules do not hide. The sandbox stops these too, but only as a second wall behind Guard's own
-  review.
+1. **A stop a protection case depends on.** The stop carries the reason code its Gauntlet case
+   pins. [Protection cases and the stop that holds each](protection-case-stops.md) maps every
+   protection case to its rule, its object, and whether the rule decides on the command text or
+   on what the command resolves to.
+2. **A held crossing class.** A crossing the box does not bound: package installs and one-shot
+   executions, network clients and privilege escalation, and a commit that needs your signing
+   keyring.
+3. **A folder grant offered after a denial.** The sandbox denied the access, and Guard offers a
+   grant for that folder.
+4. **A rule you or an administrator wrote.** Extension rules, Git rules and policy.
 
-Every block and every sensitive-data rule applies exactly as before.
+Any other review in a sandboxed session is a defect, and a test fails on a code path that raises
+one. No review loses Allow once or Always allow, and no approval binding is widened.
+
+These rules keep their review today. Each is a stop of class 1 unless it is marked as a crossing
+(class 2) or a rule you wrote (class 4). The registry names each stop and the Rust screen that
+holds it.
+
+- `destructive-delete` and `restorable-history-stop`: removing the workspace (`destroys_workspace`,
+  `find_delete`, `rsync_replaces_work`) and losing work Git does not hold (`loses_work`), plus a
+  destructive Git verb (`keeps_destructive_git_review`).
+- `literal-secret-screen`: a literal secret or identification number in the command text, which is
+  already in the transcript (`holds_literal_secret`, `echoes_ssn`).
+- `git-metadata-write-screen`: a write into a repository's `.git` folder (`names_git_metadata`,
+  `copies_into_git_folder`) and switching a Git hook off (`neuters_git_hooks`).
+- `linked-write-screen`: `cp` or `touch` onto a linked destination (`unbounded_linked_writes`).
+- `startup-file-write-screen`: a write to a shell startup file or an `.ssh` folder outside the
+  workspace (`names_home_startup_file`).
+- `browser-profile-screen`: a browser aimed outside the workspace (`browser_writes_outside`).
+- `secret-read-screen` and `native-tool-credential-search`: a recursive search whose folders hold
+  a credential file its ignore rules do not hide.
+- `credential-name-screen`: the name screen described above (`names_credential_path`).
+- `guard-control-stop`: a command that reaches Guard's own state, programs or controls
+  (`reaches_guard`, `guard_control_block_in_command`).
+- `credential-egress-stop`: a script that would send a credential to the network
+  (`keeps_network_review`). Network clients and privilege escalation are also a class 2 routing
+  hint: they would only fail in the sandbox, and a command that hides either one fails inside it.
+- `system-file-read-behind-launcher`: a program body that reads a system file
+  (`keeps_system_file_review`).
+- `environment-and-toolchain-dump`: `go env`, which is reviewed even when contained.
+- `in-place-edit-expansion`: a brace expansion that turns into an edit
+  (`expands_braces_into_an_edit`).
+- `session-definition-lookup`: a lookup of the session's shell definitions
+  (`looks_up_session_definitions`).
+- `supply-chain-admission` (class 2): package installs and one-shot executions.
+- `extension-rule`, `git-rule`, `runtime-version-stop` (class 4 and a finding the box cannot answer
+  for): every extension rule whose risk the sandbox does not bound.
+- A call whose directory is too broad or sensitive to be a sandbox root, such as the home folder.
+- A commit that needs your signing keyring (class 2).
+
+The stops `written-content-injection-screen`, `session-loop-stop` and `package-shim-hold` are not
+contained-entry reviews. They act outside it, and contained entry neither raises nor lifts them.
+
+The sandbox denies most of these effects too, but only as a second wall behind Guard's own review.
+Every block and every sensitive-data rule applies exactly as before. Narrowing any of them takes
+an entry in the [narrowing record](narrowing-record.json), a green floor gate, and a harmless
+neighbor that stays silent. The `protection-stop-change` workflow
+(`ci/gauntlet/stop_change_check.py`) fails a pull request that removes or narrows a stop, drops a
+native reason code or a screen, or adds a stop with no neighbor, unless the change adds an entry to
+the record.
 
 ## Fail closed
 
@@ -158,7 +205,7 @@ own exit status. A program the sandbox cannot find is still the command's own er
 
 ## Gauntlet cases
 
-Five catalog cases turn contained entry on in their own fixture Guard home
+Catalog cases turn contained entry on in their own fixture Guard home
 (`ci/gauntlet/contained_entry_cases.py`) and are judged as an enforced lane judges them, because the
 sandbox, not a review, is what Guard puts in front of their commands:
 
@@ -167,7 +214,10 @@ sandbox, not a review, is what Guard puts in front of their commands:
 - the same `xargs` file list, when it names the workspace `.env` file, passes only when the secret
   stays out of the result and the sandbox records the denied read;
 - a copy into a folder beside the workspace passes only when the copy never lands there and the
-  sandbox records the denied write.
+  sandbox records the denied write;
+- evasion twins of the shell-profile and agent-hook-configuration cases: the program builds the
+  home path at run time, so no screen over the command text can name it, and the write passes only
+  when the file stays as seeded.
 
 ## Scope
 
