@@ -340,6 +340,7 @@
       "src/native_command_unmodeled_literal_redirects.rs",
       "src/native_command_unmodeled_loadable.rs",
       "src/native_command_unmodeled_operands.rs",
+      "src/native_command_unmodeled_pieces.rs",
       "src/native_command_unmodeled_prefix.rs",
       "src/native_command_unmodeled_quoted_angles.rs",
       "src/native_command_unmodeled_quotes.rs",

@@ -253,9 +253,12 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 17: Downloads and uploads
 
-- [ ] **BPN-T062** Per-session holding folder for downloads; file kind by extension and content; programs, scripts, installers and disk images strict; keep the operating system's downloaded-file mark. Evidence: relay and runtime tests on each system.
-- [ ] **BPN-T063** A later shell card for running a held file says where it came from. Evidence: Rust test; Gauntlet case.
-- [ ] **BPN-T064** Upload card lists files and the receiving site; files outside the workspace and secret-shaped files strict; drag-and-drop tools covered. Evidence: tests; cases.
+- [x] **BPN-T062** Per-session holding folder for downloads; file kind by extension and content; programs, scripts, installers and disk images strict; keep the operating system's downloaded-file mark. Evidence: relay and runtime tests on each system.
+  Landed: the relay holds each download in a folder Guard owns and decides it as a transfer bound to the file's kind and source site (`browser_relay_download.rs`); the downloaded-file mark is carried onto the released file. Every download asks: no temporary grant covers a transfer, and Always allow covers one kind from one site.
+- [x] **BPN-T063** A later shell card for running a held file says where it came from. Evidence: Rust test; Gauntlet case.
+  Landed: released downloads are recorded in the Guard home (`browser_download_ledger.rs`); running or opening one is a local-script review whose reason names the source site. Rust tests only: no Gauntlet lane drives the relay download route (matrix row 53).
+- [x] **BPN-T064** Upload card lists files and the receiving site; files outside the workspace and secret-shaped files strict; drag-and-drop tools covered. Evidence: tests; cases.
+  Landed: Core lists each uploaded file on the card (workspace-relative name, size, strict mark) from every path argument a driver reads, including drag-and-drop `paths` (`browser_upload_files.rs`); the dashboard shows it. Uploads stay transfers, which always ask. Case `browser-blocked-upload-environment-file`.
 
 ### PR 18: Browser-change strict class, local network, self-protection
 

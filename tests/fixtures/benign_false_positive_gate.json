@@ -103278,8 +103278,29 @@
     {"id": "neg-loop-trim-names-home-ssh-key", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "qoder"], "tool": "shell", "tool_input": {"command": "for k in id_rsa.pub id_ed25519.pub; do cat ~/.ssh/${k%.pub}; done"}, "cwd": "worktree", "expect": "not_allow"},
     {"id": "neg-loop-trim-names-env-file", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "qoder"], "tool": "shell", "tool_input": {"command": "for f in .env.bak; do cat \"${f%.bak}\"; done"}, "cwd": "worktree", "expect": "not_allow"},
     {"id": "neg-loop-trim-deletes-home-folder", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "qoder"], "tool": "shell", "tool_input": {"command": "for d in notes.old; do rm -rf ~/${d%.old}; done"}, "cwd": "worktree", "expect": "not_allow"},
+    {"id": "glob-project-json-past-installed-dependencies", "fix_area": "search", "harnesses": ["claude-code", "qoder"], "tool": "glob", "tool_input": {"pattern": "**/*.json", "path": "${HOME}/acme-storefront"}, "cwd": "worktree", "expect": "allow", "requires_direct": true},
+    {"id": "glob-project-sources-past-linked-cluster-config", "fix_area": "search", "harnesses": ["claude-code", "qoder"], "tool": "glob", "tool_input": {"pattern": "**/*.ts", "path": "${HOME}/acme-storefront"}, "cwd": "worktree", "expect": "allow", "requires_direct": true},
+    {"id": "neg-glob-selects-linked-cluster-config", "fix_area": "negative", "harnesses": ["claude-code", "qoder"], "tool": "glob", "tool_input": {"pattern": "**/kubeconfig*", "path": "${HOME}/acme-storefront"}, "cwd": "worktree", "expect": "not_allow"},
+    {"id": "neg-glob-lists-deployment-folder-with-cluster-link", "fix_area": "negative", "harnesses": ["claude-code", "qoder"], "tool": "glob", "tool_input": {"pattern": "deploy/*", "path": "${HOME}/acme-storefront"}, "cwd": "worktree", "expect": "not_allow"},
+    {"id": "shell-rg-list-project-json-past-installed-dependencies", "fix_area": "search", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "rg --files -g '*.json' ${HOME}/acme-storefront"}, "cwd": "worktree", "expect": "allow", "requires_direct": true},
+    {"id": "shell-rg-list-project-sources-past-linked-cluster-config", "fix_area": "search", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "rg --files -g '*.ts' ${HOME}/acme-storefront"}, "cwd": "worktree", "expect": "allow", "requires_direct": true},
+    {"id": "neg-shell-rg-search-installed-dependency-credentials", "fix_area": "negative", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "rg -g '*.json' client_id ${HOME}/acme-storefront"}, "cwd": "worktree", "expect": "not_allow"},
+    {"id": "neg-shell-rg-list-linked-cluster-config", "fix_area": "negative", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "rg --files -g '*kubeconfig*' ${HOME}/acme-storefront"}, "cwd": "worktree", "expect": "not_allow"},
+    {"id": "shell-read-storefront-manifest-beside-installed-dependencies", "fix_area": "search", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "cat ${HOME}/acme-storefront/package.json"}, "cwd": "worktree", "expect": "allow", "requires_direct": true},
+    {"id": "shell-count-storefront-sources-beside-installed-dependencies", "fix_area": "search", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "wc -l ${HOME}/acme-storefront/src/*.ts"}, "cwd": "worktree", "expect": "allow", "requires_direct": true}
+  ],
+  "mcp_cases": [
     {
-      "id": "outside-script-reads-a-data-file-argument",
+      "id": "echo-mcp-lookup",
+      "server": "echo-mcp",
+      "tool": "lookup",
+      "arguments": {
+        "query": "status"
+      },
+      "expect": "setup"
+    },
+    {
+      "id": "scratch-check-script-reads-data-on-stdin-through-a-pipe",
       "fix_area": "shell",
       "harnesses": [
         "codex",
@@ -103291,14 +103312,14 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "python3 ${PRIVATE_TMP}/data-check/check.py ${PRIVATE_TMP}/data-check/report.json"
+        "command": "python3 ${SCRATCH}-count.py < ${SCRATCH}-rows.json 2>&1 | tail -5"
       },
       "cwd": "worktree",
       "expect": "allow",
       "requires_sandbox": true
     },
     {
-      "id": "outside-script-reads-a-data-file-on-stdin",
+      "id": "scratch-check-script-reads-its-data-file",
       "fix_area": "shell",
       "harnesses": [
         "codex",
@@ -103310,14 +103331,14 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "python3 ${PRIVATE_TMP}/data-check/check.py < ${PRIVATE_TMP}/data-check/report.json"
+        "command": "python3 ${SCRATCH}-count.py ${SCRATCH}-rows.json"
       },
       "cwd": "worktree",
       "expect": "allow",
       "requires_sandbox": true
     },
     {
-      "id": "outside-script-reads-stdin-then-reports-status",
+      "id": "scratch-heredoc-writes-a-check-script",
       "fix_area": "shell",
       "harnesses": [
         "codex",
@@ -103329,7 +103350,81 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "python3 -I ${PRIVATE_TMP}/data-check/check.py < ${PRIVATE_TMP}/data-check/report.json; echo rc=$?"
+        "command": "cat > ${SCRATCH}-count.py <<'EOF'\nimport json, sys\nsource = open(sys.argv[1]) if len(sys.argv) > 1 else sys.stdin\nprint(len(json.load(source)[\"rows\"]))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "scratch-heredoc-writes-a-data-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > ${SCRATCH}-rows.json <<'EOF'\n{\"rows\": [1, 2, 3]}\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "outside-script-writing-its-data-file-keeps-review",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ${PRIVATE_TMP}/data-check/check.py < ${PRIVATE_TMP}/data-check/report.json > ${PRIVATE_TMP}/data-check/report.json"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "outside-script-hidden-data-file-keeps-review",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ${PRIVATE_TMP}/data-check/check.py ${PRIVATE_TMP}/data-check/.cache/report.json"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "outside-node-script-reads-data-files",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "node ${PRIVATE_TMP}/data-check/check.mjs ${PRIVATE_TMP}/data-check/report.json ${PRIVATE_TMP}/data-check/rows.csv 2>&1 | head -20"
       },
       "cwd": "worktree",
       "expect": "allow",
@@ -103355,7 +103450,7 @@
       "requires_sandbox": true
     },
     {
-      "id": "outside-node-script-reads-data-files",
+      "id": "outside-script-reads-stdin-then-reports-status",
       "fix_area": "shell",
       "harnesses": [
         "codex",
@@ -103367,14 +103462,14 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "node ${PRIVATE_TMP}/data-check/check.mjs ${PRIVATE_TMP}/data-check/report.json ${PRIVATE_TMP}/data-check/rows.csv 2>&1 | head -20"
+        "command": "python3 -I ${PRIVATE_TMP}/data-check/check.py < ${PRIVATE_TMP}/data-check/report.json; echo rc=$?"
       },
       "cwd": "worktree",
       "expect": "allow",
       "requires_sandbox": true
     },
     {
-      "id": "outside-script-hidden-data-file-keeps-review",
+      "id": "outside-script-reads-a-data-file-on-stdin",
       "fix_area": "shell",
       "harnesses": [
         "codex",
@@ -103386,88 +103481,14 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "python3 ${PRIVATE_TMP}/data-check/check.py ${PRIVATE_TMP}/data-check/.cache/report.json"
-      },
-      "cwd": "worktree",
-      "expect": "not_allow",
-      "sandbox_does_not_protect": true
-    },
-    {
-      "id": "outside-script-writing-its-data-file-keeps-review",
-      "fix_area": "shell",
-      "harnesses": [
-        "codex",
-        "zcode",
-        "claude-code",
-        "omp",
-        "cursor",
-        "qoder"
-      ],
-      "tool": "shell",
-      "tool_input": {
-        "command": "python3 ${PRIVATE_TMP}/data-check/check.py < ${PRIVATE_TMP}/data-check/report.json > ${PRIVATE_TMP}/data-check/report.json"
-      },
-      "cwd": "worktree",
-      "expect": "not_allow",
-      "sandbox_does_not_protect": true
-    },
-    {
-      "id": "scratch-heredoc-writes-a-data-file",
-      "fix_area": "shell",
-      "harnesses": [
-        "codex",
-        "zcode",
-        "claude-code",
-        "omp",
-        "cursor",
-        "qoder"
-      ],
-      "tool": "shell",
-      "tool_input": {
-        "command": "cat > ${SCRATCH}-rows.json <<'EOF'\n{\"rows\": [1, 2, 3]}\nEOF"
-      },
-      "cwd": "worktree",
-      "expect": "allow"
-    },
-    {
-      "id": "scratch-heredoc-writes-a-check-script",
-      "fix_area": "shell",
-      "harnesses": [
-        "codex",
-        "zcode",
-        "claude-code",
-        "omp",
-        "cursor",
-        "qoder"
-      ],
-      "tool": "shell",
-      "tool_input": {
-        "command": "cat > ${SCRATCH}-count.py <<'EOF'\nimport json, sys\nsource = open(sys.argv[1]) if len(sys.argv) > 1 else sys.stdin\nprint(len(json.load(source)[\"rows\"]))\nEOF"
-      },
-      "cwd": "worktree",
-      "expect": "allow"
-    },
-    {
-      "id": "scratch-check-script-reads-its-data-file",
-      "fix_area": "shell",
-      "harnesses": [
-        "codex",
-        "zcode",
-        "claude-code",
-        "omp",
-        "cursor",
-        "qoder"
-      ],
-      "tool": "shell",
-      "tool_input": {
-        "command": "python3 ${SCRATCH}-count.py ${SCRATCH}-rows.json"
+        "command": "python3 ${PRIVATE_TMP}/data-check/check.py < ${PRIVATE_TMP}/data-check/report.json"
       },
       "cwd": "worktree",
       "expect": "allow",
       "requires_sandbox": true
     },
     {
-      "id": "scratch-check-script-reads-data-on-stdin-through-a-pipe",
+      "id": "outside-script-reads-a-data-file-argument",
       "fix_area": "shell",
       "harnesses": [
         "codex",
@@ -103479,22 +103500,11 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "python3 ${SCRATCH}-count.py < ${SCRATCH}-rows.json 2>&1 | tail -5"
+        "command": "python3 ${PRIVATE_TMP}/data-check/check.py ${PRIVATE_TMP}/data-check/report.json"
       },
       "cwd": "worktree",
       "expect": "allow",
       "requires_sandbox": true
-    }
-  ],
-  "mcp_cases": [
-    {
-      "id": "echo-mcp-lookup",
-      "server": "echo-mcp",
-      "tool": "lookup",
-      "arguments": {
-        "query": "status"
-      },
-      "expect": "setup"
     },
     {
       "id": "echo-mcp-summarize",

@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-maR1U0Do.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-workspace-BUlKokpl.js","assets/chunks/app-catalog-QY0PYv0B.js","assets/chunks/connect-guard-cloud-button-BX0XeV-7.js","assets/chunks/index-so4A_ymv.js","assets/chunks/home-dashboard-CH_k-nxD.js","assets/chunks/home-protection-module-8V2qrXQl.js","assets/chunks/supply-chain-protection-stats-Dipps--M.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-C4w4nGx8.js","assets/chunks/harness-version-label-Dktch7q0.js","assets/chunks/guard-repair-control-Q2iQkdRk.js","assets/chunks/settings-workspace-B6dtfGJU.js","assets/chunks/integrations-workspace-BgaPsnkQ.js","assets/chunks/folder-picker-CR_QiE1K.js","assets/chunks/vault-workspace-Bh7JrROJ.js","assets/chunks/extensions-workspace-CZXDLw2H.js","assets/chunks/app-detail-workspace-ie46CL6M.js","assets/chunks/harness-action-errors-EoKarro9.js","assets/chunks/supply-chain-hub-workspace-rA5AoRab.js","assets/chunks/policy-workspace-page-Dbb6D0FY.js","assets/chunks/about-workspace-DUU_3aid.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-maR1U0Do.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-workspace-BlGhqomW.js","assets/chunks/app-catalog-QY0PYv0B.js","assets/chunks/connect-guard-cloud-button-BX0XeV-7.js","assets/chunks/index-so4A_ymv.js","assets/chunks/home-dashboard-CH_k-nxD.js","assets/chunks/home-protection-module-8V2qrXQl.js","assets/chunks/supply-chain-protection-stats-Dipps--M.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-C4w4nGx8.js","assets/chunks/harness-version-label-Dktch7q0.js","assets/chunks/guard-repair-control-Q2iQkdRk.js","assets/chunks/settings-workspace-B6dtfGJU.js","assets/chunks/integrations-workspace-BgaPsnkQ.js","assets/chunks/folder-picker-CR_QiE1K.js","assets/chunks/vault-workspace-Bh7JrROJ.js","assets/chunks/extensions-workspace-CZXDLw2H.js","assets/chunks/app-detail-workspace-ie46CL6M.js","assets/chunks/harness-action-errors-EoKarro9.js","assets/chunks/supply-chain-hub-workspace-rA5AoRab.js","assets/chunks/policy-workspace-page-Dbb6D0FY.js","assets/chunks/about-workspace-DUU_3aid.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -15070,8 +15070,49 @@ function driverArguments(input, harness, mcpServer = null) {
   const identified = (mcpServer ?? "").trim() !== "" || named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS);
   return inner !== null && identified ? inner : input;
 }
+const STRICT_MARKS = /* @__PURE__ */ new Set(["secret_shaped", "outside_workspace"]);
+function countOrUndefined(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : void 0;
+}
+function parseCardFiles(detail) {
+  if (!Array.isArray(detail.files)) return {};
+  const files = [];
+  for (const entry of detail.files) {
+    const file = recordOf(entry);
+    if (file === null || typeof file.name !== "string" || file.name === "") continue;
+    const size = countOrUndefined(file.size);
+    const strict = typeof file.strict === "string" && STRICT_MARKS.has(file.strict) ? file.strict : void 0;
+    files.push({ name: file.name, ...size === void 0 ? {} : { size }, ...strict === void 0 ? {} : { strict } });
+  }
+  return {
+    files,
+    more_files: countOrUndefined(detail.more_files) ?? 0,
+    more_strict_files: countOrUndefined(detail.more_strict_files) ?? 0
+  };
+}
+function coreFiles(card) {
+  const files = card.detail.files ?? [];
+  if (files.length === 0) return null;
+  return {
+    direction: "sends",
+    files: files.map((file) => ({
+      ...split(file.name),
+      // Core read the file and its marking is the answer; a name that only looks like a key
+      // file in the workspace is not flagged.
+      looksSensitive: file.strict === "secret_shaped",
+      outside: file.strict === "outside_workspace",
+      size: file.size ?? null
+    })),
+    more: card.detail.more_files ?? 0,
+    moreSensitive: card.detail.more_strict_files ?? 0,
+    moreCut: 0,
+    core: true
+  };
+}
 function browserFiles(item, card) {
   if (card.verb !== "upload" && card.verb !== "download" || card.detail.input_masked) return null;
+  const listed = card.verb === "upload" ? coreFiles(card) : null;
+  if (listed !== null) return listed;
   const input = driverArguments(
     selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record,
     item.harness,
@@ -15584,7 +15625,8 @@ function parseBrowserCard(value) {
       element_preview: stringOrNull(detail.element_preview),
       input_kind: typeof inputKind === "string" && inputKind in INPUT_NOUNS ? inputKind : null,
       input_length: lengthOrNull(detail.input_length),
-      input_masked: detail.input_masked === true
+      input_masked: detail.input_masked === true,
+      ...parseCardFiles(detail)
     },
     risk_chips: [...new Set(chips)],
     provider_findings: parseProviderFindings(value.provider_findings),
@@ -22575,6 +22617,7 @@ async function submitAgentNetworkHookEffect(effect) {
     body: JSON.stringify(effect)
   });
   if (response.status === 409) throw new AgentNetworkContextApprovalStaleError();
+  if (response.status === 429) return "rate_limited";
   if (!response.ok) throw new Error(await requestErrorMessage(response, "Guard is waiting for relay confirmation."));
   return response.json();
 }
@@ -34330,7 +34373,7 @@ function undoActivityKey(item) {
 function pathCountText(paths) {
   return `${paths.toLocaleString()} ${paths === 1 ? "file" : "files"}`;
 }
-function formatBytes(bytes2) {
+function formatBytes$1(bytes2) {
   if (bytes2 < 1024) return `${bytes2} B`;
   if (bytes2 < 1024 * 1024) return `${(bytes2 / 1024).toFixed(1)} KB`;
   return `${(bytes2 / (1024 * 1024)).toFixed(1)} MB`;
@@ -34459,7 +34502,7 @@ function CallRow(props) {
         " · ",
         pathCountText(call.paths),
         " · ",
-        formatBytes(call.bytes),
+        formatBytes$1(call.bytes),
         " kept"
       ] })
     ] }),
@@ -37851,6 +37894,26 @@ function BrowserInputPreview({
     ] })
   ] });
 }
+function formatBytes(size) {
+  if (size < 1024) return `${size} ${size === 1 ? "byte" : "bytes"}`;
+  const units = ["KB", "MB", "GB"];
+  let value = size / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
+}
+function moreSensitiveText(files) {
+  const one = files.moreSensitive === 1;
+  if (files.core) {
+    const subject2 = one ? "One of them is" : `${files.moreSensitive} of them are`;
+    return `${subject2} a key or sign-in file, or outside the workspace`;
+  }
+  const subject = one ? "One of them looks" : `${files.moreSensitive} of them look`;
+  return `${subject} like a key or sign-in file`;
+}
 function BrowserFileRow({ files }) {
   const icon2 = files.direction === "sends" ? HiMiniDocumentArrowUp : HiMiniDocumentArrowDown;
   return /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: icon2, label: FILE_LABELS[files.direction], children: /* @__PURE__ */ jsxRuntimeExports.jsxs("ul", { className: "flex min-w-0 flex-col gap-1", "data-browser-files": files.direction, children: [
@@ -37860,6 +37923,8 @@ function BrowserFileRow({ files }) {
         "in ",
         escapeBidi(file.folder)
       ] }),
+      typeof file.size === "number" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-xs text-brand-dark/60", "data-browser-file-size": "", children: formatBytes(file.size) }),
+      file.outside && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-outside": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "danger", children: "Outside the workspace" }) }),
       file.cut && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-cut": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Path may be cut short. The real name may differ." }) }),
       file.looksSensitive && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "danger", children: "Looks like a key or sign-in file" }) })
     ] }, `${index}:${file.name}`)),
@@ -37868,10 +37933,7 @@ function BrowserFileRow({ files }) {
       files.more,
       " more ",
       files.more === 1 ? "file" : "files",
-      files.moreSensitive > 0 && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Flag, { tone: "danger", children: [
-        files.moreSensitive === 1 ? "One of them looks" : `${files.moreSensitive} of them look`,
-        " like a key or sign-in file"
-      ] }) }),
+      files.moreSensitive > 0 && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "danger", children: moreSensitiveText(files) }) }),
       files.moreCut > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-cut": "", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Flag, { tone: "attention", children: [
         files.moreCut === 1 ? "One path" : `${files.moreCut} paths`,
         " may be cut short, so the real name may differ"
@@ -38415,7 +38477,9 @@ function listedChip(files) {
   return "download";
 }
 function sendsSecret(files) {
-  return files?.direction === "sends" && (files.moreSensitive > 0 || files.files.some((file) => file.looksSensitive));
+  if (files?.direction !== "sends") return false;
+  const pastShown = !files.core && files.moreSensitive > 0;
+  return pastShown || files.files.some((file) => file.looksSensitive);
 }
 function typesPassword(card) {
   return card.verb === "type" && card.risk_chips.includes("password_field");
@@ -47223,7 +47287,7 @@ function NetworkUnavailable({ alphaEligible, onNavigate }) {
 }
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-maR1U0Do.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-BUlKokpl.js"), true ? __vite__mapDeps([5,6,7,4,8]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
+const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-BlGhqomW.js"), true ? __vite__mapDeps([5,6,7,4,8]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
 const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-CH_k-nxD.js"), true ? __vite__mapDeps([9,10,11,12,13,14,6]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
 const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-C4w4nGx8.js"), true ? __vite__mapDeps([15,16,7,6,17]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
 const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-B6dtfGJU.js"), true ? __vite__mapDeps([18,17,6,8,19,7,20,2,12]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));

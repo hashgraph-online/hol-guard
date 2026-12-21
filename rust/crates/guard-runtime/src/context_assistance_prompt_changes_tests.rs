@@ -24,6 +24,8 @@ mod session;
 #[cfg(unix)]
 #[path = "context_assistance_prompt_changes_refused_tests.rs"]
 mod refused;
+#[path = "context_assistance_prompt_changes_signed_tests.rs"]
+mod signed;
 
 #[cfg(unix)]
 fn later() -> Instant {
