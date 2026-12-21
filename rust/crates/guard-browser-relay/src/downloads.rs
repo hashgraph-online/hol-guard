@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde_json::{json, Value};
@@ -67,9 +67,21 @@ struct Begun {
 struct State {
     /// By browser context; `None` is the default context.
     folders: HashMap<Option<String>, Folder>,
-    /// The context of each page, by target id (the id of its main frame).
+    /// The context of each page by target id (the id of its main frame), and of each child frame
+    /// by frame id.
     contexts: HashMap<String, String>,
+    /// The context of each page session the driver attached to.
+    sessions: HashMap<String, String>,
     begun: HashMap<String, Begun>,
+}
+
+/// Where an allowed download goes.
+enum Destination {
+    Folder(Folder),
+    /// The driver asked for no folder: the file stays held, where it was saved.
+    Unset,
+    /// The download's frame belongs to no known context and the driver's folders differ.
+    Unknown,
 }
 
 /// What the browser side does with one event.
@@ -83,6 +95,8 @@ pub(crate) struct Downloads {
     holding: PathBuf,
     state: Mutex<State>,
     deciding: AtomicUsize,
+    /// The driver chose a download folder, so its own connection hears download events.
+    listening: AtomicBool,
     decider: Arc<DeciderFactory>,
 }
 
@@ -92,6 +106,7 @@ impl Downloads {
             holding,
             state: Mutex::default(),
             deciding: AtomicUsize::new(0),
+            listening: AtomicBool::new(false),
             decider,
         }
     }
@@ -122,6 +137,8 @@ impl Downloads {
             lock(&self.state).folders.remove(&context);
             return None;
         }
+        // The rewritten command turns on download events for the driver's connection.
+        self.listening.store(true, Ordering::SeqCst);
         let wanted = param("downloadPath").filter(|path| !path.is_empty());
         let mut state = lock(&self.state);
         match (behavior, wanted) {
@@ -150,12 +167,36 @@ impl Downloads {
 
     /// Notes what downloads need from one browser message.
     pub(crate) fn observe(&self, text: &str) -> Seen {
-        if !text.contains("\"Browser.download") && !text.contains("\"Target.") {
+        if !text.contains("\"Browser.download")
+            && !text.contains("\"Target.")
+            && !text.contains("\"Page.frameAttached")
+        {
             return Seen::Pass;
         }
         let Ok(message) = serde_json::from_str::<Value>(text) else {
             return Seen::Pass;
         };
+        self.observe_message(message)
+    }
+
+    /// A download event on Guard's own connection. Until the driver chooses a folder, only this
+    /// connection hears downloads, so a finished one is decided here and nobody is told.
+    pub(crate) fn observe_gate(self: &Arc<Self>, message: &Value) {
+        let method = message
+            .get("method")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if !method.starts_with("Browser.download") && !method.starts_with("Target.") {
+            return;
+        }
+        if let Seen::Completed(event) = self.observe_message(message.clone()) {
+            if !self.listening.load(Ordering::SeqCst) {
+                self.hand_over(event, |_| {});
+            }
+        }
+    }
+
+    fn observe_message(&self, message: Value) -> Seen {
         let params = message.get("params").unwrap_or(&Value::Null);
         let field = |pointer: &str| params.pointer(pointer).and_then(Value::as_str);
         let mut state = lock(&self.state);
@@ -169,6 +210,26 @@ impl Downloads {
                 ) {
                     if state.contexts.len() < TRACKED_TARGETS {
                         state.contexts.insert(target.to_owned(), context.to_owned());
+                    }
+                    if let Some(session) = field("/sessionId") {
+                        if state.sessions.len() < TRACKED_TARGETS {
+                            state
+                                .sessions
+                                .insert(session.to_owned(), context.to_owned());
+                        }
+                    }
+                }
+                Seen::Pass
+            }
+            // A child frame belongs to the context of the page session it was attached in.
+            Some("Page.frameAttached") => {
+                let session = message.get("sessionId").and_then(Value::as_str);
+                let context = session
+                    .and_then(|session| state.sessions.get(session))
+                    .cloned();
+                if let (Some(frame), Some(context)) = (field("/frameId"), context) {
+                    if state.contexts.len() < TRACKED_TARGETS {
+                        state.contexts.insert(frame.to_owned(), context);
                     }
                 }
                 Seen::Pass
@@ -211,16 +272,24 @@ impl Downloads {
             self.deciding.fetch_sub(1, Ordering::SeqCst);
             return send(self.refuse(event));
         }
-        let downloads = Arc::clone(self);
+        // Shared with the worker, so a worker that never starts still refuses the download.
+        type Job = (Value, Box<dyn FnOnce(String) + Send>);
+        let job: Arc<Mutex<Option<Job>>> = Arc::new(Mutex::new(Some((event, Box::new(send)))));
+        let (downloads, work) = (Arc::clone(self), Arc::clone(&job));
         let spawned = std::thread::Builder::new()
             .name("guard-browser-download".to_owned())
             .spawn(move || {
-                let text = downloads.settle(event);
-                downloads.deciding.fetch_sub(1, Ordering::SeqCst);
-                send(text);
+                if let Some((event, send)) = lock(&work).take() {
+                    let text = downloads.settle(event);
+                    downloads.deciding.fetch_sub(1, Ordering::SeqCst);
+                    send(text);
+                }
             });
         if spawned.is_err() {
             self.deciding.fetch_sub(1, Ordering::SeqCst);
+            if let Some((event, send)) = lock(&job).take() {
+                send(self.refuse(event));
+            }
         }
     }
 
@@ -243,10 +312,13 @@ impl Downloads {
         if download.mismatch || decider.download(&download) != RelayDecision::Forward {
             return self.refuse(event);
         }
-        let Some(folder) = self.folder(begun.frame.as_deref()) else {
-            // The driver asked for no folder: the file stays held, where it was saved.
-            decider.downloaded(&download, &held);
-            return event.to_string();
+        let folder = match self.destination(begun.frame.as_deref()) {
+            Destination::Folder(folder) => folder,
+            Destination::Unset => {
+                decider.downloaded(&download, &held);
+                return event.to_string();
+            }
+            Destination::Unknown => return self.refuse(event),
         };
         let name = if folder.named {
             guid.clone()
@@ -257,36 +329,50 @@ impl Downloads {
         match move_new(&held, &target) {
             Ok(()) => {
                 decider.downloaded(&download, &target);
-                event.to_string()
+                moved(event, &target)
             }
             Err(_) => self.refuse(event),
         }
     }
 
-    fn folder(&self, frame: Option<&str>) -> Option<Folder> {
+    /// The folder for a download from `frame`. A frame of a known context takes that context's
+    /// folder, or the driver's default one. A frame of no known context takes a folder only when
+    /// every folder the driver chose is the same.
+    fn destination(&self, frame: Option<&str>) -> Destination {
         let state = lock(&self.state);
-        let context = frame.and_then(|frame| state.contexts.get(frame)).cloned();
-        if let Some(folder) = state.folders.get(&context) {
-            return Some(folder.clone());
-        }
-        if let Some(folder) = state.folders.get(&None) {
-            return Some(folder.clone());
+        if let Some(context) = frame.and_then(|frame| state.contexts.get(frame)) {
+            let own = state.folders.get(&Some(context.clone()));
+            if let Some(folder) = own.or_else(|| state.folders.get(&None)) {
+                return Destination::Folder(folder.clone());
+            }
         }
         let mut all = state.folders.values();
-        match (all.next(), all.next()) {
-            (Some(only), None) => Some(only.clone()),
-            _ => None,
+        let Some(first) = all.next() else {
+            return Destination::Unset;
+        };
+        if all.all(|other| other.path == first.path && other.named == first.named) {
+            return Destination::Folder(first.clone());
         }
+        Destination::Unknown
     }
 
     fn refuse(&self, event: Value) -> String {
         if let Some(guid) = event.pointer("/params/guid").and_then(Value::as_str) {
             if safe_id(guid) {
+                lock(&self.state).begun.remove(guid);
                 let _ = fs::remove_file(self.holding.join(guid));
             }
         }
         refused(event)
     }
+}
+
+/// The completed event, naming where the file now is when the browser named where it was.
+fn moved(mut event: Value, target: &Path) -> String {
+    if let Some(path) = event.pointer_mut("/params/filePath") {
+        *path = json!(target.to_string_lossy());
+    }
+    event.to_string()
 }
 
 /// The event with its state changed to cancelled.
@@ -359,6 +445,10 @@ fn read(path: &Path, begun: &Begun) -> io::Result<Download> {
 fn move_new(from: &Path, to: &Path) -> io::Result<()> {
     if fs::symlink_metadata(to).is_ok() {
         return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+    }
+    // The driver may name a folder that does not exist yet; Chrome would have made it.
+    if let Some(parent) = to.parent() {
+        fs::create_dir_all(parent)?;
     }
     if fs::hard_link(from, to).is_ok() {
         return fs::remove_file(from);

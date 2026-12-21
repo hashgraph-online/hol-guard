@@ -185,12 +185,16 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
     /// Decides a command as a call of the protocol relay's own tool. `form` is the HTTP method of
     /// a page load that sends a form to another site.
     fn ask_protocol(&mut self, facts: &CommandFacts, form: Option<&str>) -> RelayDecision {
+        self.ask_call(facts, call_params(facts, form))
+    }
+
+    fn ask_call(&mut self, facts: &CommandFacts, call: Map<String, Value>) -> RelayDecision {
         self.next_id += 1;
         ask(
             &mut self.authority,
             &self.catalog,
             self.next_id,
-            call_params(facts, form),
+            call,
             page_report(page_before(facts), &facts.script_hashes),
             page_after(facts),
         )
@@ -334,6 +338,46 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
         }
         decision
     }
+
+    /// BPN-T062: a held download is asked about as the download command on its source site, so
+    /// Always allow covers that kind of file from that site and no temporary grant covers any.
+    fn download(&mut self, download: &Download) -> RelayDecision {
+        if download.mismatch {
+            return hold(MISMATCH);
+        }
+        let facts = crate::browser_relay_download::download_facts(download);
+        if let Some(reason) = self.guard_page(&facts) {
+            return hold(&reason);
+        }
+        // The card names the kind of file. Its name and size stay off the call: the approval
+        // binds the call, and Always allow covers one kind of file from one site.
+        let mut call = call_params(&facts, None);
+        let params = call
+            .get_mut("arguments")
+            .and_then(|arguments| arguments.get_mut("params"))
+            .and_then(Value::as_object_mut);
+        if let Some(params) = params {
+            let kind = download.kind.label().to_owned();
+            params.insert("kind".to_owned(), Value::String(kind));
+        }
+        self.ask_call(&facts, call)
+    }
+
+    fn downloaded(&mut self, download: &Download, path: &Path) {
+        let Some(guard_home) = self.download_ledger.as_deref() else {
+            return;
+        };
+        let record = DownloadRecord {
+            path: path.to_path_buf(),
+            name: download.name.clone(),
+            site: download.site.clone(),
+            kind: download.kind.label().to_owned(),
+            size: download.size,
+        };
+        // The ledger only adds a line to a later shell card; a write that fails leaves the
+        // download as it is.
+        let _ = guard_command::browser_download_ledger::record(guard_home, &record);
+    }
 }
 
 impl<A: RelayAuthority> AuthorityDecider<A> {
@@ -370,35 +414,6 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
             return hold(NO_TOOLS);
         };
         ask(authority, catalog, self.next_id, params, None, Some(url))
-    }
-
-    /// BPN-T062: a held download is asked about as the download command on its source site, so
-    /// Always allow covers that kind of file from that site and no temporary grant covers any.
-    fn download(&mut self, download: &Download) -> RelayDecision {
-        if download.mismatch {
-            return hold(MISMATCH);
-        }
-        let facts = crate::browser_relay_download::download_facts(download);
-        if let Some(reason) = self.guard_page(&facts) {
-            return hold(&reason);
-        }
-        self.ask_protocol(&facts, None)
-    }
-
-    fn downloaded(&mut self, download: &Download, path: &Path) {
-        let Some(guard_home) = self.download_ledger.as_deref() else {
-            return;
-        };
-        let record = DownloadRecord {
-            path: path.to_path_buf(),
-            name: download.name.clone(),
-            site: download.site.clone(),
-            kind: download.kind.label().to_owned(),
-            size: download.size,
-        };
-        // The ledger only adds a line to a later shell card; a write that fails leaves the
-        // download as it is.
-        let _ = guard_command::browser_download_ledger::record(guard_home, &record);
     }
 }
 

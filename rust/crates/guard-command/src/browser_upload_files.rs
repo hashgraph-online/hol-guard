@@ -22,6 +22,18 @@ const FILE_KEYS: [&str; 6] = [
     "path",
 ];
 
+/// Files in a browser profile that hold sign-ins, saved passwords or form data.
+const BROWSER_PROFILE_FILES: [&str; 8] = [
+    "Cookies",
+    "Login Data",
+    "Login Data For Account",
+    "Web Data",
+    "Local State",
+    "cookies.sqlite",
+    "key4.db",
+    "logins.json",
+];
+
 /// What an upload card lists.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct UploadFiles {
@@ -94,9 +106,18 @@ fn describe(
         .filter(std::fs::Metadata::is_file)
         .map(|metadata| metadata.len());
     let inside = workspace.and_then(|root| path.strip_prefix(root).ok());
-    let shown = path.to_string_lossy();
-    let secret = guard_home.is_some_and(|guard| path.starts_with(guard))
-        || crate::sfrs_requests::classify_sensitive_path(&shown, workspace, home).is_some();
+    // A link is judged by its own name and by the file it leads to: either can be secret-shaped.
+    let named = folded(&joined);
+    let secret = [named.as_path(), path.as_path()].iter().any(|candidate| {
+        guard_home.is_some_and(|guard| candidate.starts_with(guard))
+            || browser_profile_file(candidate)
+            || crate::sfrs_requests::classify_sensitive_path(
+                &candidate.to_string_lossy(),
+                workspace,
+                home,
+            )
+            .is_some()
+    });
     let strict = if secret {
         Some(BrowserUploadStrictV1::SecretShaped)
     } else if inside.is_none() {
@@ -128,11 +149,20 @@ fn expand_home(text: &str, home: Option<&Path>) -> PathBuf {
     }
 }
 
+/// A browser's own store of signed-in sessions, saved passwords or form data.
+fn browser_profile_file(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| BROWSER_PROFILE_FILES.contains(&name))
+}
+
 /// The real path when it exists, else the path with `.` and `..` folded away.
 fn resolved(path: &Path) -> PathBuf {
-    if let Ok(real) = std::fs::canonicalize(path) {
-        return real;
-    }
+    std::fs::canonicalize(path).unwrap_or_else(|_| folded(path))
+}
+
+/// The path with `.` and `..` folded away, links left as named.
+fn folded(path: &Path) -> PathBuf {
     let mut folded = PathBuf::new();
     for part in path.components() {
         match part {

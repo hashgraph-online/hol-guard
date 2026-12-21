@@ -22,10 +22,13 @@ fn download(url: &str, kind: FileKind) -> Download {
 fn a_held_download_is_asked_as_the_download_command_on_its_site() {
     let mut decider = decider(&["forward"]);
     let held = download("https://files.example.test/report.pdf", FileKind::Document);
-    assert_eq!(decider.download(&held), RelayDecision::Forward);
+    // Through the trait, as the relay calls it: a default that refuses would fail here.
+    let relay: &mut dyn RelayDecider = &mut decider;
+    assert_eq!(relay.download(&held), RelayDecision::Forward);
     let arguments = &decider.authority.decided[0]["params"]["arguments"];
     assert_eq!(arguments["method"], json!("Browser.setDownloadBehavior"));
-    assert_eq!(arguments["params"], json!({}));
+    // The kind is readable; the name and size are not on the call.
+    assert_eq!(arguments["params"], json!({"kind": "document"}));
     let mut kind = Map::new();
     kind.insert("kind".to_owned(), json!("document"));
     assert_eq!(
@@ -90,7 +93,8 @@ fn a_download_handed_to_the_driver_is_recorded_for_the_shell_card() {
     );
     held.size = 7;
     let mut decider = decider(&[]).recording_downloads(root.path().to_path_buf());
-    decider.downloaded(&held, &file);
+    let relay: &mut dyn RelayDecider = &mut decider;
+    relay.downloaded(&held, &file);
     let found = guard_command::browser_download_ledger::find(root.path(), &file).expect("recorded");
     assert_eq!(found.kind, "program");
     assert_eq!(found.site.as_deref(), Some("https://files.example.test"));

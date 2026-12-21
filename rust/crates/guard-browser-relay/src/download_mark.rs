@@ -21,6 +21,12 @@ mod platform {
     use std::path::Path;
 
     use rustix::fs::{getxattr, setxattr, XattrFlags};
+    use rustix::io::Errno;
+
+    #[cfg(target_os = "macos")]
+    const NO_MARK: Errno = Errno::NOATTR;
+    #[cfg(target_os = "linux")]
+    const NO_MARK: Errno = Errno::NODATA;
 
     #[cfg(target_os = "macos")]
     const MARKS: &[&str] = &["com.apple.quarantine"];
@@ -32,9 +38,12 @@ mod platform {
     pub(super) fn carry(from: &Path, to: &Path) -> io::Result<()> {
         let mut value = vec![0_u8; MAX_MARK];
         for name in MARKS {
-            // A file the browser saved without this mark has nothing to carry.
-            let Ok(length) = getxattr(from, *name, &mut value[..]) else {
-                continue;
+            let length = match getxattr(from, *name, &mut value[..]) {
+                Ok(length) => length,
+                // A file the browser saved without this mark, or on a volume that keeps no
+                // marks, has nothing to carry.
+                Err(error) if error == NO_MARK || error == Errno::NOTSUP => continue,
+                Err(error) => return Err(error.into()),
             };
             setxattr(to, *name, &value[..length], XattrFlags::empty())?;
         }

@@ -66,6 +66,17 @@ function formatBytes(size: number): string {
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
 }
 
+/** The warning for strict files past the listed ones. Guard's own count also covers files outside the workspace. */
+function moreSensitiveText(files: BrowserFiles): string {
+  const one = files.moreSensitive === 1;
+  if (files.core) {
+    const subject = one ? "One of them is" : `${files.moreSensitive} of them are`;
+    return `${subject} a key or sign-in file, or outside the workspace`;
+  }
+  const subject = one ? "One of them looks" : `${files.moreSensitive} of them look`;
+  return `${subject} like a key or sign-in file`;
+}
+
 function BrowserFileRow({ files }: { files: BrowserFiles }) {
   const icon = files.direction === "sends" ? HiMiniDocumentArrowUp : HiMiniDocumentArrowDown;
   return (
@@ -104,11 +115,7 @@ function BrowserFileRow({ files }: { files: BrowserFiles }) {
             and {files.more} more {files.more === 1 ? "file" : "files"}
             {files.moreSensitive > 0 && files.direction === "sends" && (
               <span className="mt-1 block" data-browser-more-sensitive="">
-                <Flag tone="danger">
-                  {files.core
-                    ? `${files.moreSensitive === 1 ? "One of them is" : `${files.moreSensitive} of them are`} a key or sign-in file, or outside the workspace`
-                    : `${files.moreSensitive === 1 ? "One of them looks" : `${files.moreSensitive} of them look`} like a key or sign-in file`}
-                </Flag>
+                <Flag tone="danger">{moreSensitiveText(files)}</Flag>
               </span>
             )}
             {files.moreCut > 0 && (

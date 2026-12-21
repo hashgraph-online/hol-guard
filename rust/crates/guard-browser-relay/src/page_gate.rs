@@ -20,6 +20,7 @@ use crate::caps::TRACKED_TARGETS;
 use crate::command::{
     params_digest, CommandFacts, RelayDecider, RelayDecision, MAX_DESTINATION_BYTES, NEW_TAB,
 };
+use crate::downloads::Downloads;
 use crate::frame::Sender;
 use crate::message::Message;
 use crate::pump::{Reader, Stop, Writer};
@@ -99,6 +100,8 @@ pub(crate) struct PageGate {
     next_id: u64,
     /// The gate is still covering the tabs that were open when it connected.
     attaching: bool,
+    /// The holding folder's downloads, decided here until the driver hears them itself.
+    downloads: Option<Arc<Downloads>>,
 }
 
 impl PageGate {
@@ -126,6 +129,7 @@ impl PageGate {
             opening: HashMap::new(),
             next_id: 0,
             attaching: true,
+            downloads: None,
         };
         let params = json!({
             "autoAttach": true,
@@ -167,6 +171,13 @@ impl PageGate {
     /// A handle that ends [`PageGate::run`] from another thread.
     pub(crate) fn socket(&self) -> std::io::Result<TcpStream> {
         self.reader.socket()
+    }
+
+    /// Decides the downloads only this connection hears (BPN-T062): those that finish before the
+    /// driver chooses a folder of its own.
+    pub(crate) fn with_downloads(mut self, downloads: Option<Arc<Downloads>>) -> Self {
+        self.downloads = downloads;
+        self
     }
 
     /// Decides page loads until the connection ends or the browser breaks the protocol.
@@ -237,7 +248,12 @@ impl PageGate {
                 let session = message.get("sessionId").and_then(Value::as_str);
                 self.paused(params, session, decider)
             }
-            _ => Ok(()),
+            _ => {
+                if let Some(downloads) = &self.downloads {
+                    downloads.observe_gate(message);
+                }
+                Ok(())
+            }
         }
     }
 

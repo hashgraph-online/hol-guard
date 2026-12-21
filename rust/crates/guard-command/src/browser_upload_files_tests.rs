@@ -114,3 +114,47 @@ fn a_call_that_names_no_file_lists_none() {
     );
     assert!(listed.files.is_empty());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_link_named_as_an_environment_file_is_strict_whatever_it_leads_to() {
+    let (_root, home, workspace) = tree();
+    std::os::unix::fs::symlink(
+        workspace.join("reports/summary.pdf"),
+        workspace.join("reports/.env.production"),
+    )
+    .expect("link");
+    let listed = upload_files(
+        &args(json!({"paths": ["reports/.env.production"]})),
+        Some(&workspace),
+        Some(&home),
+    );
+    assert_eq!(
+        listed.files[0].strict,
+        Some(BrowserUploadStrictV1::SecretShaped)
+    );
+}
+
+#[test]
+fn a_browser_profile_store_is_strict_listed_or_counted() {
+    let (_root, home, workspace) = tree();
+    let profile = workspace.join("profile/Default");
+    fs::create_dir_all(&profile).expect("profile");
+    fs::write(profile.join("Cookies"), b"c").expect("cookies");
+    fs::write(profile.join("Login Data"), b"l").expect("logins");
+    let listed = upload_files(
+        &args(json!({"paths": ["profile/Default/Cookies"]})),
+        Some(&workspace),
+        Some(&home),
+    );
+    assert_eq!(
+        listed.files[0].strict,
+        Some(BrowserUploadStrictV1::SecretShaped)
+    );
+    let mut many: Vec<String> = (0..guard_contracts::BROWSER_CARD_MAX_FILES)
+        .map(|_| "reports/summary.pdf".to_owned())
+        .collect();
+    many.push("profile/Default/Login Data".to_owned());
+    let listed = upload_files(&args(json!({"paths": many})), Some(&workspace), Some(&home));
+    assert_eq!((listed.more, listed.more_strict), (1, 1));
+}

@@ -68,7 +68,7 @@ impl RelayDecider for Answer {
 
 struct Lab {
     scratch: Scratch,
-    downloads: Downloads,
+    downloads: Arc<Downloads>,
     asked: Arc<Mutex<Vec<Download>>>,
     placed: Arc<Mutex<Vec<PathBuf>>>,
 }
@@ -85,7 +85,7 @@ fn lab(answer: RelayDecision) -> Lab {
             placed: put.clone(),
         })
     });
-    let downloads = Downloads::new(scratch.held(), factory);
+    let downloads = Arc::new(Downloads::new(scratch.held(), factory));
     Lab {
         scratch,
         downloads,
@@ -115,24 +115,47 @@ impl Lab {
 
     /// The site sends `name` with `content`, and the browser reports it complete.
     fn finish(&self, name: &str, content: &[u8]) -> Value {
+        self.finish_in(PAGE, name, content)
+    }
+
+    /// [`Lab::finish`] for a download that frame `frame` started.
+    fn finish_in(&self, frame: &str, name: &str, content: &[u8]) -> Value {
+        let event = self.complete(frame, name, content);
+        serde_json::from_str(&self.downloads.settle(event)).unwrap()
+    }
+
+    /// The completed event the browser sends for `name`, before it is settled.
+    fn complete(&self, frame: &str, name: &str, content: &[u8]) -> Value {
         fs::write(self.scratch.held().join(GUID), content).unwrap();
         let begin = json!({"method": "Browser.downloadWillBegin", "params": {
-            "frameId": PAGE, "guid": GUID, "url": format!("{FILES_SITE}/get/{name}"),
+            "frameId": frame, "guid": GUID, "url": format!("{FILES_SITE}/get/{name}"),
             "suggestedFilename": name,
         }});
         assert!(matches!(
             self.downloads.observe(&begin.to_string()),
             Seen::Pass
         ));
-        let done = json!({"method": "Browser.downloadProgress", "params": {
-            "guid": GUID, "totalBytes": content.len(), "receivedBytes": content.len(),
-            "state": "completed",
-        }});
-        let Seen::Completed(event) = self.downloads.observe(&done.to_string()) else {
+        let Seen::Completed(event) = self.downloads.observe(&self.done(content).to_string()) else {
             panic!("a completed download must be kept back from the driver");
         };
-        let sent: Value = serde_json::from_str(&self.downloads.settle(event)).unwrap();
-        sent
+        event
+    }
+
+    fn done(&self, content: &[u8]) -> Value {
+        json!({"method": "Browser.downloadProgress", "params": {
+            "guid": GUID, "totalBytes": content.len(), "receivedBytes": content.len(),
+            "state": "completed",
+            "filePath": self.scratch.held().join(GUID).to_string_lossy(),
+        }})
+    }
+
+    /// The driver sends downloads of the default context to `folder`.
+    fn default_folder(&self, folder: &Path) {
+        let command = json!({"id": 8, "method": "Browser.setDownloadBehavior", "params": {
+            "behavior": "allow", "downloadPath": folder.to_string_lossy(),
+        }});
+        let command = parse_command(&command.to_string()).unwrap();
+        assert!(self.downloads.rewrite(&command).is_some());
     }
 }
 
@@ -280,4 +303,88 @@ fn progress_that_is_not_complete_passes_straight_through() {
         lab.downloads.observe(&progress.to_string()),
         Seen::Pass
     ));
+}
+
+const CHILD: &str = "C41LDC41LDC41LDC41LDC41LDC41LD00";
+
+#[test]
+fn a_child_frame_download_goes_to_its_pages_folder() {
+    let lab = lab(RelayDecision::Forward);
+    lab.driver_asks("allow");
+    lab.default_folder(&lab.scratch.0.join("default"));
+    let frame = json!({"method": "Page.frameAttached", "sessionId": "S1",
+        "params": {"frameId": CHILD, "parentFrameId": PAGE}});
+    assert!(matches!(
+        lab.downloads.observe(&frame.to_string()),
+        Seen::Pass
+    ));
+    let sent = lab.finish_in(CHILD, "notes.txt", b"plain words");
+    assert_eq!(state(&sent), "completed");
+    let target = lab.scratch.driver().join("notes.txt");
+    assert_eq!(fs::read(&target).unwrap(), b"plain words");
+    assert_eq!(
+        sent["params"]["filePath"],
+        target.to_string_lossy().as_ref()
+    );
+}
+
+#[test]
+fn a_download_from_a_frame_of_no_known_page_is_refused_when_folders_differ() {
+    let lab = lab(RelayDecision::Forward);
+    lab.driver_asks("allow");
+    lab.default_folder(&lab.scratch.0.join("default"));
+    let sent = lab.finish_in(CHILD, "notes.txt", b"plain words");
+    assert_eq!(state(&sent), "canceled");
+    assert!(!lab.scratch.held().join(GUID).exists());
+    assert!(!lab.scratch.driver().join("notes.txt").exists());
+}
+
+#[test]
+fn a_folder_the_driver_named_is_made_when_it_does_not_exist() {
+    let lab = lab(RelayDecision::Forward);
+    let fresh = lab.scratch.0.join("not").join("there");
+    lab.default_folder(&fresh);
+    let sent = lab.finish("notes.txt", b"plain words");
+    assert_eq!(state(&sent), "completed");
+    assert_eq!(fs::read(fresh.join("notes.txt")).unwrap(), b"plain words");
+}
+
+/// Waits up to five seconds for `done`.
+fn eventually(done: impl Fn() -> bool) -> bool {
+    for _ in 0..100 {
+        if done() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    false
+}
+
+#[test]
+fn guards_connection_decides_a_download_the_driver_never_hears() {
+    let lab = lab(RelayDecision::Hold {
+        reason: String::new(),
+    });
+    let held = lab.scratch.held().join(GUID);
+    fs::write(&held, b"plain words").unwrap();
+    let begin = json!({"method": "Browser.downloadWillBegin", "params": {
+        "frameId": PAGE, "guid": GUID, "url": format!("{FILES_SITE}/get/notes.txt"),
+        "suggestedFilename": "notes.txt",
+    }});
+    lab.downloads.observe_gate(&begin);
+    lab.downloads.observe_gate(&lab.done(b"plain words"));
+    assert!(eventually(|| !held.exists()), "a refused file is deleted");
+    assert_eq!(lab.asked.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn guards_connection_leaves_a_download_the_driver_hears_to_the_driver() {
+    let lab = lab(RelayDecision::Forward);
+    lab.driver_asks("allow");
+    let held = lab.scratch.held().join(GUID);
+    fs::write(&held, b"plain words").unwrap();
+    lab.downloads.observe_gate(&lab.done(b"plain words"));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(held.exists());
+    assert!(lab.asked.lock().unwrap().is_empty());
 }

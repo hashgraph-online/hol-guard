@@ -70,6 +70,53 @@ fn reading_a_downloaded_file_or_running_another_names_nothing() {
 }
 
 #[test]
+fn an_interpreter_runs_only_its_script_and_a_syntax_check_runs_nothing() {
+    let (_root, home, work) = setup();
+    fs::write(work.join("other.sh"), b"x").unwrap();
+    for command in [
+        "sh ./other.sh setup-tool.pkg",
+        "sh -n setup-tool.pkg",
+        "python3 -c 'print(1)' setup-tool.pkg",
+    ] {
+        assert_eq!(found(&home, &work, command), None, "{command}");
+    }
+    assert!(found(&home, &work, "bash -x -- setup-tool.pkg").is_some());
+}
+
+#[test]
+fn a_cd_before_the_run_moves_where_a_relative_name_is_read() {
+    let (_root, home, work) = setup();
+    let elsewhere = work.join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    fs::write(elsewhere.join("setup-tool.pkg"), b"payload").unwrap();
+    assert_eq!(
+        found(&home, &work, "cd elsewhere && open setup-tool.pkg"),
+        None
+    );
+    assert!(found(&home, &elsewhere, "cd .. && open setup-tool.pkg").is_some());
+    let unknown = "cd \"$OLDPWD\" && open setup-tool.pkg";
+    assert!(found(&home, &elsewhere, unknown).is_some(), "{unknown}");
+}
+
+#[test]
+fn downloads_recorded_together_are_all_kept() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().to_path_buf();
+    let writers: Vec<_> = (0..8)
+        .map(|index| {
+            let home = home.clone();
+            std::thread::spawn(move || {
+                record(&home, &entry(&home.join(format!("file-{index}")), 1)).unwrap();
+            })
+        })
+        .collect();
+    for writer in writers {
+        writer.join().unwrap();
+    }
+    assert_eq!(read(&home).len(), 8);
+}
+
+#[test]
 fn a_file_replaced_since_the_download_is_not_the_download() {
     let (_root, home, work) = setup();
     fs::write(work.join("setup-tool.pkg"), b"a different payload").unwrap();

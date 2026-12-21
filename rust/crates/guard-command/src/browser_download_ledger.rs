@@ -9,10 +9,12 @@
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{json, Value};
 
 use crate::command_model::CommandSegment;
+use crate::is_plain_cd_target;
 
 /// The ledger file in the Guard home, one JSON object per line.
 pub const LEDGER_FILE: &str = "browser-downloads.v1.jsonl";
@@ -20,26 +22,23 @@ pub const LEDGER_FILE: &str = "browser-downloads.v1.jsonl";
 const MAX_ENTRIES: usize = 256;
 /// A ledger larger than this is not read.
 const MAX_LEDGER_BYTES: u64 = 512 * 1024;
-/// Programs that run or open the file they are given.
-const RUNNERS: &[&str] = &[
-    "bash",
-    "dash",
+/// Programs that open or install every file they are given.
+const OPENERS: &[&str] = &[
     "dpkg",
     "hdiutil",
     "installer",
-    "ksh",
     "msiexec",
-    "node",
     "open",
-    "perl",
-    "python",
-    "python3",
     "rpm",
-    "ruby",
-    "sh",
     "xdg-open",
-    "zsh",
 ];
+/// Interpreters: they run only their first operand, and the rest are its arguments.
+const INTERPRETERS: &[&str] = &[
+    "bash", "dash", "ksh", "node", "perl", "python", "python3", "ruby", "sh", "zsh",
+];
+/// Interpreter options after which the first operand is not a file it runs: code given inline,
+/// a module, or a syntax check that runs nothing.
+const NO_SCRIPT: &[&str] = &["-c", "-e", "-m", "-n", "-p", "--check", "--eval", "--print"];
 
 /// One download the relay handed to the driver.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,7 +103,14 @@ fn read(guard_home: &Path) -> Vec<DownloadRecord> {
 }
 
 /// Adds `entry` to the ledger in `guard_home`, replacing an older record of the same path.
+/// Writers take turns through a lock file, so two downloads finishing together both stay.
 pub fn record(guard_home: &Path, entry: &DownloadRecord) -> io::Result<()> {
+    let lock = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(guard_home.join(format!("{LEDGER_FILE}.lock")))?;
+    lock.lock()?;
     let mut entries = read(guard_home);
     entries.retain(|known| known.path != entry.path);
     entries.push(entry.clone());
@@ -115,15 +121,25 @@ pub fn record(guard_home: &Path, entry: &DownloadRecord) -> io::Result<()> {
         text.push('\n');
     }
     let target = guard_home.join(LEDGER_FILE);
-    let staged = guard_home.join(format!("{LEDGER_FILE}.{}.tmp", std::process::id()));
-    let mut file = fs::OpenOptions::new()
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let staged = guard_home.join(format!(
+        "{LEDGER_FILE}.{}.{}.tmp",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::SeqCst)
+    ));
+    let written = fs::OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
-        .open(&staged)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    fs::rename(&staged, &target)
+        .create_new(true)
+        .open(&staged)
+        .and_then(|mut file| {
+            file.write_all(text.as_bytes())?;
+            file.sync_all()
+        })
+        .and_then(|()| fs::rename(&staged, &target));
+    if written.is_err() {
+        let _ = fs::remove_file(&staged);
+    }
+    written
 }
 
 /// The recorded download at `path`, when the file there still has the recorded size.
@@ -135,7 +151,59 @@ pub fn find(guard_home: &Path, path: &Path) -> Option<DownloadRecord> {
     })
 }
 
-/// The first recorded download a segment runs: its executable, or a file a runner is given.
+/// The recorded download named `word`. A relative name is read from `cwd`; where the folder is
+/// not known, after a `cd` the command does not spell plainly, any recorded download of that name
+/// still on disk counts.
+fn named(guard_home: &Path, cwd: Option<&Path>, word: &str) -> Option<DownloadRecord> {
+    let path = Path::new(word);
+    if path.is_absolute() {
+        return find(guard_home, path);
+    }
+    if let Some(cwd) = cwd {
+        return find(guard_home, &cwd.join(path));
+    }
+    let name = path.file_name()?;
+    read(guard_home)
+        .into_iter()
+        .rev()
+        .filter(|known| known.path.file_name() == Some(name))
+        .find_map(|known| find(guard_home, &known.path))
+}
+
+/// The files a segment runs or opens: its executable, every file an opener is given, and the
+/// script an interpreter runs.
+fn operands(segment: &CommandSegment) -> Vec<&str> {
+    let Some(executable) = segment.executable.as_deref() else {
+        return Vec::new();
+    };
+    let mut words = Vec::new();
+    if executable.contains('/') {
+        words.push(executable);
+    }
+    let program = executable.rsplit('/').next().unwrap_or(executable);
+    let mut arguments = segment.arguments.iter().map(String::as_str);
+    if OPENERS.contains(&program) {
+        words.extend(arguments.filter(|word| !word.starts_with('-')));
+    } else if INTERPRETERS.contains(&program) {
+        for word in arguments.by_ref() {
+            if NO_SCRIPT.contains(&word) {
+                break;
+            }
+            if word == "--" {
+                words.extend(arguments.next());
+                break;
+            }
+            if !word.starts_with('-') {
+                words.push(word);
+                break;
+            }
+        }
+    }
+    words
+}
+
+/// The first recorded download a command runs or opens. The folder a relative name is read from
+/// follows each `cd` in the command.
 pub fn segment_download(
     guard_home: &Path,
     cwd: Option<&Path>,
@@ -144,32 +212,26 @@ pub fn segment_download(
     if !guard_home.join(LEDGER_FILE).is_file() {
         return None;
     }
-    let resolve = |word: &str| {
-        let path = Path::new(word);
-        match (path.is_absolute(), cwd) {
-            (true, _) => Some(path.to_path_buf()),
-            (false, Some(cwd)) => Some(cwd.join(path)),
-            (false, None) => None,
+    let mut folder = cwd.map(Path::to_path_buf);
+    for segment in segments {
+        if segment.executable.as_deref() == Some("cd") {
+            folder = match (segment.arguments.as_slice(), &folder) {
+                ([target], _) if Path::new(target).is_absolute() => Some(PathBuf::from(target)),
+                ([target], Some(now)) if is_plain_cd_target(target) && !target.starts_with('~') => {
+                    Some(now.join(target))
+                }
+                _ => None,
+            };
+            continue;
         }
-    };
-    segments.iter().find_map(|segment| {
-        let executable = segment.executable.as_deref()?;
-        let runs = |word: &str| resolve(word).and_then(|path| find(guard_home, &path));
-        if executable.contains('/') {
-            if let Some(found) = runs(executable) {
-                return Some(found);
-            }
+        let found = operands(segment)
+            .into_iter()
+            .find_map(|word| named(guard_home, folder.as_deref(), word));
+        if found.is_some() {
+            return found;
         }
-        let program = executable.rsplit('/').next().unwrap_or(executable);
-        if !RUNNERS.contains(&program) {
-            return None;
-        }
-        segment
-            .arguments
-            .iter()
-            .filter(|word| !word.starts_with('-'))
-            .find_map(|word| runs(word))
-    })
+    }
+    None
 }
 
 #[cfg(test)]

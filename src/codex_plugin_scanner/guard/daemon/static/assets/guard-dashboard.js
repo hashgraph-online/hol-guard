@@ -37902,6 +37902,15 @@ function formatBytes(size) {
   }
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
 }
+function moreSensitiveText(files) {
+  const one = files.moreSensitive === 1;
+  if (files.core) {
+    const subject2 = one ? "One of them is" : `${files.moreSensitive} of them are`;
+    return `${subject2} a key or sign-in file, or outside the workspace`;
+  }
+  const subject = one ? "One of them looks" : `${files.moreSensitive} of them look`;
+  return `${subject} like a key or sign-in file`;
+}
 function BrowserFileRow({ files }) {
   const icon2 = files.direction === "sends" ? HiMiniDocumentArrowUp : HiMiniDocumentArrowDown;
   return /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: icon2, label: FILE_LABELS[files.direction], children: /* @__PURE__ */ jsxRuntimeExports.jsxs("ul", { className: "flex min-w-0 flex-col gap-1", "data-browser-files": files.direction, children: [
@@ -37921,7 +37930,7 @@ function BrowserFileRow({ files }) {
       files.more,
       " more ",
       files.more === 1 ? "file" : "files",
-      files.moreSensitive > 0 && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "danger", children: files.core ? `${files.moreSensitive === 1 ? "One of them is" : `${files.moreSensitive} of them are`} a key or sign-in file, or outside the workspace` : `${files.moreSensitive === 1 ? "One of them looks" : `${files.moreSensitive} of them look`} like a key or sign-in file` }) }),
+      files.moreSensitive > 0 && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "danger", children: moreSensitiveText(files) }) }),
       files.moreCut > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-cut": "", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Flag, { tone: "attention", children: [
         files.moreCut === 1 ? "One path" : `${files.moreCut} paths`,
         " may be cut short, so the real name may differ"

@@ -223,6 +223,7 @@
     {
       "id": "browser-blocked-upload-environment-file",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": ["browser"],

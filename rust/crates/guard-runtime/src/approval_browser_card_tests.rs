@@ -321,3 +321,12 @@ fn a_card_for_another_step_lists_no_files() {
     .expect("card");
     assert!(card["detail"].get("files").is_none());
 }
+
+#[test]
+fn an_upload_path_the_hook_redacted_stays_strict() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let mut envelope = hook_envelope("browser_file_upload", json!({"paths": ["[REDACTED]"]}));
+    envelope["workspace"] = json!(workspace.path().to_string_lossy());
+    let card = approval_browser_card(&envelope, "claude-code").expect("card");
+    assert_eq!(card["detail"]["files"][0]["strict"], "secret_shaped");
+}
