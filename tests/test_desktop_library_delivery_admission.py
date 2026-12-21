@@ -230,3 +230,166 @@ def test_resident_reply_failure_still_drains_pending_in_order(monkeypatch, tmp_p
     assert order.index(("write", 2)) < order.index(("delivered", 2))
 
 
+def _evidence_line(call_id: int) -> bytes:
+    return (
+        json.dumps(
+            {
+                "id": call_id,
+                "call": "hook.dispatch_evidence",
+                "args": {
+                    "method": "submit_post_tool_activity",
+                    "fields": {"harness": "codex", "event": "PostToolUse", "payload": {"fixture": True}},
+                },
+            },
+            separators=(",", ":"),
+        ).encode()
+        + b"\n"
+    )
+
+
+def test_settled_evidence_bypasses_saturated_callback_capacity(monkeypatch, tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard.cli import desktop_daemon_workers
+    from codex_plugin_scanner.guard.library_call_deadline import AFTER_LIBRARY_REPLY
+    from codex_plugin_scanner.guard.routes import hook_calls
+
+    release = threading.Event()
+    first_started = threading.Event()
+    last_refused = threading.Event()
+    order: list[str] = []
+    answers: dict[int, dict[str, object]] = {}
+    actual_answer = desktop_library_call.answer_line
+
+    def submit(**fields):
+        assert fields == {"harness": "codex", "event": "PostToolUse", "payload": {"fixture": True}}
+        assert AFTER_LIBRARY_REPLY.get() is None
+        assert not release.is_set()
+        order.append("direct evidence")
+
+    writer = SimpleNamespace(
+        submit_hook_edge_evidence=lambda **_: None,
+        submit_post_tool_edge_evidence=lambda **_: None,
+        submit_post_tool_activity=submit,
+    )
+    monkeypatch.setitem(
+        hook_calls._SERVERS, str(tmp_path), SimpleNamespace(hook_worker=SimpleNamespace(activity_writer=writer))
+    )
+    monkeypatch.setattr(desktop_daemon_workers, "wait_for_early_runtime_status", lambda: None)
+
+    def answer(home, request):
+        number = json.loads(request)["id"]
+        if number == 1:
+            actions = AFTER_LIBRARY_REPLY.get()
+            assert actions is not None
+
+            def slow():
+                first_started.set()
+                assert release.wait(timeout=5)
+                order.append("legacy evidence")
+
+            actions.append(slow)
+            return json.dumps({"id": number, "ok": None}).encode()
+        assert number in (2, 3), "a non-direct request bypassed admission"
+        return actual_answer(home, request)
+
+    def read():
+        yield _line(1)
+        assert first_started.wait(timeout=5)
+        yield _evidence_line(2)
+        # An escaped JSON route still names the same direct operation.
+        yield _evidence_line(3).replace(b"hook.dispatch_evidence", b"hook\\u002edispatch_evidence")
+        # The last duplicate key wins in the real parser; this is not dispatch.
+        yield b'{"id":4,"call":"hook.dispatch_evidence","args":{},"call":"test.call"}\n'
+        yield b'{"id":5,"call":"hook.dispatch_evidence","args":[]}\n'
+        assert last_refused.wait(timeout=5)
+        release.set()
+        yield b""
+
+    def write(line):
+        value = json.loads(line)
+        answers[value["id"]] = value
+        order.append(f"reply {value['id']}")
+        if value["id"] == 5:
+            last_refused.set()
+
+    monkeypatch.setattr(desktop_library_call, "answer_line", answer)
+    monkeypatch.setattr(desktop_library_call, "_RESIDENT_CALL_LIMIT", 1)
+    monkeypatch.setattr(desktop_library_call, "_DELIVERY_LIMIT", 1)
+    lines = read()
+    assert desktop_library_call.serve_lines(tmp_path, lambda: next(lines), write) == 0
+    assert answers[2] == {"id": 2, "ok": None}
+    assert answers[3] == {"id": 3, "ok": None}
+    for number in (4, 5):
+        assert answers[number] == json.loads(desktop_library_call._worker_failure_line(_line(number)))
+    assert order == [
+        "reply 1",
+        "direct evidence",
+        "reply 2",
+        "direct evidence",
+        "reply 3",
+        "reply 4",
+        "reply 5",
+        "legacy evidence",
+    ]
+
+
+def test_direct_evidence_needs_no_callback_drain_start(monkeypatch, tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard import resident_evidence_dispatch
+    from codex_plugin_scanner.guard.cli import desktop_daemon_workers
+    from codex_plugin_scanner.guard.library_call_deadline import AFTER_LIBRARY_REPLY
+
+    original_start = threading.Thread.start
+    starts: list[str] = []
+    submitted: list[dict[str, object]] = []
+    written: list[bytes] = []
+
+    def start(thread):
+        if thread.name == "guard-library-delivery":
+            starts.append(thread.name)
+            raise RuntimeError("callback drain unavailable")
+        original_start(thread)
+
+    def submit(_home, args):
+        assert AFTER_LIBRARY_REPLY.get() is None
+        submitted.append(args)
+
+    monkeypatch.setattr(threading.Thread, "start", start)
+    monkeypatch.setattr(desktop_daemon_workers, "wait_for_early_runtime_status", lambda: None)
+    monkeypatch.setattr(resident_evidence_dispatch, "submit_dispatched_evidence", submit)
+    monkeypatch.setattr(desktop_library_call, "_RESIDENT_CALL_LIMIT", 1)
+    # The direct route does not start the unavailable drain, even when the
+    # envelope repeats its call key and the final value names dispatch.
+    direct = _evidence_line(1).replace(b'"call":', b'"call":"test.call","call":', 1)
+    lines = iter([direct, _line(2), b""])
+    assert desktop_library_call.serve_lines(tmp_path, lambda: next(lines), written.append) == 0
+    assert starts == ["guard-library-delivery"]
+    assert submitted == [
+        {
+            "method": "submit_post_tool_activity",
+            "fields": {"harness": "codex", "event": "PostToolUse", "payload": {"fixture": True}},
+        }
+    ]
+    assert [json.loads(line) for line in written] == [
+        {"id": 1, "ok": None},
+        json.loads(desktop_library_call._worker_failure_line(_line(2))),
+    ]
+
+
+def test_direct_evidence_admission_matches_the_actual_envelope() -> None:
+    is_direct = desktop_library_call._direct_evidence_request
+    for request in (
+        b'{"call":"hook.dispatch_evidence","args":{}}',
+        b'{"args":{},"\\u0063all":"hook\\u002edispatch_evidence"}',
+        b'{"call":"test.call","call":"hook.dispatch_evidence","args":{}}',
+    ):
+        assert is_direct(request)
+    for request in (
+        b'{"call":"test.call","args":{"value":"hook.dispatch_evidence"}}',
+        b'{"call":"hook.dispatch_evidence","call":"test.call","args":{}}',
+        b'{"call":"hook.dispatch_evidence","args":{},"args":[]}',
+        b'{"call":"hook.dispatch_evidence","args":{}',
+        b'["hook.dispatch_evidence",{}]',
+        b'{"call":"hook.dispatch_evidence","args":null}',
+    ):
+        assert not is_direct(request)

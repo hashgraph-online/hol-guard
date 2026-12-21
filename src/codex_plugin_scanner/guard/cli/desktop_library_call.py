@@ -90,6 +90,27 @@ def run_library_call(guard_home: Path) -> int:
     return 0
 
 
+def _decode_envelope(request: bytes) -> dict[str, object]:
+    try:
+        envelope = json.loads(request.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return {}
+    return envelope if isinstance(envelope, dict) else {}
+
+
+def _is_direct_evidence(envelope: dict[str, object]) -> bool:
+    return envelope.get("call") == "hook.dispatch_evidence" and isinstance(envelope.get("args"), dict)
+
+
+def _direct_evidence_request(request: bytes) -> bool:
+    # A JSON string naming this ASCII route must contain the literal name or
+    # a Unicode escape. Avoid re-decoding ordinary requests; the actual shared
+    # JSON parser, not a byte match, decides whether the exemption applies.
+    if b"hook.dispatch_evidence" not in request and b"\\u" not in request:
+        return False
+    return _is_direct_evidence(_decode_envelope(request))
+
+
 def answer_line(guard_home: Path, request: bytes) -> bytes:
     """The answer line for one resident call line, with the call's ``id``."""
 
@@ -98,16 +119,12 @@ def answer_line(guard_home: Path, request: bytes) -> bytes:
 
     # As in run_library_call: the store this call opens needs the runtime status.
     wait_for_early_runtime_status()
-    try:
-        envelope = json.loads(request.decode("utf-8"))
-        call_id = envelope.get("id")
-    except (UnicodeDecodeError, ValueError, AttributeError, RecursionError):
-        envelope = {}
-        call_id = None
+    envelope = _decode_envelope(request)
+    call_id = envelope.get("id")
     call = envelope.get("call")
     args = envelope.get("args")
     effects: list[dict[str, object]] = []
-    if call == "hook.dispatch_evidence" and isinstance(args, dict):
+    if _is_direct_evidence(envelope) and isinstance(args, dict):
         from ..resident_evidence_dispatch import submit_dispatched_evidence
 
         submit_dispatched_evidence(guard_home, args)
@@ -259,19 +276,23 @@ def serve_lines(guard_home: Path, read_line: Callable[[], bytes], write: Callabl
             _taken(len(request))
             if expires_at is not None and time.monotonic() >= expires_at:
                 continue
-            # Reserve before the handler can produce effects. Every call gets one
-            # slot because the callback context is available to every handler.
-            if not _admit():
+            # Already-settled evidence is sent straight to the writer, not
+            # scheduled as an after-reply callback. It must not be rejected
+            # because the legacy callback queue cannot admit new work.
+            direct_evidence = _direct_evidence_request(request)
+            # All other handlers reserve before they can produce effects.
+            if not direct_evidence and not _admit():
                 if expires_at is None or time.monotonic() < expires_at:
                     _failure_reply(request)
                 continue
             if expires_at is not None and time.monotonic() >= expires_at:
-                slots.release()
+                if not direct_evidence:
+                    slots.release()
                 continue
             pending: list[Callable[[], None]] = []
             ready = threading.Event()
             reserved = False
-            reply_context = AFTER_LIBRARY_REPLY.set(pending)
+            reply_context = AFTER_LIBRARY_REPLY.set(None if direct_evidence else pending)
             token = LIBRARY_CALL_DEADLINE.set(expires_at)
             try:
                 line = None
@@ -298,7 +319,7 @@ def serve_lines(guard_home: Path, read_line: Callable[[], bytes], write: Callabl
             finally:
                 LIBRARY_CALL_DEADLINE.reset(token)
                 AFTER_LIBRARY_REPLY.reset(reply_context)
-                if not reserved:
+                if not direct_evidence and not reserved:
                     slots.release()
                 ready.set()
 
