@@ -1,5 +1,5 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-BUViq5sN.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-femxdyKo.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-C9Wmbtiu.js","assets/chunks/folder-picker-CR_QiE1K.js","assets/chunks/swarm-workspace-maR1U0Do.js"])))=>i.map(i=>d[i]);
-import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, B as Badge, o as harnessDisplayName, p as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, q as fetchWithGuardAuth, S as SettingsSaveProofModal, s as prepareAgentNetworkContext, t as ask, v as submitAgentNetworkHookEffect, w as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, x as fetchSettings, y as previewAgentNetworkContext, z as updateAgentNetworkContextProposal, C as normalizeHarnessSlug, D as isConnectableAppHarness, E as registerAgentNetworkAgent, F as lazyWorkspace, e as HiMiniComputerDesktop, G as createAgentNetworkJoinRequest, I as prepareAgentNetworkInvite, J as applyAgentNetworkMembershipUpdate, K as connectAgentNetworkRelay, L as refreshAgentNetworkKeys, M as listAgentNetworkMembershipUpdates, a as HiMiniCommandLine, N as fetchAgentNetworkStatus, O as fetchAgentNetworkContextProposals, P as fetchAgentNetworkAgents, Q as fetchAgentNetworkAudit, R as fetchAgentNetworkRecovery, U as NetworkUnavailable, W as WorkspacePageHeader, V as HiMiniBeaker, X as SectionLabel, Y as acknowledgeAgentNetworkRecovery, Z as createAgentNetwork, $ as updateAgentNetworkAgent } from "../guard-dashboard.js";
+import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, B as Badge, o as harnessDisplayName, p as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, q as fetchWithGuardAuth, S as SettingsSaveProofModal, s as prepareAgentNetworkContext, t as ask, v as submitAgentNetworkHookEffect, w as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, x as fetchSettings, y as normalizeHarnessSlug, z as previewAgentNetworkContext, C as updateAgentNetworkContextProposal, D as isConnectableAppHarness, E as registerAgentNetworkAgent, F as lazyWorkspace, e as HiMiniComputerDesktop, G as createAgentNetworkJoinRequest, I as prepareAgentNetworkInvite, J as applyAgentNetworkMembershipUpdate, K as connectAgentNetworkRelay, L as refreshAgentNetworkKeys, M as listAgentNetworkMembershipUpdates, a as HiMiniCommandLine, N as fetchAgentNetworkStatus, O as fetchAgentNetworkContextProposals, P as fetchAgentNetworkAgents, Q as fetchAgentNetworkAudit, R as fetchAgentNetworkRecovery, U as NetworkUnavailable, W as WorkspacePageHeader, V as HiMiniBeaker, X as SectionLabel, Y as acknowledgeAgentNetworkRecovery, Z as createAgentNetwork, $ as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QY0PYv0B.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-BX0XeV-7.js";
 import { r as readSwarm, e as enrollmentRef } from "./api-Cg5mW65z.js";
@@ -1277,9 +1277,10 @@ function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequired, rec
 function currentWork(proposal, work) {
   return !!work && work.network_id === proposal.verified_source?.network_id && work.sender_key_id === proposal.verified_source.sender_key_id && work.source_digest === proposal.package.source_digest && (work.mode === "plan" || work.mode === "run") && Number.isSafeInteger(work.budget_units) && work.budget_units > 0 && /^[a-f0-9]{64}$/.test(work.capability_pack_digest) && Date.parse(work.deadline_at) > Date.now() && Date.parse(work.deadline_at) <= Date.parse(proposal.package.expires_at);
 }
+const reviewLabels = { quarantined: "Needs review", admitted: "Added", rejected: "Rejected", reported: "Reported" };
 function projectLabel(scope) {
-  const app = scope.app === "dashboard" ? "Project prompts" : harnessDisplayName(scope.app);
-  return scope.workspace + " · " + (app === "Unknown app" ? scope.app : app);
+  const app = scope.app === "dashboard" ? "Project prompts" : localName(normalizeHarnessSlug(scope.app) ?? scope.app, harnessDisplayName(scope.app));
+  return (app === "Unknown app" ? scope.app : app) + " · " + scope.workspace;
 }
 function matchesSource(review, proposal) {
   const source = proposal?.verified_source;
@@ -1592,9 +1593,10 @@ function NetworkContextPanel({ initialProject, proposals, networkId, epoch, reke
       if (previewRequest.current === controller) setBusy(null);
     }
   }
-  let projectHint = "Open a saved CIGAR project to admit a package.";
+  const itemName = confirmingWork ? "request" : "note";
+  let projectHint = "Set up a project in Agents to save shared notes here.";
   if (workspaces.some((scope) => scope.network_context_workspace_id)) {
-    projectHint = "Update CIGAR and reopen the project to admit Cluster evidence.";
+    projectHint = "Update CIGAR and reopen the project to save shared notes.";
   }
   if (projectStatus === "loading") projectHint = "Checking for saved CIGAR projects…";
   if (projectStatus === "unavailable") projectHint = "Saved CIGAR projects are unavailable.";
@@ -1616,7 +1618,7 @@ function NetworkContextPanel({ initialProject, proposals, networkId, epoch, reke
     ),
     visible.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: "Nothing has been shared with you here yet." }),
     hasQuarantine && scopes.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("label", { htmlFor: selectId, className: "block text-sm font-medium text-brand-dark", children: "CIGAR project" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("label", { htmlFor: selectId, className: "block text-sm font-medium text-brand-dark", children: "Save to project" }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "select",
         {
@@ -1650,14 +1652,14 @@ function NetworkContextPanel({ initialProject, proposals, networkId, epoch, reke
       const isWork = proposal.package.disclosure_class === "work-request-v1";
       const destinationDevice = shown && !isWork && recipients.find((r) => r.key_id === sender);
       const work = isWork && shown && currentWork(proposal, preview.work) ? preview.work : null;
-      let previewLabel = "Preview evidence";
-      let admissionLabel = "Admit to CIGAR";
+      let previewLabel = "Preview note";
+      let admissionLabel = "Add to project";
       if (isWork) {
         previewLabel = "Review request";
         admissionLabel = "Add to Work for review";
       }
       if (shown) previewLabel = "Hide preview";
-      if (proposal.cigar_scope_id) admissionLabel = "Retry admission";
+      if (proposal.cigar_scope_id) admissionLabel = "Try adding again";
       let tone = "info";
       if (proposal.state === "admitted") tone = "success";
       if (proposal.state === "quarantined") tone = "warning";
@@ -1692,7 +1694,7 @@ function NetworkContextPanel({ initialProject, proposals, networkId, epoch, reke
               projectLabel(restoredScope)
             ] })
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone, children: expired && proposal.state === "quarantined" ? "Expired" : proposal.state })
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone, children: expired && proposal.state === "quarantined" ? "Expired" : reviewLabels[proposal.state] })
         ] }),
         proposal.state === "quarantined" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 flex flex-wrap gap-2", children: [
           proposal.contains_local_evidence && /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -1722,7 +1724,7 @@ function NetworkContextPanel({ initialProject, proposals, networkId, epoch, reke
           /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null, onClick: () => void dismiss(id, digest, "reject"), children: proposal.cigar_scope_id ? "Discard local review" : "Reject" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null, onClick: () => void dismiss(id, digest, "report"), children: "Report" })
         ] }) : null,
-        proposal.state === "quarantined" && proposal.cigar_scope_id && !restoredScope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-slate-600", children: "Reopen the original CIGAR project to retry admission." }),
+        proposal.state === "quarantined" && proposal.cigar_scope_id && !restoredScope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-slate-600", children: "Reopen the original project to try again." }),
         work && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-2 rounded-lg bg-slate-50 p-3 text-sm", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-medium", children: [
             work.mode === "plan" ? "Plan only" : "Run requested",
@@ -1741,7 +1743,7 @@ function NetworkContextPanel({ initialProject, proposals, networkId, epoch, reke
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Adding this request shares its details with the selected CIGAR project. No agent starts until you approve execution separately." })
         ] }),
         shown && !isWork && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 rounded-lg bg-slate-50 p-3", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-sm font-medium", children: "Evidence provided by this agent" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-sm font-medium", children: "Shared note" }),
           preview.documents.map((document2) => /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm", children: document2.text }, document2.id)),
           destinationDevice && !rekeyRequired && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-1", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null || confirm !== null, onClick: () => {
@@ -1759,9 +1761,9 @@ function NetworkContextPanel({ initialProject, proposals, networkId, epoch, reke
         open: confirm !== null,
         mode: "verify-save",
         gate,
-        title: "Confirm context admission",
-        detail: confirmProject && confirm ? `Import evidence from ${confirm.sender} into ${projectLabel(confirmProject)}. Agents with project access can use it while the sender remains in the Cluster and the package is current.` : "Review the destination project before admitting evidence.",
-        confirmLabel: confirmingWork ? "Add to Work for review" : "Admit to CIGAR",
+        title: "Confirm project access",
+        detail: confirmProject && confirm ? `Add this ${itemName} from ${confirm.sender} to ${projectLabel(confirmProject)}. Agents with project access can use it while the sender remains in the Cluster and it hasn’t expired.` : "Check the project before you add this item.",
+        confirmLabel: confirmingWork ? "Add to Work for review" : "Add to project",
         pending: busy !== null || projectStatus !== "ready",
         error,
         onCancel: () => {
