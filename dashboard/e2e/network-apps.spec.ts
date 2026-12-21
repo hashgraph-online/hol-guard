@@ -57,8 +57,9 @@ for (const gated of [false, true]) test("a closed app can open a private project
   const grants: unknown[] = [];
   const result = (result: unknown) => ({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result } });
   let stale = true;
+  let revoked = false;
   await page.route("**/v1/context-assistance/workspace", route => route.fulfill(result({
-    scopes: grants.length ? [stale ? { ...scope, app: "cursor" } : scope] : [],
+    scopes: grants.length ? [revoked ? { ...scope, revoked: true } : stale ? { ...scope, app: "cursor" } : scope] : [],
   })));
   await page.route("**/v1/context-assistance/workspace-grant", route => {
     if (gated && route.request().postDataJSON().approval_password !== "fixture valid") {
@@ -110,9 +111,15 @@ for (const gated of [false, true]) test("a closed app can open a private project
   const use = page.getByRole("button", { name: "Use this folder" });
   await use.click();
   await expect(page.getByText(workspace, { exact: true })).toBeVisible();
+  await page.route("**/v1/agent-network/agents", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   const refreshed = page.waitForResponse(response => response.url().endsWith("/agent-network/agents"));
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await refreshed;
+  const retry = page.getByRole("button", { name: "Retry app list" });
+  await expect(retry).toBeVisible();
+  await expect(page.getByRole("button", { name: "Use project for Codex" })).toBeDisabled();
+  await retry.click();
+  await expect(page.getByRole("button", { name: "Use project for Codex" })).toBeEnabled();
   await expect(page.getByText(workspace, { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Cancel project setup" }).click();
   await expect(setup).toBeFocused();
@@ -133,10 +140,19 @@ for (const gated of [false, true]) test("a closed app can open a private project
   const refresh = page.getByRole("button", { name: "Refresh projects" });
   await expect(refresh).toBeVisible();
   await expect(review).toHaveCount(0);
+  if (!gated) {
+    revoked = true;
+    await refresh.click();
+    await expect(page.getByText(workspace, { exact: true })).toBeVisible();
+    expect(grants).toHaveLength(1);
+    revoked = false;
+    await page.getByRole("button", { name: "Use project for Codex" }).click();
+    await expect(refresh).toBeVisible();
+  }
   stale = false;
   await refresh.click();
   await expect(review).toBeFocused();
-  expect(grants).toEqual([{ action: "grant", app: "codex", workspace, sources: [] }]);
+  expect(grants).toEqual(Array(gated ? 1 : 2).fill({ action: "grant", app: "codex", workspace, sources: [] }));
   await expect(page).toHaveURL(/clusters\/alpha/);
   await page.getByRole("button", { name: "Remove from Cluster" }).click();
   await expect(add).toBeEnabled();

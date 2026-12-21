@@ -48,10 +48,10 @@ const ProjectSetup = lazy(() => import("./network-project-setup"));
 
 export type LocalSelection = {
   choose: (scope: ContextWorkspaceScope) => void; setup: () => void; refresh: () => void;
-  roster?: AgentNetworkAgent[]; refreshing?: boolean; apps?: LocalApps;
+  roster?: AgentNetworkAgent[]; apps?: LocalApps;
 };
 
-export function LocalAgentProjects({ choose, setup, refresh, apps, roster, refreshing, network, device, detected }: LocalSelection & {
+export function LocalAgentProjects({ choose, setup, refresh, apps, roster, network, device, detected }: LocalSelection & {
   network: string; device: string; detected?: string[];
 }) {
   const [projects, setProjects] = useState<ContextWorkspaceScope[] | null>();
@@ -61,9 +61,9 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, refre
   const [notice, setNotice] = useState("");
   // A focus refresh may happen while the user is approving a project.
   const lastReady = useRef<AgentNetworkAgent[]>([]);
-  useEffect(() => { if (!refreshing) lastReady.current = roster ?? []; }, [refreshing, roster]);
-  const attached = new Set((refreshing ? lastReady.current : roster)
-    ?.filter(a => a.network_id === network && a.state === "local").map(a => a.provider));
+  useEffect(() => { if (roster) lastReady.current = roster; }, [roster]);
+  const attached = new Set((roster ?? lastReady.current)
+    .filter(a => a.network_id === network && a.state === "local").map(a => a.provider));
   const choices = new Set([...attached, ...apps?.map(a => a.harness) ?? [], ...detected ?? [],
     ...projects?.map(p => p.app) ?? []].map(normalizeHarnessSlug).filter(isConnectableAppHarness));
   const others = SUPPORTED_APP_SLUGS.filter(app => !choices.has(app));
@@ -101,7 +101,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, refre
       return <div key={app} className="rounded-xl border border-blue-100 bg-white px-4 py-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <strong>{name}</strong>
-          {attached.has(app) ? <Badge tone="success">Added here</Badge> :
+          {attached.has(app) ? (roster ? <Badge tone="success">Added here</Badge> : <span>Waiting for app list…</span>) :
             <ActionButton type="button" aria-label={"Add " + name} disabled={!roster || !!pending}
               onClick={() => void add(app, name)}>{pending === app ? "Adding…" : "Add"}</ActionButton>}
         </div>

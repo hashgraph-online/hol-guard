@@ -58,8 +58,8 @@ function ProjectSetup({ app, name, settings, ready, refreshing }) {
         ready(confirmed);
         return;
       }
-      if (step === "unknown" && !scopes.some((s) => s.app === app && s.workspace === path)) {
-        cancel();
+      if (step === "unknown" && !scopes.some((s) => !s.revoked && s.app === app && s.workspace === path)) {
+        setStep("review");
         return;
       }
     } catch (error) {
@@ -77,6 +77,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing }) {
   if (step === "unknown") return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t confirm project access. Check the project list before trying again." }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: refreshing, onClick: () => void save(), children: "Refresh projects" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: cancel, children: "Cancel project setup" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: settings, children: "Open CIGAR settings" })
   ] });
   if (step === "review" || step === "proof" || step === "approving" || step === "saving") return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 py-2", children: [

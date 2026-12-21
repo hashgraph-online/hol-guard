@@ -72,8 +72,8 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing }:
         ready(confirmed);
         return;
       }
-      if (step === "unknown" && !scopes.some(s => s.app === app && s.workspace === path)) {
-        cancel();
+      if (step === "unknown" && !scopes.some(s => !s.revoked && s.app === app && s.workspace === path)) {
+        setStep("review");
         return;
       }
     } catch (error) {
@@ -92,6 +92,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing }:
   if (step === "unknown") return <div>
     <p role="alert">Couldn’t confirm project access. Check the project list before trying again.</p>
     <ActionButton disabled={refreshing} onClick={() => void save()}>Refresh projects</ActionButton>
+    <ActionButton variant="quiet" onClick={cancel}>Cancel project setup</ActionButton>
     <ActionButton variant="quiet" onClick={settings}>Open CIGAR settings</ActionButton>
   </div>;
   if (step === "review" || step === "proof" || step === "approving" || step === "saving") return <div className="space-y-2 py-2">
