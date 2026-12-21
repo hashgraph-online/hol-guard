@@ -21,7 +21,8 @@ from ..native_hook_bridge import native_hook_bridge_executable
 RELAY_FEATURE = "mcp-stdio-relay-no-python-handoff-v1"
 _LEGACY_RELAY_FEATURE = "mcp-stdio-relay-v1"
 # The preceding stable release already had the no-handoff relay (#8392);
-# unlike earlier v1-only builds, its wheel is a supported upgrade source.
+# unlike earlier v1-only builds, its verified wheel can be selected through
+# the existing explicit runtime override. Auto selection is unchanged.
 _PREVIOUS_STABLE_VERSION = "3.62.0"
 _PREVIOUS_STABLE_SOURCE = "6da3cd22aa1d7bc0b2e8f20adedcea2c3c3355ce"
 # The preceding release's manifest uses the Rust target triple and wheel
@@ -74,7 +75,7 @@ def relay_argv(
 
 
 def _previous_stable_relay_executable(guard_home: Path) -> Path | None:
-    """Accept the verified previous stable wheel, not an unqualified old v1 relay."""
+    """Validate the selected previous wheel before launch, not an unqualified old v1 relay."""
     from ..native_runtime import _manifest_for_bundled_identity, native_runtime_status
 
     status = native_runtime_status()

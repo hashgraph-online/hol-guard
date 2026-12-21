@@ -639,7 +639,7 @@ jobs:
             rust/target/previous-client/release/hol-guard-runtime
             previous-client/contracts/extensions/
             previous-client/src/codex_plugin_scanner/guard/contracts/data/extensions/
-          key: native-offline-previous-v1-${{ runner.arch }}-${{ steps.previous-platform.outputs.image }}-${{ steps.previous-platform.outputs.compiler-env }}-lto-${{ env.CARGO_PROFILE_RELEASE_LTO }}-cgu-${{ env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS }}-${{ env.NATIVE_OFFLINE_PREVIOUS_SHA }}-${{ hashFiles('previous-client/rust/Cargo.toml', 'previous-client/rust/Cargo.lock', '.github/actions/setup-rust/action.yml', 'scripts/ci/native_cache_environment.py') }}
+          key: native-offline-previous-v2-${{ runner.arch }}-${{ steps.previous-platform.outputs.image }}-${{ steps.previous-platform.outputs.compiler-env }}-lto-${{ env.CARGO_PROFILE_RELEASE_LTO }}-cgu-${{ env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS }}-${{ env.NATIVE_OFFLINE_PREVIOUS_SHA }}-${{ hashFiles('previous-client/rust/Cargo.toml', 'previous-client/rust/Cargo.lock', '.github/actions/setup-rust/action.yml', 'scripts/ci/native_cache_environment.py') }}
       - uses: ./.github/actions/setup-ci-python
         if: steps.previous-cache.outputs.cache-hit != 'true'
         with:
@@ -659,6 +659,7 @@ jobs:
         working-directory: previous-client
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target/previous-client
+          HOL_GUARD_BUILD_SHA: ${{ env.NATIVE_OFFLINE_PREVIOUS_SHA }}
           RUSTC_WORKSPACE_WRAPPER: sccache
           SCCACHE_GHA_ENABLED: "on"
           SCCACHE_GHA_VERSION: pytest-native-command
@@ -676,6 +677,7 @@ jobs:
           test "$(git -C previous-client rev-parse HEAD)" = "$NATIVE_OFFLINE_PREVIOUS_SHA"
           test -x rust/target/previous-client/release/guard-command-source
           test -x rust/target/previous-client/release/hol-guard-runtime
+          rust/target/previous-client/release/hol-guard-runtime capabilities --json | python3 -c 'import json,os,sys; assert json.load(sys.stdin)["build_sha"] == os.environ["NATIVE_OFFLINE_PREVIOUS_SHA"]'
       - name: Save pinned prior native evaluators and projections
         if: >-
           steps.previous-cache.outputs.cache-hit != 'true' &&
@@ -1429,7 +1431,7 @@ jobs:
           uv venv --python 3.12 "$current"
           uv pip install --python "$current/bin/python" "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl pytest==9.0.3
           uv venv --python 3.12 "$previous"
-          uv pip install --python "$previous/bin/python" hol-guard==3.62.0
+          uv pip install --python "$previous/bin/python" 'https://files.pythonhosted.org/packages/7e/90/92ca24f9776265eb0882f73f053d2b5d710c52c5d219af870f6419fa14d3/hol_guard-3.62.0-py3-none-manylinux_2_17_x86_64.whl#sha256=8ddee7ca7fdc3f01ccc9c8687d5f07f93ead25e3b5d489a07efb6a0636a37f99'
           current_runtime=$("$current/bin/python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
           previous_runtime=$("$previous/bin/python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest and s.manifest.source_sha == "6da3cd22aa1d7bc0b2e8f20adedcea2c3c3355ce"; print(s.identity.path)')
           older="$RUNNER_TEMP/pre-native-only-mcp/hol-guard-runtime"
@@ -1447,7 +1449,7 @@ jobs:
         run: |
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY"
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_mcp_retirement.py --tb=short
-      - name: Prove the supported previous stable relay using the candidate wheel
+      - name: Prove the explicitly selected previous stable relay using the candidate wheel
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"

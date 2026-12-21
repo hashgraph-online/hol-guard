@@ -72,8 +72,13 @@ drivers live only in the test checkout. The installed CLI proxy commands
 remain as launchers for a verified no-Python-handoff relay. The installer
 writes a direct native launcher only for the new no-handoff capability;
 otherwise it retains the CLI argv. The preceding stable 3.62.0 wheel already
-had the native-only relay and remains usable when its verified release
-manifest, runtime identity and capabilities agree. The current CLI refuses
+had the native-only relay. A differing prior runtime is eligible for selection
+only through the existing `HOL_GUARD_NATIVE=force` and
+`HOL_GUARD_NATIVE_BINARY` override, and only if its verified release manifest,
+runtime identity and capabilities agree. The installed compatibility gate must
+also verify that the selected prior runtime binds and decides real calls. Auto
+mode normally selects the current installation's own bundled runtime; it does
+not discover a prior wheel as an automatic fallback. The current CLI refuses
 to launch an unverified older v1-only relay with the repair instructions.
 
 An already saved direct launch pointing at a different, older Guard

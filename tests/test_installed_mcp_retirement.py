@@ -134,6 +134,26 @@ def installed_mcp_environment(
         worker.close()
 
 
+def _publication_diagnostic(worker: HookWorker, expected_build: str) -> dict[str, object]:
+    """Failure-only, bounded publication state; never log policy or integrity material."""
+    from codex_plugin_scanner.guard.native_policy_publisher_transitions import loaded_transitions
+
+    publisher = worker.policy_snapshot_publisher
+    status = publisher._last_runtime_status
+    capabilities = getattr(status, "capabilities", None)
+    return {
+        "publisher_error": publisher.last_error,
+        "publisher_runtime_matches": getattr(capabilities, "build_sha", None) == expected_build,
+        "transition_plan_loaded": loaded_transitions() is not None,
+        "snapshot_available": publisher.current_snapshot_binding() is not None,
+        "ack_target_bound": publisher._direct_lane_ack_target is not None,
+        "ack_file_present": publisher._direct_lane_ack_path().is_file(),
+        "evidence_bound": publisher._direct_lane_evidence_bound,
+        "relay_view_bound": publisher._direct_lane_mcp_relay is not None,
+        "resident_startup_required": publisher._resident_startup_required,
+    }
+
+
 def test_installed_mcp_relay_uses_real_native_decisions(
     installed_mcp_environment: tuple[mcp_gate.McpFixture, HookWorker],
     monkeypatch: pytest.MonkeyPatch,
@@ -178,7 +198,11 @@ def test_installed_mcp_relay_uses_real_native_decisions(
         for case in cases:
             response, rows, identity = mcp_gate.replay(case, fixture, worker)
             failure = mcp_gate.mcp_failure(case, response, rows, identity)
-            assert failure is None, (case.case_id, failure)
+            assert failure is None, (
+                case.case_id,
+                failure,
+                _publication_diagnostic(worker, status.capabilities.build_sha),
+            )
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows Job Object watchdog proof")
