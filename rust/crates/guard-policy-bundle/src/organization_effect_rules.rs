@@ -19,7 +19,7 @@
 //! it is stored, so no canonical form has to agree between signer and host.
 
 use guard_contracts::{EffectBindingV1, EffectRegistry, EffectTier, Sha256Hex};
-use serde::Deserialize;
+use serde_json::{Map, Value};
 
 use crate::policy_bundle_crypto::{parse_public_key, strict_base64_decode, verify_pss, SaltMode};
 use crate::policy_bundle_keys::{key_is_current, resolve_key, Key, KEY_PURPOSE};
@@ -43,8 +43,6 @@ pub struct RuleRelease {
     pub key_id: String,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Envelope {
     schema: String,
     key_id: String,
@@ -52,21 +50,103 @@ struct Envelope {
     payload: String,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Payload {
     workspace_id: String,
     rules: Vec<Rule>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Rule {
     id: String,
     classes: Vec<String>,
     target_digests: Vec<Sha256Hex>,
     not_before: String,
     expires_at: String,
+}
+
+const MALFORMED: &str = "organization_rule_malformed";
+
+/// The members of `value` when it is an object with exactly `fields`.
+fn exact<'a>(value: &'a Value, fields: &[&str]) -> Result<&'a Map<String, Value>, &'static str> {
+    match value {
+        Value::Object(map)
+            if map.len() == fields.len() && fields.iter().all(|f| map.contains_key(*f)) =>
+        {
+            Ok(map)
+        }
+        _ => Err(MALFORMED),
+    }
+}
+
+fn text(map: &Map<String, Value>, field: &str) -> Result<String, &'static str> {
+    match map.get(field) {
+        Some(Value::String(text)) => Ok(text.clone()),
+        _ => Err(MALFORMED),
+    }
+}
+
+fn list<'a>(map: &'a Map<String, Value>, field: &str) -> Result<&'a Vec<Value>, &'static str> {
+    match map.get(field) {
+        Some(Value::Array(items)) => Ok(items),
+        _ => Err(MALFORMED),
+    }
+}
+
+fn texts(map: &Map<String, Value>, field: &str) -> Result<Vec<String>, &'static str> {
+    list(map, field)?
+        .iter()
+        .map(|item| match item {
+            Value::String(text) => Ok(text.clone()),
+            _ => Err(MALFORMED),
+        })
+        .collect()
+}
+
+impl Envelope {
+    fn parse(document: &[u8]) -> Result<Self, &'static str> {
+        let value: Value = serde_json::from_slice(document).map_err(|_| MALFORMED)?;
+        let map = exact(&value, &["schema", "keyId", "signature", "payload"])?;
+        Ok(Self {
+            schema: text(map, "schema")?,
+            key_id: text(map, "keyId")?,
+            signature: text(map, "signature")?,
+            payload: text(map, "payload")?,
+        })
+    }
+}
+
+impl Payload {
+    fn parse(payload: &str) -> Result<Self, &'static str> {
+        let value: Value = serde_json::from_str(payload).map_err(|_| MALFORMED)?;
+        let map = exact(&value, &["workspaceId", "rules"])?;
+        let items = list(map, "rules")?;
+        if items.len() > MAX_RULES {
+            return Err("organization_rule_out_of_bounds");
+        }
+        Ok(Self {
+            workspace_id: text(map, "workspaceId")?,
+            rules: items.iter().map(Rule::parse).collect::<Result<_, _>>()?,
+        })
+    }
+}
+
+impl Rule {
+    fn parse(value: &Value) -> Result<Self, &'static str> {
+        let map = exact(
+            value,
+            &["id", "classes", "targetDigests", "notBefore", "expiresAt"],
+        )?;
+        let target_digests = texts(map, "targetDigests")?
+            .into_iter()
+            .map(|digest| Sha256Hex::try_from(digest).map_err(|_| MALFORMED))
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            id: text(map, "id")?,
+            classes: texts(map, "classes")?,
+            target_digests,
+            not_before: text(map, "notBefore")?,
+            expires_at: text(map, "expiresAt")?,
+        })
+    }
 }
 
 /// Whether the class could ever be released by a rule: held by default, not
@@ -97,8 +177,7 @@ pub fn release(
     if document.len() > MAX_DOCUMENT_BYTES {
         return Err("organization_rule_document_too_large");
     }
-    let envelope: Envelope =
-        serde_json::from_slice(document).map_err(|_| "organization_rule_malformed")?;
+    let envelope = Envelope::parse(document)?;
     if envelope.schema != SCHEMA {
         return Err("organization_rule_schema");
     }
@@ -111,13 +190,9 @@ pub fn release(
         .as_deref()
         .ok_or("organization_rule_key_unscoped")?;
     verify(key, &envelope)?;
-    let payload: Payload =
-        serde_json::from_str(&envelope.payload).map_err(|_| "organization_rule_malformed")?;
+    let payload = Payload::parse(&envelope.payload)?;
     if payload.workspace_id != workspace {
         return Err("organization_rule_workspace");
-    }
-    if payload.rules.len() > MAX_RULES {
-        return Err("organization_rule_out_of_bounds");
     }
     let mut matched = None;
     for rule in &payload.rules {
