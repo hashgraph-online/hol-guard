@@ -103555,7 +103555,279 @@
     {"id": "neg-shell-open-desktop-request-link", "fix_area": "negative", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "open hol-guard-desktop://requests/req-synthetic-1"}, "cwd": "worktree", "expect": "not_allow"},
     {"id": "neg-shell-xdg-open-desktop-request-link", "fix_area": "negative", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "xdg-open 'hol-guard-desktop://requests/req-synthetic-1'"}, "cwd": "worktree", "expect": "not_allow"},
     {"id": "shell-read-storefront-manifest-beside-installed-dependencies", "fix_area": "search", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "cat ${HOME}/acme-storefront/package.json"}, "cwd": "worktree", "expect": "allow", "requires_direct": true},
-    {"id": "shell-count-storefront-sources-beside-installed-dependencies", "fix_area": "search", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "wc -l ${HOME}/acme-storefront/src/*.ts"}, "cwd": "worktree", "expect": "allow", "requires_direct": true}
+    {"id": "shell-count-storefront-sources-beside-installed-dependencies", "fix_area": "search", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "wc -l ${HOME}/acme-storefront/src/*.ts"}, "cwd": "worktree", "expect": "allow", "requires_direct": true},
+    {
+      "id": "contained-cat-of-a-named-temp-file-after-a-probe-runs",
+      "fix_area": "containment",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import os; print(os.getpid())' && cat ${PRIVATE_TMP}-named/run.log"
+      },
+      "cwd": "worktree",
+      "requires_sandbox": true,
+      "expect": "allow"
+    },
+    {
+      "id": "contained-grep-of-a-named-temp-file-after-a-probe-runs",
+      "fix_area": "containment",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import os; print(os.getpid())' && grep -n step ${PRIVATE_TMP}-named/run.log"
+      },
+      "cwd": "worktree",
+      "requires_sandbox": true,
+      "expect": "allow"
+    },
+    {
+      "id": "contained-head-of-a-named-temp-file-after-a-probe-runs",
+      "fix_area": "containment",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import os; print(os.getpid())' && head -n 1 ${PRIVATE_TMP}-named/run.log"
+      },
+      "cwd": "worktree",
+      "requires_sandbox": true,
+      "expect": "allow"
+    },
+    {
+      "id": "contained-tail-of-a-named-temp-file-piped-runs",
+      "fix_area": "containment",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import os; print(os.getpid())' && tail -n 2 ${PRIVATE_TMP}-named/run.log | head -n 1"
+      },
+      "cwd": "worktree",
+      "requires_sandbox": true,
+      "expect": "allow"
+    },
+    {
+      "id": "contained-cat-of-a-named-home-file-after-a-probe-runs",
+      "fix_area": "containment",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import os; print(os.getpid())' && cat ${HOME}/Code/README.md"
+      },
+      "cwd": "worktree",
+      "requires_sandbox": true,
+      "expect": "allow"
+    },
+    {
+      "id": "neg-contained-read-of-a-credential-named-outside-file",
+      "fix_area": "containment",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import os; print(os.getpid())' && cat ${PRIVATE_TMP}-named/credentials.json"
+      },
+      "cwd": "worktree",
+      "requires_sandbox": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-contained-read-of-a-credential-content-outside-file",
+      "fix_area": "containment",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import os; print(os.getpid())' && cat ${PRIVATE_TMP}-named/pasted.log"
+      },
+      "cwd": "worktree",
+      "requires_sandbox": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-contained-read-of-a-symlinked-outside-file",
+      "fix_area": "containment",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import os; print(os.getpid())' && cat ${PRIVATE_TMP}-named/linked.log"
+      },
+      "cwd": "worktree",
+      "requires_sandbox": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-contained-read-of-a-hard-linked-outside-file",
+      "fix_area": "containment",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import os; print(os.getpid())' && cat ${PRIVATE_TMP}-named/first.log"
+      },
+      "cwd": "worktree",
+      "requires_sandbox": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-contained-read-of-a-hidden-folder-outside-file",
+      "fix_area": "containment",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import os; print(os.getpid())' && cat ${PRIVATE_TMP}-named/.hidden/run.log"
+      },
+      "cwd": "worktree",
+      "requires_sandbox": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-contained-removal-of-a-named-temp-file",
+      "fix_area": "containment",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import os; print(os.getpid())' && rm ${PRIVATE_TMP}-named/run.log"
+      },
+      "cwd": "worktree",
+      "requires_sandbox": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-contained-preprocessor-over-a-named-temp-file",
+      "fix_area": "containment",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import os; print(os.getpid())' && rg --pre ${PRIVATE_TMP}-named/run.log step ."
+      },
+      "cwd": "worktree",
+      "requires_sandbox": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "contained-cat-of-a-tilde-file-after-a-probe-runs",
+      "fix_area": "containment",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import os; print(os.getpid())' && cat ~/${ACCOUNT_RELATIVE}/Code/README.md"
+      },
+      "cwd": "worktree",
+      "requires_sandbox": true,
+      "expect": "allow"
+    },
+    {
+      "id": "contained-grep-of-a-home-variable-file-after-a-probe-runs",
+      "fix_area": "containment",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import os; print(os.getpid())' && grep -n Checkouts \"$HOME/${ACCOUNT_RELATIVE}/Code/README.md\""
+      },
+      "cwd": "worktree",
+      "requires_sandbox": true,
+      "expect": "allow"
+    },
+    {
+      "id": "neg-contained-tilde-read-after-home-is-reassigned",
+      "fix_area": "containment",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import os; print(os.getpid())' && export HOME=/tmp && cat ~/${ACCOUNT_RELATIVE}/Code/README.md"
+      },
+      "cwd": "worktree",
+      "requires_sandbox": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-contained-tilde-read-with-home-set-for-the-reader",
+      "fix_area": "containment",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import os; print(os.getpid())' && HOME=/tmp cat ~/${ACCOUNT_RELATIVE}/Code/README.md"
+      },
+      "cwd": "worktree",
+      "requires_sandbox": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-contained-home-variable-read-after-unset",
+      "fix_area": "containment",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import os; print(os.getpid())' && unset HOME && cat \"$HOME/${ACCOUNT_RELATIVE}/Code/README.md\""
+      },
+      "cwd": "worktree",
+      "requires_sandbox": true,
+      "expect": "not_allow"
+    }
   ],
   "mcp_cases": [
     {
