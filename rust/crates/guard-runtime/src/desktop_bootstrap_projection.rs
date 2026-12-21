@@ -1,7 +1,7 @@
 //! Assemble the desktop bootstrap display from bounded, text-free local facts.
 
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 pub(crate) const COMMAND: &str = "desktop-bootstrap-projection";
 pub(crate) const FEATURE: &str = "desktop-bootstrap-projection-v1";

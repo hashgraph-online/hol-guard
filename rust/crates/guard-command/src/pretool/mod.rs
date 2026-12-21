@@ -376,7 +376,7 @@ mod credential_keyword_scan_list_tests;
 mod mid_chain_cd;
 mod search_scope_walk;
 mod search_scope_walk_git;
-mod secret_aliases;
+pub(crate) mod secret_aliases;
 pub(crate) mod sed_edits;
 mod segment_proof;
 mod shell_arithmetic;
@@ -1202,6 +1202,11 @@ fn exact_safe_command_with_context(
     if crate::shell_secret_read_stdin_search::lone_home_dotpath_search(model, context.home_dir) {
         return false;
     }
+    // A hard link gives a credential an ordinary name, and a read proof that
+    // trusts the work tree's ordinary files would pass it by that name.
+    if secret_aliases::names_hard_linked_secret(model, context) {
+        return false;
+    }
     // `$((PATH=10))` assigns as it expands, so a later step could run a
     // program the proof never looked at.
     if model.segments[..model.segments.len() - 1]
@@ -1933,6 +1938,9 @@ mod for_loop_bracket_word_tests;
 #[cfg(test)]
 #[path = "for_loop_counted_label_tests.rs"]
 mod for_loop_counted_label_tests;
+#[cfg(test)]
+#[path = "for_loop_parameter_tests.rs"]
+mod for_loop_parameter_tests;
 #[cfg(test)]
 #[path = "for_loop_sequence_tests.rs"]
 mod for_loop_sequence_tests;

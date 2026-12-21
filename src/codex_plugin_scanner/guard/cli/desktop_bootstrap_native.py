@@ -4,23 +4,27 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
 import time
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from ..native_runtime import _run_native_process, native_runtime_status
+from ..codex_hook_launch_runtime import hook_processes_contained, native_launcher_call
+from ..native_runtime import native_runtime_status
+from ..native_runtime_request_scope import isolated_native_status_request_context
 
 if TYPE_CHECKING:
     from .commands_dispatch_desktop import DesktopProjectionInputs
 
 _SCHEMA = "guard.desktop-bootstrap-projection.v1"
 _FEATURE = "desktop-bootstrap-projection-v1"
-_COMMAND = "desktop-bootstrap-projection"
+_OPERATION = "desktop_bootstrap_projection"
 _LIMIT = 128 * 1024
 _MAX_ROWS = 512
-# No capability probe is added on the bootstrap path, and only the
-# presentation call can consume this additional bounded time.
+# Presentation has its own deadline; retain the single outstanding read-only
+# helper until its short operation has reaped even if compatibility wins.
 _BUDGET = 0.15
+_PROJECTOR_SLOT = threading.Lock()
 _DECISION = (("block", "deny"), ("allow", "approve"), ("review", "ask", "pending"))
 _RISK = (("critical",), ("high", "deny", "block"), ("medium", "review", "ask"))
 
@@ -43,15 +47,14 @@ def _wire(values: DesktopProjectionInputs) -> tuple[dict[str, object], list[dict
     ranks = {value: index for index, value in enumerate(sorted({value for value in dates if value is not None}))}
     summary = values.get("receipt_summary")
     cloud = _text(status.get("cloud_state")) or "local_only"
-    cloud_code = (
-        "local"
-        if cloud == "local_only"
-        else "waiting"
-        if cloud == "paired_waiting"
-        else "connected"
-        if cloud in {"connected", "active", "synced", "paired_active"}
-        else "error"
-    )
+    if cloud == "local_only":
+        cloud_code = "local"
+    elif cloud == "paired_waiting":
+        cloud_code = "waiting"
+    elif cloud in {"connected", "active", "synced", "paired_active"}:
+        cloud_code = "connected"
+    else:
+        cloud_code = "error"
     resolved = values.get("resolved_today_count")
 
     def is_today(value: object) -> bool:
@@ -287,11 +290,12 @@ def _reply(
     return result
 
 
-def native_desktop_bootstrap(values: DesktopProjectionInputs) -> dict[str, object] | None:
-    """Return a projected view, or keep the exact local compatibility report."""
-    deadline = time.monotonic() + _BUDGET
+def _project(values: DesktopProjectionInputs, deadline: float, cancelled: threading.Event) -> dict[str, object] | None:
     try:
         status = native_runtime_status(deadline_monotonic=deadline, cached_only=True)
+        # Desktop's request scope carries any existing verified status even
+        # on Windows. A miss stays on compatibility output: this display-only
+        # path must never start a new capability probe or alter quarantine.
         if (
             not status.available
             or not status.compatible
@@ -306,16 +310,53 @@ def native_desktop_bootstrap(values: DesktopProjectionInputs) -> dict[str, objec
         wire, apps = facts
         encoded = json.dumps(wire, separators=(",", ":"))
         timeout = deadline - time.monotonic()
-        if len(encoded) > _LIMIT or timeout <= 0:
+        if len(encoded) > _LIMIT or timeout <= 0 or cancelled.is_set():
             return None
-        answer = _run_native_process(
-            status.identity.path,
-            (_COMMAND, "--stdin"),
-            input_text=encoded,
-            timeout_seconds=timeout,
-            output_limit=_LIMIT,
-            bounded_input_deadline=deadline,
+        if not hook_processes_contained(deadline_monotonic=deadline) or cancelled.is_set():
+            return None
+        # This trusted opcode computes the pure projection inside the launcher;
+        # it never starts a child whose containment requires the answer grace.
+        answer = native_launcher_call(
+            {"op": _OPERATION, "payload": encoded},
+            launcher=status.identity.path,
+            deadline=deadline,
         )
-        return _reply(answer, values, apps, wire) if answer is not None else None
+        if answer is None or cancelled.is_set() or time.monotonic() >= deadline:
+            return None
+        output = json.dumps(answer, separators=(",", ":"))
+        if len(output.encode("utf-8")) > _LIMIT:
+            return None
+        return _reply(output, values, apps, wire)
     except (AttributeError, KeyError, OSError, RecursionError, subprocess.TimeoutExpired, TypeError, ValueError):
         return None
+
+
+def native_desktop_bootstrap(values: DesktopProjectionInputs) -> dict[str, object] | None:
+    """Return a projected view, or keep the exact local compatibility report."""
+    deadline = time.monotonic() + _BUDGET
+    if not _PROJECTOR_SLOT.acquire(blocking=False):
+        # Do not start additional helpers while an earlier one is still settling.
+        return None
+    cancelled = threading.Event()
+    finished = threading.Event()
+    results: list[dict[str, object] | None] = []
+    context = isolated_native_status_request_context()
+
+    def work() -> None:
+        try:
+            results.append(context.run(_project, values, deadline, cancelled))
+        finally:
+            # The existing trusted transport owns reaping and any quarantine
+            # tracking. Do not release this slot until it actually returns.
+            _PROJECTOR_SLOT.release()
+            finished.set()
+
+    try:
+        threading.Thread(target=work, name="desktop-bootstrap-projector", daemon=True).start()
+    except RuntimeError:
+        _PROJECTOR_SLOT.release()
+        return None
+    if not finished.wait(max(0.0, deadline - time.monotonic())) or time.monotonic() >= deadline:
+        cancelled.set()
+        return None
+    return results[0] if results else None

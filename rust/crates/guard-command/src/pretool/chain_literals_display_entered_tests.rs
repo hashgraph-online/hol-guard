@@ -1,4 +1,5 @@
 use super::super::super::substitution_spans;
+use super::super::arithmetic::{stand_in, COUNT_VALUE};
 use super::{entry_end, judged};
 
 fn judged_text(command: &str) -> String {
@@ -98,5 +99,48 @@ fn an_ampersand_inside_a_plain_quoted_word_is_text() {
         "cd src && sleep 1 \\\\\\&& echo b",
     ] {
         assert!(!enters(command), "{command}");
+    }
+}
+
+/// A count inside arithmetic is judged behind the opening `cd` too: its slot
+/// check lets that `cd` stand, so the inner command reads in that directory.
+#[test]
+fn a_count_in_arithmetic_is_judged_behind_the_opening_cd() {
+    let command = "cd sub && echo $(( $(cat notes.txt | wc -l) ))";
+    let (spans, masked) = substitution_spans(command).unwrap();
+    let masked: Vec<char> = masked.chars().collect();
+    let count = spans
+        .iter()
+        .find(|span| span.body.starts_with("cat"))
+        .unwrap();
+    assert_eq!(
+        judged(&masked, count, COUNT_VALUE),
+        "cd sub && cat notes.txt | wc -l"
+    );
+}
+
+/// A count kept in a name is written as a number only when every later use
+/// of the name is printed: any other program would be judged with a value
+/// the shell does not compute.
+#[test]
+fn an_assigned_count_stands_in_only_for_printed_uses() {
+    let stands_in = |command: &str| {
+        let (spans, masked) = substitution_spans(command).unwrap();
+        let masked: Vec<char> = masked.chars().collect();
+        let count = spans.iter().find(|span| span.body == "nproc").unwrap();
+        stand_in(&masked, &spans, count).is_some()
+    };
+    for command in [
+        "n=$(( $(nproc) )); echo \"n=$n\"",
+        "jobs=$(( $(nproc) - 1 )); printf '%s\\n' \"$jobs\"; echo $nproc_count",
+    ] {
+        assert!(stands_in(command), "{command}");
+    }
+    for command in [
+        "n=$(( $(nproc) )); cat \"$n\"",
+        "n=$(( $(nproc) )); echo $n; cat \"part$n\"",
+        "n=$(( $(nproc) )); echo \"$(cat $n)\"",
+    ] {
+        assert!(!stands_in(command), "{command}");
     }
 }

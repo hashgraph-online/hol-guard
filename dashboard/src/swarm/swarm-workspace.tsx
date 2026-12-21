@@ -17,10 +17,30 @@ type Props = { onEnroll?: (ref: string) => void; onNavigate: (path: string) => v
 export function LocalTask({ onNavigate, close, started }: {
   onNavigate: (path: string) => void; close: () => void; started: (ref?: string) => void;
 }) {
-  const { snapshot, stale, error } = useSwarm();
+  const { snapshot, stale, error, refresh } = useSwarm();
+  const [pending, setPending] = useState<{ epoch: string; id: string; harness: string; start: number }>();
+  const complete = useRef(started);
+  useEffect(() => { complete.current = started; }, [started]);
+  useEffect(() => {
+    if (!pending) return;
+    const timeout = setTimeout(() => complete.current(), 5000);
+    return () => clearTimeout(timeout);
+  }, [pending]);
+  useEffect(() => {
+    if (!pending || !snapshot || stale) return;
+    if (pending.epoch !== snapshot.epoch) return started();
+    const match = snapshot.agents.find(a => a.id === pending.id && a.harness === pending.harness && a.started_at_ms === pending.start);
+    const ref = match && enrollmentRef(match);
+    if (ref) started(ref);
+  }, [pending, snapshot, stale, started]);
+  if (pending) return <p role="status">Task started. Waiting for the app to connect…</p>;
   if (!snapshot) return <p role="status">{error ?? "Checking local apps…"} <button type="button" onClick={close}>Cancel</button></p>;
   return <AgentComposer snapshot={snapshot} stale={stale} initialProject="" onNavigate={onNavigate}
-    onClose={close} onLaunched={agent => started(enrollmentRef(agent))} />;
+    onClose={close} onLaunched={agent => {
+      if (agent.state !== "starting" || agent.origin !== "managed") return started(enrollmentRef(agent));
+      setPending({ epoch: snapshot.epoch, id: agent.id, harness: agent.harness, start: agent.started_at_ms });
+      refresh();
+    }} />;
 }
 
 export function SwarmWorkspace({ onEnroll, onNavigate, reviews = null, onOpenRequest }: Props) {

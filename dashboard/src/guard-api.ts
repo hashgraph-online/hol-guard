@@ -2559,8 +2559,10 @@ export type AgentNetworkLocalStatus = {
   enabled: boolean;
   device_key_id: string | null;
   networks: number;
+  enrollment_provisioned?: boolean;
   local_networks?: {
     network_id: string;
+    device_enrollment_ref?: string;
     display_name: string;
     can_invite: boolean;
     mls_epoch?: number | null;
@@ -2804,7 +2806,7 @@ export class AgentNetworkContextApprovalStaleError extends Error {
 
 export type AgentNetworkDeliveryState = "accepted" | "acknowledged" | "peer_verified" | "expired";
 
-export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<{
+export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<"rate_limited" | {
   review: { decision: string; reason_code: string };
   dispatch?: { message_id: string; state: AgentNetworkDeliveryState };
 }> {
@@ -2814,6 +2816,7 @@ export async function submitAgentNetworkHookEffect(effect: Record<string, unknow
     body: JSON.stringify(effect),
   });
   if (response.status === 409) throw new AgentNetworkContextApprovalStaleError();
+  if (response.status === 429) return "rate_limited";
   if (!response.ok) throw new Error(await requestErrorMessage(response, "Guard is waiting for relay confirmation."));
   return response.json();
 }
@@ -2873,7 +2876,7 @@ export type AgentNetworkAgent = {
   provider: string;
   fingerprint_prefix: string;
   capability_state: "verified" | "pending";
-  state: "pending_pairing" | "paired" | "paused" | "revoked";
+  state: "pending_pairing" | "paired" | "paused" | "revoked" | "local";
   registered_at: string;
   last_seen_at: string;
 };
@@ -2882,7 +2885,7 @@ export async function fetchAgentNetworkAgents(): Promise<{ items: AgentNetworkAg
   return readJson<{ items: AgentNetworkAgent[]; recovery_required: boolean }>("/v1/agent-network/agents");
 }
 
-export async function registerAgentNetworkAgent(input: {
+export async function registerAgentNetworkAgent(input: { network_id: string; device_ref: string; local_app: string } | {
   network_id: string;
   agent_id: string;
   display_name: string;

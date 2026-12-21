@@ -49,6 +49,21 @@ fn desktop_hints_require_local_bundles_and_never_expose_paths() {
     assert_eq!(desktop_apps(apps), ["muse"]);
 }
 
+// Local selection only. This neither grants relay access nor names a running app.
+#[cfg(feature = "agent_network_mls")]
+pub(super) fn device_reference(state: &State, network_id: &str) -> Option<String> {
+    if state.recovery.required {
+        return None;
+    }
+    let key = invite_public_key(&state.device_secret)?;
+    let digest = crate::package_authority_op::request_digest_with_limit(
+        &("guard-cluster-device-v1", network_id, key),
+        1024,
+    )
+    .ok()?;
+    Some(format!("device:{}", digest.strip_prefix("sha256:")?))
+}
+
 pub(crate) fn status(home: &Path, local_dashboard: bool) -> (u16, Value) {
     if !crate::guard_config_load::network_alpha_eligible() {
         return (404, json!({"error":"not_found"}));
@@ -82,6 +97,11 @@ pub(crate) fn status(home: &Path, local_dashboard: bool) -> (u16, Value) {
                 restore_group(&state, &network.network_id).ok().map(|group| group.current_epoch())
             });
             let mut item = item;
+            if local_dashboard && current_epoch.is_some() {
+                if let Some(reference) = device_reference(&state, &network.network_id) {
+                    item["device_enrollment_ref"] = json!(reference);
+                }
+            }
             if !state.recovery.required {
                 item["pending_context_sends"] = json!(super::broker::context_dispatch::pending_sends(
                     &state, &network.network_id,
@@ -97,6 +117,10 @@ pub(crate) fn status(home: &Path, local_dashboard: bool) -> (u16, Value) {
     }).collect();
     let mut body = json!({"schema_version":AGENT_NETWORK_ENVELOPE_SCHEMA_V1,"alpha_eligible":true,"enabled":true,"enrollment_auth":"cloud_dpop_v1","device_key_id":state.device_key_id,"networks":state.networks.len(),"local_networks":local_networks,"pending_envelopes":state.pending.len(),"agents":state.agents.len(),"work":state.work.len(),"hook_effects":state.hook_effects.len(),"audit":state.audit.len(),"recovery_required":state.recovery.required,"secure_storage":"encrypted_local_state","capability":"alpha","broker":"ciphertext-only"});
     if local_dashboard && !state.recovery.required {
+        #[cfg(feature = "agent_network_mls")]
+        {
+            body["enrollment_provisioned"] = json!(capability(home).0 == 200);
+        }
         #[cfg(target_os = "macos")]
         let apps = desktop_apps(Path::new("/Applications"));
         #[cfg(not(target_os = "macos"))]

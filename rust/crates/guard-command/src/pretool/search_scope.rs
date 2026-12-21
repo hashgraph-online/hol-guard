@@ -93,11 +93,16 @@ const CLAUDE_GREP_KEYS: &[&str] = &[
 /// screened already and can only add safe files or remove some. A root that
 /// is a regular file was screened as a path, and ripgrep reads it whatever
 /// the globs say.
+///
+/// `listing` marks `rg --files`, which prints names and opens no file, so its
+/// walk passes over what a names-only listing may: installed dependencies and
+/// links to files no glob selects.
 pub(super) fn rg_glob_scope_proven(
     roots: &[&str],
     globs: &[&str],
     home_dir: Option<&str>,
     cwd: Option<&str>,
+    listing: bool,
 ) -> bool {
     let Some(filter) = SearchFilter::from_rg_inclusions(globs) else {
         return false;
@@ -121,7 +126,7 @@ pub(super) fn rg_glob_scope_proven(
                 // refusal is kept too: one that ran out of time would run out
                 // again for every later reading of the same submission.
                 let key = format!(
-                    "rg-glob-walk\0{root:?}\0{}\0{base:?}\0{home_dir:?}",
+                    "rg-glob-walk\0{listing}\0{root:?}\0{}\0{base:?}\0{home_dir:?}",
                     globs.join("\0")
                 );
                 !super::read_paths::inside_agent_state_tree(&root, home_dir)
@@ -132,6 +137,7 @@ pub(super) fn rg_glob_scope_proven(
                             &root,
                             &filter.rooted_at(base),
                             home_dir,
+                            listing,
                             super::search_scope_budget::submission_walk_stop(),
                         )
                         .is_ok()

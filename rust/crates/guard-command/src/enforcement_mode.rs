@@ -9,7 +9,8 @@
 //!   platform and a direct delivery route, a box on the platform, a box
 //!   self-check that passed, a known switch for the harness's own sandbox
 //!   when it has one, and a conformance result for the pair
-//!   ([`QUALIFIED_PAIRS`]).
+//!   ([`ENFORCED_PAIRS`]). Contained entry's default-on list is separate:
+//!   a pair on by default is not enforced until it is listed here too.
 //! - `harness-contained` needs Guard's box to be unavailable and the
 //!   harness's own sandbox to be in force and verified.
 //! - everything else is `advisory`.
@@ -22,7 +23,16 @@ use serde::Serialize;
 
 use crate::harness_profile_set;
 
-pub use crate::contained_entry::QUALIFIED_PAIRS;
+/// Pairs whose conformance run passed (GSB-T171). A pair moves to enforced
+/// only after its escape suite passes, its compatibility corpus meets the
+/// box-induced failure target and its Gauntlet lane runs under effect
+/// enforcement (ADR 0023, rule 6). The live-coverage gaps the Gauntlet
+/// README names (GSB-T176) are still open for every pair, so none is listed.
+///
+/// This list is not contained entry's default-on list
+/// (`contained_entry::DEFAULT_ON_PAIRS`): turning contained entry on by
+/// default for a pair leaves its label where this list puts it (GSR-T019).
+pub const ENFORCED_PAIRS: [(&str, HarnessPlatform); 0] = [];
 
 /// What the box self-check last said for the harness on this host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -79,7 +89,7 @@ pub fn platform_has_box(platform: HarnessPlatform) -> bool {
 /// The mode for `harness` on the host `evidence` describes.
 #[must_use]
 pub fn resolve(harness: &str, evidence: ModeEvidence) -> ModeLabel {
-    resolve_against(harness, evidence, &QUALIFIED_PAIRS)
+    resolve_against(harness, evidence, &ENFORCED_PAIRS)
 }
 
 /// [`resolve`] against a given list of qualified pairs.

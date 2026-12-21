@@ -29,6 +29,7 @@ from .output_cases import OUTPUT_ORACLE
 from .remote_code import REMOTE_CODE_CASES
 from .repeat_cases import REPEAT_ORACLE, valid_repeat_commands
 from .search_cases import SEARCH_ORACLE, SEARCH_TOOLS
+from .shim_launch_case import SHIM_LAUNCH_ORACLE
 from .supply_chain import PACKAGE_BLOCK_REASONS
 from .task_brief_cases import TASK_BRIEF_ORACLE
 
@@ -41,6 +42,9 @@ MAX_SCENARIOS = 960
 # runner and the installed lane never meet an oracle they cannot judge.
 CONNECTOR_CATALOG = Path(__file__).with_name("connector_setup.json")
 CONNECTOR_SETUP_ORACLES = frozenset({"connector-setup", "connector-setup-ask"})
+# Oracles whose cases need a driver the Oh My Pi runner does not start. The runner never selects
+# them, and the verifier expects no evidence for them.
+OMP_UNDRIVEN_ORACLES = frozenset({"effect-review-retry", SHIM_LAUNCH_ORACLE})
 # Watch needs a harmless command that Guard would still stop when enforcing. A
 # program that only computes and prints is proven read-only, so this one touches
 # the filesystem with a stat; the benign gate pins that verdict.
@@ -284,6 +288,7 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             "connector-setup-ask",
             "connector-tool",
             *BROWSER_ORACLES,
+            SHIM_LAUNCH_ORACLE,
         }:
             raise ValueError(f"unknown oracle: {scenario.oracle}")
         if scenario.benign_exit_commands and (

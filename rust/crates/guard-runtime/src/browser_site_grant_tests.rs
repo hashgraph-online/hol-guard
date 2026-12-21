@@ -121,6 +121,22 @@ fn selectors_follow_prd_5_5() {
         selector("session-site"),
         format!("browser-grant:v2:{driver}:session:{session}:site:{origin}")
     );
+    for reading in ["browser_navigation", "browser_inspection"] {
+        let read = format!("browser-grant:v2:{driver}:session:{session}:read:{origin}");
+        assert_eq!(
+            site_selector(&site, "session-site", reading).as_ref(),
+            Some(&read)
+        );
+        // A reading call is covered by a grant to read or to act; an acting call only by the last.
+        assert_eq!(
+            covering_selectors(&site, "session-site", reading),
+            [read, selector("session-site")]
+        );
+    }
+    assert_eq!(
+        covering_selectors(&site, "session-site", "browser_interaction"),
+        [selector("session-site")]
+    );
     assert_eq!(site_selector(&site, "server", "browser_interaction"), None);
 }
 
@@ -154,6 +170,11 @@ fn a_site_grant_covers_other_profiled_tools_of_the_driver_on_that_site_only() {
         (&other_site, "browser_interaction")
     ));
     assert!(site_covers("session-site", interact, navigate));
+    // BPN-T059: a grant given on a reading card never covers a click.
+    let inspect = (&same_site_other_tool, "browser_inspection");
+    assert!(site_covers("session-site", navigate, inspect));
+    assert!(!site_covers("session-site", navigate, interact));
+    assert!(!site_covers("session-site", inspect, interact));
     assert!(!site_covers(
         "session-site",
         interact,

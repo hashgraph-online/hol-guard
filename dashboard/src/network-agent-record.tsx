@@ -1,8 +1,11 @@
 import { useState } from "react";
 import { ActionButton, Badge } from "./approval-center-primitives";
 import type { AgentNetworkAgent } from "./guard-api";
+import { harnessDisplayName } from "./approval-center-utils";
+import { localName } from "./network-app-checks";
 
-export function NetworkAgentRecord({ agent, change }: {
+export function NetworkAgentRecord({ agent, change, cluster }: {
+  cluster?: string;
   agent: AgentNetworkAgent;
   change: (id: string, action: "approve" | "pause" | "revoke", body?: Record<string, string>) => Promise<void>;
 }) {
@@ -28,6 +31,10 @@ export function NetworkAgentRecord({ agent, change }: {
       setBusy(false);
     }
   }
+  if (agent.state === "local") return <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+    <span className="break-all">{localName(agent.provider, harnessDisplayName(agent.provider))} · This device · <bdi>{cluster ?? agent.network_id}</bdi></span>
+    <ActionButton aria-label={`Remove from Cluster · ${localName(agent.provider, harnessDisplayName(agent.provider))} · ${cluster ?? agent.network_id}`} variant="quiet" disabled={busy} onClick={() => void update("revoke")}>Remove from Cluster</ActionButton>
+  </div>;
   return <fieldset disabled={busy} className="min-w-0 space-y-3 rounded-xl border border-slate-200 p-4 text-sm">
     <legend className="px-1 font-semibold break-all"><bdi>{agent.display_name}</bdi> · <bdi>{agent.provider}</bdi></legend>
     <p className="break-all">{agent.network_id} · {agent.agent_id} · Key {agent.fingerprint_prefix}…</p>

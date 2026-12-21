@@ -2,6 +2,30 @@ use super::*;
 use serde_json::{json, Value};
 use std::io::Write;
 
+#[cfg(all(unix, feature = "agent_network_mls"))]
+#[test]
+fn desktop_discovery_accepts_only_secure_installer_targets() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let home = dir.path().canonicalize().unwrap();
+    let bin = home.join(".local/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let exe = home.join(".codex/packages/standalone/releases/test/bin/codex");
+    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    std::fs::write(&exe, "").unwrap();
+    symlink(&exe, bin.join("codex")).unwrap();
+    symlink(&exe, bin.join("claude")).unwrap();
+    assert!(installed_launcher(&home, "codex").is_none());
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
+    if crate::grok_executable_paths::chain_secure(&home) {
+        assert_eq!(installed_launcher(&home, "codex").as_ref(), Some(&exe));
+    }
+    assert!(installed_launcher(&home, "claude-code").is_none());
+    assert!(installed_launcher(&home, "../codex").is_none());
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o722)).unwrap();
+    assert!(installed_launcher(&home, "codex").is_none());
+}
+
 #[cfg(feature = "agent_network_mls")]
 #[test]
 fn agent_network_presence_includes_ineligible_resident_runs() {

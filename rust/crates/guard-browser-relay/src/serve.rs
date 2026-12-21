@@ -2,7 +2,7 @@
 //! discovery documents and relays one driver connection at a time.
 
 use std::io;
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,6 +15,7 @@ use crate::handshake::{
     HandshakeError, Request,
 };
 use crate::http;
+use crate::page_gate::{Gated, PageGate};
 use crate::peer;
 use crate::pump::Pump;
 use crate::targets::Tracker;
@@ -255,7 +256,19 @@ fn relay(
         // A driver may not send frames before it has the upgrade answer.
         return http::status(&mut client, 400, "Bad Request");
     }
-    let Some((upstream, upstream_leftover)) = open_upstream(&shared.browser, path) else {
+    let opened = shared.browser.upstream().ok().and_then(|browser| {
+        let driver = open_upstream(&shared.browser, &browser, path)?;
+        match shared.browser {
+            Browser::Running(_) => Some((driver, None)),
+            // Page loads are paused before the driver can cause one.
+            Browser::Started(_) => {
+                let (socket, leftover) =
+                    open_upstream(&shared.browser, &browser, STARTED_BROWSER_PATH)?;
+                Some((driver, Some(PageGate::attach(socket, leftover)?)))
+            }
+        }
+    });
+    let Some(((upstream, upstream_leftover), gate)) = opened else {
         return http::status(&mut client, 502, "Bad Gateway");
     };
     if std::io::Write::write_all(&mut client, &upgrade_response(client_key)).is_err()
@@ -275,15 +288,55 @@ fn relay(
         upstream_leftover,
         tracker,
     };
-    let mut decider = decider();
-    let _ = pump.run(decider.as_mut());
+    match gate {
+        Some(gate) => {
+            let _ = run_gated(pump, gate, decider);
+        }
+        None => {
+            let _ = pump.run(decider().as_mut());
+        }
+    }
 }
 
-/// Opens the browser socket at `path` and completes its upgrade.
-fn open_upstream(browser: &Browser, path: &str) -> Option<(TcpStream, Vec<u8>)> {
-    let upstream = browser.upstream().ok()?;
-    let path = started_path(browser, &upstream, path)?;
-    let mut stream = connect(&upstream).ok()?;
+/// Runs the driver's connection and the page gate until either ends, and ends the other with it:
+/// no driver stays connected to a browser whose page loads nobody decides.
+fn run_gated(pump: Pump, gate: PageGate, decider: &DeciderFactory) -> io::Result<()> {
+    let gate_socket = gate.socket()?;
+    gate_socket.set_read_timeout(None)?;
+    let tied = [pump.client.try_clone()?, pump.upstream.try_clone()?];
+    std::thread::scope(|scope| {
+        let watching = std::thread::Builder::new()
+            .name("guard-browser-page-gate".to_owned())
+            .spawn_scoped(scope, move || {
+                let _cut = CutOnEnd(tied);
+                gate.run(decider().as_mut());
+            })?;
+        let ran = pump.run(&mut Gated(decider()));
+        let _ = gate_socket.shutdown(Shutdown::Both);
+        let _ = watching.join();
+        ran
+    })
+}
+
+/// Closes the driver's connection when the gate's thread ends, also when it ends by a panic.
+struct CutOnEnd([TcpStream; 2]);
+
+impl Drop for CutOnEnd {
+    fn drop(&mut self) {
+        for socket in &self.0 {
+            let _ = socket.shutdown(Shutdown::Both);
+        }
+    }
+}
+
+/// Opens the socket at `path` of the browser answering at `upstream` and completes its upgrade.
+fn open_upstream(
+    browser: &Browser,
+    upstream: &Upstream,
+    path: &str,
+) -> Option<(TcpStream, Vec<u8>)> {
+    let path = started_path(browser, upstream, path)?;
+    let mut stream = connect(upstream).ok()?;
     let key = new_client_key().ok()?;
     let request = client_request(upstream.host(), path, &key, browser.header()).ok()?;
     std::io::Write::write_all(&mut stream, &request).ok()?;

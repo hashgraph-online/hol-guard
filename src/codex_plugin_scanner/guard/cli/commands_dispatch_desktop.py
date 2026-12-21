@@ -29,6 +29,7 @@ from ..dashboard_launcher import (
     build_desktop_dashboard_session_url_for_daemon,
     desktop_bootstrap_is_preflight,
 )
+from ..native_runtime_request_scope import native_status_request_scope
 from ..store_connection_scope import owns_scope
 from .desktop_bootstrap_native import native_desktop_bootstrap
 
@@ -440,18 +441,19 @@ def assemble_desktop_bootstrap_document(
 ) -> dict[str, object]:
     """Build the bootstrap document the CLI prints and the daemon route returns."""
 
-    with ExitStack() as scope:
-        if scope_reads:
-            try:
-                scope.enter_context(store.connection_scope())
-            except (OSError, TimeoutError, ValueError) as error:
-                raise _DesktopBootstrapScopeUnavailableError(str(error)) from error
-        values = _collect_desktop_bootstrap_inputs(context=context, store=store, config=config)
-    # Never add helper work under an already-held outer shared storage lease.
-    if owns_scope(store):
-        payload = _legacy_desktop_bootstrap_payload(**values)
-    else:
-        payload = build_desktop_bootstrap_payload(**values)
+    with native_status_request_scope():
+        with ExitStack() as scope:
+            if scope_reads:
+                try:
+                    scope.enter_context(store.connection_scope())
+                except (OSError, TimeoutError, ValueError) as error:
+                    raise _DesktopBootstrapScopeUnavailableError(str(error)) from error
+            values = _collect_desktop_bootstrap_inputs(context=context, store=store, config=config)
+        # Never add helper work under an already-held outer shared storage lease.
+        if owns_scope(store):
+            payload = _legacy_desktop_bootstrap_payload(**values)
+        else:
+            payload = build_desktop_bootstrap_payload(**values)
     dashboard = payload.get("dashboard")
     if isinstance(dashboard, dict):
         if session_url is not None:
@@ -569,28 +571,29 @@ def desktop_bootstrap_document_for_running_daemon(
         from ..harness_context import HarnessContext
         from ..synced_policy import synced_policy_payload
 
-        context = HarnessContext(
-            home_dir=home_dir,
-            workspace_dir=None,
-            guard_home=store.guard_home,
-            executable_overrides={},
-            home_override_explicit=False,
-            workspace_override_explicit=False,
-        )
-        config = overlay_synced_guard_policy(
-            load_guard_config(store.guard_home, workspace=None),
-            synced_policy_payload(store),
-        )
-        session_url = build_desktop_dashboard_session_url_for_daemon(
-            daemon_url=daemon_url,
-            auth_token=auth_token,
-        )
-        return assemble_desktop_bootstrap_document(
-            context=context,
-            store=store,
-            config=config,
-            session_url=session_url,
-        )
+        with native_status_request_scope():
+            context = HarnessContext(
+                home_dir=home_dir,
+                workspace_dir=None,
+                guard_home=store.guard_home,
+                executable_overrides={},
+                home_override_explicit=False,
+                workspace_override_explicit=False,
+            )
+            config = overlay_synced_guard_policy(
+                load_guard_config(store.guard_home, workspace=None),
+                synced_policy_payload(store),
+            )
+            session_url = build_desktop_dashboard_session_url_for_daemon(
+                daemon_url=daemon_url,
+                auth_token=auth_token,
+            )
+            return assemble_desktop_bootstrap_document(
+                context=context,
+                store=store,
+                config=config,
+                session_url=session_url,
+            )
 
     return cached_desktop_bootstrap_document(
         desktop_bootstrap_cache_key(
@@ -702,32 +705,33 @@ def _run_guard_desktop_command(
     if context is None or store is None or config is None:
         raise RuntimeError("Guard Desktop bootstrap requires local Guard context")
 
-    resolved_guard_home = guard_home or context.guard_home
-    # Start/adopt the matching local runtime before projecting protection.
-    # Candidate preflight must not spawn a disposable-home daemon.
-    if desktop_bootstrap_is_preflight():
-        session_url = None
-    else:
-        session_url = build_desktop_dashboard_session_url(
-            guard_home=resolved_guard_home,
-            home_dir=getattr(context, "home_dir", None),
-        )
-    # The projection makes ~30 short reads. One shared connection avoids a
-    # connect/close (and WAL checkpoint) per read, which Desktop's bounded
-    # update preflight cannot afford on a loaded machine. The scope holds the
-    # shared storage gate, so it covers only these reads, not daemon start/adopt
-    # or output.
-    try:
-        payload = assemble_desktop_bootstrap_document(
-            context=context,
-            store=store,
-            config=config,
-            session_url=session_url,
-            scope_reads=True,
-        )
-    except _DesktopBootstrapScopeUnavailableError as error:
-        print(f"Error: {error}", file=sys.stderr)
-        return 2
+    with native_status_request_scope():
+        resolved_guard_home = guard_home or context.guard_home
+        # Start/adopt the matching local runtime before projecting protection.
+        # Candidate preflight must not spawn a disposable-home daemon.
+        if desktop_bootstrap_is_preflight():
+            session_url = None
+        else:
+            session_url = build_desktop_dashboard_session_url(
+                guard_home=resolved_guard_home,
+                home_dir=getattr(context, "home_dir", None),
+            )
+        # The projection makes ~30 short reads. One shared connection avoids a
+        # connect/close (and WAL checkpoint) per read, which Desktop's bounded
+        # update preflight cannot afford on a loaded machine. The scope holds the
+        # shared storage gate, so it covers only these reads, not daemon start/adopt
+        # or output.
+        try:
+            payload = assemble_desktop_bootstrap_document(
+                context=context,
+                store=store,
+                config=config,
+                session_url=session_url,
+                scope_reads=True,
+            )
+        except _DesktopBootstrapScopeUnavailableError as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return 2
     print(json.dumps(payload, sort_keys=True), file=output_stream or sys.stdout)
     return 0
 

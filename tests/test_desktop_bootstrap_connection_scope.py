@@ -10,6 +10,12 @@ import pytest
 
 from codex_plugin_scanner.guard import store_connection_scope
 from codex_plugin_scanner.guard.cli import commands_dispatch_desktop, desktop_bootstrap
+from codex_plugin_scanner.guard.native_runtime import NativeRuntimeStatus
+from codex_plugin_scanner.guard.native_runtime_request_scope import (
+    isolated_native_status_request_context,
+    native_status_request_scope,
+    scoped_candidates,
+)
 
 
 def _isolate_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -24,6 +30,7 @@ def test_desktop_bootstrap_projection_runs_inside_one_connection_scope(
     # pushed it past that budget on loaded machines.
     _isolate_home(monkeypatch, tmp_path)
     observed: dict[str, bool] = {}
+    native_scopes: dict[str, object] = {}
     store_holder: dict[str, object] = {}
 
     def fake_session_url(**_kwargs: object) -> str:
@@ -32,10 +39,14 @@ def test_desktop_bootstrap_projection_runs_inside_one_connection_scope(
 
     def fake_collect(*, store: object, **_kwargs: object) -> dict[str, object]:
         observed["reads"] = store_connection_scope.owns_scope(store)  # type: ignore[arg-type]
+        with native_status_request_scope() as scope:
+            native_scopes["reads"] = scope
         return {}
 
     def fake_project(**_kwargs: object) -> dict[str, object]:
         observed["projection"] = store_connection_scope.owns_scope(store_holder["store"])  # type: ignore[arg-type]
+        with native_status_request_scope() as scope:
+            native_scopes["projection"] = scope
         return {"ok": True}
 
     monkeypatch.delenv("HOL_GUARD_DESKTOP_PREFLIGHT", raising=False)
@@ -53,6 +64,7 @@ def test_desktop_bootstrap_projection_runs_inside_one_connection_scope(
     assert desktop_bootstrap.run_desktop_bootstrap_cli(output_stream=io.StringIO()) == 0
     # The scope holds the shared storage gate, so daemon start/adopt stays outside it.
     assert observed == {"daemon": False, "reads": True, "projection": False}
+    assert native_scopes["reads"] is native_scopes["projection"]
 
 
 def test_desktop_bootstrap_scope_entry_failure_exits_two(
@@ -70,3 +82,25 @@ def test_desktop_bootstrap_scope_entry_failure_exits_two(
 
     assert desktop_bootstrap.run_desktop_bootstrap_cli(output_stream=io.StringIO()) == 2
     assert "Error: Timed out waiting for Guard storage access" in capsys.readouterr().err
+
+
+def test_background_native_scope_snapshots_do_not_mutate_caller_caches() -> None:
+    status = NativeRuntimeStatus(mode="auto", available=False, compatible=False, reason="fixture")
+    key = ("auto", ("fixture",))
+    candidates = (Path("fixture"),)
+    with native_status_request_scope() as parent:
+        parent[key] = status
+        assert scoped_candidates(("auto", None), lambda: candidates) == candidates
+        context = isolated_native_status_request_context()
+
+        def discover() -> None:
+            with native_status_request_scope() as child:
+                assert child is not parent
+                assert child[key] is status
+                child.clear()
+                assert scoped_candidates(("auto", None), tuple) == candidates
+                assert scoped_candidates(("force", None), lambda: (Path("child"),)) == (Path("child"),)
+
+        context.run(discover)
+        assert parent == {key: status}
+        assert scoped_candidates(("force", None), lambda: (Path("parent"),)) == (Path("parent"),)

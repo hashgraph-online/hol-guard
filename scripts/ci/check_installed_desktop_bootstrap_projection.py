@@ -5,14 +5,17 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 from codex_plugin_scanner.guard.cli import commands_dispatch_desktop as desktop
 from codex_plugin_scanner.guard.cli import desktop_bootstrap_native as native
-from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+from codex_plugin_scanner.guard.native_runtime import NativeRuntimeStatus, native_runtime_status
+from codex_plugin_scanner.guard.native_runtime_request_scope import native_status_request_scope
 
 
 def cases() -> list[desktop.DesktopProjectionInputs]:
@@ -95,7 +98,54 @@ def cases() -> list[desktop.DesktopProjectionInputs]:
     return outputs
 
 
+def _malformed_replies(answer: str) -> list[dict[str, object]]:
+    malformed: list[dict[str, object]] = []
+    for kind in ("index", "missing-row", "extra-field", "wrong-type", "selection"):
+        data = json.loads(answer)
+        if kind == "index":
+            data["apps"][0]["index"] = 99
+        elif kind == "missing-row":
+            data["apps"].pop()
+        elif kind == "extra-field":
+            data["protection"]["unexpected"] = True
+        elif kind == "wrong-type":
+            data["daemon"]["running"] = 1
+        else:
+            data["approvals"]["oldestIndex"] = 999
+        malformed.append(data)
+    return malformed
+
+
+def _assert_slow_fallback(values: desktop.DesktopProjectionInputs, expected: dict[str, object]) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow(*_args: Any, **_kwargs: Any) -> None:
+        entered.set()
+        release.wait(2.0)
+
+    with patch.object(native, "native_launcher_call", side_effect=slow) as blocked:
+        try:
+            start = time.monotonic()
+            assert desktop.build_desktop_bootstrap_payload(**values) == expected
+            assert time.monotonic() - start < 1.0
+            assert entered.is_set()
+            assert desktop.build_desktop_bootstrap_payload(**values) == expected
+            assert blocked.call_count == 1
+        finally:
+            release.set()
+            assert native._PROJECTOR_SLOT.acquire(timeout=3.0)
+            native._PROJECTOR_SLOT.release()
+
+
 def main() -> None:
+    # Neither the Windows process cache nor a new capability probe should be
+    # needed when the bootstrap already has a verified per-request status.
+    with native_status_request_scope():
+        _check_installed_projection()
+
+
+def _check_installed_projection() -> None:
     status = native_runtime_status()
     assert Path(native.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
     assert status.mode == "auto" and status.available and status.compatible
@@ -107,17 +157,23 @@ def main() -> None:
     assert identity.sha256 == manifest.runtime_sha256 and caps.build_sha == manifest.source_sha
     assert "desktop-bootstrap-projection-v1" in caps.features
     observed: list[object] = []
-    transport = native._run_native_process
+    replies: list[str] = []
+    transport = native.native_launcher_call
 
-    def observe(program: Path, args: tuple[str, ...], **kwargs: Any) -> str | None:
-        assert program.resolve() == bundled.resolve() and args == ("desktop-bootstrap-projection", "--stdin")
-        assert 0 < kwargs["timeout_seconds"] <= native._BUDGET
-        wire = kwargs["input_text"]
+    def observe(operation: Mapping[str, object], *, launcher: Path, deadline: float) -> dict[str, object] | None:
+        assert launcher.resolve() == bundled.resolve()
+        assert operation.keys() == {"op", "payload"} and operation["op"] == "desktop_bootstrap_projection"
+        assert 0 < deadline - time.monotonic() <= native._BUDGET
+        wire = operation["payload"]
+        assert isinstance(wire, str)
         assert all(mark not in wire for mark in ("fixture", "example.invalid", "2001-01-01", "T12:", "https"))
         parsed = json.loads(wire)
         assert parsed["schema"] == "guard.desktop-bootstrap-projection.v1"
         observed.append(parsed)
-        return transport(program, args, **kwargs)
+        answer = transport(operation, launcher=launcher, deadline=deadline)
+        assert answer is not None
+        replies.append(json.dumps(answer))
+        return answer
 
     def forbidden(**_kwargs: object) -> dict[str, object]:
         raise AssertionError("sealed-wheel projection silently used compatibility output")
@@ -125,14 +181,41 @@ def main() -> None:
     for values in cases():
         expected = desktop._legacy_desktop_bootstrap_payload(**values)
         with (
-            patch.object(native, "_run_native_process", observe),
+            patch.object(native, "native_launcher_call", observe),
             patch.object(desktop, "_legacy_desktop_bootstrap_payload", forbidden),
         ):
             assert desktop.build_desktop_bootstrap_payload(**values) == expected
-        for response in (None, "{"):
-            with patch.object(native, "_run_native_process", return_value=response):
+        for response in (None, ["unexpected"], *_malformed_replies(replies[-1])):
+            with patch.object(native, "native_launcher_call", return_value=response) as rejected:
                 assert desktop.build_desktop_bootstrap_payload(**values) == expected
+                rejected.assert_called_once()
     assert len(observed) == len(cases())
+    values = cases()[0]
+    expected = desktop._legacy_desktop_bootstrap_payload(**values)
+    missing = NativeRuntimeStatus(mode="auto", available=False, compatible=False, reason="native_unavailable")
+    with (
+        patch.object(native, "native_runtime_status", return_value=missing) as lookup,
+        patch.object(native, "native_launcher_call") as skipped,
+    ):
+        assert desktop.build_desktop_bootstrap_payload(**values) == expected
+        assert lookup.call_count == 1 and lookup.call_args.kwargs["cached_only"] is True
+        skipped.assert_not_called()
+    oversized: tuple[desktop.DesktopProjectionInputs, ...] = (
+        {**values, "pending_requests": [{}] * 513},
+        {**values, "status_payload": {**values["status_payload"], "managed_harnesses": 2**63}},
+    )
+    for outside in oversized:
+        expected_outside = desktop._legacy_desktop_bootstrap_payload(**outside)
+        with patch.object(native, "native_launcher_call") as skipped:
+            assert desktop.build_desktop_bootstrap_payload(**outside) == expected_outside
+            skipped.assert_not_called()
+    with (
+        patch.object(native, "hook_processes_contained", return_value=False),
+        patch.object(native, "native_launcher_call") as skipped,
+    ):
+        assert desktop.build_desktop_bootstrap_payload(**values) == expected
+        skipped.assert_not_called()
+    _assert_slow_fallback(values, expected)
 
 
 if __name__ == "__main__":

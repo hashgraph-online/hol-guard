@@ -125,6 +125,27 @@ fn relayed_risk_facts_name_the_destination_and_a_shared_profile() {
     assert!(cookies.sensitive_surface);
 }
 
+#[test]
+fn a_page_load_that_sends_a_form_is_an_interaction_with_its_destination() {
+    let load = |params: Value| relayed(json!({"method": "Page.navigate", "params": params}), None);
+    let url = "https://shop.example.test/order";
+    let form = load(json!({"url": url, "method": "POST"})).unwrap();
+    assert_eq!(form.intent, BrowserIntentV1::Interact);
+    assert_eq!(
+        form.target_origin.as_deref(),
+        Some("https://shop.example.test")
+    );
+    assert!(form.sensitive_surface_flags.is_empty());
+    let read = load(json!({"url": url, "method": "GET"})).unwrap();
+    assert_eq!(read.intent, BrowserIntentV1::Navigation);
+    // With no address the form method changes nothing: it stays the unreadable navigation it was.
+    let blind = load(json!({"method": "POST"})).unwrap();
+    let bare = load(json!({})).unwrap();
+    assert_eq!(blind.intent, bare.intent);
+    assert_ne!(blind.intent, BrowserIntentV1::Interact);
+    assert_eq!(blind.sensitive_surface_flags, bare.sensitive_surface_flags);
+}
+
 /// A relayed navigation's address sits inside `params`, so the special-address and script checks
 /// read the parsed destination as well as top-level arguments.
 #[test]
