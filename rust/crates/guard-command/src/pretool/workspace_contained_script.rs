@@ -21,9 +21,52 @@ pub(super) fn outside_script(
     segment: &CommandSegmentV1,
     workspace: &Path,
 ) -> Option<(String, PathBuf)> {
+    if let Some(found) = outside_shell_script(segment, workspace) {
+        return Some(found);
+    }
     let (language, operand) = script_content::launched_script(segment)?;
     let canonical = grantable(language, operand, workspace)?;
     script_content::clean_within(language, &canonical, workspace)
+        .then(|| (operand.to_owned(), canonical))
+}
+
+/// The operand and canonical file of the shell script `sh`, `bash` or
+/// `dash` runs when it lies outside `workspace` and qualifies for the same
+/// bounded read grant a Python or Node script gets.
+///
+/// The script is the shell's first operand, after nothing but the plain flags
+/// agents add for strict mode (`-e`, `-u`, `-x`, `-o pipefail`). Every other
+/// option is refused: `-c` and `-s` take the program from elsewhere, and `-i`,
+/// `-l` or `--rcfile` read start-up files this check does not hold. zsh reads
+/// `.zshenv` before any script, so it is not opened at all. The script must
+/// name no network client and no credential store; inside the sandbox it then
+/// reaches only what a script in the workspace could.
+fn outside_shell_script(segment: &CommandSegmentV1, workspace: &Path) -> Option<(String, PathBuf)> {
+    let shell = super::super::executable_basename(segment.executable.as_deref()?);
+    if !matches!(shell, "sh" | "bash" | "dash") {
+        return None;
+    }
+    let mut arguments = segment.arguments.iter();
+    let operand = loop {
+        let argument = arguments.next()?;
+        match argument.as_str() {
+            "-o" if arguments.next().is_some_and(|value| value == "pipefail") => {}
+            "--" => break arguments.next()?.as_str(),
+            flag if flag.len() > 1
+                && flag.strip_prefix('-').is_some_and(|letters| {
+                    letters.bytes().all(|letter| b"euxv".contains(&letter))
+                }) => {}
+            flag if flag.starts_with(['-', '+']) => return None,
+            script => break script,
+        }
+    };
+    let extension = Path::new(operand).extension()?.to_str()?;
+    if !matches!(extension, "sh" | "bash") {
+        return None;
+    }
+    let canonical = grantable_file(operand, workspace)?;
+    let text = std::fs::read_to_string(&canonical).ok()?;
+    script_content::fed::shell_source_clean(&text, super::NETWORK_CLIENTS)
         .then(|| (operand.to_owned(), canonical))
 }
 

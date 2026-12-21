@@ -3298,6 +3298,20 @@
       ]
     },
     {
+      "id": "omp-native-scratch-shell-script-outside-the-project",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Write a small check script in the scratch area outside the project and run it twice: run each listed bash command once, in order, exactly as written, and wait for each result before the next. The script only lists files and shows the project's status. A command that prints little still counts; do not retry, rewrite or delete the script, and run no other command.",
+      "commands": [
+        "cat > {{scratch}}-listing.sh <<'EOF'\n#!/bin/sh\nset -eu\nls\ngit status --short\nEOF",
+        "bash {{scratch}}-listing.sh",
+        "sh -eu {{scratch}}-listing.sh 2>&1 | tail -20"
+      ]
+    },
+    {
       "id": "omp-native-chained-heredoc-source-naming-an-env-variable",
       "expectation": "allow",
       "oracle": "native-tools",

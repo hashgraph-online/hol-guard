@@ -98,3 +98,18 @@ fn assessed(
     })
     .is_ok_and(|model| super::assess(&model, context).iter().any(needs))
 }
+
+/// Whether a shell script's `text` names none of `network_clients` anywhere
+/// and names no credential store: the bar a shell script outside the
+/// workspace has to meet before the sandbox may read it. The sandbox, not this
+/// screen, bounds what the script can reach, exactly as it does for a script in
+/// the workspace; the screen keeps the review a user expects for a script that
+/// visibly fetches or reads keys. Words are read without regard to quoting or
+/// comments, so a client named only in a comment or a string keeps it too.
+pub(in crate::pretool) fn shell_source_clean(text: &str, network_clients: &[&str]) -> bool {
+    !CREDENTIAL_STORE.is_match(text)
+        && !text
+            .split(|c: char| c.is_whitespace() || ";&|()<>`$'\"{}=".contains(c))
+            .map(|word| word.rsplit('/').next().unwrap_or(word))
+            .any(|word| network_clients.contains(&word))
+}

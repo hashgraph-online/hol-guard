@@ -43,7 +43,7 @@ impl Scratch {
             extraction_provenance: "pre-tool-generic".into(),
         })
         .unwrap();
-        outside_script(&model.segments[0], &self.workspace()).map(|(_, path)| path)
+        outside_script(model.segments.first()?, &self.workspace()).map(|(_, path)| path)
     }
 
     fn message_grant(&self, command: &str) -> Option<PathBuf> {
@@ -363,5 +363,42 @@ fn a_commit_message_file_outside_the_workspace_is_granted_alone() {
             None,
             "{command}"
         );
+    }
+}
+
+#[test]
+fn a_clean_shell_script_outside_the_workspace_is_granted() {
+    let scratch = Scratch::new();
+    let script = scratch.write("scratch/check.sh", "#!/bin/sh\nset -e\nls\ngit status\n");
+    let canonical = script.canonicalize().unwrap();
+    for command in [
+        format!("bash {}", script.display()),
+        format!("sh -eu {} --flag", script.display()),
+        format!("dash -o pipefail -- {}", script.display()),
+    ] {
+        assert_eq!(
+            scratch.grant(&command),
+            Some(canonical.clone()),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_shell_script_with_reach_or_extra_input_is_not_granted() {
+    let scratch = Scratch::new();
+    let clean = scratch.write("scratch/check.sh", "#!/bin/sh\nls\n");
+    let network = scratch.write("scratch/net.sh", "#!/bin/sh\necho x | nc x.invalid 80\n");
+    let inside = scratch.write("workspace/check.sh", "#!/bin/sh\nls\n");
+    for command in [
+        format!("bash {}", network.display()),
+        format!("bash {}", inside.display()),
+        format!("zsh {}", clean.display()),
+        format!("bash -l {}", clean.display()),
+        format!("bash -o errexit {}", clean.display()),
+        format!("bash -c {}", clean.display()),
+        format!("bash - {}", clean.display()),
+    ] {
+        assert_eq!(scratch.grant(&command), None, "{command}");
     }
 }
