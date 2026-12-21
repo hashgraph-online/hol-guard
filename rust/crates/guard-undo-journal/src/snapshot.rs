@@ -209,8 +209,9 @@ impl Snapshot {
     /// the run changed. `None` when it changed nothing. Settling never holds:
     /// the run has already happened, so an entry this walk cannot judge is
     /// kept. When settling fails, the full snapshot stays published. A walk
-    /// that could not read the whole root keeps the record provisional: what
-    /// it could not judge is still restorable, but not known to be changed.
+    /// that could not read the whole root keeps its record provisional,
+    /// including an empty record when every captured entry was judged
+    /// unchanged. An unobserved new path cannot be restored as absent.
     pub fn settle(self) -> Result<Option<String>> {
         let (now, complete) = self.current();
         self.settle_against(now, complete)
@@ -256,22 +257,14 @@ impl Snapshot {
         for path in created {
             self.writer.keep(path, Prior::Absent);
         }
-        if !complete && self.writer.entries().is_empty() {
-            // No changed entry was proved, but neither was a complete walk.
-            // Keep the provisional record publish wrote, including its blobs.
-            // A later restore can still use the full snapshot.
-            return Ok(Some(self.writer.call().to_owned()));
-        }
         let Snapshot { writer, .. } = self;
         let gate = writer.restore_gate()?;
         let call = writer.commit()?;
         if call.is_some() {
-            // Only once the trimmed record is in place, and no restore that
-            // planned from the full snapshot is still applying it: until then
-            // that snapshot names these copies.
-            for blob in drop_blobs {
-                let _ = std::fs::remove_file(blob);
-            }
+            // No restore that planned from the full snapshot is still
+            // applying it. Also make the replacement record durable before
+            // removing blobs that the old record would need after a crash.
+            remove_trimmed_blobs(&drop_blobs, |dir| std::fs::File::open(dir)?.sync_all());
         }
         drop(gate);
         Ok(call)
@@ -366,6 +359,28 @@ fn walk(
         }
     }
     Ok(())
+}
+
+/// The old record may survive a failed directory sync after a rename. Keep
+/// the old copies in that case; expiry can reclaim them with the call. The
+/// record's atomic logical replacement has already succeeded.
+fn remove_trimmed_blobs(
+    blobs: &[PathBuf],
+    sync_record_dir: impl FnOnce(&Path) -> std::io::Result<()>,
+) {
+    let Some(dir) = blobs
+        .first()
+        .and_then(|blob| blob.parent())
+        .and_then(Path::parent)
+    else {
+        return;
+    };
+    if sync_record_dir(dir).is_err() {
+        return;
+    }
+    for blob in blobs {
+        let _ = std::fs::remove_file(blob);
+    }
 }
 
 #[cfg(test)]

@@ -325,24 +325,37 @@ fn a_settling_walk_that_reads_the_whole_root_settles_the_record() {
 }
 
 #[test]
-fn an_incomplete_empty_settle_keeps_the_full_published_snapshot_and_blobs() {
+fn an_incomplete_empty_settle_keeps_only_provisional_status_without_later_edit_reversion() {
     let home = tempfile::tempdir().unwrap();
     let root = workspace();
     let journal = Journal::open(home.path()).unwrap();
     let writer = journal.begin("session", root.path(), Origin::Run).unwrap();
     let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
     let call = snapshot.call().to_owned();
+    let (digest, full) = journal.find_call(&call).unwrap().unwrap();
+    let blobs: Vec<_> = full
+        .entries
+        .iter()
+        .filter_map(|entry| match &entry.prior {
+            Prior::File { blob, .. } => journal.blob(&digest, &call, blob),
+            _ => None,
+        })
+        .collect();
+    assert!(!blobs.is_empty());
+    assert!(blobs.iter().all(|blob| blob.exists()));
     let (now, complete) = snapshot.current();
     assert!(complete);
-    // Every earlier entry was observed unchanged, but a traversal could not
-    // prove that the rest of the root was completely read.
+    // Every captured entry was observed unchanged, but a traversal could not
+    // prove the absence of new paths in a region it did not completely read.
+    fs::write(root.path().join("unknown-new-file"), "unknown").unwrap();
     assert_eq!(
         snapshot.settle_against(now, false).unwrap(),
         Some(call.clone())
     );
     let (_, record) = journal.find_call(&call).unwrap().unwrap();
     assert!(record.provisional);
-    assert!(!record.entries.is_empty());
+    assert!(record.entries.is_empty());
+    assert!(blobs.iter().all(|blob| !blob.exists()));
     fs::write(root.path().join("README.md"), "later edit").unwrap();
     let restored = crate::restore::restore(
         &journal,
@@ -350,9 +363,34 @@ fn an_incomplete_empty_settle_keeps_the_full_published_snapshot_and_blobs() {
         Budget::default(),
     )
     .unwrap();
+    assert_eq!(restored.paths, 0);
     assert_eq!(restored.skipped, 0);
+    assert!(restored.undo.is_none());
     assert_eq!(
         fs::read_to_string(root.path().join("README.md")).unwrap(),
-        "readme\n"
+        "later edit"
     );
+    assert_eq!(
+        fs::read_to_string(root.path().join("unknown-new-file")).unwrap(),
+        "unknown"
+    );
+}
+
+#[test]
+fn trimmed_blobs_survive_record_directory_sync_failure() {
+    let home = tempfile::tempdir().unwrap();
+    let call = home.path().join("call");
+    let blob = call.join("blobs/kept");
+    fs::create_dir_all(blob.parent().unwrap()).unwrap();
+    fs::write(&blob, "old bytes").unwrap();
+    super::remove_trimmed_blobs(std::slice::from_ref(&blob), |dir| {
+        assert_eq!(dir, call);
+        Err(std::io::Error::other("injected directory sync failure"))
+    });
+    assert_eq!(fs::read_to_string(&blob).unwrap(), "old bytes");
+    super::remove_trimmed_blobs(std::slice::from_ref(&blob), |dir| {
+        assert_eq!(dir, call);
+        fs::File::open(dir)?.sync_all()
+    });
+    assert!(!blob.exists());
 }

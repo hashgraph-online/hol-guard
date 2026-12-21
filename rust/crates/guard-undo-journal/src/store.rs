@@ -277,17 +277,14 @@ impl CallWriter {
         Ok(())
     }
 
-    /// Writes the record and publishes the call. A call that kept nothing
-    /// leaves nothing behind and returns `None`. A published call that fails
-    /// here keeps the record [`CallWriter::publish`] wrote.
+    /// Writes the record and publishes the call. A complete call that kept
+    /// nothing leaves nothing behind and returns `None`. A published but
+    /// provisional call can keep an empty record: the unfinished walk
+    /// cannot claim that the run changed nothing. A published call that
+    /// fails here keeps the record [`CallWriter::publish`] wrote.
     pub fn commit(mut self) -> Result<Option<String>> {
-        if self.record.entries.is_empty() {
+        if self.record.entries.is_empty() && !(self.published && self.record.provisional) {
             if self.published {
-                if self.record.provisional {
-                    return Err(JournalError::Unavailable(
-                        "cannot retire a provisional snapshot",
-                    ));
-                }
                 self.committed = true;
                 // A complete, empty snapshot changed nothing. Its atomic
                 // retirement is the logical commit; deferred cleanup cannot
