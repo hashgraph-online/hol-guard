@@ -310,7 +310,7 @@ fn clone_file(_source: &File, _target: &Path) -> bool {
 /// Whether a copy from `root` into the journal shares storage: same volume,
 /// and a volume that clones (APFS).
 #[cfg(target_os = "macos")]
-fn clones_between(root: &Path, journal: &Path) -> bool {
+pub(crate) fn clones_between(root: &Path, journal: &Path) -> bool {
     let same = match (std::fs::metadata(root), std::fs::metadata(journal)) {
         (Ok(a), Ok(b)) => {
             use std::os::unix::fs::MetadataExt;
@@ -322,7 +322,7 @@ fn clones_between(root: &Path, journal: &Path) -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn clones_between(_root: &Path, _journal: &Path) -> bool {
+pub(crate) fn clones_between(_root: &Path, _journal: &Path) -> bool {
     false
 }
 

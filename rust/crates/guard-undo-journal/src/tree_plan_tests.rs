@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::time::Duration;
 
+use crate::capture::clones_between;
 use crate::record::{decode, Origin, Prior};
 use crate::restore::{restore, Selection};
 use crate::snapshot::Snapshot;
@@ -34,6 +35,11 @@ fn workspace() -> tempfile::TempDir {
     root
 }
 
+/// Whether captures from `root` into the journal under `home` clone trees.
+fn clones(root: &tempfile::TempDir, home: &tempfile::TempDir) -> bool {
+    clones_between(root.path(), home.path())
+}
+
 fn restore_call(journal: &Journal, call: String) {
     restore(journal, &Selection::Call(call), Budget::default()).unwrap();
 }
@@ -47,7 +53,7 @@ fn a_workspace_with_nothing_left_out_is_cloned_as_one_tree() {
     let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
     let kept = blobs(&journal, snapshot.call());
     assert_eq!(kept.len(), 3, "{kept:?}");
-    if cfg!(target_os = "macos") {
+    if clones(&root, &home) {
         let trees: Vec<Option<&str>> = kept.values().map(|blob| tree_of(blob)).collect();
         assert!(
             trees.iter().all(|tree| *tree == trees[0] && tree.is_some()),
@@ -83,7 +89,7 @@ fn a_directory_holding_a_left_out_cache_keeps_its_own_files_one_by_one() {
     );
     // The root holds the cache, so its own file is kept by itself.
     assert_eq!(tree_of(&kept["README.md"]), None, "{kept:?}");
-    if cfg!(target_os = "macos") {
+    if clones(&root, &home) {
         let src = tree_of(&kept["src/lib.rs"]);
         assert!(src.is_some(), "{kept:?}");
         assert_eq!(tree_of(&kept["src/nested/mod.rs"]), src, "{kept:?}");
@@ -126,11 +132,11 @@ fn a_tree_no_kept_file_names_is_removed_when_the_run_settles() {
 /// approve it.
 #[test]
 fn a_workspace_of_thousands_of_files_fits_a_short_time_budget() {
-    if !cfg!(target_os = "macos") {
-        return;
-    }
     let home = tempfile::tempdir().unwrap();
     let root = workspace();
+    if !clones(&root, &home) {
+        return;
+    }
     for dir in 0..24 {
         let dir = root.path().join(format!("pkg/d{dir}"));
         fs::create_dir_all(&dir).unwrap();
@@ -189,11 +195,11 @@ fn a_cache_in_a_second_package_is_not_cloned_with_it() {
 /// A tree that stays because one of its files changed keeps only that file.
 #[test]
 fn a_kept_tree_keeps_only_the_files_the_record_names() {
-    if !cfg!(target_os = "macos") {
-        return;
-    }
     let home = tempfile::tempdir().unwrap();
     let root = workspace();
+    if !clones(&root, &home) {
+        return;
+    }
     let journal = Journal::open(home.path()).unwrap();
     let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
     let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
@@ -230,4 +236,55 @@ fn walk_names(dir: &std::path::Path) -> Vec<String> {
         }
     }
     names
+}
+
+/// A clone keeps a read-only directory read-only, and the journal could not
+/// remove its files, so it is kept one file at a time.
+#[test]
+fn a_read_only_directory_is_kept_file_by_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let locked = root.path().join("locked");
+    fs::create_dir(&locked).unwrap();
+    fs::write(locked.join("frozen.txt"), "frozen\n").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default());
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    let snapshot = snapshot.unwrap();
+    let kept = blobs(&journal, snapshot.call());
+    assert_eq!(tree_of(&kept["locked/frozen.txt"]), None, "{kept:?}");
+    if clones(&root, &home) {
+        assert!(tree_of(&kept["src/lib.rs"]).is_some(), "{kept:?}");
+    }
+}
+
+/// A directory with no file under it is not cloned: no kept file would name
+/// that tree, so nothing would remove it.
+#[test]
+fn a_directory_without_files_is_not_cloned() {
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    fs::create_dir_all(root.path().join("empty/inner")).unwrap();
+    fs::create_dir_all(root.path().join("node_modules/dep")).unwrap();
+    fs::write(root.path().join("node_modules/dep/index.js"), "x").unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
+    let kept = blobs(&journal, snapshot.call());
+    let named: std::collections::BTreeSet<&str> =
+        kept.values().filter_map(|blob| tree_of(blob)).collect();
+    let (digest, _) = journal.find_call(snapshot.call()).unwrap().unwrap();
+    let kept_blobs = journal
+        .sessions_dir()
+        .join(digest)
+        .join(snapshot.call())
+        .join("blobs");
+    let on_disk = fs::read_dir(kept_blobs)
+        .unwrap()
+        .filter(|entry| entry.as_ref().unwrap().file_type().unwrap().is_dir())
+        .count();
+    assert_eq!(on_disk, named.len(), "{kept:?}");
 }

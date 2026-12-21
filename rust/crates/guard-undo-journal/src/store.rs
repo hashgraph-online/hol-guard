@@ -374,6 +374,9 @@ impl CallWriter {
             if self.published {
                 self.committed = true;
                 self.discard_dir(&self.done);
+                if self.done.exists() {
+                    return Err(JournalError::Unavailable("cannot remove a call record"));
+                }
             }
             return Ok(None);
         }

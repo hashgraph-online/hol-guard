@@ -35,6 +35,9 @@ pub(crate) struct Plan {
     dirs: Vec<(Vec<u8>, u64)>,
     /// Directories that are not clean.
     dirty: HashSet<Vec<u8>>,
+    /// Directories with a regular file somewhere under them. Only these are
+    /// cloned: a tree no kept file names would never be removed.
+    holds_files: HashSet<Vec<u8>>,
 }
 
 /// Each directory above `path`, the root (the empty path) included.
@@ -56,11 +59,17 @@ impl Plan {
     }
 
     pub(crate) fn file(&mut self, path: &[u8], mode: u32, len: u64) {
+        mark_up(&mut self.holds_files, path);
         self.entries
             .push((path.to_vec(), Entry::File { mode, len }));
     }
 
     pub(crate) fn dir(&mut self, path: &[u8], ino: u64, prior: Prior) {
+        // A clone keeps the directory's mode, and the journal could not
+        // remove what it holds: such a directory's files are kept one by one.
+        if matches!(prior, Prior::Dir { mode } if mode & 0o700 != 0o700) {
+            self.partial(path);
+        }
         self.dirs.push((path.to_vec(), ino));
         self.entries.push((path.to_vec(), Entry::Ready(prior)));
     }
@@ -71,14 +80,7 @@ impl Plan {
 
     /// `path` is left out of the snapshot: no directory above it is clean.
     pub(crate) fn left_out(&mut self, path: &[u8]) {
-        let above: Vec<&[u8]> = ancestors(path).collect();
-        // Nearest first: a directory already marked had its own ancestors
-        // marked with it, so the walk up can stop there.
-        for dir in above.into_iter().rev() {
-            if !self.dirty.insert(dir.to_vec()) {
-                break;
-            }
-        }
+        mark_up(&mut self.dirty, path);
     }
 
     /// The directory `dir` holds entries the snapshot leaves out.
@@ -122,7 +124,7 @@ impl Plan {
     ) -> Result<HashMap<Vec<u8>, String>> {
         let mut cloned = HashMap::new();
         for (dir, ino) in &self.dirs {
-            if self.dirty.contains(dir) {
+            if self.dirty.contains(dir) || !self.holds_files.contains(dir) {
                 continue;
             }
             let top = dir.is_empty()
@@ -145,6 +147,17 @@ impl Plan {
         }
         capture.check_time()?;
         Ok(cloned)
+    }
+}
+
+/// Adds each directory above `path` to `marked`, nearest first: one already
+/// there had its own ancestors added with it, so the walk up stops there.
+fn mark_up(marked: &mut HashSet<Vec<u8>>, path: &[u8]) {
+    let above: Vec<&[u8]> = ancestors(path).collect();
+    for dir in above.into_iter().rev() {
+        if !marked.insert(dir.to_vec()) {
+            break;
+        }
     }
 }
 
