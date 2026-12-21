@@ -260,7 +260,12 @@ pub(super) fn run(options: &Options) -> Outcome<i32> {
         request["trust_dir"] = Value::String(path_text(&trust)?);
     }
     // The harness gets the proxy variables only when the relay is bound.
-    let environment = environment(&PASSED, route.map(|(egress, _)| egress), &trust)?;
+    let passed: Vec<&str> = PASSED
+        .iter()
+        .copied()
+        .chain(options.pass_env.iter().map(String::as_str))
+        .collect();
+    let environment = environment(&passed, route.map(|(egress, _)| egress), &trust)?;
     let mut write_denials = Vec::new();
     if let Some(inside) = guard_command::contained_entry::guard_home_within(&workspace, &guard_home)
     {

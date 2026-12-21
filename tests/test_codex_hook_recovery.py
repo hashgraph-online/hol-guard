@@ -9,12 +9,12 @@ from pathlib import Path
 
 import pytest
 
+from ci.gauntlet.local_authority_fixture import sign_local_authority_payload
 from codex_plugin_scanner.guard import codex_hook_recovery
 from codex_plugin_scanner.guard.codex_harness_client import codex_native_hook_state
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from codex_plugin_scanner.guard.codex_hook_recovery import recover_hook_publication
 from codex_plugin_scanner.guard.harness_context import HarnessContext
-from ci.gauntlet.local_authority_fixture import sign_local_authority_payload
 from codex_plugin_scanner.guard.native_owned import codex_install_transaction
 from tests import codex_publication_steps
 from tests import harness_ops_support as harness_support

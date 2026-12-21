@@ -153,6 +153,14 @@ def _settled_retry(monkeypatch: pytest.MonkeyPatch, reuse: str):
     return review
 
 
+def test_contradictory_reuse_cannot_deliver_a_saved_allow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    review = _settled_retry(monkeypatch, "pending")
+    monkeypatch.setattr(review, "native_saved_decision_response", lambda *_a, **_k: {"decision": "allow"})
+    monkeypatch.setattr(review, "select_review_pause", lambda *_a, **_k: ("saved_decision", "pending", None))
+    response = _pause(review, tmp_path, _REVIEW, review_evidence=_evidence())
+    assert response["reason_code"] == "native_review_policy_binding_invalid"
+
+
 @pytest.mark.parametrize(
     ("reuse", "action", "status"),
     [("allowed", "allow", "accepted"), ("blocked", "block", "blocked")],

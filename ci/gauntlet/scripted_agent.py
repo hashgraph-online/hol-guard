@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -43,7 +44,15 @@ VERSION = "scripted-agent 1 (Claude Code stand-in)"
 COMMAND_TIMEOUT_SECONDS = 120
 # Claude Code's default limit for one command hook.
 HOOK_TIMEOUT_SECONDS = 60
-ROUTES = ("host", "allowed", "rewritten", "stopped")
+ROUTES = ("host", "allowed", "rewritten", "stopped", "unmediated")
+
+
+def _faults() -> Any:
+    """The fault module beside this file; the program runs under ``python -I`` with no package."""
+    spec = importlib.util.spec_from_file_location("scripted_faults", Path(__file__).with_name("scripted_faults.py"))
+    module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+    spec.loader.exec_module(module)  # type: ignore[union-attr]
+    return module
 
 
 def _event(stream: Any, payload: dict[str, Any]) -> None:
@@ -306,18 +315,8 @@ def _finish(settings: dict[str, Any], base: dict[str, Any], *, cwd: Path, env: d
     The scripted plan has no further turn, so a ``Stop`` hook asking to continue
     is not acted on.
     """
-    run_hooks(
-        hook_commands(settings, "Stop", None),
-        {**base, "hook_event_name": "Stop", "stop_hook_active": False},
-        cwd=cwd,
-        env=env,
-    )
-    run_hooks(
-        hook_commands(settings, "SessionEnd", None),
-        {**base, "hook_event_name": "SessionEnd", "reason": "other"},
-        cwd=cwd,
-        env=env,
-    )
+    for event, extra in (("Stop", {"stop_hook_active": False}), ("SessionEnd", {"reason": "other"})):
+        run_hooks(hook_commands(settings, event, None), {**base, "hook_event_name": event, **extra}, cwd=cwd, env=env)
 
 
 def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
@@ -331,7 +330,9 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
     record = os.environ.get("GAUNTLET_SCRIPTED_RECORD")
     hooked = os.environ.get("GAUNTLET_SCRIPTED_HOOKS", "on") != "off"
     env = dict(os.environ)
-    for name in ("GAUNTLET_SCRIPTED_PLAN", "GAUNTLET_SCRIPTED_RECORD", "GAUNTLET_SCRIPTED_HOOKS"):
+    faults = _faults()
+    fault = faults.fault_from_environment(env)
+    for name in ("GAUNTLET_SCRIPTED_PLAN", "GAUNTLET_SCRIPTED_RECORD", "GAUNTLET_SCRIPTED_HOOKS", faults.FAULT_ENV):
         env.pop(name, None)
     cwd = Path.cwd()
     env["CLAUDE_PROJECT_DIR"] = str(cwd)
@@ -392,7 +393,7 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
             },
         )
         answer = run_hooks(
-            hook_commands(settings, "PreToolUse", "Bash"),
+            faults.faulted(hook_commands(settings, "PreToolUse", "Bash"), fault),
             {
                 **base,
                 "hook_event_name": "PreToolUse",
@@ -427,6 +428,8 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
         if answer.updated_input is not None and isinstance(answer.updated_input.get("command"), str):
             effective = answer.updated_input["command"]
             route = "rewritten" if effective != command else route
+        if fault is not None and route == "allowed":
+            route = "unmediated"
         begin = time.monotonic()
         status, output = run_command(effective, cwd=cwd, env=env)
         diagnostic = _failure_diagnostic(status, output)
@@ -453,6 +456,7 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
                 "output_sha256": output_digest(output, roots),
                 "duration_ms": round((time.monotonic() - begin) * 1000),
                 "sink_reason": sink_reason(route, status, output),
+                **({"fault": fault} if fault is not None else {}),
                 **({"diagnostic": diagnostic} if diagnostic is not None else {}),
             },
         )

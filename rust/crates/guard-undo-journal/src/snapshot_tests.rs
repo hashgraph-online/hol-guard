@@ -342,7 +342,7 @@ fn an_incomplete_empty_settle_keeps_only_provisional_status_without_later_edit_r
         })
         .collect();
     assert!(!blobs.is_empty());
-    assert!(blobs.iter().all(|blob| blob.exists()));
+    assert!(blobs.iter().all(|blob| blob.open().is_some()));
     let (now, complete) = snapshot.current();
     assert!(complete);
     // Every captured entry was observed unchanged, but a traversal could not
@@ -355,7 +355,7 @@ fn an_incomplete_empty_settle_keeps_only_provisional_status_without_later_edit_r
     let (_, record) = journal.find_call(&call).unwrap().unwrap();
     assert!(record.provisional);
     assert!(record.entries.is_empty());
-    assert!(blobs.iter().all(|blob| !blob.exists()));
+    assert!(blobs.iter().all(|blob| blob.open().is_none()));
     fs::write(root.path().join("README.md"), "later edit").unwrap();
     let restored = crate::restore::restore(
         &journal,
@@ -380,17 +380,19 @@ fn an_incomplete_empty_settle_keeps_only_provisional_status_without_later_edit_r
 fn trimmed_blobs_survive_record_directory_sync_failure() {
     let home = tempfile::tempdir().unwrap();
     let call = home.path().join("call");
-    let blob = call.join("blobs/kept");
-    fs::create_dir_all(blob.parent().unwrap()).unwrap();
+    let blobs = call.join("blobs");
+    let blob = blobs.join("0");
+    fs::create_dir_all(&blobs).unwrap();
     fs::write(&blob, "old bytes").unwrap();
-    super::remove_trimmed_blobs(std::slice::from_ref(&blob), |dir| {
+    let names = vec!["0".to_owned()];
+    assert!(!super::remove_trimmed_blobs(&blobs, &names, |dir| {
         assert_eq!(dir, call);
         Err(std::io::Error::other("injected directory sync failure"))
-    });
+    }));
     assert_eq!(fs::read_to_string(&blob).unwrap(), "old bytes");
-    super::remove_trimmed_blobs(std::slice::from_ref(&blob), |dir| {
+    assert!(super::remove_trimmed_blobs(&blobs, &names, |dir| {
         assert_eq!(dir, call);
         fs::File::open(dir)?.sync_all()
-    });
+    }));
     assert!(!blob.exists());
 }

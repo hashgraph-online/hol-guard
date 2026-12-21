@@ -2014,9 +2014,9 @@
    "verdict": "windows-unsupported",
    "note": "Windows has no SIGTERM to wait for: a daemon is ended there by `TerminateProcess`, which no process can observe. Guard's own retirements still record `retirement_requested` before terminating, and a daemon that ends without a record is named by the next daemon as `unclean_exit_detected`, so the exit is still accounted for.",
    "file": "rust/crates/guard-runtime/src/daemon_edge_exit_records.rs",
-   "item": "pub(super) fn record_termination(_home: PathBuf)",
+   "item": "pub(super) fn record_termination(_home: PathBuf, _reads: Arc<NativeReads>)",
    "cfg": "not(unix)",
-   "body": "65b14e7d9154"
+   "body": "9df1d8b8d5fe"
   },
   {
    "verdict": "windows-equivalent",
@@ -2313,6 +2313,14 @@
    "item": "fn private(path: &Path) -> bool",
    "cfg": "not(unix)",
    "body": "359010a434f6"
+  },
+  {
+   "verdict": "other-platform",
+   "note": "Windows takes its own arm that opens with the reparse-point flag and checks the opened handle; this arm covers only platforms Guard does not ship for, and it reads nothing so no rule releases there.",
+   "file": "rust/crates/guard-runtime/src/guard_store_org_rules.rs",
+   "item": "fn open_regular(_path: &Path) -> Option<std::fs::File>",
+   "cfg": "not(any(unix, windows))",
+   "body": "90d12d04b404"
   },
   {
    "file": "rust/crates/guard-runtime/src/guard_store_write_cache.rs",

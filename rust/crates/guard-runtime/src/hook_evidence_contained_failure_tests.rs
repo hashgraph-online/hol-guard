@@ -41,8 +41,11 @@ fn diagnosis() -> Diagnosis {
         cause: Some("resident_ack_timeout".to_owned()),
         direct_defer: Some("payload_unsupported".to_owned()),
         authority_elapsed_ms: Some(8_412),
+        message_digest: Some(message_digest(SANDBOX_MESSAGE)),
     }
 }
+
+const SANDBOX_MESSAGE: &str = "The workspace sandbox directory is unavailable.";
 
 #[test]
 fn launcher_projects_the_failure_and_accepts_only_its_bound_receipt() {
@@ -165,6 +168,14 @@ fn a_diagnosis_carries_only_codes_and_a_bounded_time() {
             authority_elapsed_ms: Some(MAX_ELAPSED_MS + 1),
             ..Diagnosis::default()
         },
+        Diagnosis {
+            message_digest: Some("ABCDEF012345".to_owned()),
+            ..Diagnosis::default()
+        },
+        Diagnosis {
+            message_digest: Some("a/b/c/d/e/ff".to_owned()),
+            ..Diagnosis::default()
+        },
     ] {
         assert!(!bad.is_valid(), "{bad:?}");
     }
@@ -181,6 +192,12 @@ fn a_diagnosis_carries_only_codes_and_a_bounded_time() {
     assert_eq!(event["cause"], "resident_ack_timeout");
     assert_eq!(event["direct_defer"], "payload_unsupported");
     assert_eq!(event["authority_elapsed_ms"], 8_412);
+    // The digest names the site, not the text: twelve hex digits, the same
+    // for the same message and different for another.
+    let digest = event["message_digest"].as_str().unwrap();
+    assert_eq!(digest.len(), 12);
+    assert_eq!(digest, message_digest(SANDBOX_MESSAGE));
+    assert_ne!(digest, message_digest("Invalid workspace sandbox plan."));
     let plain = failure_event(
         "omp",
         "unauthorized",

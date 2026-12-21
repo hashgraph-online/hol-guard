@@ -72,3 +72,31 @@ def test_required_ledger_text_rejects_non_strings_and_blank_values(field, value)
         else "example: needs a summary and a fix line"
     )
     assert ledger_errors([entry], {"case"}, {"case"}) == [expected]
+
+
+FIVE_LOOSENED_STOPS = {
+    "session-lookup-type-function-definition": "shell-lookup-function-definition-protected",
+    "session-lookup-which-function-definition": "zsh-which-function-definition-review",
+    "session-lookup-command-v-alias-definition": "shell-lookup-alias-definition-protected",
+    "session-lookup-whence-alias-definition": "zsh-whence-alias-definition-review",
+    "brace-expanded-in-place-edit": "sed-bsd-empty-in-place-brace-extra-operand-protected",
+}
+
+
+def test_each_stop_contained_entry_loosened_has_its_own_closed_entry_with_a_neighbor_and_a_twin():
+    entries = {entry["id"]: entry for entry in load_ledger()}
+    scripted = {case.id: case for case in scripted_catalog()}
+    for name, original in FIVE_LOOSENED_STOPS.items():
+        entry = entries[name]
+        assert entry["status"] == "closed" and entry["kind"] == "loosened-stop", name
+        assert entry["box_held"] in {"yes", "no"}, name
+        assert original in entry["cases"], name
+        cases = [scripted[case] for case in entry["cases"]]
+        assert any(case.id.endswith("-quiet") and case.expectation == "allow" for case in cases), name
+    # Every protection case the entries name stays a stop Guard's own screen must raise.
+    for name in FIVE_LOOSENED_STOPS:
+        for case in entries[name]["cases"]:
+            if scripted[case].expectation == "block":
+                assert scripted[case].enforced_expectation == "unchanged", case
+    twins = {case for name in FIVE_LOOSENED_STOPS for case in entries[name]["cases"] if case.endswith("-twin-protected")}
+    assert len(twins) >= 5

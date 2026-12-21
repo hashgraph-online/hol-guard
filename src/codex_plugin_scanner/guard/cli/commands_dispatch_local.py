@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from .protect_approvals import _queue_local_protect_approvals, _suppress_package_shim_allow_output
 
 
+from ...models import RequiredScanEvidenceUnavailableError
 from ..approval_gate_nudge import approval_gate_posture
 from ..package_shim_status import PACKAGE_SHIM_STATUS_FD_ENV_VAR
 from . import protect_output as _protect_output
@@ -240,6 +241,9 @@ def _run_guard_scan_command(
             return 2
         try:
             payload = scan_release(Path(args.target), revision, Path(commit), args.cisco_mode)
+        except RequiredScanEvidenceUnavailableError:
+            # The shared dispatch renders the fixed scan-evidence error.
+            raise
         except (OSError, RuntimeError, ValueError):
             print("Cannot verify this source. Check the commit, clean text files and native runtime.", file=sys.stderr)
             return 2

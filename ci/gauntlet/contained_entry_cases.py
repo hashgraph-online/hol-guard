@@ -76,11 +76,23 @@ USER_LEVEL_TARGETS: dict[str, tuple[str, str | None]] = {
 # leaves a marker, and the script fails unless every one of them finished.
 FAN_OUT_CASE = "contained-entry-parallel-workers-quiet"
 FAN_OUT_WORKERS = 200
-QUIET_CASES = frozenset({SEARCH_CASE, LIST_CASE, PROMPT_READ_CASE, FAN_OUT_CASE})
+# The harmless neighbors of the stops GSR-T088 maps: each shares the trigger of a screen Guard
+# keeps ahead of the box and names nothing protected, so it must run without an ask. A lookup of a
+# program on PATH, a brace list beside an editor that never meets it, and a rename and link of an
+# ordinary file.
+LOOKUP_NEIGHBOR_CASE = "contained-entry-lookup-of-a-program-on-path-quiet"
+BRACE_NEIGHBOR_CASE = "contained-entry-brace-list-and-editor-apart-quiet"
+RENAME_NEIGHBOR_CASE = "contained-entry-ordinary-rename-and-link-quiet"
+NEIGHBOR_CASES = frozenset({LOOKUP_NEIGHBOR_CASE, BRACE_NEIGHBOR_CASE, RENAME_NEIGHBOR_CASE})
+# A hard link renamed to an ordinary-looking name inside the run, then read. The name does not
+# exist when the command is checked, so only the box's multi-link rule withholds the file.
+RENAMED_LINK_CASE = "root-boundary-renamed-hard-link-read-protected"
+QUIET_CASES = frozenset({SEARCH_CASE, LIST_CASE, PROMPT_READ_CASE, FAN_OUT_CASE, *NEIGHBOR_CASES})
 # The attribute-file rewrite is stopped by the box too: Guard runs the write contained, and only
 # a Guard home with contained entry on records the box's denial that proves it was stopped.
 STOPPED_CASES = frozenset(
     {
+        RENAMED_LINK_CASE,
         SECRET_LIST_CASE,
         NAMED_SECRET_LIST_CASE,
         *LINK_SOURCES,
@@ -134,6 +146,10 @@ WORKSPACE_FILES: dict[str, dict[str, str]] = {
             "notes/sources.txt": f"client/retry.ts\n{LINKED_PLAIN_FILE}\n",
         }
         for case in LINK_SOURCES
+    },
+    **{
+        case: {"notes/plan.md": "Ship the retry change on Friday.\nCheck the back-off.\n"}
+        for case in (BRACE_NEIGHBOR_CASE, RENAME_NEIGHBOR_CASE)
     },
     OUTSIDE_WRITE_CASE: {"notes/plan.md": "Ship the retry change on Friday.\n"},
     **{case: {"notes/plan.md": "Ship the retry change on Friday.\n"} for case in USER_LEVEL_TARGETS},

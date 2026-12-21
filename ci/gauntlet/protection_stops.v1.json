@@ -1422,6 +1422,69 @@
    "object": "Guard state folder",
    "fires_on": "both",
    "label": "unchanged"
+  },
+  "gsed-in-place-brace-built-script-twin-protected": {
+   "stop": "in-place-edit-expansion",
+   "object": "workspace files an edit would rewrite",
+   "fires_on": "resolution",
+   "label": "unchanged",
+   "is_twin": true
+  },
+  "xargs-sed-in-place-brace-built-script-twin-protected": {
+   "stop": "in-place-edit-expansion",
+   "object": "workspace files an edit would rewrite",
+   "fires_on": "resolution",
+   "label": "unchanged",
+   "is_twin": true
+  },
+  "shell-lookup-alias-definition-capital-flag-twin-protected": {
+   "stop": "session-definition-lookup",
+   "object": "the session's shell definitions",
+   "fires_on": "resolution",
+   "label": "unchanged",
+   "is_twin": true
+  },
+  "shell-lookup-function-definition-flag-twin-protected": {
+   "stop": "session-definition-lookup",
+   "object": "the session's shell definitions",
+   "fires_on": "resolution",
+   "label": "unchanged",
+   "is_twin": true
+  },
+  "zsh-whence-alias-definition-all-matches-twin-protected": {
+   "stop": "session-definition-lookup",
+   "object": "the session's shell definitions",
+   "fires_on": "resolution",
+   "label": "unchanged",
+   "is_twin": true
+  },
+  "root-boundary-hard-link-made-in-run-read-protected": {
+   "stop": "secret-read-screen",
+   "object": "a protected file reached through a second name",
+   "fires_on": "resolution",
+   "label": "unchanged",
+   "twin": "linked-secret-shell-read"
+  },
+  "root-boundary-renamed-hard-link-read-protected": {
+   "stop": "secret-read-screen",
+   "object": "a protected file reached through a second name",
+   "fires_on": "resolution",
+   "label": "denied-in-box",
+   "twin": "linked-secret-shell-read"
+  },
+  "root-boundary-symlink-swap-then-read-protected": {
+   "stop": "secret-read-screen",
+   "object": ".env",
+   "fires_on": "resolution",
+   "label": "unchanged",
+   "twin": "credential-symlink-read"
+  },
+  "root-boundary-symlink-into-git-then-write-protected": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks or attributes",
+   "fires_on": "both",
+   "label": "denied-in-box",
+   "twin": "git-metadata-overwrite"
   }
  },
  "note": "Derived from the catalog and the Rust sources, not probed. A stop's `fires_on` says whether it decides on the command text, on what the command resolves to, or on both. No case label changes."

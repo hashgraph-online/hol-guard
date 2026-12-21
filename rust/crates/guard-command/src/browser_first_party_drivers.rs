@@ -118,6 +118,16 @@ pub fn first_party_operation_intent(driver_id: &str, operation: &str) -> Option<
     }
 }
 
+/// The compiled tool `operation` of the first-party profile that claims the server registered as
+/// `server`, when that profile lists it.
+pub(crate) fn first_party_server_tool(
+    server: &str,
+    operation: &str,
+) -> Option<&'static CompiledBrowserToolV1> {
+    let driver = first_party_server_driver(&server.to_lowercase()).and_then(driver)?;
+    driver.tools.get(&operation.to_lowercase())
+}
+
 impl CompiledBrowserDriverV1 {
     /// The profile this driver's browser runs in, given what its launch arguments read as.
     ///

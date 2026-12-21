@@ -77,7 +77,9 @@ def main(wheel: Path) -> None:
         timeout_seconds=_TIMEOUT_SECONDS,
     )
     assert wrong_purpose is not None and wrong_purpose["status"] == "tampered"
-    print("Installed Guard omits the historical fixture transport; native integrity bytes and refusal remain unchanged.")
+    print(
+        "Installed Guard omits the historical fixture transport; native integrity bytes and refusal remain unchanged."
+    )
 
 
 if __name__ == "__main__":
