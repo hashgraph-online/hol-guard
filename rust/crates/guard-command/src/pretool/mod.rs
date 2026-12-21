@@ -550,6 +550,7 @@ pub(crate) fn fixed_command_floor(model: &CanonicalCommandV1) -> bool {
             .iter()
             .any(crate::command_compatibility::git_runs_configured_program)
         || rustfmt_writes::has_toolchain_selector(model)
+        || rustfmt_writes::has_mixed_rewrite(model)
         || reaches_guard(model)
         || ps::sensitive_exfiltration(model, sensitive_command, exfiltration_command)
         || model.segments.iter().any(selects_secret_outside_message)
@@ -1774,6 +1775,14 @@ fn evaluate_single_command(
             "review",
             rustfmt_writes::TOOLCHAIN_SELECTOR_REVIEW,
             "HOL Guard requires review because rustfmt requests an explicit toolchain whose installed formatter has not been verified.",
+        ));
+    }
+    if rustfmt_writes::has_mixed_rewrite(&model) {
+        return Ok(pretool_decision(
+            model,
+            "review",
+            rustfmt_writes::MIXED_REWRITE_REVIEW,
+            "HOL Guard requires review because this command chains an in-place rustfmt rewrite with other steps. A bounded rewrite must be checked as its own command.",
         ));
     }
     if bun_eval::exact_safe_command(&model, context, execution_environment) {

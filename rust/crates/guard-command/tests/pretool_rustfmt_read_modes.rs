@@ -72,7 +72,7 @@ fn explicit_rustfmt_selector_retains_its_risk_floor() {
     let commands = [
         format!("rustfmt +1.89 --edition 2021 --emit stdout {lib}"),
         format!("rustfmt +stable --check {lib}"),
-        format!("rustfmt +stable --version"),
+        "rustfmt +stable --version".to_owned(),
         format!("rustfmt --check +stable {lib}"),
         format!("rustfmt --check {lib}; rustfmt +stable --emit stdout {lib}"),
     ];
@@ -91,6 +91,31 @@ fn explicit_rustfmt_selector_retains_its_risk_floor() {
             assert_eq!(result.decision, "deny");
         }
         let result = decide_stamped(&space, harness, &format!("rustfmt --check {lib}"));
+        assert_eq!(result.decision, "allow");
+    }
+}
+
+#[test]
+fn mixed_rustfmt_rewrite_retains_its_risk_floor() {
+    let (space, _cleanup) = space("rustfmt-mixed-rewrite-floor");
+    let project = space.project.display();
+    write(&space.project.join("src/lib.rs"), "pub fn one() {}\n");
+    let lib = format!("{project}/src/lib.rs");
+    for harness in ["codex", "claude-code"] {
+        for command in [
+            format!("rustfmt --edition 2021 --check {lib}; rustfmt --edition 2021 {lib}"),
+            format!("rustfmt {lib} && rustfmt --check {lib}"),
+        ] {
+            let result = decide_stamped(&space, harness, &command);
+            assert_eq!(result.minimum_action, "review", "{harness}: {command}");
+            assert_eq!(result.reason_code, "native_rustfmt_mixed_rewrite_review");
+            assert_eq!(result.decision, "deny");
+        }
+        let result = decide_stamped(
+            &space,
+            harness,
+            &format!("rustfmt --check {lib}; rustfmt --emit stdout {lib}"),
+        );
         assert_eq!(result.decision, "allow");
     }
 }

@@ -7392,6 +7392,10 @@
     "expectation": "allow",
     "sha256": "d908207bb4585698ebace89be877e75a8110e8878da5f7e62a63ae085be26758"
    },
+   "omp-native-print-macos-packed-members": {
+    "expectation": "allow",
+    "sha256": "2aac6373bf56b1ad8d8873fb1823294881b487b011cd20321be7d3f088499e17"
+   },
    "omp-native-rustfmt-prints-without-writing": {
     "expectation": "allow",
     "sha256": "b4f117ad9ade56af72389a0d0a9b2f5aa769cb7e66357e4abd115a576d1b0bad"

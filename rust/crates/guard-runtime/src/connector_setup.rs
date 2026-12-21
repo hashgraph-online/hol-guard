@@ -230,6 +230,10 @@ mod tests {
         assert!(!is_non_recognition(selector));
         assert!(!grant_lifts(selector));
         assert!(!grant_answers_review(selector));
+        let mixed_rewrite = Some("native_rustfmt_mixed_rewrite_review");
+        assert!(!is_non_recognition(mixed_rewrite));
+        assert!(!grant_lifts(mixed_rewrite));
+        assert!(!grant_answers_review(mixed_rewrite));
         assert!(grant_lifts(Some(
             "native_workspace_containment_executable_outside_roots"
         )));

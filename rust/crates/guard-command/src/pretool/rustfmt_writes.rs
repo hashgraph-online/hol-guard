@@ -21,14 +21,29 @@ const EDITIONS: [&str; 4] = ["2015", "2018", "2021", "2024"];
 // formatter. Recognition of the rustfmt program does not establish that its
 // selected toolchain is present or official.
 pub(super) const TOOLCHAIN_SELECTOR_REVIEW: &str = "native_rustfmt_toolchain_selector_review";
+pub(super) const MIXED_REWRITE_REVIEW: &str = "native_rustfmt_mixed_rewrite_review";
+
+fn is_rustfmt(segment: &crate::CommandSegmentV1) -> bool {
+    segment.executable.as_deref().is_some_and(|program| {
+        let basename = super::executable_basename(program);
+        basename.eq_ignore_ascii_case("rustfmt") || basename.eq_ignore_ascii_case("rustfmt.exe")
+    })
+}
 
 pub(super) fn has_toolchain_selector(model: &crate::CanonicalCommandV1) -> bool {
     model.segments.iter().any(|segment| {
-        segment.executable.as_deref().is_some_and(|program| {
-            let basename = super::executable_basename(program);
-            basename.eq_ignore_ascii_case("rustfmt") || basename.eq_ignore_ascii_case("rustfmt.exe")
-        }) && segment.arguments.iter().any(|arg| arg.starts_with('+'))
+        is_rustfmt(segment) && segment.arguments.iter().any(|arg| arg.starts_with('+'))
     })
+}
+
+/// A recognized named-file rewrite is only proven as the whole command.
+/// In a mixed chain the unproved write is an intrinsic risk, not merely an
+/// unrecognized tool that extension or connector permission may lift.
+pub(super) fn has_mixed_rewrite(model: &crate::CanonicalCommandV1) -> bool {
+    model.segments.len() > 1
+        && model.segments.iter().any(|segment| {
+            is_rustfmt(segment) && invocation(&segment.arguments).is_some_and(|run| run.writes)
+        })
 }
 
 /// What one `rustfmt` invocation names: the files it formats and whether it
@@ -269,7 +284,7 @@ fn declares_out_of_line_module(source: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{declares_out_of_line_module, invocation};
+    use super::{declares_out_of_line_module, has_mixed_rewrite, invocation};
 
     #[test]
     fn explicit_toolchain_selection_is_not_a_proven_read_only_invocation() {
@@ -291,6 +306,32 @@ mod tests {
         ] {
             let words: Vec<String> = arguments.split_whitespace().map(str::to_owned).collect();
             assert!(!invocation(&words).expect(arguments).writes, "{arguments}");
+        }
+    }
+
+    #[test]
+    fn mixed_rewrite_floor_only_covers_recognized_writes_in_a_chain() {
+        for (command, expected) in [
+            ("rustfmt --check src/lib.rs; rustfmt src/lib.rs", true),
+            ("rustfmt src/lib.rs && rustfmt --check src/lib.rs", true),
+            ("rustfmt src/lib.rs | head -1", true),
+            ("rustfmt src/lib.rs", false),
+            (
+                "rustfmt --check src/lib.rs; rustfmt --emit stdout src/lib.rs",
+                false,
+            ),
+            ("cat src/lib.rs | rustfmt --emit stdout", false),
+            ("echo hi && pwd", false),
+            ("rustfmt +stable --check src/lib.rs; pwd", false),
+        ] {
+            let model = crate::parse_command(&crate::CommandModelRequestV1 {
+                command: command.to_owned(),
+                dialect: "posix".to_owned(),
+                transport: "shell_string".to_owned(),
+                extraction_provenance: "guard-shell".to_owned(),
+            })
+            .unwrap();
+            assert_eq!(has_mixed_rewrite(&model), expected, "{command}");
         }
     }
 
