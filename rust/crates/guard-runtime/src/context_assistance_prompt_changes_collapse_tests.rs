@@ -204,3 +204,10 @@ fn quote_marks_are_paired_by_kind_and_escapes() {
     let after = "@@ -1 +1 @@\n-log(\"can't\", _reset())\n+log(\"can't\", _reset_impl())\n";
     assert_eq!(renamed(after), Some(("_reset", "_reset_impl")));
 }
+
+#[test]
+fn a_changed_file_cannot_close_the_block_that_shows_it() {
+    let diff = "@@ -1 +1,3 @@\n ```\n+````\n+text after";
+    let block = super::diff_block(diff);
+    assert_eq!(block, format!("`````diff\n{diff}\n`````"));
+}

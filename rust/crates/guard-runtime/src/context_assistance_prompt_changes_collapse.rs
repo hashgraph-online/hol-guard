@@ -62,10 +62,17 @@ impl Whole {
         let block = if self.diff.is_empty() {
             String::new()
         } else {
-            format!("\n```diff\n{}\n```", self.diff)
+            format!("\n{}", diff_block(&self.diff))
         };
         format!("\n\n`{}` prints:{left}{block}", self.command)
     }
+}
+
+/// `diff` as a block whose fence is longer than any run of backticks in it,
+/// so a changed file cannot close it.
+pub(super) fn diff_block(diff: &str) -> String {
+    let fence = super::super::super::excerpts::fence_for(diff);
+    format!("{fence}diff\n{diff}\n{fence}")
 }
 
 /// `diff` without the hunks whose changed lines differ only in one renamed

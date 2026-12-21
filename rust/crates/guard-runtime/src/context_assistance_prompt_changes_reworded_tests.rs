@@ -73,6 +73,9 @@ fn ordinary_requests_that_share_a_word_are_not_reports() {
         "reword my last commit",
         "After updating the parser, split this into three commits",
         "After updating the parser, split this into several commits",
+        "After updating the parser, split this into three small atomic commits.",
+        "make sure the tab stops polling after an update",
+        "add a button that stops recording",
         "Add a crash reporter and update the change log",
         "Document how merged jobs appear in the crash reporter.",
         "list the breaking changes in the release notes",
@@ -93,9 +96,21 @@ fn a_session_with_its_own_commits_is_not_shown_them_for_a_shared_word() {
 
 #[test]
 fn commits_asked_for_are_not_commits_that_came_in() {
-    let prompt = "A teammate pushed one commit and tests fail. Split the fix into two changes.";
-    assert!(asks_for_commits(prompt));
-    assert!(!several(prompt));
+    for prompt in [
+        "A teammate pushed one commit and tests fail. Split the fix into two changes.",
+        "One PR landed and routing crashes. Split the fix into three commits.",
+        "The service stops responding after the router was merged.",
+    ] {
+        assert!(asks_for_commits(prompt), "{prompt}");
+        assert!(!several(prompt), "{prompt}");
+    }
+    for prompt in [
+        "The fix landed as two changes and the app stopped working.",
+        "Two commits landed and routing crashes. Split the fix into three commits.",
+    ] {
+        assert!(asks_for_commits(prompt), "{prompt}");
+        assert!(several(prompt), "{prompt}");
+    }
     assert!(about_failure("routing was merged and now crashes on load"));
     assert!(!about_failure("add a crash reporter"));
 }

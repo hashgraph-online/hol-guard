@@ -63,11 +63,11 @@ const DID: [&str; 7] = [
     "edited",
     "modified",
 ];
-/// Words that, before a count of commits, ask for them: "split the fix into
-/// two changes".
-const REQUEST: [&str; 9] = [
-    "into", "as", "split", "squash", "make", "add", "write", "do", "create",
-];
+/// Words that, before a count of commits, ask for them: "make two commits".
+const REQUEST: [&str; 7] = ["split", "squash", "make", "add", "write", "do", "create"];
+/// Words that ask for a count after "into" or "as", which can also tell how
+/// work came in: "landed as two changes".
+const DIVIDE: [&str; 5] = ["split", "break", "divide", "squash", "separate"];
 /// Words that make what follows a goal, not a report: "so it no longer
 /// copies", "make sure the build does not break".
 const GOAL: [&str; 8] = [
@@ -124,7 +124,10 @@ pub(super) fn stopped(words: &[&str]) -> bool {
         "breaking" => !next(at + 1).starts_with("change"),
         // Not "the crash reporter", a feature.
         "breaks" | "crashes" | "crashed" | "crashing" => !any(before(at, 6), &GOAL),
-        "stopped" | "quit" => next(at + 1).ends_with("ing") || next(at + 2).ends_with("ing"),
+        "stops" if any(before(at, 6), &GOAL) || any(before(at, 3), &["that", "which"]) => false,
+        "stopped" | "stops" | "quit" => {
+            next(at + 1).ends_with("ing") || next(at + 2).ends_with("ing")
+        }
         "longer" => before(at, 1) == ["no"] && !any(before(at, 5), &GOAL),
         "started" => since,
         word if RUNS.contains(&word) => any(before(at, 3), &NEVER) && !any(before(at, 6), &GOAL),
@@ -143,12 +146,13 @@ pub(super) fn counted(words: &[&str]) -> bool {
             return words[..at].ends_with(&["more", "than"])
                 && (PIECE.contains(&next(at + 1)) || next(at + 1) == "push");
         }
-        if (!MANY.contains(word) && !number(word)) || asks(words, at) {
+        if !MANY.contains(word) && !number(word) {
             return false;
         }
-        (after(at, 4).iter()).any(|word| PIECES.contains(word) || *word == "pushed")
-            || (PEOPLE.contains(&next(at + 1))
-                && (after(at + 1, 2).iter()).any(|word| DID.contains(word)))
+        (after(at, 4).iter().zip(at + 1..)).any(|(word, piece)| {
+            *word == "pushed" || (PIECES.contains(word) && !requested(words, piece))
+        }) || (PEOPLE.contains(&next(at + 1))
+            && (after(at + 1, 2).iter()).any(|word| DID.contains(word)))
     });
     let someone = (words.iter().enumerate())
         .filter(|(at, word)| {
@@ -164,14 +168,32 @@ pub(super) fn counted(words: &[&str]) -> bool {
     counts || someone > 1
 }
 
-/// Whether the prompt asks for commits or changes to be made.
-pub(super) fn requested(words: &[&str]) -> bool {
-    (words.iter().enumerate()).any(|(at, word)| PIECES.contains(word) && asks(words, at))
+/// Whether the prompt asks for the commits or changes the word at `piece`
+/// names, rather than saying they came in: "split this into three small
+/// commits", but not "the fix landed as two changes".
+pub(super) fn requested(words: &[&str], piece: usize) -> bool {
+    let near = piece.saturating_sub(4);
+    let count = (near..piece).find(|&at| MANY.contains(&words[at]) || number(words[at]));
+    let Some(mut at) = count else {
+        // "into small commits"
+        return (piece.saturating_sub(3)..piece).any(|at| asks(words, at));
+    };
+    while at > 0 && matches!(words[at - 1], "a" | "the" | "another") {
+        at -= 1;
+    }
+    at > 0 && asks(words, at - 1)
 }
 
-/// Whether one of the three words before the one `at` asks for it.
+/// Whether the word at `at` asks for the pieces of work after it.
 fn asks(words: &[&str], at: usize) -> bool {
-    (words[at.saturating_sub(3)..at].iter()).any(|word| REQUEST.contains(word))
+    let before = |by: usize| &words[at.saturating_sub(by)..at];
+    match words[at] {
+        "into" | "as" => {
+            (before(6).iter()).any(|word| DIVIDE.contains(word))
+                || !(before(4).iter()).any(|word| ARRIVED.contains(word))
+        }
+        word => REQUEST.contains(&word),
+    }
 }
 
 /// A count from 2 to 99, so a year, line or issue number is not one.

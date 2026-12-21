@@ -34,12 +34,9 @@ pub(super) fn about_others(prompt: &str) -> bool {
         || batch(prompt, &words)
 }
 
-/// Whether `prompt` says several commits are in ("after two merges") and
-/// does not ask for some ("split this into two commits").
+/// Whether `prompt` says several commits are in: "after two merges".
 fn batch(prompt: &str, words: &[&str]) -> bool {
-    super::reworded::arrived(words)
-        && !super::reworded::requested(words)
-        && super::newest::several(prompt)
+    super::reworded::arrived(words) && super::newest::several(prompt)
 }
 
 /// Words that lead into a last-push phrase, so a "not" before them still
