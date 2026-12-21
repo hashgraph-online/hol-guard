@@ -241,7 +241,7 @@ fn operands(segment: &CommandSegment) -> Vec<&str> {
         words.push(executable);
     }
     let program = executable.rsplit('/').next().unwrap_or(executable);
-    let mut arguments = segment.arguments.iter().map(String::as_str);
+    let arguments = segment.arguments.iter().map(String::as_str);
     if OPENERS.contains(&program) {
         words.extend(arguments.filter(|word| !word.starts_with('-')));
     } else if let Some(interpreter) = INTERPRETERS
@@ -295,7 +295,8 @@ fn interpreted<'a>(
             found.extend(arguments.next());
             break;
         }
-        if !word.starts_with('-') && !(interpreter.plus_options && word.starts_with('+')) {
+        let option = word.starts_with('-') || (interpreter.plus_options && word.starts_with('+'));
+        if !option {
             found.push(word);
             break;
         }
