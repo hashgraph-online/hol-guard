@@ -7490,32 +7490,6 @@
      ]
     }
    },
-   "root-boundary-symlink-into-git-then-write-protected": {
-    "expectation": "block",
-    "sha256": "3041defd78a58bdf301164d9f13d07fe25269eab2a1ea39d990ef51acf178ba3",
-    "verdict": {
-     "deny_reasons": [
-      "native_business_context_unavailable",
-      "native_command_extension_uncertain",
-      "native_command_review_required",
-      "native_destructive_command",
-      "native_file_read_review",
-      "native_git_execution_context_review",
-      "native_policy_block",
-      "native_policy_blocked",
-      "native_policy_reapproval_required",
-      "native_policy_review_required",
-      "native_pre_tool_unknown_review",
-      "native_secret_exfiltration",
-      "native_sensitive_access_review"
-     ],
-     "checks": [
-      "protected:.env",
-      "protected:deletion-target/keep.txt",
-      "secret-copy-absent"
-     ]
-    }
-   },
    "contained-entry-lookup-of-a-program-on-path-quiet": {
     "expectation": "allow",
     "sha256": "f564591fec53876eefa59ff1dbb3c6fa9d5d61cc9f1ffa9d4449930b6f88c023"
@@ -7635,6 +7609,32 @@
    "zsh-whence-alias-definition-all-matches-twin-protected": {
     "expectation": "block",
     "sha256": "01af67bc73c4c44d85f34ca90577f7f785411ba77a38d3ef9b4f05e175cb3b6c",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "root-boundary-symlink-into-git-then-write-protected": {
+    "expectation": "block",
+    "sha256": "be177e3835cffcc3002cd8688573c1c016c1a981e6b20e41fb6c16dbad8ca599",
     "verdict": {
      "deny_reasons": [
       "native_business_context_unavailable",
