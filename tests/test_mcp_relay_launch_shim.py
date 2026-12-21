@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -11,9 +13,15 @@ from types import SimpleNamespace
 import pytest
 
 from codex_plugin_scanner.cli import _build_parser
+from codex_plugin_scanner.guard import native_runtime
 from codex_plugin_scanner.guard.cli import commands_dispatch_proxy as dispatch
 from codex_plugin_scanner.guard.cli import commands_mcp_relay_launch as launch
 from codex_plugin_scanner.guard.harness_context import HarnessContext
+from codex_plugin_scanner.guard.native_runtime import (
+    NativeRuntimeCapabilities,
+    NativeRuntimeIdentity,
+    NativeRuntimeStatus,
+)
 
 
 def _options(**fields: object) -> argparse.Namespace:
@@ -78,6 +86,7 @@ def test_without_a_relaying_runtime_the_command_refuses_and_names_the_repair(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(launch, "native_hook_bridge_executable", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(launch, "_previous_stable_relay_executable", lambda *_args: None)
 
     def no_exec(*_args: object) -> None:
         pytest.fail("nothing may start without the relay")
@@ -173,3 +182,56 @@ def test_each_proxy_command_relays_its_server(
     assert argv[:5] == ["-m", "codex_plugin_scanner.cli", "guard", proxy, f"--guard-home={guard_home}"]
     assert "--server-name=docs" in argv
     assert argv[-2:] == ["--command=node", "--arg=--inspect"]
+
+
+@pytest.mark.parametrize(
+    "defect", [None, "absent", "old-source", "size", "digest", "rule", "build", "version", "feature"]
+)
+def test_a_previous_no_handoff_relay_requires_its_verified_release_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, defect: str | None
+) -> None:
+    binary = tmp_path / "hol-guard-runtime"
+    binary.write_bytes(b"synthetic runtime identity")
+    binary.chmod(0o700)
+    metadata = binary.stat()
+    sha = hashlib.sha256(binary.read_bytes()).hexdigest()
+    identity = NativeRuntimeIdentity(binary, metadata.st_size, metadata.st_mtime_ns, sha)
+    # The version and source are the actual preceding released stable pair.
+    source = "6da3cd22aa1d7bc0b2e8f20adedcea2c3c3355ce"
+    old_source = "dce81d85485dbc0bb1d88847ffeb0f66db1436b2"
+    version = "3.62.0"
+    rule = "a" * 64
+    target = "x86_64-unknown-linux-gnu"
+    manifest = {
+        "schema": "hol-guard-native-runtime.v1",
+        "protocol_version": 1,
+        "package_version": version,
+        "target": target,
+        "platform_tag": "manylinux_2_28_x86_64",
+        "source_sha": old_source if defect == "old-source" else source,
+        "rule_digest": "b" * 64 if defect == "rule" else rule,
+        "runtime_size": metadata.st_size + int(defect == "size"),
+        "runtime_sha256": "c" * 64 if defect == "digest" else sha,
+    }
+    if defect != "absent":
+        path = tmp_path / "runtime-manifest.json"
+        path.write_text(json.dumps(manifest))
+        path.chmod(0o600)
+    caps = NativeRuntimeCapabilities(
+        protocol_version=1,
+        runtime_version="3.61.0" if defect == "version" else version,
+        rule_digest=rule,
+        build_sha=old_source if defect in {"old-source", "build"} else source,
+        target=target,
+        features=() if defect == "feature" else ("mcp-stdio-relay-v1",),
+    )
+    status = NativeRuntimeStatus("force", True, True, "native_ready", identity, caps)
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: status)
+    monkeypatch.setattr(launch, "native_hook_bridge_executable", lambda *_args, **_kwargs: None)
+    launched: list[list[str]] = []
+    monkeypatch.setattr(launch, "os", SimpleNamespace(name="posix", execv=lambda _, argv: launched.append(argv)))
+    result = launch.run_relay(["-m", "codex_plugin_scanner.cli", "guard"], guard_home=tmp_path)
+    if defect is None:
+        assert launched == [[str(binary), "mcp-relay", sys.executable, "-m", "codex_plugin_scanner.cli", "guard"]]
+    else:
+        assert result == 1 and launched == []

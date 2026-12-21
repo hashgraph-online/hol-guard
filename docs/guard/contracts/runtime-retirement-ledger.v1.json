@@ -157,7 +157,13 @@
   "src/codex_plugin_scanner/guard/runtime/command_reviewed_literal_matcher.py",
   "src/codex_plugin_scanner/guard/runtime/command_activity_lifecycle.py",
   "src/codex_plugin_scanner/guard/runtime/command_activity_display.py",
-  "src/codex_plugin_scanner/guard/store_command_shadow.py"
+  "src/codex_plugin_scanner/guard/store_command_shadow.py",
+  "src/codex_plugin_scanner/guard/mcp_tool_calls.py",
+  "src/codex_plugin_scanner/guard/mcp_tool_call_evaluation.py",
+  "src/codex_plugin_scanner/guard/mcp_tool_call_evidence.py",
+  "src/codex_plugin_scanner/guard/native_mcp_tool_policy.py",
+  "src/codex_plugin_scanner/guard/native_mcp_extension_input.py",
+  "src/codex_plugin_scanner/guard/native_mcp_tool_call_identity.py"
  ],
  "retired_tests": [
   {

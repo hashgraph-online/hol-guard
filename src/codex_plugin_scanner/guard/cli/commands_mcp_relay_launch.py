@@ -4,7 +4,7 @@ The native runtime's ``mcp-relay`` subcommand owns the Guard MCP proxy. A
 harness configuration written while the runtime could not relay still names
 the Python ``*-mcp-proxy`` command, so that command now rebuilds the
 module-form proxy argv and hands it to the relay. Without a runtime that
-advertises the relay, the command refuses and names the repair instead of
+advertises a relay that never hands back to Python, the command refuses and names the repair instead of
 forwarding tool calls unchecked.
 """
 
@@ -18,7 +18,12 @@ from pathlib import Path
 
 from ..native_hook_bridge import native_hook_bridge_executable
 
-RELAY_FEATURE = "mcp-stdio-relay-v1"
+RELAY_FEATURE = "mcp-stdio-relay-no-python-handoff-v1"
+_LEGACY_RELAY_FEATURE = "mcp-stdio-relay-v1"
+# The preceding stable release already had the no-handoff relay (#8392);
+# unlike earlier v1-only builds, its wheel is a supported upgrade source.
+_PREVIOUS_STABLE_VERSION = "3.62.0"
+_PREVIOUS_STABLE_SOURCE = "6da3cd22aa1d7bc0b2e8f20adedcea2c3c3355ce"
 RELAY_COMMAND = "mcp-relay"
 MODULE_PREFIX = ("-m", "codex_plugin_scanner.cli", "guard")
 UNAVAILABLE = (
@@ -57,10 +62,41 @@ def relay_argv(
     return argv
 
 
+def _previous_stable_relay_executable(guard_home: Path) -> Path | None:
+    """Accept the verified previous stable wheel, not an unqualified old v1 relay."""
+    from ..native_runtime import _manifest_for_bundled_identity, native_runtime_status
+
+    status = native_runtime_status()
+    identity, caps = status.identity, status.capabilities
+    if not status.available or not status.compatible or identity is None or caps is None:
+        return None
+    if caps.runtime_version != _PREVIOUS_STABLE_VERSION or _LEGACY_RELAY_FEATURE not in caps.features:
+        return None
+    # The old runtime must carry its matching release manifest. Merely claiming
+    # the legacy capability or a version/build is not the previous-wheel proof.
+    manifest, _ = _manifest_for_bundled_identity(identity, expected_package_version=_PREVIOUS_STABLE_VERSION)
+    if (
+        manifest is None
+        or manifest.source_sha != _PREVIOUS_STABLE_SOURCE
+        or caps.build_sha != manifest.source_sha
+        or caps.rule_digest != manifest.rule_digest
+        or caps.protocol_version != manifest.protocol_version
+        or caps.target != manifest.target
+    ):
+        return None
+    if not getattr(sys, "frozen", False):
+        return identity.path
+    from ..native_runtime_durable import durable_hook_runtime
+
+    return durable_hook_runtime(identity, guard_home)
+
+
 def run_relay(argv: list[str], *, guard_home: Path) -> int:
     """Replace this process with the native relay, or refuse with the repair."""
 
     runtime = native_hook_bridge_executable(RELAY_FEATURE, guard_home=guard_home)
+    if runtime is None:
+        runtime = _previous_stable_relay_executable(guard_home)
     if runtime is None:
         print(UNAVAILABLE, file=sys.stderr)
         return 1

@@ -136,6 +136,8 @@ def _decode_runtime_manifest(payload: object) -> NativeRuntimeManifest | None:
 
 def _manifest_for_bundled_identity(
     identity: NativeRuntimeIdentity,
+    *,
+    expected_package_version: str | None = None,
 ) -> tuple[NativeRuntimeManifest | None, str | None]:
     manifest_path = identity.path.with_name(_NATIVE_MANIFEST_NAME)
     try:
@@ -156,7 +158,7 @@ def _manifest_for_bundled_identity(
         return None, "native_manifest_invalid"
     if manifest.runtime_size != identity.size or manifest.runtime_sha256 != identity.sha256:
         return None, "native_manifest_runtime_mismatch"
-    expected_version = _python_package_version()
+    expected_version = expected_package_version if expected_package_version is not None else _python_package_version()
     if expected_version is not None and manifest.package_version != expected_version:
         return None, "native_manifest_version_mismatch"
     return manifest, None

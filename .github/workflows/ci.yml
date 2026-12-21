@@ -1391,6 +1391,71 @@ jobs:
         run: >-
           "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_run_presentation.py"
 
+  mcp-installed-retirement:
+    # The old v1 relay could exec a Python proxy. Prove the candidate wheel
+    # has none, current/previous stable relays still decide, and old v1 refuses.
+    needs: [plan, dashboard-integration-wheel, native-offline-previous]
+    if: >-
+      !cancelled() &&
+      needs.dashboard-integration-wheel.result == 'success' &&
+      needs.native-offline-previous.result == 'success' &&
+      (github.event_name != 'pull_request' ||
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: "0.9.26"
+          enable-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dashboard-integration-wheel
+          path: ${{ runner.temp }}/dashboard-integration-wheel
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: pytest-prior-native-command-evaluators-${{ env.NATIVE_OFFLINE_PREVIOUS_SHA }}
+          path: ${{ runner.temp }}/pre-native-only-mcp
+      - name: Install candidate and released previous stable wheels
+        shell: bash
+        run: |
+          set -euo pipefail
+          current="$RUNNER_TEMP/mcp-current"
+          previous="$RUNNER_TEMP/mcp-previous"
+          uv venv --python 3.12 "$current"
+          uv pip install --python "$current/bin/python" "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl pytest==9.0.3
+          uv venv --python 3.12 "$previous"
+          uv pip install --python "$previous/bin/python" hol-guard==3.62.0
+          current_runtime=$("$current/bin/python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
+          previous_runtime=$("$previous/bin/python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest and s.manifest.source_sha == "6da3cd22aa1d7bc0b2e8f20adedcea2c3c3355ce"; print(s.identity.path)')
+          older="$RUNNER_TEMP/pre-native-only-mcp/hol-guard-runtime"
+          chmod 0755 "$older"
+          echo "HOL_GUARD_MCP_CURRENT_PYTHON=$current/bin/python" >> "$GITHUB_ENV"
+          echo "HOL_GUARD_MCP_CURRENT_BINARY=$current_runtime" >> "$GITHUB_ENV"
+          echo "HOL_GUARD_MCP_PREVIOUS_BINARY=$previous_runtime" >> "$GITHUB_ENV"
+          echo "HOL_GUARD_MCP_PRE_RELAY_BINARY=$older" >> "$GITHUB_ENV"
+          echo "HOL_GUARD_MCP_INSTALLED_WHEEL=$(echo "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl)" >> "$GITHUB_ENV"
+      - name: Prove the current installed MCP relay and old same-v1 refusal
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_MCP_RUNTIME_KIND: current
+        run: |
+          export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY"
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_mcp_retirement.py --tb=short
+      - name: Prove the supported previous stable relay using the candidate wheel
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_MCP_RUNTIME_KIND: previous
+        run: |
+          export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY"
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
+
   dashboard-integration:
     # Drives the committed dashboard bundle against a real, seeded Guard daemon
     # in Chrome. No API mocks: every screen reads and writes through the daemon,
@@ -1831,7 +1896,7 @@ jobs:
   required:
     name: hol-guard / required
     if: always()
-    needs: [plan, native-runtime-test-archive, native-workspace, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, gauntlet-scripted, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
+    needs: [plan, native-runtime-test-archive, native-workspace, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, mcp-installed-retirement, gauntlet-scripted, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -1870,7 +1935,7 @@ jobs:
           platform_providers = ["native-runtime-test-archive", "native-workspace",
                                 "native-command-evaluators", "native-offline-previous",
                                 "native-offline-upgrade", "native-gates", "coverage", "dashboard",
-                                "dashboard-integration-wheel", "dashboard-integration", "linux-installed-discovery", "linux-installed-doctor-reliability",
+                                "dashboard-integration-wheel", "dashboard-integration", "linux-installed-discovery", "linux-installed-doctor-reliability", "mcp-installed-retirement",
                                 "gauntlet-scripted", "compatibility",
                                 "scheduling-sensitive", "cisco-full", "pi-exact-continuation",
                                 "cross-platform", "windows-native-runtime", "windows-installed-discovery",
@@ -1880,12 +1945,12 @@ jobs:
                                         "native-command-evaluators", "native-offline-previous",
                                         "native-offline-upgrade", "scheduling-sensitive", "compatibility",
                                         "pi-exact-continuation",
-                                        "dashboard", "dashboard-integration-wheel", "dashboard-integration", "linux-installed-discovery", "linux-installed-doctor-reliability",
+                                        "dashboard", "dashboard-integration-wheel", "dashboard-integration", "linux-installed-discovery", "linux-installed-doctor-reliability", "mcp-installed-retirement",
                                         "gauntlet-scripted", "cisco-full"]
           # Lane-gated required set: skipped is acceptable only on a data-only
           # plan; failure/cancelled always fails.
           required = ["python-focused","coverage","ci-contract-tests","compatibility","scheduling-sensitive",
-                      "dashboard","dashboard-integration-wheel","dashboard-integration", "linux-installed-discovery","linux-installed-doctor-reliability",
+                      "dashboard","dashboard-integration-wheel","dashboard-integration", "linux-installed-discovery","linux-installed-doctor-reliability", "mcp-installed-retirement",
                       "gauntlet-scripted","cisco-full","pi-exact-continuation","cross-platform",
                       "windows-native-runtime","windows-installed-discovery","windows-shim-admin","windows-packaged-daemon",
                       "macos-native-runtime","macos-skill-identity","macos-gates"]

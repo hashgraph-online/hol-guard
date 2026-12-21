@@ -164,6 +164,7 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
     #[cfg(target_os = "macos")]
     features.push("native-desktop-core-onedir-v1".into());
     features.push(crate::mcp_relay::RELAY_FEATURE.into());
+    features.push(crate::mcp_relay::NO_PYTHON_HANDOFF_FEATURE.into());
     features.extend(crate::resident_op_features::HOOK_EVIDENCE_FEATURES.map(str::to_owned));
     #[cfg(any(unix, windows))]
     features.push(crate::hook_direct_readiness::FEATURE.into());

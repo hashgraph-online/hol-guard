@@ -63,21 +63,39 @@ Rust raw envelope
 | Native command, policy, rules, runtime, scanner | Rust semantic | Complete supported hook authority |
 | Native hook core and secure filesystem | Rust I/O | Complete decision-critical I/O |
 
+### Native MCP relay and retired Python bridge
+
+The native relay owns the MCP tool-call session, authority, decisions and
+receipts. The earlier Python relay entrypoints and their six supporting
+modules are absent from the installed package; their historical operation
+drivers live only in the test checkout. The installed CLI dispatches to a
+verified no-Python-handoff relay. The installer writes a direct native
+launcher only for the new no-handoff capability; otherwise it retains the
+CLI argv. The preceding stable 3.62.0 wheel already had the native-only relay
+and remains usable when its verified release manifest, runtime identity and
+capabilities agree. An older v1-only relay may exec a removed Python proxy,
+so an unverified older relay refuses with the existing repair instructions
+instead of being launched. The current and previous stable installed cases
+exercise real allowed and held tool calls; the older historical runtime case
+must fail before its synthetic server starts.
+
 ### Scoped extension-control reads (temporary exception)
 
-The native store owns the extension-control snapshot, head, recovery and
+The native store owns extension-control snapshot, head, recovery and
 committed reads (`extension_control_snapshot_layers`,
 `extension_control_snapshot_head`, `extension_control_recovery_transition`,
-`extension_control_transition_committed`). One caller still runs the same SQL
-in Python: an operation that already holds the store's shared connection
-scope, which today is the MCP tool-call decision. Its resident budget allows
-one store call, so a second round trip for these reads would exceed it.
+`extension_control_transition_committed`). The scoped copies in
+`native_extension_control_snapshot.py` and
+`native_extension_control_head.py` remain for callers holding a shared
+store connection during authority publication or recovery. The publisher
+also serializes the already-verified control layers into the supported
+relay-view schema; that projection does not read authority a second time.
 
-`native_extension_control_snapshot.py` and `native_extension_control_head.py`
-keep those scoped copies. They answer exactly as the native reads do: a cell
-of the wrong type reads as null and a missing table has no head and no
-transitions. Tests cover both paths. The copies go away once the MCP decision
-fetches this state inside its existing native round trip.
+The retired Python MCP decision driver is no longer a production caller.
+The native relay decides under its authenticated admitted snapshot and
+mutation lease. Scoped authority/recovery reads must not be removed until
+their live callers can compose the same read under a bounded native
+transaction.
 
 ## NHD-061–070 decision-critical I/O contract
 

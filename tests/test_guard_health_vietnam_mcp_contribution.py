@@ -7,10 +7,10 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_artifact
 from codex_plugin_scanner.guard.runtime.extension_control_contract import ControlLayerKind, ControlState
 from codex_plugin_scanner.guard.runtime.mcp_protection import build_mcp_server_identity
 from codex_plugin_scanner.guard.runtime.mcp_server_contribution import validate_mcp_contribution
+from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_artifact
 
 from .local_cli_native_fixture import native_local_cli_grant_resident  # noqa: F401
 from .mcp_contribution_client import mcp_tool_state
