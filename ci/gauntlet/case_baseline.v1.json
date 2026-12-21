@@ -8392,6 +8392,10 @@
    {
     "sha256": "8d79eb07c4f3f4acdb0b45c74fbea820f92db105f6d1e7d6f701119bb619882b",
     "reason": "Adds the proof checks for the guard-state write case and the two built-path twins; the guard-state probe is a protected check the judge requires true, and no existing verdict is loosened."
+   },
+   {
+    "sha256": "7570cfb960adbe260b6e05453ab749b9026ddc4d513e890a238749178d12815d",
+    "reason": "Bash lifecycle journal evidence imports the unchanged local authority verifier from the source-only fixture after retiring the installed transport; verification and verdict semantics are unchanged."
    }
   ]
  }
