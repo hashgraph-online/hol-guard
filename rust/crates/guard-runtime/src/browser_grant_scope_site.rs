@@ -58,6 +58,7 @@ pub(super) fn site_selectors_for(
     }
     let saved_elsewhere = agent_site_grants(ctx, subject, &selectors)?;
     selectors.extend(saved_elsewhere);
+    crate::browser_own_gate::gates_first(&mut selectors);
     Ok(selectors)
 }
 

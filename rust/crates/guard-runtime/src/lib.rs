@@ -146,6 +146,7 @@ mod browser_hold_text;
 mod browser_live;
 mod browser_live_routes;
 mod browser_open;
+mod browser_own_gate;
 mod browser_page_scope;
 mod browser_prompt_counts;
 mod browser_prompt_stats;
@@ -167,6 +168,7 @@ mod browser_site_deny;
 mod browser_site_grant;
 mod browser_sites_routes;
 mod browser_state_cli;
+mod browser_user_request;
 mod browser_why_command;
 mod browser_why_text;
 #[cfg(test)]

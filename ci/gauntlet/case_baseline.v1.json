@@ -8558,6 +8558,10 @@
     "expectation": "allow",
     "sha256": "84f88c287f9d8df8b578f2ad3359c6df3d6f62236e6713254ac91193b3fe558b"
    },
+   "browser-approval-own-browser-gate": {
+    "expectation": "allow",
+    "sha256": "26561fd6bcabae93a9813a4d7a4ccff8366c96f42831bddef7115c05b15e0a8d"
+   },
    "approved-retry-loop-reads-through-input-redirect": {
     "expectation": "allow",
     "sha256": "fefb94339fb9adede6ccd0bafba546a481020e9dfdfdad234249dc5ae5bf3268"

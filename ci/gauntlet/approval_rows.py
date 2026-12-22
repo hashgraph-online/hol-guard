@@ -37,7 +37,7 @@ def _opaque_group(value: Any) -> str:
 # A browser row keeps only the normalized verb class and tool operation of its intent, plus the
 # names of the risk categories it was reviewed under: no origin, domain, URL, selector or text, so
 # the projection stays redacted by construction.
-BROWSER_INTENT_FIELDS = ("intent", "operation")
+BROWSER_INTENT_FIELDS = ("intent", "operation", "own_browser_gate")
 _CATEGORY_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
 

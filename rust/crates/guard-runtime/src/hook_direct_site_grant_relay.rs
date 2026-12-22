@@ -238,16 +238,27 @@ fn hex_text<'a>(intent: &'a Value, key: &str) -> Option<&'a str> {
 
 /// Whether the approval gate saved an allow under any site selector of `driver`, or, given the
 /// harness `session`, under a `session-site` selector bound to that session
-/// (`browser_site_grant::site_selector`). An unreadable store reads as none, so the hook's review
+/// (`browser_site_grant::site_selector`) or one that opens the gate on the user's own browser. An unreadable store reads as none, so the hook's review
 /// stands.
 fn driver_granted(guard_home: &Path, harness: &str, driver: &str, session: Option<&str>) -> bool {
     let Ok(Some(connection)) = open_read_only_cached(&guard_home.join(STORE_FILE_NAME)) else {
         return false;
     };
-    let prefix = match session {
-        Some(session) => format!("{SELECTOR_PREFIX}{driver}:session:{session}:site:"),
-        None => format!("{SELECTOR_PREFIX}{driver}:"),
+    let prefixes = match session {
+        Some(session) => vec![
+            format!("{SELECTOR_PREFIX}{driver}:session:{session}:site:"),
+            // An open gate on the user's own browser: a durable site grant may cover the page.
+            format!("{SELECTOR_PREFIX}{driver}:own:session:{session}"),
+            format!("{SELECTOR_PREFIX}{driver}:own:always"),
+        ],
+        None => vec![format!("{SELECTOR_PREFIX}{driver}:")],
     };
+    prefixes
+        .iter()
+        .any(|prefix| allow_saved(&connection, harness, prefix))
+}
+
+fn allow_saved(connection: &rusqlite::Connection, harness: &str, prefix: &str) -> bool {
     connection
         .query_row(
             "select 1 from policy_decisions where harness in (?1, '*') and scope = 'artifact' \

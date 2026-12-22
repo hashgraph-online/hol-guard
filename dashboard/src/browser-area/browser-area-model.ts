@@ -62,6 +62,8 @@ const TARGET_LABELS: Record<string, string> = {
   "site-group": "Routine actions on a site and its related sites",
   "site-category": "One kind of action on one site",
   "session-site": "One site, this browser session only",
+  "own-browser-session": "Your own browser, this agent session only",
+  "own-browser": "Your own browser, until you remove it",
   "session-site-read": "Opening and reading one site, this browser session only",
   "site-verb": "One action on one site",
   "deny-site": "Blocked on one site",

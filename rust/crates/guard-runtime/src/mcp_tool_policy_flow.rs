@@ -256,7 +256,11 @@ fn apply_temporary_grant(
             intent,
             &current.risk_categories,
         )?;
+        let mut gate = crate::browser_own_gate::Gate::default();
         for selector in selectors {
+            if !gate.reads(&selector) {
+                continue;
+            }
             let lookup = ctx.ask(json!({
                 "kind": "grant_lookup",
                 "phase": phase.as_str(),
@@ -266,6 +270,7 @@ fn apply_temporary_grant(
             if let Some(row) = row_of(field(lookup, "decision")?)? {
                 if row.get("action").and_then(Value::as_str) == Some("allow")
                     && row.get("source").and_then(Value::as_str) == Some("approval-gate")
+                    && gate.answered_by(&selector)
                 {
                     current = replaced(
                         current,
