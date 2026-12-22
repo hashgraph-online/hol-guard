@@ -34,26 +34,34 @@ fn dispatcher(path: &Path, workspace: &Path) {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// Whether `git` succeeds for `args` in `repository` inside the box.
+/// Whether `git` succeeds for `args` in `repository` inside the box, with
+/// what it said printed for a failing test to show.
 fn boxed_git(workspace: &Path, private: &Path, repository: &Path, args: &[&str]) -> bool {
     let developer = PathBuf::from(output("/usr/bin/xcode-select", &["-p"]));
+    // The developer directory the product grants a box to execute from.
+    let granted = super::super::toolchains::developer_dir();
     let git = output("/usr/bin/xcrun", &["-f", "git"]);
     let input = Input {
         profile_version: WORKSPACE_CONTAINED_PROFILE.into(),
         workspace: workspace.to_path_buf(),
         cwd: workspace.to_path_buf(),
         private_root: private.to_path_buf(),
+        exec_roots: granted.iter().cloned().collect(),
         ..Input::default()
     };
     let mut roots = existing(MAC_ROOTS);
     roots.push(developer);
-    let Ok(profile) = workspace_profile::compose(&input, &roots, &existing(MAC_FILES)) else {
-        return false;
+    let profile = match workspace_profile::compose(&input, &roots, &existing(MAC_FILES)) {
+        Ok(profile) => profile,
+        Err(error) => {
+            eprintln!("no profile: {error:?}");
+            return false;
+        }
     };
-    Command::new("/usr/bin/sandbox-exec")
+    let ran = Command::new("/usr/bin/sandbox-exec")
         .arg("-p")
         .arg(&profile)
-        .arg(git)
+        .arg(&git)
         .arg("-C")
         .arg(repository)
         .args(args)
@@ -62,9 +70,15 @@ fn boxed_git(workspace: &Path, private: &Path, repository: &Path, args: &[&str])
         .env("PATH", "/usr/bin:/bin")
         .env("HOME", private.join("home"))
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .status()
-        .unwrap()
-        .success()
+        .output()
+        .unwrap();
+    eprintln!(
+        "boxed {git} {args:?} in {}: {}, developer directory granted {granted:?}\n{}",
+        repository.display(),
+        ran.status,
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    ran.status.success()
 }
 
 fn composes(workspace: &Path, private: &Path) -> bool {
@@ -143,8 +157,12 @@ fn a_shared_dispatcher_still_gates_a_commit_in_the_box() {
                 !boxed_git(&workspace, &private, &at, &commit),
                 "{shape} {nested}"
             );
-            let ran = std::fs::read_to_string(workspace.join("ran")).unwrap();
-            assert_eq!(ran, "pre-commit\n", "{shape} {nested}");
+            let ran = std::fs::read_to_string(workspace.join("ran"));
+            assert_eq!(
+                ran.ok().as_deref(),
+                Some("pre-commit\n"),
+                "{shape} {nested}: the pre-commit hook did not run"
+            );
             // A copy is its own file, so it is still withheld. A nested
             // repository's `HEAD` cannot be rewritten in the box.
             if shape == "copies" && !nested {
