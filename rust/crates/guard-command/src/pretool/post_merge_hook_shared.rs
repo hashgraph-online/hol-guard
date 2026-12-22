@@ -2,8 +2,9 @@
 //! when it skips a hook it may not start, so a box either keeps the gating
 //! hook running without starting the withheld one, or does not run at all.
 
+use super::linux_box::git_directories;
 #[cfg(target_os = "macos")]
-use super::linux_box::{git_directories, WITHHELD_HOOKS};
+use super::linux_box::WITHHELD_HOOKS;
 use super::*;
 use crate::restricted_command::RestrictedPytestError;
 use crate::restricted_pytest::PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE;
@@ -46,7 +47,6 @@ pub(crate) fn box_serves_hooks(workspace: &Path) -> bool {
 /// submodule's `.git` file, say. Off where Git finds no repository to run a
 /// hook from, and `None` only where an include, a `hook.` section, an
 /// unreadable file or a form this reader does not take leaves them unknown.
-#[cfg(target_os = "macos")]
 fn nested_hooks_folder(repository: &Path) -> Option<HooksFolder> {
     let marker = repository.join(".git");
     if marker.is_file() {
@@ -61,6 +61,22 @@ fn nested_hooks_folder(repository: &Path) -> Option<HooksFolder> {
     };
     let texts = files.into_iter().map(|(_, text)| text).collect();
     hooks_folder_in(repository, directories.into_iter().next()?, texts)
+}
+
+/// The folder each of `repositories` has Git look in for hooks, where its
+/// configuration says.
+pub(crate) fn hooks_folders<'a>(
+    repositories: impl Iterator<Item = &'a PathBuf>,
+) -> std::collections::BTreeSet<PathBuf> {
+    repositories
+        .filter_map(|repository| {
+            let found = hooks_folder(repository).or_else(|| nested_hooks_folder(repository));
+            match found? {
+                HooksFolder::At { folder, .. } => Some(folder),
+                HooksFolder::Off => None,
+            }
+        })
+        .collect()
 }
 
 /// Only the hooks folder Git really uses for `repository` counts. A gating

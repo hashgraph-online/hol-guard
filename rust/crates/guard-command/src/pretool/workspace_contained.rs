@@ -819,6 +819,8 @@ pub(super) fn convert(
         // Both sandboxes run a merge, so both keep the review when the hook
         // it would start cannot be withheld there.
         || super::post_merge_hook::keeps_review(shaped, &workspace)
+        // Nor where a commit would meet a hook the box cannot read.
+        || super::post_merge_hook::shared_commit_keeps_review(issued, Path::new(cwd), &workspace)
         // Nor does a box run where it would skip a gating hook.
         || !super::post_merge_hook::box_serves_hooks(&workspace)
         || removal::destroys_workspace(result, issued, &workspace)

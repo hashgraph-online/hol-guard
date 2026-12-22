@@ -120,61 +120,90 @@ fn repository(at: &Path) {
 
 #[test]
 fn a_shared_dispatcher_still_gates_a_commit_in_the_box() {
+    // Every shape runs, so one failing run names all that fail.
+    let mut failed = Vec::new();
     for shape in ["dispatcher", "sibling", "copies"] {
         for nested in [false, true] {
-            let (workspace, private) = scratch(&format!("{shape}-{nested}"));
-            repository(&workspace);
-            let at = if nested {
-                workspace.join("vendor/lib")
-            } else {
-                workspace.clone()
-            };
-            if nested {
-                repository(&at);
-            }
-            let hooks = at.join(".git/hooks");
-            match shape {
-                "dispatcher" => {
-                    dispatcher(&hooks.join("run-hook"), &workspace);
-                    symlink("run-hook", hooks.join("pre-commit")).unwrap();
-                    symlink("run-hook", hooks.join("post-checkout")).unwrap();
+            let checked = std::panic::catch_unwind(|| {
+                let (workspace, private) = scratch(&format!("{shape}-{nested}"));
+                repository(&workspace);
+                let at = if nested {
+                    workspace.join("vendor/lib")
+                } else {
+                    workspace.clone()
+                };
+                if nested {
+                    repository(&at);
                 }
-                "sibling" => {
-                    dispatcher(&hooks.join("post-checkout"), &workspace);
-                    symlink("post-checkout", hooks.join("pre-commit")).unwrap();
+                let hooks = at.join(".git/hooks");
+                match shape {
+                    "dispatcher" => {
+                        dispatcher(&hooks.join("run-hook"), &workspace);
+                        symlink("run-hook", hooks.join("pre-commit")).unwrap();
+                        symlink("run-hook", hooks.join("post-checkout")).unwrap();
+                    }
+                    "sibling" => {
+                        dispatcher(&hooks.join("post-checkout"), &workspace);
+                        symlink("post-checkout", hooks.join("pre-commit")).unwrap();
+                    }
+                    _ => {
+                        dispatcher(&hooks.join("pre-commit"), &workspace);
+                        dispatcher(&hooks.join("post-checkout"), &workspace);
+                    }
                 }
-                _ => {
-                    dispatcher(&hooks.join("pre-commit"), &workspace);
-                    dispatcher(&hooks.join("post-checkout"), &workspace);
+                assert!(composes(&workspace, &private), "{shape} {nested}");
+                let commit = ["commit", "-q", "--allow-empty", "-m", "x"];
+                assert!(
+                    !boxed_git(&workspace, &private, &at, &commit),
+                    "{shape} {nested}"
+                );
+                let ran = std::fs::read_to_string(workspace.join("ran"));
+                if shape == "copies" {
+                    assert_eq!(
+                        ran.ok().as_deref(),
+                        Some("pre-commit\n"),
+                        "{shape} {nested}: the pre-commit hook did not run"
+                    );
+                } else {
+                    // Seatbelt judges the file a link leads to, so the box
+                    // closes the shared script and the commit fails with
+                    // neither hook run. Linux runs `pre-commit` from its
+                    // stand-in hooks folder. The commit keeps its review.
+                    assert!(ran.is_err(), "{shape} {nested}: a hook ran");
+                    let model = crate::parse_command(&crate::CommandModelRequestV1 {
+                        command: "git commit --allow-empty -m x".into(),
+                        dialect: "posix".into(),
+                        transport: "shell_string".into(),
+                        extraction_provenance: "pre-tool-generic".into(),
+                    })
+                    .unwrap();
+                    assert!(
+                        crate::pretool::post_merge_hook::shared_commit_keeps_review(
+                            &model, &at, &workspace
+                        ),
+                        "{shape} {nested}"
+                    );
                 }
+                // A copy is its own file, so it is still withheld. A nested
+                // repository's `HEAD` cannot be rewritten in the box.
+                if shape == "copies" && !nested {
+                    assert!(boxed_git(
+                        &workspace,
+                        &private,
+                        &at,
+                        &["checkout", "-q", "-b", "next"]
+                    ));
+                    let ran = std::fs::read_to_string(workspace.join("ran")).unwrap();
+                    assert_eq!(ran, "pre-commit\n", "{shape} {nested}");
+                }
+                let _ = std::fs::remove_dir_all(workspace.parent().unwrap());
+            });
+            if checked.is_err() {
+                failed.push((shape, nested));
             }
-            assert!(composes(&workspace, &private), "{shape} {nested}");
-            let commit = ["commit", "-q", "--allow-empty", "-m", "x"];
-            assert!(
-                !boxed_git(&workspace, &private, &at, &commit),
-                "{shape} {nested}"
-            );
-            let ran = std::fs::read_to_string(workspace.join("ran"));
-            assert_eq!(
-                ran.ok().as_deref(),
-                Some("pre-commit\n"),
-                "{shape} {nested}: the pre-commit hook did not run"
-            );
-            // A copy is its own file, so it is still withheld. A nested
-            // repository's `HEAD` cannot be rewritten in the box.
-            if shape == "copies" && !nested {
-                assert!(boxed_git(
-                    &workspace,
-                    &private,
-                    &at,
-                    &["checkout", "-q", "-b", "next"]
-                ));
-                let ran = std::fs::read_to_string(workspace.join("ran")).unwrap();
-                assert_eq!(ran, "pre-commit\n", "{shape} {nested}");
-            }
-            let _ = std::fs::remove_dir_all(workspace.parent().unwrap());
         }
     }
+    assert!(failed.is_empty(), "failing shapes: {failed:?}");
 }
 
 #[test]
@@ -302,4 +331,47 @@ fn a_hundred_nested_repositories_add_little_to_a_launch() {
     );
     assert!(hooks < std::time::Duration::from_secs(1), "{hooks:?}");
     let _ = std::fs::remove_dir_all(workspace.parent().unwrap());
+}
+
+/// A script a gating hook links to is read and run by the box and never
+/// written; one a withheld hook links to is neither.
+#[test]
+fn a_linked_script_runs_only_as_a_gating_hook() {
+    let (workspace, private) = scratch("linked-gating");
+    repository(&workspace);
+    let script = workspace.join("scripts/x");
+    dispatcher(&script, &workspace);
+    // `dispatcher` fails as `pre-commit`, which shows the script ran.
+    symlink("../../scripts/x", workspace.join(".git/hooks/pre-commit")).unwrap();
+    let commit = ["commit", "-q", "--allow-empty", "-m", "x"];
+    assert!(!boxed_git(&workspace, &private, &workspace, &commit));
+    let ran = std::fs::read_to_string(workspace.join("ran"));
+    assert_eq!(ran.ok().as_deref(), Some("pre-commit\n"));
+    let body = std::fs::read_to_string(&script).unwrap();
+    let written = ["log", "-1", "--output=notes.txt"];
+    assert!(boxed_git(&workspace, &private, &workspace, &written));
+    let write = ["log", "-1", "--output=scripts/x"];
+    assert!(!boxed_git(&workspace, &private, &workspace, &write));
+    assert_eq!(std::fs::read_to_string(&script).unwrap(), body);
+    let _ = std::fs::remove_dir_all(workspace.parent().unwrap());
+
+    for (name, hook) in [("checkout", "post-checkout"), ("merge", "post-merge")] {
+        let (workspace, private) = scratch(&format!("linked-{name}"));
+        repository(&workspace);
+        branch_ahead(&workspace);
+        let script = workspace.join("scripts/x");
+        dispatcher(&script, &workspace);
+        symlink("../../scripts/x", workspace.join(".git/hooks").join(hook)).unwrap();
+        if name == "merge" {
+            symlink("../../scripts/x", workspace.join(".git/hooks/pre-commit")).unwrap();
+        }
+        let args: &[&str] = if name == "merge" {
+            &["merge", "-q", "--ff-only", "ahead"]
+        } else {
+            &["checkout", "-q", "-b", "next"]
+        };
+        boxed_git(&workspace, &private, &workspace, args);
+        assert!(!workspace.join("ran").exists(), "{name}");
+        let _ = std::fs::remove_dir_all(workspace.parent().unwrap());
+    }
 }

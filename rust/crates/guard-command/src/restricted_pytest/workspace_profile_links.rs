@@ -45,7 +45,8 @@
 //! stores, such as `secrets/prod.yaml` or `brand-github-token.txt`, by the
 //! rule the read review applies to a name (`credential_named_path`). The box
 //! withholds those too, unless the file is a tracked, secret-free document
-//! the read review would open. Without that, a command that builds such a
+//! the read review would open. ([`hook_scripts`] says which names stay
+//! readable for a Git hook.) Without that, a command that builds such a
 //! path at run time, or reads it from a file list, would get from the box the
 //! contents a literal read of the same name is stopped for.
 //!
@@ -54,7 +55,6 @@
 //! stopped early. Outside package trees every file's link count is read once;
 //! every file, package trees included, is examined again only when one is
 //! linked.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -66,6 +66,7 @@ use super::{invalid, protected_patterns};
 use crate::contained_stage_clock::{self as clock, Stage};
 use crate::restricted_command::RestrictedPytestError;
 use crate::restricted_pytest::git_folders::Found;
+use hook_scripts::HookScripts;
 use names::credential_named;
 use walker::{gone, nested_repository, unfound, walk, Stat};
 
@@ -117,14 +118,24 @@ const BOUNDS: Bounds = Bounds {
 pub(in crate::restricted_pytest) fn linked_protected_aliases(
     roots: &[&Path],
 ) -> Result<Vec<PathBuf>, RestrictedPytestError> {
-    protected_names(roots, &mut Found::default())
+    let names = protected_names(roots, &mut Found::default())?;
+    Ok([names.closed, names.unwritable].concat())
+}
+
+/// The names a box withholds.
+#[derive(Default)]
+pub(in crate::restricted_pytest) struct Withheld {
+    /// Neither read nor written.
+    pub(in crate::restricted_pytest) closed: Vec<PathBuf>,
+    /// Read, so a gating hook can run, and never written.
+    pub(in crate::restricted_pytest) unwritable: Vec<PathBuf>,
 }
 
 /// [`linked_protected_aliases`], also naming every repository below `roots`.
 pub(super) fn protected_names(
     roots: &[&Path],
     found: &mut Found,
-) -> Result<Vec<PathBuf>, RestrictedPytestError> {
+) -> Result<Withheld, RestrictedPytestError> {
     let _timer = clock::start(Stage::ProtectedNames);
     let mut patterns = protected_patterns(Path::new(PLACEHOLDER_ROOT))?;
     // Git configuration and hooks are write-protected, and a second name
@@ -141,7 +152,8 @@ fn aliases(
     set: &RegexSet,
     bounds: Bounds,
 ) -> Result<Vec<PathBuf>, RestrictedPytestError> {
-    withheld(roots, set, bounds, false, &mut Found::default())
+    let names = withheld(roots, set, bounds, false, &mut Found::default())?;
+    Ok([names.closed, names.unwritable].concat())
 }
 
 /// The other names of the linked protected files under `roots`, every name of
@@ -153,7 +165,7 @@ fn withheld(
     bounds: Bounds,
     credentials: bool,
     found: &mut Found,
-) -> Result<Vec<PathBuf>, RestrictedPytestError> {
+) -> Result<Withheld, RestrictedPytestError> {
     let roots: Vec<PathBuf> = roots
         .iter()
         .filter_map(|root| std::fs::canonicalize(root).ok())
@@ -179,10 +191,10 @@ fn withheld(
     // not, with its link count. One may gain a second name and lose this one
     // before the search ends.
     let mut seen: BTreeMap<PathBuf, BTreeMap<FileId, u64>> = BTreeMap::new();
+    let mut hooks = HookScripts::default();
     let mut attempts = 0;
     let mut ordinary = loop {
-        // Ordinary files with more than one link, outside package trees,
-        // with their link count and the names seen so far.
+        // Ordinary files outside package trees: link count and names seen.
         let mut ordinary: BTreeMap<FileId, (u64, BTreeSet<PathBuf>)> = BTreeMap::new();
         // A name whose link count cannot be read, or a protected or
         // credential-named file that vanished before its identity was known,
@@ -208,7 +220,9 @@ fn withheld(
             stable = walk(root, bounds, &sensitive, |path, relative, entry| {
                 found.nested.extend(nested_repository(path, relative));
                 found.visit(path, relative);
-                if !set.is_match(&format!("{PLACEHOLDER_ROOT}/{relative}")) {
+                let protected = set.is_match(&format!("{PLACEHOLDER_ROOT}/{relative}"));
+                hooks.note(root, path, relative, protected);
+                if !protected {
                     // In a package tree only the file's own name is screened:
                     // a package named for a secrets service holds its code,
                     // not stored secrets, and hiding its manifest would break
@@ -331,25 +345,35 @@ fn withheld(
     // needs nothing more.
     ordinary.retain(|id, (count, names)| (names.len() as u64) < *count && !linked.contains_key(id));
     if linked.is_empty() && ordinary.is_empty() {
-        return Ok(named);
+        return Ok(Withheld {
+            closed: named,
+            unwritable: Vec::new(),
+        });
     }
     // Second pass, only when one was found: every name of those files,
     // package trees included.
     let mut names = every_name(&roots, bounds, |id| {
         linked.contains_key(id) || ordinary.contains_key(id)
     })?;
-    let mut found = Vec::new();
+    let scripts = hooks.scripts(&roots, &found.nested);
+    let (mut closed, mut unwritable) = (Vec::new(), Vec::new());
     for (id, count) in &linked {
         let named = names.get(id).map(BTreeSet::len).unwrap_or(0);
         if (named as u64) < *count && !outside.contains(id) {
             return Err(unfound());
         }
-        found.extend(names.remove(id).unwrap_or_default());
+        let list = if scripts.contains(id) && !outside.contains(id) {
+            &mut unwritable
+        } else {
+            &mut closed
+        };
+        list.extend(names.remove(id).unwrap_or_default());
     }
     // The protected names are among them. They are withheld already, so
     // naming them again changes nothing.
     // A rule names each one as text, so a name that is not text refuses.
-    if found.len() > MAX_ALIASES || found.iter().any(|name| name.to_str().is_none()) {
+    let mut all = closed.iter().chain(&unwritable);
+    if closed.len() + unwritable.len() > MAX_ALIASES || all.any(|name| name.to_str().is_none()) {
         return Err(unfound());
     }
     // A file with a name outside the roots may be a credential under that
@@ -368,9 +392,9 @@ fn withheld(
              more files linked from outside it than the sandbox can withhold by name.",
         ));
     }
-    found.extend(unaccounted);
-    found.extend(named);
-    Ok(found)
+    closed.extend(unaccounted);
+    closed.extend(named);
+    Ok(Withheld { closed, unwritable })
 }
 
 /// Every name under `roots` of the files `wanted` picks. The names of a file
@@ -458,36 +482,12 @@ fn untracked(named: Vec<(PathBuf, &Path)>) -> Result<Vec<PathBuf>, RestrictedPyt
     Ok(kept)
 }
 
-/// Every directory between a root and each withheld name. Seatbelt matches
-/// the path an operation names, so a directory renamed away would carry a
-/// withheld name to a path no rule covers. These are pinned against writes.
-pub(in crate::restricted_pytest) fn alias_ancestors(
-    roots: &[&Path],
-    aliases: &[PathBuf],
-) -> Vec<PathBuf> {
-    let roots: Vec<PathBuf> = roots
-        .iter()
-        .filter_map(|root| std::fs::canonicalize(root).ok())
-        .collect();
-    let mut pinned: BTreeSet<PathBuf> = BTreeSet::new();
-    for alias in aliases {
-        let Some(root) = roots.iter().find(|root| alias.starts_with(root)) else {
-            continue;
-        };
-        pinned.extend(
-            alias
-                .ancestors()
-                .skip(1)
-                .take_while(|directory| directory != root && directory.starts_with(root))
-                .map(Path::to_path_buf),
-        );
-    }
-    pinned.into_iter().collect()
-}
-
 #[cfg(test)]
 #[path = "workspace_profile_links_credential_tests.rs"]
 mod credential_tests;
+#[path = "workspace_profile_links_hooks.rs"]
+mod hook_scripts;
+pub(in crate::restricted_pytest) use hook_scripts::alias_ancestors;
 #[path = "workspace_profile_links_names.rs"]
 mod names;
 #[cfg(test)]

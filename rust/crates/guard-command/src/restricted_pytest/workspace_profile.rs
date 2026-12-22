@@ -655,12 +655,21 @@ pub(super) fn compose_with(
     for pattern in patterns() {
         lines.push(regex_rule("file-read* file-write*", &pattern));
     }
-    if !aliases.is_empty() {
+    if !aliases.closed.is_empty() {
         lines.push(format!(
             "(deny file-read* file-write* {})",
-            filter(&aliases, "literal")
+            filter(&aliases.closed, "literal")
         ));
-        let pinned = links::alias_ancestors(&link_roots, &aliases);
+    }
+    if !aliases.unwritable.is_empty() {
+        lines.push(format!(
+            "(deny file-write* {})",
+            filter(&aliases.unwritable, "literal")
+        ));
+    }
+    let withheld_names = [&aliases.closed[..], &aliases.unwritable].concat();
+    if !withheld_names.is_empty() {
+        let pinned = links::alias_ancestors(&link_roots, &withheld_names);
         if !pinned.is_empty() {
             lines.push(format!("(deny file-write* {})", filter(&pinned, "literal")));
         }

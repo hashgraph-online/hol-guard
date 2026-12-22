@@ -675,6 +675,14 @@
    "body": "0d130fa9560c"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "Correct difference: only the macOS box closes a hook script, and no box runs on Windows. The function returns true only on macOS; Unix unit tests cover the matching.",
+   "file": "rust/crates/guard-command/src/pretool/post_merge_hook_commit.rs",
+   "item": "fn identity(_path: &Path) -> Option<(u64, u64)>",
+   "cfg": "not(unix)",
+   "body": "437f669f4b77"
+  },
+  {
    "file": "rust/crates/guard-command/src/pretool/process_probes.rs",
    "item": "fn trusted_postgres_socket -- non-Unix block",
    "verdict": "windows-permissive",
