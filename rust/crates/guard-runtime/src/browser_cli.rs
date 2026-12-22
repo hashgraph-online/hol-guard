@@ -1,6 +1,6 @@
 //! `hol-guard browser`: explain a browser tool call, report a review that should not have asked,
 //! say why a stored browser review asked (`why`), and the `status`, `sites`, `grants`
-//! and `stop` commands of `browser-state`. `why` reads one stored approval read-only, like `report-prompt`.
+//! and `stop` commands of `browser-state`, and `secret`. `why` reads one stored approval read-only, like `report-prompt`.
 //!
 //! The Python CLI finds this runtime, resolves the Guard home and hands every word here. `explain`
 //! and `report-prompt` run in this process: `explain` projects the call through the named shipped
@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 
 use crate::{
     browser_connect_cli, browser_doctor, browser_explain_command, browser_relay_cli,
-    browser_report_prompt_command, browser_state_cli, browser_why_command,
+    browser_report_prompt_command, browser_secrets_cli, browser_state_cli, browser_why_command,
 };
 
 #[path = "browser_cli_args.rs"]
@@ -58,6 +58,9 @@ fn failure(code: &str, message: &str) -> Failure {
 pub(crate) fn run(argv: &[String]) -> i32 {
     if state_command(argv) {
         return browser_state_cli::run(argv);
+    }
+    if browser_secrets_cli::is_secret(argv) {
+        return browser_secrets_cli::run(argv);
     }
     if browser_relay_cli::is_relay(argv) {
         return browser_relay_cli::run(argv);

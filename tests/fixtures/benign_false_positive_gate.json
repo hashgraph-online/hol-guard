@@ -105948,6 +105948,30 @@
       "page": "one-time-code"
     },
     {
+      "id": "neg-browser-playwright-navigate-sign-in-details-site-grant",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://demo:sample@docs.example.test/guide/configuration"
+      },
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-type-saved-secret-site-grant",
+      "server": "playwright",
+      "tool": "browser_type",
+      "arguments": {
+        "element": "Password",
+        "ref": "e2",
+        "text": "{{guard:shop-login}}"
+      },
+      "expect": "refuse",
+      "state": "site-grant",
+      "page": "shop-login"
+    },
+    {
       "id": "neg-browser-playwright-type-card-number-site-grant",
       "server": "playwright",
       "tool": "browser_type",

@@ -176,6 +176,8 @@ fn preview_card(action: &BrowserActionV2) -> Option<Value> {
         agent: "The agent".to_owned(),
         first_visit_in_task: false,
         left_granted_site: false,
+        saved_secrets: Vec::new(),
+        first_secret_here: false,
         lookalike_of: None,
         provider_findings: Vec::new(),
     };

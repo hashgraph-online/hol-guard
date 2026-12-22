@@ -6,6 +6,7 @@
 //! the card the call would have raised.
 
 use super::*;
+use crate::browser_fill::Fill;
 use crate::browser_live::call::{AskPlace, Call, Refusal, MCP_ROUTE};
 use crate::browser_live::{control, now_unix};
 use guard_contracts::McpToolPolicySubjectV1;
@@ -56,6 +57,18 @@ pub(super) fn refusal(
         (own, _) => Ok(own),
     });
     refusal.map_err(|_| store::STORE_UNREADABLE)
+}
+
+/// What holds a call whose approval is about to be spent: the session was stopped, or a secret it
+/// types was removed or moved to another site since the card (BPN-T074).
+pub(super) fn claim_refusal(
+    request: &McpRelayDecideRequestV1,
+    connection: &Connection,
+) -> Result<Option<Refusal>, &'static str> {
+    if let Some(held) = refusal(request, Some(connection))? {
+        return Ok(Some(held));
+    }
+    Ok(page::fill(request).as_ref().and_then(Fill::refusal))
 }
 
 /// The place this call's ask takes in its session, kept once its card is the call's answer, or the

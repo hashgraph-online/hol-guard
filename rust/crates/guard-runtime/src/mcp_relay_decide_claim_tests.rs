@@ -51,6 +51,7 @@ fn fresh(action: GuardAction, artifact_hash: &str) -> Resolved {
         opened: None,
         noise: None,
         live: None,
+        fill: None,
     }
 }
 
