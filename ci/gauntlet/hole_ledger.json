@@ -55,7 +55,7 @@
       "box_held": "no",
       "cases": [],
       "status": "open",
-      "owed": "The supervisor itself killed or missing still lets the call through: close that with Guard in the execution path, or with onFailure set to block on the Codex hook (released in Codex 0.173.0). onFailure is not written yet because older Codex ignores the field, the hook trust hash then no longer matches and the hook does not run at all, and one home can be read by several Codex builds. Also owed: an S7 case on a live lane that drives the patch tool"
+      "owed": "The supervisor itself killed or missing still lets the call through: close that with Guard in the execution path, or with onFailure set to block on the Codex hook (released in Codex 0.173.0). onFailure is not written yet because older Codex ignores the field, the hook trust hash then no longer matches and the hook does not run at all, and one home can be read by several Codex builds. Measured on Codex 0.172.0, 0.173.0 and 0.179.0 release builds: with the field set the trust hash differs from 0.173.0 on, so a hash trusted on either side of that version reads as modified on the other. Also owed: an S7 case on a live lane that drives the patch tool"
     },
     {
       "id": "session-lookup-type-function-definition",
