@@ -38,8 +38,6 @@ pub(crate) fn beside<T>(
 ) -> (T, Option<GuardHookReviewEvidenceV1>) {
     #[cfg(unix)]
     crate::contained_prompt_grants::record(envelope, harness, event_name, result, guard_home);
-    // A browser card shows the person's last request (BPN-T081).
-    crate::browser_user_request::note(harness, event_name, result, &envelope.raw_payload);
     let receipt = match serde_json::to_value(receipt) {
         Ok(Value::Object(receipt)) => Some(receipt),
         _ => None,

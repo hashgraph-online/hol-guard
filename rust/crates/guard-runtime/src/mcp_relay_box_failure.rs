@@ -1,9 +1,13 @@
 //! What the harness is told when a boxed stdio MCP server does not start
 //! (GSR-T065).
 //!
-//! Eligible boxed MCP launches are refused before a child starts while
-//! launch identity and overlay settlement remain unverified. Every client
-//! request receives the same explicit refusal, without an unboxed fallback.
+//! The box holds no home folder, so a server that needs one, or a box that
+//! cannot start at all, ends before it answers. The relay then answers the
+//! client's requests with an error that names the server, says the sandbox
+//! could not start it, and gives the recovery action, in place of a
+//! connector that is simply dead. Nothing is widened to make the server
+//! start: the person turns the box off for the harness on purpose, or fixes
+//! the server's own requirements.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -30,14 +34,32 @@ fn shown_name(server: &str) -> String {
         .collect()
 }
 
-/// The message the client shows when the boxed route is unverified.
-pub(crate) fn launch_refused(server: &str, _harness: &str) -> String {
+fn recovery(harness: &str) -> String {
+    format!(
+        "To start it outside the sandbox, run \
+         `hol-guard sandbox entry off --harness {harness}` and restart {harness}."
+    )
+}
+
+/// The message the client shows: server name, the reason, the recovery.
+pub(crate) fn start_failure(server: &str, harness: &str, exit_code: i32) -> String {
     let name = shown_name(server);
+    let recovery = recovery(harness);
     format!(
         "MCP server '{name}' did not start: the workspace sandbox could not start it \
-         because final launch identity and call settlement are not yet verified. \
-         The server is not run outside the sandbox in its place. \
-         Retry after Guard provides verified boxed MCP support."
+         (exit code {exit_code}). The sandbox has no home folder, so a server that needs one \
+         cannot run in it. {recovery}"
+    )
+}
+
+/// The message when the sandbox launch could not be built or started at all.
+pub(crate) fn launch_refused(server: &str, harness: &str) -> String {
+    let name = shown_name(server);
+    let recovery = recovery(harness);
+    format!(
+        "MCP server '{name}' did not start: the workspace sandbox could not start it \
+         (the sandbox launch could not be set up), and the server is not run outside the \
+         sandbox in its place. {recovery}"
     )
 }
 
