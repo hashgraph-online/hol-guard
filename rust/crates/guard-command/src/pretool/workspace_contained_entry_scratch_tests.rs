@@ -97,7 +97,7 @@ fn a_folder_the_box_may_not_read_keeps_the_decision() {
 
 #[test]
 fn folders_the_box_already_sees_stay_quiet() {
-    let ws = workspace();
+    let ws = workspace("scratch-seen", true);
     let dep = folder(&ws, "dep");
     std::fs::write(dep.join("Cargo.toml"), "[package]\nname = \"dep\"\n").unwrap();
     let name = dep.file_name().unwrap().to_str().unwrap();
