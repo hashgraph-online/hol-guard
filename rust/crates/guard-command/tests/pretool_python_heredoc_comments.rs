@@ -76,6 +76,8 @@ fn a_path_in_the_code_beside_a_comment_keeps_its_review() {
         "names = {'#': 1}; print(names['#'], open(\"/etc/hosts\").read())",
         "names = {'#': 1}\nprint(f\"{names['#']} # {open('/etc/hosts').read()}\")",
         "names = {'#': 1}\nprint(f'{names['#']}', open('/etc/hosts').read())",
+        "x = f\"{(\n0\n)}#\"; import socket",
+        "# \"\"\"\nx = f\"{(\n0\n)}#\"; import socket",
         "from pkg import reach\nprint(reach.X)",
     ] {
         let (action, _) = outcome(&root, program);

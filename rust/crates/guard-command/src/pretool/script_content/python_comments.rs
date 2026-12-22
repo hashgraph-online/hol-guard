@@ -7,37 +7,62 @@
 //! Only text that every Python version takes for a comment is removed. Since
 //! Python 3.12 a field of a formatted string may hold quotes and comments of
 //! its own, which earlier versions read otherwise. From the first string
-//! whose end depends on that, or that never ends, the source is kept as is.
+//! whose end depends on that, or that never ends, the source is kept as is
+//! and reported as unsettled, so that no line of it is read by its own quotes.
+//! A comment that holds a triple quote stays too, so that code written after
+//! one is still read, as it was before comments were left out.
 
 use std::borrow::Cow;
 
 use super::python_path_entries::prose::{closes, other_encoding, plain_end, prefix_before};
 
+/// A source without the comments every Python version agrees on.
+pub(super) struct Uncommented<'a> {
+    pub(super) code: Cow<'a, str>,
+    /// Whether the end of every string is known. When it is not, `code` may
+    /// still hold comments, and a quote on a line may close a string opened on
+    /// an earlier one.
+    pub(super) settled: bool,
+}
+
 /// `source`, whose lines end in `\n`, without the text of its comments.
-pub(super) fn without(source: &str) -> Cow<'_, str> {
+pub(super) fn without(source: &str) -> Uncommented<'_> {
     // Versions disagree on what follows a NUL.
-    if !source.contains('#') || source.contains('\0') || other_encoding(source) {
-        return Cow::Borrowed(source);
+    if source.contains('\0') || other_encoding(source) {
+        return Uncommented {
+            code: Cow::Borrowed(source),
+            settled: false,
+        };
     }
     let bytes = source.as_bytes();
     let mut code = String::with_capacity(source.len());
-    let (mut kept, mut at) = (0, 0);
+    let (mut kept, mut at, mut settled) = (0, 0, true);
     while let Some(&byte) = bytes.get(at) {
         match byte {
             b'#' => {
-                code.push_str(&source[kept..at]);
-                at = source[at..].find('\n').map_or(source.len(), |end| at + end);
-                kept = at;
+                let end = source[at..].find('\n').map_or(source.len(), |end| at + end);
+                let comment = &source[at..end];
+                if !comment.contains("\"\"\"") && !comment.contains("'''") {
+                    code.push_str(&source[kept..at]);
+                    kept = end;
+                }
+                at = end;
             }
             b'"' | b'\'' => match string_end(bytes, at) {
                 Some(end) => at = end,
-                None => break,
+                None => {
+                    settled = false;
+                    break;
+                }
             },
             _ => at += 1,
         }
     }
     code.push_str(&source[kept..]);
-    Cow::Owned(code)
+    Uncommented {
+        code: Cow::Owned(code),
+        settled,
+    }
 }
 
 /// The index just past the string opened at `start`.
