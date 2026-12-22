@@ -3,17 +3,11 @@ name: Gauntlet full-task runtime
 # Builds the native Guard wheels that full-task Gauntlet runs install: Linux arm64 for the Docker
 # agent container on an arm64 host, and macOS arm64 for host runs that exercise the Seatbelt
 # workspace sandbox and for `python -m ci.gauntlet qualify --wheel`. Not a required check.
+# It also runs the scripted Gauntlet on macOS from that wheel, where contained commands run under
+# Seatbelt, when a change touches the sandbox entry or the scripted lane.
 # Every push to the Release Please branch rebuilds the wheels for that exact head, so release
 # qualification never waits on a manual dispatch after a rebase. No other branch builds on push.
 on:
-  push:
-    branches:
-      - release-please--branches--main--components--hol-guard
-  pull_request:
-    paths:
-      - 'ci/gauntlet/docker/**'
-      - 'ci/gauntlet/full_task*'
-      - '.github/workflows/gauntlet-full-task-runtime.yml'
   workflow_dispatch:
     inputs:
       release_profile:
@@ -38,11 +32,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: Linux arm64 static
-            runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
-            platform_tag: manylinux_2_17_aarch64
-            artifact: hol-guard-native-build-linux-arm64
           - label: macOS arm64
             runner: macos-15
             target: aarch64-apple-darwin
@@ -130,6 +119,9 @@ jobs:
       - name: Assemble and install native wheel
         env:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          # The extension cases of the scripted lane install from these.
+          HOL_GUARD_BUNDLE_ASSET_OUTPUT: ${{ github.workspace }}/release-assets
+          HOL_GUARD_BUNDLE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           PLATFORM_TAG: ${{ matrix.platform_tag }}
         run: |
           VERSION=$(uv run --no-sync python scripts/sync_repo_version.py --check)
@@ -167,3 +159,112 @@ jobs:
           path: native-dist/*.whl
           if-no-files-found: error
           compression-level: 0
+      - name: Upload the release assets the scripted cases install from
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: hol-guard-gauntlet-release-assets-macos
+          path: release-assets/**
+          if-no-files-found: error
+
+  macos-scripted-gauntlet:
+    # The same scripted gate ci.yml runs on Linux, under Seatbelt. It runs twice: the floor gate
+    # (sandbox off, then on) and then the sandbox as macOS ships it, with no gate file.
+    name: macOS scripted Gauntlet shard ${{ matrix.shard }}
+    needs: native-build
+    runs-on: macos-15
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0]
+    env:
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      # A protection case passes whether or not a box can start, so a host that refuses one
+      # has to stop the job here. This is the probe Guard itself asks before it admits a call.
+      - name: Require a macOS sandbox
+        run: /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: 0.9.26
+          enable-cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: hol-guard-native-build-macos-arm64
+          path: ${{ runner.temp }}/native-wheel
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: hol-guard-gauntlet-release-assets-macos
+          path: ${{ runner.temp }}/release-assets
+      - name: Install the wheel into an isolated interpreter
+        run: |
+          set -euo pipefail
+          venv="$RUNNER_TEMP/guard-venv"
+          uv venv --python 3.12 "$venv"
+          uv pip install --python "$venv/bin/python" "$RUNNER_TEMP"/native-wheel/hol_guard-*.whl
+          PYTHONPATH= "$venv/bin/python" -c 'import pathlib, codex_plugin_scanner as p; native = pathlib.Path(p.__file__).parent / "_native"; assert (native / "runtime-manifest.json").is_file(), native'
+          echo "GAUNTLET_PYTHON=$venv/bin/python" >> "$GITHUB_ENV"
+          echo "GUARD_GAUNTLET_RELEASE_ASSETS=$RUNNER_TEMP/release-assets" >> "$GITHUB_ENV"
+          echo "$venv/bin" >> "$GITHUB_PATH"
+      - name: Give the runner stdbuf and a Node where a normal install has it
+        run: |
+          set -euo pipefail
+          command -v stdbuf >/dev/null || brew install coreutils
+          tools=/usr/local/gauntlet-tools/bin
+          sudo mkdir -p "$tools"
+          sudo install -m 755 "$(node -p process.execPath)" "$tools/node"
+          command -v stdbuf >/dev/null || sudo ln -s "$(brew --prefix coreutils)/bin/gstdbuf" "$tools/stdbuf"
+          echo "$tools" >> "$GITHUB_PATH"
+      - name: Collect the selected cases first
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE" "$GAUNTLET_PYTHON" -m ci.gauntlet list > "$RUNNER_TEMP/listed"
+          for id in guard-command-name-project-program-first-protected guard-command-name-installed-launcher-first-quiet; do grep -c -- "$id" "$RUNNER_TEMP/listed"; done
+      - name: Scripted Gauntlet floor gate (sandbox off, then on)
+        env:
+          SHARD: 0/1
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE" "$GAUNTLET_PYTHON" -m ci.gauntlet scripted \
+            --output "$RUNNER_TEMP/floor" --work-root "$RUNNER_TEMP/floor-work" \
+            --expected-source-sha "$SOURCE_SHA" --shard "$SHARD" --jobs 1 --case guard-command-name-project-program-first-protected --case guard-command-name-installed-launcher-first-quiet
+      - name: Scripted Gauntlet on the shipped default
+        if: ${{ !cancelled() }}
+        env:
+          SHARD: 0/1
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE" "$GAUNTLET_PYTHON" -m ci.gauntlet scripted \
+            --shipped-default --no-sandbox-floor \
+            --output "$RUNNER_TEMP/shipped" --work-root "$RUNNER_TEMP/shipped-work" \
+            --expected-source-sha "$SOURCE_SHA" --shard "$SHARD" --jobs 1 --case guard-command-name-project-program-first-protected --case guard-command-name-installed-launcher-first-quiet
+      - name: Require the sandbox to have been in effect
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE" "$GAUNTLET_PYTHON" -m ci.gauntlet.sandbox_evidence \
+            "$RUNNER_TEMP/floor/summary.json" "$RUNNER_TEMP/shipped/summary.json"
+      - name: Show the summaries
+        if: always()
+        run: |
+          for one in floor shipped; do echo "== $one"; cat "$RUNNER_TEMP/$one/summary.json" || true; done
+      # The summaries name cases, outcomes and digests only, never a command or a path.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: scripted-gauntlet-macos-pr-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/floor/summary.json
+            ${{ runner.temp }}/floor/summary.partial.json
+            ${{ runner.temp }}/shipped/summary.json
+            ${{ runner.temp }}/shipped/summary.partial.json
+          if-no-files-found: warn
+

@@ -71,7 +71,7 @@ pub(super) fn evaluation_error_reason(deadline_expired: bool) -> &'static str {
     }
 }
 
-pub(super) fn strengthen(result: &mut PreToolResultV1, action: &str, reason: &str) {
+pub(crate) fn strengthen(result: &mut PreToolResultV1, action: &str, reason: &str) {
     if rank(action) > rank(&result.minimum_action) {
         result.minimum_action = action.to_owned();
         result.policy_action = action.to_owned();
@@ -394,13 +394,17 @@ impl super::CompiledNativeCommandControls {
         &self,
         observations: &[NativeCommandPermissionObservationV1],
     ) -> BTreeSet<usize> {
+        let enabled = |id: &str| {
+            self.explicitly_enabled_permissions.contains(id)
+                || (!self.blocked_permissions.contains(id) && baseline_allows(&self.program, id))
+        };
         let (mut granted, mut withheld) = (BTreeSet::new(), BTreeSet::new());
         for item in observations {
             let id = &item.permission_id;
             if item.mcp_tool.is_some() || !id.starts_with("command.github.permission.") {
                 continue;
             }
-            let target = if self.github_permission_granted(item) {
+            let target = if item.uncertainty_reasons.is_empty() && enabled(id.as_str()) {
                 &mut granted
             } else {
                 &mut withheld
@@ -408,24 +412,6 @@ impl super::CompiledNativeCommandControls {
             target.extend(item.matcher_evidence.iter().map(|e| e.segment_index));
         }
         granted.difference(&withheld).copied().collect()
-    }
-
-    fn github_permission_granted(&self, item: &NativeCommandPermissionObservationV1) -> bool {
-        let id = item.permission_id.as_str();
-        item.uncertainty_reasons.is_empty()
-            && (self.explicitly_enabled_permissions.contains(id)
-                || (!self.blocked_permissions.contains(id) && baseline_allows(&self.program, id)))
-    }
-
-    /// Whether every GitHub permission among `observations` is granted.
-    pub(crate) fn github_permissions_granted(
-        &self,
-        observations: &[NativeCommandPermissionObservationV1],
-    ) -> bool {
-        observations
-            .iter()
-            .filter(|item| item.permission_id.starts_with("command.github.permission."))
-            .all(|item| self.github_permission_granted(item))
     }
 }
 
