@@ -8828,6 +8828,10 @@
    {
     "sha256": "9cda655f6111a268f606e461bdd8d64b2fa5fb80af4e9e4420b50f2837cbb7ae",
     "reason": "Hold file names to whole names, take an unnamed subtask reply only when it was the single subtask, and pin the re-exported Windows launcher helper"
+   },
+   {
+    "sha256": "44331f96dc8a9031b5281cd0a2356f6a1132a046a8e997e4f943a015043389c9",
+    "reason": "Cases that type at a page through a browser command tool name their own stop reason; no existing case changes its verdict"
    }
   ]
  }
