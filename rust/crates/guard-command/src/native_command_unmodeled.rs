@@ -68,10 +68,11 @@ mod heredoc;
 mod heredoc_lead;
 #[path = "native_command_unmodeled_home.rs"]
 mod home;
-#[path = "native_command_unmodeled_inline_shell.rs"]
-mod inline_shell;
 #[path = "native_command_unmodeled_inner.rs"]
 mod inner;
+#[path = "native_command_unmodeled_job.rs"]
+mod job;
+pub(crate) use job::foreground_text;
 #[path = "native_command_unmodeled_kubernetes.rs"]
 mod kubernetes;
 #[path = "native_command_link_makers.rs"]
@@ -118,12 +119,15 @@ use fd_exec::{fd_exec_programs, text_outside_fd_exec_arguments};
 use find_exec::{find_exec_programs, text_outside_exec_arguments, EXEC_ACTIONS};
 use link_makers::link_precedes_a_write;
 pub(crate) use link_makers::may_leave_a_link;
-use literal_redirects::{bare_literal_redirects_only, literal_redirects_only};
+use literal_redirects::{
+    bare_literal_redirects_only, literal_redirects_only, one_file_read_before_a_link,
+};
 use operands::text_in_command_positions;
 pub(crate) use prefix::{
     behind_launcher_prefix, launcher_body, prefix_reads_a_program_file, Handover,
 };
 use quoted_angles::plain_after_heredocs;
+pub(crate) use redirections::without_output_redirections;
 use redirections::without_redirections;
 pub(crate) use shapes::python_is_builtin_only;
 use shapes::{data_heredocs, without_lookups, without_plain_awk};
@@ -305,22 +309,9 @@ impl CompiledNativeCommandControls {
                         });
                     (batch, Some(floor))
                 })
-                .or_else(|| self.inline_shell_observations(command, deadline, context, environment))
                 .ok_or(error),
             observed => observed.map(|batch| (batch, None)),
         }
-    }
-
-    /// Whether a managed or locked-down policy is bound, under which a command
-    /// that fails evaluation keeps its block and is never made reviewable.
-    pub(super) fn binding_settles_failures(&self) -> bool {
-        self.global_block
-            || self.binding.managed_revision != 0
-            || self
-                .binding
-                .layers
-                .iter()
-                .any(|layer| layer.global_lockdown || layer.kind != "local-admin")
     }
 
     /// The strongest floor of every active extension that could own part of
@@ -331,7 +322,17 @@ impl CompiledNativeCommandControls {
         command: &CanonicalCommandV1,
         context: crate::pretool::PathContext<'_>,
     ) -> Option<&'static str> {
-        if self.binding_settles_failures() || !reviewable_structure(command, context) {
+        if self.global_block
+            || self.binding.managed_revision != 0
+            || self
+                .binding
+                .layers
+                .iter()
+                .any(|layer| layer.global_lockdown || layer.kind != "local-admin")
+        {
+            return None;
+        }
+        if !reviewable_structure(command, context) {
             return None;
         }
         // A lookup such as `command -v doctl` only prints a path: it never
@@ -1014,6 +1015,7 @@ fn reviewable_structure(
                 && (heredoc::input_heredoc(&text)
                     || here_string::input_here_string(&text)
                     || literal_redirects_only(&text)
+                    || one_file_read_before_a_link(&command.normalized_text)
                     || data_heredocs(&text).is_some_and(|(shell, _)| plain_after_heredocs(&shell))
                     || heredoc_after_plain_commands(&text))
         }

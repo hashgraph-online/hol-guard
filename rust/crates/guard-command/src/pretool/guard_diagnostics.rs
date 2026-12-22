@@ -66,10 +66,9 @@
 //! Guard home, matches none of them and is reviewed like any other command
 //! that reads other processes.
 //!
-//! Like every other bare-name proof here, the inherited `PATH` is a host trust
-//! input: Rust has no resolved executable identity. A launcher sitting in the
-//! working directory is the one shadow this proof can see, so it fails closed
-//! when one exists or when the working directory is unknown.
+//! A launcher sitting in the working directory keeps the review, and so does
+//! an unknown working directory. Which file the bare name starts on the
+//! session's `PATH` is checked before this proof, in `guard_launcher_name`.
 
 use std::path::Path;
 

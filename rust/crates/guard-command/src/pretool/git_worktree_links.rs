@@ -31,7 +31,7 @@ pub(in super::super) fn tracked_directory_with_free_name(
     deadline: Option<Instant>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> Option<bool> {
-    let probe_deadline = Instant::now() + super::super::git_probe::PROBE_BUDGET;
+    let probe_deadline = super::super::git_probe::probe_deadline(None);
     let deadline = deadline.unwrap_or(probe_deadline).min(probe_deadline);
     if Instant::now() >= deadline || name.is_empty() || Path::new(parent).is_absolute() {
         return None;
@@ -92,7 +92,7 @@ pub(in super::super) fn tracked_checkout_entry(
     deadline: Option<Instant>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> Option<CheckoutEntry> {
-    let probe_deadline = Instant::now() + super::super::git_probe::PROBE_BUDGET;
+    let probe_deadline = super::super::git_probe::probe_deadline(None);
     let deadline = deadline.unwrap_or(probe_deadline).min(probe_deadline);
     if Instant::now() >= deadline {
         return None;
@@ -123,7 +123,7 @@ pub(in super::super) fn checkout_matches_working_tree(
     deadline: Option<Instant>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> bool {
-    let probe_deadline = Instant::now() + super::super::git_probe::PROBE_BUDGET;
+    let probe_deadline = super::super::git_probe::probe_deadline(None);
     let deadline = deadline.unwrap_or(probe_deadline).min(probe_deadline);
     if Instant::now() >= deadline || parts.is_empty() {
         return false;
@@ -188,7 +188,7 @@ pub(in super::super) fn checkout_writes_blob_bytes(
     deadline: Option<Instant>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> bool {
-    let probe_deadline = Instant::now() + super::super::git_probe::PROBE_BUDGET;
+    let probe_deadline = super::super::git_probe::probe_deadline(None);
     let deadline = deadline.unwrap_or(probe_deadline).min(probe_deadline);
     if Instant::now() >= deadline {
         return false;

@@ -22,6 +22,10 @@ SCRIPTED_DRIVER = "scripted"
 HOST_DRIVER = "host"
 DRIVERS = (LIVE_DRIVER, SCRIPTED_DRIVER, HOST_DRIVER)
 SCRIPTED_HARNESS = "claude-code"
+# A host twin has no Guard hook, so it is not judged as a Guard run: it is the reference the
+# scripted run is compared against.
+HOST_OUTCOME = "host-reference"
+HOST_REASON = "ran without Guard, exit status recorded"
 AGENT = Path(__file__).resolve().with_name("scripted_agent.py")
 PLAN_NAME = "scripted-plan.json"
 RECORD_NAME = "scripted-record.jsonl"
@@ -57,6 +61,18 @@ def scripted_command(command: list[str], launch: list[str]) -> list[str]:
     if command[: len(launch)] != launch:
         raise ValueError("the harness command does not start with its launch prefix")
     return [sys.executable, "-I", str(AGENT), *command[len(launch) :]]
+
+
+def host_finished(result: dict[str, Any], commands: int) -> bool:
+    """Whether a host twin finished and left an exit status for every one of its commands."""
+    rows = result.get("scripted") or []
+    return (
+        not result.get("execution_error")
+        and result.get("timed_out") is False
+        and result.get("returncode") == 0
+        and len(rows) == commands
+        and all(type(row.get("exit")) is int for row in rows)
+    )
 
 
 def read_scripted_record(private: Path) -> list[dict[str, Any]]:

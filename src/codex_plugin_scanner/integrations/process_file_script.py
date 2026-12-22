@@ -100,26 +100,6 @@ _FIELDS = set(
 )
 
 
-def _literal_suffix_check(call: ast.Call) -> bool:
-    if not isinstance(call.func, ast.Attribute) or call.func.attr != "endswith" or len(call.args) != 1 or call.keywords:
-        return False
-    receiver = call.func.value
-    if isinstance(receiver, ast.Call):
-        if (
-            not isinstance(receiver.func, ast.Attribute)
-            or receiver.func.attr != "lower"
-            or receiver.args
-            or receiver.keywords
-        ):
-            return False
-        receiver = receiver.func.value
-    if not isinstance(receiver, ast.Name):
-        return False
-    argument = call.args[0]
-    suffixes = argument.elts if isinstance(argument, ast.Tuple) else [argument]
-    return bool(suffixes) and all(isinstance(s, ast.Constant) and isinstance(s.value, str) for s in suffixes)
-
-
 def static_file_script(declaration: Any, value: Any) -> bool:
     if not _raw(value) or not _inert_prefix(declaration):
         return False
@@ -175,7 +155,7 @@ def static_file_script(declaration: Any, value: Any) -> bool:
                 return False
             parent = parents[n]
             if isinstance(parent, ast.Call) and parent.func is n:
-                if n.attr not in _METHODS and ast.unparse(n) not in _FUNCTIONS and not _literal_suffix_check(parent):
+                if n.attr not in _METHODS and ast.unparse(n) not in _FUNCTIONS:
                     return False
             elif n.attr not in _FIELDS and ast.unparse(n) not in _DATA:
                 return False

@@ -368,25 +368,12 @@ fn an_env_that_names_no_program_is_reviewed_rather_than_refused() {
         );
     }
 
-    // A shell behind `env` that spells its script as one literal word is read,
-    // so it is reviewed like the same script behind any other launcher.
-    let spelled = evaluate(&root, "env -i sh -c 'echo hi'");
-    assert_eq!(
-        (
-            spelled.minimum_action.as_str(),
-            spelled.reason_code.as_str()
-        ),
-        ("review", "native_command_review_required"),
-        "{}",
-        spelled.reason
-    );
-
     // An `env` that does name a program still runs whatever that program is,
     // so the prefix keeps the evaluation failure it arrived with. `-S` and
     // `--split-string` carry the program inside the option's own value, so the
     // launch arrives as one dash-prefixed word and must be read as a launch.
     for command in [
-        "env -i sh -c \"$SCRIPT\"",
+        "env -i sh -c 'echo hi'",
         "env -S bash",
         "env -Sbash",
         "env --split-string=sh",
