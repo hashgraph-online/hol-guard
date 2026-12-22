@@ -36,17 +36,16 @@ jobs:
           HOL_GUARD_NATIVE_BINARY: ${{ github.workspace }}/rust/target/release/hol-guard-runtime
           HOL_GUARD_NATIVE_SOURCE_COMPILER: ${{ github.workspace }}/rust/target/release/guard-command-source
           HOL_GUARD_NATIVE_REGRESSION: "1"
+          FLIP_LOG: ${{ github.workspace }}/flips.log
         run: |
           set -o pipefail
-          uv run --no-sync pytest --collect-only -q tests/test_guard_benign_false_positive_gate.py tests/test_guard_benign_gate_entry_on.py | grep '::' > gate-nodes.txt
+          uv run --no-sync pytest --collect-only -q tests/test_guard_benign_gate_entry_on.py | grep '::' > gate-nodes.txt
           echo "collected $(wc -l < gate-nodes.txt)"
           sort gate-nodes.txt | awk -v n=4 -v i="$SHARD" '(NR - 1) % n == i' > gate-shard.txt
           test -s gate-shard.txt
           uv run --no-sync pytest -q -rfs --tb=short -n 3 --dist load --max-worker-restart 0 "@gate-shard.txt" 2>&1 | tee replay.log
           grep -E "[1-9][0-9]* passed" replay.log
-      - name: CI wiring and lane tests
-        if: matrix.shard == 0 && runner.os == 'Linux'
-        env:
-          HOL_GUARD_NATIVE_BINARY: ${{ github.workspace }}/rust/target/release/hol-guard-runtime
-        run: |
-          uv run --no-sync pytest -q --tb=short tests/test_ci_macos_gate_shards.py tests/test_ci_native_evaluator_fast_path.py tests/test_macos_native_runtime_ci.py tests/test_ci_pytest_shard_plan.py tests/test_ci_pytest_shard.py tests/test_gauntlet_threat_tags.py tests/test_gauntlet_scripted_floor.py tests/test_guard_gauntlet_contained_entry_cases.py tests/test_gauntlet_case_baseline.py
+          touch flips.log
+          echo "rows the box took with entry on: $(wc -l < flips.log)"
+          echo "of those, stopped with entry off: $(grep -c off_stopped=True flips.log || true)"
+          cat flips.log

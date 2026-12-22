@@ -142,6 +142,10 @@ def test_switching_contained_entry_on_weakens_nothing(
         result, approvals = _ask(case, fixture, worker, on=True)
         quiet = _quiet_allow(result, approvals) or (approvals == 0 and _contained(result))
         assert quiet, f"benign work was reviewed with entry on: {case.case_id} {_answer(result, approvals)}"
+        if _contained(result):
+            before = _ask(replace(case, case_id=f"{case.case_id}#off"), fixture, worker, on=False)
+            with open(os.environ["FLIP_LOG"], "a", encoding="utf-8") as log:
+                log.write(f"BOXED {case.case_id} off_stopped={_stopped(*before)}\n")
         return
     off = _ask(case, fixture, worker, on=False)
     on = _ask(replace(case, case_id=f"{case.case_id}#on"), fixture, worker, on=True)
