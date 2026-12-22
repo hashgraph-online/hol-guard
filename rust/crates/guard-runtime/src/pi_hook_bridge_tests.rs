@@ -343,142 +343,33 @@ fn a_sandbox_requirement_the_runtime_sink_runs_is_marked_for_it() {
             .then(|| "/opt/hol guard/runtime".to_owned())
     };
     let marked_answer: Value =
-        serde_json::from_str(&marked(QUERY, call, required.clone(), runs)).unwrap();
+        serde_json::from_str(&marked("omp", QUERY, call, required.clone(), runs)).unwrap();
     assert_eq!(marked_answer[NATIVE_SINK_FIELD], json!(true));
     assert_eq!(marked_answer["policy_action"], json!("sandbox-required"));
     // A shape the runtime's sink does not run, any other answer or call, and
     // a query without the workspace are relayed as sent.
     let declines: NativeSink = |_, _, _, _| None;
-    assert_eq!(marked(QUERY, call, required.clone(), declines), required);
+    assert_eq!(
+        marked("omp", QUERY, call, required.clone(), declines),
+        required
+    );
     let allow = json!({ "decision": "allow", "policy_action": "allow" }).to_string();
-    assert_eq!(marked(QUERY, call, allow.clone(), runs), allow);
+    assert_eq!(marked("omp", QUERY, call, allow.clone(), runs), allow);
     let read =
         r#"{"hook_event_name":"PreToolUse","tool_name":"read","tool_input":{"command":"pytest"}}"#;
-    assert_eq!(marked(QUERY, read, required.clone(), runs), required);
+    assert_eq!(marked("omp", QUERY, read, required.clone(), runs), required);
     assert_eq!(
-        marked("guard-home=%2Ftmp%2Fg", call, required.clone(), runs),
+        marked("omp", "guard-home=%2Ftmp%2Fg", call, required.clone(), runs),
         required
     );
-    assert_eq!(marked(QUERY, call, "not json".to_owned(), runs), "not json");
-}
-
-#[test]
-fn a_daemon_requirement_for_a_scratch_log_call_is_marked_for_the_runtime_sink() {
-    // The resident defers some calls to the daemon. An unmarked answer goes to
-    // the Python launcher, which refuses a plan that writes a scratch log, so
-    // a log-carrying call is marked for the runtime's sink on this path too.
-    let root = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
-    let workspace = std::fs::canonicalize(root.path()).unwrap();
-    let query = format!(
-        "guard-home=%2Ftmp%2Fg&workspace={}&home=%2Ftmp%2Fh",
-        workspace.display()
-    );
-    let required = json!({
-        "decision": "deny",
-        "policy_action": "sandbox-required",
-        "reason_code": "native_workspace_containment_required",
-        "required_execution_profile": "workspace-contained-v1",
-    })
-    .to_string();
-    let call = |command: &str| {
-        json!({
-            "hook_event_name": "PreToolUse",
-            "tool_name": "bash",
-            "tool_input": { "command": command },
-        })
-        .to_string()
-    };
-    let logged = call(
-        "node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit --pretty false \
-         > /tmp/hg-typecheck-scratch.log 2>&1 && echo TYPES_CLEAN || echo TYPES_FAILED",
-    );
-    let runs: NativeSink = |_, _, _, _| Some("/opt/hol guard/runtime".to_owned());
-    let answer: Value = serde_json::from_str(&daemon_marked(
-        &query,
-        &logged,
-        required.clone(),
-        runs,
-        false,
-    ))
-    .unwrap();
-    assert_eq!(answer[NATIVE_SINK_FIELD], json!(true));
-    assert_eq!(answer["policy_action"], json!("sandbox-required"));
-    // A call with no scratch log keeps the daemon's answer as sent, as does a
-    // log-carrying call the runtime's sink does not run, or any other answer.
-    let plain = call("node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit");
     assert_eq!(
-        daemon_marked(&query, &plain, required.clone(), runs, false),
-        required
-    );
-    let declines: NativeSink = |_, _, _, _| None;
-    assert_eq!(
-        daemon_marked(&query, &logged, required.clone(), declines, false),
-        required
-    );
-    let allow = json!({ "decision": "allow", "policy_action": "allow" }).to_string();
-    assert_eq!(
-        daemon_marked(&query, &logged, allow.clone(), runs, false),
-        allow
-    );
-    assert_eq!(
-        daemon_marked(
-            "guard-home=%2Ftmp%2Fg",
-            &logged,
-            required.clone(),
-            runs,
-            false
-        ),
-        required
+        marked("omp", QUERY, call, "not json".to_owned(), runs),
+        "not json"
     );
 }
 
-#[test]
-fn a_daemon_requirement_is_marked_for_the_runtime_sink_when_the_broker_serves_the_harness() {
-    // Only the runtime's sink opens an egress broker session. With the broker
-    // on, an unmarked daemon answer sends the run to the Python launcher,
-    // which gives it no network at all, so the run the broker should carry
-    // fails in the sandbox.
-    let root = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
-    let workspace = std::fs::canonicalize(root.path()).unwrap();
-    let query = format!(
-        "guard-home=%2Ftmp%2Fg&workspace={}&home=%2Ftmp%2Fh",
-        workspace.display()
-    );
-    let required = json!({
-        "decision": "deny",
-        "policy_action": "sandbox-required",
-        "reason_code": "native_workspace_containment_required",
-        "required_execution_profile": "workspace-contained-v1",
-    })
-    .to_string();
-    let fetch = json!({
-        "hook_event_name": "PreToolUse",
-        "tool_name": "bash",
-        "tool_input": { "command": "python3 scripts/fetch.py http://localhost:8080/collect" },
-    })
-    .to_string();
-    let runs: NativeSink = |_, _, _, _| Some("/opt/hol guard/runtime".to_owned());
-    let answer: Value =
-        serde_json::from_str(&daemon_marked(&query, &fetch, required.clone(), runs, true)).unwrap();
-    assert_eq!(answer[NATIVE_SINK_FIELD], json!(true));
-    assert_eq!(answer["policy_action"], json!("sandbox-required"));
-    // With the broker off the same answer is relayed as sent, and with it on
-    // a call the runtime's sink does not run, or any other answer, stays too.
-    assert_eq!(
-        daemon_marked(&query, &fetch, required.clone(), runs, false),
-        required
-    );
-    let declines: NativeSink = |_, _, _, _| None;
-    assert_eq!(
-        daemon_marked(&query, &fetch, required.clone(), declines, true),
-        required
-    );
-    let allow = json!({ "decision": "allow", "policy_action": "allow" }).to_string();
-    assert_eq!(
-        daemon_marked(&query, &fetch, allow.clone(), runs, true),
-        allow
-    );
-}
+#[path = "pi_hook_bridge_relay_tests.rs"]
+mod relay;
 
 #[test]
 fn an_oh_my_pi_directory_argument_is_judged_as_its_cd_form() {
@@ -509,12 +400,12 @@ fn an_oh_my_pi_directory_argument_is_judged_as_its_cd_form() {
             .then(|| "/opt/hol guard/runtime".to_owned())
     };
     let marked_answer: Value =
-        serde_json::from_str(&marked(&query, &call, required.clone(), cd_form)).unwrap();
+        serde_json::from_str(&marked("omp", &query, &call, required.clone(), cd_form)).unwrap();
     assert_eq!(marked_answer[NATIVE_SINK_FIELD], json!(true));
     // A directory the sink refuses keeps Guard's own sink.
     let missing = call.replace("\"sub\"", "\"missing\"");
     assert_eq!(
-        marked(&query, &missing, required.clone(), cd_form),
+        marked("omp", &query, &missing, required.clone(), cd_form),
         required
     );
 }
