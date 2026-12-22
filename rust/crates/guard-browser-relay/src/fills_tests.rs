@@ -307,7 +307,8 @@ fn a_picture_set_by_a_style_sheet_counts_as_drawn() {
         "'::before'",
         "blob:",
         "some(words)",
-        "text|style|script|object|image|use",
+        "text|style|script|foreignobject|image|feimage|use",
+        "data:|",
     ] {
         assert!(script.contains(part), "{part}");
     }
