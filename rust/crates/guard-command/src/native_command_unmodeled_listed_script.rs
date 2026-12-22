@@ -87,11 +87,22 @@ pub(super) fn listed_script(
     let replaceable = commands
         .iter()
         .any(|peer| !launches(peer, launch) && !leaves_files_alone(peer, heredoc))
-        || !writes_plain_output(text, commands, &path, start, context);
+        || !writes_plain_output(text, commands, &path, start, context)
+        || is_fed_input(text, &script);
     Some(ListedScript {
         unread: sources.is_none() || replaceable,
         sources: sources.unwrap_or_default(),
     })
+}
+
+/// Whether the script can be handed input this text does not hold: a file, a
+/// heredoc or another command's output, given to it or to a loop around it.
+/// What a script does with its input is not in its source.
+fn is_fed_input(text: &str, script: &str) -> bool {
+    text.contains('<')
+        || text
+            .rfind(script)
+            .is_none_or(|at| text[..at].replace("||", "").contains('|'))
 }
 
 /// Whether every redirect of the list writes plain output such as `out.txt`,
@@ -290,14 +301,18 @@ fn chooses_a_program(peer: &str) -> bool {
         }),
         // The first word that is no option is the format, and `printf`
         // prints every word after it.
-        "printf" => given.first().is_some_and(|word| names_a_variable(word)),
+        // A format built by an expansion can turn out to be the option.
+        "printf" => given
+            .first()
+            .is_some_and(|word| names_a_variable(word) || word.contains(['$', '`'])),
         _ => given.iter().any(|word| names_a_variable(word)),
     }
 }
 
-/// Whether a word is `printf -v` or `wait -p`, alone, attached or quoted.
+/// Whether a word is `printf -v` or `wait -p`, alone or attached, once the
+/// shell has removed its quotes: `-''v` and `-\v` are both `-v`.
 fn names_a_variable(word: &str) -> bool {
-    let word = word.trim_start_matches(['\'', '"', '\\']);
+    let word = word.replace(['\'', '"', '\\'], "");
     word.starts_with("-v") || word.starts_with("-p")
 }
 
