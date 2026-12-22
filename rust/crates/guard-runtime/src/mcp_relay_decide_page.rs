@@ -22,6 +22,10 @@
 //! call's receipt records that Guard confirmed the page itself rather than
 //! taking the driver's report: through its page probe on the MCP relay, or
 //! through the browser events the protocol relay tracks.
+//!
+//! A mocked development server is quiet with no grant, but only on that server's own pages
+//! (PRD C12), so it is held to the same rule: [`probe_mock`] asks for the page before the call
+//! goes out quietly.
 
 use super::{Answer, McpRelayDecideRequestV1, Resolved};
 use crate::browser_fill::{self, Fill};
@@ -189,6 +193,36 @@ pub(super) fn probe_unknown(
         || !request.browser_page_probe
         || decision.action != GuardAction::Review
     {
+        return None;
+    }
+    probe(request)
+}
+
+/// The decision source of a quiet action on a loopback development server.
+const LOOPBACK_SOURCE: &str = "browser-loopback-quiet";
+/// The risk only a mocked request carries among the quiet loopback actions.
+const MOCK_CATEGORY: &str = "browser_privileged";
+
+/// BP-T085: the page probe to send before a mocked development server goes out quietly. The mock
+/// names the server and not the page, and a page can move to another site after the driver's last
+/// answer, so the page the relay remembers, or its having none, does not show where the browser is.
+/// The call is decided again at most once: a probed page arrives confirmed, and the relay offers no
+/// second probe for one that named no page.
+pub(super) fn probe_mock(
+    request: &McpRelayDecideRequestV1,
+    decision: &crate::mcp_tool_policy_decision::Decision,
+) -> Option<Answer> {
+    let unconfirmed = request
+        .browser_page
+        .as_ref()
+        .map_or(request.browser_page_probe, |page| !page.confirmed);
+    let quiet_mock = decision.action == GuardAction::Allow
+        && decision.source == LOOPBACK_SOURCE
+        && decision
+            .risk_categories
+            .iter()
+            .any(|category| category == MOCK_CATEGORY);
+    if !unconfirmed || !quiet_mock {
         return None;
     }
     probe(request)

@@ -251,6 +251,37 @@ fn the_unknown_page_probe_is_asked_only_when_the_relay_offers_it() {
     assert!(probe_unknown(&unclaimed, &review).is_none());
 }
 
+/// A quiet mock is decided on a page Guard read itself: one that moved to another site after the
+/// driver's last answer would otherwise pass as the development server's own.
+#[test]
+fn a_quiet_mock_probes_an_unconfirmed_or_unknown_page() {
+    let page =
+        |confirmed: bool| Some(json!({"url": "http://127.0.0.1:4173/app", "confirmed": confirmed}));
+    let mut quiet = resolved(GuardAction::Allow, LOOPBACK_SOURCE).decision;
+    quiet.risk_categories = vec!["browser_privileged".to_owned()];
+    let probed =
+        |asked: &McpRelayDecideRequestV1, decision: &Decision| match probe_mock(asked, decision) {
+            Some(Answer::ConfirmPage { tool, .. }) => Some(tool),
+            _ => None,
+        };
+    let stale = request("playwright", "browser_route", page(false));
+    assert_eq!(probed(&stale, &quiet).as_deref(), Some("browser_tabs"));
+    let mut unknown = request("playwright", "browser_route", None);
+    // The probe already answered with no page, or the relay cannot send one.
+    assert_eq!(probed(&unknown, &quiet), None);
+    unknown.browser_page_probe = true;
+    assert_eq!(probed(&unknown, &quiet).as_deref(), Some("browser_tabs"));
+    let confirmed = request("playwright", "browser_route", page(true));
+    assert_eq!(probed(&confirmed, &quiet), None);
+    // Any other quiet loopback action names its own address, and a review already asks.
+    let mut routine = resolved(GuardAction::Allow, LOOPBACK_SOURCE).decision;
+    routine.risk_categories = vec!["browser_navigation".to_owned()];
+    assert_eq!(probed(&stale, &routine), None);
+    let mut review = resolved(GuardAction::Review, "risk-policy").decision;
+    review.risk_categories = vec!["browser_privileged".to_owned()];
+    assert_eq!(probed(&stale, &review), None);
+}
+
 mod fills {
     //! BPN-T074: how the decide reads the page a saved secret is about to be typed on.
 
