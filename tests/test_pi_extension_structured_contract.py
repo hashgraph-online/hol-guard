@@ -55,6 +55,7 @@ def test_structured_withholding_does_not_claim_pending_approval(
     [
         ("structured_native_edge_unavailable", True),
         ("structured_managed_authority_revoked", True),
+        ("structured_future_reason", False),
         ("structured_Not A Token <x>", False),
         ("structured_" + "a" * 60, False),
     ],
@@ -84,6 +85,8 @@ def test_structured_catch_all_names_only_a_guard_reason_token(
     assert ("Guard reason: " in text) is named
     if named:
         assert text.endswith(f" Guard reason: {reason_code}.")
+    else:
+        assert reason_code not in text
     assert "<x>" not in text
     assert "private fixture" not in text
 
@@ -156,8 +159,14 @@ def test_generated_structured_receiver_requires_exact_clean_forward_bytes(
                 "content_sha256": structured_digest,
             },
         },
+        use_generated_blocked_reason=True,
     )
     assert changed["result"]["isError"] is True
+    message = changed["result"]["content"][0]["text"]
+    assert "structured_clean_forward" not in message
+    assert message.endswith(" Guard reason: structured_content_unproved.")
+    assert "changed" not in message
+    assert changed["result"]["details"] == {"source": "fixture"}
 
     protected_content = [
         {"type": "text", "text": '{"employee":{"email":"person@example.test","id":7},"note":"π"}'},
