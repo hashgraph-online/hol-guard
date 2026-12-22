@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -177,15 +178,15 @@ def outdated_rows(table: str, report: Mapping[str, Any], defaults: Iterable[str]
     Every ordinary-work case adds one to the rows of its catalog's ``defaults``, so requiring those
     counts to be exact made any two changes that add a case conflict. A documented count there is a
     floor: it may trail the catalog, and it fails when coverage falls below it. Every other row,
-    protection tags included, and every empty cell must match exactly.
+    protection tags included, and every empty cell must match exactly, and no tag may have two rows.
     """
     floors = set(defaults)
 
-    def rows(text: str) -> dict[str, list[str]]:
-        split = ([cell.strip() for cell in line.strip().strip("|").split("|")] for line in text.splitlines())
-        return {cells[0]: cells[1:] for cells in split}
+    def rows(text: str) -> list[list[str]]:
+        return [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in text.splitlines()]
 
-    documented, current = rows(table), rows(render_markdown(report))
+    listed = Counter(cells[0] for cells in rows(table))
+    documented, current = ({cells[0]: cells[1:] for cells in rows(text)} for text in (table, render_markdown(report)))
 
     def holds(tag: str, was: str, now: str) -> bool:
         if was == now:
@@ -195,7 +196,7 @@ def outdated_rows(table: str, report: Mapping[str, Any], defaults: Iterable[str]
     return [
         tag
         for tag in [*current, *(tag for tag in documented if tag not in current)]
-        if tag not in documented
+        if listed[tag] != 1
         or tag not in current
         or len(documented[tag]) != len(current[tag])
         or not all(holds(tag, was, now) for was, now in zip(documented[tag], current[tag], strict=True))

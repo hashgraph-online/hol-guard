@@ -85,6 +85,8 @@ def test_only_an_ordinary_count_may_trail_the_catalog() -> None:
     assert outdated(with_count("C1", 1)) == ["C1"]
     assert outdated(table.replace("(GSB-T203)", "(GSB-T999)", 1)) == ["C1"]
     assert outdated(table.replace("| D6 |", "| D7 |")) == ["D6", "D7"]
+    stale_row = with_count("C1", -1).splitlines()[2]
+    assert outdated(table.replace("| C1 |", f"{stale_row}\n| C1 |", 1)) == ["C1"]
 
 
 def test_a_protection_entry_without_its_own_tags_is_rejected(tmp_path: Path) -> None:
