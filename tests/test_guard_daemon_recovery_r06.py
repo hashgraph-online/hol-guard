@@ -9,15 +9,15 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import native_recovery_store as diagnostics
 from codex_plugin_scanner.guard.cli import commands_daemon_recovery as cli
 from codex_plugin_scanner.guard.cli import commands_dispatch_cloud as router
 from codex_plugin_scanner.guard.cli import commands_support_service as service
 from codex_plugin_scanner.guard.native_command_control_authority_io import write_private_state
-from codex_plugin_scanner.guard.native_recovery_store import (
+from codex_plugin_scanner.guard.native_recovery_store import RecoveryContractError
+from tests import recovery_store_fixture as diagnostics
+from tests.recovery_store_fixture import (
     DIAGNOSTICS_STATE_NAME,
     MAX_DIAGNOSTICS_BYTES,
-    RecoveryContractError,
     build_recovery_diagnostics,
     load_recovery_diagnostics,
     persist_recovery_snapshot,
