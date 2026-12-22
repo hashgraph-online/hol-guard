@@ -24,7 +24,7 @@ const RECEIPT_ONLY_FIELD: &str = "guard_containment_receipt_only";
 const WORKSPACE_PROFILE: &str = "workspace-contained-v1";
 /// Set to `0` to keep every workspace sandbox on the daemon's sink.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-const NATIVE_SINK_SWITCH: &str = "HOL_GUARD_NATIVE_CONTAINED_SINK";
+const NATIVE_SINK_SWITCH: &str = guard_command::contained_entry::RUNTIME_SINK_SWITCH;
 /// Package manager flags that run a script in another directory. The native
 /// sink takes them only when `package_directory` holds.
 #[cfg(any(target_os = "macos", target_os = "linux", all(unix, test)))]
@@ -203,8 +203,11 @@ pub(crate) fn native_sink(
     workspace: &str,
     home: &str,
 ) -> Option<String> {
-    if !native_shape(response, original, workspace, home)
-        || std::env::var_os(NATIVE_SINK_SWITCH).is_some_and(|value| value == "0")
+    if !(native_shape(response, original, workspace, home)
+        || only_the_runtime_sink_launches(response, original, workspace, home))
+        || guard_command::contained_entry::runtime_sink_off(
+            std::env::var_os(NATIVE_SINK_SWITCH).as_deref(),
+        )
     {
         return None;
     }
@@ -253,11 +256,14 @@ fn native_shape(
         && (!command.trim_start().starts_with("cd")
             || leading_directory_change(command, workspace, home)
             || crate::contained_workspace_sink::entered_sibling(command, workspace, home).is_some())
-        && (!PACKAGE_DIRECTORY_FLAGS
-            .iter()
-            .chain([&SHORT_DIRECTORY_FLAG])
-            .any(|flag| command.contains(flag))
-            || package_directory(command, workspace, home))
+        && {
+            let movers = projection::without_readers(command);
+            !PACKAGE_DIRECTORY_FLAGS
+                .iter()
+                .chain([&SHORT_DIRECTORY_FLAG])
+                .any(|flag| movers.contains(flag))
+                || package_directory(command, workspace, home)
+        }
 }
 
 /// Whether a leading `cd` leaves the call as both sinks run it: one target
@@ -457,6 +463,8 @@ fn routed_response(original: &Map<String, Value>, command: &[String]) -> Value {
 
 #[path = "hook_direct_contained_projection.rs"]
 mod projection;
+#[cfg(unix)]
+pub(crate) use projection::only_the_runtime_sink_launches;
 
 #[cfg(unix)]
 #[path = "hook_direct_contained_request.rs"]

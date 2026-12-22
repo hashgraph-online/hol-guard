@@ -1,0 +1,224 @@
+//! Whether the workspace sandbox can take a folder, known before the command
+//! is routed to it.
+//!
+//! The sandbox searches the whole workspace at launch and refuses one it cannot
+//! search in full. A refusal there has no approval buttons, so contained entry
+//! takes a folder only when the same search has already finished for it, with
+//! room to spare. The search runs in the background of the resident process and
+//! its answer is kept in memory. The answer only chooses between the review and
+//! the sandbox: the launch still runs the full search every time.
+//!
+//! A launch that refuses anyway leaves a note in the Guard home, which the
+//! hook reads so the same command is reviewed instead. The note can only turn
+//! the sandbox off for a folder, never on.
+
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime};
+
+/// How long a folder's answer is used.
+const ANSWER_AGE: Duration = Duration::from_secs(600);
+/// An answer this old is searched for again while it is still used.
+const REFRESH_AGE: Duration = Duration::from_secs(300);
+/// How long a hook waits for a search of a folder it has no answer for. A
+/// small folder finishes inside it, so its first command already uses the box.
+const WAIT: Duration = Duration::from_millis(if cfg!(test) { 10_000 } else { 150 });
+/// The folders remembered.
+const MAX_FOLDERS: usize = 64;
+/// The searches running at once. A folder past that keeps its review.
+/// Tests run many folders side by side, so they are not held to two.
+const MAX_SEARCHES: usize = if cfg!(test) { MAX_FOLDERS } else { 2 };
+/// How long a launch's refusal keeps a folder out of the box.
+const REFUSAL_AGE: Duration = Duration::from_secs(3600);
+const REFUSALS: &str = "contained-box-refused-v1";
+
+/// A folder by its real path and the directory behind it.
+type Folder = (PathBuf, u64, u64);
+
+#[derive(Default)]
+struct Slot {
+    answer: Option<(bool, Instant)>,
+    searching: bool,
+}
+
+#[derive(Default)]
+struct Memory {
+    folders: Mutex<HashMap<Folder, Slot>>,
+    answered: Condvar,
+}
+
+type Search = Box<dyn FnOnce() -> bool + Send>;
+
+fn memory() -> &'static Arc<Memory> {
+    static MEMORY: OnceLock<Arc<Memory>> = OnceLock::new();
+    MEMORY.get_or_init(Arc::default)
+}
+
+fn folder(workspace: &Path) -> Option<Folder> {
+    let real = workspace.canonicalize().ok()?;
+    let metadata = std::fs::metadata(&real).ok()?;
+    Some((real, metadata.dev(), metadata.ino()))
+}
+
+/// The folder the box for `command`, run in `workspace`, is rooted in: the
+/// sibling repository the call is anchored in, else the workspace. The hook
+/// and the launch both ask here, so they search and note the same folder.
+pub fn box_root(command: &str, workspace: &Path, home: &Path) -> PathBuf {
+    let (Some(at), Some(home)) = (workspace.to_str(), home.to_str()) else {
+        return workspace.to_path_buf();
+    };
+    let plan = crate::pretool::contained_wrapper_plan(command, at, None, Some(home), None);
+    plan.anchored_sibling_root
+        .or_else(|| entered_sibling(&plan.plan?.directory, at, home))
+        .filter(|root| root.is_dir())
+        .unwrap_or_else(|| workspace.to_path_buf())
+}
+
+/// The sibling repository a peeled `cd` enters, when the directory lies
+/// below that repository's root. A `cd` to the root itself is authorized
+/// again for the command after it, which only Guard's sink does, so it has
+/// none here, as does a directory inside the workspace or in no repository.
+pub fn entered_sibling(directory: &Path, workspace: &str, home: &str) -> Option<PathBuf> {
+    let directory = std::fs::canonicalize(directory).ok()?;
+    if directory.starts_with(std::fs::canonicalize(workspace).ok()?) {
+        return None;
+    }
+    let query = directory.to_str()?;
+    let root = crate::pretool::contained_wrapper_plan("", workspace, None, Some(home), Some(query))
+        .project_root?;
+    let root = std::fs::canonicalize(root).ok()?;
+    (root != directory && directory.starts_with(&root)).then_some(root)
+}
+
+/// Start the search for `workspace` if it has no current answer, without
+/// waiting for it.
+pub(crate) fn prime(workspace: &Path, home: Option<&Path>) {
+    if let Some(folder) = folder(workspace) {
+        let search = search(&folder.0, home);
+        answer(memory(), folder, search, Duration::ZERO);
+    }
+}
+
+/// Whether the box takes `workspace`. No answer, an unfinished search, a
+/// failed one and a refused folder all say no, which keeps the review.
+pub(crate) fn fits(guard_home: Option<&Path>, workspace: &Path, home: Option<&Path>) -> bool {
+    if refused(guard_home, workspace) {
+        return false;
+    }
+    folder(workspace).is_some_and(|folder| {
+        let search = search(&folder.0, home);
+        answer(memory(), folder, search, WAIT)
+    })
+}
+
+/// The remembered answer for `folder`, starting `search` when it is missing or
+/// aging and waiting up to `wait` for a missing one.
+fn answer(memory: &Arc<Memory>, folder: Folder, search: Search, wait: Duration) -> bool {
+    let current = |slot: &Slot| slot.answer.filter(|(_, at)| at.elapsed() < ANSWER_AGE);
+    let Ok(mut folders) = memory.folders.lock() else {
+        return false;
+    };
+    if folders.len() >= MAX_FOLDERS && !folders.contains_key(&folder) {
+        folders.retain(|_, slot| slot.searching);
+    }
+    let searching = folders.values().filter(|slot| slot.searching).count();
+    let slot = folders.entry(folder.clone()).or_default();
+    let known = current(slot);
+    let due = known.is_none_or(|(_, at)| at.elapsed() >= REFRESH_AGE);
+    if due && !slot.searching && searching < MAX_SEARCHES {
+        slot.searching = start(Arc::clone(memory), folder.clone(), search);
+    }
+    if let Some((fits, _)) = known {
+        return fits;
+    }
+    if !slot.searching {
+        return false;
+    }
+    let Ok((folders, _)) = memory
+        .answered
+        .wait_timeout_while(folders, wait, |folders| {
+            folders.get(&folder).is_some_and(|slot| slot.searching)
+        })
+    else {
+        return false;
+    };
+    folders
+        .get(&folder)
+        .and_then(current)
+        .is_some_and(|(fits, _)| fits)
+}
+
+/// Run `search` on its own low-priority thread, which ends with the process.
+fn start(memory: Arc<Memory>, folder: Folder, search: Search) -> bool {
+    std::thread::Builder::new()
+        .name("guard-box-fit".to_owned())
+        .spawn(move || {
+            // On Linux niceness belongs to the thread. Elsewhere it would slow
+            // the whole resident, so the search keeps the normal priority.
+            #[cfg(target_os = "linux")]
+            let _ = rustix::process::nice(10);
+            let fits = std::panic::catch_unwind(std::panic::AssertUnwindSafe(search));
+            if let Ok(mut folders) = memory.folders.lock() {
+                let slot = folders.entry(folder).or_default();
+                slot.searching = false;
+                slot.answer = fits.ok().map(|fits| (fits, Instant::now()));
+            }
+            memory.answered.notify_all();
+        })
+        .is_ok()
+}
+
+/// The launch's own search of `workspace`, within tighter bounds.
+fn search(workspace: &Path, home: Option<&Path>) -> Search {
+    let (workspace, home) = (workspace.to_path_buf(), home.map(Path::to_path_buf));
+    let bounds = crate::restricted_pytest::fit_bounds();
+    Box::new(move || crate::restricted_pytest::workspace_fits(&workspace, home.as_deref(), bounds))
+}
+
+fn refusal_note(guard_home: &Path, workspace: &Path) -> Option<PathBuf> {
+    let (path, device, inode) = folder(workspace)?;
+    let mut digest = Sha256::new();
+    digest.update(path.as_os_str().as_encoded_bytes());
+    digest.update(device.to_le_bytes());
+    digest.update(inode.to_le_bytes());
+    Some(
+        guard_home
+            .join(REFUSALS)
+            .join(format!("{:x}", digest.finalize())),
+    )
+}
+
+/// Note that a launch refused `workspace`, so the next hook reviews instead.
+/// `false` when the note could not be written.
+pub fn record_refusal(guard_home: &Path, workspace: &Path) -> bool {
+    let Some(note) = refusal_note(guard_home, workspace) else {
+        return false;
+    };
+    if let Ok(mut folders) = memory().folders.lock() {
+        folders.retain(|_, slot| slot.searching);
+    }
+    note.parent()
+        .is_some_and(|parent| std::fs::create_dir_all(parent).is_ok())
+        && std::fs::write(&note, b"refused\n").is_ok()
+}
+
+/// Whether a launch refused `workspace` recently. A note dated in the future
+/// counts as recent.
+pub(crate) fn refused(guard_home: Option<&Path>, workspace: &Path) -> bool {
+    guard_home
+        .and_then(|guard_home| refusal_note(guard_home, workspace))
+        .and_then(|note| std::fs::symlink_metadata(note).ok())
+        .and_then(|metadata| metadata.modified().ok())
+        .is_some_and(|written| {
+            SystemTime::now()
+                .duration_since(written)
+                .map_or(true, |age| age < REFUSAL_AGE)
+        })
+}
+
+#[cfg(test)]
+#[path = "contained_box_fit_tests.rs"]
+mod tests;

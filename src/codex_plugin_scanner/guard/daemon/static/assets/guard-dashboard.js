@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-C3whD1cQ.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-workspace-CjxqaMfh.js","assets/chunks/app-catalog-QY0PYv0B.js","assets/chunks/connect-guard-cloud-button-DjPGjwpf.js","assets/chunks/index-so4A_ymv.js","assets/chunks/home-dashboard-wa_6BnEe.js","assets/chunks/home-protection-module-DC797KQW.js","assets/chunks/supply-chain-protection-stats-A45dl5zK.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DACtLa2A.js","assets/chunks/harness-version-label-CsLMEiQy.js","assets/chunks/guard-repair-control-Q2iQkdRk.js","assets/chunks/settings-workspace-BWVAsaW4.js","assets/chunks/integrations-workspace-8ua-i1qY.js","assets/chunks/folder-picker-C8DzybwW.js","assets/chunks/vault-workspace-Bh7JrROJ.js","assets/chunks/extensions-workspace-0luxrCm1.js","assets/chunks/app-detail-workspace-BIiH0iXd.js","assets/chunks/harness-action-errors-aLTEnztU.js","assets/chunks/supply-chain-hub-workspace-B-qvDv4q.js","assets/chunks/policy-workspace-page-D4hp5FEa.js","assets/chunks/about-workspace-Jt10KP5m.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-C3whD1cQ.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-workspace-BfQJOidZ.js","assets/chunks/app-catalog-QY0PYv0B.js","assets/chunks/connect-guard-cloud-button-DjPGjwpf.js","assets/chunks/index-so4A_ymv.js","assets/chunks/home-dashboard-wa_6BnEe.js","assets/chunks/home-protection-module-DC797KQW.js","assets/chunks/supply-chain-protection-stats-A45dl5zK.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DACtLa2A.js","assets/chunks/harness-version-label-CsLMEiQy.js","assets/chunks/guard-repair-control-Q2iQkdRk.js","assets/chunks/settings-workspace-c_l34KAa.js","assets/chunks/integrations-workspace-0O4huX75.js","assets/chunks/folder-picker-C8DzybwW.js","assets/chunks/vault-workspace-Bh7JrROJ.js","assets/chunks/extensions-workspace-CA6vqmZ9.js","assets/chunks/app-detail-workspace-BIiH0iXd.js","assets/chunks/harness-action-errors-aLTEnztU.js","assets/chunks/supply-chain-hub-workspace-B-qvDv4q.js","assets/chunks/policy-workspace-page-D4hp5FEa.js","assets/chunks/about-workspace-Jt10KP5m.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -14886,23 +14886,11 @@ const SITE_TARGETS = /* @__PURE__ */ new Set([
   "site",
   "site-group"
 ]);
-const GATE_SESSION_TARGET = "own-browser-session";
-const GATE_ALWAYS_TARGET = "own-browser";
-const TARGETS$1 = /* @__PURE__ */ new Set([
-  "exact",
-  "category",
-  "server",
-  GATE_SESSION_TARGET,
-  GATE_ALWAYS_TARGET,
-  ...SITE_TARGETS
-]);
+const TARGETS$1 = /* @__PURE__ */ new Set(["exact", "category", "server", ...SITE_TARGETS]);
 const DURATIONS$1 = /* @__PURE__ */ new Set(["once", "15m", "1h", "5h", "session", "always"]);
 const DURABLE_TARGET = "site-verb";
 const DURABLE_DURATION = "always";
-const ALWAYS_TARGETS = /* @__PURE__ */ new Set([DURABLE_TARGET, GATE_ALWAYS_TARGET]);
-const SESSION_TARGETS = /* @__PURE__ */ new Set(["session-site", GATE_SESSION_TARGET]);
 const SESSION_BOUND_MS = 5 * 60 * 6e4;
-const GATE_BOUND_MS = 8 * 60 * 6e4;
 function nonEmpty$1(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
@@ -14949,20 +14937,17 @@ function defaultTemporaryMcpTarget(options) {
 }
 function temporaryMcpDurationsFor(options, target2) {
   return options.allowed_durations.filter((duration) => {
-    if (ALWAYS_TARGETS.has(target2) || duration === DURABLE_DURATION) {
-      return ALWAYS_TARGETS.has(target2) && duration === DURABLE_DURATION;
+    if (target2 === DURABLE_TARGET || duration === DURABLE_DURATION) {
+      return target2 === DURABLE_TARGET && duration === DURABLE_DURATION;
     }
-    if (target2 === GATE_SESSION_TARGET) return duration === "session";
-    return duration !== "session" || SESSION_TARGETS.has(target2);
+    return duration !== "session" || target2 === "session-site";
   });
 }
 function fallbackDuration(durations) {
   return durations.includes("once") ? "once" : durations[0] ?? "once";
 }
-function temporaryMcpDurationForPick(options, target2, duration) {
-  if (options === null) return "once";
-  const durations = temporaryMcpDurationsFor(options, target2);
-  return durations.includes(duration) ? duration : fallbackDuration(durations);
+function defaultTemporaryMcpDuration(options) {
+  return fallbackDuration(temporaryMcpDurationsFor(options, defaultTemporaryMcpTarget(options)));
 }
 function durableSiteGrantFields(options) {
   if (options === null || !options.allowed_targets.includes(DURABLE_TARGET)) return null;
@@ -14972,8 +14957,8 @@ function durableSiteGrantFields(options) {
 function validTemporaryMcpSelection(options, target2, duration) {
   if (options === null) return { target: "exact", duration: "once" };
   const pickedTarget = options.allowed_targets.includes(target2) ? target2 : defaultTemporaryMcpTarget(options);
-  const kept = pickedTarget === target2 && temporaryMcpDurationsFor(options, pickedTarget).includes(duration);
-  return { target: pickedTarget, duration: kept ? duration : "once" };
+  const durations = temporaryMcpDurationsFor(options, pickedTarget);
+  return { target: pickedTarget, duration: durations.includes(duration) ? duration : fallbackDuration(durations) };
 }
 function temporaryMcpTargetLabel(target2, options) {
   const site = options.target_label ?? "this site";
@@ -14984,8 +14969,6 @@ function temporaryMcpTargetLabel(target2, options) {
   if (target2 === "site") return `Routine calls on ${site}`;
   if (target2 === "site-group") return `${site} and its related sites`;
   if (target2 === "session-site") return `${site} in this browser session`;
-  if (target2 === GATE_SESSION_TARGET) return "Your own browser, this session";
-  if (target2 === GATE_ALWAYS_TARGET) return "Your own browser, always";
   return `All routine calls from ${options.server_name}`;
 }
 function browserCapabilityLabel(category) {
@@ -15030,13 +15013,13 @@ function temporaryMcpAllowButtonLabel(duration) {
   if (duration === DURABLE_DURATION) return "Always allow";
   return `Allow for ${temporaryMcpDurationLabel(duration)}`;
 }
-function temporaryMcpExpiryLabel(duration, now2 = /* @__PURE__ */ new Date(), target2) {
+function temporaryMcpExpiryLabel(duration, now2 = /* @__PURE__ */ new Date()) {
   if (duration === "once" || duration === DURABLE_DURATION) return null;
   const milliseconds = {
     "15m": 15 * 6e4,
     "1h": 60 * 6e4,
     "5h": 5 * 60 * 6e4,
-    session: target2 === GATE_SESSION_TARGET ? GATE_BOUND_MS : SESSION_BOUND_MS
+    session: SESSION_BOUND_MS
   }[duration];
   return new Intl.DateTimeFormat(void 0, {
     dateStyle: "medium",
@@ -15052,10 +15035,6 @@ function summaryCoverage(options, target2) {
   return browserCapabilityLabel(options.category);
 }
 function temporaryMcpSummary(options, target2, duration) {
-  if (target2 === GATE_SESSION_TARGET || target2 === GATE_ALWAYS_TARGET) {
-    if (duration === "once") return ["Allow", options.server_name, "This call only"].join(" · ");
-    return ["Allow", options.server_name, "Use your own browser", temporaryMcpDurationLabel(duration)].join(" · ");
-  }
   return ["Allow", options.server_name, summaryCoverage(options, target2), options.target_label, temporaryMcpDurationLabel(duration)].filter(nonEmpty$1).join(" · ");
 }
 function buildTemporaryMcpResolutionFields(options, target2, duration, persistExactAction = false) {
@@ -15712,9 +15691,7 @@ function parseBrowserCard(value) {
     step: parseBrowserStep(value.step),
     secret: parseBrowserSecret(value.secret),
     if_you_allow: cardLineOrNull(value.if_you_allow, "If you allow: "),
-    always_allow_label: cardLineOrNull(value.always_allow_label, "Always allow "),
-    user_request: cardLineOrNull(value.user_request, "You asked: "),
-    skips_browser_prompt: value.skips_browser_prompt === true
+    always_allow_label: cardLineOrNull(value.always_allow_label, "Always allow ")
   };
 }
 function browserAlwaysAllowLabel(item) {
@@ -38054,15 +38031,11 @@ const REACH = {
   dedicated: null,
   isolated: null
 };
-function BrowserProfileLine({
-  profile,
-  skipsPrompt = false
-}) {
+function BrowserProfileLine({ profile }) {
   const reach = REACH[profile];
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniWindow, label: "Browser", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark", children: browserProfileLabel(profile) }),
-    reach !== null && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: reach }) }),
-    skipsPrompt && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-skips-prompt": true, className: "mt-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "This setup skips the browser's own permission prompt" }) })
+    reach !== null && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: reach }) })
   ] });
 }
 let lastFamily = "v1";
@@ -38643,11 +38616,10 @@ function BrowserCallCard(props) {
         ] }),
         isWatchOnlyObservation(item) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mx-4 mb-3 text-sm font-medium text-brand-dark sm:mx-5", children: "Watch let this call through. Guard would have stopped it." }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ConsequenceNote, { explanation: note }),
-        card.user_request && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { "data-browser-user-request": true, className: "border-t border-slate-100 px-4 py-2.5 text-sm text-brand-dark break-words sm:px-5", children: card.user_request }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-slate-100 px-4 py-2.5 sm:px-5", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSiteLine, { site: card.site, firstSecret: card.secret?.first_here === true }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserCookieRows, { facts: explanation.facts }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProfileLine, { profile: card.profile_line, skipsPrompt: card.skips_browser_prompt === true }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProfileLine, { profile: card.profile_line }),
           card.secret && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSecretRow, { secret: card.secret }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             BrowserInputPreview,
@@ -41144,28 +41116,22 @@ function useTemporaryMcpGrant(item, subjectKey, suppressed) {
   const [target2, setTarget] = reactExports.useState(
     () => options ? defaultTemporaryMcpTarget(options) : "exact"
   );
-  const [duration, setDuration] = reactExports.useState("once");
+  const [duration, setDuration] = reactExports.useState(
+    () => options ? defaultTemporaryMcpDuration(options) : "once"
+  );
   reactExports.useEffect(() => {
     setTarget(options ? defaultTemporaryMcpTarget(options) : "exact");
-    setDuration("once");
+    setDuration(options ? defaultTemporaryMcpDuration(options) : "once");
   }, [subjectKey]);
-  const pickTarget = (picked) => {
-    setTarget(picked);
-    setDuration(temporaryMcpDurationForPick(options, picked, duration));
-  };
   const selection = validTemporaryMcpSelection(options, target2, duration);
-  const pickDuration = (picked) => {
-    setTarget(selection.target);
-    setDuration(picked);
-  };
   const fields2 = buildTemporaryMcpResolutionFields(options, selection.target, selection.duration, suppressed);
   const granting = Object.keys(fields2).length > 0;
   return {
     options,
     target: selection.target,
     duration: selection.duration,
-    setTarget: pickTarget,
-    setDuration: pickDuration,
+    setTarget,
+    setDuration,
     fields: fields2,
     /** What the Always choice files: the durable site grant, or null for the exact call only. */
     alwaysFields: durableSiteGrantFields(options),
@@ -41241,7 +41207,7 @@ function BrowserSiteDenyControls(props) {
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: "browser-site-deny-note", className: "mt-3 text-xs leading-5 text-brand-dark/70", children: NOTE })
   ] });
 }
-const EXCLUSION_COPY = "Privileged browser access, file transfer, secrets, command execution, destructive actions, and new sites in your own browser still require review.";
+const EXCLUSION_COPY = "Privileged browser access, file transfer, secrets, command execution, destructive actions, and shared-profile access still require review.";
 function targetDescription(target2, category) {
   const capability = browserCapabilityLabel(category);
   switch (target2) {
@@ -41255,10 +41221,6 @@ function targetDescription(target2, category) {
       return "Routine calls on this site from this browser driver. High-risk calls stay blocked.";
     case "site-group":
       return "Routine calls on this site and the sites grouped with it, from this browser driver.";
-    case "own-browser-session":
-      return "This agent may use your own browser until its session ends, or for 8 hours. Each new site still asks once.";
-    case "own-browser":
-      return "This agent tool may use your own browser until you remove it. Each new site still asks once a session.";
     case "session-site":
       if (browserCategoryReadsOnly(category)) {
         return "Opening and reading this site in the current browser session only. Clicking and typing there ask first.";
@@ -41270,21 +41232,17 @@ function targetDescription(target2, category) {
       return "Eligible routine browser calls from this exact server. High-risk calls stay blocked.";
   }
 }
-function expiryNote(target2, duration, expiry) {
+function expiryNote(duration, expiry) {
   if (duration === "always") return "Stays until you remove it in Guard. A new driver version asks again.";
   if (expiry === null) return null;
-  if (duration === "session" && target2 === "own-browser-session") {
-    return `Covers this agent session only and ends by ${expiry} at the latest. The Guard service sets the final expiry.`;
-  }
   if (duration === "session") {
     return `Covers this browser session only and ends by ${expiry} at the latest. The Guard service sets the final expiry.`;
   }
   return `Expires around ${expiry}. The Guard service sets the final expiry.`;
 }
 function TemporaryMcpApprovalControls(props) {
-  const expiry = expiryNote(props.target, props.duration, temporaryMcpExpiryLabel(props.duration, void 0, props.target));
-  const lasting = temporaryMcpDurationsFor(props.options, props.target);
-  const durations = lasting.includes("once") || !props.options.allowed_durations.includes("once") ? lasting : ["once", ...lasting];
+  const expiry = expiryNote(props.duration, temporaryMcpExpiryLabel(props.duration));
+  const durations = temporaryMcpDurationsFor(props.options, props.target);
   const durationColumns = durations.length > 4 ? "sm:grid-cols-5" : "sm:grid-cols-4";
   const descriptionId = "temporary-mcp-boundary";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 space-y-5", children: [
@@ -47425,14 +47383,14 @@ function NetworkUnavailable({ alphaEligible, onNavigate }) {
 }
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-C3whD1cQ.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-CjxqaMfh.js"), true ? __vite__mapDeps([5,6,7,4,8]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
+const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-BfQJOidZ.js"), true ? __vite__mapDeps([5,6,7,4,8]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
 const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-wa_6BnEe.js"), true ? __vite__mapDeps([9,10,11,12,13,14,6]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
 const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DACtLa2A.js"), true ? __vite__mapDeps([15,16,7,6,17]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-BWVAsaW4.js"), true ? __vite__mapDeps([18,17,6,8,19,7,20,2,12]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-c_l34KAa.js"), true ? __vite__mapDeps([18,17,6,8,19,7,20,2,12]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-Bh7JrROJ.js"), true ? __vite__mapDeps([21,13]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-0luxrCm1.js"), true ? __vite__mapDeps([22,19,13]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-CA6vqmZ9.js"), true ? __vite__mapDeps([22,19,13]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
 const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-BIiH0iXd.js"), true ? __vite__mapDeps([23,24,16]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
 const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-BM0qcBjs.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));
