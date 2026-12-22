@@ -51,8 +51,15 @@ impl Boundary {
             major: libc::major(m.rdev()),
             minor: libc::minor(m.rdev()),
         };
-        let access =
-            super::admission::rights(path, access, directory, identity, device, &evidence)?;
+        let access = super::admission::rights(
+            path,
+            access,
+            directory,
+            identity,
+            device,
+            &evidence,
+            plan.linked_files.contains(path),
+        )?;
         let flags = BitFlags::<AccessFs>::from_bits(access)
             .map_err(|_| "Could not install the Linux access boundary.")?;
         let ruleset = self

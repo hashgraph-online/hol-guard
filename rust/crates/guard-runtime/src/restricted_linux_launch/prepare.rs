@@ -1,5 +1,6 @@
 //! Native discovery and one owner-only fixed-plan snapshot for bubblewrap.
 use super::plan::{Result, DIRECTORY, FILENAME};
+use guard_command::restricted_pytest::venv_record::VenvRecords;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -9,6 +10,7 @@ use std::io::Read;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::Instant;
 
 /// How far the last launch preparation got, so a run that spends its whole budget names the step
@@ -192,9 +194,15 @@ pub(super) fn argv_with_system(
         .collect();
     let mut indexed = BTreeMap::new();
     let mut candidates = super::paths::Candidates::new();
-    let workspace_files = super::paths::collect_with_candidates(
+    let records_read = Mutex::new(VenvRecords::default());
+    let workspace_files = super::paths::walk(
         &input.workspace,
         super::discovery::ENTRY_LIMIT,
+        deadline,
+        0,
+        super::discovery::ENTRY_LIMIT,
+        &[],
+        &records_read,
         deadline,
     )?;
     admit(workspace_files, &mut indexed, &mut candidates);
@@ -216,7 +224,7 @@ pub(super) fn argv_with_system(
         .into_iter()
         .collect();
     let walks = super::discovery::walks(roots, &input.workspace, &system_roots);
-    for found in super::discovery::collect(&walks, &required, deadline)? {
+    for found in super::discovery::collect(&walks, &required, &records_read, deadline)? {
         admit(found, &mut indexed, &mut candidates);
     }
     for walk in walks {
@@ -320,10 +328,19 @@ pub(super) fn argv_with_system(
             Ok(json!([p, m.dev(), m.ino()]))
         })
         .collect::<Result<Vec<_>>>()?;
+    // The package files read under a second name, for the box to admit.
+    let records_read = records_read
+        .into_inner()
+        .map_err(|_| "Linux workspace could not be indexed safely.")?;
+    let linked: Vec<_> = indexed
+        .iter()
+        .filter(|(path, (device, inode))| records_read.verified(path, *device, *inode))
+        .map(|(path, _)| path)
+        .collect();
     let payload = json!({"schema":"guard-linux-readonly-plan.v2","mapping_records":records,"command":input.command,
         "read_roots":[],"read_files":indexed.keys().collect::<Vec<_>>(),"list_roots":list_roots,"write_roots":write_roots,
         "executables":images,"read_identities":indexed.iter().map(|(p,(d,i))|json!([p,d,i])).collect::<Vec<_>>(),
-        "write_identities":writes,"device_files":["/dev/null","/dev/random","/dev/urandom"]});
+        "write_identities":writes,"linked_files":linked,"device_files":["/dev/null","/dev/random","/dev/urandom"]});
     let raw =
         serde_json::to_vec(&payload).map_err(|_| "Linux execution plan could not be encoded.")?;
     let _validated = super::plan::parse(payload)?;

@@ -241,6 +241,7 @@ mod toolchains;
 mod user_site;
 mod validation;
 mod venv;
+pub mod venv_record;
 mod workspace;
 mod workspace_grant;
 mod workspace_grant_launch;

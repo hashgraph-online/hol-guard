@@ -19,6 +19,8 @@ pub(crate) const CONNECT_NOTE: &str = "HOL Guard's workspace sandbox blocked a n
 pub(crate) const READ_NOTE: &str = "HOL Guard's workspace sandbox blocked a read outside the workspace, because contained commands never see the home directory or credential files; work with files inside the workspace instead.";
 pub(crate) const PTY_NOTE: &str = "HOL Guard's workspace sandbox blocked opening a pseudo-terminal, because contained commands have no terminal; use the program's non-interactive form instead.";
 pub(crate) const DOCKER_NOTE: &str = "HOL Guard's workspace sandbox blocked access to the Docker socket, because contained commands never reach a container runtime; run the step without Docker instead.";
+#[cfg(unix)]
+pub(crate) const PACKAGES_NOTE: &str = "HOL Guard's workspace sandbox hid installed package files of this project, because they are shared with a package store and do not match their package record, are not listed in it or are named like a credential; reinstall the package, or run the program with python directly so Guard can ask you first.";
 pub(crate) const GENERIC_NOTE: &str = "HOL Guard's workspace sandbox denied an operation, because contained commands may write only to the workspace, $TMPDIR and a scratch $HOME and have no network, home directory, terminal or Docker access; keep the work inside the workspace instead.";
 /// Words that make a line a denial at all.
 const DENIAL_WORDS: [&[u8]; 4] = [
@@ -132,6 +134,32 @@ pub(crate) fn denial_note(outputs: &[&[u8]]) -> Option<&'static str> {
         }
     }
     denied.then_some(GENERIC_NOTE)
+}
+
+/// The note for a failed import or package read in a `workspace` whose
+/// installed packages the box hid: a file that did not match its `RECORD`, or
+/// a command that reached Python without naming it.
+#[cfg(unix)]
+pub(crate) fn hidden_packages_note(
+    outputs: &[&[u8]],
+    workspace: &std::path::Path,
+) -> Option<&'static str> {
+    const FAILURES: [&[u8]; 3] = [b"modulenotfounderror", b"importerror", b"permissionerror"];
+    let failed = outputs.iter().any(|output| {
+        output
+            .to_ascii_lowercase()
+            .split(|byte| *byte == b'\n')
+            .any(|line| {
+                FAILURES.iter().any(|word| holds(line, word))
+                    || line
+                        .windows(b"site-packages".len())
+                        .any(|part| part == b"site-packages")
+            })
+    });
+    (cfg!(target_os = "linux")
+        && failed
+        && guard_command::restricted_pytest::venv_record::venv_links_hidden(workspace))
+    .then_some(PACKAGES_NOTE)
 }
 
 /// Addresses that make a blocked connection one to this machine.

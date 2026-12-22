@@ -93,9 +93,12 @@ fn walks_run_together_return_what_each_returns_alone() {
     );
     let alone: Vec<_> = planned
         .iter()
-        .map(|walk| collect_one(walk, &[], soon()).unwrap())
+        .map(|walk| collect_one(walk, &[], &Mutex::default(), soon()).unwrap())
         .collect();
-    assert_eq!(collect(&planned, &[], soon()).unwrap(), alone);
+    assert_eq!(
+        collect(&planned, &[], &Mutex::default(), soon()).unwrap(),
+        alone
+    );
     assert_eq!(alone.iter().map(|found| found.0.len()).sum::<usize>(), 5);
 }
 
@@ -103,12 +106,12 @@ fn walks_run_together_return_what_each_returns_alone() {
 fn one_failed_walk_or_a_spent_deadline_fails_the_whole_index() {
     let (_directory, root) = prefix();
     let mut planned = walks(vec![root.join("app")], &root.join("work"), &[]);
-    assert!(collect(&planned, &[], Instant::now()).is_err());
+    assert!(collect(&planned, &[], &Mutex::default(), Instant::now()).is_err());
     planned.push(Walk {
         root: root.join("missing"),
         lenient_depth: 1,
     });
-    assert!(collect(&planned, &[], soon()).is_err());
+    assert!(collect(&planned, &[], &Mutex::default(), soon()).is_err());
 }
 
 #[test]
@@ -126,7 +129,7 @@ fn more_walks_than_threads_all_run_in_order() {
         &root.join("work"),
         &[],
     );
-    let found = collect(&planned, &[], soon()).unwrap();
+    let found = collect(&planned, &[], &Mutex::default(), soon()).unwrap();
     assert_eq!(found.len(), names.len());
     for ((grants, _), name) in found.iter().zip(&names) {
         assert!(grants

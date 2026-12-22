@@ -32,6 +32,8 @@ pub(super) struct Plan {
     pub read_identities: BTreeMap<PathBuf, (u64, u64)>,
     pub write_identities: BTreeMap<PathBuf, (u64, u64)>,
     pub mapping_records: Value,
+    /// Read files that may have a second name: discovery verified each.
+    pub linked_files: BTreeSet<PathBuf>,
     /// The identity of the run's own shared memory, once the launcher mounted it.
     pub shared_memory: Option<(u64, u64)>,
 }
@@ -105,7 +107,11 @@ pub(super) fn parse(value: Value) -> Result<Plan> {
     let object = value
         .as_object()
         .ok_or("Unsupported Linux execution plan.")?;
-    if object.keys().map(String::as_str).collect::<BTreeSet<_>>()
+    if object
+        .keys()
+        .map(String::as_str)
+        .filter(|key| *key != "linked_files")
+        .collect::<BTreeSet<_>>()
         != FIELDS.iter().copied().collect()
         || value["schema"].as_str() != Some("guard-linux-readonly-plan.v2")
     {
@@ -138,6 +144,16 @@ pub(super) fn parse(value: Value) -> Result<Plan> {
         return Err("Linux plan exceeds its boundary.");
     }
     let read_identities = identities(&value["read_identities"], &read_files)?;
+    let linked_files: BTreeSet<PathBuf> = match value.get("linked_files") {
+        Some(listed) => paths(listed)?.into_iter().collect(),
+        None => BTreeSet::new(),
+    };
+    if !linked_files
+        .iter()
+        .all(|path| read_identities.contains_key(path))
+    {
+        return Err("Invalid Linux path vector.");
+    }
     let write_identities = identities(&value["write_identities"], &write_roots)?;
     let image = Path::new(&command[0])
         .canonicalize()
@@ -158,6 +174,7 @@ pub(super) fn parse(value: Value) -> Result<Plan> {
         read_identities,
         write_identities,
         mapping_records: value["mapping_records"].clone(),
+        linked_files,
         shared_memory: None,
     })
 }

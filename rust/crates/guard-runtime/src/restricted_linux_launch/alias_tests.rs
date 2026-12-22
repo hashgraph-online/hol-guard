@@ -191,5 +191,8 @@ fn a_runtime_folder_inside_the_workspace_is_not_buried_under_it() {
     let argv: Vec<String> = serde_json::from_value(value).unwrap();
     assert!(!bound(&argv, &environment, &environment), "{argv:?}");
     assert!(bound(&argv, &outside, &outside), "{argv:?}");
+    // Read-only through the workspace, with nothing writable laid over it.
     assert!(bound(&argv, &workspace, &workspace), "{argv:?}");
+    let writable: Vec<_> = argv.windows(3).filter(|v| v[0] == "--bind").collect();
+    assert!(writable.is_empty(), "{writable:?}");
 }

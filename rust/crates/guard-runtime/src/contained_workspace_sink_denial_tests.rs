@@ -139,3 +139,27 @@ fn only_a_blocked_connection_to_this_machine_counts_as_loopback() {
     ));
     assert!(!denied("listening on 127.0.0.1:8080"));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_failed_import_says_why_when_the_packages_were_hidden() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = directory.path().canonicalize().unwrap().join("project");
+    let site = workspace.join(".venv/lib/python3.12/site-packages");
+    std::fs::create_dir_all(&site).unwrap();
+    std::fs::write(workspace.join(".venv/pyvenv.cfg"), "home = /usr/bin\n").unwrap();
+    let output: &[&[u8]] = &[b"ModuleNotFoundError: No module named 'sample'"];
+    assert_eq!(hidden_packages_note(output, &workspace), None);
+    // Linked to a store, with no RECORD to vouch for it.
+    let kept = directory.path().join("core.py");
+    std::fs::write(&kept, "VALUE = 1\n").unwrap();
+    std::fs::hard_link(kept, site.join("core.py")).unwrap();
+    assert_eq!(
+        hidden_packages_note(output, &workspace),
+        Some(PACKAGES_NOTE)
+    );
+    assert_eq!(
+        hidden_packages_note(&[b"make: *** Error 1"], &workspace),
+        None
+    );
+}
