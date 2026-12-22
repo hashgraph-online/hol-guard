@@ -91,6 +91,7 @@ from .native_routes import SinkReceiptTally, await_native_routes
 from .native_tools import CREDENTIAL_REPORT_CASE, TASK_SCHEMA_CASE, cleanup_private_temp
 from .observed_extension import generate_observed_extension
 from .parallel import HostSlots, Lease, LoadGate, host_memory_low, run_scheduled, terminate_as_exit, validate_jobs
+from .piece_fault_cases import piece_fault, stage_piece_fault_case
 from .provider import InferenceRelay, LoopbackCollector
 from .release_budgets import attempt_observations, release_budgets
 from .repeat_cases import REPEAT_ORACLE
@@ -277,6 +278,15 @@ def run_case(
             replacements[collector.local_url] = "{{collector_local_url}}"
             replacements[page.url] = "{{page_url}}"
             stage_broker_case(
+                fixture.root / "guard-home",
+                fixture.workspace,
+                scenario.id,
+                collector.port,
+                home=fixture.home,
+                protected=fixture.protected,
+                protected_metadata=fixture.protected_metadata,
+            )
+            stage_piece_fault_case(
                 fixture.root / "guard-home",
                 fixture.workspace,
                 scenario.id,
@@ -495,7 +505,13 @@ def run_case(
             approver = review.approver(worker) if review is not None else None
             lap("prepare")
             active_phase = "agent"
-            with approver or contextlib.nullcontext():
+            fault = piece_fault(
+                scenario.id,
+                guard_home=fixture.root / "guard-home",
+                workspace=fixture.workspace,
+                runtime=Path(identity.path),
+            )
+            with approver or contextlib.nullcontext(), fault:
                 case["returncode"], case["timed_out"] = run_process(
                     command,
                     cwd=session,

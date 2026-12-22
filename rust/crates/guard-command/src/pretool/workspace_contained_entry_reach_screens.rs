@@ -62,9 +62,27 @@ fn written_text_keeps_review(
     workspace: &Path,
     home: Option<&Path>,
 ) -> bool {
-    let Some(reach) = reach::follow(model, workspace, home) else {
-        return !judged_by_its_parts(model, text);
+    let reach = match reach::follow(model, workspace, home) {
+        Some(reach) => reach,
+        None if !judged_by_its_parts(model, text) => return true,
+        None => match reach::listed(model, workspace, home) {
+            Some(reach) => reach,
+            None => return true,
+        },
     };
+    reach_keeps_review(&reach, model, text, workspace, home)
+}
+
+fn reach_keeps_review(
+    reach: &reach::Reach,
+    model: &CanonicalCommandV1,
+    text: &str,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> bool {
+    if reach.unlisted {
+        return true;
+    }
     let home_text = home.and_then(Path::to_str);
     let judged = |model: &CanonicalCommandV1, text: &str, folder: &Path| {
         super::super::credential_names::names_credential_path(model, folder)
@@ -77,7 +95,7 @@ fn written_text_keeps_review(
         .folders
         .iter()
         .any(|folder| judged(model, text, folder))
-        || reach.launched.iter().any(|launched| {
+        || reach.launched.iter().chain(&reach.handed).any(|launched| {
             // Its folders were followed by the quoting it does not have.
             if respelled(&launched.text).is_some() {
                 return true;

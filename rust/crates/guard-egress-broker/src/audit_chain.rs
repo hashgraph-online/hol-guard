@@ -98,10 +98,35 @@ pub struct Verified {
     pub broken: Option<Break>,
 }
 
-/// The chain's last `seq` and `mac`, from the newest log that holds a
+/// Whether the last whole record in the log at `path` is this home's: one its
+/// key sealed, or, while there is no previous log to lose, one from before the
+/// chain. An empty log has none to doubt. A line a crash cut short has no line
+/// end, and is passed over.
+pub(crate) fn ends_with_own_record(key: &[u8], path: &Path, cap: u64) -> bool {
+    let Some(bytes) = read_private_bytes(path, cap) else {
+        return false;
+    };
+    let whole = bytes
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(&bytes[..0], |end| &bytes[..end]);
+    match whole.rsplit(|byte| *byte == b'\n').next() {
+        None | Some([]) => bytes.is_empty(),
+        Some(line) => match check(key, line, None) {
+            Ok(Some(_)) => true,
+            Ok(None) => {
+                let previous = path.with_file_name(crate::audit_log::PREVIOUS_FILE);
+                std::fs::symlink_metadata(previous).is_err()
+            }
+            Err(_) => false,
+        },
+    }
+}
+
+/// The chain's last `seq` and `mac`, from the newest of `logs` that holds a
 /// chained record; `None` when there is none, so a new chain starts.
-pub(crate) fn tail(directory: &Path, cap: u64) -> Option<(u64, String)> {
-    AUDIT_FILES.iter().rev().find_map(|name| {
+pub(crate) fn tail(directory: &Path, logs: &[&str], cap: u64) -> Option<(u64, String)> {
+    logs.iter().rev().find_map(|name| {
         let bytes = read_private_bytes(&directory.join(name), cap)?;
         bytes
             .as_slice()

@@ -13,6 +13,8 @@
 use crate::CanonicalCommandV1;
 use std::path::{Component, Path, PathBuf};
 
+#[path = "workspace_contained_entry_reach_feeds.rs"]
+mod feeds;
 #[path = "workspace_contained_entry_reach_groups.rs"]
 mod groups;
 #[path = "workspace_contained_entry_reach_parts.rs"]
@@ -21,6 +23,9 @@ use parts::{lead, parts, readable};
 #[path = "workspace_contained_entry_reach_launch.rs"]
 mod launch;
 pub(in crate::pretool) use launch::{launches, quoted, without_xargs};
+#[path = "workspace_contained_entry_reach_listed.rs"]
+mod listed;
+pub(in crate::pretool) use listed::listed;
 
 /// A command naming more folders than this is not followed.
 const MAX_FOLDERS: usize = 16;
@@ -47,6 +52,11 @@ pub(in crate::pretool) struct Reach {
     /// The temporary folder the command moves into and only reads, which the
     /// box is given.
     pub(in crate::pretool) scratch: Option<PathBuf>,
+    /// Each `xargs` reader with the names it is handed, where the text shows
+    /// what names them.
+    pub(in crate::pretool) handed: Vec<Launched>,
+    /// An `xargs` is handed names that cannot be read or may not be handed on.
+    pub(in crate::pretool) unlisted: bool,
 }
 
 struct Walk<'a> {
@@ -60,6 +70,7 @@ struct Walk<'a> {
     previous_named: bool,
     /// The command names `HOME` other than to read it, so `~` may move.
     home_named: bool,
+    fed: feeds::Fed,
     reach: Reach,
 }
 
@@ -70,31 +81,7 @@ pub(in crate::pretool) fn follow(
     workspace: &Path,
     home: Option<&Path>,
 ) -> Option<Reach> {
-    let mut walk = Walk {
-        workspace,
-        root: workspace.canonicalize().ok()?,
-        home,
-        visited: vec![workspace.to_path_buf()],
-        search_path_named: model
-            .normalized_text
-            .to_ascii_lowercase()
-            .contains("cdpath"),
-        previous_named: ["OLDPWD", "DIRSTACK", "dirstack"]
-            .iter()
-            .any(|name| model.normalized_text.contains(name)),
-        home_named: sets_home(&model.normalized_text),
-        reach: Reach {
-            scratch: super::super::super::scratch::entered(
-                model,
-                &model.normalized_text,
-                workspace,
-                home,
-            )
-            .ok()
-            .flatten(),
-            ..Reach::default()
-        },
-    };
+    let mut walk = Walk::new(model, workspace, home)?;
     walk.run(model, workspace, 0)?;
     Some(walk.reach)
 }
@@ -107,7 +94,40 @@ fn merge(into: &mut Vec<PathBuf>, more: &[PathBuf]) {
     }
 }
 
-impl Walk<'_> {
+impl<'a> Walk<'a> {
+    fn new(
+        model: &CanonicalCommandV1,
+        workspace: &'a Path,
+        home: Option<&'a Path>,
+    ) -> Option<Self> {
+        Some(Self {
+            workspace,
+            root: workspace.canonicalize().ok()?,
+            home,
+            visited: vec![workspace.to_path_buf()],
+            search_path_named: model
+                .normalized_text
+                .to_ascii_lowercase()
+                .contains("cdpath"),
+            previous_named: ["OLDPWD", "DIRSTACK", "dirstack"]
+                .iter()
+                .any(|name| model.normalized_text.contains(name)),
+            home_named: sets_home(&model.normalized_text),
+            fed: feeds::Fed::default(),
+            reach: Reach {
+                scratch: super::super::super::scratch::entered(
+                    model,
+                    &model.normalized_text,
+                    workspace,
+                    home,
+                )
+                .ok()
+                .flatten(),
+                ..Reach::default()
+            },
+        })
+    }
+
     /// Follow the parts of `model`, run by a shell that starts in `start`.
     fn run(&mut self, model: &CanonicalCommandV1, start: &Path, depth: usize) -> Option<()> {
         // Where the shell may stand after the last part succeeded, and after
@@ -124,7 +144,8 @@ impl Walk<'_> {
                 .filter(|c| !matches!(c, '(' | ')'))
                 .collect()
         };
-        let mut groups = groups::Groups::read(&readable(&model.normalized_text));
+        let read = readable(&model.normalized_text);
+        let mut groups = groups::Groups::read(&read);
         // A function moves the shell from wherever it is called.
         if groups.defines_function
             && parts.iter().any(|part| {
@@ -139,6 +160,9 @@ impl Walk<'_> {
         // Where each open subshell, and the current list, started.
         let mut subshells: Vec<Vec<PathBuf>> = Vec::new();
         let mut list_start = succeeded.clone();
+        let flow = feeds::Flow::read(&read, &parts, groups.defines_function);
+        let outer = self.fed.enter(&flow, &read);
+        let mut printed = feeds::Input::Unseen;
         for (index, part) in parts.iter().enumerate() {
             let connector = between(end, part.start);
             end = part.end;
@@ -164,7 +188,11 @@ impl Walk<'_> {
                     (all, Vec::new())
                 }
             };
+            let input = flow.input(index, &from, &outer.input, printed);
+            self.fed.input = input.clone();
             let mut moved = self.segment(&part.words, &from, depth)?;
+            printed = flow.printed(index, &parts, &input, &from);
+            self.fed.changed |= flow.changes(index);
             // A pipe stage and a background job move only their own shell.
             let apart = |sign: &str| matches!(sign.trim(), "|" | "|&" | "&");
             if apart(&connector) || apart(&next) {
@@ -192,6 +220,7 @@ impl Walk<'_> {
                 return None;
             }
         }
+        self.fed = outer;
         Some(())
     }
 

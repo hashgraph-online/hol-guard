@@ -47,3 +47,44 @@ fn a_refused_commit_leaves_the_signed_posture_and_its_watch_file() {
     assert!(harness_in_watch(&home, "codex"));
     assert!(watch_file(&home).exists());
 }
+
+#[test]
+fn a_commit_leaves_a_watch_file_for_exactly_the_watched_harnesses() {
+    let files = |home: &Path| {
+        crate::codex_hook_fail_closed::WATCH_FILES
+            .iter()
+            .filter(|(_, file)| home.join(STATE_DIRECTORY).join(file).exists())
+            .map(|(harness, _)| *harness)
+            .collect::<Vec<_>>()
+    };
+    for (label, mode, postures, expected) in [
+        (
+            "watch-files-all",
+            OBSERVE_MODE,
+            json!({}),
+            vec!["codex", "claude-code", "cursor"],
+        ),
+        (
+            "watch-files-one",
+            "enforce",
+            json!({"claude-code": "watch"}),
+            vec!["claude-code"],
+        ),
+        (
+            "watch-files-but-one",
+            OBSERVE_MODE,
+            json!({"claude-code": "protected"}),
+            vec!["codex", "cursor"],
+        ),
+        ("watch-files-none", "enforce", json!({}), vec![]),
+    ] {
+        let home = test_root(label);
+        let snapshot = snapshot_in_mode(&home, mode);
+        write_posture_state(&home, &snapshot, &KEY, None);
+        for (_, file) in crate::codex_hook_fail_closed::WATCH_FILES {
+            fs::write(home.join(STATE_DIRECTORY).join(file), "watch 0\n").unwrap();
+        }
+        commit(&home, &snapshot, postures).unwrap();
+        assert_eq!(files(&home), expected, "{label}");
+    }
+}

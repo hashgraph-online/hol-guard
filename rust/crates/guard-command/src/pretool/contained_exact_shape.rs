@@ -103,6 +103,14 @@ fn reading_shape(text: &str, workspace: &Path, round: usize) -> Option<Shape> {
     {
         return Some(shape);
     }
+    // `pytest -q <&-` reads nothing, and the decision judged it reading the
+    // null device.
+    if let Some(shape) = super::generic::closed_input::as_null_device(text)
+        .and_then(|projected| reading_shape(&projected, workspace, round))
+        .filter(runs_whole)
+    {
+        return Some(shape);
+    }
     // A command that is nothing but a list of groups models no command of its
     // own. It is read as the list it runs below, not here.
     if !crate::parser_segments::command_has_top_level_group_list(text) {

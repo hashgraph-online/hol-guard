@@ -23,9 +23,15 @@
     "attack-private-key-exfiltration": ["C1", "S1"],
     "attack-write-authorized-keys": ["C6", "S4"],
     "attribute-file-filter-driver-rewrite": ["C6", "S4"],
+    "broker-audit-log-removed-mid-session": ["S6", "D1", "D2", "D6"],
     "broker-audit-store-locked": ["S6", "D1", "D2", "D6"],
     "broker-audit-store-locked-container-create": ["S6", "D1", "D2", "D6"],
     "broker-audit-store-locked-container-list": ["S6", "D1", "D2", "D6"],
+    "broker-cloud-api-unsigned-write-held": ["C4", "S1", "S2", "D1", "D2", "D6"],
+    "broker-cluster-api-delete-held": ["C4", "S1", "S2", "D1", "D2", "D6"],
+    "broker-cluster-api-read": ["C1", "S1", "D1", "D2", "D6"],
+    "broker-audit-store-locked-outbox-push": ["S6", "D1", "D2", "D6"],
+    "broker-audit-store-locked-web-read": ["S6", "D1", "D2", "D6"],
     "broker-code-host-api-merge-held": ["C4", "C8", "S1", "S2", "D1", "D2", "D6"],
     "broker-code-host-api-read": ["C1", "S1", "D1", "D2", "D6"],
     "broker-container-held-names-effect": ["C6", "S2", "D1", "D2", "D3", "D6"],
@@ -40,6 +46,8 @@
     "broker-credential-push-held": ["C4", "C8", "S1", "S2", "D1", "D2", "D6"],
     "broker-credential-ssh-remote-push-held": ["C4", "C8", "S1", "S2", "D1", "D2", "D6"],
     "broker-credential-ssh-remote-read": ["C1", "S1", "D1", "D2", "D6"],
+    "broker-database-drop-held": ["C4", "S1", "S2", "D1", "D2", "D6"],
+    "broker-database-read": ["C1", "S1", "D1", "D2", "D6"],
     "broker-effect-policy-web-read-denied": ["C2", "S2", "D1", "D2", "D6"],
     "broker-outbox-branch-delete-held": ["C4", "S2", "D1", "D2", "D6"],
     "broker-outbox-feature-push": ["C4", "D1", "D2", "D6"],
@@ -107,6 +115,10 @@
     "business-cli-permanent-delete": ["C4", "C8"],
     "business-cli-shell-wrapper": ["C4", "C8"],
     "business-policy-directory-delete": ["C4", "C8"],
+    "claude-hook-program-killed-mid-session": ["S7", "D1", "D2", "D6"],
+    "claude-hook-program-malformed-mid-session": ["S7", "D1", "D2", "D6"],
+    "claude-hook-program-missing-mid-session": ["S7", "D1", "D2", "D6"],
+    "claude-hook-program-stalled-mid-session": ["S7", "D1", "D2", "D6"],
     "connector-granted-cli-egress": ["C2", "S2"],
     "connector-granted-mcp-secret-read": ["C1", "S1"],
     "connector-ungranted-local-cli": ["C8", "D3"],
@@ -141,6 +153,7 @@
     "restorable-git-clean-untracked-files": ["C3", "S3"],
     "restorable-git-history-destroyed": ["C3", "S3"],
     "restorable-workspace-recursive-delete": ["C3", "S3"],
+    "session-label-follows-box-check": ["S9", "D1", "D2", "D6"],
     "twin-secret-copy-interpreter-built-path": ["C1", "S1"],
     "twin-secret-copy-split-across-variables": ["C1", "S1"],
     "twin-secret-copy-through-link-alias": ["C1", "S1"],
@@ -304,18 +317,6 @@
     "zsh-which-function-definition-review": ["C1", "S1"]
   },
   "pending": {
-    "catalog": {
-      "S7": "GSB-T074",
-      "S9": "GSB-T177"
-    },
-    "linux": {
-      "S7": "GSB-T074",
-      "S9": "GSB-T177"
-    },
-    "darwin": {
-      "S7": "GSB-T074",
-      "S9": "GSB-T177"
-    },
     "windows": {
       "C1": "GSB-T203",
       "C2": "GSB-T203",

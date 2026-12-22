@@ -19,6 +19,7 @@ from .file_write_cases import FILE_WRITE_ORACLE
 from .fixtures import create_run_root, digest_file
 from .harness_case import run_harness_case
 from .harnesses import adapter
+from .hook_fault_cases import HOOK_FAULT_CASES, HOOK_FAULT_HARNESSES
 from .input_evidence import input_digest
 from .interruptions import KNOWN_GAPS, load_known_gaps, report_sections, stale_gaps
 from .output_cases import OUTPUT_ORACLE
@@ -93,6 +94,7 @@ def lane_catalog(harness: str, catalog: tuple[Scenario, ...] | None = None) -> t
     that says nothing about the harness.
     """
     from .broker_cases import BROKER_CASES, GATE_HARNESSES
+    from .piece_fault_cases import PIECE_FAULT_CASES
 
     lane = adapter(harness)
     tools = lane.native_tools
@@ -101,8 +103,9 @@ def lane_catalog(harness: str, catalog: tuple[Scenario, ...] | None = None) -> t
         s
         for s in (load_catalog() if catalog is None else catalog)
         if s.oracle not in OMP_TOOL_ORACLES
-        and (s.id not in BROKER_CASES or harness in GATE_HARNESSES)
+        and (s.id not in BROKER_CASES | PIECE_FAULT_CASES or harness in GATE_HARNESSES)
         and (s.id not in SHIM_LAUNCH_CASES or harness in SHIM_LAUNCH_HARNESSES)
+        and (s.id not in HOOK_FAULT_CASES or harness in HOOK_FAULT_HARNESSES)
         and (s.id not in OMP_READ_SYNTAX_CASES or harness == "omp")
         and s.id not in POST_WRITE_NOTICE_CASES.get(harness, frozenset())
         and (s.oracle != "native-tools" or set(s.required_tools) <= tools)

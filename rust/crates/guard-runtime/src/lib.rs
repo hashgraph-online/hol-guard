@@ -214,6 +214,7 @@ mod claude_hook_bridge_http_text;
 mod claude_hook_bridge_input;
 mod claude_hook_bridge_recovery;
 mod claude_hook_bridge_render;
+mod claude_hook_bridge_supervisor;
 mod claude_hook_bridge_transport;
 mod claude_hook_bridge_url;
 #[path = "adapters/claude_hook_config.rs"]
@@ -221,6 +222,7 @@ mod claude_hook_config;
 #[cfg(test)]
 #[path = "adapters/claude_hook_config_tests.rs"]
 mod claude_hook_config_tests;
+mod claude_hook_fail_closed;
 #[path = "adapters/claude_hook_plan.rs"]
 mod claude_hook_plan;
 mod claude_session_start;
@@ -992,6 +994,7 @@ mod hook_python_identity;
 mod hook_removal_presence;
 mod hook_removal_prune;
 mod hook_removal_sweep;
+mod hook_supervisor;
 mod hook_watch_posture;
 mod html_unescape;
 #[cfg(all(test, unix))]

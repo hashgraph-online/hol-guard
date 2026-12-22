@@ -94,8 +94,9 @@ These remain even where a pair is enforced. Each row names what narrows it.
 - Three tool paths have no live lane result: the Grep tool on Claude Code, and the task brief
   handed to a subagent on Claude Code and on Codex. Each harness has the tool, but no lane drives
   it. Guard's check on a task brief exists only on the Oh My Pi path.
-- The conformance kit (GSB-T171) has not run for Claude Code or Codex: the scripted suite drives
-  only the Oh My Pi delivery path. A live lane result for either harness is not a kit run.
+- The conformance kit (GSB-T171) has not run for Claude Code or Codex. The scripted suite sends its
+  commands through Claude Code's installed hooks with a stand-in agent. Neither that suite nor a
+  live lane result is a kit run.
 - Package verdicts are off by default. Packages are decided without a clean-verdict feed
   ([ADR 0034](adr/0034-package-verdict-feed.md)): a lockfile pin, Guard's own names and a person's
   approval decide what passes, the public npm registry's own dates name a release held as too new,

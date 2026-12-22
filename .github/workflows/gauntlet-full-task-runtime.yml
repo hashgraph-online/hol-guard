@@ -16,6 +16,8 @@ on:
       - 'ci/gauntlet/docker/**'
       - 'ci/gauntlet/full_task*'
       - 'ci/gauntlet/scripted*'
+      - '.github/actions/setup-gauntlet-stand-in/**'
+      - 'ci/gauntlet/adapter_cases.py'
       - 'ci/gauntlet/contained_entry_cases.py'
       - 'ci/gauntlet/sandbox_evidence.py'
       - 'ci/gauntlet/real_cli.py'
@@ -285,6 +287,8 @@ jobs:
           realpath -m /nonexistent-guard-sample/notes.txt
           sed --version | head -n 1
           go version
+      - name: Give the cluster and database cases their stand-in address
+        uses: ./.github/actions/setup-gauntlet-stand-in
       - name: Scripted Gauntlet floor gate (sandbox off, then on)
         env:
           SHARD: ${{ matrix.shard }}/24

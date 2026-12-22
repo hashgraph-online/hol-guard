@@ -22,7 +22,12 @@ pub(super) fn parts(model: &CanonicalCommandV1) -> Option<Vec<Part>> {
         };
         return Some(model.segments.iter().map(part).collect());
     }
-    let read = unredirected(&readable(&model.normalized_text));
+    split(&readable(&model.normalized_text))
+}
+
+/// The simple commands of `text`, split the way the parser splits.
+pub(super) fn split(text: &str) -> Option<Vec<Part>> {
+    let read = unredirected(text);
     let chars: Vec<char> = read.chars().collect();
     split_execution_segments(&read, false)
         .ok()?
@@ -41,6 +46,26 @@ pub(super) fn parts(model: &CanonicalCommandV1) -> Option<Vec<Part>> {
 /// `text` without what the shell does not run: comments and data heredocs.
 pub(super) fn readable(text: &str) -> String {
     crate::shell_comment_lines::mask_comments(&without_data_heredocs(text))
+}
+
+/// `text` with each `${NAME}` written as a variable the parser splits around.
+/// Its value stays unknown. An expansion that may run something, or holds
+/// quotes or blanks, is left as it is. The length is unchanged.
+pub(super) fn unbraced(text: &str) -> String {
+    let mut chars: Vec<char> = text.chars().collect();
+    let mut at = 0;
+    while at + 1 < chars.len() {
+        if chars[at] == '$' && chars[at + 1] == '{' {
+            let odd = |c: &char| c.is_whitespace() || "$`{'\"\\()<>;|&".contains(*c);
+            let end = chars[at + 2..].iter().position(|c| *c == '}' || odd(c));
+            if let Some(end) = end.map(|end| at + 2 + end).filter(|end| chars[*end] == '}') {
+                chars[at + 1..=end].fill('_');
+                at = end;
+            }
+        }
+        at += 1;
+    }
+    chars.into_iter().collect()
 }
 
 /// The characters of `part` ahead of the command that runs in it: everything
@@ -114,7 +139,7 @@ fn runs_its_input(line: &str) -> bool {
 /// `text` with each unquoted redirection blanked with its target, so neither
 /// reads as an operand. A target that runs a command stays, and so does the
 /// text of a here-string. The length is unchanged.
-fn unredirected(text: &str) -> String {
+pub(super) fn unredirected(text: &str) -> String {
     let mut chars: Vec<char> = text.chars().collect();
     let (mut quote, mut escaped) = (None, false);
     let mut at = 0;
@@ -193,7 +218,19 @@ fn blank_redirection(chars: &mut [char], at: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::without_data_heredocs;
+    use super::{split, unbraced, without_data_heredocs};
+
+    #[test]
+    fn a_plain_expansion_does_not_stop_the_split() {
+        let text = "echo ${X} a${Y:-b}c; cat list | xargs cat";
+        let read = unbraced(text);
+        assert_eq!(read, "echo $___ a$______c; cat list | xargs cat");
+        assert_eq!(read.len(), text.len());
+        assert_eq!(split(&read).unwrap().len(), 3);
+        for odd in ["${X:-$(ls)}", "${X:-`ls`}", "${X:-'a'}", "${X", "${X:-a b}"] {
+            assert_eq!(unbraced(odd), odd);
+        }
+    }
 
     #[test]
     fn a_heredoc_a_shell_reads_keeps_its_body() {

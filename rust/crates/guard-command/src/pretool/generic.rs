@@ -6,6 +6,8 @@ use evaluate::evaluate_signals;
 mod blank_command;
 #[path = "chain_literals.rs"]
 pub(crate) mod chain_literals;
+#[path = "closed_input.rs"]
+pub(in crate::pretool) mod closed_input;
 #[path = "generic_command_rewrite.rs"]
 pub(in crate::pretool) mod command_rewrite;
 #[path = "contained_publish.rs"]
@@ -20,6 +22,9 @@ mod env_prefix_projection;
 mod heredoc_inline_route;
 #[path = "inert_unquoted_heredocs.rs"]
 pub(in crate::pretool) mod inert_unquoted_heredocs;
+#[cfg(test)]
+#[path = "remote_login_tests.rs"]
+mod remote_login_tests;
 #[path = "windows_host_steps.rs"]
 mod windows_host_steps;
 #[cfg(unix)]
@@ -37,6 +42,8 @@ pub(crate) use omp::{
 };
 #[path = "generic_browser_mcp.rs"]
 mod browser_mcp;
+#[path = "generic_call_directory.rs"]
+pub mod call_directory;
 #[path = "generic_claude_host_tools.rs"]
 mod claude_host_tools;
 #[path = "generic_cline_view.rs"]
@@ -423,6 +430,7 @@ fn evaluate_as_written(
         guard_home: context.guard_home,
         ..super::PathContext::for_session(context.home_dir, context.cwd, execution_environment)
     };
+    let _climb = super::git_session_directory::scope(payload, &context);
     let (projected_payload, cline_payload);
     let mut payload = payload;
     let within;
@@ -484,7 +492,14 @@ fn evaluate_as_written(
             let settle = |payload: &Value| {
                 substituted_input::rejudge(judge(payload), payload, context, judge)
             };
-            inert_unquoted_heredocs::rejudge(settle(payload), payload, context, settle)
+            let quoted = |payload: &Value| {
+                inert_unquoted_heredocs::rejudge(settle(payload), payload, context, settle)
+            };
+            // A setting fixed above a loop, a heredoc or a substitution is
+            // read as the text it holds, by the same judges.
+            let fixed =
+                |payload: &Value| chain_literals::fixed::rejudge(quoted(payload), payload, quoted);
+            closed_input::rejudge(fixed(payload), payload, context, fixed)
         })
     });
     // Name what kept the extension controls from evaluating the command, a

@@ -12,7 +12,7 @@ use std::path::Component;
 const MAX_LINKS: usize = 40;
 
 /// The system folders every program reads. On many systems `/lib` and `/lib64`
-/// are links; `/bin` is made when a granted program is named through it.
+/// are links.
 pub(super) const ROOTS: &[&str] = &[
     "/lib",
     "/lib64",
@@ -31,11 +31,33 @@ pub(super) const FILES: &[&str] = &[
     "/etc/services",
 ];
 
+/// The only links the box is given: those a loader is looked up through...
+const LINKS: &[&str] = &["/lib", "/lib64", "/usr/lib64"];
+
+/// ...and those in these folders, where a system names its Python.
+const LINK_FOLDERS: &[&str] = &["/usr/bin", "/usr/local/bin"];
+
+/// The names whose links a run needs: the loader's, the program the box starts
+/// and every other Python the plan grants, such as the one a `pytest` script
+/// names. The plan's text tools get none, so the box has no `/bin` or `sh`.
+pub(super) fn needed(allowed: &[PathBuf], command: &[String]) -> Vec<PathBuf> {
+    let python = |path: &&PathBuf| {
+        path.file_name()
+            .is_some_and(|name| regex_is_match(&PYTHON_EXECUTABLE_PATTERN, &name.to_string_lossy()))
+    };
+    LINKS
+        .iter()
+        .map(PathBuf::from)
+        .chain(command.first().map(PathBuf::from))
+        .chain(allowed.iter().filter(python).cloned())
+        .collect()
+}
+
 /// The `--symlink` arguments for every link that `names` lead through.
 /// `mounts` are the resolved read-only mounts, and `own` the folders the run
 /// may write, whose links are there already.
 pub(super) fn arguments(names: &[PathBuf], mounts: &[PathBuf], own: &[&Path]) -> Vec<String> {
-    arguments_with(names, mounts, own, &|link| system_owned(link))
+    arguments_with(names, mounts, own, &may_be_made)
 }
 
 fn arguments_with(
@@ -126,7 +148,7 @@ pub(super) fn started(
     let mut command = command.to_vec();
     if let ([program, ..], [launch, file, ..]) = (&mut command[..], allowed) {
         let other = (Path::new(program.as_str()) == launch)
-            .then(|| start_name(launch, file, mounts, own, &|link| system_owned(link)))
+            .then(|| start_name(launch, file, mounts, own, &may_be_made))
             .flatten();
         if let Some(other) = other.as_deref().and_then(Path::to_str) {
             *program = other.to_owned();
@@ -228,15 +250,20 @@ fn parts(path: &Path) -> Option<Vec<String>> {
         .collect()
 }
 
+/// Whether the box may be given this link.
+fn may_be_made(link: &Path) -> bool {
+    let place = LINKS.iter().any(|name| link == Path::new(name))
+        || LINK_FOLDERS
+            .iter()
+            .any(|folder| link.parent() == Some(Path::new(folder)));
+    place && system_owned(link)
+}
+
 /// Whether only root can change this link: root owns it and every folder above
-/// it, and nobody else may write those folders. The box has its own `/proc`
-/// and `/dev`.
+/// it, and nobody else may write those folders.
 fn system_owned(link: &Path) -> bool {
-    !link.starts_with("/proc")
-        && !link.starts_with("/dev")
-        && link
-            .symlink_metadata()
-            .is_ok_and(|metadata| metadata.uid() == 0)
+    link.symlink_metadata()
+        .is_ok_and(|metadata| metadata.uid() == 0)
         && link.ancestors().skip(1).all(|folder| {
             folder
                 .symlink_metadata()

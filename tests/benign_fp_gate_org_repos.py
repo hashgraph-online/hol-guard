@@ -31,7 +31,10 @@ def write_org_repos(org: Path, home: Path) -> None:
         _write(repository / ".github" / "workflows" / "docker.yml", "name: docker\n")
         # A composite action and an issue form, the folders an agent searches
         # when it edits the workflows that call them.
-        _write(repository / ".github" / "actions" / "setup" / "action.yml", "name: setup\nruns:\n  using: composite\n  steps: []\n")
+        _write(
+            repository / ".github" / "actions" / "setup" / "action.yml",
+            "name: setup\nruns:\n  using: composite\n  steps: []\n",
+        )
         _write(repository / ".github" / "ISSUE_TEMPLATE" / "bug.yml", "name: Bug report\nbody: []\n")
         _write(repository / ".well-known" / "agent.json", f'{{"name": "{name}"}}\n')
         # Targets for the negatives beside them: the repository's own
@@ -277,11 +280,7 @@ CREDENTIAL_NAMED_SOURCES = {
     # Committed scanner vectors: a credential-named data file holding a
     # key-shaped sample the detector must still catch.
     "testdata/scanner/secrets_vectors.json": (
-        '{"cases": [{"name": "cloud key", "aws_access_key_id": "'
-        + "AKIA"
-        + "ZT4MW9QH"
-        + "B6KXN3RV"
-        + '"}]}\n'
+        '{"cases": [{"name": "cloud key", "aws_access_key_id": "' + "AKIA" + "ZT4MW9QH" + "B6KXN3RV" + '"}]}\n'
     ),
 }
 

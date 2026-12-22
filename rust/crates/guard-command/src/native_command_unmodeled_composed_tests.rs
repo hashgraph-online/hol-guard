@@ -210,8 +210,20 @@ fn a_settled_decision_is_not_turned_into_a_review() {
     ];
     for command in ORDINARY.iter().chain(&harmful) {
         for settled in [&locked, &managed, &blocked, &organization] {
-            let (action, code) = decision(settled, command);
-            assert_eq!(action, "block", "{command}: {code}");
+            for harness in ["claude-code", "codex", "omp", "copilot"] {
+                let result = crate::pretool::evaluate_pre_tool_envelope_with_extensions(
+                    harness,
+                    "PreToolUse",
+                    &serde_json::json!({"tool_name": "Bash", "tool_input": {"command": command}}),
+                    Some(settled),
+                    None,
+                );
+                let code = &result.reason_code;
+                assert_eq!(
+                    result.minimum_action, "block",
+                    "{harness}: {command}: {code}"
+                );
+            }
         }
     }
 }

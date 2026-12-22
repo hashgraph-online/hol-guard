@@ -51,6 +51,7 @@ from tests.benign_fp_gate_home_tree import untracked_filter_app_path, uv_venv_ch
 from tests.benign_fp_gate_hooked_clone import hooked_cwds
 from tests.benign_fp_gate_linked_sources import linked_sources_path
 from tests.benign_fp_gate_linked_venv import linked_venv_path, unlisted_venv_path
+from tests.benign_fp_gate_name_lists import name_lists_path
 from tests.benign_fp_gate_service_names import service_checkout_paths, service_tokens
 from tests.benign_fp_gate_stale_lockfile import stale_lockfile_app_path
 
@@ -190,6 +191,7 @@ class BenignFixture:
 
     def cwd(self, name: str) -> Path:
         return {
+            "home": self.home,
             "worktree": self.worktree,
             "worktree_app": self.worktree / "app",
             "parent": self.parent,
@@ -206,6 +208,8 @@ class BenignFixture:
             # Its `core.hooksPath` names a folder inside the checkout.
             "portal_web": self.org / "portal-web",
             "home_sibling": self.home / "other-project",
+            # A checkout whose notes hold lists of file names for `xargs`.
+            "name_lists": name_lists_path(self.home),
             # A folder that only holds checkouts: no project marker of its own.
             "code_folder": self.home / "Code",
             "org_app": self.org / "app-portal",

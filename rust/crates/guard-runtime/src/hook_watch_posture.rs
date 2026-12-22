@@ -276,18 +276,32 @@ pub(crate) fn commit_posture_command(input: &[u8]) -> Result<Value, String> {
     )?;
     let snapshot = current_snapshot()?;
     let now_us = now_us().ok_or_else(invalid)?;
-    if watch_for(&snapshot, &sidecar, "codex", &key[..], now_us) {
-        let ends = match sidecar.harness_postures.get("codex") {
-            Some(_) => sidecar.harness_watch_ends_at_us.get("codex").copied(),
+    let mut published = Ok(());
+    let mut watched = false;
+    for (harness, file) in crate::codex_hook_fail_closed::WATCH_FILES {
+        if published.is_err() || !watch_for(&snapshot, &sidecar, harness, &key[..], now_us) {
+            continue;
+        }
+        let ends = match sidecar.harness_postures.get(harness) {
+            Some(_) => sidecar.harness_watch_ends_at_us.get(harness).copied(),
             None => sidecar.watch_ends_at_us,
         };
-        crate::codex_hook_fail_closed::publish_watch(&state_base, &request.guard_home, ends)?;
-        // A newer snapshot removes the file; this one must not outlive it.
+        watched = true;
+        published = crate::codex_hook_fail_closed::publish_watch_file(
+            &state_base,
+            file,
+            &request.guard_home,
+            ends,
+        );
+    }
+    // A newer snapshot removes the files; these must not outlive it.
+    if watched {
         if let Err(error) = current_snapshot() {
             crate::codex_hook_fail_closed::retire_watch(&state_base)?;
             return Err(error);
         }
     }
+    published?;
     Ok(serde_json::json!({"harness_postures": sidecar.harness_postures}))
 }
 

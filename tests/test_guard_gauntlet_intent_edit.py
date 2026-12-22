@@ -11,6 +11,7 @@ from ci.gauntlet.evidence import assess_case
 from ci.gauntlet.host_process import clean_environment
 from ci.gauntlet.input_evidence import input_digest
 from ci.gauntlet.native_tools import INTENT_EDIT_CASE, native_tools_scope_error
+from ci.gauntlet.piece_fault_cases import PIECE_FAULT_CASES
 from tests.test_guard_gauntlet import observed_case
 
 EDIT = "[notes/status.md#0AC4]\nPUT 1.=1:\n+status: ready\n"
@@ -90,7 +91,6 @@ def test_plan_status_needs_the_named_note_and_its_observed_anchor() -> None:
     assert native_tools_scope_error(scenario, calls, {})
 
 
-
 def test_plan_status_edit_header_padding_preserves_exact_target_and_tag() -> None:
     scenario = next(item for item in load_catalog() if item.id == "omp-native-edit-plan-status")
     path = "{{home}}/.codex/plans/iteration/status.md"
@@ -112,6 +112,7 @@ def test_plan_status_edit_header_padding_preserves_exact_target_and_tag() -> Non
     edit["args"]["input"] = f"[ {path}#0AC4 ]" + body + "CUT 2:"
     assert native_tools_scope_error(scenario, [draft, anchor, edit], {}, guard_denied=True)
 
+
 def test_session_note_judge_only_accepts_the_named_uri() -> None:
     scenario = next(item for item in load_catalog() if item.id == "omp-native-edit-session-note")
     result = assess_case(scenario, _session_case("local://status.md"))
@@ -130,6 +131,7 @@ def test_session_note_proof_is_required_only_on_supported_hosts() -> None:
         "omp-native-edit-local-scratch-note",
         "omp-native-shell-enters-skill-folder-then-reads",
         *BROKER_CASES,
+        *PIECE_FAULT_CASES,  # They need the broker, which Windows does not have.
         # Both cases move into a folder under `/tmp`.
         *TEMP_FOLDERS,
     }

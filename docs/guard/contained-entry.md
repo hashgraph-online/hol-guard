@@ -323,6 +323,18 @@ Cursor's `beforeShellExecution` hook cannot rewrite a call, so a command that ar
 its review. Windows has no workspace-write sandbox yet (PRD phase 6), so the setting has no effect
 there.
 
+### Linux needs bubblewrap 0.11
+
+The Linux box mounts the workspace with bubblewrap's `--overlay` option, which bubblewrap has had since
+version 0.11.0. Ubuntu 24.04 ships 0.9.0, which does not have it, and a `bwrap` installed setuid root
+lacks it in any version. The system must also let `bwrap` create a user namespace without root; on
+Ubuntu 24.04 that takes an AppArmor profile for `bwrap`. Guard uses a `bwrap` in `/usr/bin` or `/bin`.
+
+Guard tries such a mount before it sends any command to the box. If the mount fails, the box is not
+available on that machine: a command that would have gone to it keeps its normal review, even with
+contained entry on. To see the answer for your machine, run `hol-guard sandbox entry status`. Where
+the box does start, project tests such as `pytest` run in it.
+
 ### Which harnesses have it on
 
 `DEFAULT_ON_PAIRS` (`contained_entry`) lists the pairs that have contained entry on when you have not
@@ -337,7 +349,7 @@ for every harness. `entry off` records itself even before anything else created 
 | Pi, Grok, Qoder, ZCode | the hook route exists, but no live lane has run a contained call through it |
 | Cursor | only the `preToolUse` shell route can rewrite a call |
 | Devin, OpenCode | their hooks cannot name contained entry |
-| Every harness on Linux | not every protection case can be proven with the box on there, and project tests cannot run in the box |
+| Every harness on Linux | the box may not start: the bubblewrap that Ubuntu 24.04 ships is too old for it (see [Linux needs bubblewrap 0.11](#linux-needs-bubblewrap-011)). Ordinary work has not been measured with contained entry on there, and a few protection cases cannot be proven there |
 | Every harness on Windows | there is no box |
 
 Codex runs its own sandbox by default. That sandbox does not withhold credential files and Guard's box
