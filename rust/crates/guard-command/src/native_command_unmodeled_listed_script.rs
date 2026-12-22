@@ -99,10 +99,25 @@ pub(super) fn listed_script(
 /// heredoc or another command's output, given to it or to a loop around it.
 /// What a script does with its input is not in its source.
 fn is_fed_input(text: &str, script: &str) -> bool {
-    text.contains('<')
-        || text
-            .rfind(script)
-            .is_none_or(|at| text[..at].replace("||", "").contains('|'))
+    let reads = split_unquoted(text, |character| character == '<');
+    let ends = |character| matches!(character, ';' | '&' | '|' | '\n');
+    let (Some(reads), Some(pieces)) = (reads, split_unquoted(text, ends)) else {
+        return true;
+    };
+    reads.len() > 1
+        || pieces.iter().any(|piece| {
+            let before = text[..piece.as_ptr() as usize - text.as_ptr() as usize].trim_end();
+            let piped = before.ends_with('|') && !before.ends_with("||") || before.ends_with("|&");
+            // The whole body of a loop or a group reads what is piped to it.
+            let first = piece.split_whitespace().next().unwrap_or_default();
+            piped
+                && (piece.contains(script)
+                    || first.starts_with(['(', '{', '#'])
+                    || matches!(
+                        first,
+                        "for" | "while" | "until" | "if" | "case" | "select" | "!" | "time"
+                    ))
+        })
 }
 
 /// Whether every redirect of the list writes plain output such as `out.txt`,
@@ -304,9 +319,25 @@ pub(crate) fn chooses_a_program(peer: &str) -> bool {
         // A format built by an expansion can turn out to be the option.
         "printf" => given
             .first()
-            .is_some_and(|word| names_a_variable(word) || word.contains(['$', '`'])),
+            .is_some_and(|word| names_a_variable(word) || may_expand_to_an_option(word)),
         _ => given.iter().any(|word| names_a_variable(word)),
     }
+}
+
+/// Whether an expansion supplies the start of the word, or the letter after
+/// its dash. `'cost: $%s'` starts with its own text and is only a format.
+fn may_expand_to_an_option(word: &str) -> bool {
+    if word.starts_with("'$") || word.starts_with("'`") {
+        return false;
+    }
+    // An unquoted brace or glob can also become `-v`.
+    let grows = |character| matches!(character, '{' | '*' | '?' | '[');
+    if split_unquoted(word, grows).is_none_or(|parts| parts.len() > 1) {
+        return true;
+    }
+    let bare = word.replace(['\'', '"', '\\'], "");
+    let rest = bare.strip_prefix('-').unwrap_or(&bare);
+    rest.starts_with('`') || rest.starts_with('$') && !rest.starts_with("$%")
 }
 
 /// Whether a word is `printf -v` or `wait -p`, alone or attached, once the
