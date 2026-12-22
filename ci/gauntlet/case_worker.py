@@ -222,7 +222,7 @@ def main() -> int:
 
         if spec.get("sandbox_floor"):
             os.environ[SANDBOX_FLOOR_VARIABLE] = "on"
-        elif spec.get("driver") in (SCRIPTED_DRIVER, HOST_DRIVER):
+        elif spec.get("driver") in (SCRIPTED_DRIVER, HOST_DRIVER) and not spec.get("shipped_default"):
             os.environ[SANDBOX_FLOOR_VARIABLE] = "off"
         # Both scripted passes judge in advisory mode, so the floor compares the sandbox off and on.
         # An enforced mode inherited from the lane would turn the box on in the nominal pass too.
@@ -267,6 +267,8 @@ def main() -> int:
                 **({"fixture_links": case["fixture_links"]} if "fixture_links" in case else {}),
                 # Per-run stage timers of the contained runs, for the box overhead ranking.
                 **({"box_stages": case["box_stages"]} if case.get("box_stages") else {}),
+                # Whether the sandbox was on for this case's harness on this host.
+                **({"sandbox_in_effect": case["sandbox_in_effect"]} if "sandbox_in_effect" in case else {}),
             }
         ),
         encoding="utf-8",

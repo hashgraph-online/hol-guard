@@ -174,7 +174,16 @@ def corpus_summary(cases: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _worker_spec(scenario: Scenario, driver: str, root: Path, public: Path, identity: Any, build_sha: str) -> dict:
+def _worker_spec(
+    scenario: Scenario,
+    driver: str,
+    root: Path,
+    public: Path,
+    identity: Any,
+    build_sha: str,
+    *,
+    shipped_default: bool = False,
+) -> dict:
     # The floor pass is the scripted stand-in again, in its own folders, with the sandbox on.
     floor = driver == FLOOR_PASS
     return {
@@ -182,6 +191,8 @@ def _worker_spec(scenario: Scenario, driver: str, root: Path, public: Path, iden
         "harness": SCRIPTED_HARNESS,
         "driver": SCRIPTED_DRIVER if floor else driver,
         **({"sandbox_floor": True} if floor else {}),
+        # The first pass writes no gate file, so it runs Guard as this host ships it.
+        **({"shipped_default": True} if shipped_default and driver == SCRIPTED_DRIVER else {}),
         "root": str(root / driver),
         "public": str(public / driver),
         # The stand-in replaces the CLI program; the lane still needs an executable to name.
@@ -307,10 +318,12 @@ def run_scripted_suite(
     host_twin: bool = True,
     shard_of: tuple[int, int] | None = None,
     sandbox_floor: bool = True,
+    shipped_default: bool = False,
 ) -> dict[str, Any]:
     """Run each selected case through the scripted driver, then its host twin, and write the report.
 
     With ``sandbox_floor`` every protection case also runs with the sandbox on (``scripted_floor``).
+    With ``shipped_default`` the first pass leaves the sandbox as this host ships it instead of off.
     """
     jobs = validate_jobs(jobs)
     catalog = scripted_catalog()
@@ -343,7 +356,15 @@ def run_scripted_suite(
         scenario, driver = unit
         return SubprocessCaseWorker(
             scenario.id,
-            _worker_spec(scenario, driver, attempt_root, output / "cases", identity, capabilities.build_sha),
+            _worker_spec(
+                scenario,
+                driver,
+                attempt_root,
+                output / "cases",
+                identity,
+                capabilities.build_sha,
+                shipped_default=shipped_default,
+            ),
             workdir,
             label=f"{scenario.id}.{driver}{label}",
         )
@@ -390,6 +411,7 @@ def run_scripted_suite(
             "expectation": scenario.expectation,
             "oracle": scenario.oracle,
             **guarded["assessment"],
+            "sandbox_in_effect": guarded.get("sandbox_in_effect"),
         }
         if "fixture_links" in guarded and scenario.expectation != "allow":
             row["fixture_links"] = guarded["fixture_links"]
@@ -407,7 +429,11 @@ def run_scripted_suite(
         if row["outcome"] != "pass" and diagnostics.get(scenario.id):
             row["attempt_diagnostics"] = diagnostics[scenario.id]
         cases.append(row)
-    on_runs = {s.id: runs[(s.id, FLOOR_PASS)]["assessment"] for s in selected if (s.id, FLOOR_PASS) in runs}
+    floor_runs = {s.id: runs[(s.id, FLOOR_PASS)] for s in selected if (s.id, FLOOR_PASS) in runs}
+    on_runs = {
+        case_id: {**run["assessment"], "sandbox_in_effect": run.get("sandbox_in_effect")}
+        for case_id, run in floor_runs.items()
+    }
     floor = floor_report(cases, on_runs, gaps) if sandbox_floor else None
     failed = {case["id"] for case in cases if case["outcome"] != "pass"}
     failed |= {case_id for case_id, on in on_runs.items() if on.get("outcome") != "pass"}
@@ -421,6 +447,7 @@ def run_scripted_suite(
         "catalog_sha256": catalog_digest(),
         "scripted_cases": len(catalog),
         "full_profile": selected == catalog,
+        "shipped_default": shipped_default,
         "shard": list(shard_of) if shard_of else None,
         "outcomes": dict(Counter(case["outcome"] for case in cases)),
         "known_gaps": sorted(case["id"] for case in cases if case["id"] in gaps),

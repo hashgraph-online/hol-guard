@@ -221,6 +221,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Skip the second run of each protection case with the sandbox on (the floor gate)",
     )
+    scripted.add_argument(
+        "--shipped-default",
+        action="store_true",
+        help="Leave the sandbox as this host ships it in the first pass, instead of turning it off",
+    )
     scripted.add_argument("--shard", help="Run only slice INDEX/COUNT of the selection, by case id")
     threats = sub.add_parser(
         "coverage", help="Report catalog coverage by catastrophe class, invariant and platform from the threat tags"
@@ -365,6 +370,7 @@ def main(argv: list[str] | None = None) -> int:
                 host_twin=not args.no_host_twin,
                 shard_of=shard_of,
                 sandbox_floor=not args.no_sandbox_floor,
+                shipped_default=args.shipped_default,
             )
             shown = {key: report[key] for key in ("outcomes", "known_gaps", "gate_failures", "corpus")}
             if report["sandbox_floor"]:
