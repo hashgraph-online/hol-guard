@@ -244,6 +244,12 @@ pub(super) fn runtime_roots(
         {
             roots.push(root);
         }
+        #[cfg(target_os = "linux")]
+        for root in super::system_python_modules::roots(executable) {
+            if !roots.contains(&root) {
+                roots.push(root);
+            }
+        }
         let aliases = symlink_runtime_roots(executable);
         if !aliases.is_empty() {
             for root in aliases {

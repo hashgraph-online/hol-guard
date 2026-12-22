@@ -1,7 +1,9 @@
 """What a command can and cannot do from inside the real Linux box."""
 
+import importlib
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -100,12 +102,16 @@ def test_asking_for_a_terminal_fails_at_once():
 """
 
 
-def test_inside_the_real_box() -> None:
+def _require_the_box() -> None:
     if sys.platform != "linux" or shutil.which("bwrap") is None:
         # The CI step that provisions bubblewrap sets this, so it cannot skip there.
         assert not os.environ.get("HOL_GUARD_REQUIRE_LINUX_BOX"), "bubblewrap is missing"
         pytest.skip("requires the Linux bubblewrap backend")
     assert os.getuid() != 0, "the box must be proven for an unprivileged caller"
+
+
+def test_inside_the_real_box() -> None:
+    _require_the_box()
     workspace = Path.cwd().resolve()
     with (
         tempfile.TemporaryDirectory(prefix=".guard-box-", dir=workspace) as project_text,
@@ -128,3 +134,32 @@ def test_inside_the_real_box() -> None:
             read_only_workspace=True,
         )
         assert result == 0
+
+
+def test_the_distribution_python_loads_its_own_compiled_modules(capfd: pytest.CaptureFixture[str]) -> None:
+    _require_the_box()
+    system_python = Path("/usr/bin/python3").resolve()
+    workspace = Path.cwd().resolve()
+    with tempfile.TemporaryDirectory(prefix=".guard-box-", dir=workspace) as project_text:
+        project = Path(project_text)
+        venv = project / ".venv"
+        subprocess.run([str(system_python), "-m", "venv", "--without-pip", str(venv)], check=True)
+        # The distribution interpreter has no pytest of its own, and the test stays offline.
+        packages = next((venv / "lib").iterdir()) / "site-packages"
+        for name in ("_pytest", "pytest", "pluggy", "iniconfig", "packaging", "pygments"):
+            origin = Path(importlib.import_module(name).__file__ or "")
+            shutil.copytree(origin.parent, packages / name, ignore=shutil.ignore_patterns("*.so", "__pycache__"))
+        (project / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+        (project / "test_modules.py").write_text(
+            "def test_compiled_modules_load():\n    import _contextvars, _decimal\n",
+            encoding="utf-8",
+        )
+        result = run_restricted_pytest(
+            [str(venv / "bin" / "python"), "-m", "pytest", "-c", "pytest.ini", "test_modules.py", "-q"],
+            workspace=workspace,
+            cwd=project,
+            timeout_seconds=60,
+            read_only_workspace=True,
+        )
+        output = capfd.readouterr()
+        assert result == 0 and "1 passed" in output.out, output.out + output.err
