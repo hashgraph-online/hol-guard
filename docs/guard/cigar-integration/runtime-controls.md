@@ -36,7 +36,7 @@ A successful start response can mean a background verification job was accepted.
 
 Codex sums up older turns of a long session once it passes a size, set by its own `model_auto_compact_token_limit`. `hol-guard context lean on --limit N` writes the size you pick (10,000 to 10,000,000) to `~/.codex/config.toml` (or `$CODEX_HOME/config.toml` when that is set). `hol-guard context lean off` removes it again, and `hol-guard context lean` (or `lean status`) reports the current state. `--json` gives the same state as JSON. Guard sets no size of its own: `lean on` without `--limit` changes nothing.
 
-A smaller chat is not a cheaper chat. The provider bills the part of the chat it has already seen at a fraction of the input price, and after each summary Codex reads again, at full price, the files it had already read. In Guard's long-task benchmark a 30,000-token limit halved the tokens Codex sent but barely changed the bill. Use this when you want a short chat, not to save money.
+A smaller chat is not a cheaper chat. The provider bills the part of the chat it has already seen at a fraction of the input price, and after each summary Codex reads again, at full price, the files it had already read. In Guard's long-task benchmark a 30,000-token limit halved the tokens Codex sent but barely changed the bill, so do not pick a size that small to save money. At 60,000 tokens the long chats in Guard's tests cost 19–54% less with Guard on. Codex then knows the older turns only from the summary, and it passed 76% of the checks, against 81% without a limit.
 
 Earlier Guard versions wrote 30,000 on `lean on`. That value stays until you remove it with `hol-guard context lean off`.
 

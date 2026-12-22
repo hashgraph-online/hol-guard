@@ -58,7 +58,13 @@ try {
     assert.match(caption, /19–54% less/);
     assert.match(caption, /76% of the checks, against 81%/);
   }
-  assert.match(codexLeanCaption({ state: "on", limit: 90_000 }), /passes 90,000 tokens/, "a size set in the terminal is shown as it is");
+  for (const [limit, shown] of [[30_000, /passes 30,000 tokens/], [90_000, /passes 90,000 tokens/]] as const) {
+    const caption = codexLeanCaption({ state: "on", limit });
+    assert.match(caption, shown, "a size set in the terminal is shown as it is");
+    assert.match(caption, /only from that summary/);
+    assert.match(caption, /figures are for 60,000 tokens, not this size/);
+    assert.doesNotMatch(caption, /%/, "a size Guard did not test promises no savings");
+  }
   assert.match(codexLeanCaption({ state: "yours", limit: 200_000 }), /you set, so Guard left it/);
 
   // Before the config read answers the page cannot tell whose size is there, so it shows nothing.

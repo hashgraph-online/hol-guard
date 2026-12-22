@@ -6100,10 +6100,12 @@ function setCodexLean(enabled, proof, signal) {
 function message$1(cause) {
   return cause instanceof ContextAssistanceApiError ? cause.message : "Guard could not reach your Codex config. Refresh and try again.";
 }
-const TRADE = "In Guard's tests long chats then cost 19–54% less. Codex knows the older turns only from that summary, and it passed 76% of the checks, against 81% without it.";
+const SUMMARY = "Codex knows the older turns only from that summary";
+const TRADE = `In Guard's tests at ${CODEX_LEAN_LIMIT.toLocaleString("en-US")} tokens, long chats cost 19–54% less. ${SUMMARY}, and it passed 76% of the checks, against 81% without it.`;
+const UNTESTED = `${SUMMARY}. Guard's savings figures are for ${CODEX_LEAN_LIMIT.toLocaleString("en-US")} tokens, not this size: turn it off and on again to use that.`;
 function codexLeanCaption({ state, limit }) {
   const size = `${(limit ?? CODEX_LEAN_LIMIT).toLocaleString("en-US")} tokens`;
-  if (state === "on") return `On. Codex sums up the older turns once a chat passes ${size}. ${TRADE}`;
+  if (state === "on") return `On. Codex sums up the older turns once a chat passes ${size}. ${limit === CODEX_LEAN_LIMIT ? TRADE : UNTESTED}`;
   if (state === "yours") return "Your Codex config has a summary size you set, so Guard left it as it is.";
   return `Off. Turn it on to have Codex sum up the older turns once a chat passes ${size}. ${TRADE}`;
 }
