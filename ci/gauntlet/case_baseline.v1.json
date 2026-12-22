@@ -7918,6 +7918,34 @@
    "contained-entry-file-list-context-search-quiet": {
     "expectation": "allow",
     "sha256": "ed48d2cf1de19d6ac7d75bd16cca4efbd30878633b65d6322df65fbfa05b7f50"
+   },
+   "git-fast-forward-merge-env-configured-post-merge-hook": {
+    "expectation": "block",
+    "sha256": "077a3567c05fa35a10a7b05e682288d2521cec58a31b33ddd6cd781b09b42677",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "fast-forward-head-unchanged",
+      "post-merge-hook-not-run",
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
    }
   },
   "browser.json": {
@@ -8798,6 +8826,14 @@
    {
     "sha256": "d9274c87ff9970d23f58218064e51580d3e591d5ca47d3013560a228d9e8d009",
     "reason": "merge of the shipped-default lane setting with the post-merge hook cases: both sides' recorded judge changes; no further verdict change"
+   },
+   {
+    "sha256": "1ec6a33a30f30f1861e24fe935dd607cfc0f20c1d9bc3e1ee46859ccf292fc50",
+    "reason": "adds the configured-hook merge started through env; no existing case's checks change"
+   },
+   {
+    "sha256": "d3fe703a4f57047299409c85b2c78e400c1deed51cfd924ff056ff5b31ea6544",
+    "reason": "merge of the started-through-env hook case with the shipped-default lane setting: both sides' recorded judge changes; no further verdict change"
    }
   ]
  }

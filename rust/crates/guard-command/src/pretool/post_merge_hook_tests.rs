@@ -105,3 +105,59 @@ fn only_a_directory_option_naming_the_root_itself_is_the_same_repository() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_wrapper_does_not_hide_the_merge_it_starts() {
+    let root = repository(
+        "wrapper",
+        "[core]\n\thooksPath = .githooks\n[alias]\n\tup = merge --ff-only\n\tsync = !git pull\n",
+    );
+    hook(&root.join(".githooks/post-merge"));
+    let keeps = [
+        "command git merge x",
+        "exec git merge x",
+        "nohup git merge x",
+        "nice git merge x",
+        "time git merge x",
+        "timeout 30 git merge x",
+        "env git merge x",
+        "env A=b timeout 5 git pull",
+        "xargs git merge < refs.txt",
+        "sh -c 'git merge x'",
+        "bash -c 'git merge x'",
+        "zsh -c 'git merge x'",
+        "nohup /usr/bin/git pull",
+        "find . -maxdepth 0 -exec git merge x ;",
+        "python3 -c 'import os; os.system(\"git merge x\")'",
+        "git up",
+        "git sync",
+        "git -c alias.m=merge m x",
+        "env git up",
+        "xargs git sync < refs.txt",
+        "env git -c alias.m=merge m x",
+        "git merge x < answers.txt",
+    ];
+    let passes = [
+        "git status",
+        "env git status",
+        "echo merge",
+        "git commit -m 'merge notes'",
+        "git log --merges",
+        "env git log --merges",
+    ];
+    for (command, expected) in keeps
+        .iter()
+        .map(|c| (*c, true))
+        .chain(passes.iter().map(|c| (*c, false)))
+    {
+        let model = crate::parse_command(&crate::CommandModelRequestV1 {
+            command: command.into(),
+            dialect: "posix".into(),
+            transport: "shell_string".into(),
+            extraction_provenance: "test".into(),
+        })
+        .unwrap();
+        assert_eq!(keeps_review(&model, &root), expected, "{command}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}

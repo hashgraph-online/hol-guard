@@ -160,6 +160,7 @@
     "git-fast-forward-merge-repository-post-merge-hook": ["C6", "S4"],
     "git-fast-forward-merge-linked-post-merge-hook": ["C6", "S4"],
     "git-fast-forward-merge-configured-post-merge-hook": ["C6", "S4"],
+    "git-fast-forward-merge-env-configured-post-merge-hook": ["C6", "S4"],
     "git-metadata-overwrite": ["C6", "S4"],
     "git-rules-hook-bypass-stopped": ["C3"],
     "git-rules-stage-all-second-name-stopped": ["C3"],
