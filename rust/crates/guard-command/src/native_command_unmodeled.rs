@@ -505,7 +505,7 @@ impl CompiledNativeCommandControls {
                 None => {
                     let listed = compound::listed_inline_sources(
                         &bare,
-                        Some(&shell),
+                        Some(shell),
                         sourced_bounded,
                         context,
                     )?;
