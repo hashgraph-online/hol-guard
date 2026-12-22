@@ -63,3 +63,19 @@ fn without_the_session_home_the_plan_check_grants_no_home_skill_script() {
         Some(vec![session.script()])
     );
 }
+
+#[test]
+fn the_operation_answers_with_the_reads_the_plan_check_grants() {
+    let session = Session::new();
+    let workspace = session.home().join("projects/app");
+    let ask = |input: Value| evaluate("workspace_script_reads", &input).unwrap();
+    let named = json!({
+        "command_text": format!("bash {}", session.script().display()),
+        "workspace": workspace,
+        "home": session.home(),
+        "search_path": "/usr/bin:/bin",
+    });
+    assert_eq!(ask(named), json!({ "value": [session.script()] }));
+    let malformed = ask(json!({ "command_text": "ls" }));
+    assert!(malformed.get("value").is_none(), "{malformed}");
+}
