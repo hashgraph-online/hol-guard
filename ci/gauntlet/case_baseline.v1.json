@@ -8641,6 +8641,10 @@
    "browser-approval-read-site-asks-to-type": {
     "expectation": "allow",
     "sha256": "84f88c287f9d8df8b578f2ad3359c6df3d6f62236e6713254ac91193b3fe558b"
+   },
+   "approved-retry-loop-reads-through-input-redirect": {
+    "expectation": "allow",
+    "sha256": "fefb94339fb9adede6ccd0bafba546a481020e9dfdfdad234249dc5ae5bf3268"
    }
   },
   "connector_setup.json": {

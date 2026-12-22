@@ -90,20 +90,23 @@ mod tests {
 
     #[test]
     fn shell_read_floor_factors_python_oracle() {
-        let home = PathBuf::from("/tmp/rtm008-home");
+        // A folder of this test's own: files left directly in the shared
+        // temporary directory would be seen by every other test there.
+        let root = PathBuf::from("/tmp").join(format!("guard-shell-read-{}", std::process::id()));
+        let home = root.join("rtm008-home");
         std::fs::create_dir_all(home.join(".ssh")).ok();
         std::fs::write(home.join(".env"), "SECRET=x").ok();
         std::fs::write(home.join(".ssh/id_rsa"), "KEY").ok();
         std::fs::write(home.join("script.sh"), "echo hi").ok();
-        std::fs::create_dir_all("/tmp/.ssh").ok();
-        std::fs::write("/tmp/.env", "SECRET=x").ok();
-        std::fs::write("/tmp/script.sh", "echo hi").ok();
-        std::fs::write("/tmp/.zshrc", "echo z").ok();
-        std::fs::write("/tmp/config.sh", "echo c").ok();
-        std::fs::create_dir_all("/tmp/secrets").ok();
-        std::fs::write("/tmp/secrets/token.txt", "t").ok();
+        std::fs::create_dir_all(root.join(".ssh")).ok();
+        std::fs::write(root.join(".env"), "SECRET=x").ok();
+        std::fs::write(root.join("script.sh"), "echo hi").ok();
+        std::fs::write(root.join(".zshrc"), "echo z").ok();
+        std::fs::write(root.join("config.sh"), "echo c").ok();
+        std::fs::create_dir_all(root.join("secrets")).ok();
+        std::fs::write(root.join("secrets/token.txt"), "t").ok();
 
-        let cwd = PathBuf::from("/tmp");
+        let cwd = root.clone();
         for (command, want_reason) in ORACLE {
             let factors = shell_read_floor_factors(command, "guard:shell", Some(&cwd), Some(&home));
             let got_reason = factors.first().map(|f| f.reason_code.as_str());
@@ -112,5 +115,6 @@ mod tests {
                 "parity mismatch for {command:?}: got {factors:?}"
             );
         }
+        std::fs::remove_dir_all(&root).ok();
     }
 }
