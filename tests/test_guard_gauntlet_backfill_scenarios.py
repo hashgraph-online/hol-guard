@@ -92,6 +92,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-polls-that-leave-through-exit",
     "omp-native-shell-loops-piped-into-awk-and-sed",
     "omp-native-read-setup-guide-with-described-credential-placeholders",
+    "omp-native-read-failed-test-log-with-number-tokens",
     "omp-native-search-sibling-sources-by-name-pattern",
     "omp-native-shell-loop-and-chain-captures-reassigned",
     "omp-native-shell-loops-over-a-pattern-read-through-redirects",

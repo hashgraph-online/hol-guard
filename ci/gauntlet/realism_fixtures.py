@@ -206,8 +206,11 @@ def add_main_shapes(main: Path) -> tuple[str, ...]:
     _write(main / "scripts/release/deploy.sh", DEPLOY_SCRIPT, 0o755)
     # Imported here so the shared import block stays untouched by each new
     # fixture; see ``string_template_fixtures``.
+    from .number_token_fixtures import SOURCES as NUMBER_TOKEN_SOURCES
     from .string_template_fixtures import SOURCES as STRING_TEMPLATE_SOURCES
 
+    for relative, text in NUMBER_TOKEN_SOURCES.items():
+        _write(main / relative, text)
     for relative, text in STRING_TEMPLATE_SOURCES.items():
         _write(main / relative, text)
     modules = main / DASHBOARD / "node_modules"
