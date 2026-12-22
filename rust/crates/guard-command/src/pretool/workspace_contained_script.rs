@@ -36,6 +36,25 @@ pub(super) fn outside_script(
         .then(|| (operand.to_owned(), canonical))
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static SINK_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the runtime's sink is switched off. Guard's own launcher then runs
+/// every sandbox call, and of the files outside the workspace it takes one
+/// Python or JavaScript script, so a shell script or a data file is not
+/// granted and the command keeps its review.
+pub(super) fn runtime_sink_off() -> bool {
+    #[cfg(test)]
+    if SINK_OFF.with(std::cell::Cell::get) {
+        return true;
+    }
+    crate::contained_entry::runtime_sink_off(
+        std::env::var_os(crate::contained_entry::RUNTIME_SINK_SWITCH).as_deref(),
+    )
+}
+
 /// The operand and canonical file of the shell script `sh`, `bash` or
 /// `dash` runs when it lies outside `workspace` and qualifies for the same
 /// bounded read grant a Python or Node script gets.
@@ -48,6 +67,29 @@ pub(super) fn outside_script(
 /// name no network client and no credential store; inside the sandbox it then
 /// reaches only what a script in the workspace could.
 fn outside_shell_script(segment: &CommandSegmentV1, workspace: &Path) -> Option<(String, PathBuf)> {
+    if runtime_sink_off() {
+        return None;
+    }
+    let operand = shell_operand(segment)?;
+    let extension = Path::new(operand).extension()?.to_str()?;
+    if !matches!(extension, "sh" | "bash") {
+        return None;
+    }
+    let canonical = grantable_file(operand, workspace)
+        .or_else(|| home::home_tool_script(operand, workspace))?;
+    // Read once through the descriptor checks: no link, a regular file, at
+    // most the grant's size, so a file swapped in after the metadata check
+    // can neither block this read nor exceed the bound.
+    let read = guard_secure_fs::read_bounded(&canonical, MAX_SCRIPT_BYTES as usize).ok()?;
+    let text = std::str::from_utf8(&read.bytes).ok()?;
+    (script_content::fed::shell_source_clean(text, super::NETWORK_CLIENTS)
+        && !super::credential_names::script_patterns_reach_credential(text, workspace))
+    .then(|| (operand.to_owned(), canonical))
+}
+
+/// The script operand of a `sh`, `bash` or `dash` launch with nothing but
+/// plain strict-mode flags before it.
+pub(super) fn shell_operand(segment: &CommandSegmentV1) -> Option<&str> {
     let shell = super::super::executable_basename(segment.executable.as_deref()?);
     if !matches!(shell, "sh" | "bash" | "dash") {
         return None;
@@ -66,20 +108,7 @@ fn outside_shell_script(segment: &CommandSegmentV1, workspace: &Path) -> Option<
             script => break script,
         }
     };
-    let extension = Path::new(operand).extension()?.to_str()?;
-    if !matches!(extension, "sh" | "bash") {
-        return None;
-    }
-    let canonical = grantable_file(operand, workspace)
-        .or_else(|| home::home_tool_script(operand, workspace))?;
-    // Read once through the descriptor checks: no link, a regular file, at
-    // most the grant's size, so a file swapped in after the metadata check
-    // can neither block this read nor exceed the bound.
-    let read = guard_secure_fs::read_bounded(&canonical, MAX_SCRIPT_BYTES as usize).ok()?;
-    let text = std::str::from_utf8(&read.bytes).ok()?;
-    (script_content::fed::shell_source_clean(text, super::NETWORK_CLIENTS)
-        && !super::credential_names::script_patterns_reach_credential(text, workspace))
-    .then(|| (operand.to_owned(), canonical))
+    Some(operand)
 }
 
 /// The operand and canonical file of the message file `git commit -F <file>`
@@ -148,6 +177,38 @@ fn grantable(language: Language, operand: &str, workspace: &Path) -> Option<Path
 }
 
 fn grantable_file(operand: &str, workspace: &Path) -> Option<PathBuf> {
+    grantable_within(operand, workspace, MAX_SCRIPT_BYTES)
+}
+
+/// The canonical file behind `operand` when the sandbox may read it as data
+/// a granted script is handed. The screen is the script's own, except that
+/// data is never read here, so its size is not bounded.
+pub(super) fn grantable_data(operand: &str, workspace: &Path) -> Option<PathBuf> {
+    // A script handed a source file may load or run it, and no check read it.
+    // Every dotted part after the first counts, so a versioned library
+    // (`libx.so.1`) or a source file with a suffix after it stays code.
+    let code = Path::new(operand)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            name.split('.')
+                .skip(1)
+                .any(|part| CODE_EXTENSIONS.contains(&part.to_ascii_lowercase().as_str()))
+        });
+    if code {
+        return None;
+    }
+    grantable_within(operand, workspace, u64::MAX)
+}
+
+/// Files a handed-over operand may not be: each one is code a script could run.
+const CODE_EXTENSIONS: &[&str] = &[
+    "py", "pyc", "pyw", "js", "mjs", "cjs", "ts", "mts", "cts", "jsx", "tsx", "sh", "bash", "zsh",
+    "fish", "rb", "pl", "pm", "php", "lua", "r", "jl", "so", "dylib", "dll", "node", "wasm", "exe",
+    "jar", "class", "pyz",
+];
+
+fn grantable_within(operand: &str, workspace: &Path, max_bytes: u64) -> Option<PathBuf> {
     if operand.contains(['$', '~', '`', '*', '?', '[', '\\', '\n']) {
         return None;
     }
@@ -165,7 +226,13 @@ fn grantable_file(operand: &str, workspace: &Path) -> Option<PathBuf> {
     // The leaf itself may not be a link: a swap after the check would point
     // the grant's name at another file.
     let metadata = std::fs::symlink_metadata(lexical).ok()?;
-    if !metadata.file_type().is_file() || metadata.len() > MAX_SCRIPT_BYTES {
+    if !metadata.file_type().is_file() || metadata.len() > max_bytes {
+        return None;
+    }
+    // A second name for the file could be a credential's own; the screen
+    // below reads only the names it was given.
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::nlink(&metadata) != 1 {
         return None;
     }
     let canonical = std::fs::canonicalize(lexical).ok()?;

@@ -24,6 +24,7 @@ use super::writes::policy_write::{clear_filtered, file_row};
 use super::{authorize_origin, authorize_token, json_response, refusals, NativeReads, ReadConfig};
 use crate::browser_driver_connect::Environment;
 use crate::browser_driver_connect_routes::{self as connect_routes, ConnectContext};
+use crate::browser_live_routes as live;
 use crate::browser_routes::{
     self as routes, BrowserContext, ProofLedger, RouteAnswer, Step, STORE_UNAVAILABLE,
 };
@@ -198,6 +199,14 @@ pub(super) fn serve(
         }
         Some(Some(Step::Block(block))) => {
             site_block::blocked(&block, file(&site_block::block_row(&block)))
+        }
+        Some(Some(Step::Stopped(stop))) => {
+            let cleared: Vec<_> = stop
+                .grants
+                .iter()
+                .map(|grant| clear(&routes::clear_filters(grant)))
+                .collect();
+            live::stopped(&stop, &cleared)
         }
     }
 }

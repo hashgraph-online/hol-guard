@@ -543,6 +543,24 @@ fn an_overlay_root_holds_only_the_layers_its_run_needs() {
 /// A granted file swapped or linked between the check and the run stops the
 /// run; one that only grew, or a granted directory that gained a file, does
 /// not.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_pin_the_box_cannot_compare_refuses_the_launch() {
+    use super::plan_check::{pin_for_test, pin_path_for_test, pins_for_box};
+    use std::os::unix::ffi::OsStrExt;
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("read.txt");
+    std::fs::write(&file, "read").unwrap();
+    assert!(pins_for_box(&pin_for_test(&file)).is_ok());
+    let missing = directory.path().join("absent.txt");
+    assert!(pins_for_box(&pin_for_test(&missing)).is_err());
+    let odd = directory
+        .path()
+        .join(std::ffi::OsStr::from_bytes(b"read-\xff.txt"));
+    std::fs::write(&odd, "read").unwrap();
+    assert!(pins_for_box(&pin_path_for_test(&odd)).is_err());
+}
+
 #[test]
 fn a_granted_file_that_changed_before_the_run_is_refused() {
     use super::plan_check::{pin_for_test, reads_unchanged};

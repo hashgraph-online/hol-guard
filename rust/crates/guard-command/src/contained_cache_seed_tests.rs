@@ -243,3 +243,17 @@ fn an_npx_of_an_installed_tool_names_no_cache() {
     assert!(fetches("npx -p typescript@5 tsc"));
     assert!(fetches("npx tsc && npm ci"));
 }
+
+/// The command the sink runs is a shell and its text.
+#[test]
+fn a_shell_run_is_read_by_its_text_for_both_answers() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join("node_modules/.bin")).unwrap();
+    std::fs::write(project.path().join("node_modules/.bin/tsc"), "").unwrap();
+    let argv = |text: &str| ["/bin/sh".to_owned(), "-c".to_owned(), text.to_owned()];
+    assert!(wanted(&argv("npx tsc"), project.path()).is_empty());
+    assert!(!wanted(&argv("npx eslint ."), project.path()).is_empty());
+    assert!(!wanted(&argv("npx tsc && npm ci"), project.path()).is_empty());
+    assert!(could_install(&argv("npm ci")));
+    assert!(!could_install(&argv("ls")));
+}

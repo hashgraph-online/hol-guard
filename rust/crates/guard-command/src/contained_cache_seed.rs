@@ -57,7 +57,7 @@ pub const SEEDS: &[(&str, &str)] = &[
 /// the command saying so starts from an empty cache. An `npx` of a tool the
 /// project at `workspace` already installed fetches nothing.
 pub fn wanted(argv: &[String], workspace: &Path) -> Vec<(&'static str, &'static str)> {
-    let text = argv.join(" ");
+    let text = shell_text(argv);
     let managers: Vec<&str> = text
         .split([';', '&', '|', '(', ')', '\n', '`'])
         .filter(|command| !runs_installed_tool(command, workspace))
@@ -103,7 +103,15 @@ const SYSTEM_BINS: &[&str] = &["/bin", "/usr/bin", "/usr/local/bin", "/opt/homeb
 /// names is a [`PLAIN`] one, it could. A package manager, a script, a task
 /// runner, an interpreter and a program not known here all count.
 pub fn could_install(argv: &[String]) -> bool {
-    let text = match argv {
+    simple_commands(&shell_text(argv))
+        .iter()
+        .any(|command| !plain(command))
+}
+
+/// The shell text a run of `argv` executes: the string a shell is given with
+/// `-c`, else the words themselves.
+fn shell_text(argv: &[String]) -> String {
+    match argv {
         [shell, flag, text]
             if matches!(flag.as_str(), "-c" | "-lc")
                 && ["sh", "bash", "zsh"]
@@ -113,8 +121,7 @@ pub fn could_install(argv: &[String]) -> bool {
             text.clone()
         }
         _ => argv.join(" "),
-    };
-    simple_commands(&text).iter().any(|command| !plain(command))
+    }
 }
 
 /// `text` cut where the shell starts another command, leaving quoted text

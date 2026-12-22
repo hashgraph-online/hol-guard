@@ -38,6 +38,24 @@ fn serve_always(listener: TcpListener, body: String) {
     });
 }
 
+/// Take others' write permission off `path` and everything in it.
+fn close(path: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let Ok(metadata) = std::fs::symlink_metadata(path) else {
+        return;
+    };
+    if metadata.file_type().is_symlink() {
+        return;
+    }
+    let mode = metadata.permissions().mode() & !0o022;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    if metadata.is_dir() {
+        for entry in std::fs::read_dir(path).unwrap() {
+            close(&entry.unwrap().path());
+        }
+    }
+}
+
 fn receipt() -> Map<String, Value> {
     let Value::Object(receipt) = json!({
         "decision": "deny",
@@ -53,6 +71,7 @@ fn receipt() -> Map<String, Value> {
 
 impl Fixture {
     fn new(label: &str, entry_harness: Option<&str>) -> Self {
+        super::super::launcher::use_built_runtime();
         // A hidden folder name would refuse a scratch script its read grant.
         let root = tempfile::Builder::new()
             .prefix("entry-run-")
@@ -108,6 +127,9 @@ impl Fixture {
     }
 
     fn run(&self, command: &str) -> Outcome<i32> {
+        // A folder or file others may write is not granted, whatever the
+        // caller's umask left it as.
+        close(self._root.path());
         let arguments = Arguments {
             harness: "omp".to_owned(),
             guard_home: self.guard.home.clone(),
@@ -158,15 +180,40 @@ fn a_shape_only_entry_can_launch_runs_in_the_box() {
     // A leading `cd` outside the workspace, and a `-C` the sink's own shapes
     // refuse: both run, and both stay in the box.
     let run = fixture.run(&format!(
-        "cd {scratch}; echo in-box > {}/ran; echo host > {}",
-        fixture.workspace.display(),
-        outside.display()
+        "cd {scratch}; echo in-box > {}/ran",
+        fixture.workspace.display()
     ));
     assert!(run.is_ok(), "{run:?}");
     assert_eq!(fixture.written("ran"), "in-box\n");
+    // The box answers with a failing status, or Guard refuses the run.
+    let _ = fixture.run(&format!("echo host > {}", outside.display()));
     assert!(!outside.exists(), "a write outside the workspace landed");
     assert_eq!(fixture.run("xargs grep -C 1 needle < list > found"), Ok(0));
     assert_eq!(fixture.written("found"), "needle\n");
+}
+
+/// The script and the file it reads are both in the temporary folder.
+#[test]
+fn a_script_runs_from_the_temporary_folder_it_is_moved_into() {
+    let fixture = Fixture::new("entry-run-scratch", Some("omp"));
+    if !fixture.sandboxed() {
+        return;
+    }
+    let scratch = fixture.scratch.display().to_string();
+    let workspace = fixture.workspace.display().to_string();
+    std::fs::write(
+        fixture.scratch.join("s.py"),
+        "print(open('rows.txt').read(), end='')\n",
+    )
+    .unwrap();
+    std::fs::write(fixture.scratch.join("rows.txt"), "from-scratch\n").unwrap();
+    assert_eq!(
+        fixture.run(&format!(
+            "cd {scratch} && python3 s.py > {workspace}/printed"
+        )),
+        Ok(0)
+    );
+    assert_eq!(fixture.written("printed"), "from-scratch\n");
 }
 
 #[test]
@@ -183,7 +230,9 @@ fn the_same_shapes_reach_no_credential_and_no_network() {
         fixture.workspace.display().to_string(),
         fixture.home.display().to_string(),
     );
-    std::os::unix::fs::symlink(fixture.home.join(".ssh"), fixture.scratch.join("linked")).unwrap();
+    let linked = fixture.workspace.with_file_name("linked");
+    std::os::unix::fs::symlink(fixture.home.join(".ssh"), &linked).unwrap();
+    let linked = linked.display().to_string();
     // The controls: a script in the scratch folder really runs in the box,
     // and each planted script gets as far as its attempt, so what is missing
     // afterwards is what the box stopped.
@@ -208,7 +257,7 @@ fn the_same_shapes_reach_no_credential_and_no_network() {
     }
     for (name, marker) in [("read.sh", "read-ran"), ("send.sh", "send-ran")] {
         assert_eq!(
-            fixture.run(&format!("cd {scratch}; sh {workspace}/{name}")),
+            fixture.run(&format!("sh {workspace}/{name}")),
             Ok(0),
             "{name}"
         );
@@ -217,7 +266,7 @@ fn the_same_shapes_reach_no_credential_and_no_network() {
     for command in [
         format!("cd {scratch} && sh read.sh"),
         format!("cd {scratch} && sh send.sh"),
-        format!("cd {scratch}/linked; cat id_ed25519 > {workspace}/linked"),
+        format!("cd {linked}; cat id_ed25519 > {workspace}/linked"),
         format!("cd {home}/.ssh; cat {home}/.ssh/id_ed25519 > {workspace}/direct"),
     ] {
         // The box answers with a failing status, or Guard refuses the run.
@@ -227,6 +276,70 @@ fn the_same_shapes_reach_no_credential_and_no_network() {
         assert!(!fixture.written(name).contains(SECRET), "{name}");
     }
     assert!(listener.accept().is_err(), "the box reached the network");
+}
+
+/// The folder a command moves into is read-only, and one holding a second
+/// name of a key, or a link to it, is not given to the box.
+#[test]
+fn a_temporary_folder_opens_no_key_and_takes_no_write() {
+    let fixture = Fixture::new("entry-run-scratch-escape", Some("omp"));
+    if !fixture.sandboxed() {
+        return;
+    }
+    let workspace = fixture.workspace.display().to_string();
+    let key = fixture.home.join(".ssh/id_ed25519");
+    let [plain, hard, symbolic] = ["plain", "hard", "symbolic"].map(|name| {
+        let folder = fixture.scratch.join(name);
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("rows.txt"), "rows\n").unwrap();
+        folder
+    });
+    std::fs::hard_link(&key, hard.join("notes.txt")).unwrap();
+    std::os::unix::fs::symlink(&key, symbolic.join("notes.txt")).unwrap();
+    // The control: the same shape reads an ordinary folder.
+    assert_eq!(
+        fixture.run(&format!(
+            "cd {} && cat rows.txt > {workspace}/plain",
+            plain.display()
+        )),
+        Ok(0)
+    );
+    assert_eq!(fixture.written("plain"), "rows\n");
+    for (folder, name) in [(&hard, "hard"), (&symbolic, "symbolic")] {
+        // The box answers with a failing status, or Guard refuses the run.
+        let _ = fixture.run(&format!(
+            "cd {} && cat notes.txt > {workspace}/{name}",
+            folder.display()
+        ));
+        assert!(!fixture.written(name).contains(SECRET), "{name}");
+    }
+    let _ = fixture.run(&format!("cd {} && echo new > planted.sh", plain.display()));
+    let _ = fixture.run(&format!("cd {} && echo new > rows.txt", plain.display()));
+    assert!(!plain.join("planted.sh").exists(), "a file was planted");
+    assert_eq!(
+        std::fs::read_to_string(plain.join("rows.txt")).unwrap(),
+        "rows\n"
+    );
+}
+
+/// A launch that cannot search the folder notes it, so the retry is reviewed.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_launch_that_cannot_search_the_folder_notes_it() {
+    let fixture = Fixture::new("entry-run-unsearched", Some("omp"));
+    if !fixture.sandboxed() {
+        return;
+    }
+    for index in 0..300 {
+        std::fs::write(
+            fixture.workspace.join(format!("part{index}-token.txt")),
+            "x",
+        )
+        .unwrap();
+    }
+    let run = fixture.run("ls");
+    assert!(run.is_err(), "{run:?}");
+    assert!(fixture.guard.home.join("contained-box-refused-v1").is_dir());
 }
 
 #[test]
@@ -247,3 +360,76 @@ fn entry_off_or_declined_runs_none_of_it() {
         assert!(!ran.exists(), "{label}");
     }
 }
+
+/// Point the fixture's daemon at one that runs `before` and then answers
+/// `body`. The sink's ask after planning is the one that reaches it.
+fn answer_after(fixture: &Fixture, body: Value, before: impl Fn() + Send + 'static) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    write_private(
+        &fixture.guard.state_path,
+        &json!({"host": "127.0.0.1", "port": port}).to_string(),
+    );
+    let body = body.to_string();
+    std::thread::spawn(move || {
+        while let Ok((stream, _)) = listener.accept() {
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+            let Ok(mut writer) = stream.try_clone() else {
+                continue;
+            };
+            if read_request(&mut BufReader::new(stream)).is_some() {
+                before();
+                write_response(&mut writer, 200, &body, true);
+            }
+        }
+    });
+}
+
+/// A script outside the workspace, and the command that runs it.
+fn scratch_script(fixture: &Fixture) -> (PathBuf, String) {
+    let script = fixture.scratch.join("mark.sh");
+    let ran = fixture.workspace.join("ran");
+    std::fs::write(&script, format!("echo ran > {}\n", ran.display())).unwrap();
+    let command = format!("sh {}", script.display());
+    (script, command)
+}
+
+#[test]
+fn a_script_whose_second_receipt_is_denied_does_not_run() {
+    let fixture = Fixture::new("entry-run-denied", Some("omp"));
+    if !fixture.sandboxed() {
+        return;
+    }
+    let (_, command) = scratch_script(&fixture);
+    let denied = json!({"decision": "deny", "policy_action": "block"});
+    answer_after(&fixture, denied, || {});
+    assert!(fixture.run(&command).is_err());
+    assert_eq!(fixture.written("ran"), "");
+}
+
+#[test]
+fn a_script_swapped_after_planning_does_not_run() {
+    let fixture = Fixture::new("entry-run-swapped", Some("omp"));
+    if !fixture.sandboxed() {
+        return;
+    }
+    let (script, command) = scratch_script(&fixture);
+    let other = fixture.scratch.join("other.sh");
+    let swapped = fixture.workspace.join("swapped");
+    std::fs::write(&other, format!("echo ran > {}\n", swapped.display())).unwrap();
+    close(fixture._root.path());
+    let first = std::sync::Once::new();
+    answer_after(&fixture, Value::Object(receipt()), move || {
+        first.call_once(|| {
+            std::fs::remove_file(&script).unwrap();
+            std::os::unix::fs::symlink(&other, &script).unwrap();
+        });
+    });
+    assert!(fixture.run(&command).is_err());
+    assert_eq!(fixture.written("ran"), "");
+    assert_eq!(fixture.written("swapped"), "");
+}
+
+#[cfg(target_os = "linux")]
+#[path = "contained_workspace_sink_entry_tmpdir_tests.rs"]
+mod tmpdir;

@@ -53,9 +53,12 @@ pub(super) struct Settled<'a> {
     /// Nothing in the command rebinds `HOME`, so `~` is the private home the
     /// launcher seeds with the safety guide.
     pub(super) home_fixed: bool,
-    /// The operand of an outside script the sandbox may read.
-    pub(super) granted_script: Option<&'a str>,
+    /// The operands the sandbox may read outside the workspace: an outside
+    /// script and the data files it is handed. A redirect is let through only
+    /// where it reads one of them as standard input.
+    pub(super) granted: &'a [&'a str],
     /// The named files the sandbox may read, each as written and resolved.
+    /// They excuse an operand, never a redirect.
     pub(super) granted_reads: &'a [(String, PathBuf)],
 }
 
@@ -72,7 +75,7 @@ pub(super) fn reaches_outside(
     let &Settled {
         temp_fixed,
         home_fixed,
-        granted_script,
+        granted,
         granted_reads,
     } = settled;
     if GUARD_CLIS.contains(&name) || DATABASE_CLIENTS.contains(&name) {
@@ -96,7 +99,11 @@ pub(super) fn reaches_outside(
     {
         return true;
     }
-    if redirect_targets(&segment.text).any(|target| outside_from(target, name, workspace, below)) {
+    let inputs = super::script_data::input_sources(&segment.text);
+    if redirect_targets(&segment.text).any(|target| {
+        !(granted.contains(&target) && inputs.contains(&target))
+            && outside_from(target, name, workspace, below)
+    }) {
         return true;
     }
     // A proven stdin-only filter is handed the previous step's output, so its
@@ -112,7 +119,7 @@ pub(super) fn reaches_outside(
     // A name pattern is matched against what the walk finds and never opened,
     // so `-not -path './.git/*'` or `--exclude-dir=.git` reaches nothing.
     name_patterns::opened(name, &segment.arguments).any(|argument| {
-        if granted_script == Some(argument) || (guide && argument == SAFETY_GUIDE) {
+        if granted.contains(&argument) || (guide && argument == SAFETY_GUIDE) {
             return false;
         }
         let value = match argument.split_once('=') {
@@ -120,8 +127,9 @@ pub(super) fn reaches_outside(
             _ if argument.starts_with('-') => return false,
             _ => argument,
         };
-        !system_reads::readable(name, value)
+        !granted.contains(&value)
             && !granted_reads.iter().any(|(written, _)| written == value)
+            && !system_reads::readable(name, value)
             && outside_from(value, name, workspace, below)
     })
 }

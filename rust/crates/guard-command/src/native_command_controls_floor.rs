@@ -71,7 +71,7 @@ pub(super) fn evaluation_error_reason(deadline_expired: bool) -> &'static str {
     }
 }
 
-pub(super) fn strengthen(result: &mut PreToolResultV1, action: &str, reason: &str) {
+pub(crate) fn strengthen(result: &mut PreToolResultV1, action: &str, reason: &str) {
     if rank(action) > rank(&result.minimum_action) {
         result.minimum_action = action.to_owned();
         result.policy_action = action.to_owned();

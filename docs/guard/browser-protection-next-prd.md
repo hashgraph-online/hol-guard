@@ -496,16 +496,16 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 32 | Unencrypted page | Code | flag on the card | B6 |
 | | **Secrets and identity** | | | |
 | 33 | Typing into a password field | Live | `browser-blocked-password-field` | B4 |
-| 34 | Typing a one-time code | Code | field-name match | B4 |
-| 35 | Typing payment details | Code | field-name and card-number match | B3, B4 |
-| 36 | A secret typed on a site it was never used on | Gap |  | B4 |
+| 34 | Typing a one-time code | Live | `browser-blocked-one-time-code-field`; the card names the kind | B4 |
+| 35 | Typing payment details | Live | `browser-blocked-payment-field`; field-name and card-number match | B3, B4 |
+| 36 | A secret typed on a site it was never used on | Code | the card says "First time on this site"; a saved secret is refused on any site but its own | B4 |
 | 37 | Sign-in consent screen or device-code page | Live | consent and device-code address shapes are a grant-access step | B3 |
 | 38 | Reading cookies | Live | `browser-blocked-cookie-read` |  |
 | 39 | Reading cookies through the protocol | Live | `browser-relay-blocked-cookie-read` |  |
 | 40 | Writing cookies; reading or writing page storage | Code | verbs typed | F2 |
 | 41 | Reading sign-in headers | Gap | tools typed `Other` | B1 |
 | 42 | Saving or loading a sign-in state file | Gap |  | C11 |
-| 43 | Address-bar sign-in prompt, sign-in details inside an address | Gap |  | C8 |
+| 43 | Address-bar sign-in prompt, sign-in details inside an address | Code | typed as entering a sign-in secret; a site grant never covers it | C8 |
 | 44 | Virtual passkey authenticator | Gap | `Other` on both routes | B1, C9 |
 | 45 | Federated sign-in dialog and autofill control | Gap | `Other` on the protocol route | C9 |
 | | **Actions** | | | |
@@ -535,9 +535,9 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 68 | Approval page never opens in the driven browser | Code | unit and dashboard tests | N8 |
 | 69 | Agent retries while a card is pending | Live | `browser-task-retry-while-pending` | X7 |
 | 70 | Several steps merged into one card | Code | two-minute window | X7 |
-| 71 | Flood of asks across sites | Gap |  | C16 |
+| 71 | Flood of asks across sites | Code | runtime tests on both routes: the sixth ask is the pause | C16 |
 | 72 | Expired ask can be seen and reopened | Code | runtime and dashboard tests | B11 |
-| 73 | Live view, stop, session summary | Gap | no code found | E1, E2, E3 |
+| 73 | Live view, stop, session summary | Code | runtime and dashboard tests for the live view and stop; no session summary yet | E1, E2, E3 |
 | 74 | Grants that age; forget this device | Gap | open note | E4 |
 | 75 | One command that explains an ask | Gap | `browser explain` covers a tool call, not a stored ask | E5 |
 | | **Providers** | | | |

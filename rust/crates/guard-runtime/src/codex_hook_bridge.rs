@@ -20,14 +20,14 @@
 //! for it: without a daemon answer the hook fails closed.
 
 use std::borrow::Cow;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::claude_hook_bridge_render::py_strip;
 use crate::codex_hook_identity::current_process_identity;
 use crate::codex_hook_response::{
-    codex_hook_response, fail_closed, runtime_hook_event_name, unavailable, PRE_TOOL_USE,
+    codex_hook_response, fail_closed, runtime_hook_event_name, PRE_TOOL_USE,
 };
 use crate::hook_env_stamp::{current_environment, dumps, set_member, stamp_hook_input_text, Stamp};
 use crate::pyjson::{self, in_surrogate_plane, PyVal};
@@ -390,8 +390,8 @@ pub(crate) fn route_hook(
         Some(route) => route,
         // No verdict at all: only a command that repairs the daemon runs, and
         // everything else is refused with the typed recovery state.
-        None => recovery::bootstrap_route(&prepared)
-            .unwrap_or_else(|| Route::Respond(unavailable(&prepared.event_name))),
+        None => recovery::bootstrap_route(config, &prepared)
+            .unwrap_or_else(|| Route::Respond(supervisor::no_verdict(config, &prepared))),
     };
     (route, Some(prepared))
 }
@@ -419,14 +419,14 @@ fn write_stdout(text: &str) {
 }
 
 /// `guard-runtime codex-hook-bridge [lane flags] [legacy argv...] <config>`:
-/// the exit code Codex sees (see `desktop` for the lane flags).
+/// the exit code Codex sees (see `desktop` for the lane flags). The hook runs
+/// under `supervisor`, which starts this same command again for the bridge.
 pub(crate) fn run(argv: &[String]) -> i32 {
+    supervisor::entry(argv)
+}
+
+fn run_bridge(argv: &[String], input: io::Result<Vec<u8>>) -> i32 {
     let (mut lane, python_argv) = desktop::split_lane(argv);
-    let mut raw = Vec::new();
-    let read = io::stdin()
-        .lock()
-        .take(MAX_HOOK_INPUT_BYTES as u64 + 1)
-        .read_to_end(&mut raw);
     let Some(config_argument) = python_argv.last() else {
         write_stdout(&fail_closed(PRE_TOOL_USE));
         return 0;
@@ -439,7 +439,7 @@ pub(crate) fn run(argv: &[String]) -> i32 {
     };
     // A hook that cannot be read, or is too large, is refused as the client
     // refuses it.
-    let raw_data = read.ok().and_then(|_| bounded_hook_input(&raw));
+    let raw_data = input.ok().and_then(|raw| bounded_hook_input(&raw));
     let Some(raw_data) = raw_data else {
         write_stdout(&fail_closed(PRE_TOOL_USE));
         return 0;
@@ -502,6 +502,8 @@ mod observation;
 pub(crate) mod recovery;
 #[path = "codex_hook_bridge_restart.rs"]
 mod restart;
+#[path = "codex_hook_bridge_supervisor.rs"]
+mod supervisor;
 #[path = "codex_hook_bridge_trust.rs"]
 pub(crate) mod trust;
 

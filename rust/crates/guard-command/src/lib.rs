@@ -56,6 +56,7 @@ pub mod browser_page_origin;
 pub mod browser_provider_switches;
 pub mod browser_relay_action;
 mod browser_relay_intent;
+pub mod browser_secret_kind;
 pub mod browser_step_kind;
 pub mod browser_upload_files;
 mod bundle_metadata;
@@ -351,7 +352,7 @@ mod environment_name_filters;
 pub mod environment_secret_dump;
 mod extension_discovery;
 pub mod pretool;
-pub use pretool::post_merge_hook::skipped_post_merge_notice;
+pub use pretool::post_merge_hook::skipped_hook_notice;
 pub mod runtime_artifact_identity;
 #[cfg(test)]
 mod runtime_artifact_identity_tests;
@@ -616,6 +617,9 @@ pub mod aibom_trust_metadata;
 pub mod archive_inspection;
 pub mod composition_rules;
 pub mod contained_argv;
+#[cfg(unix)]
+pub mod contained_box_fit;
+pub mod contained_box_view;
 pub mod contained_entry;
 #[cfg(test)]
 mod contained_entry_tests_support;

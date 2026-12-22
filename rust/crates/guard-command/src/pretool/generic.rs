@@ -7,7 +7,7 @@ mod blank_command;
 #[path = "chain_literals.rs"]
 pub(crate) mod chain_literals;
 #[path = "generic_command_rewrite.rs"]
-mod command_rewrite;
+pub(in crate::pretool) mod command_rewrite;
 #[path = "contained_publish.rs"]
 pub(crate) mod contained_publish;
 #[path = "generic_cursor_compaction_writes.rs"]
@@ -25,6 +25,9 @@ mod windows_host_steps;
 #[cfg(unix)]
 pub(super) use env_prefix_projection::project_heredoc_script;
 pub use env_prefix_projection::{bindable_setting, reviewable_setting_name};
+pub(crate) use env_prefix_projection::{
+    shown_cleared_setting, shown_prefix_setting, shown_setting,
+};
 pub(in crate::pretool) use omp::local_scratch_file;
 #[cfg(test)]
 pub(crate) use omp::loopback_browser_program;
@@ -52,6 +55,8 @@ mod omp;
 mod omp_bash_cwd;
 #[path = "generic_read_decisions.rs"]
 mod read_decisions;
+#[path = "redirect_free.rs"]
+mod redirect_free;
 
 /// Whether a tool input reads as sensitive only because its command text names
 /// a protected word: no sensitive path, URL, text or prompt value, and no
@@ -373,6 +378,30 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
     context: super::PathContext<'_>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> PreToolResultV1 {
+    let evaluate = |payload: &Value| {
+        evaluate_as_written(
+            harness,
+            event,
+            payload,
+            controls,
+            deadline,
+            context,
+            execution_environment,
+        )
+    };
+    let expired = || deadline.is_some_and(|limit| Instant::now() >= limit);
+    redirect_free::keep_blocks(evaluate(payload), payload, expired, evaluate)
+}
+
+fn evaluate_as_written(
+    harness: &str,
+    event: &str,
+    payload: &Value,
+    controls: Option<&CompiledNativeCommandControls>,
+    deadline: Option<Instant>,
+    context: super::PathContext<'_>,
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> PreToolResultV1 {
     let _cursor = super::cursor_session_outputs::scope(harness, context.cwd);
     let _claude = super::claude_session_outputs::scope(harness, payload);
     // Every reading below, and the containment that follows, screens the
@@ -488,8 +517,22 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
             .is_some_and(open_quote::leaves_quote_open)
         {
             result.reason = "HOL Guard blocked this command because it has a shell syntax error: it leaves a quote open, so the shell cannot run it as written. Close or remove the stray quote and run it again.".into();
+        } else if let Some(operator) = command.as_deref().and_then(open_quote::ends_on_operator) {
+            result.reason = format!(
+                "HOL Guard blocked this command because it is unfinished: it ends with `{operator}` and no command after it. Finish or remove that last part and run it again."
+            );
         }
     }
+    // Every route into the box ends here, contained entry included.
+    #[cfg(target_os = "linux")]
+    super::venv_links::review_result(
+        &mut result,
+        extract_generic_signals(payload)
+            .ok()
+            .and_then(|signals| signals.command)
+            .as_deref(),
+        context,
+    );
     result
 }
 
@@ -1751,22 +1794,41 @@ fn evaluate_envelope(
     // clock stops keeps the review.
     {
         let _containment_budget = super::search_scope_budget::begin_submission_budget(deadline);
-        super::workspace_contained::convert(
-            &mut result,
-            &pre_floor,
-            command_model,
-            controls,
-            super::PathContext {
-                home_dir,
-                cwd,
-                ..context
-            },
-            execution_environment,
-            harness,
-            event,
-            payload,
-            signals.command.as_deref(),
-        );
+        // A launch that refused this folder left a note: review, do not box.
+        #[cfg(unix)]
+        let refused = cwd.is_some_and(|cwd| {
+            let cwd = std::path::Path::new(cwd);
+            let command = payload
+                .pointer("/tool_input/command")
+                .and_then(serde_json::Value::as_str);
+            let root = match (command, context.home_dir) {
+                (Some(command), Some(home)) => {
+                    crate::contained_box_fit::box_root(command, cwd, std::path::Path::new(home))
+                }
+                _ => cwd.to_path_buf(),
+            };
+            crate::contained_box_fit::refused(context.guard_home.map(std::path::Path::new), &root)
+        });
+        #[cfg(not(unix))]
+        let refused = false;
+        if !refused {
+            super::workspace_contained::convert(
+                &mut result,
+                &pre_floor,
+                command_model,
+                controls,
+                super::PathContext {
+                    home_dir,
+                    cwd,
+                    ..context
+                },
+                execution_environment,
+                harness,
+                event,
+                payload,
+                signals.command.as_deref(),
+            );
+        }
     }
     super::git_local_writes::settle(
         &mut result,
@@ -1816,6 +1878,7 @@ fn evaluate_envelope(
                 event,
                 payload,
                 command_text: signals.command.as_deref(),
+                deadline,
             },
         );
     }

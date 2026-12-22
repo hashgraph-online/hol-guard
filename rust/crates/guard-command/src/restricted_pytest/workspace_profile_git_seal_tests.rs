@@ -201,17 +201,32 @@ fn a_script_that_merges_cannot_start_the_post_merge_hook() {
         .status()
         .unwrap();
     assert!(status.success());
+    // `git` in the script is the developer directory's, ahead of the shim.
+    let developer = super::mac_box_git_tests::developer_roots();
+    let mut value = input(&root, None);
+    value.exec_roots = developer.clone();
     let profile = workspace_profile::compose(
-        &input(&root, None),
-        &existing(MAC_ROOTS),
+        &value,
+        &super::mac_box_git_tests::read_roots(),
         &existing(MAC_FILES),
     )
     .unwrap();
-    assert!(workspace_profile_tests::contained(
-        &workspace,
-        &profile,
-        "/bin/sh up.sh"
-    ));
+    let search = super::mac_box_git_tests::search_path();
+    let ran = std::process::Command::new("/usr/bin/sandbox-exec")
+        .arg("-p")
+        .arg(&profile)
+        .args(["/bin/sh", "-c", "/bin/sh up.sh"])
+        .current_dir(&workspace)
+        .env_clear()
+        .env("PATH", &search)
+        .output()
+        .unwrap();
+    assert!(
+        ran.status.success(),
+        "{}, developer directory granted {developer:?}, PATH {search}\n{}",
+        ran.status,
+        String::from_utf8_lossy(&ran.stderr)
+    );
     assert!(workspace.join("two").exists(), "the merge did not happen");
     assert!(!workspace.join("hook-ran").exists(), "the hook ran");
     let _ = fs::remove_dir_all(&root);

@@ -10,6 +10,8 @@ use crate::CanonicalCommandV1;
 
 #[path = "native_command_unmodeled_inline_sources.rs"]
 mod inline_sources;
+#[path = "native_command_unmodeled_listed_script.rs"]
+mod listed_script;
 #[cfg(test)]
 use inline_sources::changes_directory;
 pub(super) use inline_sources::listed_inline_sources;
@@ -94,6 +96,49 @@ fn launch_models_exactly(text: &str, context: PathContext<'_>) -> bool {
         && crate::pretool::models_exactly(&bare, context)
 }
 
+/// The words the output redirects of `text` write to, apart from
+/// `/dev/null`. `None` when the scan cannot pick one out.
+fn written_files(text: &str) -> Option<Vec<&str>> {
+    let words = split_unquoted(text, char::is_whitespace)?;
+    let words: Vec<&str> = words.into_iter().filter(|word| !word.is_empty()).collect();
+    let mut targets = Vec::new();
+    for (index, rest) in words.iter().enumerate().flat_map(|(index, word)| {
+        redirects_in(word)
+            .into_iter()
+            .map(move |rest| (index, rest))
+    }) {
+        let rest = rest.trim_start_matches('|');
+        // `>&2` copies a stream, `>&run.js` writes the file.
+        let rest = match rest.strip_prefix('&') {
+            Some(stream) if stream.starts_with(|c: char| c == '-' || c.is_ascii_digit()) => {
+                continue;
+            }
+            Some(file) => file,
+            None => rest,
+        };
+        let target = match rest {
+            "" => match words.get(index + 1) {
+                Some(next) => *next,
+                None => return None,
+            },
+            rest => rest,
+        };
+        // `>run.js&&node run.js` ends the target at the operator, and a
+        // process substitution such as `> >(sh)` writes to a command.
+        if target.starts_with(['>', '(']) {
+            return None;
+        }
+        let target = target.split([';', '&', '|', ')']).next().unwrap_or(target);
+        if target.is_empty() || target.contains('(') {
+            return None;
+        }
+        if target != "/dev/null" {
+            targets.push(target);
+        }
+    }
+    Some(targets)
+}
+
 /// Whether a redirect in `text` writes a file that `bare`, the same text
 /// without its redirects, could name. Words compare by their last path
 /// component with every quote and escape removed, so `./run.js`,
@@ -106,7 +151,7 @@ fn launch_models_exactly(text: &str, context: PathContext<'_>) -> bool {
 /// outside single quotes, counts as naming it, as does a target the scan
 /// cannot pick out.
 fn writes_a_named_file(text: &str, bare: &str) -> bool {
-    let Some(words) = split_unquoted(text, char::is_whitespace) else {
+    let Some(targets) = written_files(text) else {
         return true;
     };
     let Some(spelled) = split_unquoted(bare, |character| {
@@ -114,37 +159,6 @@ fn writes_a_named_file(text: &str, bare: &str) -> bool {
     }) else {
         return true;
     };
-    let words: Vec<&str> = words.into_iter().filter(|word| !word.is_empty()).collect();
-    let mut targets = Vec::new();
-    for (index, rest) in words.iter().enumerate().flat_map(|(index, word)| {
-        redirects_in(word)
-            .into_iter()
-            .map(move |rest| (index, rest))
-    }) {
-        let rest = rest.trim_start_matches('|');
-        if rest.starts_with('&') {
-            continue;
-        }
-        let target = match rest {
-            "" => match words.get(index + 1) {
-                Some(next) => *next,
-                None => return true,
-            },
-            rest => rest,
-        };
-        // `>run.js&&node run.js` ends the target at the operator, and a
-        // process substitution such as `> >(sh)` writes to a command.
-        if target.starts_with(['>', '(']) {
-            return true;
-        }
-        let target = target.split([';', '&', '|', ')']).next().unwrap_or(target);
-        if target.is_empty() || target.contains('(') {
-            return true;
-        }
-        if target != "/dev/null" {
-            targets.push(target);
-        }
-    }
     if targets.is_empty() {
         return false;
     }

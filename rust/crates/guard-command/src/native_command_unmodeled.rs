@@ -76,6 +76,8 @@ mod link_makers;
 mod literal_redirects;
 #[path = "native_command_unmodeled_operands.rs"]
 mod operands;
+#[path = "native_command_unmodeled_parameter_input.rs"]
+mod parameter_input;
 #[path = "native_command_unmodeled_pieces.rs"]
 mod pieces;
 #[path = "native_command_unmodeled_quoted_angles.rs"]
@@ -92,6 +94,8 @@ mod stdin_python;
 mod substituted_producers;
 #[path = "native_command_unmodeled_substitution.rs"]
 mod substitution;
+#[path = "native_command_unmodeled_substitution_operands.rs"]
+mod substitution_operands;
 #[path = "native_command_unmodeled_version_query.rs"]
 mod version_query;
 #[path = "native_command_unmodeled_written.rs"]
@@ -109,6 +113,7 @@ pub(crate) use prefix::{
     behind_launcher_prefix, launcher_body, prefix_reads_a_program_file, Handover,
 };
 use quoted_angles::plain_after_heredocs;
+pub(crate) use redirections::without_output_redirections;
 use redirections::without_redirections;
 pub(crate) use shapes::python_is_builtin_only;
 use shapes::{data_heredocs, without_lookups, without_plain_awk};
@@ -499,7 +504,12 @@ impl CompiledNativeCommandControls {
                 // yet, which is all that made it look unopened.
                 None if written::runs_only_scripts_it_wrote(text, context) => {}
                 None => {
-                    let listed = compound::listed_inline_sources(&bare, sourced_bounded, context)?;
+                    let listed = compound::listed_inline_sources(
+                        &bare,
+                        Some(shell),
+                        sourced_bounded,
+                        context,
+                    )?;
                     startup_unproven |= listed.startup_unproven;
                     named.extend(
                         listed
@@ -888,6 +898,12 @@ fn reviewable_structure(
     if command.path_overridden || command.confidence != "uncertain" {
         return false;
     }
+    // A file read from a name the text binds starts nothing (`parameter_input`).
+    if let Some(text) = parameter_input::without_bound_parameter_input(&command.normalized_text) {
+        let mut read = command.clone();
+        read.normalized_text = text;
+        return reviewable_structure(&read, context);
+    }
     // The parser's scan stops at the first construct it cannot model, so which
     // reason a command carries depends on where that construct sits in the
     // text: `echo "${ pwd; }"` is a substitution, while the same brace behind a
@@ -1186,6 +1202,7 @@ fn moves_data(literal: &str) -> bool {
                 .filter(|piece| {
                     !declares_substituted_output(piece)
                         && !export_settings::exports_literal_settings(piece)
+                        && !shown_settings::shows_its_settings(piece)
                 })
                 .collect(),
         )
@@ -1244,6 +1261,9 @@ fn declares_substituted_output(piece: &str) -> bool {
 /// chain only reaches review: the user still sees and approves it.
 fn keeps_substituted_output(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, value)| {
+        if substitution::holds_a_stored_login(name, value) {
+            return true;
+        }
         value.trim_matches('"') == substitution::OUTPUT
             && crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(
                 name,
@@ -1327,7 +1347,7 @@ fn local_listing_only(bounded: &substitution::BoundedSubstitutions) -> bool {
 /// file, keeps the refusal.
 fn inline_programs_only(text: &str, context: crate::pretool::PathContext<'_>) -> bool {
     let bare = without_redirections(&shell_text(text));
-    compound::listed_inline_sources(&bare, false, context).is_some()
+    compound::listed_inline_sources(&bare, None, false, context).is_some()
 }
 
 /// Every word the shell could read as a program name or keyword token, with
@@ -1756,6 +1776,8 @@ fn glues_a_word(character: char) -> bool {
 
 fn synthesizes_program(literal: &str, sourced: bool) -> bool {
     let plain = expansion::as_plain_parameters(literal);
+    let read = substitution_operands::as_operands(&plain);
+    let plain = read.unwrap_or(plain);
     let masked = mask_double_quoted_separators(&without_case_labels(&plain));
     let mut words = command_words(&masked).filter(|word| !is_assignment(word));
     words.any(|word| {
@@ -2011,6 +2033,9 @@ mod env_here_string_tests;
 #[path = "native_command_unmodeled_export_settings.rs"]
 mod export_settings;
 
+#[path = "native_command_unmodeled_shown_settings.rs"]
+mod shown_settings;
+
 #[cfg(test)]
 #[path = "native_command_unmodeled_heredoc_lead_tests.rs"]
 mod heredoc_lead_tests;
@@ -2062,6 +2087,10 @@ mod expansion_tests;
 mod expansion_copy_tests;
 
 #[cfg(test)]
+#[path = "native_command_unmodeled_ordinary_shapes_tests.rs"]
+mod ordinary_shapes_tests;
+
+#[cfg(test)]
 #[path = "native_command_unmodeled_clock_tests.rs"]
 mod clock_tests;
 
@@ -2076,6 +2105,9 @@ mod quoted_angle_tests;
 #[path = "native_command_unmodeled_substitution_tests.rs"]
 mod substitution_tests;
 
+#[cfg(test)]
+#[path = "native_command_unmodeled_parameter_input_tests.rs"]
+mod parameter_input_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_substitution_loop_tests.rs"]
 mod substitution_loop_tests;

@@ -87,6 +87,8 @@ fn resolved(artifact_hash: Option<&str>) -> Resolved {
         redaction_level: Some("partial".to_owned()),
         opened: None,
         noise: None,
+        live: None,
+        fill: None,
     }
 }
 

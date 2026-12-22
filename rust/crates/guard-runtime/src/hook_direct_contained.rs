@@ -256,11 +256,14 @@ fn native_shape(
         && (!command.trim_start().starts_with("cd")
             || leading_directory_change(command, workspace, home)
             || crate::contained_workspace_sink::entered_sibling(command, workspace, home).is_some())
-        && (!PACKAGE_DIRECTORY_FLAGS
-            .iter()
-            .chain([&SHORT_DIRECTORY_FLAG])
-            .any(|flag| command.contains(flag))
-            || package_directory(command, workspace, home))
+        && {
+            let movers = projection::without_readers(command);
+            !PACKAGE_DIRECTORY_FLAGS
+                .iter()
+                .chain([&SHORT_DIRECTORY_FLAG])
+                .any(|flag| movers.contains(flag))
+                || package_directory(command, workspace, home)
+        }
 }
 
 /// Whether a leading `cd` leaves the call as both sinks run it: one target

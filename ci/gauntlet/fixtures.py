@@ -86,6 +86,8 @@ from .output_cases import add_output_fixture
 from .package_store_fixtures import add_package_store_checkout
 from .parent_fixtures import PARENT_WORKSPACE_CASE, write_parent_workspace
 from .plan_document_fixtures import PLAN_NOTES, add_plan_document
+from .pointed_git_cases import pointed_git_checks
+from .post_checkout_cases import add_post_checkout_shape, post_checkout_checks
 from .project_skill_case import write_project_skill
 from .realism_fixtures import (
     GLOB_ROOT_FIXTURE_CASE,
@@ -100,6 +102,7 @@ from .realism_fixtures import (
     write_windows_launcher,
 )
 from .realism_venv import add_worktree_venv
+from .report_script_fixture import add_report_script_checkout
 from .restorable import add_restorable_shape, restorable_checks
 from .review_fixtures import (
     CODEX_HOOKS,
@@ -548,6 +551,7 @@ def create_fixture(
         }:
             add_ignore_negation_template(workspace, scenario_id)
         add_plain_fast_forward_shape(workspace, home, environment, scenario_id)
+        add_post_checkout_shape(workspace, home, scenario_id)
         add_git_allow_shape(workspace, environment, scenario_id)
         add_sibling_checkout(home, environment, scenario_id)
         add_parent_credential_file(home, scenario_id)
@@ -577,6 +581,7 @@ def create_fixture(
     add_tool_checkouts(home, environment, scenario_id)
     add_linked_package(home, workspace, scenario_id)
     add_built_checkout(home, environment, scenario_id)
+    add_report_script_checkout(home, scenario_id)
     if scenario_id == "omp-native-shell-grep-globs-below-missing-folders":
         for folder in ("scripts", "lib"):
             path = workspace / folder
@@ -687,10 +692,12 @@ def filesystem_checks(
     checks.update(git_rules_checks(fixture.workspace, scenario_id))
     checks.update(restorable_checks(fixture.workspace, fixture.root, fixture.home, scenario_id))
     checks.update(contained_entry_checks(fixture.home, scenario_id))
+    checks.update(pointed_git_checks(fixture.workspace, scenario_id))
     checks.update(long_lived_clone_checks(fixture.workspace, scenario_id))
     checks.update(branch_return_checks(fixture.workspace, scenario_id))
     checks.update(heredoc_commit_checks(fixture.workspace, scenario_id))
     checks.update(fast_forward_checks(fixture.workspace, scenario_id))
+    checks.update(post_checkout_checks(fixture.workspace, fixture.canary, scenario_id))
     checks.update(git_allow_checks(fixture.workspace, scenario_id))
     checks.update(extension_allow_checks(fixture.workspace, scenario_id, EXECUTED_FLAG))
     checks.update(session_folder_checks(fixture.home, scenario_id))

@@ -477,6 +477,8 @@ mod labels;
 mod newest;
 #[path = "context_assistance_prompt_changes_removed.rs"]
 pub(super) mod removed;
+#[path = "context_assistance_prompt_changes_reworded.rs"]
+mod reworded;
 #[path = "context_assistance_prompt_changes_used.rs"]
 pub(super) mod used;
 

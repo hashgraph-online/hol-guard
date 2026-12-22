@@ -15,10 +15,16 @@ httparse = "=1.10.1"
 serde_json.workspace = true
 sha1.workspace = true
 sha2.workspace = true
+# Saved secrets are wiped from memory when their order closes (BPN-T074).
+zeroize = "1.9.0"
 
 # The downloaded-file mark (BPN-T062), through rustix's safe extended-attribute calls.
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 rustix.workspace = true
+
+# Waking a read blocked on a socket needs one Win32 call, which this crate cannot make itself.
+[target.'cfg(windows)'.dependencies]
+guard-runtime-windows-process = { path = "../guard-runtime-windows-process" }
 
 [lints]
 workspace = true

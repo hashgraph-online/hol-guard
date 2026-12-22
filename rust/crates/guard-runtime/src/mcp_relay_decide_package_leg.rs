@@ -165,6 +165,7 @@ pub(super) fn decide_package_leg(
         // answer that restricts the call restricts the forward too.
         || {
             let (page_url, page_scripts) = super::resolve::page_facts(request);
+            let fill = super::page::fill(request);
             Ok((
                 run_policy(
                     subject,
@@ -173,6 +174,7 @@ pub(super) fn decide_package_leg(
                     catalog,
                     page_url,
                     page_scripts,
+                    fill.as_ref(),
                 )?
                 .0,
                 inputs.resolve()?,

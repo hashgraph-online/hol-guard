@@ -67,11 +67,15 @@ pub(super) mod kill;
 mod launch;
 #[path = "workspace_contained_links.rs"]
 pub(in crate::pretool) mod links;
+#[path = "workspace_contained_login.rs"]
+mod login;
 #[path = "workspace_contained_lookups.rs"]
 mod lookups;
 #[cfg(unix)]
 #[path = "workspace_contained_named_reads.rs"]
 mod named_reads;
+#[path = "workspace_contained_scratch.rs"]
+pub(crate) mod scratch;
 #[cfg(not(unix))]
 mod named_reads {
     use crate::CommandSegmentV1;
@@ -109,7 +113,10 @@ mod removal;
 pub(super) mod runner;
 #[path = "workspace_contained_script.rs"]
 mod script;
+#[path = "workspace_contained_script_data.rs"]
+mod script_data;
 pub(crate) use script::with_session_home;
+pub(crate) use script_data::script_inputs;
 #[path = "workspace_contained_search_widening.rs"]
 mod search_widening;
 #[path = "workspace_contained_sed.rs"]
@@ -352,10 +359,14 @@ pub(crate) fn command_shape(
             && walked_inside
             && matches!(segment.arguments.as_slice(),
                 [target] if cd::walked(target) && !names_git_metadata(target));
-        let accounted = script
-            .as_ref()
-            .map(|(operand, _)| operand.as_str())
-            .or_else(|| walked_move.then(|| segment.arguments[0].as_str()));
+        let data = match &script {
+            Some((operand, _)) => script_data::data_files(segment, operand, workspace),
+            None => Vec::new(),
+        };
+        let accounted: Vec<&str> = (script.iter().map(|(operand, _)| operand.as_str()))
+            .chain(walked_move.then(|| segment.arguments[0].as_str()))
+            .chain(data.iter().map(|(operand, _)| operand.as_str()))
+            .collect();
         let spelled = named_reads::respelled(
             status::spelled(model, index),
             name,
@@ -378,7 +389,7 @@ pub(crate) fn command_shape(
                 &reach::Settled {
                     temp_fixed,
                     home_fixed,
-                    granted_script: accounted,
+                    granted: &accounted,
                     granted_reads: &granted,
                 },
                 below.get(index).copied().unwrap_or(0),
@@ -395,6 +406,11 @@ pub(crate) fn command_shape(
             if read_files.first().is_some_and(|first| *first != path) {
                 return None;
             }
+            if !read_files.contains(&path) {
+                read_files.push(path);
+            }
+        }
+        for (_, path) in data {
             if !read_files.contains(&path) {
                 read_files.push(path);
             }
@@ -617,9 +633,11 @@ pub(super) fn sandbox_available() -> bool {
         && (cfg!(target_os = "macos") || linux_workspace_sandbox_available())
 }
 
-/// Whether a redirect in `command` names a path outside `workspace`.
-pub(super) fn redirect_leaves(command: &str, workspace: &Path) -> bool {
-    reach::redirect_targets(command).any(|target| reach::outside(target, "", workspace))
+/// Whether a redirect in `command` names a path outside `workspace`, other
+/// than a file it feeds an outside script, which `fed` lists.
+pub(super) fn redirect_leaves(command: &str, workspace: &Path, fed: &[&str]) -> bool {
+    reach::redirect_targets(command)
+        .any(|target| !fed.contains(&target) && reach::outside(target, "", workspace))
 }
 
 /// The workspace the sandbox would confine for this session, if any.
@@ -856,6 +874,13 @@ pub(super) fn convert(
         })
         .is_none()
         || command_shape(shaped, &workspace, command_text.filter(|_| rest.is_none())).is_none()
+        // The same screen the entry route takes for a word only the shell knows.
+        || entry::unread_text_keeps_review(
+            issued,
+            command_text.unwrap_or(&issued.normalized_text),
+            &workspace,
+            context.home_dir.map(Path::new),
+        )
         // The sandbox's fresh shell has none of the session's definitions.
         || lookups::looks_up_session_definitions(
             issued,
@@ -871,6 +896,10 @@ pub(super) fn convert(
         // Both sandboxes run a merge, so both keep the review when the hook
         // it would start cannot be withheld there.
         || super::post_merge_hook::keeps_review(shaped, &workspace)
+        // Nor where a commit would meet a hook the box cannot read.
+        || super::post_merge_hook::shared_commit_keeps_review(issued, Path::new(cwd), &workspace)
+        // Nor does a box run where it would skip a gating hook.
+        || !super::post_merge_hook::box_serves_hooks(&workspace)
         || removal::destroys_workspace(result, issued, &workspace)
         || removal::loses_work(result, issued, context, execution_environment)
         || find_delete::leaves_workspace(issued, Path::new(cwd), &workspace)

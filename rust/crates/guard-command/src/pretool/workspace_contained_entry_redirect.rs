@@ -2,26 +2,31 @@
 //!
 //! In a sandboxed session a few reviews remain because the command discards
 //! work. For the plain spellings of those, one other command does the same
-//! job, keeps a copy and runs without a review. The review says so, so the
-//! agent can take that command at once instead of waiting. Only the message
+//! job and keeps a copy. The review says so, so the agent can take that
+//! command at once instead of waiting. It says so only after Guard, asked
+//! about each command it would name, lets every one run without a review:
+//! the same command can be held where a repository or a user's Git settings
+//! start a helper program. Only the message
 //! changes: the decision, its reason code, Allow once and Always allow stay,
 //! and Guard runs nothing the agent did not issue.
 
 use std::path::Path;
+use std::time::Instant;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+use super::{Call, UNFINISHED_SCREEN_BUDGET};
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use guard_contracts::PreToolResultV1;
 
 /// Add the safer command to the review's message, when there is exactly one
-/// to name.
+/// to name and Guard would let it and its undo run.
 pub(super) fn suggest(
     result: &mut PreToolResultV1,
+    call: &Call<'_>,
     model: &CanonicalCommandV1,
     cwd: &Path,
-    payload: &Value,
 ) {
     let [segment] = model.segments.as_slice() else {
         return;
@@ -37,12 +42,51 @@ pub(super) fn suggest(
     {
         return;
     }
-    if let Some((instead, back)) = safer(segment, &tag(&model.normalized_text, payload)) {
+    let Some((instead, back)) = safer(segment, &tag(&model.normalized_text, call.payload)) else {
+        return;
+    };
+    let deadline = Instant::now() + UNFINISHED_SCREEN_BUDGET;
+    if std::iter::once(instead.as_str())
+        .chain(quoted(&back))
+        // The message leaves the stash number to the reader.
+        .all(|named| runs_without_review(call, &named.replace("{N}", "{1}"), deadline))
+    {
         result.reason = format!(
             "{} To go on without waiting, run `{instead}` instead: it keeps a copy{back}",
             result.reason
         );
     }
+}
+
+/// The commands a sentence quotes in backticks.
+fn quoted(text: &str) -> impl Iterator<Item = &str> {
+    text.split('`').skip(1).step_by(2)
+}
+
+/// Whether Guard, asked now about `command` in this session, lets it run
+/// without a review. A check that does not finish in time answers no.
+fn runs_without_review(call: &Call<'_>, command: &str, deadline: Instant) -> bool {
+    // Harnesses name their shell tool differently; ask under the name this
+    // session used.
+    let tool = call
+        .payload
+        .get("tool_name")
+        .or_else(|| call.payload.get("toolName"))
+        .and_then(Value::as_str)
+        .unwrap_or("bash");
+    let decided = crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+        call.harness,
+        call.event,
+        &json!({"tool_name": tool, "tool_input": {"command": command}}),
+        call.controls,
+        Some(deadline),
+        call.context,
+        call.execution_environment,
+    );
+    matches!(
+        decided.minimum_action.as_str(),
+        "allow" | "warn" | "sandbox-required"
+    )
 }
 
 /// A short name for the copy one call keeps, so its restore never takes a

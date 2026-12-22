@@ -50,6 +50,7 @@ from tests.benign_fp_gate_feature_app import feature_app_path
 from tests.benign_fp_gate_home_tree import untracked_filter_app_path, uv_venv_checkout_path
 from tests.benign_fp_gate_hooked_clone import hooked_cwds
 from tests.benign_fp_gate_linked_sources import linked_sources_path
+from tests.benign_fp_gate_linked_venv import linked_venv_path, unlisted_venv_path
 from tests.benign_fp_gate_service_names import service_checkout_paths, service_tokens
 from tests.benign_fp_gate_stale_lockfile import stale_lockfile_app_path
 
@@ -108,6 +109,18 @@ class BenignFixture:
         self.scratch_copy.unlink(missing_ok=True)
         self.scratch_patch.unlink(missing_ok=True)
         self.scratch_script.unlink(missing_ok=True)
+        for path in self.scratch_data_files():
+            path.unlink(missing_ok=True)
+
+    def scratch_data_files(self) -> dict[Path, str]:
+        """A check script and its data file written straight in /tmp beside the scratch leaf."""
+        return {
+            Path(f"{self.scratch}-rows.json"): '{"rows": [1, 2, 3]}\n',
+            Path(f"{self.scratch}-count.py"): (
+                "import json, sys\nsource = open(sys.argv[1]) if len(sys.argv) > 1 else sys.stdin\n"
+                'print(len(json.load(source)["rows"]))\n'
+            ),
+        }
 
     @property
     def scratch_script(self) -> Path:
@@ -188,6 +201,7 @@ class BenignFixture:
             "edge_clone": self.home / "edge-clone",
             "ci_checkout": self.home / "ci-checkout",
             "home_project": self.home / "project",
+            "home_project_hooked": self.home / "project-hooked",
             "home_sibling": self.home / "other-project",
             # A folder that only holds checkouts: no project marker of its own.
             "code_folder": self.home / "Code",
@@ -239,6 +253,9 @@ class BenignFixture:
             "linked_worktree": self.linked_worktree,
             "linked_sources": linked_sources_path(self.home),
             "uv_venv_app": uv_venv_checkout_path(self.home),  # `.venv/bin/python` links into uv's tree
+            # `.venv` package files hard linked from a store, all listed or not.
+            "linked_venv": linked_venv_path(self.home),
+            "linked_venv_unlisted": unlisted_venv_path(self.home),
             "untracked_filter_app": untracked_filter_app_path(self.home),
         }[name]
 

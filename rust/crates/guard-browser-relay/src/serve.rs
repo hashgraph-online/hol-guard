@@ -2,23 +2,26 @@
 //! discovery documents and relays one driver connection at a time.
 
 use std::io;
-use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use crate::capability::{Capability, Route};
 use crate::command::RelayDecider;
 use crate::discovery::{rewrite, DiscoveryKind};
 use crate::downloads::Downloads;
+use crate::fills::Fills;
 use crate::handshake::{
     check_upgrade_response, client_request, new_client_key, parse_request, upgrade_response,
     HandshakeError, Request,
 };
+use crate::hang_up::hang_up;
 use crate::http;
 use crate::page_gate::{Gated, PageGate};
 use crate::peer;
 use crate::pump::Pump;
+use crate::stop::{StopCheck, StopWatch};
 use crate::targets::Tracker;
 use crate::upstream::{StartedBrowser, Upstream, STARTED_BROWSER_PATH};
 
@@ -90,6 +93,15 @@ struct Shared {
     local: SocketAddr,
     active: AtomicBool,
     handlers: AtomicUsize,
+    stop: OnceLock<Arc<StopCheck>>,
+    fills: OnceLock<Arc<Fills>>,
+}
+
+impl Shared {
+    /// Whether the user stopped the session this relay serves.
+    fn stopped(&self) -> bool {
+        self.stop.get().is_some_and(|stopped| stopped())
+    }
 }
 
 impl Relay {
@@ -118,11 +130,26 @@ impl Relay {
             local,
             active: AtomicBool::new(false),
             handlers: AtomicUsize::new(0),
+            stop: OnceLock::new(),
+            fills: OnceLock::new(),
         };
         Ok(Self {
             listener,
             shared: Arc::new(shared),
         })
+    }
+
+    /// Refuses every connection while `stopped` answers true, and closes an open one soon after it
+    /// first does.
+    pub fn stopped_when(self, stopped: Arc<StopCheck>) -> Self {
+        let _ = self.shared.stop.set(stopped);
+        self
+    }
+
+    /// Types the saved secrets `fills` holds orders for in place of their placeholders.
+    pub fn filling(self, fills: Arc<Fills>) -> Self {
+        let _ = self.shared.fills.set(fills);
+        self
     }
 
     /// The listening address.
@@ -191,6 +218,7 @@ fn handle(shared: &Shared, mut stream: TcpStream, decider: &Arc<DeciderFactory>)
     };
     match request {
         (Request::Get { path }, _) => match shared.capability.route(&path) {
+            Some(_) if shared.stopped() => http::status(&mut stream, 403, "Forbidden"),
             Some(Route::Version) => {
                 discovery(shared, &mut stream, DiscoveryKind::Version, "/json/version")
             }
@@ -202,6 +230,9 @@ fn handle(shared: &Shared, mut stream: TcpStream, decider: &Arc<DeciderFactory>)
             let Some(Route::Socket(path)) = shared.capability.route(&upgrade.path) else {
                 return http::status(&mut stream, 404, "Not Found");
             };
+            if shared.stopped() {
+                return http::status(&mut stream, 403, "Forbidden");
+            }
             if let Browser::Running(config) = &shared.browser {
                 if !browser_socket_allowed(&config.upstream, path) {
                     return http::status(&mut stream, 403, "Forbidden");
@@ -297,6 +328,15 @@ fn relay(
         upstream_leftover,
         tracker,
         downloads,
+        fills: shared.fills.get().cloned(),
+    };
+    // Held until the connection ends. Without its watch, a stop could not close the connection.
+    let _watch = match shared.stop.get() {
+        Some(stopped) => match StopWatch::start(stopped.clone(), [&pump.client, &pump.upstream]) {
+            Ok(watch) => Some(watch),
+            Err(_) => return,
+        },
+        None => None,
     };
     match gate {
         Some(gate) => {
@@ -322,7 +362,7 @@ fn run_gated(pump: Pump, gate: PageGate, decider: &DeciderFactory) -> io::Result
                 gate.run(decider().as_mut());
             })?;
         let ran = pump.run(&mut Gated(decider()));
-        let _ = gate_socket.shutdown(Shutdown::Both);
+        hang_up(&gate_socket);
         let _ = watching.join();
         ran
     })
@@ -334,7 +374,7 @@ struct CutOnEnd([TcpStream; 2]);
 impl Drop for CutOnEnd {
     fn drop(&mut self) {
         for socket in &self.0 {
-            let _ = socket.shutdown(Shutdown::Both);
+            hang_up(socket);
         }
     }
 }

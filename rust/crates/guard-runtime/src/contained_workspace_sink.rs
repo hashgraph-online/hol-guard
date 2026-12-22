@@ -43,10 +43,14 @@ mod failure_record;
 pub(crate) use failure_record::run;
 #[path = "contained_workspace_sink_filters.rs"]
 mod filters;
+#[path = "contained_workspace_sink_folder_refusal.rs"]
+mod folder_refusal;
 #[path = "contained_workspace_sink_grant.rs"]
 mod grant;
 #[path = "contained_workspace_sink_journal.rs"]
 mod journal;
+#[path = "contained_workspace_sink_launcher.rs"]
+pub(super) mod launcher;
 #[path = "contained_workspace_sink_native_reply.rs"]
 mod native_reply;
 #[path = "contained_node_build_sink.rs"]
@@ -380,7 +384,21 @@ impl Authority<'_> {
 
 use guard_command::contained_expectation::workspace_receipt as receipt_matches;
 
+/// Run the command in the box rooted at `workspace`, noting a folder the
+/// launch could not search so the next hook reviews it.
 fn run_workspace_contained(
+    payload: &Map<String, Value>,
+    workspace: &Path,
+    authority: &Authority<'_>,
+    first_receipt: &Map<String, Value>,
+    signals: &process::Signals,
+) -> Outcome<i32> {
+    run_in_box(payload, workspace, authority, first_receipt, signals).map_err(|failure| {
+        folder_refusal::remember(failure, &authority.arguments.guard_home, workspace)
+    })
+}
+
+fn run_in_box(
     payload: &Map<String, Value>,
     workspace: &Path,
     authority: &Authority<'_>,
@@ -447,6 +465,15 @@ fn run_workspace_contained(
         }
         None => None,
     };
+    // Planning and the plan's check see what the hook's check saw.
+    let view_payload = Value::Object(payload.clone());
+    let _view = guard_command::contained_box_view::open(
+        Some(&authority.arguments.guard_home),
+        &authority.arguments.harness,
+        crate::contained_prompt_grants::session_of(&authority.arguments.harness, &view_payload),
+        Path::new(&root),
+        Some(Path::new(&home)),
+    );
     let plan = clock::time(Stage::Profile, || {
         let plan = native("prepare_workspace_contained", input)?;
         validated_plan(
@@ -564,7 +591,7 @@ fn run_workspace_contained(
     signals.want_terminal(false);
     let mut exit_code = ran?;
     if exit_code == 0 {
-        if let Some(note) = guard_command::skipped_post_merge_notice(command, workspace) {
+        if let Some(note) = guard_command::skipped_hook_notice(command, workspace) {
             let _ =
                 std::io::Write::write_all(&mut std::io::stderr(), format!("{note}\n").as_bytes());
         }

@@ -98,6 +98,8 @@ Open **Extensions → Browser** (`/extensions/browser`) in the Guard dashboard. 
 holds a **Browser** link beside an **Extensions** link, and both pages show the same links, so either
 one is a click from the other. The page uses the same full-width layout as the Extensions list. It shows:
 
+- **Live activity.** What each agent is doing in a browser right now, and the button that ends it.
+  See [Watch and stop a session](#watch-and-stop-a-session).
 - **Sessions.** Active agent browser sessions and their posture.
 - **Sites.** The sites you allowed, the sites that still ask, and the sites you blocked. You can
   block a site that asks, or forget an allowed or blocked site.
@@ -129,6 +131,33 @@ density never changes a setting.
 Every change shows a preview first and asks you to confirm, and the confirmation is valid once.
 Forgetting a site removes its block and every grant on it. A site that is already blocked or already
 forgotten is left as it is.
+
+### Watch and stop a session
+
+**Live activity** has one row per agent session that used a browser. It names the agent, which
+browser it uses, the sites it reads, the sites it acts on, its last 20 steps and the approvals still
+waiting. A step is a verb such as "Opened" or "Clicked or typed", a site and a time. Guard never keeps page
+content or typed text for this list.
+
+**Stop** ends browser use for that session. Guard drops the connection of a browser started through
+[Protocol protection](#protocol-protection), refuses every later browser call of the session with one
+plain line, and removes its session grants. It cannot be undone: start a new session to use a browser
+again. **Pause** refuses the calls until you choose **Continue**.
+
+Guard also pauses a session on its own. When one session asks for more than five different browser
+approvals in ten minutes, the next one is not another card. The page shows that the session is paused,
+with three choices: **Continue**, **Stop the session**, or **Block the site** that caused most of the
+asks. Repeating a call that already waits for an answer does not count again. Change the number under
+**Settings → Browser → Too many asks**, or with `browser_ask_cap` (1 to 100, default 5) in Guard's own
+settings file or in a managed policy. Guard ignores the key in a project file.
+
+What this does not cover:
+
+- A browser driven by shell commands, such as a Playwright script, has no browser session to stop.
+- A browser call that names no session cannot be paused or stopped on its own.
+- When Guard's fast path is not running, the approval past the limit can still appear as a site card.
+  The session is paused from the next call.
+- Watch files no approvals, so nothing counts toward the limit there. Stop and Pause still hold in Watch.
 
 ## Connect a browser driver
 
@@ -290,6 +319,17 @@ hol-guard browser grants list
 hol-guard browser grants revoke <decision-id>
 ```
 
+```bash
+hol-guard browser stop <session>
+```
+
+```bash
+hol-guard browser stop --all
+```
+
+`browser stop` ends browser use for one session, or for all of them. `hol-guard browser status` lists the
+sessions. There is no command that continues a paused session: do that in the Browser area.
+
 A site is an origin (`https://shop.example.test`) or a registrable domain (`example.test`). Commands
 that change something show the preview and ask before applying; `--yes` skips the question and
 `--json` prints machine-readable output.
@@ -328,6 +368,32 @@ file and the entry, the copy of the earlier file, and the driver version Guard r
 If the AI tool was not restarted after connect, it still runs the server it had before. Guard finds
 it, keeps asking about its browser calls, and says "Restart <tool> to finish connecting" in the Browser
 area and in the text the agent gets back.
+
+### Save a secret for one site
+
+```bash
+hol-guard browser secret add shop-login --site https://shop.example.test
+hol-guard browser secret list
+hol-guard browser secret remove shop-login
+```
+
+`add` asks for the value and keeps it in the system keychain, together with the site it belongs to.
+It never shows the value again. An agent that has to sign in types `{{guard:shop-login}}` into the
+password field, and Guard puts the real value in on its way to the browser. The agent's transcript
+holds the placeholder only.
+
+- The page must be on exactly the site you named. On any other site the fill is refused and nothing is
+  typed.
+- The first fill asks, and the card names the secret and the site. After you allow it, later fills of
+  that secret on that site are quiet. A step that also types other text, or that submits the form, is
+  decided like any other step.
+- It works in a browser Guard started, because Guard has to be on the connection to the browser. In
+  any other browser Guard never puts the value in. The fill is refused, or, where Guard sees only the
+  agent's hook, it is reviewed like any typing and at most the placeholder is typed.
+- Guard types it only into a password field, and removes the value from what the browser sends back.
+  A script on the page can still read the field, as it can when you type there yourself.
+- While a filled password field is on the page, Guard holds a screenshot when the page shows the value,
+  or has a canvas, a video or a large embedded image that Guard cannot read.
 
 ### Check a connection
 

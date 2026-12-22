@@ -180,6 +180,7 @@ impl Launch<'_> {
                 "exec_roots": exec_roots,
                 "write_denials": self.write_denials,
                 "linked_git": self.plan.linked_git,
+                "scratch_root": self.plan.scratch_root,
                 "session_reads": self.session_reads,
                 "session_tmp": self.session_tmp,
                 "derive_roots": self.derive_roots,
@@ -276,11 +277,24 @@ impl Launch<'_> {
             "command": argv,
             "home": self.home,
             "guard_home": path_text(self.guard_home)?,
+            "scratch_root": self.plan.scratch_root,
             "session_reads": self.session_reads,
             "approved_reads": self.approved_reads,
             "session_tmp": self.session_tmp,
             "derive_roots": self.derive_roots,
+            "pinned": super::plan_check::pins_for_box(&self.plan.pinned_reads)?,
         });
+        let pins = if self.plan.pinned_reads.is_empty() {
+            None
+        } else {
+            let pins = crate::contained_pin_check::Listener::open(&self.private.path)
+                .map_err(|_| unavailable("pin_check"))?;
+            let runtime = super::launcher::path().map_err(|_| unavailable("pin_check"))?;
+            request["pin_check"] = pins
+                .request(&runtime)
+                .ok_or_else(|| unavailable("pin_check"))?;
+            Some(pins)
+        };
         if let Some(route) = self
             .egress
             .and_then(|egress| egress.linux_route(&self.private.path))
@@ -315,6 +329,16 @@ impl Launch<'_> {
             // Linux keeps no denial log to tag.
             false,
         );
+        // Nothing ran when a granted path differed, or when the box never
+        // got as far as looking.
+        let ran = match pins {
+            Some(pins) => ran.and_then(|code| match pins.answer() {
+                crate::contained_pin_check::Answer::Matched => Ok(code),
+                crate::contained_pin_check::Answer::Changed => Err(Failure::invalid(READS_CHANGED)),
+                crate::contained_pin_check::Answer::Silent => Err(process::never_ran()),
+            }),
+            None => ran,
+        };
         // A box that never started leaves the overlay empty, and bubblewrap
         // gives no status that tells its setup failure from a command that
         // wrote the same first words and exit status. A run that ends as a

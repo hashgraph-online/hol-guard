@@ -78,3 +78,14 @@ fn a_run_whose_backend_is_missing_fails_and_runs_nothing() {
     assert_eq!(outcome, Err(failure()));
     assert!(!marker.exists(), "the command ran without its sandbox");
 }
+
+#[test]
+fn a_boundary_the_launch_helper_refused_is_a_box_that_never_started() {
+    let refused = format!("{REFUSED_LINE}\nBoundary check failed: a fixed sentence.\n");
+    assert!(boundary_refused(126, refused.as_bytes()));
+    assert!(!boundary_refused(1, refused.as_bytes()));
+    assert!(!boundary_refused(0, refused.as_bytes()));
+    assert!(!boundary_refused(126, b"the command's own output\n"));
+    assert!(!boundary_refused(126, format!("x\n{refused}").as_bytes()));
+    assert_eq!(boundary_failure().reason, BOUNDARY_UNAVAILABLE);
+}

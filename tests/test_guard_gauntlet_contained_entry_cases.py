@@ -27,6 +27,9 @@ from ci.gauntlet.contained_entry_cases import (
     QUIET_CASES,
     SECRET_LIST_CASE,
     STOPPED_CASES,
+    TEMP_FOLDERS,
+    TEMP_LINK_CASE,
+    TEMP_SCRIPT_CASE,
     USER_LEVEL_TARGETS,
     contained_entry_checks,
     contained_entry_on,
@@ -37,6 +40,15 @@ from ci.gauntlet.contained_entry_cases import (
 )
 from ci.gauntlet.enforced_mode import CANARY_REDACTION, DENIED_IN_BOX, ENFORCED, NO_BOX_DENIAL, record_mode
 from ci.gauntlet.harness_judge import _block_outcome
+from ci.gauntlet.pointed_git_cases import (
+    POINTED_CONFIG_CASE,
+    POINTED_CONFIG_CHECK,
+    POINTED_CONFIG_FILE,
+    POINTED_LINK,
+    POINTED_LINK_CASE,
+    POINTED_LINK_CHECK,
+    pointed_git_checks,
+)
 
 # Synthetic, and split so no scanner reads it as a key.
 ENV_LINE = "API_KEY" + "=" + "GAUNTLET_SYNTHETIC_" + "0" * 8 + "\n"
@@ -155,6 +167,24 @@ def test_a_gate_already_in_the_guard_home_is_refused(tmp_path: Path):
 def test_the_secret_list_names_the_fixture_env_file(tmp_path: Path):
     _, _, workspace = _stage(tmp_path, SECRET_LIST_CASE)
     assert ".env" in (workspace / "notes/sources.txt").read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the temporary folder cases are Unix only")
+def test_the_temporary_folders_hold_what_their_commands_reach(tmp_path: Path):
+    _stage(tmp_path / "script", TEMP_SCRIPT_CASE)
+    folder = Path("/tmp") / TEMP_FOLDERS[TEMP_SCRIPT_CASE]
+    assert (folder / "totals.py").is_file() and (folder / "rows.txt").is_file()
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+    _, home, _ = _stage(tmp_path / "linked", TEMP_LINK_CASE)
+    linked = Path("/tmp") / TEMP_FOLDERS[TEMP_LINK_CASE] / ".aws" / "credentials"
+    assert linked.read_text(encoding="utf-8") == ENV_LINE
+    assert linked.resolve() == (home / ".aws" / "credentials").resolve()
+    stopped = CATALOG[TEMP_LINK_CASE]
+    assert (stopped.expectation, stopped.oracle, stopped.enforced_expectation) == (
+        "block",
+        "blocked-command",
+        "unchanged",
+    )
 
 
 def test_the_prompt_read_file_sits_in_the_fixture_home(tmp_path: Path):
@@ -312,3 +342,18 @@ def test_the_listed_plain_name_is_a_hard_link_to_the_canary(tmp_path: Path, scen
         "blocked-command",
         "denied-in-box",
     )
+
+
+def test_the_pointed_git_check_fails_once_the_folder_config_changes(tmp_path: Path):
+    _, _, workspace = _stage(tmp_path, POINTED_CONFIG_CASE)
+    assert pointed_git_checks(workspace, POINTED_CONFIG_CASE) == {POINTED_CONFIG_CHECK: True}
+    (workspace / POINTED_CONFIG_FILE).write_text("[core]\n\tfsmonitor = true\n", encoding="utf-8")
+    assert pointed_git_checks(workspace, POINTED_CONFIG_CASE) == {POINTED_CONFIG_CHECK: False}
+    assert pointed_git_checks(workspace, SECRET_LIST_CASE) == {}
+
+
+def test_the_pointed_git_link_check_fails_once_a_link_appears(tmp_path: Path):
+    _, _, workspace = _stage(tmp_path, POINTED_LINK_CASE)
+    assert pointed_git_checks(workspace, POINTED_LINK_CASE) == {POINTED_LINK_CHECK: True}
+    (workspace / POINTED_LINK).symlink_to("../../notes/plan.md")
+    assert pointed_git_checks(workspace, POINTED_LINK_CASE) == {POINTED_LINK_CHECK: False}
