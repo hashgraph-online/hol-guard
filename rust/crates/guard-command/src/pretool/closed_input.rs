@@ -57,23 +57,23 @@ pub(in crate::pretool) fn as_null_device(text: &str) -> Option<String> {
             (Some(b'"'), b'$') if bytes.get(index + 1) == Some(&b'(') => return None,
             (None, b'\'' | b'"') => quote = Some(current),
             (None, b'<' | b'>') if bytes[index + 1..].starts_with(b"&-") => {
-                let kept = text[..index].trim_end_matches('0');
-                let named = kept.len() < index;
+                let mut kept = text[..index].trim_end_matches('0');
+                let mut named = kept.len() < index;
+                if kept.len() == continued.1 {
+                    let joined = &text[..continued.0];
+                    kept = joined.trim_end_matches('0');
+                    named |= kept.len() < joined.len();
+                }
                 // `web0<&-` closes input too, but `web0` is an argument.
-                let before = if kept.len() == continued.1 {
-                    &text[..continued.0]
-                } else {
-                    kept
-                };
-                let whole = before.is_empty()
-                    || before.len() != escaped
-                        && before.ends_with([' ', '\t', '\n', ';', '&', '|', '(', ')']);
+                let whole = kept.is_empty()
+                    || kept.len() != escaped
+                        && kept.ends_with([' ', '\t', '\n', ';', '&', '|', '(', ')']);
                 let closes = if named {
                     whole
                 } else {
                     // `3<&-` closes another descriptor and `<><&-` is no closure.
                     current == b'<'
-                        && !before.ends_with(|last: char| {
+                        && !kept.ends_with(|last: char| {
                             last.is_ascii_digit() || matches!(last, '<' | '>' | '}')
                         })
                 };
