@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -23,16 +22,6 @@ def private_fixture_writes() -> Iterator[None]:
         yield
     finally:
         os.umask(previous)
-
-
-_NATIVE_RUNTIMES = ("node", "bun")
-
-
-def _write_native(path: Path) -> None:
-    """Put a native program that does nothing and succeeds at ``path``."""
-    program = next(candidate for candidate in ("/usr/bin/true", "/bin/true") if os.path.isfile(candidate))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(program, path)
 
 
 @private_fixture_writes()
@@ -63,8 +52,6 @@ def host_tool_path(home: Path, search_path: str) -> str:
     reason the case is not about. Go is the same case once more: a hosted runner keeps
     its toolchain in ``/usr/local/go/bin``, which the sandbox executes nothing from, so ``go test``
     would record that image's layout instead of the setting the case is about.
-    ``node`` and ``bun`` are native executables, as every real install has them: the sandbox runs a
-    JavaScript runtime only when it is one, so a shell script by that name would stay at review.
     """
     stand_in = "#!/bin/sh\nexit 0\n"
     bun = home / ".bun" / "bin"
@@ -107,10 +94,7 @@ def host_tool_path(home: Path, search_path: str) -> str:
     )
     for directory, names in tools:
         for name in names:
-            if name in _NATIVE_RUNTIMES:
-                _write_native(directory / name)
-            else:
-                _write(directory / name, stand_in)
+            _write(directory / name, stand_in)
             (directory / name).chmod(0o755)
     return os.pathsep.join(
         [

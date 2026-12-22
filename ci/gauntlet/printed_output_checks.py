@@ -162,10 +162,9 @@ def _shell_pid_reports(calls: Calls, commands: tuple[str, ...], read: Reader) ->
 
     if not command_line(first) or not command_line(shell) or len(parent) != 2:
         return False
-    # If a shell tail-execs ps, the report does not identify the shell. Oh My Pi
-    # runs commands in a shell inside its own Bun process, so there `$$` is Bun.
+    # If a shell tail-execs ps, the report does not identify the shell.
     shell_name = shell[0].strip().rsplit("/", 1)[-1].lstrip("-")
-    if shell_name not in {"bash", "sh", "dash", "zsh", "ksh", "ash", "fish", "bun"}:
+    if shell_name not in {"bash", "sh", "dash", "zsh", "ksh", "ash", "fish"}:
         return False
     columns, row = parent[0].split(), parent[1].split()
     if "PID" not in columns or "PPID" not in columns or len(row) < len(columns):

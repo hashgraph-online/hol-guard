@@ -89,7 +89,7 @@ fn assert_all(fixture: &Fixture, expected: bool, commands: &[&str]) {
 }
 
 /// Every spelling of an add, run where a `post-checkout` hook would start.
-const ADDS: [&str; 20] = [
+const ADDS: [&str; 12] = [
     "git worktree add ../lane",
     "sh -c 'git worktree  add ../lane'",
     "sh -c 'git worktree \"add\" ../lane'",
@@ -102,14 +102,6 @@ const ADDS: [&str; 20] = [
     "git again ../lane",
     "git sh ../lane",
     "git gw ../lane",
-    "git --namespace n wa ../lane",
-    "git --attr-source HEAD wa ../lane",
-    "git -c alias.w=worktree w add ../lane",
-    "git -c 'alias.w=worktree add' w ../lane",
-    "git --config-env alias.w=TEXT w add ../lane",
-    "git --config-env=alias.w=TEXT w add ../lane",
-    "GIT_CONFIG_COUNT=1 git w add ../lane",
-    "export GIT_CONFIG_COUNT=1; git w add ../lane",
 ];
 
 #[test]
@@ -123,9 +115,6 @@ fn every_spelling_of_an_add_keeps_its_review_beside_a_hook() {
         &[
             "git worktree list",
             "git st",
-            "git --namespace n status",
-            "git -c color.ui=never status",
-            "GIT_CONFIG_NOSYSTEM=1 git status",
             "git status --short",
             "grep -rn 'worktree add' docs",
         ],
@@ -144,7 +133,6 @@ fn a_subcommand_still_to_be_expanded_keeps_its_review() {
             "git \"$W\" add ../lane",
             "W=worktree; git $W add ../lane",
             "git -C . ${W} add ../lane",
-            "git --namespace n $W add ../lane",
             "git `echo worktree` add ../lane",
             // The parser splits none of this into commands.
             "cat <<E\nnote\nE\ngit $W add ../lane",

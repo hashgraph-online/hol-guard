@@ -232,6 +232,7 @@ fn process_folder() -> Option<PathBuf> {
 /// daemon-start command the install would record, which fails with `start`.
 #[cfg(test)]
 pub(crate) fn fake_install(prefix: &Path, start: &str) -> Vec<String> {
+    use std::os::unix::fs::PermissionsExt;
     let bin = prefix.join("bin");
     let packages = prefix.join("lib/python3/site-packages");
     std::fs::create_dir_all(&bin).unwrap();
@@ -239,11 +240,7 @@ pub(crate) fn fake_install(prefix: &Path, start: &str) -> Vec<String> {
     for (name, body) in [("python", start), ("hol-guard", "exit 0")] {
         let path = bin.join(name);
         std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     SEARCH_PATH.with(|path| *path.borrow_mut() = Some(bin.to_string_lossy().into_owned()));
     RUNTIME.with(|path| *path.borrow_mut() = Some(packages.join("native/guard-runtime")));

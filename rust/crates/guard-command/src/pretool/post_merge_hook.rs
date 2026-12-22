@@ -21,17 +21,12 @@ use configs::{counted_configs, Counted};
 mod shared;
 pub(crate) use linux_box::WITHHELD_HOOKS;
 pub(crate) use linux_box::{box_config, box_hooks, BoxHooks, GATING_HOOKS};
-#[cfg(unix)]
-pub(crate) use shared::unservable_hooks;
-pub(crate) use shared::{box_serves_hooks, hooks_folders, shared_hooks, SharedHooks};
+pub(crate) use shared::{
+    box_serves_hooks, hooks_folders, shared_hooks, unservable_hooks, SharedHooks,
+};
 #[path = "post_merge_hook_commit.rs"]
 mod commit;
-pub(crate) use commit::{sets_an_alias, shared_commit_keeps_review, takes_a_value};
-#[path = "post_merge_hook_unnameable.rs"]
-mod unnameable;
-#[cfg(unix)]
-pub(crate) use shared::box_serves_repository;
-pub(crate) use unnameable::unnameable_hook_keeps_review;
+pub(crate) use commit::shared_commit_keeps_review;
 
 /// What the sandbox can do about the hook of the repository at one root.
 #[derive(Default)]
@@ -253,20 +248,23 @@ fn wrapped_merge<'a>(words: impl IntoIterator<Item = &'a str>, root: &Path) -> O
 }
 
 /// Whether the repository's configuration makes this subcommand an alias that
-/// merges or pulls, itself or through other aliases.
+/// merges or pulls.
 fn merge_alias(root: &Path, subcommand: &str) -> bool {
-    commit::verbs(root, subcommand)
+    let Ok(Some(configs)) = repository_configs(root) else {
+        return false;
+    };
+    let subcommand = subcommand.to_ascii_lowercase();
+    configs
         .iter()
-        .any(|word| word != subcommand && matches!(word.as_str(), "merge" | "pull"))
-}
-
-/// Session variables that give Git another repository or configuration.
-fn redirects_git(name: &str) -> bool {
-    matches!(name, "GIT_DIR" | "GIT_WORK_TREE" | "GIT_COMMON_DIR") || configures_git(name)
-}
-
-fn configures_git(name: &str) -> bool {
-    name.starts_with("GIT_CONFIG") && name != "GIT_CONFIG_NOSYSTEM"
+        .filter_map(|text| entries(text))
+        .flatten()
+        .any(|(section, key, value)| {
+            section == "alias"
+                && key == subcommand
+                && value
+                    .split(|c: char| !c.is_ascii_alphanumeric())
+                    .any(|word| matches!(word, "merge" | "pull"))
+        })
 }
 
 /// Git's merge or pull, and whether it may run against another repository or
@@ -275,49 +273,30 @@ fn merge_segment(segment: &CommandSegmentV1, root: &Path) -> Option<bool> {
     if program_name(segment.executable.as_deref()?) != "git" {
         return wrapped_merge(spelled(&segment.arguments), root);
     }
-    let names = &segment.environment_names;
-    let mut elsewhere = names.iter().any(|name| redirects_git(name));
-    // An alias whose text is not in the command may merge.
-    let mut aliased = names.iter().any(|name| configures_git(name));
+    let mut elsewhere = false;
+    let mut aliased = false;
     let mut words = segment.arguments.iter().map(String::as_str);
     while let Some(word) = words.next() {
         match word {
             "merge" | "pull" => return Some(elsewhere),
             "-C" => elsewhere |= !words.next().is_some_and(|dir| same_directory(root, dir)),
-            "-c" => {
+            "-c" | "--config-env" => {
                 elsewhere = true;
                 let setting = words.next().unwrap_or_default();
-                aliased |= commit::sets_an_alias(setting)
-                    && (!setting.contains('=')
-                        || setting.to_ascii_lowercase().starts_with("include")
-                        || names_a_merging_alias(root, setting));
+                aliased |= setting.starts_with("alias.")
+                    && setting
+                        .split(|c: char| !c.is_ascii_alphanumeric())
+                        .any(|word| matches!(word, "merge" | "pull"));
             }
-            "--config-env" => {
-                elsewhere = true;
-                aliased |= words.next().is_some_and(commit::sets_an_alias);
-            }
-            option if commit::takes_a_value(option) => {
+            "--git-dir" | "--work-tree" => {
                 elsewhere = true;
                 words.next();
             }
-            option if option.starts_with('-') => {
-                elsewhere |= option.contains('=');
-                aliased |= option
-                    .strip_prefix("--config-env=")
-                    .is_some_and(commit::sets_an_alias);
-            }
-            verb => return (aliased || merge_alias(root, verb)).then_some(elsewhere),
+            word if word.starts_with('-') => elsewhere |= word.contains('='),
+            word => return (aliased || merge_alias(root, word)).then_some(elsewhere),
         }
     }
     None
-}
-
-/// Whether the text of a `-c alias.` setting merges or pulls, itself or
-/// through an alias the repository has.
-fn names_a_merging_alias(root: &Path, setting: &str) -> bool {
-    setting
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .any(|word| matches!(word, "merge" | "pull") || merge_alias(root, word))
 }
 
 /// Whether a `git merge` or `git pull` the command spells out keeps its review

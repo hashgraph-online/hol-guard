@@ -155,23 +155,14 @@ pub(super) fn budget() -> RestrictedPytestError {
     )
 }
 
-/// The nested repository a `HEAD` or a `.git` pointer marks. On a disk that
-/// ignores case Git takes either name in any case.
+/// The nested repository a `HEAD` or a `.git` pointer marks.
 pub(super) fn nested_repository(path: &Path, relative: &str) -> Option<PathBuf> {
-    let named = |suffix: &str| {
-        relative
-            .len()
-            .checked_sub(suffix.len())
-            .and_then(|start| relative.get(start..))
-            .is_some_and(|end| end.eq_ignore_ascii_case(suffix))
-    };
-    let repository = if named("/.git/HEAD") {
-        path.parent()?.parent()?
-    } else if named("/.git") {
-        path.parent()?
+    let repository = if relative.ends_with("/.git/HEAD") {
+        path.parent()?.parent()
+    } else if relative.ends_with("/.git") {
+        path.parent()
     } else {
-        return None;
+        None
     };
-    let exact = relative.ends_with("/.git/HEAD") || relative.ends_with("/.git");
-    (exact || repository.join(".git").exists()).then(|| repository.to_path_buf())
+    repository.map(Path::to_path_buf)
 }

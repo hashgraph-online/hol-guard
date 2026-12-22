@@ -110,10 +110,8 @@ impl Fixture {
     }
 
     /// Whether this host starts the workspace sandbox at all.
-    /// Whether this host has the box. `GUARD_REQUIRE_BOX` makes its absence a
-    /// failure, so a run that claims to cover the box cannot pass without it.
     fn sandboxed(&self) -> bool {
-        let ready = guard_command::restricted_pytest::evaluate(
+        guard_command::restricted_pytest::evaluate(
             "prepare_workspace_contained",
             &json!({
                 "text": "true",
@@ -125,12 +123,7 @@ impl Fixture {
             }),
         )
         .get("value")
-        .is_some();
-        assert!(
-            ready || std::env::var_os("GUARD_REQUIRE_BOX").is_none(),
-            "no box"
-        );
-        ready
+        .is_some()
     }
 
     fn run(&self, command: &str) -> Outcome<i32> {

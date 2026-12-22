@@ -96,6 +96,8 @@ mod readonly_sink_shape;
 #[cfg(target_os = "linux")]
 mod venv_links;
 pub mod windows_workspace;
+#[cfg(unix)]
+pub(crate) use contained_wrapper_plan::leading_cd_target;
 pub use contained_wrapper_plan::{
     contained_wrapper_plan, ContainedOutput, ContainedWorktreeAdd, ContainedWrapperCore,
     ContainedWrapperPlan, CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON,
@@ -196,7 +198,6 @@ pub(crate) mod git_conditional_include;
 mod git_config;
 pub(crate) mod git_config_reads;
 mod git_config_trust;
-mod git_data_moves;
 mod git_excludes_file;
 pub(crate) mod git_grep;
 pub(crate) mod git_hash_object;
@@ -249,7 +250,6 @@ mod go_toolchain;
 mod guard_catalog_names;
 mod guard_diagnostics;
 mod guard_home_option;
-mod guard_launcher_name;
 pub use guard_home_option::{guard_approval_inspection_command, guard_safety_guide_read_command};
 mod guard_names;
 mod guard_surface_writes;

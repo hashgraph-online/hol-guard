@@ -77,6 +77,37 @@ pub fn box_root(command: &str, workspace: &Path, home: &Path) -> PathBuf {
         .unwrap_or_else(|| workspace.to_path_buf())
 }
 
+/// The folder the launch runs `command` from, for judging it in the hook: the
+/// workspace, or the root of the sibling repository the command enters. Unlike
+/// [`box_root`] it also names a sibling root entered at the root itself, where
+/// the launch asks about the rest of the command again. `None` when the folder
+/// cannot be told, which keeps the review.
+pub(crate) fn launch_root(command: &str, workspace: &Path, home: &Path) -> Option<PathBuf> {
+    let (at, home) = (workspace.to_str()?, home.to_str()?);
+    let plan = crate::pretool::contained_wrapper_plan(command, at, None, Some(home), None);
+    if let Some(root) = plan.anchored_sibling_root {
+        return std::fs::canonicalize(root).ok();
+    }
+    let Some(peeled) = plan.plan else {
+        return Some(workspace.to_path_buf());
+    };
+    let directory = std::fs::canonicalize(&peeled.directory).ok()?;
+    if directory.starts_with(std::fs::canonicalize(workspace).ok()?) {
+        return Some(workspace.to_path_buf());
+    }
+    let query = directory.to_str()?;
+    let sibling = crate::pretool::contained_wrapper_plan("", at, None, Some(home), Some(query));
+    let Some(root) = sibling.project_root else {
+        // In no repository: the launch runs the whole text in the workspace.
+        return Some(workspace.to_path_buf());
+    };
+    let root = std::fs::canonicalize(root).ok()?;
+    // Below the root the launch runs the text as issued from the root, where a
+    // relative `cd` could name another folder than it did from the session.
+    let absolute = || crate::pretool::leading_cd_target(command, home).is_some();
+    (root == directory || absolute()).then_some(root)
+}
+
 /// The sibling repository a peeled `cd` enters, when the directory lies
 /// below that repository's root. A `cd` to the root itself is authorized
 /// again for the command after it, which only Guard's sink does, so it has

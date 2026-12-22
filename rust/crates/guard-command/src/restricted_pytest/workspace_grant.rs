@@ -160,15 +160,9 @@ pub(super) fn widen(
     // A CLI whose name has no admissible `~/.<name>` (a shared home name such
     // as `git`, or a script name such as `check.sh`) runs without the state
     // capabilities and keeps their denial, as on Linux. Refusing the whole
-    // grant would fail every run the user already allowed. A directory that is
-    // not there yet is left out the same way: the sandbox refuses to start on
-    // a granted path it has nothing to compare with.
+    // grant would fail every run the user already allowed.
     let state = if has(&effective, STATE_READ) || has(&effective, STATE_WRITE) {
-        let state = home
-            .and_then(|home| state_dir(&grant.name, home))
-            .filter(|state| {
-                std::fs::symlink_metadata(state).is_ok_and(|meta| meta.file_type().is_dir())
-            });
+        let state = home.and_then(|home| state_dir(&grant.name, home));
         if state.is_none() {
             effective.retain(|item| item != STATE_READ && item != STATE_WRITE);
         }

@@ -113,19 +113,16 @@ pub(in crate::restricted_pytest) const BOUNDS: Bounds = Bounds {
 pub(in crate::restricted_pytest) fn linked_protected_aliases(
     roots: &[&Path],
 ) -> Result<Vec<PathBuf>, RestrictedPytestError> {
-    let names = protected_names_within(roots, BOUNDS, &mut Found::default())?;
-    Ok([names.closed, names.unwritable].concat())
+    linked_protected_aliases_within(roots, BOUNDS)
 }
 
-/// The repositories nested below `roots`, found by the search
-/// [`linked_protected_aliases`] runs. An error where that one errs.
-pub(in crate::restricted_pytest) fn nested_repositories_within(
+/// [`linked_protected_aliases`] within `bounds`.
+pub(in crate::restricted_pytest) fn linked_protected_aliases_within(
     roots: &[&Path],
     bounds: Bounds,
-) -> Result<BTreeSet<PathBuf>, RestrictedPytestError> {
-    let mut found = Found::default();
-    protected_names_within(roots, bounds, &mut found)?;
-    Ok(found.nested)
+) -> Result<Vec<PathBuf>, RestrictedPytestError> {
+    let names = protected_names_within(roots, bounds, &mut Found::default())?;
+    Ok([names.closed, names.unwritable].concat())
 }
 
 /// The names a box withholds.

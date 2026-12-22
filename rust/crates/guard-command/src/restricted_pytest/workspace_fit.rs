@@ -2,7 +2,7 @@
 //! they would finish.
 
 use super::profiles::workspace_profile::links;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 /// The bounds one search runs within.
@@ -40,19 +40,13 @@ pub(crate) fn fit_bounds() -> Bounds {
 }
 
 /// Whether every search the launch runs over `workspace` finishes within
-/// `bounds` and under the launch's other limits, and the box can keep the
-/// hooks of every repository nested in it.
+/// `bounds` and under the launch's other limits.
 pub(crate) fn workspace_fits(workspace: &Path, home: Option<&Path>, bounds: Bounds) -> bool {
     let linked = crate::pretool::workspace_git_config::linked_git_dirs(workspace, home)
         .and_then(|(common, _)| common.parent().map(Path::to_path_buf));
     let mut roots = vec![workspace];
     roots.extend(linked.as_deref());
-    let serves = |nested: std::collections::BTreeSet<PathBuf>| {
-        nested.iter().all(|repository| {
-            crate::pretool::post_merge_hook::box_serves_repository(repository, workspace)
-        })
-    };
-    links::nested_repositories_within(&roots, bounds).is_ok_and(serves)
+    links::linked_protected_aliases_within(&roots, bounds).is_ok()
         && (!cfg!(target_os = "linux")
             || roots
                 .iter()

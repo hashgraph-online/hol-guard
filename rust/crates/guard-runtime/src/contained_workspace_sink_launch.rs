@@ -12,8 +12,6 @@ use guard_command::contained_stage_clock::{self as clock, Stage};
 #[cfg(not(target_os = "linux"))]
 #[path = "contained_workspace_sink_box_marks.rs"]
 mod box_marks;
-#[cfg(target_os = "macos")]
-pub(crate) use box_marks::{close_for_launcher, open_for_launcher};
 #[path = "contained_workspace_sink_environment.rs"]
 mod environment_setup;
 pub(super) use environment_setup::{restricted_environment, session_environment};
@@ -60,9 +58,6 @@ pub(super) struct Launch<'a> {
     /// Set when git in the box could not write repository configuration
     /// (GSB-T142), with the denial note held back until the host settles it.
     pub(super) config_refused: std::cell::Cell<Option<Option<&'static str>>>,
-    /// Set when Git's data could not be checked after a run, so no Git that
-    /// Guard would start outside the box may follow it.
-    pub(super) git_unchecked: std::cell::Cell<bool>,
 }
 
 impl Launch<'_> {
@@ -211,15 +206,6 @@ impl Launch<'_> {
             "--".to_owned(),
         ];
         backend.extend(argv.iter().cloned());
-        // Probes write nothing there, so they have no Git data to check.
-        let watch = match journal {
-            Some(_) => Some(super::git_watch::Watch::begin(
-                self,
-                marks.marker(),
-                marks.sentinel(),
-            )?),
-            None => None,
-        };
         super::journal::around(journal, self.workspace, &self.plan.linked_git, || {
             let code = process::run_backend(
                 &backend,
@@ -233,9 +219,6 @@ impl Launch<'_> {
             );
             // Before the journal closes, so nothing left running writes after.
             clock::time(Stage::Teardown, || marks.end_all(&self.signals.output));
-            if let Some(watch) = &watch {
-                watch.finish(self);
-            }
             code
         })
     }

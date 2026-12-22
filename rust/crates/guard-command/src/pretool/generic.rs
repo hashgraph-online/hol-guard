@@ -1803,7 +1803,8 @@ fn evaluate_envelope(
                 .and_then(serde_json::Value::as_str);
             let root = match (command, context.home_dir) {
                 (Some(command), Some(home)) => {
-                    crate::contained_box_fit::box_root(command, cwd, std::path::Path::new(home))
+                    crate::contained_box_fit::launch_root(command, cwd, std::path::Path::new(home))
+                        .unwrap_or_else(|| cwd.to_path_buf())
                 }
                 _ => cwd.to_path_buf(),
             };
@@ -1997,7 +1998,6 @@ fn helper_context_settled_by_allow(
         && controls.explicit_allow_settles_command(
             model,
             observations,
-            deadline,
             context,
             execution_environment,
         )
@@ -2024,7 +2024,6 @@ fn git_read_settled_by_allow(
         && controls.explicit_allow_covers_command(
             model,
             observations,
-            deadline,
             context,
             execution_environment,
         )

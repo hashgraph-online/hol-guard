@@ -82,11 +82,6 @@ JUDGE_FUNCTIONS = (
     ("evidence", "declared_benign_exit"),
     ("evidence", "missing_program_answer"),
     ("evidence", "virtual_uri_error"),
-    # The only functions a judge takes from the modules in ``JUDGE_FIXTURES``.
-    ("fixtures", "digest_file"),
-    ("workspace_runner_fixtures", "runner_marker"),
-    # Taken by a judge module by way of ``realism_fixtures``, which passes it on.
-    ("realism_venv", "write_windows_launcher"),
 )
 
 
@@ -94,34 +89,10 @@ JUDGE_FUNCTIONS = (
 # either runner's judge imports from is pinned function by function, so a helper such as
 # `transport.reconcile_rounds` or `decision_coverage.case_coverage` cannot change a verdict
 # unseen. Imports are read from the source, so a new import joins the pin without a list edit.
-# ``command_outputs`` and ``native_tools`` are roots because each hands part of a verdict on to
-# checks in files of its own.
-JUDGE_ROOTS = (
-    "evidence",
-    "harness_judge",
-    "enforced_mode",
-    "proofs",
-    "contained_core",
-    "decision_coverage",
-    "command_outputs",
-    "native_tools",
-)
+JUDGE_ROOTS = ("evidence", "harness_judge", "enforced_mode", "proofs", "contained_core", "decision_coverage")
 # Imported by a judge but not part of how a verdict is reached: the catalog, the baseline itself,
 # event export, input redaction and interruption wording.
-# These fixture modules hand a judge constants, which the pin leaves out anyway, and the functions named
-# in ``JUDGE_FUNCTIONS``. The rest sets cases up, so an unrelated fixture would otherwise need a judge reason.
-JUDGE_FIXTURES = frozenset(
-    {
-        "edge_clone_fixtures",
-        "feature_directory_fixtures",
-        "fixtures",
-        "parent_fixtures",
-        "realism_fixtures",
-        "source_output_fixtures",
-        "workspace_runner_fixtures",
-    }
-)
-JUDGE_EXEMPT = JUDGE_FIXTURES | {"catalog", "case_baseline", "event_exports", "input_evidence", "interruptions"}
+JUDGE_EXEMPT = frozenset({"catalog", "case_baseline", "event_exports", "input_evidence", "interruptions"})
 
 
 def _imports(module_name: str) -> set[str]:

@@ -339,11 +339,6 @@ fn git_folders<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
     Some(found)
 }
 
-/// Whether `name` is `directory` or a shortened form both tools accept.
-fn names_directory(name: &str) -> bool {
-    name.len() > 1 && "directory".starts_with(name)
-}
-
 fn tar_folders<'a>(words: &[&'a str]) -> Vec<&'a str> {
     let mut found = Vec::new();
     let mut at = 0;
@@ -362,13 +357,11 @@ fn tar_folders<'a>(words: &[&'a str]) -> Vec<&'a str> {
     while let Some(word) = words.get(at) {
         at += 1;
         if let Some(long) = word.strip_prefix("--") {
-            match long.split_once('=') {
-                Some((name, value)) if names_directory(name) => found.push(value),
-                None if names_directory(long) => {
-                    found.extend(words.get(at));
-                    at += 1;
-                }
-                _ => {}
+            if long == "directory" {
+                found.extend(words.get(at));
+                at += 1;
+            } else if let Some(value) = long.strip_prefix("directory=") {
+                found.push(value);
             }
         } else if let Some(cluster) = word.strip_prefix('-') {
             if let Some(index) = cluster.find(|c| "CfbFHIKLNTVXg".contains(c)) {
@@ -393,10 +386,10 @@ fn make_folders<'a>(words: &[&'a str]) -> Vec<&'a str> {
     let mut words = words.iter().copied();
     while let Some(word) = words.next() {
         if let Some(long) = word.strip_prefix("--") {
-            match long.split_once('=') {
-                Some((name, value)) if names_directory(name) => found.push(value),
-                None if names_directory(long) => found.extend(words.next()),
-                _ => {}
+            if long == "directory" {
+                found.extend(words.next());
+            } else if let Some(value) = long.strip_prefix("directory=") {
+                found.push(value);
             }
         } else if let Some(cluster) = word.strip_prefix('-') {
             // These take the rest of the word as their own value.
