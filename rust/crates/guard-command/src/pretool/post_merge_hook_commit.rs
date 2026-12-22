@@ -211,9 +211,11 @@ fn aliases(repository: &Path) -> Vec<(String, String)> {
     configs
         .iter()
         .filter_map(|text| super::entries(text))
-        .flatten()
-        .filter(|(section, _, _)| section == "alias")
-        .map(|(_, name, value)| (name, value))
+        .flat_map(|found| {
+            let aliases = found.iter().filter(|(section, _, _)| section == "alias");
+            let named = aliases.map(|(_, name, value)| (name.clone(), value.clone()));
+            named.collect::<Vec<_>>()
+        })
         .collect()
 }
 

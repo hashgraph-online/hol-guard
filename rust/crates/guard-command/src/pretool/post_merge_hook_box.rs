@@ -169,12 +169,12 @@ fn inspect_box(root: &Path, workspace: &Path, git: &Path, texts: &[String]) -> V
         let Some(found) = entries(text) else {
             return Verdict::Replace(None);
         };
-        for (section, key, value) in found {
+        for (section, key, value) in found.iter() {
             if section.starts_with("include") && key == "path" {
                 return Verdict::Replace(None);
             }
             if section == "core" && key == "hookspath" {
-                configured = Some(value);
+                configured = Some(value.clone());
             }
         }
     }
