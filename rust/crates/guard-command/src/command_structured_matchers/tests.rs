@@ -359,7 +359,7 @@ fn option_value_key_forbidden_flags_stop_at_the_remote_command() {
         &["-o", "SendEnv=*", "web-1", "--", "-O", "exit"][..],
         &["-S", "/tmp/ctl", "-o", "SendEnv=*", "web-1", "echo", "-O"][..],
         &["-o", "SendEnv=*", "-vS", "-O", "web-1"][..],
-        // A word that may be a setting is read as one.
+        // A word that may be a setting counts, and hides none after it.
         &["-S", "-oSendEnv=*", "web-1"][..],
         &["-vS", "-oSendEnv=*", "web-1"][..],
         &["-o", "SendEnv=*", "-vS", "-O", "web-1", "true"][..],
@@ -379,6 +379,36 @@ fn option_value_key_forbidden_flags_stop_at_the_remote_command() {
         assert_eq!(
             matcher.match_segments(&command(vec![segment("ssh", arguments, &[])])),
             Ok(vec![]),
+            "{arguments:?}"
+        );
+    }
+}
+
+#[test]
+fn option_value_key_reads_a_word_after_a_value_option_both_ways() {
+    let matcher = StructuredMatcher::from_config(
+        "option-value-key.v1",
+        json!({
+            "executables":["ssh"],
+            "option_names":["-o"],
+            "value_keys":["stricthostkeychecking"],
+            "ignored_values":["yes"],
+            "cluster_options_with_values":["-B","-i","-o"]
+        }),
+    )
+    .unwrap();
+    let strict = "-oStrictHostKeyChecking=yes";
+    let open = "-oStrictHostKeyChecking=no";
+    for (arguments, expected) in [
+        (&["-i", strict, open, "web-1"][..], vec![0]),
+        (&["-vi", strict, open, "web-1"][..], vec![0]),
+        (&["-B", open, "web-1"][..], vec![0]),
+        (&["-i", "key.pem", strict, open, "web-1"][..], vec![]),
+        (&["-ikey.pem", strict, open, "web-1"][..], vec![]),
+    ] {
+        assert_eq!(
+            matcher.match_segments(&command(vec![segment("ssh", arguments, &[])])),
+            Ok(expected),
             "{arguments:?}"
         );
     }

@@ -20,7 +20,12 @@ const MAX_COMMAND_BYTES: usize = 32_768;
 /// `0>&-`) written as `</dev/null`, or `None` when it has none or holds
 /// quoting this scan does not read: a heredoc, a comment, `$'...'`, an
 /// expansion with quoting rules of its own, or an open quote.
+///
+/// Line continuations are removed first, as the shell does before it splits
+/// words, so one inside a word or a redirect changes nothing.
 pub(in crate::pretool) fn as_null_device(text: &str) -> Option<String> {
+    let joined = without_line_continuations(text);
+    let text = joined.as_str();
     if text.len() > MAX_COMMAND_BYTES
         || !text.contains("&-")
         || ["<<", "#", "$'", "$\"", "${", "$[", "((", "[[", "`", "\0"]
@@ -34,40 +39,25 @@ pub(in crate::pretool) fn as_null_device(text: &str) -> Option<String> {
     let (mut quote, mut copied, mut index) = (None, 0, 0);
     // Where the last escaped character ends. An escaped space joins words.
     let mut escaped = 0;
-    // The last run of line continuations, which the shell removes.
-    let mut continued = (0, 0);
     while index < bytes.len() {
         let current = bytes[index];
         match (quote, current) {
             (Some(open), _) if current == open => quote = None,
             (Some(b'"') | None, b'\\') => {
-                if bytes.get(index + 1) == Some(&b'\n') {
-                    let start = if continued.1 == index {
-                        continued.0
-                    } else {
-                        index
-                    };
-                    continued = (start, index + 2);
-                } else {
-                    escaped = index + 2;
-                }
                 index += 1;
+                escaped = index + 1;
             }
             // A quote inside a double-quoted `$(...)` opens a word of its own.
             (Some(b'"'), b'$') if bytes.get(index + 1) == Some(&b'(') => return None,
             (None, b'\'' | b'"') => quote = Some(current),
             (None, b'<' | b'>') if bytes[index + 1..].starts_with(b"&-") => {
-                let mut kept = text[..index].trim_end_matches('0');
-                let mut named = kept.len() < index;
-                if kept.len() == continued.1 {
-                    let joined = &text[..continued.0];
-                    kept = joined.trim_end_matches('0');
-                    named |= kept.len() < joined.len();
-                }
-                // `web0<&-` closes input too, but `web0` is an argument.
+                let kept = text[..index].trim_end_matches('0');
+                let named = kept.len() < index;
+                // `web0<&-` closes input too, but `web0` is an argument, and
+                // so is the `a0` that `$(echo a)0` passes.
                 let whole = kept.is_empty()
                     || kept.len() != escaped
-                        && kept.ends_with([' ', '\t', '\n', ';', '&', '|', '(', ')']);
+                        && kept.ends_with([' ', '\t', '\n', ';', '&', '|', '(']);
                 let closes = if named {
                     whole
                 } else {
@@ -101,6 +91,30 @@ pub(in crate::pretool) fn as_null_device(text: &str) -> Option<String> {
     }
     read.push_str(&text[copied..]);
     Some(read)
+}
+
+/// `text` without the backslash-newline pairs the shell removes. Single quotes
+/// keep theirs.
+fn without_line_continuations(text: &str) -> String {
+    let mut joined = String::with_capacity(text.len());
+    let mut quote = None;
+    let mut characters = text.chars().peekable();
+    while let Some(current) = characters.next() {
+        match (quote, current) {
+            (Some(open), _) if current == open => quote = None,
+            (Some('"') | None, '\\') => {
+                if characters.next_if_eq(&'\n').is_none() {
+                    joined.push(current);
+                    joined.extend(characters.next());
+                }
+                continue;
+            }
+            (None, '\'' | '"') => quote = Some(current),
+            _ => {}
+        }
+        joined.push(current);
+    }
+    joined
 }
 
 /// Replace a review of the raw text, or a block that only says the raw text

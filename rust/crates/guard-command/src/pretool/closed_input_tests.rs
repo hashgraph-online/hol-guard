@@ -145,6 +145,10 @@ fn only_a_closed_standard_input_is_read_as_null() {
         ("ls 0\\\n<&-", "ls </dev/null"),
         ("ls 0\\\n0<&-", "ls </dev/null"),
         ("ls a\\\n<&-", "ls a </dev/null"),
+        ("ls <&-\\\n\\\n", "ls </dev/null"),
+        ("ls <\\\n&\\\n-", "ls </dev/null"),
+        ("ls 'a\\\nb' <&-", "ls 'a\\\nb' </dev/null"),
+        ("ls $(echo a) 0<&-", "ls $(echo a) </dev/null"),
     ] {
         assert_eq!(as_null_device(text).as_deref(), Some(read));
     }
@@ -160,6 +164,10 @@ fn only_a_closed_standard_input_is_read_as_null() {
         "ls a\\ \\\n0<&-",
         "ls 3\\\n<&-",
         "ls 10\\\n<&-",
+        "ls a\\\n0\\\n<&-",
+        "ls 1\\\n0\\\n<&-",
+        "ls $(echo a)0<&-",
+        "bash <\\\n<E <&-\nls\nE",
         "ls web0\\\n<&-",
         r"ls a\ 0>&-",
         "ls <&-3",

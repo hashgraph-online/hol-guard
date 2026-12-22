@@ -264,31 +264,37 @@ impl StructuredMatcher {
                     if !config.forbidden_flags.is_disjoint(&flags) {
                         continue;
                     }
-                    let mut settings = BTreeMap::new();
-                    for value in option_values(
-                        &segment.arguments[..region_end],
-                        &config.option_names,
-                        &config.ordered_options,
-                        &config.all_value_options,
-                    ) {
-                        let (key, value) = split_option_setting(value)?;
-                        if !key.is_empty() {
-                            // SSH-style settings use the first occurrence.
-                            settings.entry(key).or_insert(value);
+                    // Clients and versions disagree on which options take a
+                    // value (`scp -B` takes none, `sftp -B` does), so the word
+                    // after one may be its value or a setting. Either reading
+                    // that sets a listed key matches.
+                    let mut matched = false;
+                    for skip_other_values in [true, false] {
+                        let mut settings = BTreeMap::new();
+                        for value in option_values(
+                            &segment.arguments[..region_end],
+                            &config.option_names,
+                            &config.ordered_options,
+                            &config.all_value_options,
+                            skip_other_values,
+                        ) {
+                            let (key, value) = split_option_setting(value)?;
+                            if !key.is_empty() {
+                                // SSH-style settings use the first occurrence.
+                                settings.entry(key).or_insert(value);
+                            }
                         }
+                        matched |= config
+                            .required_key_values
+                            .iter()
+                            .all(|(key, value)| settings.get(key) == Some(value))
+                            && config.value_keys.iter().any(|key| {
+                                settings
+                                    .get(key)
+                                    .is_some_and(|value| !config.ignored_values.contains(value))
+                            });
                     }
-                    if config
-                        .required_key_values
-                        .iter()
-                        .any(|(key, value)| settings.get(key) != Some(value))
-                    {
-                        continue;
-                    }
-                    config.value_keys.iter().any(|key| {
-                        settings
-                            .get(key)
-                            .is_some_and(|value| !config.ignored_values.contains(value))
-                    })
+                    matched
                 }
                 Self::EnvironmentName(config) => {
                     if !segment_matches_executable(segment, &config.executables)? {

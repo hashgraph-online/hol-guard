@@ -5485,6 +5485,19 @@
       ],
       "id": "ssh_exec_proxy_after_tag_flag",
       "rule_id": "command.remote.ssh.configured-execution"
+    },
+    {
+      "command": "ssh -i -oStrictHostKeyChecking=yes -oStrictHostKeyChecking=no web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_hostkey_after_identity_spelled_as_setting",
+      "rule_id": "command.remote.ssh.host-key-bypass"
     }
   ],
   "schema": "guard.command-extension-fixtures.v1"
