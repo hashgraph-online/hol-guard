@@ -1140,6 +1140,7 @@
       "src/pretool/workspace_contained_entry_harm_paths.rs",
       "src/pretool/workspace_contained_entry_harm_programs.rs",
       "src/pretool/workspace_contained_entry_harm_variables.rs",
+      "src/pretool/workspace_contained_entry_launch_folder.rs",
       "src/pretool/workspace_contained_entry_made_links.rs",
       "src/pretool/workspace_contained_entry_protected.rs",
       "src/pretool/workspace_contained_entry_remote.rs",

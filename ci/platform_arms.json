@@ -235,6 +235,14 @@
    "body": "3d7cdeb77563"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "Windows has no workspace sandbox to root in a neighbouring repository, so no root is named and the plan stays as it was. The Windows compile and its wrapper plan tests cover the unchanged answer.",
+   "file": "rust/crates/guard-command/src/pretool/contained_wrapper_plan.rs",
+   "item": "fn led_root -- cfg! expression",
+   "cfg": "unix",
+   "body": "94362e039608"
+  },
+  {
    "verdict": "windows-equivalent",
    "note": "The list of extensions Windows runs a file by, shared by every route that asks the question. Data, not a branch: a fixed list rather than the caller's `PATHEXT`, which the agent's environment controls.",
    "file": "rust/crates/guard-command/src/pretool/curl_output_targets.rs",
@@ -913,6 +921,14 @@
    "item": "fn admit -- cfg! expression",
    "cfg": "unix",
    "body": "3ea9066e2973"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Contained entry is not on for any Windows pair, so the command is judged from the session's own workspace as before. Off Unix the function returns its input unchanged and is proven by the Windows compile.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_entry_launch_folder.rs",
+   "item": "pub(super) fn launch_folder(_: &Call<'_>, _: Option<&str>, workspace: PathBuf) -> Option<PathBuf>",
+   "cfg": "not(unix)",
+   "body": "b189a7aa640d"
   },
   {
    "verdict": "windows-unsupported",
