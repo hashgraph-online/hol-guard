@@ -93,6 +93,8 @@ mod dotted_env_member;
 mod git_format_value;
 mod glob_brace_alternatives;
 mod readonly_sink_shape;
+#[cfg(target_os = "linux")]
+mod venv_links;
 pub mod windows_workspace;
 pub use contained_wrapper_plan::{
     contained_wrapper_plan, ContainedOutput, ContainedWorktreeAdd, ContainedWrapperCore,
@@ -142,11 +144,16 @@ mod which_on_path;
 mod windows_escaped_paths;
 mod workspace_contained;
 #[cfg(unix)]
+pub use contained_exact_shape::runs_only_with_contained_entry;
+#[cfg(unix)]
 pub(crate) use contained_exact_shape::{
     exact_shape as workspace_exact_shape, runs_whole as workspace_runs_whole,
 };
 #[cfg(unix)]
 pub(crate) use workspace_contained::entry::raw_shape as workspace_entry_shape;
+pub(crate) use workspace_contained::scratch::{
+    granted as workspace_scratch_granted, root as workspace_scratch_root,
+};
 pub(crate) use workspace_contained::with_session_home as workspace_session_home;
 #[cfg(unix)]
 pub(crate) use workspace_contained::Shape;
@@ -154,6 +161,7 @@ pub(crate) use workspace_contained::Shape;
 pub(crate) use workspace_contained::PROFILE as WORKSPACE_PROFILE;
 pub(crate) use workspace_contained::{command_shape, init_arguments};
 pub(crate) mod directory_targets;
+pub(crate) mod post_merge_hook;
 pub(crate) mod workspace_git_config;
 pub(crate) mod workspace_git_environment;
 pub(crate) use directory_targets::safe_directory_target;
@@ -188,6 +196,7 @@ pub(crate) mod git_conditional_include;
 mod git_config;
 pub(crate) mod git_config_reads;
 mod git_config_trust;
+mod git_data_moves;
 mod git_excludes_file;
 pub(crate) mod git_grep;
 pub(crate) mod git_hash_object;
@@ -240,6 +249,7 @@ mod go_toolchain;
 mod guard_catalog_names;
 mod guard_diagnostics;
 mod guard_home_option;
+mod guard_launcher_name;
 pub use guard_home_option::{guard_approval_inspection_command, guard_safety_guide_read_command};
 mod guard_names;
 mod guard_surface_writes;
@@ -1301,13 +1311,24 @@ pub fn evaluate_pre_tool_in(
     // spells that, and every rule that needs one of those proofs keeps its
     // review.
     let unknown = guard_contracts::GuardExecutionEnvironmentV1::unavailable();
-    evaluate_pre_tool_with_execution_context(
+    let decision = evaluate_pre_tool_with_execution_context(
         request,
         home_dir,
         cwd,
         None,
         Some(execution_environment.unwrap_or(&unknown)),
-    )
+    )?;
+    #[cfg(target_os = "linux")]
+    let decision = venv_links::reviewed_if_unreadable(
+        decision,
+        &request.command,
+        PathContext {
+            home_dir,
+            cwd,
+            ..PathContext::default()
+        },
+    );
+    Ok(decision)
 }
 
 pub(super) fn evaluate_pre_tool_with_context(

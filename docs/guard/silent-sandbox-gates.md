@@ -7,9 +7,9 @@ Protected mode does today.
 
 | Gate | What it controls | Where the state lives | Who changes it | Today |
 | --- | --- | --- | --- | --- |
-| Contained entry | A command Guard cannot prove harmless runs in the workspace sandbox as issued instead of becoming a review | `contained-entry-v1.json` in the Guard home, per harness | the user: `hol-guard sandbox entry on\|off\|status --harness NAME` | off for every harness |
-| Contained entry by default | Contained entry is on for a pair unless the user declines (rung 3) | `DEFAULT_ON_PAIRS` in `contained_entry.rs` | a release that carries the rung 3 evidence | empty |
-| Egress broker | A contained run reaches the network only through the broker | `egress-broker-v1.json` in the Guard home, per harness | the user, by editing the file; no command writes it yet | off for every harness |
+| Contained entry | A command Guard cannot prove harmless runs in the workspace sandbox as issued instead of becoming a review | `contained-entry-v1.json` in the Guard home, per harness | the user: `hol-guard sandbox entry on\|off\|status --harness NAME` | the default below, until you choose |
+| Contained entry by default | Contained entry is on for a pair unless the user declines (rung 3) | `DEFAULT_ON_PAIRS` in `contained_entry.rs` | a release that carries the rung 3 evidence | Claude Code, Codex and Oh My Pi on macOS |
+| Egress broker | A contained run reaches the network only through the broker | `egress-broker-v1.json` in the Guard home, per harness | the user: `hol-guard sandbox on\|off`, or by editing the file | off for every harness |
 | Package verdicts | Package downloads from a pinned registry are checked against lockfiles and the verdict cache | the `package_verdicts` field of the broker gate | the user, with the broker gate | off |
 | Unattended host | No person answers reviews, so a held effect releases only by a saved answer or a mission grant | the `unattended` field of the broker gate | the user, on a CI host | off |
 | Enforced label | `hol-guard sandbox mode` prints `enforced` for a pair (rung 4) | `ENFORCED_PAIRS` in `enforcement_mode.rs` | a release that carries the rung 4 evidence | empty |

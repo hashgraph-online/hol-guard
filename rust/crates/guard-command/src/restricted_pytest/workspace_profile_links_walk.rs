@@ -1,7 +1,7 @@
 //! The directory walk the hard-link search reads the workspace with, and what
 //! it does when another process changes the tree under it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use super::{Bounds, LINKED_PROTECTED_REASON_CODE, LINK_CHECK_BUDGET_REASON_CODE};
@@ -153,4 +153,25 @@ pub(super) fn budget() -> RestrictedPytestError {
         "HOL Guard did not run this command in its workspace sandbox: the workspace is too large \
          to check its protected files for hard links.",
     )
+}
+
+/// The nested repository a `HEAD` or a `.git` pointer marks. On a disk that
+/// ignores case Git takes either name in any case.
+pub(super) fn nested_repository(path: &Path, relative: &str) -> Option<PathBuf> {
+    let named = |suffix: &str| {
+        relative
+            .len()
+            .checked_sub(suffix.len())
+            .and_then(|start| relative.get(start..))
+            .is_some_and(|end| end.eq_ignore_ascii_case(suffix))
+    };
+    let repository = if named("/.git/HEAD") {
+        path.parent()?.parent()?
+    } else if named("/.git") {
+        path.parent()?
+    } else {
+        return None;
+    };
+    let exact = relative.ends_with("/.git/HEAD") || relative.ends_with("/.git");
+    (exact || repository.join(".git").exists()).then(|| repository.to_path_buf())
 }
