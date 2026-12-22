@@ -76,7 +76,7 @@ use super::{code_line_views, Language};
 use literals::{format_template, literal_value, spec_fill};
 use paths::{
     backslashes, imports_beyond_text, literal_reaches, names_a_path_call, path_call_before,
-    root_alone, stripped_off, text_use,
+    root_alone, stripped_dots, text_use,
 };
 use shell::git_config_list_writes;
 use signals::signals_processes;
@@ -147,7 +147,7 @@ const FIELD_READINGS: usize = 256;
 /// constant, or an unknown word), every string constant inside it, and each
 /// constant padded on either side with every fill character the field's
 /// format spec may name. An unknown word is never padded: it can already be
-/// any path, and `{name:{width}}` must not read as one. The characters
+/// any path, and `{name:{width}}` must not read as one. The dots
 /// `name.lstrip('.')` takes off are no value of the field.
 fn field_values(field: &str, reaches: &mut bool) -> Vec<String> {
     let mut nested = false;
@@ -155,8 +155,10 @@ fn field_values(field: &str, reaches: &mut bool) -> Vec<String> {
     *reaches |= nested || names_outside_path(field, true);
     let mut known: Vec<String> = constants
         .into_iter()
-        .filter(|constant| !stripped_off(&field[..constant.start]))
-        .filter_map(|constant| constant.value)
+        .filter_map(|constant| {
+            let value = constant.value?;
+            (!stripped_dots(&field[..constant.start], &value)).then_some(value)
+        })
         .collect();
     let padded: Vec<String> = spec_fill(field)
         .into_iter()

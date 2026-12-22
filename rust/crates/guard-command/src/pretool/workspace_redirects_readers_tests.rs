@@ -97,7 +97,8 @@ fn readers_after_the_program_are_taken() {
         "python3 -\nrg -n 'issue #12' pkg/a.py",
         "python3 -\ngit show HEAD#'x'",
         "test -f pkg/a.py && python3 -",
-        "[ -d pkg ] && python3 -\ntest -s out.txt",
+        "[ -d pkg ] && python3 -",
+        "python3 -\ntest -s out.txt",
         "PYTHONPATH=src python3 -\ngit diff --check",
         "ls pkg && PYTHONPATH=. python -O -",
     ] {
@@ -141,6 +142,7 @@ fn a_tail_that_runs_git_writes_or_starts_programs_keeps_the_chain_bar() {
         "python3 -\nfd .",
         "python3 -\ncurl -s example.com",
         "python3 - & ls",
+        "ls; python3 -; ls",
         "ls; python3 -; rm -rf pkg",
         "git add -A; python3 -; ls",
         "ls; python3 -; ls; python3 -",

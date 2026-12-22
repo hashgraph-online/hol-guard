@@ -1,13 +1,12 @@
-//! The readers a command runs around the Python program it feeds on standard
-//! input: a lead before it, a tail after it, or both, as in `git status
-//! --short && python3 - <<'EOF' … EOF` followed by `git diff --check`. Each
-//! side meets the bar it meets alone (the parent module), and the two do not
-//! touch each other, so both together ask nothing new of the program.
+//! The readers a command runs beside the Python program it feeds on standard
+//! input: a lead before it, as in `git status --short && python3 - <<'EOF'`,
+//! or a tail after it, as in `git diff --check` below the heredoc. Readers on
+//! both sides of one program keep their review.
 
 use super::{plain_commands, reader, runs_configured_ripgrep, trailing_reader};
 
-/// The readers `projected` runs around the program, with the separators that
-/// join them to it. Either side may be empty, not both.
+/// The readers `projected` runs beside the program, with the separators that
+/// join them to it. Exactly one side is empty.
 pub(super) struct Readers<'a> {
     lead: &'a str,
     tail: &'a str,
@@ -24,15 +23,16 @@ fn fed_python(command: &str) -> bool {
 
 impl<'a> Readers<'a> {
     /// The readers of `projected`, when it is one program fed to Python
-    /// standing next to plain readers and nothing else. No pipe may feed the
-    /// program, whose standard input is the heredoc.
+    /// with plain readers before it or after it and nothing else. No pipe may
+    /// feed the program, whose standard input is the heredoc.
     pub(super) fn of(projected: &'a str) -> Option<Self> {
         let commands = plain_commands(projected)?;
         let at = commands
             .iter()
             .position(|(start, end, piped)| !piped && fed_python(&projected[*start..*end]))?;
         let (start, end, _) = commands[at];
-        let plain = commands.len() > 1
+        let one_side = (at == 0) != (at + 1 == commands.len());
+        let plain = one_side
             && commands[..at]
                 .iter()
                 .all(|(start, end, _)| reader(&projected[*start..*end]))
@@ -52,7 +52,7 @@ impl<'a> Readers<'a> {
         })
     }
 
-    /// The program of `command` without the readers around it. `None` when
+    /// The program of `command` without the readers beside it. `None` when
     /// they are not at its ends, as when the tail shares the heredoc's line.
     pub(super) fn program<'c>(&self, command: &'c str) -> Option<&'c str> {
         self.after_lead(command)?

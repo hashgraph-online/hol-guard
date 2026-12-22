@@ -43,8 +43,8 @@
 //! nothing they print reaches a file. They may also be piped from the
 //! program on the heredoc's own first line (`python3 - <<'EOF' 2>&1 | grep
 //! -v Warning`), where the shell runs them beside it just the same. The
-//! whole command still runs in the workspace sandbox. Readers may stand on both
-//! sides of one program at once (`readers_text`).
+//! whole command still runs in the workspace sandbox. Readers on both sides of
+//! one program keep their review (`readers_text`).
 
 use serde_json::Value;
 
@@ -164,7 +164,7 @@ fn shell_words(segment: &str) -> Vec<String> {
 const PRINTERS: &[&str] = &["echo", "printf"];
 
 /// Whether `projected` is Python fed on standard input standing next to
-/// plain readers, before it, after it or both.
+/// plain readers, before it or after it.
 pub(super) fn python_beside_readers(projected: &str) -> bool {
     Readers::of(projected).is_some()
 }

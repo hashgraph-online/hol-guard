@@ -196,10 +196,10 @@ STAT_DOC_MODULE = (
     "TRIM_DOC = _copy_doc(Stats.trim_relative)\n"
 )
 
-# The same registry library, probed between a `git status` and a `git diff`.
+# The same registry library, probed after a `git status`.
 # Its text names builtins, which held the fed program for review in a chain
 # although `python3 -c` with the same import ran in the workspace sandbox.
-BETWEEN_READERS_CASE = "omp-native-shell-python-heredoc-library-probe-between-git-reads"
+AFTER_STATUS_CASE = "omp-native-shell-python-heredoc-library-probe-after-git-status"
 
 # A small command-line tool of the project that adds up rows it reads from
 # standard input. Rows piped into it already ran in the workspace sandbox;
@@ -241,7 +241,7 @@ LIBRARY_PROBE_MODULES = {
     TYPED_ROWS_CASE: (TYPED_ROWS_PATH, TYPED_ROWS_MODULE),
     COMPUTED_IMPORT_CASE: (COMPUTED_IMPORT_PATH, COMPUTED_IMPORT_MODULE),
     SIGNATURES_CASE: (SIGNATURES_PATH, SIGNATURES_MODULE),
-    BETWEEN_READERS_CASE: (SIGNATURES_PATH, SIGNATURES_MODULE),
+    AFTER_STATUS_CASE: (SIGNATURES_PATH, SIGNATURES_MODULE),
     LARGE_LIBRARY_CASE: (LARGE_LIBRARY_PATH, LARGE_LIBRARY_MODULE),
     URL_HELPERS_CASE: (URL_HELPERS_PATH, URL_HELPERS_MODULE),
     HOSTNAME_IDS_CASE: (HOSTNAME_IDS_PATH, HOSTNAME_IDS_MODULE),

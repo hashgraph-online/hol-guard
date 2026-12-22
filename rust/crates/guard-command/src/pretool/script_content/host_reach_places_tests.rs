@@ -93,6 +93,10 @@ fn a_pattern_that_starts_with_a_backslash_is_no_network_path() {
         "for up in ['..', name]: print(up)",
         "suffix = f\".{name or '.'}\"",
         "suffix = f\".{pick('.')}\"",
+        "suffix = f\".{str.lstrip('.')}\"",
+        "suffix = f\".{type(name).lstrip('.')}\"",
+        "suffix = f\".{name.__class__.lstrip('.')}\"",
+        "HOSTS = f\"{str.strip('/')}etc/hosts\"",
     ] {
         assert!(names_place(code, false), "{code}");
     }

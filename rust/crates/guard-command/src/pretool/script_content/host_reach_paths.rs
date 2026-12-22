@@ -176,12 +176,24 @@ pub(super) fn path_call_before(before: &str) -> bool {
         .is_some_and(|(receiver, name)| PATH_CALLS.contains(&name) && !string_receiver(receiver))
 }
 
-/// Whether the text before a literal ends in a call that takes the literal's
-/// characters off the ends of a string, as in `name.lstrip(`.
-pub(super) fn stripped_off(before: &str) -> bool {
-    call_before(before).is_some_and(|(receiver, name)| {
-        receiver.ends_with('.') && matches!(name, "strip" | "lstrip" | "rstrip")
-    })
+/// Whether the string `value` after `before` is dots that a call takes off the
+/// ends of a named string, as in `name.lstrip('.')`. `str.lstrip('.')` gives
+/// the dots back instead, and `str.strip('/')` the root.
+pub(super) fn stripped_dots(before: &str, value: &str) -> bool {
+    !value.is_empty()
+        && value.bytes().all(|byte| byte == b'.')
+        && call_before(before).is_some_and(|(receiver, name)| {
+            matches!(name, "strip" | "lstrip" | "rstrip")
+                && receiver.strip_suffix('.').is_some_and(|named| {
+                    let start = named
+                        .rfind(|c: char| !(c.is_alphanumeric() || c == '_'))
+                        .map_or(0, |at| at + 1);
+                    !matches!(
+                        &named[start..],
+                        "" | "str" | "bytes" | "bytearray" | "__class__"
+                    )
+                })
+        })
 }
 
 /// Names that look a function up at run time, so any path function could

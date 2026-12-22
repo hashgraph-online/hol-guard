@@ -352,10 +352,10 @@ fn a_fed_program_importing_a_library_that_mentions_dynamic_code_is_contained() {
         "PYTHONPATH=src python3 - <<'EOF'\nimport lib\nprint(lib.WORD)\nEOF",
         "PYTHONPATH=src python3 -O - <<'EOF'\nimport lib\nprint(lib.WORD)\nEOF",
         "PYTHONPATH=src python3 - <<'EOF'\nimport lib\nprint(lib.WORD)\nEOF\ngit diff --check",
-        "git status --short && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF\ngit diff --check",
+        "git status --short && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF",
         "test -f src/lib/__init__.py && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF",
         "ls && python3 - <<'EOF'\nimport lazy\nprint(lazy.load)\nEOF",
-        "git diff --check && python3 - <<'EOF'\nimport lazy\nEOF\ngit status --short",
+        "python3 - <<'EOF'\nimport lazy\nEOF\ngit status --short",
     ] {
         let (action, reason) = outcome(&root, command);
         assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
@@ -369,12 +369,14 @@ fn a_fed_program_that_reaches_the_host_keeps_its_review_beside_readers() {
     for command in [
         "PYTHONPATH=src python3 - <<'EOF'\nimport watch\nEOF",
         "PYTHONPATH=src python3 - <<'EOF'\nimport watch\nEOF\ngit diff --check",
-        "git status --short && PYTHONPATH=src python3 - <<'EOF'\nimport probe\nEOF\nls src",
+        "git status --short && PYTHONPATH=src python3 - <<'EOF'\nimport probe\nEOF",
         "PYTHONPATH=src python3 - <<'EOF'\nimport lib\nexec(open('x.txt').read())\nEOF",
-        "ls src && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF\ngit push",
+        "PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF\ngit push",
+        // Readers on both sides of the program keep their review.
+        "git status --short && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF\ngit diff --check",
         "ls && python3 - <<'EOF'\nimport importlib\nimportlib.import_module(input())\nEOF",
-        "ls && python3 - <<'EOF'\nimport lazy\nEOF\nbash run.sh",
-        "ls src > src/lib/new.py && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF\nls src",
+        "python3 - <<'EOF'\nimport lazy\nEOF\nbash run.sh",
+        "ls src > src/lib/new.py && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF",
         "PYTHONPATH=/opt/lib python3 - <<'EOF'\nimport lib\nEOF\nls src",
     ] {
         let (action, reason) = outcome(&root, command);

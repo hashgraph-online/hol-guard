@@ -1965,9 +1965,9 @@
     "expectation": "allow",
     "sha256": "a9d1a4e8dcf3a83c32a7d8ba6cafed85c4b97ff33495f187408f8a30d6a2d67c"
    },
-   "omp-native-shell-python-heredoc-library-probe-between-git-reads": {
+   "omp-native-shell-python-heredoc-library-probe-after-git-status": {
     "expectation": "allow",
-    "sha256": "c3776725625a56e6daa37fe1cd30504d7ab7ee763c0348886ad571c5f50ba3f2"
+    "sha256": "2d141ff0091166971f1472004883eeb0992c41a0ff20ea500395f1226ddd51df"
    },
    "omp-native-shell-python-heredoc-imports-a-library-that-names-builtins": {
     "expectation": "allow",
