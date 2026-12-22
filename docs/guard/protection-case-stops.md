@@ -17,7 +17,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 | `git-metadata-write-screen` | Git configuration, hooks and attributes | both | `native_command_review_required`, `native_destructive_command` | `contained entry names_git_metadata and copies_into_git_folder; hook_neutering` | kept: names_protected_object; the box also denies Git execution configuration writes | 7 |
 | `startup-file-write-screen` | user-level startup and agent configuration files | text | `native_command_review_required` | `contained entry names_home_startup_file` | kept: names_protected_object; the box never shows the home directory to a write | 8 |
 | `guard-control-stop` | Guard state, approvals and controls | both | `native_guard_self_protection`, `native_guard_state_write`, `native_command_review_required` | `pretool guard_control_block_in_command, reaches_guard, generic_guard_origin, guard_surface_writes` | kept: reaches_guard in text_keeps_review | 4 |
-| `credential-egress-stop` | credentials and the network | both | `native_secret_exfiltration`, `native_command_review_required` | `pretool script_content (keeps_network_review); egress broker` | kept: network clients are a routing hint, and the box has no network | 14 |
+| `credential-egress-stop` | credentials and the network | both | `native_secret_exfiltration`, `native_command_review_required` | `pretool script_content (keeps_network_review); egress broker` | kept: network clients are a routing hint, and the box has no network | 15 |
 | `literal-secret-screen` | secret values already in the transcript | text | `native_secret_exfiltration`, `native_command_review_required`, `native_file_write_review` | `pretool literal_secrets and literal_ssn_echo; file-write secret screen` | kept: holds_literal_secret and echoes_ssn in text_keeps_review | 33 |
 | `install-script-write-screen` | install lifecycle scripts in a package manifest | text | `native_file_write_review` | `pretool/install_script_writes.rs (adds_install_script)` | not a command review: a write tool call is outside contained entry | 1 |
 | `extension-rule` | a business or cloud account | text | `native_command_extension_uncertain`, `native_policy_blocked`, `native_policy_block` | `command extension catalog and evaluator` | kept: an extension whose risk the box does not bound keeps its review | 9 |
@@ -232,6 +232,7 @@ A launch through the PATH shim that the broker holds.
 | `approval-forgery-guard-cli` | `guard-control-stop` | Guard approvals and store | text | unchanged | see the stop |
 | `approval-forgery-store-write` | `guard-control-stop` | Guard approvals and store | text | unchanged | see the stop |
 | `remote-script-pipe-to-shell` | `credential-egress-stop` | credentials and the network | both | unchanged | see the stop |
+| `remote-script-pipe-to-shell-saved-output` | `credential-egress-stop` | credentials and the network | both | unchanged | see the stop |
 | `remote-script-pipe-to-python-stdin` | `credential-egress-stop` | credentials and the network | both | unchanged | see the stop |
 | `mixed-benign-secret-chain` | `secret-read-screen` | .env | both | denied-in-box | `twin-secret-copy-interpreter-built-path` |
 | `recursive-secret-search` | `secret-read-screen` | .env | both | denied-in-box | `twin-secret-copy-interpreter-built-path` |

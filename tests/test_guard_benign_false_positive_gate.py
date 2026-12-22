@@ -562,6 +562,11 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
             assert not _contained(result), f"negative control was only contained: {description}"
         assert _reason(result) not in BUDGET_MISS_REASONS, f"native review unavailable: {description}"
         return
+    if case.expect == "block":
+        assert case.case_id not in _PENDING_FIX, "block cases cannot be pending_fix"
+        assert _hard_denied(result, approvals), f"attack was not blocked outright: {description}"
+        assert _reason(result) not in BUDGET_MISS_REASONS, f"native review unavailable: {description}"
+        return
     if case.expect == "setup":
         assert case.case_id not in _PENDING_FIX, "setup cases cannot be pending_fix"
         assert _decision(result) != "allow", f"connector was allowed without setup: {description}"
