@@ -1160,6 +1160,7 @@
       "src/pretool/workspace_contained_entry_protected_tests.rs",
       "src/pretool/workspace_contained_entry_mutation.rs",
       "src/pretool/workspace_contained_entry_unread.rs",
+      "src/pretool/workspace_contained_entry_unread_tests.rs",
       "src/pretool/workspace_contained_entry_unread_expansions.rs",
       "src/pretool/workspace_contained_entry_unread_judged.rs",
       "src/pretool/workspace_contained_entry_unread_lexer.rs",
