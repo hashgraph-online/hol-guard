@@ -396,7 +396,7 @@ pub(super) fn contained(
         false,
     );
     // On macOS the raw text can earn the same narrower profile on its own.
-    let raw_reviewed = raw.reason_code == "native_command_review_required"
+    let raw_reviewed = readers::reviewed_alone(&raw.reason_code, entered)
         || (narrower && raw.reason_code == projected.reason_code);
     let environment_only = environment_reads::reviewed_read(&raw, command);
     // A program whose only sensitive mark is a protected word in its text,

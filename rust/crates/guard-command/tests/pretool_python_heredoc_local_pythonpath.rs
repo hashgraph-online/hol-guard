@@ -51,6 +51,12 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
     )
     .unwrap();
     std::fs::write(project.join("src/watch.py"), "import psutil\n").unwrap();
+    // A library that loads a module by a name it is given, as registries do.
+    std::fs::write(
+        project.join("lazy.py"),
+        "from importlib import import_module\ndef load(name):\n    return import_module(name)\n",
+    )
+    .unwrap();
     std::fs::write(project.join("vendor.zip"), b"PK\x05\x06").unwrap();
     fixture::git(&root, &project, &["init", "--quiet", "-b", "main"]);
     let root = fixture::canonical_spelling(&root);
@@ -303,6 +309,8 @@ fn a_fed_program_importing_a_library_that_mentions_dynamic_code_is_contained() {
         "PYTHONPATH=src python3 - <<'EOF'\nimport lib\nprint(lib.WORD)\nEOF\ngit diff --check",
         "git status --short && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF\ngit diff --check",
         "test -f src/lib/__init__.py && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF",
+        "ls && python3 - <<'EOF'\nimport lazy\nprint(lazy.load)\nEOF",
+        "git diff --check && python3 - <<'EOF'\nimport lazy\nEOF\ngit status --short",
     ] {
         let (action, reason) = outcome(&root, command);
         assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
@@ -319,6 +327,8 @@ fn a_fed_program_that_reaches_the_host_keeps_its_review_beside_readers() {
         "git status --short && PYTHONPATH=src python3 - <<'EOF'\nimport probe\nEOF\nls src",
         "PYTHONPATH=src python3 - <<'EOF'\nimport lib\nexec(open('x.txt').read())\nEOF",
         "ls src && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF\ngit push",
+        "ls && python3 - <<'EOF'\nimport importlib\nimportlib.import_module(input())\nEOF",
+        "ls && python3 - <<'EOF'\nimport lazy\nEOF\nbash run.sh",
         "ls src > src/lib/new.py && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF\nls src",
         "PYTHONPATH=/opt/lib python3 - <<'EOF'\nimport lib\nEOF\nls src",
     ] {

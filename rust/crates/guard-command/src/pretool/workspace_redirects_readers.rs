@@ -357,6 +357,16 @@ fn quote_spans_whitespace(segment: &str) -> bool {
     quote.is_some()
 }
 
+/// Whether `reason` is what a program that needs its review earns from
+/// [`reviewed_payload`]. A program judged without the readers around it can
+/// also earn the read-only evaluation sandbox, which it gets when only a local
+/// library it imports loads code under a computed name. `text_needs_withheld`
+/// already kept the review of a program that does so in its own text.
+pub(super) fn reviewed_alone(reason: &str, entered: bool) -> bool {
+    reason == "native_command_review_required"
+        || (entered && reason == "native_python_eval_readonly_containment_required")
+}
+
 /// The payload the raw text is reviewed from. Once the readers are proved
 /// plain, the raw text is the program after them, which earns the review the
 /// same program earns alone. Anything else is reviewed as the `cd` route
