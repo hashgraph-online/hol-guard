@@ -7910,6 +7910,10 @@
    "contained-entry-husky-merge-and-commit-quiet": {
     "expectation": "allow",
     "sha256": "5dfee79947efe7a2c5db323cd07b069f565becaecb2f5fbef69cd44468922f74"
+   },
+   "omp-native-runs-home-skill-helpers": {
+    "expectation": "allow",
+    "sha256": "a90bd82254c796ada0f2bab326c2a1b29d7712c2676e91e9467c8fa41bf93737"
    }
   },
   "browser.json": {

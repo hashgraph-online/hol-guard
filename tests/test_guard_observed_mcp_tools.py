@@ -187,7 +187,7 @@ def test_discovery_preserves_choices_and_never_approves_new_tools(
     assert store.read_local_cli_command_states(tool.identity.cli_id)[observed_command_id(tool)] == "allow"
     assert store.read_observed_mcp_tool_actions() == {"codex:" + tool.qualified_name: "allow"}
     assert store.read_local_cli_revision() == 1
-    from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_artifact
+    from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_artifact
 
     from .mcp_extension_driver import matching_local_mcp_grant
 

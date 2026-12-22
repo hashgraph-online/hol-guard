@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import io
 import json
 from dataclasses import dataclass
@@ -57,8 +58,22 @@ def test_cli_missing_worker_withholds_with_an_earlier_resident(monkeypatch: pyte
     }
 
 
+def test_legacy_destination_check_expires_while_rendering(monkeypatch: pytest.MonkeyPatch) -> None:
+    def late(**kwargs: object) -> dict[str, object]:
+        assert kwargs["missing_worker"] is False
+        return {"decision": "allow", "receipt": "late"}
+
+    monkeypatch.setattr(authority, "availability_harness_response", late)
+    response = authority._unavailable_cli_response(
+        "omp", "PostToolUse", "native_hook_worker_exception", destination_checked=True, deadline=0.0
+    )
+    mediation = response["structured_content_mediation"]
+    assert isinstance(mediation, dict) and mediation["action"] == "withhold"
+    assert "receipt" not in response
+
+
 @dataclass
-class _Args:
+class _Args(argparse.Namespace):
     harness: str
     json: bool = True
 
@@ -118,7 +133,7 @@ def _emit_unavailable(
     )
     output = io.StringIO()
     rc = authority.route_native_hook(
-        _Args(harness=harness),  # type: ignore[arg-type]
+        _Args(harness=harness),
         context=context,
         payload={"hook_event_name": event_name},
         runtime_workspace=context.workspace_dir,
@@ -155,7 +170,8 @@ def test_cli_native_unavailable_withholds_managed_posttool_destination(
         "reason_code": "structured_native_edge_unavailable",
     }
     assert "receipt" not in response
-    assert "native_decision_id" not in response["structured_content_mediation"]
+    mediation = response["structured_content_mediation"]
+    assert isinstance(mediation, dict) and "native_decision_id" not in mediation
 
 
 @pytest.mark.parametrize("harness", ["pi", "omp"])
@@ -197,7 +213,7 @@ def test_cli_without_a_worker_withholds_posttool_destination(
         _ = authority.native_cli_hook_emit(harness, {}, event_name="PostToolUse", guard_home=context.guard_home)
     output = io.StringIO()
     rc = authority.route_native_hook(
-        _Args(harness=harness),  # type: ignore[arg-type]
+        _Args(harness=harness),
         context=context,
         payload={"hook_event_name": "PostToolUse"},
         runtime_workspace=context.workspace_dir,

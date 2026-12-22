@@ -169,6 +169,20 @@ fn review_query_from_input(
     resident_request_id: Option<&str>,
 ) -> Result<(ReviewRequestQueryV1, Option<BTreeMap<String, String>>), StoreError> {
     let input: ReviewRequestInput = serde_json::from_value(value).map_err(|_| INVALID)?;
+    // The hook sends raw facts, unlike a preassembled connector review.
+    // Check those facts before lookup. The Bash owner checks them together
+    // with its prepared reply below.
+    if input.bound_bash.is_none()
+        && !input.result.as_object().is_some_and(|result| {
+            crate::native_exact_action_op::policy_binding_holds(
+                &input.harness,
+                result,
+                input.native_receipt.as_ref().and_then(Value::as_object),
+            )
+        })
+    {
+        return Err(REFUSED);
+    }
     let request_id =
         if let Some(request_id) = input.request_id.filter(|request_id| !request_id.is_empty()) {
             request_id

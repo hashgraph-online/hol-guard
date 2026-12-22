@@ -18,6 +18,10 @@ pub(crate) const RELAY_COMMAND: &str = "mcp-relay";
 
 /// Capability string installers gate relay selection on.
 pub(crate) const RELAY_FEATURE: &str = "mcp-stdio-relay-v1";
+/// This relay never hands a session to the retired Python proxy.
+pub(crate) const NO_PYTHON_HANDOFF_FEATURE: &str = "mcp-stdio-relay-no-python-handoff-v1";
+/// Capabilities advertised together for the native-only MCP relay.
+pub(crate) const RELAY_FEATURES: [&str; 2] = [RELAY_FEATURE, NO_PYTHON_HANDOFF_FEATURE];
 
 /// Run the relay; returns the process exit status.
 pub(crate) fn run(python_argv: &[String]) -> i32 {
