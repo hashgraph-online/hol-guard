@@ -68,11 +68,17 @@ fn a_command_that_could_change_the_file_is_not_admitted() {
         format!("rm {shown}"),
         format!("sed -i s/a/b/ {shown}"),
         format!("sort -o {shown} notes.txt"),
-        format!("cat notes.txt > {shown}"),
         format!("chmod 600 {shown}"),
     ] {
         assert_eq!(grants(&command, &workspace), None, "{command}");
     }
+    // The shape reads a redirected command without its redirect, as for any
+    // target. It grants nothing, and the decision refuses the outside write.
+    let command = format!("cat notes.txt > {shown}");
+    assert_eq!(grants(&command, &workspace), Some(Vec::new()), "{command}");
+    assert!(crate::pretool::workspace_contained::redirect_leaves(
+        &command, &workspace
+    ));
 }
 
 #[test]
@@ -182,15 +188,33 @@ fn a_named_file_is_never_handed_to_a_program_to_run() {
     ] {
         assert_eq!(grants(&command, &workspace), None, "{command}");
     }
-    // `jq` reads its filter and its slurped input as data.
+    // The read proof refuses a filter file, so neither file is granted.
     let filter = scratch.file("filter.jq", ".name\n");
     let data = scratch.file("data.json", "{\"name\": \"x\"}\n");
-    let command = format!(
-        "jq -f {} --slurpfile extra {} . package.json",
-        filter.display(),
-        data.display()
-    );
-    let mut expected = vec![data, filter];
-    expected.sort();
-    assert_eq!(grants(&command, &workspace), Some(expected), "{command}");
+    let command = format!("jq -f {} {}", filter.display(), data.display());
+    assert_eq!(grants(&command, &workspace), None, "{command}");
+}
+
+#[test]
+fn a_form_the_read_proof_refuses_gets_no_grant() {
+    let scratch = Scratch::new();
+    let workspace = workspace(&scratch);
+    let data = scratch.file("data.json", "{\"name\": \"x\"}\n");
+    let shown = data.display();
+    for command in [
+        format!("tail -F {shown}"),
+        format!("tail -qF {shown}"),
+        format!("tail -f --retry {shown}"),
+        format!("tail -f -s 2 {shown}"),
+        format!("head -f {shown}"),
+        format!("jq -r '{{a: env}}' {shown}"),
+        format!("jq -r input_filename {shown}"),
+        format!("jq -r '@sh \"rm \\(.name)\"' {shown}"),
+        format!("jq -r '\"\\(input)\"' {shown}"),
+        format!("jq -r '\"\\($ENV.HOME)\"' {shown}"),
+    ] {
+        assert_eq!(grants(&command, &workspace), None, "{command}");
+    }
+    let command = format!("jq .name {shown}");
+    assert_eq!(grants(&command, &workspace), Some(vec![data]), "{command}");
 }

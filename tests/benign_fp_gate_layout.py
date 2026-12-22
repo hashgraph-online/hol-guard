@@ -54,13 +54,20 @@ from tests.benign_fp_gate_service_names import service_checkout_paths, service_t
 from tests.benign_fp_gate_stale_lockfile import stale_lockfile_app_path
 
 
-def _below_account_home(path: Path) -> str:
-    """``path`` relative to the home the password database names."""
+def account_home() -> Path:
+    """The home the password database names, or the process home without one."""
     try:
         import pwd
     except ImportError:
+        return Path.home()
+    return Path(os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir))
+
+
+def _below_account_home(path: Path) -> str:
+    """``path`` relative to the home the password database names."""
+    if os.name == "nt":
         return str(path)
-    return os.path.relpath(path, os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir))
+    return os.path.relpath(path, account_home())
 
 
 @dataclass(frozen=True)

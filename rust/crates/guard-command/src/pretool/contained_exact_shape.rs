@@ -92,6 +92,15 @@ fn reading_shape(text: &str, workspace: &Path, round: usize) -> Option<Shape> {
         {
             return Some(shape);
         }
+        // The parser reads `$HOME/x` but not the braced spelling of it.
+        if let Some(shape) = text
+            .contains("${HOME}/")
+            .then(|| text.replace("${HOME}/", "$HOME/"))
+            .and_then(|plain| reading_shape(&plain, workspace, round))
+            .filter(runs_whole)
+        {
+            return Some(shape);
+        }
         let direct = match chain_literals::substitute(text) {
             Some(substituted) => literal_shape(&substituted, workspace).filter(runs_whole),
             None => literal_shape(text, workspace),

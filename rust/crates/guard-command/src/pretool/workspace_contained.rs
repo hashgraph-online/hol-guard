@@ -78,10 +78,12 @@ mod named_reads {
     use std::borrow::Cow;
     use std::path::{Path, PathBuf};
     pub(super) const MAX_FILES: usize = 0;
-    pub(super) fn grantable(_: &str, _: &str, _: &Path) -> Option<PathBuf> {
-        None
-    }
-    pub(super) fn files(_: &CommandSegmentV1, _: &str, _: &Path) -> Vec<PathBuf> {
+    pub(super) fn granted(
+        _: &crate::CanonicalCommandV1,
+        _: &CommandSegmentV1,
+        _: &str,
+        _: &Path,
+    ) -> Vec<(String, PathBuf)> {
         Vec::new()
     }
     pub(super) fn respelled<'a>(
@@ -359,6 +361,13 @@ pub(crate) fn command_shape(
             workspace,
             &model.normalized_text,
         );
+        // One decision for the reach check and the grant. A command that
+        // launches an outside script is granted no named file.
+        let granted = if script.is_none() {
+            named_reads::granted(model, &spelled, name, workspace)
+        } else {
+            Vec::new()
+        };
         if (NETWORK_CLIENTS.contains(&name)
             && !(name == "rsync" && super::rsync_local::local_copy_segment(segment)))
             || reach::reaches_outside(
@@ -368,6 +377,7 @@ pub(crate) fn command_shape(
                 temp_fixed,
                 home_fixed,
                 accounted,
+                &granted,
                 below.get(index).copied().unwrap_or(0),
             )
             || (moves
@@ -377,7 +387,6 @@ pub(crate) fn command_shape(
         {
             return None;
         }
-        let has_script = script.is_some();
         if let Some((_, path)) = script {
             // One script only: a second grant would let the first read it.
             if read_files.first().is_some_and(|first| *first != path) {
@@ -387,9 +396,7 @@ pub(crate) fn command_shape(
                 read_files.push(path);
             }
         }
-        if !has_script {
-            named.extend(named_reads::files(&spelled, name, workspace));
-        }
+        named.extend(granted.into_iter().map(|(_, path)| path));
         if PRIVILEGE_DENY.contains(&name)
             && !(name == "chmod" && chmod::plain_mode(&segment.arguments))
             && !(name == "kill"

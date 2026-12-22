@@ -60,6 +60,7 @@ pub(super) fn reaches_outside(
     temp_fixed: bool,
     home_fixed: bool,
     granted_script: Option<&str>,
+    granted_reads: &[(String, PathBuf)],
     below: usize,
 ) -> bool {
     if GUARD_CLIS.contains(&name) || DATABASE_CLIENTS.contains(&name) {
@@ -108,7 +109,7 @@ pub(super) fn reaches_outside(
             _ => argument,
         };
         !system_reads::readable(name, value)
-            && super::named_reads::grantable(name, value, workspace).is_none()
+            && !granted_reads.iter().any(|(written, _)| written == value)
             && outside_from(value, name, workspace, below)
     })
 }

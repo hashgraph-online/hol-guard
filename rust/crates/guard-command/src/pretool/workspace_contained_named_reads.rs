@@ -5,9 +5,9 @@
 //! read-only, so the command runs contained instead of being reviewed for
 //! naming a path outside the workspace.
 //!
-//! The grant is narrow. Only the programs in [`READERS`] get it: each opens
-//! its operands to read and writes what it prints, so a command that would
-//! change or remove the file is never admitted by it. The operand must be an
+//! The grant is narrow. Only the programs in [`READERS`] get it, and only in a
+//! form the read proof accepts for a file inside a workspace, so a flag or a
+//! `jq` filter the proof refuses there gets no grant here. The operand must be an
 //! absolute path, spelled as the file really is, to one regular file the user
 //! owns, with one name, under the account home or a temporary directory. It
 //! passes the prompt-read screens (no hidden component, not Guard's home, no
@@ -18,7 +18,7 @@
 //! expand to a private home, so the launcher links each granted file there
 //! under the same relative path.
 
-use crate::CommandSegmentV1;
+use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::borrow::Cow;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -55,7 +55,7 @@ const MAX_BYTES: u64 = 512 * 1024;
 
 /// The canonical file the sandbox may read for `operand` of `program`, or
 /// `None`. A file inside the workspace is already readable and gets `None`.
-pub(super) fn grantable(program: &str, operand: &str, workspace: &Path) -> Option<PathBuf> {
+fn grantable(program: &str, operand: &str, workspace: &Path) -> Option<PathBuf> {
     if !READERS.contains(&program)
         || operand.contains(['$', '~', '`', '*', '?', '[', '{', '\\', '\n'])
     {
@@ -91,7 +91,14 @@ pub(super) fn grantable(program: &str, operand: &str, workspace: &Path) -> Optio
     }
     let read = guard_secure_fs::read_bounded(&canonical, MAX_BYTES as usize).ok()?;
     let text = std::str::from_utf8(&read.bytes).ok()?;
-    (!super::super::literal_secrets::holds_literal_secret(text)).then_some(canonical)
+    (!holds_key_header(text) && !super::super::literal_secrets::holds_literal_secret(text))
+        .then_some(canonical)
+}
+
+/// Whether any line opens a private key, however little of the key follows.
+fn holds_key_header(text: &str) -> bool {
+    text.lines()
+        .any(|line| line.contains("-----BEGIN ") && line.contains("PRIVATE KEY"))
 }
 
 /// `segment` with each home-relative operand that earns a grant written as
@@ -143,32 +150,62 @@ fn rebinds_home(command: &str) -> bool {
         .any(|(at, _)| !(command[..at].ends_with('$') || command[..at].ends_with("${")))
 }
 
-/// Whether an option hands the program another program to run.
-fn runs_a_program(program: &str, arguments: &[String]) -> bool {
-    program == "rg"
-        && arguments
-            .iter()
-            .any(|argument| argument.starts_with("--pre") || argument.starts_with("--hostname-bin"))
-}
-
-/// The files `segment` names that the sandbox may read, without repeats.
-pub(super) fn files(segment: &CommandSegmentV1, program: &str, workspace: &Path) -> Vec<PathBuf> {
-    let mut found: Vec<PathBuf> = Vec::new();
-    if runs_a_program(program, &segment.arguments) {
-        return found;
-    }
-    for argument in &segment.arguments {
-        let value = match argument.split_once('=') {
-            Some((option, value)) if option.starts_with('-') => value,
-            _ => argument,
-        };
-        if let Some(path) = grantable(program, value, workspace) {
-            if !found.contains(&path) {
-                found.push(path);
-            }
-        }
+/// The operands of `segment` the sandbox may read, each as written beside the
+/// file it names. All or nothing comes from the read proof: it judges the
+/// segment as if the files stood in the working directory, so whatever it
+/// refuses there (`tail -F`, a `jq` filter that reads the environment,
+/// `rg --pre`) is refused here too.
+pub(super) fn granted(
+    model: &CanonicalCommandV1,
+    segment: &CommandSegmentV1,
+    program: &str,
+    workspace: &Path,
+) -> Vec<(String, PathBuf)> {
+    let found: Vec<(String, PathBuf)> = segment
+        .arguments
+        .iter()
+        .filter_map(|argument| {
+            let value = match argument.split_once('=') {
+                Some((option, value)) if option.starts_with('-') => value,
+                _ => argument,
+            };
+            grantable(program, value, workspace).map(|path| (value.to_owned(), path))
+        })
+        .collect();
+    if found.is_empty() || !read_proof_accepts(model, segment, &found) {
+        return Vec::new();
     }
     found
+}
+
+fn read_proof_accepts(
+    model: &CanonicalCommandV1,
+    segment: &CommandSegmentV1,
+    found: &[(String, PathBuf)],
+) -> bool {
+    let Some(directory) = found[0].1.parent().and_then(Path::to_str) else {
+        return false;
+    };
+    let mut local = segment.clone();
+    for (written, path) in found {
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            return false;
+        };
+        local.text = local.text.replace(written.as_str(), name);
+        for argument in &mut local.arguments {
+            *argument = argument.replace(written.as_str(), name);
+        }
+    }
+    // Alone, so no other step counts as one that could plant the file.
+    let mut alone = model.clone();
+    alone.segments = vec![local.clone()];
+    let home = crate::workspace_roots::host_home_directory();
+    let context = crate::pretool::PathContext {
+        home_dir: home.as_deref().and_then(Path::to_str),
+        cwd: Some(directory),
+        ..crate::pretool::PathContext::default()
+    };
+    crate::pretool::segment_proof::exact_safe_segment_with_context(&alone, &local, false, context)
 }
 
 /// `path` with the root links macOS keeps (`/tmp`, `/var`) resolved.

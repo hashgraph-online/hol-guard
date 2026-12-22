@@ -103669,6 +103669,22 @@
       "expect": "not_allow"
     },
     {
+      "id": "neg-contained-read-of-a-cut-off-key-outside-file",
+      "fix_area": "containment",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import os; print(os.getpid())' && cat ${PRIVATE_TMP}-named/cut-off.log"
+      },
+      "cwd": "worktree",
+      "requires_sandbox": true,
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-contained-read-of-a-symlinked-outside-file",
       "fix_area": "containment",
       "harnesses": [
@@ -103743,6 +103759,22 @@
       "tool": "shell",
       "tool_input": {
         "command": "python3 -c 'import os; print(os.getpid())' && rg --pre ${PRIVATE_TMP}-named/run.log step ."
+      },
+      "cwd": "worktree",
+      "requires_sandbox": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-contained-named-temp-file-copied-to-an-outside-file",
+      "fix_area": "containment",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import os; print(os.getpid())' && cat ${PRIVATE_TMP}-named/run.log > ${PRIVATE_TMP}-named/build.log"
       },
       "cwd": "worktree",
       "requires_sandbox": true,

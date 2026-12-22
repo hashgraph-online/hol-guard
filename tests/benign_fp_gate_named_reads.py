@@ -16,6 +16,7 @@ def write_named_read_files(folder: Path) -> None:
     # Assembled here so no scanner reads this source as holding a key.
     armor = "PRIVATE KEY-----"
     (folder / "pasted.log").write_text(f"-----BEGIN {armor}\nAAAA\n-----END {armor}\n", encoding="utf-8")
+    (folder / "cut-off.log").write_text(f"-----BEGIN {armor}\nAAAA\n", encoding="utf-8")
     (folder / "linked.log").symlink_to(folder / "run.log")
     (folder / "first.log").write_text("shared\n", encoding="utf-8")
     os.link(folder / "first.log", folder / "second.log")

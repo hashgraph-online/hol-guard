@@ -864,7 +864,7 @@
    "file": "rust/crates/guard-command/src/pretool/workspace_contained.rs",
    "item": "mod named_reads",
    "cfg": "not(unix)",
-   "body": "04b5bad6924f"
+   "body": "98cfde19fa1d"
   },
   {
    "verdict": "windows-unsupported",
