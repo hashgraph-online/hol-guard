@@ -8,6 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 # A test file named as a path under tests/. Globs and longer paths that only end in tests/ do not match.
 TEST_PATH = re.compile(r"(?<![\w./-])tests/[\w./-]*test_\w+\.py")
+SCRIPT_MODULE = re.compile(r"(?<![\w-])-m (scripts(?:\.\w+)+)")
 
 
 def _lists() -> list[Path]:
@@ -19,8 +20,16 @@ def _lists() -> list[Path]:
     ]
 
 
+def _runners(lists: list[Path]) -> list[Path]:
+    """Script modules a workflow runs, which may name test files of their own."""
+    modules = {name for path in lists for name in SCRIPT_MODULE.findall(path.read_text(encoding="utf-8"))}
+    return sorted(ROOT / f"{name.replace('.', '/')}.py" for name in modules)
+
+
 def test_every_listed_test_file_exists() -> None:
-    named = [(path, name) for path in _lists() for name in TEST_PATH.findall(path.read_text(encoding="utf-8"))]
+    lists = _lists()
+    sources = [*lists, *_runners(lists)]
+    named = [(path, name) for path in sources for name in TEST_PATH.findall(path.read_text(encoding="utf-8"))]
 
     assert named, "no test files found in the CI lists"
     missing = sorted(

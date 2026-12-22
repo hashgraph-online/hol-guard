@@ -340,3 +340,35 @@ fn a_hook_that_cannot_reach_the_daemon_answers_inside_its_deadline() {
     );
     assert!(allowed(&route), "{route:?}");
 }
+
+#[test]
+fn a_down_daemon_trusts_no_workspace_path_or_link() {
+    let (home, bridge) = down_home("codex-recovery-workspace");
+    let workspace = home.scratch("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let workspace = workspace.display().to_string();
+    let inspect = format!("\"{workspace}/bin/cat\" README.md");
+    for (tool, input) in [
+        ("Bash", json!({"command": "cat README.md"})),
+        ("Bash", json!({"command": inspect})),
+        ("Read", json!({"file_path": "link/ordinary.txt"})),
+    ] {
+        for event in ["PreToolUse", "PermissionRequest"] {
+            let payload = json!({"hook_event_name": event, "tool_name": tool,
+                                 "tool_input": input, "cwd": workspace});
+            let (route, _) = route_hook(&bridge, &payload.to_string(), Instant::now());
+            let Route::Respond(text) = route else {
+                panic!("{event} {tool} {input}: {route:?}");
+            };
+            let output: Value = serde_json::from_str(&text).unwrap();
+            let output = &output["hookSpecificOutput"];
+            let decision = if event == "PermissionRequest" {
+                &output["decision"]["behavior"]
+            } else {
+                &output["permissionDecision"]
+            };
+            assert_eq!(decision, "deny", "{event} {tool} {input}: {text}");
+            assert!(!text.contains(&workspace), "{text}");
+        }
+    }
+}
