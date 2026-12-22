@@ -51,7 +51,9 @@ fn probe_decisions() {
     std::fs::write(scratch.path().join("package.json"), "{}\n").unwrap();
     let scratch = scratch.path().canonicalize().unwrap();
     let scratch = scratch.to_str().unwrap();
-    let gate = crate::pretool::workspace_contained::entry::tests::guard_home("probe-on", &["omp"]);
+    let gate = std::env::temp_dir().join(format!("guard-probe-home-{}", std::process::id()));
+    std::fs::create_dir_all(&gate).unwrap();
+    crate::contained_entry::write(&gate, &crate::contained_entry_tests_support::only(&["omp"])).unwrap();
     let real = base.canonicalize().unwrap();
     let real = real.to_str().unwrap();
     for home in ["/Users/nobody", "/home/nobody", real] {
