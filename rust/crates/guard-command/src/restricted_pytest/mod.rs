@@ -255,6 +255,8 @@ pub fn evaluate_with_deadline(
 pub use authority::evaluate;
 /// A sink asks the resident about a plan's argv as the caller spelled it.
 pub use contained::planned_route_argv;
+#[cfg(unix)]
+pub(crate) use contained::{contained_runtime_refused, ContainedRuntime};
 pub use denial_tag::{is_denial_tag, DENIAL_TAG_PREFIX};
 pub(crate) use environment::box_caches;
 /// The runtime proves the Git executable, so it hands its own trust check in.

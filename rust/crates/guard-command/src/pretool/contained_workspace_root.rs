@@ -1,5 +1,5 @@
 //! Whether the contained sink can plan a run in the directory it was asked
-//! from.
+//! from, with the runtime the session would launch.
 //!
 //! The evaluation and pytest profiles run with the session directory as the
 //! sandbox's workspace, and their planner refuses one that is not a project
@@ -18,16 +18,19 @@ const SESSION_ROOTED: [&str; 4] = [
     "native_pytest_readonly_containment_required",
 ];
 
-/// `false` only when the sink would refuse the directory: an existing one
-/// its planner does not take as a project root. A leading directory change
-/// is the sink's own to re-anchor, and a directory that does not exist here
-/// is not this check's to judge.
+/// `false` when the sink would refuse the runtime the session `PATH` names,
+/// or the directory: an existing one its planner does not take as a project
+/// root. A leading directory change is the sink's own to re-anchor, and a
+/// directory that does not exist here is not this check's to judge.
 pub(super) fn sink_plans_from(
     reason: Option<&str>,
     command: Option<&str>,
     cwd: Option<&str>,
     home_dir: Option<&str>,
 ) -> bool {
+    if runtime_refused(reason, command, cwd, home_dir) {
+        return false;
+    }
     if !reason.is_some_and(|reason| SESSION_ROOTED.contains(&reason)) {
         return true;
     }
@@ -54,3 +57,70 @@ fn planner_accepts(cwd: &Path, home: Option<&Path>) -> bool {
 fn planner_accepts(_cwd: &Path, _home: Option<&Path>) -> bool {
     true
 }
+
+/// Whether the profile `reason` names would refuse the runtime it launches.
+/// Without a stamped session `PATH` nothing can be compared.
+#[cfg(unix)]
+fn runtime_refused(
+    reason: Option<&str>,
+    command: Option<&str>,
+    cwd: Option<&str>,
+    home_dir: Option<&str>,
+) -> bool {
+    use crate::restricted_pytest::{contained_runtime_refused, ContainedRuntime};
+    let (Some(reason), Some(command), Some(cwd), Some(search_path)) =
+        (reason, command, cwd, super::which_on_path::session_path())
+    else {
+        return false;
+    };
+    let Some(first) = command.split_whitespace().next() else {
+        return false;
+    };
+    let name = first.rsplit('/').next().unwrap_or(first);
+    let node = if matches!(name, "node" | "nodejs") {
+        first
+    } else {
+        "node"
+    };
+    let runtime = match reason {
+        "native_python_eval_readonly_containment_required"
+        | "native_pytest_readonly_containment_required"
+            if name.starts_with("python") || matches!(name, "pytest" | "py.test") =>
+        {
+            ContainedRuntime::Python(first)
+        }
+        "native_bun_eval_readonly_containment_required"
+        | "native_node_test_readonly_containment_required"
+            if name == "bun" =>
+        {
+            ContainedRuntime::Bun(first)
+        }
+        "native_node_eval_readonly_containment_required"
+        | "native_node_test_readonly_containment_required"
+        | "native_node_tool_readonly_containment_required"
+        | "native_node_build_output_containment_required"
+        | "native_package_test_readonly_containment_required"
+        | "native_vitest_readonly_containment_required" => ContainedRuntime::Node(node),
+        _ => return false,
+    };
+    contained_runtime_refused(
+        runtime,
+        Path::new(cwd),
+        home_dir.map(Path::new),
+        &search_path,
+    )
+}
+
+#[cfg(not(unix))]
+fn runtime_refused(
+    _reason: Option<&str>,
+    _command: Option<&str>,
+    _cwd: Option<&str>,
+    _home_dir: Option<&str>,
+) -> bool {
+    false
+}
+
+#[cfg(all(test, unix))]
+#[path = "contained_workspace_root_tests.rs"]
+mod tests;

@@ -12,11 +12,11 @@
 //! * effects the sandbox cannot undo: removing the workspace, losing work
 //!   Git does not hold, a destructive Git verb, a rule whose risk the
 //!   sandbox does not bound;
-//! * Guard's own state, programs and controls, which stay a review so an
-//!   agent never reaches them silently;
+//! * Guard's own state, programs and controls, never reached silently;
 //! * text that is already disclosure: a literal secret or a printed
 //!   identification number lands in the transcript whether or not it runs;
-//! * a hook switched off or a commit that needs the user's keyring;
+//! * a hook switched off, a commit that needs the user's keyring or a program
+//!   outside the roots the box executes from;
 //! * a lookup such as `which NAME` that may print a session function or
 //!   alias the sandbox's fresh shell does not have, and an in-place edit whose
 //!   words the shell rewrites by brace expansion;
@@ -27,16 +27,14 @@
 //!   `brand-github-token.txt`. The sandbox withholds only the fixed secret
 //!   class by path, so it would hand such a file's contents back where the
 //!   read review holds it;
-//! * package installs and one-shot executions, which supply-chain admission
-//!   owns;
+//! * package installs and one-shot executions (supply-chain admission's);
 //! * network clients and privilege escalation. Both would only fail in the
 //!   sandbox, so the review is the better answer for now. This is a routing
 //!   hint, not a boundary: a command that hides either one fails inside the
 //!   sandbox and never escapes it.
 //!
-//! Every other generic review becomes the same `sandbox-required` receipt
-//! the classifier route produces, and the sink re-derives it from the exact
-//! bytes before launch.
+//! Every other generic review becomes the classifier route's own
+//! `sandbox-required` receipt, which the sink re-derives before launch.
 //!
 //! A review Guard raised because its check against the user's command rules
 //! ran out of time takes the same route. The screens above still run, on a
@@ -154,6 +152,8 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             }),
             &workspace,
         )
+        // A program the box cannot execute would only fail inside it.
+        || super::launch::outside(model, &workspace, call.context, call.execution_environment)
         // The sandbox's fresh shell has none of the session's definitions.
         || super::lookups::looks_up_session_definitions(
             model,
