@@ -5,7 +5,7 @@
 /// which may reach anything: `find -exec`, an awk `system` call or pipe, a
 /// sed `e` command or flag, and the options of tar, rg, sort and zip that
 /// name a program to run.
-pub(super) fn runs_other_programs(program: &str, args: &[&str]) -> bool {
+pub(crate) fn runs_other_programs(program: &str, args: &[&str]) -> bool {
     let option = |names: &[&str]| {
         args.iter().any(|word| {
             names
@@ -166,4 +166,91 @@ pub(super) fn option_value<'a>(word: &'a str, name: &str) -> Option<&'a str> {
     } else {
         (!rest.is_empty()).then_some(rest)
     }
+}
+
+/// Programs whose effects stay in the box.
+pub(super) const LOCAL_PROGRAMS: &[&str] = &[
+    "awk",
+    "basename",
+    "cat",
+    "cd",
+    "chmod",
+    "cmp",
+    "comm",
+    "cp",
+    "cut",
+    "date",
+    "diff",
+    "dirname",
+    "du",
+    "echo",
+    "env",
+    "expr",
+    "false",
+    "file",
+    "find",
+    "grep",
+    "gunzip",
+    "gzip",
+    "head",
+    "jq",
+    "less",
+    "ln",
+    "ls",
+    "md5sum",
+    "mkdir",
+    "mktemp",
+    "mv",
+    "nl",
+    "od",
+    "paste",
+    "printf",
+    "pwd",
+    "readlink",
+    "realpath",
+    "rg",
+    "rm",
+    "rmdir",
+    "sed",
+    "seq",
+    "sha256sum",
+    "shasum",
+    "sort",
+    "stat",
+    "tail",
+    "tar",
+    "tee",
+    "test",
+    "touch",
+    "tr",
+    "tree",
+    "true",
+    "uniq",
+    "unzip",
+    "wc",
+    "which",
+    "xxd",
+    "yq",
+    "zip",
+    "[",
+];
+pub(super) const PACKAGE_MANAGERS: &[&str] = &[
+    "bun", "cargo", "composer", "gem", "go", "npm", "pip", "pip3", "pnpm", "poetry", "uv", "yarn",
+];
+pub(super) const CLOUD_CLIS: &[&str] = &["aws", "az", "gcloud", "gsutil", "kubectl", "terraform"];
+pub(super) const DATABASE_CLIS: &[&str] = &["mongosh", "mysql", "psql", "redis-cli"];
+pub(super) const WEB_CLIS: &[&str] = &["curl", "http", "https", "wget", "xh"];
+
+/// Whether the reach of a program called `name` is read from its name.
+pub(crate) fn known_by_name(name: &str) -> bool {
+    [
+        LOCAL_PROGRAMS,
+        PACKAGE_MANAGERS,
+        CLOUD_CLIS,
+        DATABASE_CLIS,
+        WEB_CLIS,
+        &["git", "gh", "glab", "twine", "command", "nohup", "time"],
+    ]
+    .iter()
+    .any(|names| names.contains(&name))
 }
