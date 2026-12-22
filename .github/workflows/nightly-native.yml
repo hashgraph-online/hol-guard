@@ -27,13 +27,47 @@ jobs:
       - name: Stage trust bindings the native build embeds
         shell: bash
         run: python scripts/refresh_extension_artifacts.py --trust-only
+      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39
+        with:
+          version: "0.9.26"
+          enable-cache: false
       - uses: ./.github/actions/setup-rust
-      - name: Build the runtime
+      - name: Build the stamped runtime
+        env:
+          HOL_GUARD_BUILD_SHA: ${{ github.sha }}
         shell: bash
-        run: cargo build --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --bin hol-guard-runtime
+        run: |
+          set -euo pipefail
+          export HOL_GUARD_PACKAGE_VERSION="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          cargo build --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --bin hol-guard-runtime
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: macos-native-runtime-symbols
           path: rust/target/release/hol-guard-runtime
+          if-no-files-found: error
+          retention-days: 1
+      - name: Build a test-only platform wheel around it
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime="$GITHUB_WORKSPACE/rust/target/release/hol-guard-runtime"
+          caps="$("$runtime" capabilities --json)"
+          compiler="$("$runtime" compiler-info)"
+          export HOL_GUARD_BUILD_SOURCE_COMPILER="$runtime" HOL_GUARD_BUNDLE_SOURCE_SHA="$GITHUB_SHA"
+          work="$RUNNER_TEMP/wheel"
+          uv build --wheel --out-dir "$work/pure"
+          pure=("$work"/pure/hol_guard-*-py3-none-any.whl)
+          program=$(python -c 'import json,sys,zipfile; print(json.loads(zipfile.ZipFile(sys.argv[1]).read("codex_plugin_scanner/guard/contracts/data/extensions/native-command-program.v1.json"))["program_digest"])' "${pure[0]}")
+          python scripts/build_native_hol_guard_wheel.py \
+            --wheel "${pure[0]}" --runtime "$runtime" --output-dir "$work/dist" \
+            --version "$(jq -r '.runtime_version' <<<"$caps")" \
+            --platform-tag macosx_11_0_arm64 --target aarch64-apple-darwin \
+            --source-sha "$GITHUB_SHA" --rule-digest "$(jq -r '.rule_digest' <<<"$caps")" \
+            --implementation-digest "$(jq -r '.implementation_digest' <<<"$compiler")" \
+            --base-program-digest "$program" --max-runtime-bytes 600000000
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: macos-test-wheel
+          path: ${{ runner.temp }}/wheel/dist/hol_guard-*.whl
           if-no-files-found: error
           retention-days: 1
