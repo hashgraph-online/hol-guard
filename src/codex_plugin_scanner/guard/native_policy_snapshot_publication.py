@@ -55,6 +55,7 @@ from .resident_evidence_drain import (
     EVIDENCE_HEALTH_FEATURE,
     WINDOWS_EVIDENCE_CONSUMER_FEATURE,
 )
+from .runtime_health.reason_codes import publication_failure_code
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -559,7 +560,7 @@ class NativePolicySnapshotPublicationMixin:
         except NativePolicySnapshotError as error:
             failure = str(error)
         except (OSError, RuntimeError, TypeError, ValueError, AttributeError, sqlite3.Error) as error:
-            failure = type(error).__name__
+            failure = publication_failure_code(error)
         else:
             return
         finally:
