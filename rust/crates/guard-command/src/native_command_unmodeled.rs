@@ -94,6 +94,8 @@ mod stdin_python;
 mod substituted_producers;
 #[path = "native_command_unmodeled_substitution.rs"]
 mod substitution;
+#[path = "native_command_unmodeled_substitution_operands.rs"]
+mod substitution_operands;
 #[path = "native_command_unmodeled_version_query.rs"]
 mod version_query;
 #[path = "native_command_unmodeled_written.rs"]
@@ -1252,6 +1254,9 @@ fn declares_substituted_output(piece: &str) -> bool {
 /// chain only reaches review: the user still sees and approves it.
 fn keeps_substituted_output(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, value)| {
+        if substitution::holds_a_stored_login(name, value) {
+            return true;
+        }
         value.trim_matches('"') == substitution::OUTPUT
             && crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(
                 name,
@@ -1764,6 +1769,8 @@ fn glues_a_word(character: char) -> bool {
 
 fn synthesizes_program(literal: &str, sourced: bool) -> bool {
     let plain = expansion::as_plain_parameters(literal);
+    let read = substitution_operands::as_operands(&plain);
+    let plain = read.unwrap_or(plain);
     let masked = mask_double_quoted_separators(&without_case_labels(&plain));
     let mut words = command_words(&masked).filter(|word| !is_assignment(word));
     words.any(|word| {
@@ -2068,6 +2075,10 @@ mod expansion_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_expansion_copy_tests.rs"]
 mod expansion_copy_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_ordinary_shapes_tests.rs"]
+mod ordinary_shapes_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_clock_tests.rs"]

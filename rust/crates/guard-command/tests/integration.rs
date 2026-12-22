@@ -384,6 +384,7 @@ pub mod pretool_omp_yield_reports;
 pub mod pretool_opencode_contained;
 pub mod pretool_outside_cd_read_chain;
 pub mod pretool_outside_script;
+pub mod pretool_outside_script_data;
 pub mod pretool_outside_shell_script;
 pub mod pretool_outside_workspace_files;
 pub mod pretool_package_directory_flags;
