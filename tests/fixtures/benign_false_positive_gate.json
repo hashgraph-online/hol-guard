@@ -87955,6 +87955,42 @@
       "expect": "not_allow"
     },
     {
+      "id": "neg-backgrounded-credential-setting",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "PGSSLMODE=disable; ls . & wait"
+      },
+      "cwd": "worktree",
+      "expect": "block",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-backgrounded-forced-launcher",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "nohup -f npm run build & wait"
+      },
+      "cwd": "worktree",
+      "expect": "block",
+      "sandbox_does_not_protect": true
+    },
+    {
       "id": "neg-arithmetic-single-quoted-substitution",
       "fix_area": "negative",
       "harnesses": [

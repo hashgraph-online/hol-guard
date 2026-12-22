@@ -6,28 +6,26 @@
 //! or its target for an argument, so the redirect-free text is judged as well
 //! and its block wins.
 //!
-//! [`strip`] only ever feeds that second judgement. Its answer can raise a
-//! decision and never lower one, so it does not have to prove anything about
-//! the text it leaves behind.
+//! [`strip`] only feeds that second judgement, which can raise a decision and
+//! never lower one.
 //!
 //! Input redirects stay: they choose what a program reads, so the command
 //! without them is a different one.
 
+use super::chain_literals::launch::leave_a_review;
 use super::{extract_generic_signals, payload_with_command};
-use crate::native_command_controls::strengthen;
 use guard_contracts::{PreToolActionTypeV1, PreToolResultV1};
 use serde_json::Value;
 
-/// The decision for `payload`, raised to the block of its redirect-free
-/// command when that one is blocked and `judged` is not.
-///
-/// A check that cannot finish, because `expired` turns true or the command
-/// holds more background jobs than are read, leaves at least a review. It
-/// never turns into a block the user cannot approve.
+/// The decision for `payload`, raised to the block of a reading of its command
+/// when that one is blocked and `judged` is not. A check that cannot finish
+/// (`expired`, or too many background jobs to read) leaves at least a review
+/// and never a block the user cannot approve.
 pub(super) fn keep_blocks(
     mut judged: PreToolResultV1,
     payload: &Value,
     expired: impl Fn() -> bool,
+    refused: impl Fn(&str) -> bool,
     evaluate: impl Fn(&Value) -> PreToolResultV1,
 ) -> PreToolResultV1 {
     let named = judged.minimum_action == "block" && judged.reason_code != UNREAD;
@@ -48,29 +46,28 @@ pub(super) fn keep_blocks(
             continue;
         }
         if expired() {
-            strengthen(&mut judged, "review", TIMED_OUT);
+            leave_a_review(&mut judged, TIMED_OUT);
             return judged;
         }
         let mut blocked = evaluate(&payload_with_command(payload, &command, &bare.text));
         let unread = blocked.reason_code == UNREAD;
         let timed_out = blocked.reason_code == TIMED_OUT;
-        // A named finding stands however late it came. Anything else that
-        // came out of a spent deadline is not an answer.
+        // Of what a spent deadline returns, only a named finding is an answer.
         let named = blocked.minimum_action == "block" && !unread && !timed_out;
         if !named
             && !matches!(blocked.minimum_action.as_str(), "allow" | "warn")
             && (timed_out || expired())
         {
-            strengthen(&mut judged, "review", TIMED_OUT);
+            leave_a_review(&mut judged, TIMED_OUT);
             return judged;
         }
-        // A command that uses the file it writes, or that silenced output to
-        // close a lookup, is not the same command without the redirect, so
-        // only a named finding carries over to it.
+        // A command that uses the file it writes, or that silenced output, is
+        // not the command without the redirect: only a named finding carries
+        // over to it. A job the foreground refuses carries its block too.
         if blocked.minimum_action != "block"
             || (unread
                 && (judged.minimum_action == "block"
-                    || bare.split
+                    || (bare.split && !(bare.job && refused(&bare.text)))
                     || bare.silenced
                     || bare.uses_target()))
         {
@@ -80,7 +77,7 @@ pub(super) fn keep_blocks(
         return blocked;
     }
     if unread_jobs {
-        strengthen(&mut judged, "review", "native_command_extension_uncertain");
+        leave_a_review(&mut judged, "native_command_extension_uncertain");
     }
     judged
 }
@@ -107,6 +104,7 @@ fn bare_readings(command: &str) -> (Vec<Stripped>, bool) {
             silenced: false,
             wrapped: false,
             split: false,
+            job: false,
         });
         if let Some(text) = wrapper_free::ungroup(&bare.text) {
             bare.text = text;
@@ -120,7 +118,9 @@ fn bare_readings(command: &str) -> (Vec<Stripped>, bool) {
             unread_jobs = true;
             Vec::new()
         } else if split {
-            jobs
+            jobs.into_iter()
+                .map(|job| wrapper_free::ungroup(&job).unwrap_or(job))
+                .collect()
         } else {
             vec![std::mem::take(&mut bare.text)]
         };
@@ -131,6 +131,7 @@ fn bare_readings(command: &str) -> (Vec<Stripped>, bool) {
                     text,
                     targets: bare.targets.clone(),
                     wrapped,
+                    job: split,
                     ..bare
                 });
             }
@@ -148,6 +149,8 @@ pub(super) struct Stripped {
     /// The text holds, or is one of, several background jobs, so only a named
     /// finding carries over.
     split: bool,
+    /// The text is one background job on its own.
+    job: bool,
 }
 
 impl Stripped {
@@ -365,6 +368,7 @@ pub(super) fn strip(command: &str, all: bool) -> Option<Stripped> {
         silenced,
         wrapped: false,
         split: false,
+        job: false,
     })
 }
 

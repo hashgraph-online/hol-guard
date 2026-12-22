@@ -68,6 +68,9 @@ mod heredoc_lead;
 mod home;
 #[path = "native_command_unmodeled_inner.rs"]
 mod inner;
+#[path = "native_command_unmodeled_job.rs"]
+mod job;
+pub(crate) use job::refused_in_foreground;
 #[path = "native_command_unmodeled_kubernetes.rs"]
 mod kubernetes;
 #[path = "native_command_link_makers.rs"]
