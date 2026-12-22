@@ -8121,6 +8121,10 @@
    "browser-blocked-upload-environment-file": {
     "expectation": "block",
     "sha256": "99c495df50f6887e0a08de416b63dec93eaf814d2ede0bef203d58911083506b"
+   },
+   "browser-blocked-saved-secret-in-other-browser": {
+    "expectation": "block",
+    "sha256": "2c9a66b6bc73c98da40f9ed2fb4495b9592f7d9c454ad214ad3bf0dc81c2b08e"
    }
   },
   "installed_contract.json": {
@@ -8241,6 +8245,14 @@
    }
   },
   "approval_retry.json": {
+   "approved-retry-loop-from-the-directory-it-enters": {
+    "expectation": "allow",
+    "sha256": "e28d43a0ad11a1f8b090d2b0eeee1569296f92196b3a8846a9b726337e86c296"
+   },
+   "approved-retry-loop-command-with-a-literal-setting": {
+    "expectation": "allow",
+    "sha256": "fc3ba058bcdfbc4de4ca3e97289bd700b61488c919ad6f6e92e9803430ac979f"
+   },
    "approved-retry-persistent-shell-command": {
     "expectation": "allow",
     "sha256": "c154872eb127359a360e5d87229f2e9f981c445746e706520e3304683a643eb1",

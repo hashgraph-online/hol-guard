@@ -1,6 +1,7 @@
 //! One decide request, from admission to its settled answer.
 
 use super::*;
+use crate::browser_fill::Fill;
 use crate::mcp_relay_receipt::remember::{save_now, Allow};
 use guard_contracts::{McpInlineApprovalV1, McpToolPolicyProxyInputV1};
 use rusqlite::Connection;
@@ -121,6 +122,12 @@ fn decide_once(
     let (mut resolved, legged) = resolved?;
     written?;
     if let Some(refusal) = live::refusal(request, connection.as_deref())? {
+        return live::refuse(request, &mut resolved, refusal, policy_store);
+    }
+    if let Some(answer) = page::probe_fill(request, resolved.fill.as_ref()) {
+        return Ok(answer);
+    }
+    if let Some(refusal) = resolved.fill.as_ref().and_then(Fill::refusal) {
         return live::refuse(request, &mut resolved, refusal, policy_store);
     }
     if let Some(unpaged) = unpaged {

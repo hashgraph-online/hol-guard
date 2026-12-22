@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 
 RUNTIME_TOOL_CALL_CONNECTOR_SETUP_REQUIRED = "runtime_tool_call_connector_setup_required"
+SAVED_SECRET_NOT_READY = "browser_secret_not_ready"
 SERVERS = ("echo-mcp", "echo-ready")
 READY_SERVER = "echo-ready"
 READY_TOOL = "lookup"
@@ -559,6 +560,16 @@ def mcp_failure(case: McpCase, response: dict[str, Any], rows: list[dict[str, An
             return f"expected a Guard policy block, got {error}"
         if len(rows) != 1 or not rows[0].get("allow_scopes"):
             return f"expected the block to queue one per-call review row, got {rows}"
+        return None
+    if case.expect == "refuse":
+        # A call no approval could carry out: refused, never forwarded, and no review row is queued.
+        forwarded = data.get("transportOutcome") not in (None, "not-forwarded")
+        if forwarded or data.get("guardPolicyAction") != "block":
+            return f"expected Guard to refuse the call, got {error}"
+        if data.get("guardReasonCode") != SAVED_SECRET_NOT_READY:
+            return f"expected the refusal of a saved secret outside a browser Guard started, got {error}"
+        if is_setup or data.get("approvalRequests") or rows:
+            return f"a refused call must offer no approval, got {error} {rows}"
         return None
     if case.expect != "setup":
         if is_setup or any(groups):
