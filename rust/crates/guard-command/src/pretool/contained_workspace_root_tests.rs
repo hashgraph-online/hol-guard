@@ -111,7 +111,12 @@ fn a_listed_python_keeps_its_evaluation_route() {
         assert!(plans(eval, command, &ws, home, system), "{command}");
     }
     if host() {
+        // A program that only prints a constant is proven read-only and runs
+        // as issued; one that opens a file is what the evaluation route takes.
         let decided = decide("python3 -c 'print(1)'", &ws, home, system, &[]);
+        assert_eq!(decided.reason_code, "native_exact_safe_command");
+        let opens = "python3 -c 'print(open(\"package.json\").read())'";
+        let decided = decide(opens, &ws, home, system, &[]);
         assert_eq!(decided.reason_code, eval);
     }
 }

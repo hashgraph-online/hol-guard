@@ -213,15 +213,29 @@ fn a_harness_cannot_be_both_on_and_declined() {
     assert_eq!(effective(home.path()), Gate::new(BTreeSet::new()));
 }
 
-/// No pair has qualified yet, so with no gate every harness stays off and
-/// the shipped behaviour is unchanged until a pair is listed.
+/// Exactly the four macOS pairs are on by default; every other harness and
+/// platform pair is off.
 #[test]
-fn no_harness_is_on_by_default_while_no_pair_has_qualified() {
-    let home = tempfile::tempdir().unwrap();
-    assert!(enabled_harnesses(home.path()).is_empty());
+fn only_the_four_macos_pairs_are_on_by_default() {
+    use guard_contracts::HarnessPlatform;
+    let expected = ["claude-code", "codex", "oh-my-pi", "omp"];
     for harness in HARNESSES {
-        assert!(!on_by_default(harness), "{harness}");
+        for platform in [
+            HarnessPlatform::Macos,
+            HarnessPlatform::Linux,
+            HarnessPlatform::Windows,
+        ] {
+            let on = platform == HarnessPlatform::Macos && expected.contains(&harness);
+            assert_eq!(
+                qualified_on(harness, platform, &DEFAULT_ON_PAIRS),
+                on,
+                "{harness} {platform:?}"
+            );
+        }
+        let here = cfg!(target_os = "macos") && expected.contains(&harness);
+        assert_eq!(on_by_default(harness), here, "{harness}");
     }
+    assert_eq!(DEFAULT_ON_PAIRS.len(), expected.len());
 }
 
 /// Fresh and upgraded installs have no gate file, a user's off stays off, and
