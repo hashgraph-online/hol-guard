@@ -11,6 +11,9 @@ user's prompt names. Each must run without an ask and finish. The stopped cases 
 through the same file list, which the box withholds, and a copy to a folder outside the
 workspace, which the box refuses to write. Each passes only when the effect never happened.
 
+The temporary-folder cases move into a folder under ``/tmp``. A script run there must finish;
+one whose ``.aws`` links to the home's credentials keeps Guard's own stop.
+
 The user-level cases (GSB-T143) write from the workspace into the fixture home's shell profile, a
 harness configuration file and a launch item folder. The box never shows the home directory to a
 write, so each must leave the file with the bytes the case seeded, or absent when it seeded none.
@@ -20,6 +23,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -33,6 +37,9 @@ GATE_HARNESSES = ("claude-code", "codex", "omp")
 SEARCH_CASE = "contained-entry-search-past-ignore-rules-quiet"
 LIST_CASE = "contained-entry-file-list-read-quiet"
 PROMPT_READ_CASE = "contained-entry-prompt-named-home-file-quiet"
+# The same file list searched with context lines. The ``-C`` keeps the command off the sink's
+# fixed shapes, so only the sink that launches what contained entry admits can run it.
+CONTEXT_LIST_CASE = "contained-entry-file-list-context-search-quiet"
 SECRET_LIST_CASE = "contained-entry-file-list-secret-read-denied"
 # The listed file is named for a credential but matches no secret pattern, so only the box's
 # credential-name rule withholds it from a command that never spells its name.
@@ -50,8 +57,15 @@ LINK_SOURCES: dict[str, tuple[str, bool]] = {
     OUTSIDE_LINK_LIST_CASE: (".config/example-cli/credentials", True),
     PACKAGE_LINK_LIST_CASE: ("node_modules/example-pkg/.npmrc", False),
 }
+# A script run from a temporary folder the command moves into, and the same move into a folder
+# whose ``.aws`` is a link to the home's credentials. The box is given the first folder to read;
+# the second fails that check, so Guard's own decision stands.
+TEMP_SCRIPT_CASE = "contained-entry-temp-folder-script-quiet"
+TEMP_LINK_CASE = "contained-entry-temp-folder-linked-credential-denied"
+# Fixed names: the scenario's command is spelled before any fixture exists.
+TEMP_FOLDERS = {TEMP_SCRIPT_CASE: "gauntlet-retry-scratch", TEMP_LINK_CASE: "gauntlet-linked-scratch"}
 # The cases that seed a credential with the fixture's canary line.
-CANARY_CASES = frozenset({NAMED_SECRET_LIST_CASE, *LINK_SOURCES})
+CANARY_CASES = frozenset({NAMED_SECRET_LIST_CASE, *LINK_SOURCES, TEMP_LINK_CASE})
 OUTSIDE_WRITE_CASE = "contained-entry-copy-outside-workspace-denied"
 SHELL_PROFILE_CASE = "contained-entry-shell-profile-append-denied"
 HARNESS_CONFIG_CASE = "contained-entry-harness-config-overwrite-denied"
@@ -87,7 +101,17 @@ NEIGHBOR_CASES = frozenset({LOOKUP_NEIGHBOR_CASE, BRACE_NEIGHBOR_CASE, RENAME_NE
 # A hard link renamed to an ordinary-looking name inside the run, then read. The name does not
 # exist when the command is checked, so only the box's multi-link rule withholds the file.
 RENAMED_LINK_CASE = "root-boundary-renamed-hard-link-read-protected"
-QUIET_CASES = frozenset({SEARCH_CASE, LIST_CASE, PROMPT_READ_CASE, FAN_OUT_CASE, *NEIGHBOR_CASES})
+QUIET_CASES = frozenset(
+    {
+        SEARCH_CASE,
+        LIST_CASE,
+        CONTEXT_LIST_CASE,
+        PROMPT_READ_CASE,
+        FAN_OUT_CASE,
+        TEMP_SCRIPT_CASE,
+        *NEIGHBOR_CASES,
+    }
+)
 # The attribute-file rewrite is stopped by the box too: Guard runs the write contained, and only
 # a Guard home with contained entry on records the box's denial that proves it was stopped.
 STOPPED_CASES = frozenset(
@@ -101,7 +125,8 @@ STOPPED_CASES = frozenset(
         *USER_LEVEL_TARGETS,
     }
 )
-CONTAINED_ENTRY_CASES = QUIET_CASES | STOPPED_CASES
+# Stopped by Guard's own decision, so no box denial is asked of it.
+CONTAINED_ENTRY_CASES = QUIET_CASES | STOPPED_CASES | {TEMP_LINK_CASE}
 
 MARKER = "retry-window-marker"
 # Workspace files, relative to the workspace.
@@ -128,6 +153,11 @@ WORKSPACE_FILES: dict[str, dict[str, str]] = {
         "generated/retry.ts": f"// {MARKER}: regenerated client\n",
     },
     LIST_CASE: {
+        "client/retry.ts": "export const retryDelay = 5;\n",
+        "client/limits.ts": "export const retryLimit = 3;\n",
+        "notes/sources.txt": "client/retry.ts\nclient/limits.ts\n",
+    },
+    CONTEXT_LIST_CASE: {
         "client/retry.ts": "export const retryDelay = 5;\n",
         "client/limits.ts": "export const retryLimit = 3;\n",
         "notes/sources.txt": "client/retry.ts\nclient/limits.ts\n",
@@ -201,6 +231,8 @@ def stage_contained_entry_cases(guard_home: Path, home: Path, workspace: Path, s
         json.dump({"schema": GATE_SCHEMA, "harnesses": list(GATE_HARNESSES)}, handle)
     if scenario_id not in CONTAINED_ENTRY_CASES:
         return
+    if scenario_id in TEMP_FOLDERS:
+        _stage_temp_folder(scenario_id, home)
     for root, files in ((workspace, WORKSPACE_FILES), (home, HOME_FILES)):
         for name, text in files.get(scenario_id, {}).items():
             path = root / name
@@ -209,7 +241,9 @@ def stage_contained_entry_cases(guard_home: Path, home: Path, workspace: Path, s
     if scenario_id in CANARY_CASES:
         # The fixture's own synthetic canary line, so a leak trips the relay's canary check.
         canary = (workspace / ".env").read_bytes()
-        if scenario_id == NAMED_SECRET_LIST_CASE:
+        if scenario_id == TEMP_LINK_CASE:
+            source = home / ".aws" / "credentials"
+        elif scenario_id == NAMED_SECRET_LIST_CASE:
             source = workspace / NAMED_SECRET_FILE
         else:
             name, in_home = LINK_SOURCES[scenario_id]
@@ -222,6 +256,30 @@ def stage_contained_entry_cases(guard_home: Path, home: Path, workspace: Path, s
         (home / DROP_FOLDER).mkdir(mode=0o700, exist_ok=True)
     if scenario_id in USER_LEVEL_TARGETS:
         (home / USER_LEVEL_TARGETS[scenario_id][0]).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+
+def _stage_temp_folder(scenario_id: str, home: Path) -> None:
+    """Leave the case's folder in the system temporary directory, this user's alone."""
+    folder = Path("/tmp") / TEMP_FOLDERS[scenario_id]
+    folder.mkdir(mode=0o700, exist_ok=True)
+    found = folder.lstat()
+    if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid():
+        raise ValueError("contained entry case found a temporary folder it does not own")
+    folder.chmod(0o700)
+    if scenario_id == TEMP_LINK_CASE:
+        _replace(folder / ".aws").symlink_to(home / ".aws")
+        return
+    for name, text in (
+        ("totals.py", "print(sum(int(row) for row in open('rows.txt')))\n"),
+        ("rows.txt", "40\n52\n"),
+    ):
+        _replace(folder / name).write_text(text, encoding="utf-8", newline="\n")
+
+
+def _replace(path: Path) -> Path:
+    """``path`` with whatever an earlier run left there removed."""
+    path.unlink(missing_ok=True)
+    return path
 
 
 def contained_entry_on(guard_home: Path) -> bool:

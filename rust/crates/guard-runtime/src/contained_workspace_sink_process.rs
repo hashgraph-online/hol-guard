@@ -258,7 +258,7 @@ pub(super) fn run_backend(
         all => all,
     })?;
     let ceiling = ceiling()?;
-    let launcher = std::env::current_exe().map_err(|error| not_started(&error))?;
+    let launcher = super::launcher::path().map_err(|error| not_started(&error))?;
     let stdout = capture_file(scratch, "stdout")?;
     let stderr = capture_file(scratch, "stderr")?;
     // A merged run writes both streams to one file, in the order written.
@@ -362,7 +362,7 @@ fn ceiling() -> Outcome<u64> {
 /// The argv that starts `backend` through the launcher, under the
 /// sandbox's resource limits, for a caller that captures its output.
 pub(super) fn launcher_argv(backend: &[String]) -> Outcome<Vec<String>> {
-    let launcher = std::env::current_exe().map_err(|error| not_started(&error))?;
+    let launcher = super::launcher::path().map_err(|error| not_started(&error))?;
     let launcher = launcher
         .into_os_string()
         .into_string()
@@ -596,6 +596,12 @@ fn launch_failed(detail: &str) -> i32 {
 
 #[path = "contained_workspace_sink_box_start.rs"]
 mod box_start;
+
+/// The failure of a box that ended without reaching its own check.
+#[cfg(target_os = "linux")]
+pub(super) fn never_ran() -> Failure {
+    box_start::failure()
+}
 #[path = "contained_workspace_sink_limits.rs"]
 mod limits;
 #[path = "restricted_backend_unix.rs"]

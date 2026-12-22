@@ -69,6 +69,29 @@ fn a_script_in_a_sibling_repository_runs_from_its_root() {
     }
 }
 
+/// The hook searches and notes `box_root`, and the launch runs in what
+/// `sibling_root` answers or in the call's folder. From a folder below the
+/// workspace's root both must name one folder.
+#[test]
+fn hook_and_launch_root_the_box_in_the_same_folder_from_a_subfolder() {
+    let (_fixture, root) = fixture();
+    let (home, projects) = (root.join("home"), root.join("home/projects"));
+    let cwd = projects.join("app/scripts");
+    fs::create_dir_all(&cwd).unwrap();
+    let at = cwd.to_str().unwrap();
+    let report = projects.join("report");
+    for command in [
+        "python3 job.py".to_owned(),
+        "cd .. && python3 scripts/job.py".to_owned(),
+        format!("python3 {}/scripts/report.py", report.display()),
+        format!("cd {}/scripts && python3 report.py", report.display()),
+    ] {
+        let launch = sibling_root(&command, at, &home).unwrap_or_else(|| cwd.clone());
+        let hook = guard_command::contained_box_fit::box_root(&command, &cwd, &home);
+        assert_eq!(launch, hook, "{command}");
+    }
+}
+
 #[test]
 fn a_cd_below_a_sibling_root_runs_from_that_root() {
     let (_fixture, root) = fixture();

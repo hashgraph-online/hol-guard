@@ -775,6 +775,7 @@ fn inner_failure(batch: &mut NativeCommandObservationBatchV1) -> bool {
 use floor::{add_authority_repair_hint, evaluation_error_reason, rank, rule_floor, strengthen};
 pub(crate) use floor::{explain_expired_proof, TIMED_OUT_REVIEW_REASON};
 pub(crate) use precedence::settle_with_explicit_allow;
+pub(crate) use unmodeled::without_output_redirections;
 pub(crate) use unmodeled::{
     behind_launcher_prefix, bounds_its_owners, launcher_body, literal_inherited_pythonpath,
     local_pythonpath, prefix_reads_a_program_file, python_is_builtin_only, python_stdin,

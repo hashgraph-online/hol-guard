@@ -37,6 +37,7 @@ never exercises:
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 from dataclasses import dataclass
@@ -51,6 +52,22 @@ from tests.benign_fp_gate_hooked_clone import hooked_cwds
 from tests.benign_fp_gate_linked_sources import linked_sources_path
 from tests.benign_fp_gate_service_names import service_checkout_paths, service_tokens
 from tests.benign_fp_gate_stale_lockfile import stale_lockfile_app_path
+
+
+def account_home() -> Path:
+    """The home the password database names, or the process home without one."""
+    try:
+        import pwd
+    except ImportError:
+        return Path.home()
+    return Path(os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir))
+
+
+def _below_account_home(path: Path) -> str:
+    """``path`` relative to the home the password database names."""
+    if os.name == "nt":
+        return str(path)
+    return os.path.relpath(path, account_home())
 
 
 @dataclass(frozen=True)
@@ -81,6 +98,7 @@ class BenignFixture:
         if sys.platform == "darwin":
             shutil.rmtree(self.worktree.parent, ignore_errors=True)
         shutil.rmtree(self.postgres_run, ignore_errors=True)
+        shutil.rmtree(f"{self.private_tmp}-named", ignore_errors=True)
         shutil.rmtree(self.contained_requests, ignore_errors=True)
         shutil.rmtree(self.tmp_worktree.parent, ignore_errors=True)
         shutil.rmtree(self.user_tmp_worktree.parent, ignore_errors=True)
@@ -130,6 +148,9 @@ class BenignFixture:
     def tokens(self) -> dict[str, str]:
         return {
             "${HOME}": str(self.home),
+            # The fixture home as ``~/`` reaches it: below the account home on
+            # macOS, the only host that runs the sandbox rows that use it.
+            "${ACCOUNT_RELATIVE}": _below_account_home(self.home),
             "${PARENT}": str(self.parent),
             "${WORKTREE}": str(self.worktree),
             "${NESTED}": str(self.nested),

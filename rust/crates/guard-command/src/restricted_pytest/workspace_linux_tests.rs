@@ -30,7 +30,10 @@ fn input(root: &Path, command: &[&str]) -> Input {
         session_reads: Vec::new(),
         approved_reads: Vec::new(),
         session_tmp: None,
+        scratch_root: None,
         derive_roots: false,
+        pinned: Vec::new(),
+        pin_check: None,
     }
 }
 

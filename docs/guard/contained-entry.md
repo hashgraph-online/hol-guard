@@ -127,12 +127,26 @@ data in one table (`contained_path_classes.rs`), which each backend compiles int
   pip, uv, Go, Cargo, Maven, Gradle, Deno, Ruff, Python bytecode and the XDG cache) is selected in
   the run's private directory through the tool's own variable, so a contained run never writes a
   cache that host tools later execute from. With contained entry on, these caches move to the
-  session's temporary directory and last for the session. On macOS, the session's first run seeds
-  the npm, Yarn, pnpm, Bun, pip, uv and Deno caches with a copy-on-write clone of the host's, so a
-  package the host already fetched installs without the network, and a write in the box never
-  changes the host cache. A host cache on another volume, with more than 100,000 entries, or
-  reached through a link is not seeded. Gradle's home is never seeded because it keeps
-  credentials. On Linux the session's caches start empty.
+  session's temporary directory and last for the session. On macOS they are seeded from the
+  host's npm, Yarn, pnpm, Bun, pip, uv and Deno caches by copy-on-write, so a package the host
+  already fetched installs without the network, and a write in the box never changes the host
+  cache.
+  - A background process keeps one spare clone of each host cache in Guard's home, which no
+    contained run can read or write. A session's run that lacks a cache takes the spare by
+    renaming it, unless every program the command names is a plain tool such as `git`, `ls`,
+    `cat`, `grep`, `find` or `sed`. A spare is used once and never returned.
+  - A spare more than a day old is replaced after the next run. One more than seven days old is
+    never taken, so a taken cache can lack packages the host fetched in the last seven days.
+  - A refill runs at low priority, one at a time for each cache, stops after two minutes, and
+    makes nothing while the volume has less than 10 GiB free. After too little room or a failed
+    clone it tries again no sooner than ten minutes later. No run waits for it.
+  - With no spare, only a run that names a fetch (an install, or `npx`, `uvx` or `bunx`) clones
+    the cache as it starts, which takes seconds on a large cache. A script that installs without
+    the command saying so then starts from an empty cache.
+  - A host cache on another volume, with more than 100,000 entries, or reached through a link is
+    not seeded. Gradle's home is never seeded because it keeps credentials. On Linux the session's
+    caches start empty.
+  - Uninstalling HOL Guard removes its home and the spares with it.
 
 Contained entry does screen the names a command touches. The box withholds only a fixed class of
 credential paths (`.env`, `*.key`, `.npmrc` and the like), while Guard's read review also holds a

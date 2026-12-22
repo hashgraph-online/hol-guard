@@ -396,6 +396,9 @@ mod contained_output_match;
 #[cfg(windows)]
 mod contained_output_match_windows;
 #[cfg(unix)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod contained_pin_check;
+#[cfg(unix)]
 mod contained_prompt_grants;
 mod contained_quiet_pytest;
 #[cfg(unix)]
@@ -1798,6 +1801,11 @@ pub fn launch() {
     #[cfg(unix)]
     if contained_egress_forward::is_command(&arguments) {
         std::process::exit(contained_egress_forward::main(&arguments));
+    }
+    // So does the check of what a Linux box was granted, before its command.
+    #[cfg(unix)]
+    if contained_pin_check::is_command(&arguments) {
+        std::process::exit(contained_pin_check::main(&arguments));
     }
     // The session envelope's conformance probe runs the same way, as the
     // harness of the envelope it checks.

@@ -51,6 +51,22 @@
    "body": "0911781b1f15"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "The workspace sandbox does not run off Unix, so nothing beyond the workspace is visible to it and a cd it cannot follow keeps the command's decision. Fails closed.",
+   "file": "rust/crates/guard-command/src/contained_box_view.rs",
+   "item": "pub fn open( _guard_home: Option<&Path>, _harness: &str, session: Option<&str>, _workspace: &Path, _home: Option<&Path>, ) -> Scope",
+   "cfg": "not(unix)",
+   "body": "93399b447473"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "The workspace sandbox does not run off Unix, so nothing beyond the workspace is visible to it and a cd it cannot follow keeps the command's decision. Fails closed.",
+   "file": "rust/crates/guard-command/src/contained_box_view.rs",
+   "item": "fn declared(_workspace: &Path, _home: Option<&Path>) -> Vec<PathBuf>",
+   "cfg": "not(unix)",
+   "body": "49f9557c0bc8"
+  },
+  {
    "verdict": "posix-primitive",
    "note": "Owner-only mode bits are a Unix permission primitive. Windows has no workspace sandbox, so contained entry never admits a review there whatever the gate says, and the arm only skips the mode check.",
    "file": "rust/crates/guard-command/src/contained_entry.rs",
@@ -297,6 +313,14 @@
    "item": "fn forwarded(name: &str) -> bool",
    "cfg": "not(unix)",
    "body": "2eb4ec89fe0e"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Windows has no workspace sandbox, so no launch there can refuse a folder and leave a note. The arm says no folder was refused, and `workspace_admissible` still keeps every command out of the sandbox on Windows.",
+   "file": "rust/crates/guard-command/src/pretool/generic.rs",
+   "item": "fn evaluate_envelope -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "098e5ea0d478"
   },
   {
    "file": "rust/crates/guard-command/src/pretool/generic_cursor_compaction_writes.rs",
@@ -860,11 +884,19 @@
   },
   {
    "verdict": "windows-unsupported",
+   "note": "Windows has no workspace sandbox, so no outside file is ever granted: the stub grants nothing and respells nothing, and the review stays as it was. Fails closed.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained.rs",
+   "item": "mod named_reads",
+   "cfg": "not(unix)",
+   "body": "98cfde19fa1d"
+  },
+  {
+   "verdict": "windows-unsupported",
    "note": "Windows has no workspace sandbox, so contained entry never admits a review there and the review stays as it was. Fails closed: the arm only keeps the existing answer.",
    "file": "rust/crates/guard-command/src/pretool/workspace_contained_entry.rs",
    "item": "fn admit -- cfg! expression",
    "cfg": "unix",
-   "body": "a67a951042ad"
+   "body": "905d8ffa44cc"
   },
   {
    "verdict": "windows-unsupported",
@@ -889,6 +921,30 @@
    "note": "Workspace containment is not admitted off Unix, as the comment on the arm says.",
    "cfg": "not(unix)",
    "body": "0dfd817cfbc8"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "The workspace sandbox does not run off Unix, so no other repository can root it and a leading cd into one keeps the command's decision. Fails closed; Windows plans its own workspace runs separately.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_scratch.rs",
+   "item": "fn rootable(_path: &Path, _home: Option<&Path>) -> bool",
+   "cfg": "not(unix)",
+   "body": "e5cdc994a7fa"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Off Unix file ownership and link counts are not read, so no temporary folder is granted and the command keeps its decision. Fails closed; the workspace sandbox does not run off Unix.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_scratch.rs",
+   "item": "fn owned(_metadata: &std::fs::Metadata) -> bool",
+   "cfg": "not(unix)",
+   "body": "0c8543334d9c"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Off Unix file ownership and link counts are not read, so no temporary folder is granted and the command keeps its decision. Fails closed; the workspace sandbox does not run off Unix.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_scratch.rs",
+   "item": "fn single_name(_metadata: &std::fs::Metadata) -> bool",
+   "cfg": "not(unix)",
+   "body": "a53c8cdd911f"
   },
   {
    "verdict": "windows-unsupported",

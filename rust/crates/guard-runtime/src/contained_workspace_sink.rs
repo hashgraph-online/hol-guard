@@ -43,10 +43,14 @@ mod failure_record;
 pub(crate) use failure_record::run;
 #[path = "contained_workspace_sink_filters.rs"]
 mod filters;
+#[path = "contained_workspace_sink_folder_refusal.rs"]
+mod folder_refusal;
 #[path = "contained_workspace_sink_grant.rs"]
 mod grant;
 #[path = "contained_workspace_sink_journal.rs"]
 mod journal;
+#[path = "contained_workspace_sink_launcher.rs"]
+pub(super) mod launcher;
 #[path = "contained_workspace_sink_native_reply.rs"]
 mod native_reply;
 #[path = "contained_node_build_sink.rs"]
@@ -127,6 +131,7 @@ const SANDBOX_UNAVAILABLE: &str = "pytest_restricted_sandbox_unavailable";
 const RECEIPT_ONLY_FIELD: &str = "guard_containment_receipt_only";
 const PLAN_MISMATCH: &str = "The workspace sandbox plan does not match the authorized command.";
 const INVALID_PLAN: &str = "Invalid workspace sandbox plan.";
+const READS_CHANGED: &str = "A file the sandbox was to read changed before it started.";
 const PLAN_FIELDS: [&str; 20] = [
     "profile_version",
     "backend",
@@ -379,7 +384,21 @@ impl Authority<'_> {
 
 use guard_command::contained_expectation::workspace_receipt as receipt_matches;
 
+/// Run the command in the box rooted at `workspace`, noting a folder the
+/// launch could not search so the next hook reviews it.
 fn run_workspace_contained(
+    payload: &Map<String, Value>,
+    workspace: &Path,
+    authority: &Authority<'_>,
+    first_receipt: &Map<String, Value>,
+    signals: &process::Signals,
+) -> Outcome<i32> {
+    run_in_box(payload, workspace, authority, first_receipt, signals).map_err(|failure| {
+        folder_refusal::remember(failure, &authority.arguments.guard_home, workspace)
+    })
+}
+
+fn run_in_box(
     payload: &Map<String, Value>,
     workspace: &Path,
     authority: &Authority<'_>,
@@ -446,6 +465,15 @@ fn run_workspace_contained(
         }
         None => None,
     };
+    // Planning and the plan's check see what the hook's check saw.
+    let view_payload = Value::Object(payload.clone());
+    let _view = guard_command::contained_box_view::open(
+        Some(&authority.arguments.guard_home),
+        &authority.arguments.harness,
+        crate::contained_prompt_grants::session_of(&authority.arguments.harness, &view_payload),
+        Path::new(&root),
+        Some(Path::new(&home)),
+    );
     let plan = clock::time(Stage::Profile, || {
         let plan = native("prepare_workspace_contained", input)?;
         validated_plan(
@@ -507,6 +535,11 @@ fn run_workspace_contained(
         )
     })?;
     signals.clean_up(private.path.clone());
+    plan_check::link_home_reads(
+        &private.path.join("home"),
+        &authority.arguments.home,
+        &plan.pinned_reads,
+    );
     grant::link_state(&private.path, expected.as_ref(), &plan.capabilities)?;
     let egress = egress::open(authority.arguments, payload, &root);
     let session = payload

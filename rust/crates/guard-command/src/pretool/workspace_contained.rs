@@ -67,8 +67,38 @@ pub(super) mod kill;
 mod launch;
 #[path = "workspace_contained_links.rs"]
 pub(in crate::pretool) mod links;
+#[path = "workspace_contained_login.rs"]
+mod login;
 #[path = "workspace_contained_lookups.rs"]
 mod lookups;
+#[cfg(unix)]
+#[path = "workspace_contained_named_reads.rs"]
+mod named_reads;
+#[path = "workspace_contained_scratch.rs"]
+pub(crate) mod scratch;
+#[cfg(not(unix))]
+mod named_reads {
+    use crate::CommandSegmentV1;
+    use std::borrow::Cow;
+    use std::path::{Path, PathBuf};
+    pub(super) const MAX_FILES: usize = 0;
+    pub(super) fn granted(
+        _: &crate::CanonicalCommandV1,
+        _: &CommandSegmentV1,
+        _: &str,
+        _: &Path,
+    ) -> Vec<(String, PathBuf)> {
+        Vec::new()
+    }
+    pub(super) fn respelled<'a>(
+        segment: Cow<'a, CommandSegmentV1>,
+        _: &str,
+        _: &Path,
+        _: &str,
+    ) -> Cow<'a, CommandSegmentV1> {
+        segment
+    }
+}
 #[path = "workspace_contained_package.rs"]
 pub(super) mod package;
 #[path = "workspace_contained_python.rs"]
@@ -248,6 +278,7 @@ pub(crate) fn command_shape(
     }
     let mut bootstrap = None;
     let mut read_files = Vec::new();
+    let mut named = Vec::new();
     if links::unbounded_linked_writes(model, workspace) {
         return None;
     }
@@ -336,15 +367,31 @@ pub(crate) fn command_shape(
             .chain(walked_move.then(|| segment.arguments[0].as_str()))
             .chain(data.iter().map(|(operand, _)| operand.as_str()))
             .collect();
+        let spelled = named_reads::respelled(
+            status::spelled(model, index),
+            name,
+            workspace,
+            &model.normalized_text,
+        );
+        // One decision for the reach check and the grant. A command that
+        // launches an outside script is granted no named file.
+        let granted = if script.is_none() {
+            named_reads::granted(model, &spelled, name, workspace)
+        } else {
+            Vec::new()
+        };
         if (NETWORK_CLIENTS.contains(&name)
             && !(name == "rsync" && super::rsync_local::local_copy_segment(segment)))
             || reach::reaches_outside(
-                &status::spelled(model, index),
+                &spelled,
                 name,
                 workspace,
-                temp_fixed,
-                home_fixed,
-                &accounted,
+                &reach::Settled {
+                    temp_fixed,
+                    home_fixed,
+                    granted: &accounted,
+                    granted_reads: &granted,
+                },
                 below.get(index).copied().unwrap_or(0),
             )
             || (moves
@@ -368,6 +415,7 @@ pub(crate) fn command_shape(
                 read_files.push(path);
             }
         }
+        named.extend(granted.into_iter().map(|(_, path)| path));
         if PRIVILEGE_DENY.contains(&name)
             && !(name == "chmod" && chmod::plain_mode(&segment.arguments))
             && !(name == "kill"
@@ -402,6 +450,16 @@ pub(crate) fn command_shape(
             }
             bootstrap = Some((index, init_arguments(&segment.arguments[1..])?));
         }
+    }
+    // A granted script could read whatever else the run may read, so a named
+    // file is granted only to a command that launches no outside script.
+    if !named.is_empty() {
+        named.sort();
+        named.dedup();
+        if !read_files.is_empty() || named.len() > named_reads::MAX_FILES {
+            return None;
+        }
+        read_files = named;
     }
     let Some((init, arguments)) = bootstrap else {
         return Some(Shape {

@@ -1,0 +1,76 @@
+//! The launch's searches of a workspace, run ahead of it to learn whether
+//! they would finish.
+
+use super::profiles::workspace_profile::links;
+use std::path::Path;
+use std::time::Duration;
+
+/// The bounds one search runs within.
+#[derive(Clone, Copy)]
+pub(crate) struct Bounds {
+    pub(in crate::restricted_pytest) entries: usize,
+    pub(in crate::restricted_pytest) time: Duration,
+}
+
+impl Bounds {
+    pub(in crate::restricted_pytest) fn with_margin(self) -> Self {
+        Self {
+            entries: self.entries / 4 * 3,
+            time: self.time / 2,
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::restricted_pytest) fn of_entries(entries: usize) -> Self {
+        Self {
+            entries,
+            ..links::BOUNDS
+        }
+    }
+}
+
+/// Three quarters of the launch's entry limit and half its time, so a folder
+/// that grows a little or a busier machine does not turn a yes into a refusal.
+pub(crate) fn fit_bounds() -> Bounds {
+    #[cfg(test)]
+    if let Some(bounds) = test_bounds::current() {
+        return bounds;
+    }
+    links::BOUNDS.with_margin()
+}
+
+/// Whether every search the launch runs over `workspace` finishes within
+/// `bounds` and under the launch's other limits.
+pub(crate) fn workspace_fits(workspace: &Path, home: Option<&Path>, bounds: Bounds) -> bool {
+    let linked = crate::pretool::workspace_git_config::linked_git_dirs(workspace, home)
+        .and_then(|(common, _)| common.parent().map(Path::to_path_buf));
+    let mut roots = vec![workspace];
+    roots.extend(linked.as_deref());
+    links::linked_protected_aliases_within(&roots, bounds).is_ok()
+        && (!cfg!(target_os = "linux")
+            || roots
+                .iter()
+                .all(|root| super::workspace_linux::masks_fit(root)))
+}
+
+#[cfg(test)]
+pub(crate) mod test_bounds {
+    use super::Bounds;
+    use std::cell::Cell;
+
+    thread_local! {
+        static CURRENT: Cell<Option<Bounds>> = const { Cell::new(None) };
+    }
+
+    pub(super) fn current() -> Option<Bounds> {
+        CURRENT.with(Cell::get)
+    }
+
+    /// Run `body` with searches started on this thread limited to `entries`.
+    pub(crate) fn limited<T>(entries: usize, body: impl FnOnce() -> T) -> T {
+        CURRENT.with(|current| current.set(Some(Bounds::of_entries(entries))));
+        let value = body();
+        CURRENT.with(|current| current.set(None));
+        value
+    }
+}

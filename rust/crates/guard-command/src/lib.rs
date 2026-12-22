@@ -616,6 +616,9 @@ pub mod aibom_trust_metadata;
 pub mod archive_inspection;
 pub mod composition_rules;
 pub mod contained_argv;
+#[cfg(unix)]
+pub mod contained_box_fit;
+pub mod contained_box_view;
 pub mod contained_entry;
 #[cfg(unix)]
 pub mod contained_execution;
@@ -634,6 +637,8 @@ pub mod agent_network_transport;
 pub mod cloud_actions_offline_display;
 #[cfg(unix)]
 pub mod contained_cache_seed;
+#[cfg(unix)]
+pub mod contained_cache_spare;
 mod contained_node_tool;
 mod contained_package_test;
 pub mod contained_path_classes;

@@ -65,6 +65,7 @@ use regex::RegexSet;
 use super::{invalid, protected_patterns};
 use crate::contained_stage_clock::{self as clock, Stage};
 use crate::restricted_command::RestrictedPytestError;
+use crate::restricted_pytest::workspace_fit::Bounds;
 use names::credential_named;
 use walker::{gone, unfound, walk, Stat};
 
@@ -73,11 +74,12 @@ pub(super) const LINKED_PROTECTED_REASON_CODE: &str = "workspace_contained_prote
 /// Reason code for a workspace too large to search.
 pub(super) const LINK_CHECK_BUDGET_REASON_CODE: &str = "workspace_contained_link_check_budget";
 /// The most directory entries one root's search reads.
-const MAX_ENTRIES: usize = 250_000;
+const MAX_ENTRIES: usize = 600_000;
 /// The longest one root's search may take. The entry count bounds the size
 /// of a tree; this only stops a search the host has slowed too far, and it
-/// runs when the command starts, not while the hook decides.
-const MAX_WALK: Duration = Duration::from_secs(5);
+/// runs when the command starts, not while the hook decides. A repository with
+/// a few hundred thousand entries on a busy machine needs several seconds.
+const MAX_WALK: Duration = Duration::from_secs(8);
 /// Reason code for a workspace with more credential-named files than the box
 /// withholds by name.
 pub(super) const CREDENTIAL_NAMES_REASON_CODE: &str = "workspace_contained_credential_names_budget";
@@ -97,14 +99,7 @@ const PLACEHOLDER_ROOT: &str = "/w";
 /// One file, by device and inode.
 type FileId = (u64, u64);
 
-/// The bounds one search runs within.
-#[derive(Clone, Copy)]
-struct Bounds {
-    entries: usize,
-    time: Duration,
-}
-
-const BOUNDS: Bounds = Bounds {
+pub(in crate::restricted_pytest) const BOUNDS: Bounds = Bounds {
     entries: MAX_ENTRIES,
     time: MAX_WALK,
 };
@@ -115,6 +110,14 @@ const BOUNDS: Bounds = Bounds {
 pub(in crate::restricted_pytest) fn linked_protected_aliases(
     roots: &[&Path],
 ) -> Result<Vec<PathBuf>, RestrictedPytestError> {
+    linked_protected_aliases_within(roots, BOUNDS)
+}
+
+/// [`linked_protected_aliases`] within `bounds`.
+pub(in crate::restricted_pytest) fn linked_protected_aliases_within(
+    roots: &[&Path],
+    bounds: Bounds,
+) -> Result<Vec<PathBuf>, RestrictedPytestError> {
     let _timer = clock::start(Stage::ProtectedNames);
     let mut patterns = protected_patterns(Path::new(PLACEHOLDER_ROOT))?;
     // Git configuration and hooks are write-protected, and a second name
@@ -122,7 +125,7 @@ pub(in crate::restricted_pytest) fn linked_protected_aliases(
     patterns.push(super::git_exec_pattern(Path::new(PLACEHOLDER_ROOT))?);
     patterns.extend(crate::credential_patterns::patterns());
     let set = RegexSet::new(&patterns).map_err(|_| invalid())?;
-    withheld(roots, &set, BOUNDS, true)
+    withheld(roots, &set, bounds, true)
 }
 
 #[cfg(test)]

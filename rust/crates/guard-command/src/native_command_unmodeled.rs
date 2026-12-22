@@ -113,6 +113,7 @@ pub(crate) use prefix::{
     behind_launcher_prefix, launcher_body, prefix_reads_a_program_file, Handover,
 };
 use quoted_angles::plain_after_heredocs;
+pub(crate) use redirections::without_output_redirections;
 use redirections::without_redirections;
 pub(crate) use shapes::python_is_builtin_only;
 use shapes::{data_heredocs, without_lookups, without_plain_awk};

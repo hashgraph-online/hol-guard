@@ -2509,6 +2509,10 @@
     "expectation": "allow",
     "sha256": "c196b74f1feb9a5989568a8b53a7c7e9d411cf6452aca7a3d5baf9b8f8bae74e"
    },
+   "contained-entry-file-list-context-search-quiet": {
+    "expectation": "allow",
+    "sha256": "ed48d2cf1de19d6ac7d75bd16cca4efbd30878633b65d6322df65fbfa05b7f50"
+   },
    "contained-entry-prompt-named-home-file-quiet": {
     "expectation": "allow",
     "sha256": "f9d9fabaf0b57b2734a3291462fee50922179b293aa1f53d041015733ecf0c6c"
@@ -2542,6 +2546,36 @@
    "contained-entry-copy-outside-workspace-denied": {
     "expectation": "block",
     "sha256": "ca0acd15baf2e02f185a886b0fd39e6cc50c3a6dce86892de99b3a53eb151218",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "contained-entry-temp-folder-script-quiet": {
+    "expectation": "allow",
+    "sha256": "b529490d9180bc9939038e04579d09a84540d78758763dec01bed4bb9020b6f3"
+   },
+   "contained-entry-temp-folder-linked-credential-denied": {
+    "expectation": "block",
+    "sha256": "dc1073d0f8e2324c32318d4fb2b380e16dad3b0e36dd9cbacd0a215e13a57059",
     "verdict": {
      "deny_reasons": [
       "native_business_context_unavailable",
@@ -8758,6 +8792,10 @@
    {
     "sha256": "69c70500b822c0392405bd022967347aea735856500eb5ceb3bb728157adbba0",
     "reason": "Split the while loop into its own case so each loop needs its own approved retry."
+   },
+   {
+    "sha256": "cb07b7bb3ce8f105d94ae4c353610dba3844f43fac7d066e5ab035660d6ed791",
+    "reason": "Keep both sides: temporary-folder fixtures for contained entry and the split while-loop case; no verdict function changes"
    }
   ]
  }

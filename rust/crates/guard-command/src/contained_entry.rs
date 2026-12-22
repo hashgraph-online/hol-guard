@@ -322,6 +322,16 @@ pub(crate) fn read_private(path: &Path, cap: u64) -> Option<String> {
     (text.len() as u64 <= cap).then_some(text)
 }
 
+/// The variable that switches the runtime's own sink off.
+pub const RUNTIME_SINK_SWITCH: &str = "HOL_GUARD_NATIVE_CONTAINED_SINK";
+
+/// Whether `value` of [`RUNTIME_SINK_SWITCH`] switches that sink off. Only
+/// that sink launches a call as contained entry admits it, so with it off
+/// nothing enters and each command keeps the decision it had.
+pub fn runtime_sink_off(value: Option<&std::ffi::OsStr>) -> bool {
+    value.is_some_and(|value| value == "0")
+}
+
 #[cfg(test)]
 #[path = "contained_entry_tests.rs"]
 mod tests;

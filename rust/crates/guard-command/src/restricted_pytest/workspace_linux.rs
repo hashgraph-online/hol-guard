@@ -94,12 +94,22 @@ struct Input {
     /// mounted fails the launch instead of being left out.
     #[serde(default)]
     approved_reads: Vec<PathBuf>,
+    /// The temporary folder the command moves into, read-only.
+    #[serde(default)]
+    scratch_root: Option<PathBuf>,
     /// The directory this session's contained runs share as `$TMPDIR`.
     #[serde(default)]
     session_tmp: Option<PathBuf>,
     /// Contained entry is on: grant the declared sibling checkouts read-only.
     #[serde(default)]
     derive_roots: bool,
+    /// What each granted path was, checked again inside the box before the
+    /// command, so a path swapped after the plan runs nothing.
+    #[serde(default)]
+    pinned: Vec<pins::Pin>,
+    /// How the box checks them; required when there are pins.
+    #[serde(default)]
+    pin_check: Option<pins::Check>,
 }
 
 /// Whether `root` is one of the folders the user allowed.
@@ -257,8 +267,16 @@ fn overlay_argv(lower: &str, upper: &Path, work: &Path) -> Vec<String> {
 
 #[path = "workspace_linux_masks.rs"]
 mod masks;
+#[path = "workspace_linux_pins.rs"]
+mod pins;
 use super::profiles::workspace_profile::links::linked_protected_aliases;
 use masks::{credential_masks, Unreadable};
+pub use pins::PIN_CHECK_VERB;
+
+/// Whether the launch can list and hide every credential path under `root`.
+pub(super) fn masks_fit(root: &Path) -> bool {
+    credential_masks(root, Unreadable::Refuse).is_some()
+}
 
 fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     let paths = [
@@ -309,6 +327,18 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     // other name is masked as well.
     let mut link_roots = vec![input.workspace.as_path()];
     link_roots.extend(shared.as_ref().map(|(linked, _, _)| linked.checkout()));
+    let scratch = input.scratch_root.as_deref();
+    if scratch.is_some_and(|root| {
+        !crate::pretool::workspace_scratch_granted(
+            root,
+            &input.workspace,
+            input.home.as_deref(),
+            input.guard_home.as_deref(),
+        )
+    }) {
+        return Err(invalid());
+    }
+    link_roots.extend(scratch);
     let aliases = linked_protected_aliases(&link_roots)?;
     let mut masks =
         credential_masks(&input.workspace, Unreadable::Refuse).ok_or_else(uninspected)?;
@@ -348,6 +378,11 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     for root in &derived {
         masks.extend(credential_masks(root, Unreadable::Hide).ok_or_else(|| {
             unavailable("The workspace sandbox could not inspect all of a derived root.")
+        })?);
+    }
+    if let Some(root) = scratch {
+        masks.extend(credential_masks(root, Unreadable::Hide).ok_or_else(|| {
+            unavailable("The workspace sandbox could not inspect all of a temporary folder.")
         })?);
     }
     // What the user's own prompts named this session, read-only, with any
@@ -394,7 +429,12 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         let file = file.to_string_lossy().into_owned();
         argv.extend(["--ro-bind".to_owned(), file.clone(), file]);
     }
-    for root in derived.iter().chain(&prompted) {
+    for root in derived
+        .iter()
+        .map(PathBuf::as_path)
+        .chain(scratch)
+        .chain(prompted.iter().map(PathBuf::as_path))
+    {
         let root = root.to_string_lossy().into_owned();
         argv.extend(["--ro-bind".to_owned(), root.clone(), root]);
     }
@@ -418,9 +458,9 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     if let Some(broker) = &input.broker {
         argv.extend(broker_argv(broker, &input.private_root)?);
     }
-    argv.extend(["--chdir".to_owned(), workspace, "--".to_owned()]);
+    let mut command = Vec::new();
     if let Some(broker) = &input.broker {
-        argv.extend([
+        command.extend([
             EGRESS_FORWARDER_IN_BOX.to_owned(),
             EGRESS_FORWARD_VERB.to_owned(),
             broker.port.to_string(),
@@ -428,7 +468,17 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
             "--".to_owned(),
         ]);
     }
-    argv.extend(input.command.iter().cloned());
+    command.extend(input.command.iter().cloned());
+    let (check, command) = pins::guarded(
+        &input.pinned,
+        input.pin_check.as_ref(),
+        &input.private_root,
+        command,
+    )
+    .ok_or_else(invalid)?;
+    argv.extend(check);
+    argv.extend(["--chdir".to_owned(), workspace, "--".to_owned()]);
+    argv.extend(command);
     if !holds_no_host_network(&argv) {
         return Err(invalid());
     }

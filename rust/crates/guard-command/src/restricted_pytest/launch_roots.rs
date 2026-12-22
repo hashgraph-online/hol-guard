@@ -309,7 +309,7 @@ pub(super) fn executable_roots(workspace: &Path, exec_roots: Vec<PathBuf>) -> Ve
 /// The main checkout of a linked worktree workspace. The sandbox reads and
 /// executes it, as it does the workspace, so a dependency directory linked
 /// into it still runs; one that is not an admissible root gets no plan at all.
-fn linked_checkout(workspace: &Path, home: Option<&Path>) -> Option<PathBuf> {
+pub(crate) fn linked_checkout(workspace: &Path, home: Option<&Path>) -> Option<PathBuf> {
     let (common, _) = linked_git_dirs(workspace, home)?;
     if !admissible_checkout(&common, home) {
         return None;

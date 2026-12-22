@@ -83,6 +83,11 @@ mod command_structured_matchers;
 mod command_tokens;
 #[path = "../../guard-command/src/contained_argv.rs"]
 pub mod contained_argv;
+#[cfg(unix)]
+#[path = "../../guard-command/src/contained_box_fit.rs"]
+pub mod contained_box_fit;
+#[path = "../../guard-command/src/contained_box_view.rs"]
+pub mod contained_box_view;
 #[path = "../../guard-command/src/contained_entry.rs"]
 pub mod contained_entry;
 #[path = "../../guard-command/src/contained_expectation.rs"]

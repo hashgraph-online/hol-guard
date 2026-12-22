@@ -349,6 +349,18 @@ pub(super) fn compose_with(
     // its other names are withheld by their own paths at the end.
     let mut link_roots = vec![workspace.as_path()];
     link_roots.extend(linked.as_ref().map(|linked| linked.checkout()));
+    let scratch = input.scratch_root.as_deref();
+    if scratch.is_some_and(|root| {
+        !crate::pretool::workspace_scratch_granted(
+            root,
+            workspace,
+            input.home.as_deref(),
+            input.guard_home.as_deref(),
+        )
+    }) {
+        return Err(invalid());
+    }
+    link_roots.extend(scratch);
     let aliases = links::linked_protected_aliases(&link_roots)?;
     // The only read grants a workspace run takes beyond the system and its
     // toolchain are scripts the command launches, each one regular file.
@@ -407,7 +419,15 @@ pub(super) fn compose_with(
         input.home.as_deref(),
         input.guard_home.as_deref(),
     ));
+    roots.extend(scratch.map(Path::to_path_buf));
     roots.extend_from_slice(system_roots);
+    roots.extend(super::user_site::homebrew_sites());
+    if let Some(root) = &input.user_site_root {
+        if !super::user_site::grantable(root) {
+            return Err(invalid());
+        }
+        roots.push(root.clone());
+    }
     roots.extend(extra_reads.iter().cloned());
     let mut metadata = vec![PathBuf::from("/")];
     metadata.extend(ancestor_paths(&roots));

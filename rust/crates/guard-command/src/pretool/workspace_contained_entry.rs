@@ -48,7 +48,7 @@
 
 use super::{
     extensions_contain, find_delete, host_eligible, mark_contained, removal, workspace_admissible,
-    EXTENSION_REVIEW, NETWORK_CLIENTS,
+    EXTENSION_REVIEW,
 };
 use crate::native_command_controls::CompiledNativeCommandControls;
 use crate::pretool::PathContext;
@@ -64,8 +64,6 @@ const GENERIC_REVIEW: &str = "native_command_review_required";
 const TIMED_OUT_REVIEW: &str = "native_command_extension_evaluation_timed_out";
 /// How long the entry screens may run once the decision's own budget is spent.
 const UNFINISHED_SCREEN_BUDGET: Duration = Duration::from_millis(250);
-/// Programs whose only purpose is a privilege the sandbox never grants.
-const PRIVILEGE_PROGRAMS: [&str; 5] = ["sudo", "doas", "su", "login", "pkexec"];
 /// The receipt's reason sentence for a command that entered as issued.
 pub(crate) const ENTRY_REASON_TEXT: &str = concat!(
     "HOL Guard runs this command as issued in its workspace sandbox, ",
@@ -88,6 +86,19 @@ pub(in crate::pretool) struct Call<'a> {
 /// Send a generic review into the sandbox when contained entry is on for
 /// this harness and nothing above keeps it.
 pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
+    // The first hook in a folder starts the search its launch will run, so
+    // the answer is usually there before a command needs the box.
+    #[cfg(unix)]
+    if crate::contained_entry::enabled(call.context.guard_home.map(Path::new), call.harness) {
+        let home = call.context.home_dir.map(Path::new);
+        if let Some(workspace) = call
+            .context
+            .cwd
+            .and_then(|cwd| workspace_admissible(Path::new(cwd), home))
+        {
+            crate::contained_box_fit::prime(&workspace, home);
+        }
+    }
     if !cfg!(unix)
         || result.minimum_action != "review"
         || !matches!(
@@ -98,6 +109,9 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         || result.action.sensitive_target
         || !crate::contained_entry::enabled(call.context.guard_home.map(Path::new), call.harness)
         || !host_eligible(call.harness, call.event, call.payload)
+        || crate::contained_entry::runtime_sink_off(
+            std::env::var_os(crate::contained_entry::RUNTIME_SINK_SWITCH).as_deref(),
+        )
     {
         return;
     }
@@ -112,6 +126,14 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     else {
         return;
     };
+    let session = crate::contained_box_view::session_of(call.harness, call.payload);
+    let _view = crate::contained_box_view::open(
+        call.context.guard_home.map(Path::new),
+        call.harness,
+        session,
+        &workspace,
+        call.context.home_dir.map(Path::new),
+    );
     // A check that finished must find only risks the sandbox bounds. One that
     // ran out of time found nothing either way; the sink's second check
     // settles it before launch.
@@ -125,6 +147,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             call.context.home_dir.map(Path::new),
         )
         || super::credential_names::names_credential_path(model, Path::new(cwd))
+        || super::scratch::over_guard_home(model, &workspace, call.context)
         // The sandbox would deny these too, but it is a second wall, never a
         // stand-in for the stop Guard gives them with the sandbox off.
         || protected::names_protected_object(
@@ -211,6 +234,16 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     ) {
         return;
     }
+    // The launch searches the whole folder and its refusal has no buttons, so
+    // a folder not known to pass keeps the review.
+    #[cfg(unix)]
+    if !crate::contained_box_fit::fits(
+        call.context.guard_home.map(Path::new),
+        &box_root(call, &workspace),
+        call.context.home_dir.map(Path::new),
+    ) {
+        return;
+    }
     mark_contained(result);
     result.reason = if unfinished {
         crate::contained_entry::UNFINISHED_ENTRY_REASON
@@ -218,6 +251,22 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         ENTRY_REASON_TEXT
     }
     .into();
+}
+
+/// The folder the launch of this call roots its box in.
+#[cfg(unix)]
+fn box_root(call: &Call<'_>, workspace: &Path) -> std::path::PathBuf {
+    let command = call
+        .payload
+        .pointer("/tool_input/command")
+        .and_then(serde_json::Value::as_str)
+        .or(call.command_text);
+    match (command, call.context.home_dir) {
+        (Some(command), Some(home)) => {
+            crate::contained_box_fit::box_root(command, workspace, Path::new(home))
+        }
+        _ => workspace.to_path_buf(),
+    }
 }
 
 /// Whether the review stands only because the check against the command
@@ -329,6 +378,10 @@ pub(crate) fn text_keeps_review(
     // Guard's own state and controls keep their review: an agent must never
     // reach them silently, even where the sandbox would deny the write.
     super::super::reaches_guard(model)
+        // A `cd` the box cannot follow would fail inside it.
+        || super::scratch::entered(model, text, workspace, home).is_err()
+        // The box has no stored login to give, and reading one is a review.
+        || super::login::reads_a_stored_login(text)
         || super::super::literal_secrets::holds_literal_secret(&model.normalized_text)
         || super::super::literal_secrets::holds_literal_secret(text)
         || super::super::literal_ssn_echo::echoes_ssn(&model.normalized_text)
@@ -352,6 +405,7 @@ pub(crate) fn text_keeps_review(
                 .chain(segment.tokens.first())
                 .map(|word| super::super::executable_basename(word))
                 .any(|name| hint_program(name) && !(name == "rsync" && local_rsync))
+                || acts_on_a_remote_service(segment)
                 || segment.executable.as_deref().is_some_and(|executable| {
                     super::super::executable_basename(executable) == "go"
                         && super::super::go_toolchain::env_requires_approval_even_when_contained(
@@ -373,12 +427,6 @@ pub(crate) fn text_keeps_review(
 /// bytes, whole, with no script read outside the workspace. `None` when the
 /// text no longer parses or one of the text screens keeps its review, so a
 /// command edited after its decision cannot reach the sandbox this way.
-/// A network client or a privilege program: either would only fail in the
-/// sandbox, so the review is the better answer.
-fn hint_program(name: &str) -> bool {
-    NETWORK_CLIENTS.contains(&name) || PRIVILEGE_PROGRAMS.contains(&name)
-}
-
 #[cfg(unix)]
 pub(crate) fn raw_shape(text: &str, workspace: &Path, home: Option<&Path>) -> Option<super::Shape> {
     let model = crate::parse_command(&crate::CommandModelRequestV1 {
@@ -408,8 +456,20 @@ mod made_links;
 
 #[path = "workspace_contained_entry_protected.rs"]
 mod protected;
+#[path = "workspace_contained_entry_remote.rs"]
+mod remote;
 pub(in crate::pretool) use protected::searches_a_linked_secret;
+use remote::{acts_on_a_remote_service, hint_program};
 
+#[cfg(test)]
+#[path = "workspace_contained_entry_fit_tests.rs"]
+mod fit_tests;
+#[cfg(test)]
+#[path = "workspace_contained_entry_scratch_tests.rs"]
+mod scratch_tests;
+#[cfg(test)]
+#[path = "workspace_contained_entry_shapes_tests.rs"]
+mod shapes_tests;
 #[cfg(test)]
 #[path = "workspace_contained_entry_tests.rs"]
 mod tests;
