@@ -20,6 +20,9 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
+#[path = "native_command_unmodeled_target_names.rs"]
+mod target_names;
+
 /// What a variable is read as.
 const STAND_IN: &str = "named";
 
@@ -60,7 +63,7 @@ pub(super) fn named_target(target: &str, command: &str) -> Option<String> {
         && !path.starts_with('-')
         && !hidden
         && !crate::pretool::sensitive_read_path_argument(&path)
-        && !(computed && names_a_guarded_file(command, leads)))
+        && !(computed && names_a_guarded_file(command, leads, finishes_a_name(&path))))
     .then_some(path)
 }
 
@@ -92,18 +95,35 @@ fn after_parameter<'a>(rest: &'a str, command: &str) -> Option<&'a str> {
     let ordinary = !name.is_empty()
         && !name.starts_with(|c: char| c.is_ascii_digit())
         && crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(name)
-        && sets(command, name);
+        && target_names::sets_before_use(command, name);
     (positional || ordinary || FOLDER_NAMES.contains(&name)).then_some(after)
 }
 
-/// Whether the command gives `name` its value: an assignment, a loop over it
-/// or a `read` into it. A name only the caller's environment could set says
-/// nothing about the file, so `npm start > "$TARGET"` keeps its block.
-fn sets(command: &str, name: &str) -> bool {
-    Regex::new(&format!(
-        r"(?:^|[\s;&|(){{}}])(?:{name}\+?=|(?:for|select)\s+{name}\b|read\s(?:[^;&|\n]*\s)?{name}\b)"
-    ))
-    .is_ok_and(|binding| binding.is_match(command))
+/// The text each `${NAME:-text}`, `${NAME-text}` or `${NAME:+text}` puts in
+/// place of its name. `${f:-.bashrc}` writes that file when `f` is empty, and
+/// reading the expansion as its plain name drops it.
+fn fallbacks(command: &str) -> impl Iterator<Item = &str> {
+    command.match_indices("${").filter_map(move |(at, open)| {
+        let body = &command[at + open.len()..];
+        let body = &body[..body.find('}')?];
+        let end = body.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))?;
+        let operators = [':', '-', '+', '?', '='];
+        body[end..]
+            .starts_with(operators)
+            .then(|| body[end..].trim_start_matches(operators))
+    })
+}
+
+/// Whether a word ends in a bare hidden name, such as the `.bash` a target
+/// `"${f}rc"` would finish.
+fn hidden_stem(word: &str) -> bool {
+    word.rsplit('/')
+        .next()
+        .and_then(|name| name.strip_prefix('.'))
+        .is_some_and(|name| {
+            name.is_empty() || name.bytes().all(|b| b.is_ascii_alphabetic() || b == b'_')
+        })
+        && !matches!(word, "." | "./")
 }
 
 /// Whether the command names a file that a program or shell reads on its own,
@@ -111,7 +131,9 @@ fn sets(command: &str, name: &str) -> bool {
 /// A home path counts too when the variable `leads` the target, unless the
 /// path is a plain one a literal redirect could write. Each `${NAME}` is read
 /// as `$NAME` first, since the split at braces would part it from its path.
-fn names_a_guarded_file(command: &str, leads: bool) -> bool {
+/// What an expansion falls back to is read as well. With `finishes`, letters
+/// follow a variable in the target, so a hidden name may stand in two parts.
+fn names_a_guarded_file(command: &str, leads: bool, finishes: bool) -> bool {
     static GUARDED: OnceLock<Regex> = OnceLock::new();
     let guarded = GUARDED.get_or_init(|| {
         Regex::new(
@@ -119,17 +141,27 @@ fn names_a_guarded_file(command: &str, leads: bool) -> bool {
         )
         .expect("guarded file names")
     });
-    super::super::expansion::as_bare_parameters(command)
-        .split(|c: char| c.is_whitespace() || "'\"`(){}[],;|&<>=".contains(c))
+    let plain = super::super::expansion::as_bare_parameters(command);
+    std::iter::once(plain.as_str())
+        .chain(fallbacks(command))
+        .flat_map(|text| text.split(|c: char| c.is_whitespace() || "'\"`(){}[],;|&<>=".contains(c)))
         .filter(|word| !word.is_empty())
         .any(|word| {
             let home = ["~", "$HOME", "HOME"]
                 .iter()
                 .any(|prefix| word.split('/').next() == Some(prefix));
             guarded.is_match(word)
+                || (finishes && hidden_stem(word))
                 || (word.contains(['/', '.']) && crate::pretool::sensitive_read_path_argument(word))
                 || (leads && home && !plain_home_word(word))
         })
+}
+
+/// Whether letters of the target follow what a variable is read as.
+fn finishes_a_name(path: &str) -> bool {
+    path.match_indices(STAND_IN).any(|(at, stand_in)| {
+        path[at + stand_in.len()..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+    })
 }
 
 /// A home path spelled `~/notes` or `$HOME/notes`.

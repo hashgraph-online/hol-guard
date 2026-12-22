@@ -73,6 +73,25 @@ fn a_guarded_name_elsewhere_keeps_the_target_as_written() {
         "echo f; echo $f; ./rig > \"$f\"",
         "echo for x; ./rig f > \"$f\"",
         "df=a; f2=b; ./rig > \"$f\"",
+        // An argument, a program's own setting, a child shell and a statement
+        // that may not have run set nothing for the redirect.
+        "echo f=a; ./rig > \"$f\"",
+        "echo 'x; f=a'; ./rig > \"$f\"",
+        "echo x # f=a\n./rig > \"$f\"",
+        "cat <<E\nf=a\nE\n./rig > \"$f\"",
+        "f=a ./rig > \"$f\"",
+        "f=a | ./rig > \"$f\"",
+        "f=a & ./rig > \"$f\"",
+        "(f=a); ./rig > \"$f\"",
+        "echo x | read f; ./rig > \"$f\"",
+        "false && f=a; ./rig > \"$f\"",
+        "true || f=a; ./rig > \"$f\"",
+        "if false; then f=a; fi; ./rig > \"$f\"",
+        "for f in; do :; done; ./rig > \"$f\"",
+        "./rig > \"$f\"; f=a",
+        // What an expansion falls back to is a name the text shows.
+        "f=${g:-.bashrc}; ./rig > \"$f\"",
+        "f=${g:-~/.zshrc}; ./rig > \"$f\"",
         "for f in .git/config; do ./rig > \"$f\"; done",
         "for f in a/.ssh/authorized_keys; do ./rig > \"$f\"; done",
     ] {
@@ -83,6 +102,15 @@ fn a_guarded_name_elsewhere_keeps_the_target_as_written() {
         "f=a; d=$HOME/notes; ./rig > \"$f\"",
         "f=a; d=${HOME}/notes; ./rig > \"$f\"",
         "export f=a; ./rig > \"$f\"",
+        "A=1 f=a; ./rig > \"$f\"",
+        "f=$(date +%s); ./rig > \"$f\"",
+        "f=$(rig name \"$(date)\") || exit 1; ./rig > \"$f\"",
+        "mkdir -p out && f=out/a.txt && ./rig > \"$f\"",
+        "f=\"out/a b.txt\"\n./rig > \"$f\"",
+        "if [ -d out ]; then f=out/a; else f=a; fi; ./rig > \"$f\"",
+        "cat x | while read -r f; do ./rig > \"$f\"; done",
+        "f=a; for i in 1 2; do ./rig $i; done; ./rig > \"$f\"",
+        "f=${g:-out.txt}; ./rig > \"$f\"",
         "while IFS= read -r a f; do ./rig > \"$f\"; done < x",
         "for f in a.txt b.txt; do ./rig > \"$f\"; done",
     ] {
@@ -91,6 +119,23 @@ fn a_guarded_name_elsewhere_keeps_the_target_as_written() {
     // A target that starts with its own folder takes no home path.
     let command = "f=a; ~/.local/bin/rig > \"out/$f\"";
     assert!(named_target("\"out/$f\"", command).is_some());
+}
+
+/// A fallback in the target, or a variable that holds the start of a hidden
+/// name the target finishes, still names a startup file.
+#[test]
+fn a_startup_file_spelled_in_parts_is_left() {
+    for (command, target) in [
+        ("f=; ./rig >> \"${f:-.bashrc}\"", "\"${f:-.bashrc}\""),
+        ("f=; ./rig >> \"${f:-~/.zshrc}\"", "\"${f:-~/.zshrc}\""),
+        ("f=.bash; ./rig >> \"${f}rc\"", "\"${f}rc\""),
+        ("d=x; f=$d/.zsh; ./rig >> \"${f}rc\"", "\"${f}rc\""),
+        ("f=; ./rig >> \"${f:-.bash}rc\"", "\"${f:-.bash}rc\""),
+    ] {
+        assert_eq!(named_target(target, command), None, "{command}");
+    }
+    let command = "f=; ./rig > \"${f:-out.txt}\"";
+    assert!(named_target("\"${f:-out.txt}\"", command).is_some());
 }
 
 /// The word goes on after a closing quote, and its end can name a startup file.
