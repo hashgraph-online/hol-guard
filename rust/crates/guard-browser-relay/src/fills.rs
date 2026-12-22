@@ -69,8 +69,10 @@ if(document.body){out.push(document.body.innerText);walk(document)}return out.jo
 
 /// Whether a filled password field shares the page with something only a picture shows: a canvas,
 /// a video, or an image a script made. An image inside its own address counts when it is wide
-/// enough to read text in and is not a drawing, whose text `SHOWN_TEXT` reads. `no` when there is
-/// none.
+/// enough to read text in. A drawing (SVG) counts only when it could show words: when it has a text,
+/// style, script or image part, a character reference or a declaration. `SHOWN_TEXT` reads its
+/// address as written, so a password spelled another way in it would be missed. An icon made of
+/// shapes has none of these. `no` when there is none.
 ///
 /// The hold ends when the field is emptied or the page is left. A page that keeps a drawn copy
 /// after that is the site the secret belongs to, and it can send the value anywhere. Holding every
@@ -78,15 +80,22 @@ if(document.body){out.push(document.body.innerText);walk(document)}return out.jo
 ///
 /// A style sheet can show such an image as well: behind, before or after any element.
 const DRAWS: &str = "(()=>{let held=false,drawn=false;\
+const words=(u)=>{if(!/^data:image\\/svg/i.test(u))return /^(blob|data):/i.test(u);\
+try{const at=u.indexOf(',');const body=decodeURIComponent(u.slice(at+1));\
+return /[&]|<[!?]|text|style|script|object|image|use/i.test(\
+(/;\\s*base64\\s*$/i.test(u.slice(0,at))?atob(body):body).replace(/^\\s*<\\?xml[^>]*>/i,''))}\
+catch{return true}};\
+const pictures=(v)=>[...v.matchAll(/url\\(\\s*(?:\"((?:[^\"\\\\]|\\\\.)*)\"|([^)]*))/gi)]\
+.map((m)=>(m[1]??m[2]).replace(/\\\\(.)/g,'$1'));\
 const styled=(e)=>e.getBoundingClientRect().width>=48&&[null,'::before','::after'].some((side)=>{\
 const s=getComputedStyle(e,side);\
 return [s.backgroundImage,s.content,s.borderImageSource,s.maskImage,s.listStyleImage]\
-.some((v)=>/url\\(.?(blob:|data:(?!image\\/svg))/i.test(v||''))});\
+.some((v)=>pictures(v||'').some(words))});\
 const walk=(root)=>{\
 for(const e of root.querySelectorAll('*')){const n=e.localName;\
 if(n==='input'&&e.type==='password'&&e.value)held=true;\
-if((n==='canvas'||n==='video'||(n==='img'&&(e.currentSrc.startsWith('blob:')\
-||(e.currentSrc.startsWith('data:')&&!e.currentSrc.startsWith('data:image/svg')&&e.width>=48))))\
+if((n==='canvas'||n==='video'||(n==='img'&&words(e.currentSrc)\
+&&(e.width>=48||e.currentSrc.startsWith('blob:'))))\
 &&e.getClientRects().length)drawn=true;\
 if(!drawn&&styled(e))drawn=true;\
 if(e.shadowRoot)walk(e.shadowRoot);\
