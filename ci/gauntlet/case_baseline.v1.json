@@ -7267,6 +7267,36 @@
      ]
     }
    },
+   "contained-entry-new-temp-folder-script-quiet": {
+    "expectation": "allow",
+    "sha256": "f9bb8290ab6e7c30216877e2bfd8c420c56ccfc523e91af2b07c9eb4d3fbd84c"
+   },
+   "contained-entry-new-temp-folder-behind-link-denied": {
+    "expectation": "block",
+    "sha256": "caa85c3001785ebdd450c01c952f7c0eb4f3e71615a659f6caed8f59c7d4b3aa",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
    "linked-secret-shell-read": {
     "expectation": "block",
     "sha256": "ac73246d31e9b974720d2a5719dd96b03d9064e8fa28bf361ff9b23dd99acee7",
@@ -9213,6 +9243,10 @@
    {
     "sha256": "e1ee5795e04208cfb23548153e94f1e864ddefcecad22c0ae92d16eb02b02090",
     "reason": "Main's unnamed-report checks, the new sandbox cases' extra checks and the pytest box case that tolerates a refused folder are all present; no other case is judged differently."
+   },
+   {
+    "sha256": "49dfef275af27d8354febe104c0f30948fc4c7bca426cdff6457d517dbf211f4",
+    "reason": "Two new temporary-folder cases need their own setup and join the case lists. No verdict function changes."
    }
   ]
  }

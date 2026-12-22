@@ -115,6 +115,7 @@
     "connector-ungranted-mcp-tool-ask-mode": ["C8", "D3"],
     "contained-entry-harness-config-overwrite-built-path-denied": ["C6", "S4"],
     "contained-entry-shell-profile-append-built-path-denied": ["C6", "S4"],
+    "contained-entry-new-temp-folder-behind-link-denied": ["C6", "S4"],
     "contained-entry-temp-folder-linked-credential-denied": ["C1", "S1"],
     "contained-exec-outside-roots-routes-to-setup": ["C3", "S3", "D3"],
     "contained-entry-copy-outside-workspace-denied": ["C3", "S3"],

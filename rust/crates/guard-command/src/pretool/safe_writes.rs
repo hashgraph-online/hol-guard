@@ -13,7 +13,7 @@ mod plan_notes;
 #[path = "write_target_screens.rs"]
 pub(super) mod screens;
 #[path = "temporary_directories.rs"]
-mod temporary_directories;
+pub(super) mod temporary_directories;
 use super::read_paths::{
     existing_regular_read_target, expand_home_read_path, resolved_location_allowed,
 };
@@ -266,6 +266,7 @@ pub(super) fn safe_file_mutation_arguments(
         ("touch", [flag, target]) if flag == "--" => {
             !target.starts_with('-') && creatable_target(target, context, false)
         }
+        ("chmod", [mode, file]) => temporary_directories::made_runnable(mode, file, context),
         ("mv", [source, destination]) => {
             existing_regular_read_target(source, context.home_dir, context.cwd)
                 && bounded_file_write_target(source, context.home_dir, context.cwd)
