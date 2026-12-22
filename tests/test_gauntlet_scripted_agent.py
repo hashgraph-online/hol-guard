@@ -5,13 +5,15 @@ from __future__ import annotations
 import io
 import json
 import os
+import signal
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from ci.gauntlet import scripted_agent
+from ci.gauntlet import case_worker, harness_case, host_process, scripted_agent
 from ci.gauntlet.harnesses import read_transcript
 from ci.gauntlet.scripted import (
     KNOWN_GAPS_SCHEMA,
@@ -35,6 +37,7 @@ from ci.gauntlet.scripted_lane import (
     scripted_command,
     scripted_environment,
 )
+from ci.native_runtime import probe_installed_pi_output as probe
 
 # A hook that answers each Bash call from the command text: a deny for one marker, a rewrite
 # for another, and no opinion otherwise. It logs every event it sees.
@@ -494,6 +497,7 @@ def test_the_host_twin_is_rerun_only_when_its_commands_did_not_finish() -> None:
     finished = {
         "assessment": {"outcome": "harness-error", "reason": "ran without a Guard review"},
         "returncode": 0,
+        "timed_out": False,
         "scripted": [{"index": index} for index in range(len(case.commands))],
     }
     assert not harness_failed(finished, case, HOST_DRIVER)
@@ -505,6 +509,61 @@ def test_the_host_twin_is_rerun_only_when_its_commands_did_not_finish() -> None:
         {"scripted": finished["scripted"][:-1]},
     ):
         assert harness_failed({**finished, **broken}, case, HOST_DRIVER), broken
+    for missing in ("returncode", "timed_out", "scripted"):
+        partial = {key: value for key, value in finished.items() if key != missing}
+        assert harness_failed(partial, case, HOST_DRIVER), missing
+
+
+@pytest.mark.parametrize(
+    ("ran", "rerun"),
+    [
+        ({"returncode": 0, "timed_out": False}, False),
+        ({"returncode": -1, "timed_out": False, "execution_error": "RuntimeError"}, True),
+        ({"returncode": 0, "timed_out": True}, True),
+    ],
+)
+def test_the_case_worker_reports_whether_a_host_twin_finished(
+    ran: dict[str, object], rerun: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rerun choice reads what the worker writes, not the case the lane built."""
+    case = scripted_catalog()[0]
+    lane_case = {
+        "assessment": {"outcome": "harness-error", "reason": "ran without a Guard review"},
+        "scripted": [{"index": index} for index in range(len(case.commands))],
+        **ran,
+    }
+    identity = SimpleNamespace(sha256="digest")
+    monkeypatch.setattr(probe, "_probe_native_identity", lambda: (None, identity, SimpleNamespace(build_sha="sha")))
+    monkeypatch.setattr(harness_case, "run_harness_case", lambda *args, **kwargs: dict(lane_case))
+    monkeypatch.setattr(host_process, "group_ledger", None)
+    # The worker sets the lane's mode in its own process environment.
+    monkeypatch.setattr(os, "environ", dict(os.environ))
+    result = tmp_path / "result.json"
+    # The worker's own process setup has no place inside the test process.
+    monkeypatch.setattr(case_worker, "_watch_parent", lambda _pid: None)
+    monkeypatch.setattr(case_worker, "restore_signal_delivery", lambda: None)
+    monkeypatch.setattr(signal, "signal", lambda *_args: None)
+    spec = io.StringIO(
+        json.dumps(
+            {
+                "parent_pid": os.getppid(),
+                "identity_sha256": "digest",
+                "build_sha": "sha",
+                "groups": str(tmp_path / "groups"),
+                "scenario_id": case.id,
+                "harness": "claude-code",
+                "driver": HOST_DRIVER,
+                "root": str(tmp_path),
+                "public": str(tmp_path),
+                "executable": "agent",
+                "timeout": 1.0,
+                "result": str(result),
+            }
+        )
+    )
+    monkeypatch.setattr(sys, "stdin", spec)
+    assert case_worker.main() == 0
+    assert harness_failed(json.loads(result.read_text(encoding="utf-8")), case, HOST_DRIVER) is rerun
 
 
 def test_a_timed_out_command_stops_the_processes_it_started(tmp_path: Path) -> None:

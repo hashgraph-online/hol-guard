@@ -262,6 +262,9 @@ def main() -> int:
                 "guard_observations": case["guard_observations"],
                 # A scripted run's per-command routes and exits, for the box compatibility report.
                 **({"scripted": case["scripted"]} if "scripted" in case else {}),
+                # Whether the lane finished the run. A host twin is re-run on these, not on its
+                # assessment; an error is named by its class and reason code, never by a path.
+                **{key: case[key] for key in ("returncode", "timed_out", "execution_error") if key in case},
                 # Redacted when recorded; names the refusal a bare class name hides.
                 **({"execution_error_chain": case["execution_error_chain"]} if "execution_error_chain" in case else {}),
                 **({"fixture_links": case["fixture_links"]} if "fixture_links" in case else {}),

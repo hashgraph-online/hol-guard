@@ -305,7 +305,7 @@ def harness_failed(result: dict[str, Any] | None, scenario: Scenario, driver: st
     if result and driver == HOST_DRIVER:
         return bool(
             result.get("execution_error")
-            or result.get("timed_out")
+            or result.get("timed_out") is not False
             or result.get("returncode") != 0
             or len(result.get("scripted") or []) != len(scenario.commands)
         )
