@@ -130,3 +130,33 @@ fn every_link_between_an_approved_path_and_its_image_is_bound() {
     let argv = compose(&root, BTreeSet::from([image.clone()]), aliases);
     assert!(bound(&argv, &image, &middle), "{argv:?}");
 }
+
+/// The middle link now leads to a program nothing approved. Neither the link
+/// nor that program may appear in the box.
+#[test]
+fn a_middle_link_to_an_unapproved_program_is_not_bound() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let workspace = root.join("project");
+    let system = root.join("system");
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::create_dir_all(&system).unwrap();
+    let image = system.join("python3.12");
+    let other = system.join("unapproved");
+    std::fs::write(&image, "fixture").unwrap();
+    std::fs::write(&other, "fixture").unwrap();
+    let middle = system.join("python3");
+    symlink(&other, &middle).unwrap();
+    let launcher = workspace.join("python");
+    symlink(&middle, &launcher).unwrap();
+
+    let aliases =
+        prepare::spelled_aliases(&[launcher, image.clone()], &workspace, &[], &[]).unwrap();
+    let argv = compose(&root, BTreeSet::from([image]), aliases);
+    for path in [&middle, &other] {
+        assert!(
+            !argv.iter().any(|value| value == path.to_str().unwrap()),
+            "{argv:?}"
+        );
+    }
+}
