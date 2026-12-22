@@ -51,6 +51,7 @@ from tests.benign_fp_gate_layout import BenignFixture
 from tests.benign_fp_gate_linked_package_repo import write_linked_package_repos
 from tests.benign_fp_gate_linked_sources import build_linked_sources
 from tests.benign_fp_gate_long_lived_clone import write_long_lived_clones
+from tests.benign_fp_gate_named_reads import write_named_read_files
 from tests.benign_fp_gate_org_repos import write_ignore_rule_repos, write_org_repos
 from tests.benign_fp_gate_paths import materialise
 from tests.benign_fp_gate_program_vectors_repo import write_program_vectors_repo
@@ -303,6 +304,7 @@ def build_fixture(root: Path) -> BenignFixture:
         postgres_run.mkdir(mode=0o700)
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
             server.bind(str(postgres_run / ".s.PGSQL.5432"))
+    write_named_read_files(Path(f"{private_tmp}-named"))
     # Files a session preserved before resetting its checkout, copied back by glob.
     _write(private_tmp / "preserved" / "src" / "discovery" / "catalog.ts", "export const catalog = [];\n")
     _write(private_tmp / "preserved" / "src" / "discovery" / "rank.ts", "export const rank = 1;\n")

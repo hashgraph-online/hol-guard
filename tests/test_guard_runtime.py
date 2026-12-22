@@ -7295,9 +7295,9 @@ def test_guard_hook_emits_copilot_native_allow_response_for_benign_python_heredo
     output = json.loads(capsys.readouterr().out)
 
     assert rc == 0
-    # The command extension cannot evaluate this shape, so the daemon fails closed.
-    assert output["policy_action"] == "block"
-    assert output["reason_code"] == "native_command_extension_evaluation_failed"
+    # Guard reads this shape as a script it cannot prove, so it asks first.
+    assert output["policy_action"] == "review"
+    assert output["reason_code"] == "native_command_review_required"
 
 
 def test_guard_hook_preserves_copilot_block_for_unmodeled_pretooluse_request(
