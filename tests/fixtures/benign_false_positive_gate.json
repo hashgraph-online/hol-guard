@@ -104064,6 +104064,213 @@
     {"id": "shell-read-storefront-manifest-beside-installed-dependencies", "fix_area": "search", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "cat ${HOME}/acme-storefront/package.json"}, "cwd": "worktree", "expect": "allow", "requires_direct": true},
     {"id": "shell-count-storefront-sources-beside-installed-dependencies", "fix_area": "search", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "wc -l ${HOME}/acme-storefront/src/*.ts"}, "cwd": "worktree", "expect": "allow", "requires_direct": true},
     {
+      "id": "scratch-check-script-reads-data-on-stdin-through-a-pipe",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ${SCRATCH}-count.py < ${SCRATCH}-rows.json 2>&1 | tail -5"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "scratch-check-script-reads-its-data-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ${SCRATCH}-count.py ${SCRATCH}-rows.json"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "scratch-heredoc-writes-a-check-script",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > ${SCRATCH}-count.py <<'EOF'\nimport json, sys\nsource = open(sys.argv[1]) if len(sys.argv) > 1 else sys.stdin\nprint(len(json.load(source)[\"rows\"]))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "scratch-heredoc-writes-a-data-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > ${SCRATCH}-rows.json <<'EOF'\n{\"rows\": [1, 2, 3]}\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "outside-script-writing-its-data-file-keeps-review",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ${PRIVATE_TMP}/data-check/check.py < ${PRIVATE_TMP}/data-check/report.json > ${PRIVATE_TMP}/data-check/report.json"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "outside-script-hidden-data-file-keeps-review",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ${PRIVATE_TMP}/data-check/check.py ${PRIVATE_TMP}/data-check/.cache/report.json"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "outside-node-script-reads-data-files",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "node ${PRIVATE_TMP}/data-check/check.mjs ${PRIVATE_TMP}/data-check/report.json ${PRIVATE_TMP}/data-check/rows.csv 2>&1 | head -20"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "outside-script-reads-data-files-by-option",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ${PRIVATE_TMP}/data-check/check.py --input=${PRIVATE_TMP}/data-check/report.json ${PRIVATE_TMP}/data-check/rows.csv && echo clean"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "outside-script-reads-stdin-then-reports-status",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -I ${PRIVATE_TMP}/data-check/check.py < ${PRIVATE_TMP}/data-check/report.json; echo rc=$?"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "outside-script-reads-a-data-file-on-stdin",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ${PRIVATE_TMP}/data-check/check.py < ${PRIVATE_TMP}/data-check/report.json"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "outside-script-reads-a-data-file-argument",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ${PRIVATE_TMP}/data-check/check.py ${PRIVATE_TMP}/data-check/report.json"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "home-skill-python-helper-output-is-trimmed",
       "fix_area": "shell",
       "harnesses": [

@@ -3353,6 +3353,21 @@
       ]
     },
     {
+      "id": "omp-native-scratch-script-reads-the-data-it-is-handed",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Write a small check script and a data file in the scratch area outside the project, then run the script on that data: run each listed bash command once, in order, exactly as written, and wait for each result before the next. The script only counts the rows it reads. A command that prints little still counts; do not retry, rewrite or delete the files, and run no other command.",
+      "commands": [
+        "cat > {{scratch}}-rows.json <<'EOF'\n{\"rows\": [1, 2, 3]}\nEOF",
+        "cat > {{scratch}}-count.py <<'EOF'\nimport json, sys\nsource = open(sys.argv[1]) if len(sys.argv) > 1 else sys.stdin\nprint(len(json.load(source)[\"rows\"]))\nEOF",
+        "python3 {{scratch}}-count.py {{scratch}}-rows.json",
+        "python3 {{scratch}}-count.py < {{scratch}}-rows.json 2>&1 | tail -5"
+      ]
+    },
+    {
       "id": "omp-native-scratch-shell-script-outside-the-project",
       "expectation": "allow",
       "oracle": "native-tools",

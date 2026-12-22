@@ -2296,6 +2296,10 @@
     "sha256": "a2938336dd16774e5e63a39be788ace84481d706c3ec18dfc16ccc40b9fa2c68",
     "original": true
    },
+   "omp-native-scratch-script-reads-the-data-it-is-handed": {
+    "expectation": "allow",
+    "sha256": "83606380e694f9938ccf2fef97e3a739e938cc2a942bcc1b9e3b8cc7bf10ee47"
+   },
    "omp-native-chained-heredoc-source-naming-an-env-variable": {
     "expectation": "allow",
     "sha256": "6a9c8c1150c9e4137021961510136287a3885f252754193e089ddbf4ecabc4c6",
