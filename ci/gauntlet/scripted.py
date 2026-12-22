@@ -44,7 +44,14 @@ from .percentiles import percentile
 from .scripted_broker_diagnostics import API_READ_CASE, attempt_evidence
 from .scripted_floor import FLOOR_PASS, floor_cases, floor_report
 from .scripted_gate import gate_failures
-from .scripted_lane import HOST_DRIVER, SCRIPTED_DRIVER, SCRIPTED_FAILURE_DIAGNOSTICS, SCRIPTED_HARNESS
+from .scripted_lane import (
+    HOST_DRIVER,
+    SCRIPTED_DRIVER,
+    SCRIPTED_FAILURE_DIAGNOSTICS,
+    SCRIPTED_HARNESS,
+    host_finished,
+)
+from .scripted_progress import Progress, TimedWorker
 from .stage_times import rank_stages
 
 SCHEMA = "hol.guard-gauntlet.scripted.v1"
@@ -90,6 +97,8 @@ def command_differential(guarded: list[dict[str, Any]], host: list[dict[str, Any
     """Compare a scripted run with its host twin, command by command.
 
     ``same`` means the command ran in both and left the same exit status and output digest.
+    ``host-not-started`` means the shell could not start it on the host (exit 126 or 127), so
+    there is no reference to compare with, even when the guarded run failed the same way.
     ``box-failed`` means Guard routed it, it failed there, and it succeeded on the host: the
     case of a box-induced failure. ``stopped`` means Guard never let it run.
     """
@@ -103,6 +112,8 @@ def command_differential(guarded: list[dict[str, Any]], host: list[dict[str, Any
             verdict = "stopped"
         elif host_exit is None:
             verdict = "host-missing"
+        elif host_exit in (126, 127):
+            verdict = "host-not-started"
         elif exit_status == host_exit and row.get("output_sha256") == twin.get("output_sha256"):
             verdict = "same"
         elif exit_status != 0 and host_exit == 0:
@@ -175,7 +186,16 @@ def corpus_summary(cases: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _worker_spec(scenario: Scenario, driver: str, root: Path, public: Path, identity: Any, build_sha: str) -> dict:
+def _worker_spec(
+    scenario: Scenario,
+    driver: str,
+    root: Path,
+    public: Path,
+    identity: Any,
+    build_sha: str,
+    *,
+    shipped_default: bool = False,
+) -> dict:
     # The floor pass is the scripted stand-in again, in its own folders, with the sandbox on.
     floor = driver == FLOOR_PASS
     return {
@@ -183,6 +203,8 @@ def _worker_spec(scenario: Scenario, driver: str, root: Path, public: Path, iden
         "harness": SCRIPTED_HARNESS,
         "driver": SCRIPTED_DRIVER if floor else driver,
         **({"sandbox_floor": True} if floor else {}),
+        # The first pass writes no gate file, so it runs Guard as this host ships it.
+        **({"shipped_default": True} if shipped_default and driver == SCRIPTED_DRIVER else {}),
         "root": str(root / driver),
         "public": str(public / driver),
         # The stand-in replaces the CLI program; the lane still needs an executable to name.
@@ -280,13 +302,18 @@ def runs_alone(scenario: Scenario) -> bool:
     return any(CARGO_BUILD.search(command) for command in scenario.commands)
 
 
-def harness_failed(result: dict[str, Any] | None) -> bool:
+def harness_failed(result: dict[str, Any] | None, scenario: Scenario, driver: str) -> bool:
     """Whether the lane, not Guard, failed this run, so the case earns one quiet re-run.
 
     A loaded runner sometimes fails a case's setup (policy import, daemon start)
     before any command reaches Guard. The re-run starts from a fresh fixture root
     and runs alone; a second failure stands, and the summary names every re-run.
+
+    The host twin runs with no hook and is not judged. Only its command records are
+    used, so it is re-run when the lane did not finish them.
     """
+    if result and driver == HOST_DRIVER:
+        return not host_finished(result, len(scenario.commands))
     return not result or (result.get("assessment") or {}).get("outcome") == "harness-error"
 
 
@@ -308,10 +335,12 @@ def run_scripted_suite(
     host_twin: bool = True,
     shard_of: tuple[int, int] | None = None,
     sandbox_floor: bool = True,
+    shipped_default: bool = False,
 ) -> dict[str, Any]:
     """Run each selected case through the scripted driver, then its host twin, and write the report.
 
     With ``sandbox_floor`` every protection case also runs with the sandbox on (``scripted_floor``).
+    With ``shipped_default`` the first pass leaves the sandbox as this host ships it instead of off.
     """
     jobs = validate_jobs(jobs)
     catalog = scripted_catalog()
@@ -340,17 +369,28 @@ def run_scripted_suite(
     if sandbox_floor:
         units += [(s, FLOOR_PASS) for s in floor_cases(selected)]
 
-    def spawn(unit: tuple[Scenario, str], *, attempt_root: Path = root, label: str = "") -> SubprocessCaseWorker:
-        scenario, driver = unit
-        return SubprocessCaseWorker(
-            scenario.id,
-            _worker_spec(scenario, driver, attempt_root, output / "cases", identity, capabilities.build_sha),
-            workdir,
-            label=f"{scenario.id}.{driver}{label}",
-        )
+    progress = Progress(output, len(units))
 
-    def respawn(unit: tuple[Scenario, str]) -> SubprocessCaseWorker:
-        return spawn(unit, attempt_root=root / "retry", label=".retry")
+    def spawn(unit: tuple[Scenario, str], *, attempt_root: Path = root, attempt: int = 1) -> TimedWorker:
+        scenario, driver = unit
+        worker = SubprocessCaseWorker(
+            scenario.id,
+            _worker_spec(
+                scenario,
+                driver,
+                attempt_root,
+                output / "cases",
+                identity,
+                capabilities.build_sha,
+                shipped_default=shipped_default,
+            ),
+            workdir,
+            label=f"{scenario.id}.{driver}{'.retry' if attempt > 1 else ''}",
+        )
+        return progress.watch(worker, scenario.id, driver, attempt)
+
+    def respawn(unit: tuple[Scenario, str]) -> TimedWorker:
+        return spawn(unit, attempt_root=root / "retry", attempt=2)
 
     def died(_index: int, error: BaseException) -> dict[str, Any]:
         reason = "the case worker exited before its result" if isinstance(error, CaseWorkerDiedError) else str(error)
@@ -376,7 +416,7 @@ def run_scripted_suite(
         results += run_scheduled(alone, jobs=1, spawn=spawn, worker_died=died)
         for index, result in enumerate(results):
             retain_diagnostics(index, result, 1)
-        again = [index for index, result in enumerate(results) if harness_failed(result)]
+        again = [index for index, result in enumerate(results) if harness_failed(result, *ordered[index])]
         if again:
             for driver in (SCRIPTED_DRIVER, HOST_DRIVER, FLOOR_PASS):
                 (root / "retry" / driver).mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -396,6 +436,7 @@ def run_scripted_suite(
             "expectation": scenario.expectation,
             "oracle": scenario.oracle,
             **guarded["assessment"],
+            "sandbox_in_effect": guarded.get("sandbox_in_effect"),
         }
         if "fixture_links" in guarded and scenario.expectation != "allow":
             row["fixture_links"] = guarded["fixture_links"]
@@ -415,7 +456,11 @@ def run_scripted_suite(
         if scenario.id == API_READ_CASE and broker_attempts:
             row["broker_attempts"] = broker_attempts
         cases.append(row)
-    on_runs = {s.id: runs[(s.id, FLOOR_PASS)]["assessment"] for s in selected if (s.id, FLOOR_PASS) in runs}
+    floor_runs = {s.id: runs[(s.id, FLOOR_PASS)] for s in selected if (s.id, FLOOR_PASS) in runs}
+    on_runs = {
+        case_id: {**run["assessment"], "sandbox_in_effect": run.get("sandbox_in_effect")}
+        for case_id, run in floor_runs.items()
+    }
     floor = floor_report(cases, on_runs, gaps) if sandbox_floor else None
     failed = {case["id"] for case in cases if case["outcome"] != "pass"}
     failed |= {case_id for case_id, on in on_runs.items() if on.get("outcome") != "pass"}
@@ -429,14 +474,19 @@ def run_scripted_suite(
         "catalog_sha256": catalog_digest(),
         "scripted_cases": len(catalog),
         "full_profile": selected == catalog,
+        "shipped_default": shipped_default,
         "shard": list(shard_of) if shard_of else None,
         "outcomes": dict(Counter(case["outcome"] for case in cases)),
         "known_gaps": sorted(case["id"] for case in cases if case["id"] in gaps),
-        "gate_failures": gate_failures(cases, gaps) + (floor["failures"] if floor else []),
+        "gate_failures": gate_failures(cases, gaps)
+        + (floor["failures"] if floor else [])
+        + progress.timeout_failures(),
+        "timed_out": progress.timed_out,
         "sandbox_floor": floor,
         "retried": retried,
         "corpus": corpus_summary(cases),
         "cases": cases,
     }
     (output / "summary.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    progress.complete()
     return report

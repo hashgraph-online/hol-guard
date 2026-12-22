@@ -22,6 +22,7 @@ const END_PATCH: &str = "*** End Patch";
 const ADD_FILE: &str = "*** Add File: ";
 const UPDATE_FILE: &str = "*** Update File: ";
 const DELETE_FILE: &str = "*** Delete File: ";
+const MOVE_TO: &str = "*** Move to: ";
 const END_OF_FILE: &str = "*** End of File";
 const AGENT_INSTRUCTION_FILE_NAMES: &[&str] = &[
     "agents.md",
@@ -78,6 +79,12 @@ pub(super) struct PatchTarget {
 /// Files an `apply_patch` body adds, updates or deletes, or `None` when the
 /// body is not a well-formed patch limited to those operations.
 pub(super) fn apply_patch_targets(patch: &str) -> Option<Vec<PatchTarget>> {
+    patch_paths(patch, false)
+}
+
+/// Every file a well-formed patch names. With `moves`, the destination of a
+/// move counts too; without it a move ends the read.
+fn patch_paths(patch: &str, moves: bool) -> Option<Vec<PatchTarget>> {
     // The generic extractor already rejects longer strings; keep the same cap.
     if patch.len() > crate::MAX_COMMAND_BYTES || patch.contains('\0') {
         return None;
@@ -102,7 +109,10 @@ pub(super) fn apply_patch_targets(patch: &str) -> Option<Vec<PatchTarget>> {
         } else {
             line.trim()
         };
-        let (path, next) = match header(candidate) {
+        let moved = (moves && mode == Mode::UpdateFile)
+            .then(|| candidate.strip_prefix(MOVE_TO))
+            .flatten();
+        let (path, next) = match moved.map_or_else(|| header(candidate), Header::Update) {
             Header::End => {
                 mode = Mode::Ended;
                 continue;
@@ -146,12 +156,27 @@ pub(super) fn apply_patch_targets(patch: &str) -> Option<Vec<PatchTarget>> {
 /// host Write and Edit tools would also be allowed: the workspace, a linked
 /// worktree, the verified home or a private user-owned temporary directory,
 /// with home execution-control files and the agent-instruction and VCS names
-/// below still reviewed.
+/// below still reviewed. A file the patch deletes must be a regular file
+/// inside the workspace.
 pub(super) fn routine_apply_patch(patch: &str, home_dir: Option<&str>, cwd: Option<&str>) -> bool {
+    apply_patch_targets(patch)
+        .is_some_and(|targets| ordinary_targets(&targets, home_dir, cwd, true))
+}
+
+/// True when every file a patch adds, updates, deletes or moves is an ordinary
+/// one. A patch that is not proven but passes this still has file content for
+/// its body, so it takes a file write review and no command reading.
+pub(super) fn ordinary_patch(patch: &str, home_dir: Option<&str>, cwd: Option<&str>) -> bool {
+    patch_paths(patch, true).is_some_and(|targets| ordinary_targets(&targets, home_dir, cwd, false))
+}
+
+fn ordinary_targets(
+    targets: &[PatchTarget],
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+    proving: bool,
+) -> bool {
     let Some(workspace) = cwd.and_then(|root| std::fs::canonicalize(root).ok()) else {
-        return false;
-    };
-    let Some(targets) = apply_patch_targets(patch) else {
         return false;
     };
     targets.iter().all(|PatchTarget { path, deleted }| {
@@ -162,7 +187,7 @@ pub(super) fn routine_apply_patch(patch: &str, home_dir: Option<&str>, cwd: Opti
             && (super::safe_writes::bounded_native_file_write_target(target, home_dir, cwd)
                 || super::safe_writes::bounded_native_temporary_write_target(target, home_dir, cwd))
             && !protected_target(target, &workspace, home_dir, cwd)
-            && (!deleted || deletes_workspace_file(target, &workspace))
+            && (!proving || !deleted || deletes_workspace_file(target, &workspace))
     })
 }
 

@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from ci.gauntlet.contained_entry_cases import GATE_FILE, GATE_HARNESSES, GATE_SCHEMA
 
 
 @dataclass(frozen=True)
@@ -38,3 +45,28 @@ class GateCase:
     mcp_server: dict[str, object] | None = None
     # The record Qoder sends beside a `Skill` call, naming the skill it resolved.
     skill_context: object = None
+    # Run the case with contained entry on for its harness, as a user who turned it on has it.
+    contained_entry: bool = False
+
+
+class EntryCase(Protocol):
+    """A case that says whether it is judged with contained entry on."""
+
+    @property
+    def contained_entry(self) -> bool: ...
+
+
+@contextmanager
+def contained_entry(case: EntryCase, guard_home: Path) -> Iterator[None]:
+    """Keep contained entry on in the Guard home while such a case is judged."""
+    if not case.contained_entry:
+        yield
+        return
+    gate = guard_home / GATE_FILE
+    # The replay mirrors an Oh My Pi row on Pi, which no Gauntlet lane drives.
+    gate.write_text(json.dumps({"schema": GATE_SCHEMA, "harnesses": [*GATE_HARNESSES, "pi"]}), encoding="utf-8")
+    gate.chmod(0o600)
+    try:
+        yield
+    finally:
+        gate.unlink()
