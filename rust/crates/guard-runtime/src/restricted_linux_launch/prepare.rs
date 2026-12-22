@@ -302,6 +302,8 @@ pub(super) fn argv_with_system(
     let write_roots: Vec<_> = std::iter::once(input.private_root.clone())
         .chain(input.output_roots.iter().cloned())
         .collect();
+    // What the workspace bind buries is not bound, so it names no alias either.
+    mounts.retain(|path| !path.starts_with(&input.workspace));
     // In process and typed: the system index can hold hundreds of thousands
     // of paths, and a JSON round trip of it would spend the launch deadline.
     let spelled = spelled_aliases(

@@ -38,6 +38,8 @@ fn flags(path: &Path) -> Result<u64> {
 /// type from the snapshot, and the flags asked for and reported, so a log shows which lock failed.
 fn describe_refusal(
     raw: &[u8],
+    refused: &str,
+    (index, count): (usize, usize),
     target: &Path,
     first: u64,
     reported: u64,
@@ -71,8 +73,8 @@ fn describe_refusal(
         })
         .unwrap_or_else(|| "mount not found in the snapshot".to_owned());
     let message = format!(
-        "Linux executable mapping mount failed (noexec remount: EPERM after a retry; {line}; \
-         asked {first:#x}, reported {reported:#x}, retried {retried:#x})."
+        "{refused} After a retry, on mount {index} of {count}: {line}; \
+         asked {first:#x}, reported {reported:#x}, retried {retried:#x}."
     );
     Box::leak(message.into_boxed_str())
 }
@@ -127,7 +129,8 @@ pub(super) fn enforce(plan: &Plan) -> Result<BTreeMap<PathBuf, (u64, u64)>> {
     }
     fs::set_permissions(store, fs::Permissions::from_mode(0o700))
         .map_err(|_| "The private Linux mapping store is unavailable.")?;
-    for (target, inherited) in mounts {
+    let count = mounts.len();
+    for (index, (target, inherited)) in mounts.into_iter().enumerate() {
         if mount("noexec remount", None, &target, BIND | REMOUNT | inherited).is_err() {
             // A mount the namespace inherited can lock flags the snapshot does not name (a
             // read-only or no-device bit set by a layer above). Retry with exactly the flags the
@@ -135,8 +138,10 @@ pub(super) fn enforce(plan: &Plan) -> Result<BTreeMap<PathBuf, (u64, u64)>> {
             // noexec, so a mount that cannot take it stays a failed launch.
             let reported = flags(&target)?;
             let locked = retry_flags(reported);
-            mount("noexec remount", None, &target, BIND | REMOUNT | locked)
-                .map_err(|_| describe_refusal(&raw, &target, inherited, reported, locked))?;
+            mount("noexec remount", None, &target, BIND | REMOUNT | locked).map_err(|refused| {
+                let at = (index + 1, count);
+                describe_refusal(&raw, refused, at, &target, inherited, reported, locked)
+            })?;
         }
         if flags(&target)? & NOEXEC == 0 {
             return Err("Linux noexec mount was not enforced.");

@@ -160,3 +160,36 @@ fn a_middle_link_to_an_unapproved_program_is_not_bound() {
         );
     }
 }
+
+/// A project's own runtime folder was bound first and then buried under the
+/// workspace bind. The launcher cannot remount a mount no path reaches, so
+/// nothing under such a project started.
+#[test]
+fn a_runtime_folder_inside_the_workspace_is_not_buried_under_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let workspace = root.join("project");
+    let environment = workspace.join("environment");
+    let outside = root.join("runtime");
+    std::fs::create_dir_all(&environment).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+
+    let value = argv::compose(
+        Path::new("/usr/bin/bwrap"),
+        &workspace,
+        &workspace,
+        &outside,
+        vec![environment.clone(), outside.clone()],
+        vec![],
+        BTreeSet::new(),
+        BTreeMap::new(),
+        &root.join(plan::FILENAME),
+        &"f".repeat(64),
+        plan::DIRECTORY,
+    )
+    .unwrap();
+    let argv: Vec<String> = serde_json::from_value(value).unwrap();
+    assert!(!bound(&argv, &environment, &environment), "{argv:?}");
+    assert!(bound(&argv, &outside, &outside), "{argv:?}");
+    assert!(bound(&argv, &workspace, &workspace), "{argv:?}");
+}

@@ -39,8 +39,12 @@ pub(super) fn compose(
         "--tmpfs".into(),
         "/guard-approved-mappings".into(),
     ]);
+    // The workspace is bound after these. A mount inside it would be buried:
+    // still listed in the box, but with no path that reaches it, so the
+    // launcher could not seal it. The workspace bind already shows it.
     let mut mounts: Vec<_> = mounts
         .into_iter()
+        .filter(|path| !path.starts_with(workspace))
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
