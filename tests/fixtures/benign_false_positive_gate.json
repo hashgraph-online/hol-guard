@@ -104351,7 +104351,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "for A in hol-guard-desktop notes; do echo \"$A/index.html\"; done"
+        "command": "for a in hol-guard-desktop notes; do echo \"$a/index.html\"; done"
       },
       "cwd": "worktree",
       "expect": "allow"
