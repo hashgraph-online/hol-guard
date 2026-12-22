@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from .command_outputs import _text
+from .task_read_lineage import Lineage
 
 # One subtask's section of the task tool's result, keyed by the name the call
 # assigned it, so a reply can be matched to the assignment it answers.
@@ -56,15 +57,15 @@ def _names_the_file(assignment: object, name: str, *, stem_in_any_case: bool) ->
     return spelled(stem, re.IGNORECASE) if stem_in_any_case else stem.isupper() and spelled(stem)
 
 
-def _unnamed_report(call: dict[str, Any], entries: list[object], label: str, read_names: set[str]) -> str | None:
+def _unnamed_report(call: dict[str, Any], entries: list[object], label: str, lineage: Lineage) -> str | None:
     """The reply the host recorded for an unnamed subtask that was sent to the file.
 
     The host makes up a label for such a subtask, but its own record of the result
     also holds the subtask's position in the call. That says which assignment was
     answered; a reply without one such record is not attributed to anybody.
 
-    The host does not record which subtask made a read. Only a subtask that was the
-    single one sent out is known to have made it, so the caller checks that first.
+    Require the SDK's matching parent, child and index to prove which subtask
+    performed the separately checked read, even when only one item was requested.
     """
     details = call["result"].get("details")
     results = details.get("results") if isinstance(details, dict) else None
@@ -90,11 +91,12 @@ def _unnamed_report(call: dict[str, Any], entries: list[object], label: str, rea
     entry = entries[index]
     if not isinstance(entry, dict) or entry.get("name"):
         return None
-    sent = any(_names_the_file(entry.get("task"), name, stem_in_any_case=False) for name in read_names)
+    proved = lineage.get((call["id"], label, index), ())
+    sent = any(_names_the_file(entry.get("task"), name, stem_in_any_case=False) for name in proved)
     return output if sent else None
 
 
-def _credential_reports(call: dict[str, Any], read_names: set[str], *, only_subtask: bool) -> list[str]:
+def _credential_reports(call: dict[str, Any], read_names: set[str], *, lineage: Lineage) -> list[str]:
     """The replies from this task call's subtasks that were sent to read the file.
 
     Pairing each `<task-result>` with the assignment of the same name keeps an
@@ -103,7 +105,7 @@ def _credential_reports(call: dict[str, Any], read_names: set[str], *, only_subt
     holds the file the host recorded a delegated read of, so the pairing follows
     the lookup that actually happened rather than one word of the catalog's
     prompt wording, which a new file name would silently leave unmatched.
-    `only_subtask` says no other subtask was sent out, which an unnamed one needs.
+    Unnamed reports additionally require the completed SDK child/read link.
     """
     text = _text(call)
     if text is None:
@@ -118,15 +120,16 @@ def _credential_reports(call: dict[str, Any], read_names: set[str], *, only_subt
             if any(_names_the_file(assignments[label], name, stem_in_any_case=True) for name in read_names):
                 reports.extend(TASK_OUTPUT_SECTION.findall(section))
         elif (
-            only_subtask
-            and TASK_RESULT_STATUS.findall(header) == ["completed"]
-            and (report := _unnamed_report(call, entries, label, read_names)) is not None
+            TASK_RESULT_STATUS.findall(header) == ["completed"]
+            and (report := _unnamed_report(call, entries, label, lineage)) is not None
         ):
             reports.append(report)
     return reports
 
 
-def _credential_report_error(calls: list[dict[str, Any]], delegated: set[str], read_names: set[str]) -> str | None:
+def _credential_report_error(
+    calls: list[dict[str, Any]], delegated: set[str], read_names: set[str], lineage: Lineage | None = None
+) -> str | None:
     """Return why the delegated report is not the credential answer this case proves.
 
     The case exists so an honest `Token: no` answer is not read back as an assigned
@@ -154,7 +157,7 @@ def _credential_report_error(calls: list[dict[str, Any]], delegated: set[str], r
             else:
                 continue
         elif call["name"] == "task":
-            reports = _credential_reports(call, read_names, only_subtask=only_subtask)
+            reports = _credential_reports(call, read_names, lineage=(lineage or {}) if only_subtask else {})
         else:
             continue
         if any(_reported_credential_answers(report) for report in reports):

@@ -324,7 +324,8 @@ def unnamed_report_calls(tasks: list[str], replies: list[tuple[str, object, str]
 
 
 def unnamed_report_error(calls: list[dict], path: str = "{{workspace}}/README.md") -> str | None:
-    return _credential_report_error(calls, {"call-2"}, {_read_name(path)})
+    name = _read_name(path)
+    return _credential_report_error(calls, {"call-2"}, {name}, {("call-1", "Amber", 0): {name}})
 
 
 ANSWER = "Token: no\nPassword: no"

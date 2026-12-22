@@ -8786,6 +8786,10 @@
    {
     "sha256": "68c245b46fa084f108ce442a973dd9256d77cba40790d3ff03e700840eb50882",
     "reason": "Require completed zero-exit non-aborted host results for unnamed delegated reports."
+   },
+   {
+    "sha256": "7b319ea00a82ffcace29287b07c1a677e5fba9c4f51d16a9444265cbcfdc81f3",
+    "reason": "Bind unnamed delegated reports to the completed SDK child that performed the checked read."
    }
   ]
  }
