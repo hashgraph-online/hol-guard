@@ -340,6 +340,14 @@
   },
   {
    "verdict": "windows-unsupported",
+   "note": "A folder counts as Git data when it holds a `HEAD` file and an `objects` folder, instead of reading what `HEAD` says. It is wider than the Unix check for a real repository and can only keep a review. Nothing depends on it today, because no workspace sandbox runs on Windows and the check guards only sandbox routes.",
+   "file": "rust/crates/guard-command/src/pretool/git_data_moves.rs",
+   "item": "fn is_git_folder -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "7e6eacfea4ff"
+  },
+  {
+   "verdict": "windows-unsupported",
    "note": "Git Bash resolves `/dev/null` against the directory where the hook runs, so a `core.hooksPath` of `/dev/null` does not name an empty device there. The local-write proof keeps treating that setting as unproven off Unix, and those writes stay reviewed as before.",
    "file": "rust/crates/guard-command/src/pretool/git_hook_files.rs",
    "item": "fn null_device() -> bool",
@@ -449,6 +457,14 @@
    "note": "The hard-link count is skipped, so a file with a second link into it is still read. `number_of_links` needs a by-handle query that `std::os::windows::fs::MetadataExt` does not expose on stable, so closing this needs a `GetFileInformationByHandle` call. The caller still bounds the file by size and requires it to be a regular file.",
    "cfg": "not(unix)",
    "body": "98cc7df63848"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Windows has no execute bit, so any regular file with one of Guard's program names counts as one that would start. That finds at least every file the name can start, so the check can withdraw an allow and never adds one.",
+   "file": "rust/crates/guard-command/src/pretool/guard_launcher_name.rs",
+   "item": "fn runs -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "54c65c591d93"
   },
   {
    "verdict": "windows-unsupported",
