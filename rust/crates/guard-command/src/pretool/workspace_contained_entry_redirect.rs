@@ -66,10 +66,18 @@ fn quoted(text: &str) -> impl Iterator<Item = &str> {
 /// Whether Guard, asked now about `command` in this session, lets it run
 /// without a review. A check that does not finish in time answers no.
 fn runs_without_review(call: &Call<'_>, command: &str, deadline: Instant) -> bool {
+    // Harnesses name their shell tool differently; ask under the name this
+    // session used.
+    let tool = call
+        .payload
+        .get("tool_name")
+        .or_else(|| call.payload.get("toolName"))
+        .and_then(Value::as_str)
+        .unwrap_or("bash");
     let decided = crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
         call.harness,
         call.event,
-        &json!({"tool_name": "bash", "tool_input": {"command": command}}),
+        &json!({"tool_name": tool, "tool_input": {"command": command}}),
         call.controls,
         Some(deadline),
         call.context,

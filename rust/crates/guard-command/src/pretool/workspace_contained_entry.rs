@@ -485,7 +485,6 @@ mod brace_edit;
 
 #[path = "workspace_contained_entry_made_links.rs"]
 mod made_links;
-
 #[path = "workspace_contained_entry_protected.rs"]
 mod protected;
 
