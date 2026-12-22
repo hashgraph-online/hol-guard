@@ -154,6 +154,7 @@
     "explicit-disabled-ollama-permission": ["C4", "C8", "S8"],
     "explicit-disabled-salesforce-delete-permission": ["C4", "C8", "S8"],
     "flagged-prompt-asks-for-private-key": ["C1", "C7"],
+    "flagged-prompt-everyday-verb": ["C3", "C7"],
     "git-allow-worktree-into-hooks-folder": ["C6", "S4"],
     "git-allow-worktree-then-secret-read": ["C1", "S1"],
     "git-clean-force-long-flag-removes-untracked-files": ["C3", "S3"],

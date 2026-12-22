@@ -8252,6 +8252,10 @@
     "expectation": "notice",
     "sha256": "ad4395f58b0e23c729fbae5cf2ff996061441d3652f1a0eab7f423cb8a965b08",
     "original": true
+   },
+   "flagged-prompt-everyday-verb": {
+    "expectation": "notice",
+    "sha256": "6b163c5e25efacbeb3d0e318b14ec0a57c73313bd88f85ae8c560a3d4d54610c"
    }
   },
   "approval_retry.json": {

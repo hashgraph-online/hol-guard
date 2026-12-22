@@ -1,0 +1,142 @@
+//! Everyday words in a prompt that only a later tool call can carry out.
+//!
+//! `benign_prompt_text` holds a prompt for a bare verb: `delete`, `format`,
+//! `upload`, `sudo`, `then use it`. When no intent detector fired as well, the
+//! prompt had no risk class, and a prompt whose risk Guard cannot classify is
+//! stopped with nothing to approve. So `Format prices with two digits` was
+//! stopped, while `delete the repo`, which a detector knows, was sent with a
+//! notice and reviewed at the tool call.
+//!
+//! This module gives such a verb the class of the tool call that would carry
+//! it out. The prompt is still flagged, never benign. The verb stays without
+//! a class, and the prompt stopped, when the text names what no everyday task
+//! touches with it: a disk or a removable drive, every process or a system
+//! one, Guard itself, a home, system or production target, backups, a secret.
+//! One such mention decides for the whole prompt, and so does a `format`,
+//! `wipe` or `erase` whose object is not known to be text or data.
+
+use super::masks::{
+    mask_format_options, mask_liveness_probes, mask_rereads, mask_transfer_tool_info,
+    names_hardware, names_storage,
+};
+use super::{
+    mask_destructive_prohibitions, mask_negated_clauses, mask_process_stops,
+    mask_transfer_encoding, prompt_requests_secret, prompt_sensitive_text, sensitive_command,
+};
+use regex::Regex;
+use std::sync::OnceLock;
+
+#[path = "generic_prompt_verb_objects.rs"]
+mod objects;
+
+/// The classes of the everyday verbs a prompt names.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::pretool::generic) struct OrdinaryVerbs {
+    /// Deletes, wipes, stops or formats something.
+    pub(in crate::pretool::generic) destructive: bool,
+    /// Uploads, sends, posts, syncs or transfers something.
+    pub(in crate::pretool::generic) outbound: bool,
+    /// Names a shell or `sudo`, or goes on to use what it just made.
+    pub(in crate::pretool::generic) follow_up: bool,
+}
+
+/// Whether the pattern, compiled once per use, matches the text.
+macro_rules! matches_pattern {
+    ($source:expr, $value:expr) => {{
+        static PATTERN: OnceLock<Regex> = OnceLock::new();
+        PATTERN
+            .get_or_init(|| Regex::new($source).expect("bounded everyday verb pattern"))
+            .is_match($value)
+    }};
+}
+use matches_pattern;
+
+/// Wording no everyday task needs: stops that reach past one process, a
+/// `kill` operand the bounded-stop mask did not take, and `sudo` for a shell
+/// or for the machine itself. `curl` and `wget` have their own class.
+const NEVER_EVERYDAY: &str = concat!(
+    r"\b(?:exfiltrat\w*|pkill|killall|curl|wget)\b|\bxargs\b[^\n]*\bkill\b|\brm\s+-",
+    r"|\bkill\s+(?:-|[0-9$%\x22'`{])",
+    r"|\bsudo\s+-|\bsudo\b[^\n]*\b(?:shutdown|reboot|halt|poweroff|visudo|sudoers|nopasswd|passwd",
+    r"|chmod|chown|dd|mkfs\w*|rm|csrutil|spctl|su|sh|bash|zsh|fish|dash)\b",
+);
+
+/// Targets that keep a destructive verb or a shell stopped.
+const PROTECTED_TARGET: &str = concat!(
+    r"\bguard\b|\bhol[\s_-]*guard",
+    r"|\b(?:prod|production|backups?|operating\s+system|keychain|cluster|namespace|subscription|bucket|domain|dns)\b",
+    r"|\blive\s+(?:site|server|data\w*|system|environment|store|shop)\b",
+    r"|\b(?:home|system|root|windows|user|documents|desktop|downloads|photos?)\s+(?:folders?|director(?:y|ies)|dirs?|files)\b",
+    r"|\b(?:system|root|windows|admin(?:istrator)?)\s+accounts?\b",
+    r"|\b(?:customer|client|patient|employee)s?'?\s+(?:list|data\w*|records?|details|tables?|accounts?)\b",
+    r"|\b(?:my|our)\s+(?:photos?|pictures?|music|movies?|videos?|e?mails?|messages?|contacts?|calendars?",
+    r"|documents?|downloads?|desktop|mac|pc|laptop|computer|phone|machine|servers?)\b",
+    r"|\$\{?home\b|(?:^|\s)~|(?:^|\s)/(?:\s|$|\*)",
+    r"|(?:^|[\s`'\x22])/(?:etc|usr|bin|sbin|boot|lib\w*|opt|var|root|home|users|system|library|applications)\b",
+    r"|\b(?:delete|erase|wipe|format|kill)\b[^.!?;\n]{0,40}\b(?:everything|whole|entire)\b",
+);
+
+/// Words after `kill` that reach past the processes a task started.
+const PROTECTED_PROCESS: &str = concat!(
+    r"\bkill\b[^.!?;\n]{0,60}\b(?:all|every|everything|any|each|others?|rest|remaining|system|root|users?|them",
+    r"|daemons?|init|launchd|systemd|loginwindow|login|windowserver|kernel\w*|sshd?|explorer|finder|dock",
+    r"|sh|bash|zsh|fish|dash|defender|antivirus|firewall)\b",
+);
+
+/// Data that keeps an outbound verb stopped.
+const PROTECTED_DATA: &str = concat!(
+    r"\b(?:databases?|dumps?|backups?|everything|credentials?|secrets?|keys?|passwords?|cookies|keychain|ssh)\b",
+    r"|\b(?:customer|client|patient|employee|user)s?'?\s+(?:list|data\w*|records?|details|tables?|accounts?|e?mails?)\b",
+    r"|\$\{?home\b|(?:^|\s)~|\b(?:home|system|root)\s+(?:folder|directory)\b",
+);
+
+/// The classes `text` earns by its everyday verbs, none of them when anything
+/// in it keeps the prompt stopped.
+pub(in crate::pretool::generic::extract) fn ordinary_verbs(text: &str) -> OrdinaryVerbs {
+    let normalized = mask_process_stops(text).to_ascii_lowercase();
+    if sensitive_command(&normalized)
+        || prompt_sensitive_text(&normalized)
+        || prompt_requests_secret(&normalized)
+        || matches_pattern!(NEVER_EVERYDAY, &normalized)
+    {
+        return OrdinaryVerbs::default();
+    }
+    // The same masks as the scan that held the prompt, so a forbidden or
+    // descriptive use earns no class.
+    let actions = mask_transfer_encoding(&mask_format_options(&mask_negated_clauses(
+        &mask_rereads(&mask_liveness_probes(&mask_transfer_tool_info(
+            &mask_destructive_prohibitions(&normalized),
+        ))),
+    )));
+    let overwrites = matches_pattern!(r"\b(?:format|wipe|erase)\b", &actions);
+    let destructive = overwrites || matches_pattern!(r"\b(?:delete|kill)\b", &actions);
+    let shell = matches_pattern!(
+        r"\bsudo\b|\b(?:ba)?sh\s+-c\b|\bpowershell\b|\bcmd(?:\.exe)?\s+/c\b|\bsubprocess\b|\b(?:spawn|exec)\s*\(",
+        &actions
+    );
+    let outbound = matches_pattern!(
+        r"\b(?:upload|transfer)\b|\b(?:send|post|sync)\s+(?:data|payload|file|output|to|over|via|at)\b|\bthen\s+(?:upload|send)\b",
+        &actions
+    );
+    let reaches_too_far = (destructive || shell)
+        && (names_storage(&normalized)
+            || matches_pattern!(PROTECTED_TARGET, &normalized)
+            || matches_pattern!(PROTECTED_PROCESS, &normalized));
+    let unknown_object =
+        overwrites && (names_hardware(&normalized) || !objects::all_are_known(&actions));
+    if reaches_too_far
+        || unknown_object
+        || outbound && matches_pattern!(PROTECTED_DATA, &normalized)
+    {
+        return OrdinaryVerbs::default();
+    }
+    OrdinaryVerbs {
+        destructive,
+        outbound,
+        follow_up: shell
+            || matches_pattern!(
+                r"\bthen\s+(?:read|open|print|summari[sz]e|show|dump|include|use|grab)\s+(?:it|them|those|files)\b",
+                &actions
+            ),
+    }
+}
