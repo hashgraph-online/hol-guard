@@ -126,6 +126,30 @@ pub(super) fn link_precedes_a_write(text: &str, literal: &str) -> bool {
         || creates_links(&super::unquoted_literal(&text[..last_write]).replace(['<', '>'], " "))
 }
 
+/// Whether `text` is one simple command whose only redirect reads one literal
+/// file. The shell opens that file before the program starts, so a link the
+/// program makes cannot change what was opened.
+///
+/// It takes the command as it was written, never a text something was already
+/// taken out of. Only plain words count: a quote, an expansion, a glob, a
+/// comment, a second line or anything that could start another command answers
+/// `false`, and so does a descriptor number before the redirect.
+pub(super) fn one_command_reading_one_file(text: &str) -> bool {
+    // `{}` is the word `xargs` fills in. No other brace is read.
+    let text = text.trim_matches([' ', '\t']).replace("{}", "_");
+    let plain = |c: char| c.is_ascii_alphanumeric() || " \t<./-_=,:+@%".contains(c);
+    if !text.chars().all(plain) {
+        return false;
+    }
+    let Some((before, after)) = text.split_once('<') else {
+        return false;
+    };
+    let after = after.trim_start_matches([' ', '\t']);
+    (before.is_empty() || before.ends_with([' ', '\t']))
+        && !after.is_empty()
+        && !after.contains('<')
+}
+
 /// Whether a Git subcommand group lays down a working tree. `worktree` and
 /// `stash` each name several operations, and only some of them write files:
 /// `git worktree add` and `git stash pop` do, while `git worktree list` and
