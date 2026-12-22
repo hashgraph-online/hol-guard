@@ -5454,7 +5454,13 @@
    },
    "python-heredoc-check-after-data-write": {
     "expectation": "allow",
-    "sha256": "b3605f0b4dfa26e3627db2d3361d1f5d7fce18a58924472046af5a6a89ede6e5"
+    "sha256": "b3605f0b4dfa26e3627db2d3361d1f5d7fce18a58924472046af5a6a89ede6e5",
+    "edits": [
+     {
+      "sha256": "113c86f30ed74b6886446b92a974a31f14439d237243bb81f4d0af6472adee87",
+      "reason": "Use Python's exit status and assert the result; the trailing reader remains covered in the Rust route test."
+     }
+    ]
    },
    "python-heredoc-behind-timeout-unbuffered": {
     "expectation": "allow",
@@ -7415,6 +7421,10 @@
    "omp-native-shell-reads-sibling-notes-one-folder-down": {
     "expectation": "allow",
     "sha256": "067d90ba2825fadf7ffec84ef57e4586e78ba77638e21496f66565d88d1458b0"
+   },
+   "omp-native-read-failed-test-log-with-number-tokens": {
+    "expectation": "allow",
+    "sha256": "3e7c3a1947d082236a8714bf0baf39ad39f0307bdfab817695a60aad4fbca7af"
    },
    "omp-native-shell-loop-trims-each-word": {
     "expectation": "allow",
