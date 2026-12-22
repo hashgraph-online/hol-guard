@@ -225,7 +225,10 @@
       "neg-sibling-amend-author-substitution",
       "neg-xcrun-git-reset-hard",
       "neg-xargs-git-hard-reset",
-      "neg-find-exec-git-clean"
+      "neg-find-exec-git-clean",
+      "neg-move-git-hooks-folder-away",
+      "neg-move-parent-of-git-hooks-folder",
+      "neg-move-git-hooks-folder-behind-wrapper"
     ],
     "D7": [
       "artifact-checksum-loop-against-release-notes",

@@ -3,10 +3,17 @@
 //! so a folder of links could be carried in whole. The command keeps its
 //! review instead. A script file or interpreter code that moves one is not
 //! seen here.
+//!
+//! Nor may a move take away the folder Git runs hooks from: every later commit
+//! would go through without them.
 
 use super::executable_basename;
 use crate::CanonicalCommandV1;
+use hooks::Hooks;
 use std::path::{Component, Path, PathBuf};
+
+#[path = "git_data_moves_hooks.rs"]
+mod hooks;
 
 /// How many scripts deep a runner's own text is read.
 const DEPTH: u8 = 3;
@@ -26,6 +33,8 @@ struct Mover {
     targets: bool,
     /// Whether one operand alone is put in the current folder.
     lone: bool,
+    /// Whether what it is given is gone from its old place.
+    takes: bool,
 }
 
 fn mover(word: &str) -> Option<Mover> {
@@ -66,6 +75,7 @@ fn mover(word: &str) -> Option<Mover> {
         valued,
         targets,
         lone,
+        takes: matches!(executable_basename(word), "mv" | "gmv"),
     })
 }
 
@@ -76,6 +86,7 @@ struct Moves<'a> {
     workspace: &'a Path,
     /// Whether the command names Git's folder anywhere.
     mentions: bool,
+    hooks: Hooks,
 }
 
 /// Whether the command puts something in Git's own data, or may.
@@ -83,6 +94,7 @@ pub(super) fn keeps_review(model: &CanonicalCommandV1, cwd: &Path, workspace: &P
     let moves = Moves {
         workspace,
         mentions: names_git_folder(&model.normalized_text),
+        hooks: Hooks::of(workspace, &model.normalized_text),
     };
     let mut place = Some(cwd.to_path_buf());
     if model.segments.is_empty() {
@@ -146,7 +158,10 @@ impl Moves<'_> {
         if let Some(mover) = mover(program) {
             return self.lands(mover, arguments, place);
         }
-        if !RUNNERS.contains(&name) {
+        if name == "git" {
+            return self.git_takes_hooks(arguments, place);
+        }
+        if !RUNNERS.contains(&name) && !super::workspace_contained::WRAPPERS.contains(&name) {
             return false;
         }
         let inner = depth > 0
@@ -161,6 +176,7 @@ impl Moves<'_> {
                     .next()
                     .unwrap_or_default();
                 mover(word).is_some_and(|mover| self.lands(mover, rest, place))
+                    || (executable_basename(word) == "git" && self.git_takes_hooks(rest, place))
             })
     }
 
@@ -180,6 +196,13 @@ impl Moves<'_> {
                 target = named.or_else(|| words.next());
             }
         }
+        let sources = match target {
+            None if operands.len() > 1 => &operands[..operands.len() - 1],
+            _ => &operands[..],
+        };
+        if mover.takes && self.hooks.any_taken(sources, place.as_deref()) {
+            return true;
+        }
         let destination = target.or_else(|| match operands[..] {
             [_] if mover.lone => Some("."),
             [_, .., last] => Some(last),
@@ -188,6 +211,36 @@ impl Moves<'_> {
             [] => None,
         });
         destination.is_some_and(|destination| self.in_git_data(destination, place))
+    }
+
+    /// Whether a `git mv` takes the hooks away.
+    fn git_takes_hooks(&self, arguments: &[&str], place: &Place) -> bool {
+        let mut place = place.clone();
+        let mut words = arguments.iter();
+        while let Some(word) = words.next() {
+            match *word {
+                "-C" => {
+                    let to = words.next().filter(|to| !hidden(to));
+                    place = place.zip(to).map(|(from, to)| from.join(to));
+                }
+                "-c" | "--git-dir" | "--work-tree" | "--namespace" => {
+                    words.next();
+                }
+                word if word.starts_with('-') => {}
+                "mv" => {
+                    let operands: Vec<&str> = without_redirects(words.as_slice())
+                        .into_iter()
+                        .filter(|word| !word.starts_with('-'))
+                        .collect();
+                    let sources = operands
+                        .split_last()
+                        .map_or(&[][..], |(_, sources)| sources);
+                    return self.hooks.any_taken(sources, place.as_deref());
+                }
+                _ => return false,
+            }
+        }
+        false
     }
 
     fn in_git_data(&self, destination: &str, place: &Place) -> bool {
