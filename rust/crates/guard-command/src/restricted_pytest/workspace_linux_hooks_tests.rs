@@ -149,3 +149,35 @@ fn a_submodules_own_untracked_post_merge_is_hidden() {
         .into_owned();
     assert_eq!(argv, ["--ro-bind", "/dev/null", &hidden]);
 }
+
+/// Teams gate work on the other hooks, so only the two withheld ones stop.
+#[test]
+fn only_post_merge_and_post_checkout_are_withheld() {
+    let gates = ["pre-commit", "prepare-commit-msg", "commit-msg", "pre-push"];
+    let (workspace, private) = repository("gates");
+    for name in gates.iter().chain(&["post-merge", "post-checkout"]) {
+        hook(&workspace.join(".githooks").join(name), name);
+    }
+    git(&workspace, &["config", "core.hooksPath", ".githooks"]);
+    let argv = hook_argv(&workspace, &[], &private, &[]).unwrap();
+    assert!(!argv.is_empty());
+    for name in gates {
+        assert!(private.join("hooks-0").join(name).is_file(), "{name}");
+    }
+    for name in ["post-merge", "post-checkout"] {
+        assert!(!private.join("hooks-0").join(name).exists(), "{name}");
+    }
+}
+
+#[test]
+fn an_untracked_post_checkout_is_hidden_and_the_gating_hooks_are_not() {
+    let (workspace, private) = repository("checkout");
+    hook(&workspace.join(".git/hooks/pre-commit"), "committed");
+    hook(&workspace.join(".git/hooks/post-checkout"), "checked-out");
+    let argv = hook_argv(&workspace, &[], &private, &[]).unwrap();
+    let hidden = workspace
+        .join(".git/hooks/post-checkout")
+        .to_string_lossy()
+        .into_owned();
+    assert_eq!(argv, ["--ro-bind", "/dev/null", &hidden]);
+}

@@ -9,17 +9,20 @@ use std::fs;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
+/// The hooks no box runs.
+pub(crate) const WITHHELD_HOOKS: [&str; 2] = ["post-merge", "post-checkout"];
+
 /// A repository configuration larger than this is not read.
 pub(crate) const MAX_BOX_CONFIG_BYTES: u64 = 4 * 1024 * 1024;
 
 /// What a Linux box does with the repository's hooks.
 #[derive(Debug, PartialEq)]
 pub(crate) enum BoxHooks {
-    /// The configured folder cannot start a tracked `post-merge` hook. Any
+    /// The configured folder cannot start a tracked withheld hook. Any
     /// untracked one it holds is named, to be hidden.
     AsConfigured(Vec<PathBuf>),
     /// The box's Git reads a stand-in folder: every hook of the named folder
-    /// except `post-merge`, or no hook when the folder cannot be resolved.
+    /// except the withheld ones, or no hook when the folder cannot be resolved.
     Replaced {
         folder: Option<PathBuf>,
         configs: Vec<PathBuf>,
@@ -135,22 +138,24 @@ fn inspect_box(root: &Path, workspace: &Path, git: &Path, configs: &[PathBuf]) -
         return Verdict::Replace(None);
     }
     let kept = folder == default || ignores_itself(&folder);
-    let named = folder.join("post-merge");
-    let metadata = match fs::symlink_metadata(&named) {
-        Err(error) if error.kind() == ErrorKind::NotFound && kept => {
-            return Verdict::Keep(Vec::new())
+    let mut hidden = Vec::new();
+    for name in WITHHELD_HOOKS {
+        let named = folder.join(name);
+        let metadata = match fs::symlink_metadata(&named) {
+            Err(error) if error.kind() == ErrorKind::NotFound && kept => continue,
+            Err(_) => return Verdict::Replace(Some(folder)),
+            Ok(metadata) => metadata,
+        };
+        match named.canonicalize() {
+            Ok(target)
+                if kept && (!metadata.file_type().is_symlink() || target.starts_with(&git)) =>
+            {
+                if target.is_file() && !hidden.contains(&target) {
+                    hidden.push(target);
+                }
+            }
+            _ => return Verdict::Replace(Some(folder)),
         }
-        Err(_) => return Verdict::Replace(Some(folder)),
-        Ok(metadata) => metadata,
-    };
-    match named.canonicalize() {
-        Ok(target) if kept && (!metadata.file_type().is_symlink() || target.starts_with(&git)) => {
-            Verdict::Keep(if target.is_file() {
-                vec![target]
-            } else {
-                Vec::new()
-            })
-        }
-        _ => Verdict::Replace(Some(folder)),
     }
+    Verdict::Keep(hidden)
 }

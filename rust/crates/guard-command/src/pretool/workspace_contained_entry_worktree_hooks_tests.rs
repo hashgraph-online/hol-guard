@@ -144,6 +144,14 @@ fn a_subcommand_still_to_be_expanded_keeps_its_review() {
 }
 
 #[test]
+fn a_hook_set_in_configuration_keeps_the_review() {
+    let fixture = Fixture::new("configured");
+    fixture.git(&["config", "hook.setup.event", "post-checkout"]);
+    fixture.git(&["config", "hook.setup.command", "true"]);
+    assert_all(&fixture, true, &["git worktree add ../lane"]);
+}
+
+#[test]
 fn a_plain_add_with_no_hook_goes_to_the_sandbox() {
     let fixture = Fixture::new("quiet");
     assert_all(

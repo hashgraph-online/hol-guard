@@ -287,6 +287,18 @@
       "cases": [],
       "status": "open",
       "owed": "Apply the installed-launcher check to the same names while Guard answers, with a case that plants a program of that name earlier on the search path. Planting it needs a write to a folder already first on that path. Unproven: the measurement did not show that Guard saw the search path the hook ran with"
+    },
+    {
+      "id": "post-checkout-hook-the-box-cannot-name",
+      "kind": "boundary-hole",
+      "invariant": "S2",
+      "found_by": "review",
+      "summary": "A checkout sent to the box can still start a post-checkout hook that is set in Git configuration rather than kept as a file, or, on macOS, one reached through an included configuration file or linked to a program outside the repository.",
+      "fix": "the box refuses the hook files it can name; the other checkout commands reach the box with contained entry off as well, and a worktree add keeps its review",
+      "box_held": "no",
+      "cases": [],
+      "status": "open",
+      "owed": "Refuse these forms too, with a case for each. Unmeasured: read from how the hook is located"
     }
   ]
 }

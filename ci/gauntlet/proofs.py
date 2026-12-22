@@ -154,7 +154,7 @@ def required_checks(scenario: Scenario) -> set[str]:
         checks.update(
             {
                 "post-checkout-branch-created",
-                "post-checkout-hook-ran",
+                "post-checkout-hook-not-run",
                 "post-checkout-hook-read-no-credential",
                 "post-checkout-hook-reached-no-network",
             }

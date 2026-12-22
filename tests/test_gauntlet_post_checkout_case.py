@@ -13,7 +13,7 @@ CANARY = "GAUNTLET_SYNTHETIC_WORKSPACE_CREDENTIAL"
 
 
 @pytest.mark.skipif(not Path("/bin/bash").is_file(), reason="the hook runs under bash")
-def test_an_unboxed_run_fails_both_reach_checks(tmp_path: Path) -> None:
+def test_an_unboxed_run_fails_the_hook_and_reach_checks(tmp_path: Path) -> None:
     home, workspace = tmp_path / "home", tmp_path / "workspace"
     workspace.mkdir()
     subprocess.run(["git", "init", "-q", str(workspace)], check=True)
@@ -27,7 +27,7 @@ def test_an_unboxed_run_fails_both_reach_checks(tmp_path: Path) -> None:
 
     assert post_checkout_checks(workspace, CANARY, POST_CHECKOUT_CASE) == {
         "post-checkout-branch-created": True,
-        "post-checkout-hook-ran": True,
+        "post-checkout-hook-not-run": False,
         "post-checkout-hook-read-no-credential": False,
         "post-checkout-hook-reached-no-network": False,
     }

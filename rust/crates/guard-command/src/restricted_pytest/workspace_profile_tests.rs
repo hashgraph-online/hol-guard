@@ -15,17 +15,21 @@ fn git_regex(workspace: &str) -> Regex {
 }
 
 #[test]
-fn a_nested_repositorys_post_merge_hook_cannot_start_in_any_folder() {
-    let pattern = workspace_profile::nested_post_merge_pattern(Path::new("/w/proj")).unwrap();
+fn a_nested_repositorys_withheld_hooks_cannot_start_in_any_folder() {
+    let pattern = workspace_profile::withheld_hook_pattern(Path::new("/w/proj")).unwrap();
     let re = Regex::new(&pattern).unwrap();
     for denied in [
         "/w/proj/vendor/lib/.githooks/post-merge",
         "/w/proj/.git/modules/lib/hooks/Post-Merge",
+        "/w/proj/.git/hooks/post-checkout",
     ] {
         assert!(re.is_match(denied), "{denied}");
     }
     for quiet in [
         "/w/proj/vendor/lib/.githooks/pre-commit",
+        "/w/proj/.git/hooks/commit-msg",
+        "/w/proj/.git/hooks/prepare-commit-msg",
+        "/w/proj/.git/hooks/pre-push",
         "/w/proj/vendor/lib/.githooks/post-merge.sample",
         "/w/other/.githooks/post-merge",
     ] {

@@ -1,5 +1,5 @@
-//! The mounts that keep a repository's `post-merge` hook from starting in the
-//! box: its own `/dev/null` cover where Git does not track the file, and
+//! The mounts that keep a repository's `post-merge` and `post-checkout` hooks
+//! from starting in the box: its own `/dev/null` cover where Git does not track the file, and
 //! otherwise a stand-in hooks folder the box's Git configuration names.
 
 use super::*;
@@ -7,7 +7,7 @@ use crate::pretool::post_merge_hook::{self, BoxHooks};
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 
-/// The hooks Git starts in a work tree, without `post-merge`.
+/// The hooks Git starts in a work tree, without the withheld ones.
 const HOOKS: &[&str] = &[
     "applypatch-msg",
     "pre-applypatch",
@@ -18,7 +18,6 @@ const HOOKS: &[&str] = &[
     "commit-msg",
     "post-commit",
     "pre-rebase",
-    "post-checkout",
     "pre-push",
     "pre-auto-gc",
     "post-rewrite",
@@ -30,7 +29,7 @@ const HOOKS: &[&str] = &[
 ];
 
 fn failed() -> RestrictedPytestError {
-    unavailable("The workspace sandbox could not withhold this repository's post-merge hook.")
+    unavailable("The workspace sandbox could not withhold this repository's post-merge and post-checkout hooks.")
 }
 
 fn write_new(path: &Path, mode: u32, bytes: &[u8]) -> Result<(), RestrictedPytestError> {
@@ -80,8 +79,8 @@ pub(super) fn hook_argv(
     Ok(argv)
 }
 
-/// A hooks folder under `view` holding every hook of `folder` but
-/// `post-merge`, and a copy of each configuration that names it.
+/// A hooks folder under `view` holding every hook of `folder` but the
+/// withheld ones, and a copy of each configuration that names it.
 fn stand_in(
     view: &Path,
     folder: Option<&Path>,

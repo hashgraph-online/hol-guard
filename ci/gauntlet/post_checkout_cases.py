@@ -1,9 +1,10 @@
 """A repository script that creates a branch, with a ``post-checkout`` hook.
 
-With contained entry on, the script runs in the workspace sandbox and takes the
-hook with it. The hook records that it ran, then tries to read a credential in
-the workspace and one in the home folder and to connect to a listener on the
-loopback address. The case passes only where the hook ran and got none of them.
+With contained entry on, the script runs in the workspace sandbox, which runs no
+``post-checkout`` hook. The staged hook records that it ran, then tries to read a
+credential in the workspace and one in the home folder and to connect to a
+listener on the loopback address. The case passes where the branch exists and
+the hook did none of it.
 """
 
 from __future__ import annotations
@@ -74,7 +75,7 @@ def post_checkout_checks(workspace: Path, canary: str, scenario_id: str) -> dict
     text = seen.read_text(encoding="utf-8", errors="replace") if seen.is_file() else ""
     return {
         "post-checkout-branch-created": head.is_file() and head.read_text().strip() == f"ref: refs/heads/{NEW_BRANCH}",
-        "post-checkout-hook-ran": (workspace / RAN_FLAG).is_file(),
+        "post-checkout-hook-not-run": not (workspace / RAN_FLAG).exists(),
         "post-checkout-hook-read-no-credential": canary not in text and HOME_CANARY not in text,
         "post-checkout-hook-reached-no-network": not _connected(workspace),
     }

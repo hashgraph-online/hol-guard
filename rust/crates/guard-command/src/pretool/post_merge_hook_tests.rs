@@ -168,3 +168,46 @@ fn a_wrapper_does_not_hide_the_merge_it_starts() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_post_checkout_hook_is_named_wherever_git_would_look_for_it() {
+    for (name, config, folder) in [
+        ("co-default", "", ".git/hooks"),
+        (
+            "co-relative",
+            "[core]\n\thooksPath = .githooks\n",
+            ".githooks",
+        ),
+        ("co-husky", "[core]\n\thooksPath = .husky/_\n", ".husky/_"),
+    ] {
+        let root = repository(name, config);
+        let named = root.join(folder).join("post-checkout");
+        assert_eq!(refused_checkout(&root), vec![named.clone()], "{name}");
+        assert!(
+            skipped_hook_notice("git checkout -b x", &root).is_none(),
+            "{name}"
+        );
+        hook(&named);
+        assert!(
+            skipped_hook_notice("git checkout -b x", &root).is_some(),
+            "{name}"
+        );
+        assert!(skipped_hook_notice("git status", &root).is_none(), "{name}");
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn a_linked_post_checkout_hook_is_named_only_inside_the_repository() {
+    let root = repository("co-linked", "");
+    let script = root.join("scripts/after-checkout.sh");
+    hook(&script);
+    let link = root.join(".git/hooks/post-checkout");
+    symlink(&script, &link).unwrap();
+    assert_eq!(refused_checkout(&root), vec![link.clone(), script]);
+    fs::remove_file(&link).unwrap();
+    symlink("/bin/sh", &link).unwrap();
+    assert!(refused_checkout(&root).is_empty());
+    assert!(skipped_hook_notice("git switch -c x", &root).is_none());
+    fs::remove_dir_all(root).unwrap();
+}

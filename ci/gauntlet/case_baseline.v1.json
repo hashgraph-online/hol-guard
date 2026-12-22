@@ -8832,7 +8832,7 @@
     "reason": "Script-merge cases reuse the husky merge-then-commit checks; the fixture gains shapes with a tracked and a linked post-merge hook. No existing verdict changes."
    },
    {
-    "sha256": "caf35cde5f789626837f01c3e53075979b95abf78c3b62bcd8be55a0d7b7dfb1",
+    "sha256": "cf4509f8199afdace2bb287448cc6c2fb4ed1f26394b32e9b94b31252e38bde1",
     "reason": "Added required checks for the new post-checkout hook case; no existing case's checks changed."
    }
   ]

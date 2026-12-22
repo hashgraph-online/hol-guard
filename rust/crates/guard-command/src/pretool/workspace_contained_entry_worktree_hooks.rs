@@ -260,7 +260,13 @@ fn hooks_inert(probe: &Probe) -> bool {
             .iter()
             .any(|value| !value.starts_with('~') && !Path::new(value).is_absolute())
     });
-    !relative && probe.hooks_inert(CHECKOUT_HOOKS.iter().copied())
+    // A hook set in configuration has no file to look for.
+    let configured = effective.iter().any(|(key, values)| {
+        key.starts_with("hook.")
+            && key.ends_with(".event")
+            && values.iter().any(|event| event == "post-checkout")
+    });
+    !relative && !configured && probe.hooks_inert(CHECKOUT_HOOKS.iter().copied())
 }
 
 #[cfg(all(test, unix))]
