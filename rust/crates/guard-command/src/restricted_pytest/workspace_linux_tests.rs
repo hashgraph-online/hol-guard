@@ -657,7 +657,7 @@ fn the_self_check_refuses_a_box_on_the_host_network() {
 #[test]
 fn a_real_box_cannot_signal_a_process_outside_it() {
     if !available() {
-        return;
+        panic!("no box on this runner");
     }
     let root = root("signal");
     let (_, bwrap) = select_backend("linux", None, "/usr/bin:/bin").unwrap();
