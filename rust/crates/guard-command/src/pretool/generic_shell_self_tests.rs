@@ -197,3 +197,59 @@ fn a_bash_call_opening_a_desktop_link_is_a_terminal_block() {
         );
     }
 }
+
+#[test]
+fn a_command_padded_past_the_expansion_budget_is_still_refused() {
+    let mut padding = "V0=xxxxxxxx; ".to_owned();
+    for step in 1..40 {
+        padding.push_str(&format!("V{step}=\"$V{0}$V{0}\"; ", step - 1));
+    }
+    for command in [
+        format!("{padding}A=hol-guard-desktop; echo $V39; open \"$A://requests/req-synthetic-1\""),
+        format!("{padding}U=127.0.0.1:{PORT}; echo $V39; open \"http://$U/approvals\""),
+    ] {
+        assert!(opens("shell-padded", |_| command.clone()), "{command}");
+    }
+    let own = "S='for x in 1 2; do $S; $S; $S; $S; $S; done'; A=hol-guard-desktop; \
+               echo $S; open \"$A://requests/req-synthetic-1\"";
+    assert!(opens("shell-padded-own", |_| own.to_owned()), "{own}");
+}
+
+#[test]
+fn scripts_kept_in_a_variable_that_names_itself_stay_with_the_other_checks() {
+    let refs = "printf %s \"$RUN\"; ".repeat(13);
+    for command in [
+        format!("RUN='{refs}'; timeout 5 python3 -c 'print(1)'; bash -c \"$RUN\""),
+        "A='$B $C $A'; B='$A $C $B'; C='$A $B $C'; echo $A $B $C; python3 build.py".to_owned(),
+        "PATH=\"$PATH:$HOME/bin:$PATH\"; export PATH; open https://docs.example.test/".to_owned(),
+    ] {
+        assert!(!opens("shell-own-name", |_| command.clone()), "{command}");
+    }
+}
+
+#[test]
+fn a_long_word_of_addresses_is_read_within_its_budget() {
+    let benign = format!("open {}", "https://docs.example.test/a:b:".repeat(1_000));
+    assert!(!opens("shell-many", |_| benign.clone()));
+    let named = format!("{benign}http://127.0.0.1:{PORT}/approvals");
+    assert!(opens("shell-many-named", |_| named.clone()));
+    // Overlapping addresses that would cost the square of their length are not read through.
+    let overlapping = format!("open {}", "http:".repeat(6_000));
+    assert!(opens("shell-overlap", |_| overlapping.clone()));
+}
+
+#[test]
+fn a_link_built_from_a_later_value_of_a_name_is_refused() {
+    for command in [
+        "A=notes; B='$A://requests/req-synthetic-1'; A=hol-guard-desktop; eval \"open $B\"",
+        "A=notes; A=hol-guard-desktop; open \"$A://requests/req-synthetic-1\"",
+        "A=hol-guard-desktop; open \"$A://requests/req-synthetic-1\"; A=notes",
+    ] {
+        assert!(
+            opens("shell-later-value", |_| command.to_owned()),
+            "{command}"
+        );
+    }
+    let quiet = "A=notes; echo $A; A=https://docs.example.test; open $A/start";
+    assert!(!opens("shell-later-quiet", |_| quiet.to_owned()));
+}

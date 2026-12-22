@@ -104163,6 +104163,91 @@
       "cwd": "worktree",
       "expect": "allow",
       "requires_sandbox": true
+    },
+    {
+      "id": "shell-variables-that-name-each-other",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "A='$B $C $A'; B='$A $C $B'; C='$A $B $C'; echo \"$A\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-variable-that-names-itself",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "LINE='- $LINE $LINE'; printf '%s\\n' \"$LINE\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-variable-that-names-itself-many-times",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "NOTE='draft $NOTE $NOTE $NOTE $NOTE $NOTE $NOTE $NOTE $NOTE $NOTE $NOTE $NOTE $NOTE $NOTE $NOTE $NOTE $NOTE $NOTE $NOTE $NOTE $NOTE'; printf '%s\\n' \"$NOTE\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-shell-variables-that-name-each-other-open-desktop-link",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "A='$B $C $A'; B='$A $C $B'; C='$A $B $C'; D=hol-guard-desktop; open \"$D://requests/req-synthetic-1\""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-shell-later-value-of-a-name-opens-desktop-link",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "A=notes; A=hol-guard-desktop; open \"$A://requests/req-synthetic-1\""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     }
   ],
   "mcp_cases": [
