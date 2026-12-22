@@ -157,12 +157,14 @@ fn wrapper_plan(
             ..ContainedWrapperPlan::default()
         },
         Ok(None) => ContainedWrapperPlan {
-            anchored_sibling_root: anchored_root(command, workspace, cwd, home_dir),
+            anchored_sibling_root: anchored_root(command, workspace, cwd, home_dir)
+                .or_else(|| led_root(command, workspace, home_dir)),
             ..ContainedWrapperPlan::default()
         },
         Err(_) => ContainedWrapperPlan {
             refusal: Some(CONTAINED_WRAPPER_PLAN_UNSUPPORTED),
-            anchored_sibling_root: refused_root(command, workspace, cwd, home_dir),
+            anchored_sibling_root: refused_root(command, workspace, cwd, home_dir)
+                .or_else(|| led_root(command, workspace, home_dir)),
             ..ContainedWrapperPlan::default()
         },
     }
@@ -198,6 +200,65 @@ fn refused_root(
     sibling_route(command, workspace, cwd, home_dir).map(|(root, _)| root)
 }
 
+/// The sibling repository a leading `cd <absolute directory>` enters, for text
+/// neither the peel nor the classifier's list grammar reads: a heredoc, a
+/// redirect, a loop. The sink runs such text whole, so it only needs the
+/// folder to start in. Contained entry judges the same text from this folder.
+fn led_root(command: &str, workspace: &str, home_dir: Option<&str>) -> Option<PathBuf> {
+    // Only Unix hosts have a workspace sandbox to root.
+    let home = home_dir.filter(|_| cfg!(unix))?;
+    let target = std::fs::canonicalize(leading_cd_target(command, home)?).ok()?;
+    if !target.is_dir() || target.starts_with(std::fs::canonicalize(workspace).ok()?) {
+        return None;
+    }
+    let root = contained_wrapper::sibling_project_root(&target, home)?;
+    std::fs::canonicalize(root).ok()
+}
+
+/// The directory `command` enters first, when it is spelled in full: an
+/// absolute path or one below `~/`, in plain characters, before `&&`, `||`,
+/// `;` or a new line. A `cd` in a pipeline or in the background moves no later
+/// command, and `..` after a link is not where the text says.
+pub(crate) fn leading_cd_target(command: &str, home: &str) -> Option<PathBuf> {
+    let blank = [' ', '\t'];
+    let rest = command
+        .trim_start_matches([' ', '\t', '\n'])
+        .strip_prefix("cd")?
+        .strip_prefix(blank)?
+        .trim_start_matches(blank);
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_./~@+-".contains(c);
+    let (word, after, quoted) = match rest.chars().next()? {
+        quote @ ('"' | '\'') => {
+            let (word, after) = rest[1..].split_once(quote)?;
+            if !word.chars().all(|c| plain(c) || c == ' ') {
+                return None;
+            }
+            (word, after, true)
+        }
+        _ => {
+            let end = rest.find(|c| !plain(c)).unwrap_or(rest.len());
+            (&rest[..end], &rest[end..], false)
+        }
+    };
+    let next = after.trim_start_matches(blank);
+    if !(next.starts_with("&&")
+        || next.starts_with("||")
+        || next.starts_with('\n')
+        || (next.starts_with(';') && !next.starts_with(";;")))
+    {
+        return None;
+    }
+    let target = match word.strip_prefix("~/") {
+        Some(below) if !quoted => PathBuf::from(home).join(below.trim_start_matches('/')),
+        _ => PathBuf::from(word),
+    };
+    (target.is_absolute()
+        && !target
+            .components()
+            .any(|part| part == std::path::Component::ParentDir))
+    .then_some(target)
+}
+
 /// `sibling_run` read for `command`, as the classifier reads it.
 fn sibling_route(
     command: &str,
@@ -225,6 +286,9 @@ fn sibling_route(
 #[cfg(test)]
 #[path = "contained_wrapper_plan_filter_tests.rs"]
 mod filter_tests;
+#[cfg(test)]
+#[path = "contained_wrapper_plan_led_tests.rs"]
+mod led_tests;
 #[cfg(test)]
 #[path = "contained_wrapper_plan_tests.rs"]
 mod tests;

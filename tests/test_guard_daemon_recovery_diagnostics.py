@@ -8,14 +8,14 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.guard import native_recovery_store as diagnostics_module
 from codex_plugin_scanner.guard.cli import commands_daemon_recovery as cli
 from codex_plugin_scanner.guard.native_command_control_authority_io import write_private_state
-from codex_plugin_scanner.guard.native_recovery_store import RecoveryDiagnosticsError
-from tests import recovery_store_fixture as diagnostics_module
-from tests.recovery_store_fixture import (
+from codex_plugin_scanner.guard.native_recovery_store import (
     DIAGNOSTICS_ARCHIVE_SCHEMA,
     DIAGNOSTICS_STATE_NAME,
     MAX_DIAGNOSTICS_BYTES,
+    RecoveryDiagnosticsError,
     build_recovery_diagnostics,
     encode_recovery_diagnostics,
     load_recovery_diagnostics,

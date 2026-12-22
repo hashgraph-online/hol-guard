@@ -329,3 +329,31 @@ fn an_xargs_without_a_named_input_stays_unreadable() {
         assert!(!xargs_input_is_named(unnamed), "{unnamed}");
     }
 }
+
+#[test]
+fn zz_print_link_answers() {
+    let controls = controls(github("enabled", None), false);
+    let mut out = String::new();
+    for command in [
+        "xargs -I{} ln -sf ../../notes/plan.md {} < notes/names.txt",
+        "xargs -I {} ln -s ../plan.md {} <notes/names.txt",
+        "< notes/names.txt xargs -I{} ln -s ../plan.md {}",
+        "< notes/names.txt xargs -I{} echo {}",
+        "ln -s a b; cat < b",
+        "ln -s a b && cat < b",
+        "ln -s a b || cat < b",
+        "ln -s a b & cat < b",
+        "ln -sf a b | cat < b",
+        "$(ln -s a b) < b",
+        "ln -s a b\ncat < b",
+        "{ ln -s a b; } < b",
+        "(ln -s a b) < b",
+        "for n in 1 2; do ln -s a b < b; done",
+        "ln -s `ln -s c d` b < d",
+        "ln -s $(ln -s c d) b < d",
+    ] {
+        let (action, code) = decision(&controls, command);
+        out.push_str(&format!("PROBE {action} {code} {command:?}\n"));
+    }
+    panic!("{out}");
+}

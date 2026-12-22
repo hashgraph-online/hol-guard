@@ -3185,6 +3185,7 @@ def _repair_codex_install(
         bool(hook_state["protection_active"])
         and hook_state.get("integrity_status") == "valid"
         and bool(hook_state["shell_protection_active"])
+        and not hook_state.get("hook_form_outdated")
     ):
         return None, None
     try:
