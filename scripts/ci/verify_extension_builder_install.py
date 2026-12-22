@@ -276,7 +276,11 @@ def verify(
     if discovery_shard is not None and not discovery_only:
         raise ValueError("A discovery shard requires bundled discovery mode")
     binary = python.with_name("hol-guard.exe" if os.name == "nt" else "hol-guard")
-    with tempfile.TemporaryDirectory(prefix="guard-builder-install-") as temporary:
+    # On Windows a process that is still exiting can hold the folder open. The checks are done by
+    # then, so the leftover does not fail them.
+    with tempfile.TemporaryDirectory(
+        prefix="guard-builder-install-", ignore_cleanup_errors=os.name == "nt"
+    ) as temporary:
         root = Path(temporary).resolve()
         environment = _environment(root / "home")
         if listing_only or discovery_only or universal_discovery_baseline is not None:

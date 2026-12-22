@@ -1,4 +1,4 @@
-//! `hol-guard browser status|sites|grants`: what Guard remembers about browser use, and removing
+//! `hol-guard browser status|sites|grants|stop`: what Guard remembers about browser use, and removing
 //! it (BP-T075).
 //!
 //! The Python CLI resolves the Guard home, makes sure the daemon is running and hands every
@@ -26,6 +26,9 @@ mod render;
 #[path = "browser_state_cli_run_tests.rs"]
 mod run_tests;
 #[cfg(test)]
+#[path = "browser_state_cli_stop_tests.rs"]
+mod stop_tests;
+#[cfg(test)]
 #[path = "browser_state_cli_tests.rs"]
 mod tests;
 
@@ -36,6 +39,7 @@ pub(crate) const COMMAND: &str = "browser-state";
 const SESSIONS_PATH: &str = "/v1/browser/sessions";
 const GRANTS_PATH: &str = "/v1/browser/grants";
 const SITES_PATH: &str = "/v1/browser/sites";
+const LIVE_PATH: &str = "/v1/browser/live";
 const TIMEOUT_MS: u64 = 10_000;
 /// The refusal `sites allow` answers with: a site is allowed on its approval card.
 const SITE_ALLOW_ON_CARD: &str = "site_allow_needs_approval_card";
@@ -146,6 +150,9 @@ impl Session<'_> {
                 let grants = grants.get("grants").cloned().unwrap_or(Value::Null);
                 answer.insert("sessions".to_owned(), sessions);
                 answer.insert("grants".to_owned(), grants);
+                let live = daemon.get(LIVE_PATH)?;
+                let live = live.get("sessions").cloned().unwrap_or(Value::Null);
+                answer.insert("live".to_owned(), live);
                 self.emit(&answer, render::status)
             }
             Action::GrantsList => self.emit(&daemon.get(GRANTS_PATH)?, render::grants),
@@ -154,6 +161,15 @@ impl Session<'_> {
             Action::SitesAllow(site) => Err(site_allow(site)),
             Action::SitesBlock(site) => self.block(daemon, site),
             Action::SitesForget(site) => self.forget(daemon, site),
+            // A stop can only refuse, so it runs at once, without a preview.
+            Action::Stop(session) => {
+                let body = match session {
+                    Some(session) => json!({"action": "stop", "session": session}),
+                    None => json!({"action": "stop", "all": true}),
+                };
+                let answer = daemon.post(&format!("{LIVE_PATH}/control"), body)?;
+                self.emit(&answer, render::stopped)
+            }
         }
     }
 

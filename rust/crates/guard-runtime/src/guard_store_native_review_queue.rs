@@ -135,6 +135,8 @@ pub(crate) struct Delegated {
     connector_setup: Option<Value>,
     /// The queued review's noise session, tool call id and reason code (BP-T127).
     pub(crate) shown: (Option<String>, Option<String>, Option<String>),
+    /// The browser call the review holds, for the session's ask ledger.
+    pub(crate) live: Option<crate::browser_live::call::Call>,
 }
 
 #[derive(Deserialize)]
@@ -509,7 +511,17 @@ pub(crate) fn delegate_with_request_id(
         &built.fields,
     );
     let call = crate::mcp_tool_policy_provider::hook::call_id_of(&built.fields);
+    let live = crate::browser_live::hook::call(
+        Path::new(&query.guard_home),
+        &query.envelope.harness,
+        &built.fields,
+        crate::hook_direct::saved_decision::review_request::browser::HookLaunch {
+            workspace: query.envelope.workspace.as_deref(),
+            home_dir: query.envelope.home_dir.as_deref(),
+        },
+    );
     Ok(Delegated {
+        live,
         shown: (session, call, reason_code.map(str::to_owned)),
         method,
         context,

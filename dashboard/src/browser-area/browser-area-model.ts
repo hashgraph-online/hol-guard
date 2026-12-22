@@ -206,6 +206,8 @@ const ERROR_COPY: Record<string, string> = {
   browser_store_unavailable: "Guard could not read its browser records. Try again in a moment.",
   browser_site_group_not_registrable: "Name the site group by its registrable domain, for example example.test.",
   invalid_request: "Guard could not read that site. Use a full origin such as https://shop.example.test.",
+  browser_session_not_found: "That session is no longer listed. It may have ended.",
+  browser_session_already_stopped: "That session is already stopped.",
   browser_ask_not_found: "That card is no longer waiting. It was answered or asked again already.",
   browser_ask_already_asked_again: "Guard already asked again once. Ask the agent to try the action again.",
 };
