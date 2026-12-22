@@ -14,6 +14,9 @@ use std::path::{Path, PathBuf};
 #[path = "post_merge_hook_box.rs"]
 mod linux_box;
 use linux_box::shares_a_gating_hook;
+#[path = "post_merge_hook_configs.rs"]
+mod configs;
+use configs::{counted_configs, Counted};
 #[path = "post_merge_hook_shared.rs"]
 mod shared;
 pub(crate) use linux_box::{box_config, box_hooks, BoxHooks, GATING_HOOKS};
@@ -47,8 +50,23 @@ enum HooksFolder {
 /// `None` when an include, a `hook.` section or an unreadable path leaves the
 /// hooks unknown.
 fn hooks_folder(root: &Path) -> Option<HooksFolder> {
-    let git = linked_worktree_dirs(root).map_or_else(|| root.join(".git"), |(common, _)| common);
-    hooks_folder_in(root, git, repository_configs(root).ok()??)
+    let marker = root.join(".git");
+    let kind = fs::symlink_metadata(&marker).ok()?;
+    let directories = if kind.is_dir() {
+        vec![marker]
+    } else if kind.is_file() {
+        linked_worktree_dirs(root).map(|(common, admin)| vec![common, admin])?
+    } else {
+        return None;
+    };
+    let Counted::Files(files) = counted_configs(&directories)? else {
+        return None;
+    };
+    let texts: Vec<String> = files.into_iter().map(|(_, text)| text).collect();
+    if texts.iter().any(|text| text.contains('\u{fffd}')) {
+        return None;
+    }
+    hooks_folder_in(root, directories.into_iter().next()?, texts)
 }
 
 /// [`hooks_folder`] for a repository whose Git directory and configuration
@@ -329,3 +347,7 @@ pub fn skipped_hook_notice(command: &str, root: &Path) -> Option<&'static str> {
 #[cfg(all(test, unix))]
 #[path = "post_merge_hook_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "post_merge_hook_config_tests.rs"]
+mod config_tests;

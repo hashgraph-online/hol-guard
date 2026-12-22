@@ -4,7 +4,7 @@
 //! a merge the command text does not name, such as one inside a script file or
 //! a build target.
 
-use super::{entries, ignores_itself, linked_worktree_dirs};
+use super::{counted_configs, entries, ignores_itself, linked_worktree_dirs, Counted};
 use std::fs;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
@@ -129,14 +129,25 @@ pub(crate) fn box_hooks(root: &Path, workspace: &Path) -> BoxHooks {
     if directories.iter().any(outside) {
         return untouched;
     }
-    let mut configs = vec![directories[0].join("config")];
-    configs.extend(
-        directories
-            .iter()
-            .map(|directory| directory.join("config.worktree"))
-            .filter(|path| fs::symlink_metadata(path).is_ok()),
-    );
-    match inspect_box(root, workspace, &directories[0], &configs) {
+    let (configs, texts): (Vec<PathBuf>, Vec<String>) = match counted_configs(&directories) {
+        Some(Counted::Rejected) => return untouched,
+        Some(Counted::Files(files)) => files.into_iter().unzip(),
+        // Unknown: the box's Git runs no hook from any of them.
+        None => {
+            let mut configs = vec![directories[0].join("config")];
+            configs.extend(
+                directories
+                    .iter()
+                    .map(|directory| directory.join("config.worktree"))
+                    .filter(|path| fs::symlink_metadata(path).is_ok()),
+            );
+            return BoxHooks::Replaced {
+                folder: None,
+                configs,
+            };
+        }
+    };
+    match inspect_box(root, workspace, &directories[0], &texts) {
         Verdict::Keep(hidden) => BoxHooks::AsConfigured(hidden),
         Verdict::Replace(folder) => BoxHooks::Replaced { folder, configs },
     }
@@ -148,18 +159,10 @@ enum Verdict {
     Replace(Option<PathBuf>),
 }
 
-fn inspect_box(root: &Path, workspace: &Path, git: &Path, configs: &[PathBuf]) -> Verdict {
+fn inspect_box(root: &Path, workspace: &Path, git: &Path, texts: &[String]) -> Verdict {
     let mut configured = None;
-    for path in configs {
-        let Ok(bytes) = box_config(path) else {
-            return Verdict::Replace(None);
-        };
-        let bytes = bytes.unwrap_or_default();
-        let text = String::from_utf8_lossy(&bytes);
-        if git_rejects(&text) {
-            return Verdict::Keep(Vec::new());
-        }
-        let Some(found) = entries(&text) else {
+    for text in texts {
+        let Some(found) = entries(text) else {
             return Verdict::Replace(None);
         };
         for (section, key, value) in found {

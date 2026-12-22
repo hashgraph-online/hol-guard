@@ -3,7 +3,7 @@
 //! hook running without starting the withheld one, or does not run at all.
 
 #[cfg(target_os = "macos")]
-use super::linux_box::{git_directories, git_rejects, WITHHELD_HOOKS};
+use super::linux_box::{git_directories, WITHHELD_HOOKS};
 use super::*;
 use crate::restricted_command::RestrictedPytestError;
 use crate::restricted_pytest::PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE;
@@ -55,20 +55,11 @@ fn nested_hooks_folder(repository: &Path) -> Option<HooksFolder> {
     let Some(directories) = git_directories(repository) else {
         return Some(HooksFolder::Off);
     };
-    let mut texts = Vec::new();
-    for (index, directory) in directories.iter().enumerate() {
-        for file in ["config", "config.worktree"] {
-            if index > 0 && file == "config" {
-                continue;
-            }
-            if let Some(bytes) = box_config(&directory.join(file)).ok()? {
-                texts.push(String::from_utf8_lossy(&bytes).into_owned());
-            }
-        }
-    }
-    if texts.iter().any(|text| git_rejects(text)) {
-        return Some(HooksFolder::Off);
-    }
+    let files = match counted_configs(&directories)? {
+        Counted::Rejected => return Some(HooksFolder::Off),
+        Counted::Files(files) => files,
+    };
+    let texts = files.into_iter().map(|(_, text)| text).collect();
     hooks_folder_in(repository, directories.into_iter().next()?, texts)
 }
 
