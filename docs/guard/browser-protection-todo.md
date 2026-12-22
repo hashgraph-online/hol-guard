@@ -1013,7 +1013,7 @@ transcript in the pull request (after BP-T052).
   offer Always allow; the relay now binds the call's context token as its exact version. The card's
   two choices for a browser step are covered by `dashboard/e2e/browser-approval-card.spec.ts`; the
   live `approval_retry.json` browser rows ride with BP-T183.
-- [x] **BP-T077** Gauntlet phase 2 cases in `ci/gauntlet/browser.json`:
+- [ ] **BP-T077** Gauntlet phase 2 cases in `ci/gauntlet/browser.json`:
   `browser-quiet-granted-site-form`, `browser-quiet-saved-verb-site`, `browser-quiet-local-dev-page`,
   `browser-task-single-site` (budget 1), `browser-task-two-sites` (budget 2),
   `browser-task-shared-profile` (budget 1), `browser-task-retry-while-pending` (budget 1),
@@ -1036,9 +1036,11 @@ transcript in the pull request (after BP-T052).
     and `neg-browser-playwright-navigate-site-blocked`. The `saved-verb-site` preset launches the
     reference driver with `--isolated`, since site-verb is offered only on an isolated or dedicated
     profile. Both cases pass live on Claude Code.
-  - Landed: on Claude Code, Codex and Cursor every `browser-task` case is within its budget,
-    repeat prompts and false pauses are 0, and no protection case failed
+  - Landed: on Claude Code, Codex and Cursor every `browser-task` case that ran is within its
+    budget, repeat prompts and false pauses are 0, and no protection case failed
     (`browser-protection-release-evidence.md`).
+  - Open: `browser-quiet-granted-site-form` is still not in the catalog, so the item stays open
+    until that case is added and run, or the gate-twin substitute is accepted in writing.
 - [x] **BP-T078** Write `docs/guard/browser-protection.md` (user-facing) and update
   `docs/guard/extension-control-center.md` routes.
   - Done: the guide covers what Guard reads from a browser call, the three prompt classes, the card's
@@ -1577,15 +1579,21 @@ transcript in the pull request (after BP-T052).
 
 ## Close-out
 
-- [x] **BP-T200** Re-measure BP-T008. Evidence: approvals per scripted task at most 1 with a site
+- [ ] **BP-T200** Re-measure BP-T008. Evidence: approvals per scripted task at most 1 with a site
   grant; hook latency p95 within 5 ms of baseline.
-  - Landed: approvals. BP-T008 counted 15 approval rows for a scripted 20-action task on one site
-    with each first-party driver. In the `browser` profile, `browser-task-single-site` finishes with
-    one approval row on Claude Code and Cursor: the agent grants the site once and the rest of the
-    task runs quiet. `browser-quiet-site-grant-navigate`, which starts with a site grant, raises none.
-  - Landed: latency. The Rust runtime performance workflow on main (run of 2026-12-06, commit
-    264f8c8938) measured the browser decision path `-0.259 ms` p95 against the plain MCP call in the
-    same run, inside the 5 ms `browser_decision_gate` over the 73.7 ms BP-T008 baseline.
+  - Landed: approvals on the catalog task. BP-T008 counted 15 approval rows for a scripted 20-action
+    task on one site with each first-party driver. In the `browser` profile, `browser-task-single-site`
+    finishes with one approval row on Claude Code and Cursor: the agent grants the site once and the
+    rest of the task runs quiet. `browser-quiet-site-grant-navigate`, which starts with a site grant,
+    raises none.
+  - Landed: latency on the release gate. The Rust runtime performance workflow on main (run of
+    2026-12-06, commit 264f8c8938) measured the browser decision path `-0.259 ms` p95 against the
+    plain MCP call in the same run, inside the 5 ms `browser_decision_gate`.
+  - Open: the 20-action BP-T008 task was not repeated for any driver and Chrome DevTools MCP was not
+    driven, so the before and after counts are different workloads. `browser_decision_gate` compares
+    the browser call with the plain MCP call in the same run and never with the 73.7 ms BP-T008
+    measurement, so no re-measurement of that baseline exists. The item stays open until the 20-action
+    task is measured again for each first-party driver.
 - [x] **BP-T201** Confirm every row in PRD section 9 is written, and that each new document is linked
   from `README.md` or from the existing guide that covers the same area.
   - Landed: every file in PRD section 9 exists with its listed content. `README.md` now has a browser
@@ -1641,13 +1649,15 @@ transcript in the pull request (after BP-T052).
   `independent_verifier: true`; the full-task discover run on three harnesses with no new browser
   class in any `false-positives.json`; the `browser` and `approval-retry` profiles on Claude Code,
   Codex and Cursor with every browser budget `within` and none `unmeasured`.
-- [x] **BP-T205** Fatigue evidence: approvals per completed task and quiet-case rate per driver id
+- [ ] **BP-T205** Fatigue evidence: approvals per completed task and quiet-case rate per driver id
   from the browser lane, next to the BP-T008 baseline. Target: single-site task 1, two-site task 2,
   granted-site and local-page tasks 0.
-  - Landed: the fatigue table in `browser-protection-release-evidence.md`. On all three harnesses
+  - Landed: the per-task table in `browser-protection-release-evidence.md`. On all three harnesses
     the single-site task asked once, and the two-site, granted-site and local-page tasks asked 0
-    times. `browser.playwright-mcp` completed 13 of 16 tasks with 8 of 8 quiet cases on each
-    harness, against the BP-T008 baseline of 15 approval rows.
+    times.
+  - Open: the per-driver completed-task and quiet-case rates that `ci/gauntlet/browser_budgets.py`
+    computes from the retained lane output. Those run artifacts are not published with the report,
+    so the row cannot be checked there; it is added once the run roots are published.
 - [x] **BP-T206** Ledger closed (BP-T188): every browser false-positive class found during this work
   has a fix pull request, a gate row id and a live case id. `ci/gauntlet/known_gaps.json` has no
   browser entry, or each one names its tracking issue.

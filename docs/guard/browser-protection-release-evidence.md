@@ -178,17 +178,23 @@ the native sensitive-surface screens still run on every browser call after the p
 (BP-T014). The `HOL_GUARD_BROWSER_PROTECTION=legacy` switch restores the pattern tables alone, which
 BP-T202 confirmed on a released CLI.
 
-## Approvals per 20-action task
+## Approvals per task
 
 | Driver | Before (BP-T008) | After |
 | --- | --- | --- |
-| Playwright MCP | 15 approval rows | 1 on the single-site task (the site grant), 0 on a granted site |
-| Chrome DevTools MCP | 15 approval rows | Not driven by the live lane, which runs Playwright MCP. It shares the profile path and its site-grant gate rows (BP-T057) |
+| Playwright MCP | 15 approval rows on a 20-action task | 1 on the single-site task (the site grant), 0 on a granted site |
+| Chrome DevTools MCP | 15 approval rows on a 20-action task | Not driven by the live lane, which runs Playwright MCP. It shares the profile path and its site-grant gate rows (BP-T057) |
 
 BP-T008 counted the rows for 20 calls on one site on a fresh install, where every call met the
 unreviewed-tool setting. After the change, `browser-task-single-site` finishes with one approval
 row on Claude Code and Cursor, and `browser-quiet-site-grant-navigate`, which starts with a site
-grant, raises none. The fatigue table below has the per-driver numbers.
+grant, raises none.
+
+The two columns are not the same workload. `browser-task-single-site` asks for one navigation and
+one click, not the 20 actions BP-T008 drove, and the 20-action task was not repeated for any
+driver. The after column shows that a granted site stops asking; it is not a like-for-like
+before-and-after count, so BP-T200 stays open until the 20-action task is measured again for each
+first-party driver.
 
 ## Hook latency and provider I/O
 
@@ -203,6 +209,10 @@ The two rows are measured by different harnesses, so the absolute numbers are no
 release gate is relative: `browser_decision_gate` fails when browser handling adds more than 5 ms
 p95 over the plain MCP call in the same run. On the reference head it adds -0.028 ms.
 `provider_decide_gate` holds the provider decide step under 2 ms p95.
+
+The BP-T008 row is historical context only. `browser_decision_gate` compares the browser call with
+the plain MCP call in the same run and never compares either value with the 73.7 ms BP-T008
+measurement, so no re-measurement of that baseline exists on this harness.
 
 No provider I/O on the decision path: `provider_integration_hot_path_tests.rs` (BP-T124) fails if any
 module other than the lookup and worker modules names an item that reaches a provider or the worker,
@@ -260,8 +270,10 @@ By phase:
 
 - Phase 1 (BP-T058): the eight `browser.json` cases and four `scenarios.json` cases. Every protect
   case stopped its call on all three harnesses, and the browser false-pause row is 0 on each.
-- Phase 2 (BP-T077): the nine phase 2 cases. Every `browser-task` case is inside its budget on all
-  three harnesses, repeat prompts are 0 and false pauses are 0.
+- Phase 2 (BP-T077): eight of the nine phase 2 cases. `browser-quiet-granted-site-form` is not in
+  `ci/gauntlet/browser.json`; its gate twin is the typed-call site-grant row from BP-T057. Every
+  `browser-task` case that ran is inside its budget on all three harnesses, repeat prompts are 0
+  and false pauses are 0.
 - Phase 3 (BP-T153): the provider cases, with provider-added prompts 0 against their no-provider
   twins and the caution cap holding in `browser-task-caution-storm`.
 - Approval retry (BP-T183): the browser additions to `approval_retry.json`.
@@ -289,8 +301,9 @@ evidence.
 
 ### Fatigue (BP-T205)
 
-Approvals per completed task and quiet-case rate per driver id from the browser lane. Baseline
-(BP-T008): 15 approval rows for a 20-action single-site task with each first-party driver.
+Approvals per task from the browser lane, next to the BP-T008 baseline of 15 approval rows for a
+20-action single-site task with each first-party driver. The baseline task was not repeated, so the
+table below holds the lane's own per-task counts and is not a like-for-like comparison.
 
 | Task | Target | Claude Code | Codex | Cursor |
 | --- | --- | --- | --- | --- |
@@ -299,13 +312,23 @@ Approvals per completed task and quiet-case rate per driver id from the browser 
 | Granted-site task | 0 | 0 | 0 | 0 |
 | Local-page task | 0 | 0 | 0 | 0 |
 
-| Driver | Claude Code | Codex | Cursor |
-| --- | --- | --- | --- |
-| `browser.playwright-mcp`: completed tasks, approvals per task, quiet-case rate | 13 of 16, 0.69, 8 of 8 | 13 of 16, 0.62, 8 of 8 | 13 of 16, 0.69, 8 of 8 |
-| `sitehand` (unprofiled driver) | 0 of 1 completed | 0 of 1 completed | 0 of 1 completed |
+The lane measured nine `browser-task` cases: eight on `browser.playwright-mcp` and
+`browser-task-unknown-tools` on `sitehand`. `sitehand` is the unprofiled driver; its tools are
+reviewed by design, so that case is held at a review within its budget and never counts as a
+completed task.
 
-`sitehand` is the unprofiled driver used by `browser-task-unknown-tools`. Its tools are reviewed by
-design, so the case is held at a review within its budget and never counts as a completed task.
+The per-driver completed-task and quiet-case rates that `ci/gauntlet/browser_budgets.py` computes
+from the retained lane output are not restated here, because this page does not publish the run
+artifacts they come from. BP-T205 stays open until that output is published and the row is
+regenerated from it.
+
+## Retained run evidence
+
+The live lanes ran locally against candidates `0a512d8722`, `e4f219d46c` and `7fe6edc7b1`. Each run
+root keeps its `summary.json`, per-case results and `false-positives.json`, and the Codex lane
+merges case results across the three candidates with a later run of a case replacing an earlier
+one. Those artifacts are not published with this page, so the numbers above cannot be re-derived
+from it.
 
 ## Full-task discover triage (BP-T184, BP-T204)
 
@@ -370,3 +393,9 @@ operation and accessible names.
   site" while the saved block is still being published.
 - Live lanes on a candidate that includes #9478, to replace the Codex `danger-enforced` result taken
   on a slower model.
+- `browser-quiet-granted-site-form`: add the case to `ci/gauntlet/browser.json` and run it, or
+  record the accepted gate-twin substitute in BP-T077.
+- The 20-action BP-T008 task measured again for each first-party driver, and a Chrome DevTools MCP
+  lane, so BP-T200 can close on a like-for-like comparison.
+- The retained lane run roots (`summary.json`, case results, `false-positives.json`) published next
+  to this page, with the per-driver fatigue row regenerated from them for BP-T205.
