@@ -20,6 +20,10 @@ const INSIDE: [&str; 4] = ["in", "inside", "under", "within"];
 /// Before `in`, what makes it the place to work rather than one mentioned,
 /// as in "copy the helper in packages/core/".
 const WORKING: [&str; 5] = ["work", "working", "stay", "staying", "only"];
+/// Before "only", what makes it describe a thing.
+const OWNING: [&str; 9] = [
+    "the", "an", "its", "this", "that", "our", "my", "your", "their",
+];
 /// Before those, what makes it a place to leave alone.
 const REFUSING: [&str; 6] = ["not", "don't", "dont", "never", "stop", "avoid"];
 /// Folders whose work is about code kept elsewhere.
@@ -64,9 +68,21 @@ pub(crate) fn worked_in(prompt: &str, root: &Path, cwd: &Path) -> Vec<String> {
     folders
 }
 
+/// Whether `prompt` asks for a rename or a change everywhere, and does not
+/// refuse it, as in "do not rename anything".
 fn reaches_all(prompt: &str) -> bool {
-    (prompt.split(|c: char| !c.is_alphanumeric()))
-        .any(|word| ["rename", "everywhere"].contains(&word.to_lowercase().as_str()))
+    let mut refused = false;
+    prompt.split_whitespace().any(|word| {
+        let reaches = !refused
+            && (word.split(|c: char| !c.is_alphanumeric()))
+                .any(|part| ["rename", "everywhere"].contains(&part.to_lowercase().as_str()));
+        refused = REFUSING.contains(&bare(word).as_str()) && !word.ends_with(ends_clause);
+        reaches
+    })
+}
+
+fn ends_clause(c: char) -> bool {
+    matches!(c, '.' | '!' | '?' | ':' | ';' | ',')
 }
 
 /// The paths written where a prompt gives the folder to work in.
@@ -117,8 +133,12 @@ fn place_to_work(before: &[&str]) -> bool {
     if said.iter().all(|word| word.is_empty()) {
         return true;
     }
-    let near = &said[said.len().saturating_sub(LEAD)..];
-    near.iter().any(|word| WORKING.contains(&word.as_str())) && !refused(&before[sentence..])
+    // "The only helper in" says which helper, not where to work.
+    let describes =
+        |at: usize| said[at] == "only" && at > 0 && OWNING.contains(&said[at - 1].as_str());
+    (said.len().saturating_sub(LEAD)..said.len())
+        .any(|at| WORKING.contains(&said[at].as_str()) && !describes(at))
+        && !refused(&before[sentence..])
 }
 
 /// Whether a refusal in `said` reaches the "work" the path belongs to. One
@@ -155,7 +175,12 @@ fn refused(said: &[&str]) -> bool {
 /// Whether the word at `at` starts a clause: a comma ends the word before it,
 /// or the one before a lead such as "just".
 fn opens_clause(said: &[&str], at: usize) -> bool {
-    let lead = |word: &str| matches!(word, "just" | "only" | "instead" | "please" | "but");
+    let lead = |word: &str| {
+        matches!(
+            word,
+            "and" | "but" | "instead" | "just" | "only" | "please" | "then"
+        )
+    };
     match said[..at] {
         [.., word] if word.ends_with(',') => true,
         [.., word, last] => word.ends_with(',') && lead(&bare(last)),

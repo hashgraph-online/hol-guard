@@ -55,12 +55,17 @@ fn the_folder_a_prompt_works_in_is_read_from_its_words() {
         "Don't change the API, just work, for now, in packages/web/",
         "Do not work on the API, work in packages/web/",
         "Never work on the API, just work in packages/web/",
+        "Do not work on the API, and work in packages/web/",
+        "Work in packages/web/; do not rename anything.",
+        "Only in packages/web/, not everywhere.",
+        "Only make changes in packages/web/",
     ] {
         assert_eq!(folders(prompt), ["packages/web"], "{prompt}");
     }
     for prompt in [
         // A folder only mentioned, refused, missing, or about other code.
         "Make slugify match the helper in packages/core/",
+        "Make slugify match the only helper in packages/core/",
         "Don't work in packages/web/, fix the caller",
         "Do not, under any circumstances, work in packages/web/",
         "Don't ever, for any reason, work in packages/web/",
@@ -76,6 +81,8 @@ fn the_folder_a_prompt_works_in_is_read_from_its_words() {
         "In packages, slugify is wrong",
         "Fix slugify",
         "Work in packages/web/ and rename slugify to slug",
+        "Work in packages/web/ and don't forget to rename slugify",
+        "Rename slugify everywhere, only in packages/web/ and packages/core/",
     ] {
         assert!(folders(prompt).is_empty(), "{prompt}");
     }
