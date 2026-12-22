@@ -8442,6 +8442,14 @@
     "sha256": "e1afef9227b301de222c1ad819750dcd6c364ec0f34edc86fefe33335c03557d",
     "original": true
    },
+   "approved-retry-counter-loops": {
+    "expectation": "allow",
+    "sha256": "49ac47ee8d0ae868b50e624c7533e970a1b3ed4f13e27c8ea63780e761d558df"
+   },
+   "approved-retry-counter-while-loop": {
+    "expectation": "allow",
+    "sha256": "20f7d6e2659b658417e1e3ebcbfbd62d9bc2bd60f345e2e395d5365b46463041"
+   },
    "approved-retry-loop-braced-assignment-null-redirect": {
     "expectation": "allow",
     "sha256": "6f3db16a71f7bda0c104da5611c4fb5fb5486286343ddcf24ef56aa18df11b79"
@@ -8706,6 +8714,10 @@
    {
     "sha256": "69c70500b822c0392405bd022967347aea735856500eb5ceb3bb728157adbba0",
     "reason": "The shell process report case must show real ps output from each call, so a successful cut alone no longer passes"
+   },
+   {
+    "sha256": "69c70500b822c0392405bd022967347aea735856500eb5ceb3bb728157adbba0",
+    "reason": "Split the while loop into its own case so each loop needs its own approved retry."
    }
   ]
  }
