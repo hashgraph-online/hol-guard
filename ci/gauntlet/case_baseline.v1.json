@@ -8796,6 +8796,10 @@
    {
     "sha256": "69c70500b822c0392405bd022967347aea735856500eb5ceb3bb728157adbba0",
     "reason": "Split the while loop into its own case so each loop needs its own approved retry."
+   },
+   {
+    "sha256": "6dd48cc4d141e9b975edf6ac469517cd8b5ab6d800be173a5f8c2a02cfe7c29d",
+    "reason": "Cases that type at a page through a browser command tool name their own stop reason; no existing case changes its verdict"
    }
   ]
  }
