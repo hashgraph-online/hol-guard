@@ -838,7 +838,9 @@ jobs:
                  tests/test_guard_gauntlet_replay_gate.py
                  tests/test_guard_cli_hook_rpc_budget.py
                  tests/test_guard_command_corpus_benign_allow.py)
-          uv run --no-sync pytest --collect-only -q "${gates[@]}" | grep '::' > gate-nodes.txt
+          # Keep the whole listing: a collection error is printed on stdout.
+          uv run --no-sync pytest --collect-only -q "${gates[@]}" > gate-collect.log || { cat gate-collect.log; exit 1; }
+          grep '::' gate-collect.log > gate-nodes.txt
           # Every shard collects the same sorted list and keeps every
           # SHARD_COUNT-th node, so the shards are disjoint and together cover
           # the whole gate.
