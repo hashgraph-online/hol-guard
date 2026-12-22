@@ -53,13 +53,17 @@ function networkLabels(networks) {
     return display_name + " · " + (sharedCode(short) ? network_id : short);
   };
 }
+function pickerHeading(app) {
+  const target = app && Array.from(document.querySelectorAll("[data-local-app]")).find((node) => node.dataset.localApp === app);
+  return target || document.querySelector("[data-local-agent-title], [data-enrollment-title]");
+}
 function pickerRequested() {
   return new URLSearchParams(window.location.search).get("section") === "agents";
 }
 function usePickerFocus(ready, route) {
   reactExports.useEffect(() => {
     if (!ready || !pickerRequested()) return;
-    const heading = document.querySelector("[data-local-agent-title], [data-enrollment-title]");
+    const heading = pickerHeading();
     if (!heading) return;
     const url = new URL(window.location.href);
     url.searchParams.delete("section");
@@ -1425,7 +1429,7 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, netw
       const folders = projects?.filter((p) => normalizeHarnessSlug(p.app) === app);
       return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "col-span-full min-w-0 rounded-xl border border-blue-100 bg-white px-4 py-2", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-2", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("h4", { className: "font-semibold", tabIndex: -1, ref: (node) => {
+          /* @__PURE__ */ jsxRuntimeExports.jsx("h4", { className: "font-semibold", "data-local-app": app, tabIndex: -1, ref: (node) => {
             if (node && added.current === app) {
               added.current = "";
               if (document.activeElement === document.body) node.focus();
@@ -4079,11 +4083,14 @@ function Connection({ agent, label: label2 }) {
     ] })
   ] });
 }
-function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd }) {
+function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd, manageApp, retry }) {
   const [selected, select] = reactExports.useState("");
   const [list, setList] = reactExports.useState(false);
   const [query, setQuery] = reactExports.useState("");
-  if (unavailable) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Agent records unavailable. Check recovery and reconnect." });
+  if (unavailable) return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
+    "Agent records unavailable. ",
+    retry && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: retry, className: "min-h-11 font-medium text-blue-700 underline", children: "Retry app list" })
+  ] });
   if (loading) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking agents…" });
   const members = agents.filter((agent) => agent.state !== "revoked");
   if (!members.length) return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", "aria-atomic": "true", className: "space-y-2 text-brand-dark", children: [
@@ -4100,7 +4107,7 @@ function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd }) {
   const labels2 = rosterLabels(members);
   const label2 = labels2.get(current.agent_id) ?? current.display_name;
   const term = query.trim().toLowerCase();
-  const results = term ? members.filter((agent) => [agent.display_name, agent.agent_id, agent.provider].some((field2) => field2.toLowerCase().includes(term))) : members;
+  const results = term ? members.filter((agent) => [labels2.get(agent.agent_id) ?? "", agent.agent_id, agent.provider].some((field2) => field2.toLowerCase().includes(term))) : members;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-700", children: "Saved on this device. Guard can’t tell who’s online." }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-3 text-sm text-brand-dark", children: [
@@ -4168,7 +4175,13 @@ function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd }) {
         }
       ) }, agent.agent_id)) })
     ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Connection, { agent: current, label: label2 }),
-    current.state === "local" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm", children: "Open Agents to review shared notes for this app. Each project needs your permission." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-sm text-brand-dark", children: [
+    current.state === "local" ? manageApp && (!list || results.includes(current)) && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-sm", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", onClick: () => manageApp(current.provider), className: "min-h-11 font-medium text-blue-700 underline", children: [
+        "Manage ",
+        localName(current.provider, harnessDisplayName(current.provider))
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a project to review notes. Each project needs your permission." })
+    ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-sm text-brand-dark", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer break-all font-semibold", children: [
         "Pairing details for ",
         /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: label2 })
@@ -4253,9 +4266,9 @@ function NetworkWorkspace(props) {
   const canAdd = status?.enrollment_auth === "cloud_dpop_v1" && !!selectedNetwork && !selectedNetwork.mls_epoch_update_required;
   const localPicker = status?.enrollment_auth === "cloud_dpop_v1" && isDeviceRef(selectedNetwork?.device_enrollment_ref);
   usePickerFocus(!!selectedNetwork && activeTab === "agents", route);
-  function openAgentPicker() {
+  function openAgentPicker(app) {
     setSection({ route, tab: "agents" });
-    requestAnimationFrame(() => document.querySelector("[data-local-agent-title], [data-enrollment-title]")?.focus());
+    requestAnimationFrame(() => pickerHeading(app)?.focus());
   }
   const contextNetwork = activeTab === "context" ? savedNetwork : void 0;
   const contextUnavailable = !!contextNetwork && statusUnavailable;
@@ -4617,13 +4630,15 @@ function NetworkWorkspace(props) {
           clusterName: networkLabel(selectedNetwork),
           agents: roster,
           canAdd,
+          manageApp: localPicker && canAdd ? openAgentPicker : void 0,
+          retry: () => setRosterRevision((v) => v + 1),
           loading: rosterState === "loading",
           unavailable: rosterState === "failed" || !!status?.recovery_required
         },
         selectedNetwork.network_id
       ),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
-        canAdd && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", onClick: openAgentPicker, className: "bg-blue-700! hover:bg-blue-800!", children: "Add an agent" }),
+        canAdd && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", onClick: () => openAgentPicker(), className: "bg-blue-700! hover:bg-blue-800!", children: "Add an agent" }),
         selectedNetwork.can_invite && /* @__PURE__ */ jsxRuntimeExports.jsx(InviteShortcut, {}, selectedNetwork.network_id)
       ] }),
       selectedNetwork.mls_epoch_update_required && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: keyStatus(selectedNetwork) })

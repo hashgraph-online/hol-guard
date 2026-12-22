@@ -53,14 +53,16 @@ function Connection({ agent, label }: { agent: AgentNetworkAgent; label: string 
   </div>;
 }
 
-export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd }: {
+export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd, manageApp, retry }: {
   clusterName: string;
+  manageApp?: (app: string) => void; retry?: () => void;
   agents: AgentNetworkAgent[]; loading: boolean; unavailable: boolean; canAdd?: boolean;
 }) {
   const [selected, select] = useState("");
   const [list, setList] = useState(false);
   const [query, setQuery] = useState("");
-  if (unavailable) return <p role="status">Agent records unavailable. Check recovery and reconnect.</p>;
+  if (unavailable) return <p role="status">Agent records unavailable. {retry &&
+    <button type="button" onClick={retry} className="min-h-11 font-medium text-blue-700 underline">Retry app list</button>}</p>;
   if (loading) return <p role="status">Checking agents…</p>;
   const members = agents.filter(agent => agent.state !== "revoked");
   // The status can interrupt the focused Overview button's announcement.
@@ -78,7 +80,7 @@ export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd
   const label = labels.get(current.agent_id) ?? current.display_name;
   const term = query.trim().toLowerCase();
   const results = term ? members.filter(agent =>
-    [agent.display_name, agent.agent_id, agent.provider].some(field => field.toLowerCase().includes(term))) : members;
+    [labels.get(agent.agent_id) ?? "", agent.agent_id, agent.provider].some(field => field.toLowerCase().includes(term))) : members;
   return <>
     <p className="text-sm text-slate-700">Saved on this device. Guard can’t tell who’s online.</p>
     <div className="flex flex-wrap gap-3 text-sm text-brand-dark">
@@ -112,7 +114,12 @@ export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd
       </li>)}
       </ul>
     </> : <Connection agent={current} label={label} />}
-    {current.state === "local" ? <p className="text-sm">Open Agents to review shared notes for this app. Each project needs your permission.</p> : <details key={current.agent_id + ":" + current.fingerprint_prefix} className="text-sm text-brand-dark">
+    {current.state === "local" ? manageApp && (!list || results.includes(current)) && <div className="text-sm">
+      <button type="button" onClick={() => manageApp(current.provider)} className="min-h-11 font-medium text-blue-700 underline">
+        Manage {localName(current.provider, harnessDisplayName(current.provider))}
+      </button>
+      <p>Choose a project to review notes. Each project needs your permission.</p>
+    </div> : <details key={current.agent_id + ":" + current.fingerprint_prefix} className="text-sm text-brand-dark">
       <summary className="cursor-pointer break-all font-semibold">Pairing details for <bdi>{label}</bdi></summary>
       <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 break-all">
         <dt>Agent ID</dt><dd>{current.agent_id}</dd>

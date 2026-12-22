@@ -132,7 +132,8 @@ for (const gated of [false, true]) test("a closed app can open a private project
   await expect(page.getByRole("heading", { name: "Codex", exact: true })).toBeFocused();
   await expect(add).toHaveCount(0);
   await page.reload();
-  await open.click();
+  await page.getByRole("button", { name: "Manage Codex", exact: true }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Codex", exact: true })).toBeFocused();
   const setup = page.getByRole("button", { name: "Set up a project for Codex" });
   await setup.click();
   await expect(page.getByText(/Turn on “Share context/)).toBeVisible();

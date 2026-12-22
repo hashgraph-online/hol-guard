@@ -333,7 +333,7 @@ test("Cluster overview isolates memberships and clears unavailable peers", async
   await expect(swarm).toContainText("Agent records unavailable");
   await expect(swarm).not.toContainText("Planner");
   offline = false;
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await swarm.getByRole("button", { name: "Retry app list" }).click();
   await expect(swarm).toContainText("agent-1");
   expect(writes).toEqual([]);
   await page.getByRole("button", { name: "All Clusters" }).click();

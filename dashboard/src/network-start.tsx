@@ -4,6 +4,12 @@ import type { AgentNetworkLocalStatus } from "./guard-api";
 import { isDeviceRef, networkLabels } from "./network-choice-labels";
 import { useEffect } from "react";
 
+export function pickerHeading(app?: string) {
+  const target = app && Array.from(document.querySelectorAll<HTMLElement>("[data-local-app]"))
+    .find(node => node.dataset.localApp === app);
+  return target || document.querySelector<HTMLElement>("[data-local-agent-title], [data-enrollment-title]");
+}
+
 export function pickerRequested() {
   return new URLSearchParams(window.location.search).get("section") === "agents";
 }
@@ -12,7 +18,7 @@ export function pickerRequested() {
 export function usePickerFocus(ready: boolean, route: string) {
   useEffect(() => {
     if (!ready || !pickerRequested()) return;
-    const heading = document.querySelector<HTMLElement>("[data-local-agent-title], [data-enrollment-title]");
+    const heading = pickerHeading();
     if (!heading) return;
     const url = new URL(window.location.href);
     url.searchParams.delete("section");

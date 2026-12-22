@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { GuardCloudUserProfile } from "./guard-types";
 import { HiMiniBeaker } from "react-icons/hi2";
-import { AgentDestinations, NetworkStart, focusNetworkName, focusSetupError, pickerRequested, usePickerFocus } from "./network-start";
+import { AgentDestinations, NetworkStart, focusNetworkName, focusSetupError, pickerHeading, pickerRequested, usePickerFocus } from "./network-start";
 import { ClusterHistory } from "./network-history";
 import { isDeviceRef, networkLabels, sectionCopy } from "./network-choice-labels";
 import { NetworkAgentRecord } from "./network-agent-record";
@@ -89,9 +89,9 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const canAdd = status?.enrollment_auth === "cloud_dpop_v1" && !!selectedNetwork && !selectedNetwork.mls_epoch_update_required;
   const localPicker = status?.enrollment_auth === "cloud_dpop_v1" && isDeviceRef(selectedNetwork?.device_enrollment_ref);
   usePickerFocus(!!selectedNetwork && activeTab === "agents", route);
-  function openAgentPicker() {
+  function openAgentPicker(app?: string) {
     setSection({ route, tab: "agents" });
-    requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-local-agent-title], [data-enrollment-title]")?.focus());
+    requestAnimationFrame(() => pickerHeading(app)?.focus());
   }
   // Keep the draft mounted through a failed refresh. Only live status supplies
   // recipients and the epoch, so a stale review cannot start delivery.
@@ -441,10 +441,10 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     {activeTab === 'swarm' && selectedNetwork && (
       <section className="space-y-4 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-3 sm:p-8" aria-label="Cluster overview">
         <NetworkSwarm key={selectedNetwork.network_id} clusterName={networkLabel(selectedNetwork)} agents={roster}
-          canAdd={canAdd}
+          canAdd={canAdd} manageApp={localPicker && canAdd ? openAgentPicker : undefined} retry={() => setRosterRevision(v => v + 1)}
           loading={rosterState === 'loading'} unavailable={rosterState === 'failed' || !!status?.recovery_required} />
         <div className="flex flex-wrap items-center gap-3">
-          {canAdd && <ActionButton type="button" onClick={openAgentPicker} className="bg-blue-700! hover:bg-blue-800!">Add an agent</ActionButton>}
+          {canAdd && <ActionButton type="button" onClick={() => openAgentPicker()} className="bg-blue-700! hover:bg-blue-800!">Add an agent</ActionButton>}
           {selectedNetwork.can_invite && <InviteShortcut key={selectedNetwork.network_id} />}
         </div>
         {selectedNetwork.mls_epoch_update_required && <p role="status">{keyStatus(selectedNetwork)}</p>}

@@ -118,7 +118,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
       const folders = projects?.filter(p => normalizeHarnessSlug(p.app) === app);
       return <div key={app} className="col-span-full min-w-0 rounded-xl border border-blue-100 bg-white px-4 py-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="font-semibold" tabIndex={-1} ref={node => {
+          <h4 className="font-semibold" data-local-app={app} tabIndex={-1} ref={node => {
             if (node && added.current === app) {
               added.current = "";
               if (document.activeElement === document.body) node.focus();
