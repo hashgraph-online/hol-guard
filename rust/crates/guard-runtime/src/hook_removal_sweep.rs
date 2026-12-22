@@ -29,6 +29,7 @@ const SCHEMA: &str = "hook-removal-sweep.v1";
 const REINSTALL_COMMAND: &str = "hol-guard install --all";
 pub(crate) const DISCOVERY_FEATURE: &str = "native-hook-removal-discovery-v1";
 pub(crate) const PLAN_FEATURE: &str = "native-hook-removal-plan-v1";
+pub(crate) const POST_STATE_FEATURE: &str = "native-hook-removal-post-state-v1";
 pub(crate) const REPORT_FEATURE: &str = "native-hook-removal-report-v1";
 pub(crate) const FULL_REPORT_FEATURE: &str = "native-hook-removal-full-report-v1";
 pub(crate) const FINISH_REPORT_FEATURE: &str = "native-hook-removal-finish-report-v1";
@@ -175,7 +176,8 @@ fn absolute(value: &str) -> Result<PathBuf, String> {
 
 fn answer(request: &Request) -> Result<Value, String> {
     if request.schema != SCHEMA
-        || request.plan.is_some() != matches!(request.op.as_str(), "plan" | "preflight")
+        || request.plan.is_some()
+            != matches!(request.op.as_str(), "plan" | "preflight" | "post-state")
         || (request.start.is_some() && (request.op != "preflight" || request.dry_run))
         || request.report.is_some() != (request.op == "report")
         || request.finish_report.is_some() != (request.op == "finish-report")
@@ -244,7 +246,7 @@ fn answer(request: &Request) -> Result<Value, String> {
                 .ok_or_else(invalid)?
                 .target_request(request.target_answer.as_ref())
         }
-        "plan" | "preflight" | "report" | "finish-report" | "check-report"
+        "plan" | "preflight" | "post-state" | "report" | "finish-report" | "check-report"
             if request.path.is_none()
                 && request.candidates.is_empty()
                 && request.roots.is_empty()

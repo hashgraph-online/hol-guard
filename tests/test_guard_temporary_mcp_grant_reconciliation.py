@@ -7,10 +7,10 @@ from codex_plugin_scanner.guard.approvals import (
     _refresh_queue_result,
     apply_approval_resolution,
 )
-from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_artifact
 from codex_plugin_scanner.guard.models import GuardAction, GuardApprovalRequest
 from codex_plugin_scanner.guard.runtime.mcp_protection import build_mcp_server_identity
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_artifact
 
 from .test_guard_temporary_mcp_approvals import temporary_mcp_grant_selector
 

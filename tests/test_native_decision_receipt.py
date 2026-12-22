@@ -4,6 +4,7 @@ import hashlib
 import json
 import sqlite3
 import uuid
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -11,7 +12,7 @@ import pytest
 
 from ci.native_runtime.post_tool_review import response_from_payload
 from ci.native_runtime.receipt_store_fixtures import write_native_receipt_fixture
-from codex_plugin_scanner.guard.native_hook_adapter import native_review_query
+from codex_plugin_scanner.guard.native_hook_review_input import native_review_input
 from codex_plugin_scanner.guard.runtime.actions import (
     GuardActionEnvelope,
     normalize_harness_payload,
@@ -155,7 +156,7 @@ def test_review_anchor_is_optional_and_not_decision_identity() -> None:
         assert not native_receipt_is_valid(malformed)
 
 
-def _review_envelope(payload: dict[str, object], receipt: dict[str, object], workspace: Path) -> dict[str, object]:
+def _review_envelope(payload: Mapping[str, object], receipt: dict[str, object], workspace: Path) -> dict[str, object]:
     review = {
         "result": {"decision": "review", "reason": "Review this command."},
         "native_receipt": receipt,
@@ -168,10 +169,10 @@ def _review_envelope(payload: dict[str, object], receipt: dict[str, object], wor
         "queue_group_id": None,
         "bound_bash": None,
     }
-    query = native_review_query("cursor", payload, review, workspace=workspace, home_dir=workspace)
+    facts = native_review_input("cursor", payload, review, workspace=workspace, home_dir=workspace)
     # Each review queues in its own home so no earlier pending row answers for it.
     store = GuardStore(workspace / uuid.uuid4().hex)
-    row = store.queue_native_review(query, datetime.now(tz=timezone.utc).isoformat())
+    row = store.queue_native_review(None, datetime.now(tz=timezone.utc).isoformat(), review_input=facts)
     assert row is not None
     envelope = row["action_envelope_json"]
     assert isinstance(envelope, dict)

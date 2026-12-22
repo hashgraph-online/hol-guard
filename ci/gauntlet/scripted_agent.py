@@ -272,6 +272,13 @@ SINK_REASON = re.compile(
     rb"^((?:contained|native|workspace|linux|prepare|submit|pytest|git|node|node_test|vitest)_[a-z0-9_]{1,80}): ",
     re.MULTILINE,
 )
+# The sink's "unavailable (<cause_code>)" sentence: a fixed identifier in parentheses.
+SINK_CAUSE = re.compile(rb"^[a-z0-9_]{1,80}: [^\n]{0,160}\(([a-z][a-z0-9_]{1,60})\)", re.MULTILINE)
+# A short fixed sentence after the code, kept only when it names no path (no slash or backslash).
+SINK_SENTENCE = re.compile(rb"^[a-z0-9_]{1,80}: ([A-Za-z][A-Za-z ,.'-]{1,119})$", re.MULTILINE)
+# The sink's own line naming which refusal site raised a shared reason code.
+SINK_SITE = re.compile(rb"^Cause: ([a-z][a-z0-9_:]{1,100})$", re.MULTILINE)
+BOUNDARY_STEP = re.compile(rb"^Boundary check failed: ([^\n]{1,160})$", re.MULTILINE)
 
 
 def _failure_diagnostic(status: int, output: bytes) -> str | None:
@@ -292,7 +299,19 @@ def sink_reason(route: str, status: int, output: bytes) -> str | None:
     if route != "rewritten" or status == 0:
         return None
     found = SINK_REASON.search(output)
-    return found.group(1).decode("ascii") if found else None
+    if found:
+        reason = found.group(1).decode("ascii")
+        site = SINK_SITE.search(output)
+        if site:
+            return f"{reason} ({site.group(1).decode('ascii')})"
+        cause = SINK_CAUSE.search(output)
+        if cause:
+            return f"{reason} ({cause.group(1).decode('ascii')})"
+        sentence = SINK_SENTENCE.search(output)
+        return f"{reason}: {sentence.group(1).decode('ascii')}" if sentence else reason
+    # The Linux launch helper's own fixed sentence naming the step that was refused.
+    step = BOUNDARY_STEP.search(output)
+    return "launch: " + step.group(1).decode("ascii", "replace") if step else None
 
 
 def _append_record(path: str | None, row: dict[str, Any]) -> None:

@@ -262,6 +262,8 @@ def main() -> int:
                 # Redacted when recorded; names the refusal a bare class name hides.
                 **({"execution_error_chain": case["execution_error_chain"]} if "execution_error_chain" in case else {}),
                 **({"fixture_links": case["fixture_links"]} if "fixture_links" in case else {}),
+                # Per-run stage timers of the contained runs, for the box overhead ranking.
+                **({"box_stages": case["box_stages"]} if case.get("box_stages") else {}),
             }
         ),
         encoding="utf-8",

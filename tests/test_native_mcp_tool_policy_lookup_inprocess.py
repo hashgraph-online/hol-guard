@@ -15,12 +15,13 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import native_execution, native_mcp_tool_policy
+from codex_plugin_scanner.guard import native_execution
 from codex_plugin_scanner.guard.config import GuardConfig
-from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_artifact, build_tool_call_hash
 from codex_plugin_scanner.guard.models import PolicyDecision
 from codex_plugin_scanner.guard.runtime.mcp_protection import build_mcp_server_identity
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.legacy_mcp_driver import legacy_policy as native_mcp_tool_policy
+from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_artifact, build_tool_call_hash
 from tests.mcp_stdio_fixture_support import child_command as _child_command
 from tests.mcp_stdio_fixture_support import harness_context as _context
 

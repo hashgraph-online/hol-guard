@@ -44,7 +44,6 @@ def queue_bound_bash_review(
         exact_token=str(prepared["artifact_hash"]),
         review_binding=str(prepared["artifact_hash"]),
         bound_bash=prepared,
-        policy_binding_verified=True,
         silent=True,
     )
     if queued is None:

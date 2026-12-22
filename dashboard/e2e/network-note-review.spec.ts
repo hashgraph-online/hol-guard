@@ -91,11 +91,14 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await expect(draft).toHaveAccessibleDescription(/Other members have the group keys/);
   await recipient.selectOption("peer");
   await draft.fill("Unrelated draft");
+  const canReload = () => page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  expect(await canReload()).toBe(false);
   await reply.press("Enter");
   await expect(page.getByText(/Finish your current draft/)).toBeVisible();
   await expect(recipient).toHaveValue("peer");
   await expect(draft).toHaveValue("Unrelated draft");
   await draft.fill("");
+  expect(await canReload()).toBe(true);
   await reply.press("Enter");
   await expect(recipient).toHaveValue(sender);
   address = "uaid:aid:replacement";

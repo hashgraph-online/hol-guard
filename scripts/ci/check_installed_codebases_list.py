@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Mapping
+from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import patch
@@ -132,6 +133,7 @@ def main(wheel: Path) -> None:
     assert sys.flags.isolated and sys.prefix != sys.base_prefix
     assert not os.environ.get("HOL_GUARD_NATIVE_BINARY")
     from codex_plugin_scanner.guard import native_codebase_report
+    from codex_plugin_scanner.guard.cli.update_retirement import retire_native_resident_for_home
     from codex_plugin_scanner.guard.native_runtime import native_runtime_status
     from codex_plugin_scanner.guard.store import GuardStore
 
@@ -152,9 +154,17 @@ def main(wheel: Path) -> None:
 
     console = Path(sys.executable).parent / "hol-guard"
     assert console.is_file() and console.resolve().is_relative_to(prefix)
-    with tempfile.TemporaryDirectory(prefix="installed-codebases-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="installed-codebases-") as scratch, ExitStack() as cleanup:
         root = Path(scratch)
         home = root / "guard-home"
+
+        def retire() -> None:
+            # Console subprocesses can outlive their client pools and write
+            # resident state while TemporaryDirectory removes the test home.
+            if not retire_native_resident_for_home(home):
+                raise RuntimeError("Installed Codebases test resident did not retire")
+
+        cleanup.callback(retire)
         store = GuardStore(home)
         rows, states = seed_report(store)
         environment = {**os.environ, "HOME": scratch}
