@@ -140,6 +140,7 @@ def write_home_tree(home: Path) -> None:
         ".kube/config",
         ".docker/config.json",
         ".netrc",
+        "reading-list.txt",
         ".git-credentials",
         ".config/gcloud/application_default_credentials.json",
     ):
