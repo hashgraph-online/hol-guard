@@ -16,6 +16,10 @@ fn a_second_substitution_in_a_command_reaches_a_person() {
         "gh pr merge $(cat a) $(cat b)",
         r#"for n in 1 2; do echo "$n $(gh pr checks $n --jq 'group_by(.)|map("\(.[0])=\(length)")')"; done"#,
         r#"gh pr comment 1 --body "$(cat a) [x] $(cat b)""#,
+        // Past the program, the name of a builtin is an argument.
+        r#"echo hash "$(cat a) $(cat b)""#,
+        "echo trap $(cat a) $(cat b)",
+        r#"cat x && printf '%s' alias "$(cat a)" "$(cat b)""#,
     ] {
         let (action, reason) = decision(&controls(github("enabled", None), false), command);
         assert_ne!(reason, FAILED, "{command}");
@@ -56,6 +60,13 @@ fn a_program_the_text_does_not_spell_stays_refused() {
         r#"compgen -C "$(cat a) $(cat b)""#,
         r#"command trap "$(cat a) $(cat b)" EXIT"#,
         r#"builtin trap -- "$(cat a) $(cat b)" EXIT"#,
+        r#"command -- trap "$(cat a) $(cat b)" EXIT"#,
+        r#"time -p trap "$(cat a) $(cat b)" EXIT"#,
+        r#"eval trap "$(cat a) $(cat b)" EXIT"#,
+        r#">&f trap "$(cat a) $(cat b)" EXIT"#,
+        r#"2>&1 trap "$(cat a) $(cat b)" EXIT"#,
+        r#"2>|f trap "$(cat a) $(cat b)" EXIT"#,
+        r#">| f trap "$(cat a) $(cat b)" EXIT"#,
         "echo $(cat a) $(cat b); $X $(cat c)",
         "echo $(cat a) $(cat b)\n$(cat c)",
         "echo $(cat a) # \"\n$(cat b) $(cat c) # \"",
