@@ -74,7 +74,7 @@ fn open(key: &str, number: usize) -> Call {
 
 /// Asks for `call` the way a route does: the cap first, then the ledger row.
 fn ask(connection: &Connection, call: &Call, now: i64) -> bool {
-    if call.over_cap_in(connection, 5, now).expect("cap").is_some() {
+    if call.over_cap_in(connection, 5, now).expect("cap").is_err() {
         return false;
     }
     call.asked_in(connection, now).expect("ledger");
@@ -295,7 +295,7 @@ fn calls_at_the_same_moment_do_not_share_the_last_ask() {
         asking
             .into_iter()
             .map(|call| call.join().unwrap())
-            .filter(Option::is_none)
+            .filter(Result::is_ok)
             .count()
     });
     assert_eq!(cards, 5);

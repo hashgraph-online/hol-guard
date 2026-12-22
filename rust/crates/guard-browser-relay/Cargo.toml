@@ -22,5 +22,9 @@ zeroize = "1.9.0"
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 rustix.workspace = true
 
+# Waking a read blocked on a socket needs one Win32 call, which this crate cannot make itself.
+[target.'cfg(windows)'.dependencies]
+guard-runtime-windows-process = { path = "../guard-runtime-windows-process" }
+
 [lints]
 workspace = true

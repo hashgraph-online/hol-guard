@@ -114,11 +114,14 @@ fn resolved(live: Option<Call>) -> Resolved {
 /// The refusal in place of the card for `site`, or `None` once the card is filed and counted.
 fn ask(request: &McpRelayDecideRequestV1, site: usize) -> Option<Refusal> {
     let resolved = resolved(call(request, &subject(site), None).unwrap());
-    let refused = over_cap(request, &resolved);
-    if refused.is_none() {
-        resolved.live.as_ref().expect("a browser call").asked();
+    match over_cap(request, &resolved) {
+        Ok(place) => {
+            resolved.live.as_ref().expect("a browser call").asked();
+            place.expect("a counted ask").keep();
+            None
+        }
+        Err(refusal) => Some(refusal),
     }
-    refused
 }
 
 #[test]

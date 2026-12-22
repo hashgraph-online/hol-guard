@@ -96,6 +96,12 @@ pub(super) fn last_ask(connection: &Connection) -> rusqlite::Result<i64> {
     )
 }
 
+/// Takes back the ask at `row`, whose card was never written.
+pub(super) fn release(connection: &Connection, row: i64) -> rusqlite::Result<()> {
+    connection.execute("delete from browser_ask_ledger where id = ?1", params![row])?;
+    Ok(())
+}
+
 /// Writes the ask, unless the same call already stands in the window, and drops old rows.
 pub(crate) fn record_in(
     connection: &Connection,

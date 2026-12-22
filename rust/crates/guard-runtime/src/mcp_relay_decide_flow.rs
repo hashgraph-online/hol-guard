@@ -241,9 +241,12 @@ fn decide_once(
     let prompted = request.inline.answer.is_some();
     // BPN-T069: an ask past the cap pauses the session instead of raising one
     // more card. An ask already answered inline was within it.
+    // Its place is given back when no card follows.
+    let mut place = None;
     if asks && !prompted && matches!(routed, Routed::Elicit | Routed::Queue { .. }) {
-        if let Some(refusal) = live::over_cap(request, &resolved) {
-            return live::refuse(request, &mut resolved, refusal, policy_store);
+        match live::over_cap(request, &resolved) {
+            Ok(taken) => place = taken,
+            Err(refusal) => return live::refuse(request, &mut resolved, refusal, policy_store),
         }
     }
     if let (Routed::Terminal { .. }, Some(call)) = (&routed, resolved.live.as_ref()) {
@@ -360,6 +363,9 @@ fn decide_once(
     if prompted && answer.is_ok() {
         resolved.count_review();
         resolved.count_ask();
+    }
+    if let (Ok(_), Some(place)) = (&answer, place) {
+        place.keep();
     }
     answer
 }

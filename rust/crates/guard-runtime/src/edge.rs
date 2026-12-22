@@ -30,7 +30,7 @@ mod edge_containment;
 mod edge_local_cli;
 #[path = "edge_pre_tool_chain.rs"]
 mod pre_tool_chain;
-use pre_tool_chain::evaluate_settling_watch;
+use pre_tool_chain::evaluate_pre_tool_chain;
 #[path = "edge_result_check.rs"]
 mod edge_result_check;
 pub(crate) use edge_result_check::standalone_receipt;
@@ -318,7 +318,7 @@ fn evaluate_validated_envelope<Lease>(
     let (mut result, mut receipt) = match event_name.as_str() {
         "PreToolUse" | "UserPromptSubmit" => {
             let evaluated =
-                evaluate_settling_watch(&mut envelope, &harness, &event_name, policy_snapshot)?;
+                evaluate_pre_tool_chain(&mut envelope, &harness, &event_name, policy_snapshot)?;
             let call = (event_name.as_str(), harness.as_str());
             let evaluated =
                 crate::edge_session_cascade::apply(&envelope, policy_snapshot, call, evaluated);

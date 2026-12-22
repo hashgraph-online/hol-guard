@@ -44,14 +44,15 @@ fn ask(home: &str, workspace: &str, session: &str, site: usize) -> Option<Value>
         hint: None,
     };
     let call = call(&context).expect("a browser call");
-    let paused = match over_cap(&context, &review(), Some(&call)) {
-        Ok(paused) => paused,
+    match over_cap(&context, &review(), Some(&call)) {
+        Ok(Ok(place)) => {
+            assert!(place.is_some(), "a counted ask");
+            shown(&context, &review(), Some(&call), place);
+            None
+        }
+        Ok(Err(paused)) => Some(paused),
         Err(_) => panic!("the pause renders"),
-    };
-    if paused.is_none() {
-        call.asked();
     }
-    paused
 }
 
 #[test]
