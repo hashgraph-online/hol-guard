@@ -30,9 +30,14 @@ fn risks(artifact: &BrowserMcpArtifactV1, arguments: &Value) -> Vec<String> {
 }
 
 fn quiet(artifact: &BrowserMcpArtifactV1, arguments: &Value) -> bool {
+    quiet_on(artifact, arguments, None)
+}
+
+/// [`quiet`] with the page the relay sends beside the call.
+fn quiet_on(artifact: &BrowserMcpArtifactV1, arguments: &Value, page: Option<&str>) -> bool {
     let home = crate::browser_guard_origin::tests::guard_home("quiet-decision", Some(51234));
     crate::browser_guard_origin::tests::with_guard_home(&home.0, || {
-        loopback_dev_quiet_artifact(artifact, arguments, &risks(artifact, arguments))
+        loopback_dev_quiet_artifact(artifact, arguments, &risks(artifact, arguments), page)
     })
 }
 
@@ -90,6 +95,17 @@ fn a_mocked_dev_server_is_quiet_and_its_twins_ask() {
     ] {
         let reply = json!({"pattern": "http://127.0.0.1:5173/api/items", "body": body});
         assert!(!quiet(&isolated, &reply), "{body}");
+    }
+    // The relay sends the page beside the call, not in the artifact.
+    let mut unplaced = on(LOCAL, &["--isolated"]);
+    unplaced.metadata.remove("browser_current_page_url");
+    for (page, expected) in [
+        (None, true),
+        (Some(LOCAL), true),
+        (Some(REMOTE), false),
+        (Some("http://127.0.0.1:51234/"), false),
+    ] {
+        assert_eq!(quiet_on(&unplaced, &rule, page), expected, "{page:?}");
     }
     // Guard's own local page is never a development server.
     assert!(!quiet(

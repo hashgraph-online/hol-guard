@@ -25,15 +25,21 @@ fn quiet_script(script: &str) -> bool {
     )
 }
 
+/// Runs with a daemon recorded on another port: without a record, a development port could be
+/// Guard's own and keeps its card, so the answer would depend on the machine.
 fn quiet_mock(arguments: &Value, page: Option<&str>) -> bool {
-    mocks_dev_server(
-        THROWAWAY,
-        "playwright",
-        "browser_route",
-        page,
-        &[Surface::NetworkIntercept],
-        entries(arguments),
-    )
+    use crate::browser_guard_origin::tests::{guard_home, with_guard_home};
+    let home = guard_home("quiet-step", Some(51234));
+    with_guard_home(&home.0, || {
+        mocks_dev_server(
+            THROWAWAY,
+            "playwright",
+            "browser_route",
+            page,
+            &[Surface::NetworkIntercept],
+            entries(arguments),
+        )
+    })
 }
 
 #[test]

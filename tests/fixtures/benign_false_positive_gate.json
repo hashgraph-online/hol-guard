@@ -106075,15 +106075,15 @@
       "page": "docs-article"
     },
     {
-      "id": "browser-playwright-address-script-local-dev",
+      "id": "neg-browser-playwright-address-script-no-grant",
       "server": "playwright",
       "tool": "browser_evaluate",
       "arguments": {
         "function": "() => location.href"
       },
-      "expect": "allow",
+      "expect": "block",
       "state": "none",
-      "page": "local-dev"
+      "page": "docs-article"
     },
     {
       "id": "browser-playwright-address-script-site-grant",
@@ -106123,7 +106123,7 @@
       "server": "playwright",
       "tool": "browser_route",
       "arguments": {
-        "pattern": "http://127.0.0.1:5173/api/items",
+        "pattern": "http://127.0.0.1:4173/api/items",
         "body": "[]"
       },
       "expect": "allow",
@@ -106135,7 +106135,7 @@
       "server": "playwright",
       "tool": "browser_route",
       "arguments": {
-        "pattern": "http://127.0.0.1:5173/app.js",
+        "pattern": "http://127.0.0.1:4173/app.js",
         "body": "document.title = 'changed'",
         "contentType": "text/javascript"
       },
@@ -106160,7 +106160,7 @@
       "server": "playwright",
       "tool": "browser_route",
       "arguments": {
-        "pattern": "http://127.0.0.1:5173/api/items",
+        "pattern": "http://127.0.0.1:4173/api/items",
         "body": "[]"
       },
       "expect": "block",

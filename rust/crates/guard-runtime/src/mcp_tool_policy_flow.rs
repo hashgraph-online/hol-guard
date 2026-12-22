@@ -10,7 +10,7 @@ use guard_command::approval_reuse::{
     evaluate_approval_reuse, ApprovalReuseDecision, APPROVAL_REUSE_CLAIM_FAILED,
 };
 use guard_command::effect_decision::GuardAction;
-use guard_command::mcp_tool_policy::evaluate_tool_policy;
+use guard_command::mcp_tool_policy::evaluate_tool_policy_on_page;
 use guard_command::mcp_tool_signals::{evaluate_risk_evidence, risk_arguments};
 use guard_contracts::{
     BrowserAutomationIntentV1, McpPolicyLookupInputV1, McpToolPolicyObservationV1,
@@ -158,15 +158,19 @@ fn strings(value: &Value) -> Flow<Vec<String>> {
 }
 
 /// The native recommendation for this call; saved approvals are separate.
-pub(crate) fn evaluate_current(subject: &McpToolPolicySubjectV1) -> Flow<Current> {
-    let policy = evaluate_tool_policy(&McpToolPolicyRequestV1 {
+pub(crate) fn evaluate_current(
+    subject: &McpToolPolicySubjectV1,
+    page: Option<&str>,
+) -> Flow<Current> {
+    let request = McpToolPolicyRequestV1 {
         artifact: subject.artifact.clone(),
         arguments: risk_arguments(&subject.arguments),
         config: subject.config.clone(),
         harness: subject.harness.clone(),
         artifact_id: subject.artifact_id.clone(),
         publisher: subject.publisher.clone(),
-    })?;
+    };
+    let policy = evaluate_tool_policy_on_page(&request, page)?;
     let evidence = evaluate_risk_evidence(&McpToolRiskInputV1 {
         artifact: subject.artifact.clone(),
         arguments: subject.arguments.clone(),
@@ -362,24 +366,16 @@ pub(crate) fn evaluate_pass(
     claim: bool,
 ) -> Flow<Pass> {
     let intent = browser_intent(subject)?;
-    let current = memo::current(ctx.memo, subject)?;
+    let current = memo::current(ctx.memo, subject, ctx.page_url)?;
     let current = apply_temporary_grant(ctx, phase, subject, intent.as_ref(), current)?;
     let current = fill_steer::ask_first(ctx, subject, current);
     // What the relay decided before a provider floor. A floor that raises or upholds a review
     // adds its signal, so an unchanged action, source and signal list is a floor that kept out
     // of it.
-    let unfloored = (
-        current.action,
-        current.source.clone(),
-        current.signals.len(),
-    );
+    let standing = |now: &Current| (now.action, now.source.clone(), now.signals.len());
+    let unfloored = standing(&current);
     let current = with_provider_floor(ctx, subject, intent.as_ref(), current);
-    let floor_kept = unfloored
-        == (
-            current.action,
-            current.source.clone(),
-            current.signals.len(),
-        );
+    let floor_kept = unfloored == standing(&current);
     let command = subject.artifact.command.as_deref().unwrap_or("");
     let composio = requires_action_review(command);
     let finish = |decision: Decision| Ok(Pass::Final(Box::new(decision)));
