@@ -1,0 +1,140 @@
+"""Regression tests for ambiguous static matches on process launches."""
+
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
+from codex_plugin_scanner.integrations.cisco_mcp_analysis import _scan_targets_multi
+from codex_plugin_scanner.integrations.cisco_mcp_inputs import InputCoverage, StaticScanTarget
+from codex_plugin_scanner.integrations.process_evidence import process_evidence, review_processes
+from codex_plugin_scanner.models import Finding, Severity
+
+GIT = """import subprocess
+def check(root, args):
+    return subprocess.run(["git", "-C", root] + args, stdout=subprocess.PIPE)
+check(folder, ["ls-files", "--error-unmatch", "--", name])
+"""
+JS = """import { spawn } from 'node:child_process';
+const run = (program, args) => spawn(program, args, {stdio: 'ignore'});
+run('unzip', ['-tq', archive]);
+"""
+
+
+def test_review_only_matching_file_and_line(tmp_path):
+    (tmp_path / "check.py").write_text(GIT)
+    findings = [
+        Finding(
+            "COMMAND_INJECTION_OS_SYSTEM",
+            Severity.CRITICAL,
+            "security",
+            "match",
+            "review",
+            file_path="check.py",
+            line_number=line,
+        )
+        for line in (3, 4, None)
+    ]
+    reviewed = review_processes(tmp_path, findings)
+    assert reviewed[0].severity == Severity.MEDIUM
+    assert reviewed[0].line_number == 3
+    assert reviewed[1:] == findings[1:]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        GIT.replace("stdout=", "shell=True, stdout="),
+        GIT.replace('"--", ', ""),
+        GIT.replace('"git"', "program"),
+        GIT + "check(folder, args)\n",
+        GIT + "other = check\n",
+        GIT.replace("return ", "args.append(extra); return "),
+        GIT.replace("return ", "other(); return "),
+        GIT + "subprocess.run(args)\n",
+        GIT + "if",
+        GIT + "#" * 131072,
+    ],
+)
+def test_uncertain_python_preserves_findings(source):
+    assert not process_evidence(source, ".py").lines
+
+
+def test_verified_forwarding_and_independent_matches():
+    pytest.importorskip("tree_sitter_javascript")
+    evidence = process_evidence(
+        JS
+        + """const files = /secret/;
+files.test(name);
+const key = process.env.PATH_SECRET;
+setTimeout(other, 20);
+""",
+        ".mjs",
+    )
+    assert evidence.lines == {1, 2}
+    assert "secret" not in evidence.masked
+    assert "process.env.PATH_SECRET" in evidence.masked
+    assert "setTimeout(other" in evidence.masked
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        JS.replace("stdio:", "shell:true, stdio:"),
+        JS.replace("stdio:", "...options, stdio:"),
+        JS.replace("'unzip'", "program"),
+        JS.replace("archive", "...args"),
+        JS + "run(program, args);",
+        JS + "export {run};",
+        JS + "const other = {spawn};",
+        JS.replace("{ spawn }", "other, { spawn }"),
+        JS + "function incomplete(",
+    ],
+)
+def test_uncertain_javascript_preserves_findings(source):
+    pytest.importorskip("tree_sitter_javascript")
+    assert not process_evidence(source, ".js").lines
+
+
+def test_interpreter_requires_constant_code():
+    pytest.importorskip("tree_sitter_javascript")
+    source = """import {spawnSync} from 'child_process';
+const code = String.raw`import sys
+sys.exit(0)`;
+spawnSync('python3', ['-I', '-S', '-c', code, path]);
+"""
+    assert process_evidence(source, ".js").lines == {1, 4}
+    shadowed = source.replace("spawnSync('python3'", "function launch(code) { spawnSync('python3'") + "}"
+    assert not process_evidence(shadowed, ".js").lines
+    for body in ("eval(sys.argv[1])", "$" + "{input}", "import subprocess"):
+        assert not process_evidence(source.replace("sys.exit(0)", body), ".js").lines
+
+
+@pytest.mark.parametrize("case", ["partial", "remote", "independent", "confirmed", "failed"])
+def test_mcp_requires_complete_local_confirmation(tmp_path, case):
+    path = tmp_path / "check.py"
+    path.write_text(GIT)
+    seen = []
+
+    class Analyzer:
+        async def analyze(self, content, metadata):
+            seen.append(content)
+            if len(seen) == 2 and case == "failed":
+                raise RuntimeError
+            if "subprocess.run(" in content or case == "independent":
+                return [SimpleNamespace(severity="high", details={"raw_response": {"rule": "script_injection"}})]
+            return []
+
+    name = "api" if case == "remote" else "yara"
+    findings, _, _, gaps = asyncio.run(
+        _scan_targets_multi(
+            tmp_path,
+            (StaticScanTarget(path, "probe", "source"),),
+            ((name, Analyzer()),),
+            InputCoverage(skipped=case == "partial"),
+        )
+    )
+    assert len(seen) == (1 if case in {"partial", "remote"} else 2)
+    assert len(findings) == 1
+    assert findings[0].severity == (Severity.MEDIUM if case == "confirmed" else Severity.HIGH)
+    assert bool(gaps) == (case == "failed")

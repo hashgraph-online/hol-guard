@@ -18,6 +18,7 @@ from .cisco_skill_coverage import extract_analyzer_gaps, extract_analyzers_used,
 from .cisco_skill_rule_ids import CISCO_SKILL_RULE_IDS
 from .cisco_skill_scanner_options import scanner_options
 from .cisco_skill_tree import skill_directories, verify_skill_directories
+from .process_evidence import review_processes
 from .scanner_subprocess import MAX_SCANNER_OUTPUT_BYTES, run_bounded_scanner_process, scrubbed_scanner_env
 
 DEFAULT_CISCO_SKILL_TIMEOUT_SECONDS = 30.0
@@ -476,6 +477,12 @@ def run_cisco_skill_scan(
         skills_scanned = 0
         total_findings = len(findings)
         analyzer_gaps = (*analyzer_gaps, "invalid-report-counts")
+    elif not analyzer_gaps and not skills_skipped and skills_scanned:
+        # Verify the original histogram before applying local severity adjustments.
+        findings = review_processes(plugin_dir, findings)
+        counts = _empty_counts()
+        for finding in findings:
+            counts[finding.severity.value] += 1
 
     return CiscoSkillScanSummary(
         status=CiscoIntegrationStatus.ENABLED,

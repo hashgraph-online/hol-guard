@@ -1,0 +1,280 @@
+"""Inspect child_process imports, argument arrays and local forwarding functions."""
+
+from __future__ import annotations
+
+import ast
+from importlib import import_module
+from typing import Any
+
+from .process_evidence import ProcessEvidence
+
+
+def _walk(root: Any) -> list[Any]:
+    pending = [root]
+    result = []
+    while pending:
+        node = pending.pop()
+        result.append(node)
+        pending.extend(node.named_children)
+    return result
+
+
+def _text(node: Any) -> str:
+    return bytes(node.text).decode()
+
+
+def _fixed_python(ref: Any, nodes: list[Any], edits: dict[Any, str]) -> bool:
+    if ref.type != "identifier":
+        return False
+    definitions = [n for n in nodes if n.type == "variable_declarator" and _text(n.named_children[0]) == _text(ref)]
+    if len(definitions) != 1 or definitions[0].parent.parent.type != "program":
+        return False
+    declaration = definitions[0]
+    # A parameter or local binding can shadow a module constant.
+    if any(
+        node.type in {"identifier", "shorthand_property_identifier_pattern"}
+        and _text(node) == _text(ref)
+        and node not in (ref, declaration.named_children[0])
+        for node in nodes
+    ):
+        return False
+    if not _text(declaration.parent).startswith("const "):
+        return False
+    value = declaration.child_by_field_name("value")
+    if value is None or value.type != "call_expression" or _text(value.named_children[0]) != "String.raw":
+        return False
+    template = value.named_children[-1]
+    if template.type != "template_string" or any(n.type == "template_substitution" for n in template.named_children):
+        return False
+    # A fixed interpreter argument can still evaluate caller data.
+    body = ast.parse(_text(template)[1:-1])
+    for node in ast.walk(body):
+        if isinstance(node, ast.ImportFrom):
+            return False
+        if isinstance(node, ast.Import) and any(
+            a.name not in {"json", "os", "sys", "stat", "shutil", "zipfile"} or a.asname for a in node.names
+        ):
+            return False
+        if (
+            isinstance(node, ast.Call)
+            and ast.unparse(node.func)
+            not in {
+                "len",
+                "int",
+                "str",
+                "range",
+                "list",
+                "set",
+                "sorted",
+                "enumerate",
+                "zip",
+                "ValueError",
+                "os.open",
+                "os.close",
+                "os.fdopen",
+                "os.fstat",
+                "os.mkdir",
+                "os.stat",
+                "os.unlink",
+                "os.path.join",
+                "stat.S_ISREG",
+                "stat.S_ISDIR",
+                "stat.S_IMODE",
+                "shutil.copyfileobj",
+                "zipfile.ZipFile",
+                "json.dump",
+                "json.load",
+                "sys.exit",
+                "any",
+                "os.umask",
+                "os.dup",
+                "os.utime",
+                "os.getuid",
+                "os.makedirs",
+                "os.path.dirname",
+                "os.path.splitext",
+            }
+            and not (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr
+                in {
+                    "read",
+                    "write",
+                    "split",
+                    "append",
+                    "decode",
+                    "encode",
+                    "get",
+                    "infolist",
+                    "is_dir",
+                    "open",
+                    "items",
+                    "fileno",
+                    "lower",
+                    "flush",
+                }
+            )
+        ):
+            return False
+    edits[template] = _text(template).replace("json.dump(", "serialize(")
+    return True
+
+
+def _fixed_args(args: list[Any], nodes: list[Any], edits: dict[Any, str]) -> bool:
+    if len(args) < 2 or args[0].type != "string" or args[1].type != "array":
+        return False
+    program = _text(args[0])[1:-1]
+    elements = args[1].named_children
+    if any(n.type in {"spread_element", "comment"} for n in elements):
+        return False
+    prefix = {"zip": ["-q", "-X", "-@"], "unzip": ["-tq"], "python3": ["-I", "-S", "-c"]}.get(program)
+    if not prefix or len(elements) <= len(prefix):
+        return False
+    if any(n.type != "string" or _text(n)[1:-1] != flag for n, flag in zip(elements, prefix, strict=False)):
+        return False
+    if program == "python3":
+        return _fixed_python(elements[3], nodes, edits)
+    return len(elements) == len(prefix) + 1 and elements[-1].type == "identifier"
+
+
+def _forwarded(call: Any, args: list[Any], nodes: list[Any], edits: dict[Any, str]) -> bool:
+    if any(n.type != "identifier" for n in args[:2]):
+        return False
+    parent = call.parent
+    while parent and not (
+        parent.type == "variable_declarator"
+        and len(parent.named_children) == 2
+        and parent.named_children[1].type == "arrow_function"
+    ):
+        parent = parent.parent
+    if not parent or not _text(parent.parent).startswith("const "):
+        return False
+    name, value = parent.named_children
+    if value.type != "arrow_function" or value.named_children[0].type != "formal_parameters":
+        return False
+    parameters = value.named_children[0].named_children
+    if len(parameters) < 2:
+        return False
+    for parameter, argument in zip(parameters[:2], args[:2], strict=True):
+        if parameter.type != "identifier" or _text(parameter) != _text(argument):
+            return False
+        refs = [n for n in _walk(value) if n.type == "identifier" and _text(n) == _text(parameter)]
+        if len(refs) != 2:
+            return False
+    uses = [
+        n
+        for n in nodes
+        if n.type in {"identifier", "shorthand_property_identifier"} and _text(n) == _text(name) and n != name
+    ]
+    if not (
+        0 < len(uses) <= 16
+        and all(
+            n.parent.type == "call_expression"
+            and n.parent.named_children[0] == n
+            and _fixed_args(n.parent.named_children[-1].named_children, nodes, edits)
+            for n in uses
+        )
+    ):
+        return False
+    for ref in uses:
+        edits[ref] = "invoke"
+    return True
+
+
+def javascript_evidence(content: str) -> ProcessEvidence:
+    ts = import_module("tree_sitter")
+    language = import_module("tree_sitter_javascript").language()
+    source = content.encode()
+    root = ts.Parser(ts.Language(language)).parse(source).root_node
+    if root.has_error:
+        return ProcessEvidence()
+    nodes = _walk(root)
+    imports = [
+        n
+        for n in root.named_children
+        if n.type == "import_statement" and _text(n.named_children[-1])[1:-1] in {"child_process", "node:child_process"}
+    ]
+    if len(imports) != 1:
+        return ProcessEvidence()
+    specs = [n for n in _walk(imports[0]) if n.type == "import_specifier"]
+    names = {_text(n) for n in specs}
+    if (
+        len(specs) != len(names)
+        or any(n.type == "identifier" and n.parent.type != "import_specifier" for n in _walk(imports[0]))
+        or not names
+        or not names <= {"spawn", "spawnSync"}
+    ):
+        return ProcessEvidence()
+    lines = {imports[0].start_point[0] + 1}
+    calls = 0
+    edits: dict[Any, str] = {}
+    tests = {
+        _text(n)
+        for n in nodes
+        if n.type == "member_expression"
+        and n.end_byte - n.start_byte < 100
+        and n.parent.type == "call_expression"
+        and n.parent.named_children[0] == n
+    }
+    for node in nodes:
+        if node.type in {"identifier", "shorthand_property_identifier"}:
+            if _text(node) in names and node.type != "identifier":
+                return ProcessEvidence()
+            if _text(node) == "String" and node.parent.type not in {"call_expression", "member_expression"}:
+                return ProcessEvidence()
+    for n in nodes:
+        if n.type == "identifier" and _text(n) in names and n.parent.type != "import_specifier":
+            call = n.parent
+            if call.type != "call_expression" or call.named_children[0] != n or calls >= 16:
+                return ProcessEvidence()
+            args = call.named_children[-1].named_children
+            if len(args) not in (2, 3):
+                return ProcessEvidence()
+            if len(args) == 3 and (
+                args[2].type != "object"
+                or any(
+                    pair.type != "pair"
+                    or _text(pair.named_children[0])
+                    not in {"env", "cwd", "stdio", "encoding", "maxBuffer", "timeout", "input", "killSignal"}
+                    for pair in args[2].named_children
+                )
+            ):
+                return ProcessEvidence()
+            if not (_fixed_args(args, nodes, edits) or _forwarded(call, args, nodes, edits)):
+                return ProcessEvidence()
+            if len(args) == 3:
+                for pair in args[2].named_children:
+                    if _text(pair) == "env: options.env":
+                        edits[pair] = "env: childEnvironment"
+            lines.add(n.start_point[0] + 1)
+            calls += 1
+        if n.type == "regex" and n.parent.type == "variable_declarator":
+            name = _text(n.parent.named_children[0])
+            if f"{name}.test" in tests:
+                edits[n] = "/filter/"
+        if n.type == "call_expression" and _text(n.named_children[0]) == "setTimeout":
+            params = n.named_children[-1].named_children
+            if params and params[0].type == "arrow_function":
+                edits[n.named_children[0]] = "timer"
+        if n.type == "member_expression" and n.end_byte - n.start_byte < 32:
+            if _text(n) in {"process.env.PATH", "process.env.PATHEXT"} and n.parent.type == "binary_expression":
+                edits[n] = "searchPath"
+            if (
+                _text(n) == "process.env"
+                and n.parent.type == "spread_element"
+                and n.parent.parent.type == "object"
+                and n.parent.parent.parent.type == "variable_declarator"
+            ):
+                edits[n] = "environment"
+    if not calls:
+        return ProcessEvidence()
+    # Edit only the parsed spans. Identical text in strings and unrelated expressions stays visible.
+    chunks: list[bytes] = []
+    offset = 0
+    for node in sorted(edits, key=lambda item: item.start_byte):
+        if node.start_byte < offset:
+            return ProcessEvidence()
+        chunks.extend((source[offset : node.start_byte], edits[node].encode()))
+        offset = node.end_byte
+    chunks.append(source[offset:])
+    return ProcessEvidence(lines, b"".join(chunks).decode().removeprefix("#!/usr/bin/env node\n"))

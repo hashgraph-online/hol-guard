@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import ast
 import re
+from dataclasses import replace
 from pathlib import Path
 from typing import Protocol
 
-from ..models import Finding, severity_from_value
+from ..models import Finding, Severity, severity_from_value
 from .cisco_mcp_inputs import InputCoverage, StaticScanTarget
-from .cisco_mcp_report import _empty_counts, _extract_rule_id, _normalize_finding
+from .cisco_mcp_report import PROCESS_REVIEW, _empty_counts, _extract_rule_id, _normalize_finding
 from .mcp_stdio import has_source_encoding, mask_stdio_start
+from .process_evidence import process_evidence
 
 _ENV_RULES = {"CISCO-MCP-CREDENTIAL-HARVESTING", "CISCO-MCP-SYSTEM-MANIPULATION"}
 
@@ -93,6 +95,36 @@ async def _confirm_environment(
     return [item for item in candidates if item.rule_id not in _ENV_RULES or item.rule_id in remaining]
 
 
+async def _confirm_processes(
+    content: str, path: Path, analyzer: _CiscoAnalyzer, metadata: dict[str, str], candidates: list[Finding]
+) -> list[Finding]:
+    original = {item.rule_id: item.severity for item in candidates}
+    if (
+        len(original) != len(candidates)
+        or "CISCO-MCP-SCANNER" in original
+        or original.keys().isdisjoint(PROCESS_REVIEW)
+    ):
+        return candidates
+    evidence = process_evidence(content, path.suffix)
+    if not evidence.lines or not evidence.masked or evidence.masked == content:
+        return candidates
+    confirmed = await analyzer.analyze(evidence.masked, metadata.copy())
+    if not isinstance(confirmed, list | tuple) or not all(_valid_severity(item) for item in confirmed):
+        raise ValueError("invalid process confirmation")
+    remaining = {
+        _extract_rule_id(getattr(item, "details", {}), "yara"): severity_from_value(str(getattr(item, "severity", "")))
+        for item in confirmed
+    }
+    if len(remaining) != len(confirmed) or not remaining.items() <= original.items():
+        raise ValueError("inconsistent process confirmation")
+    return [
+        replace(item, severity=Severity.MEDIUM, description=PROCESS_REVIEW[item.rule_id])
+        if item.rule_id in PROCESS_REVIEW and item.rule_id not in remaining and item.severity == Severity.HIGH
+        else item
+        for item in candidates
+    ]
+
+
 async def _scan_targets_multi(
     plugin_dir: Path,
     targets: tuple[StaticScanTarget, ...],
@@ -164,14 +196,16 @@ async def _scan_targets_multi(
                 candidates.append(normalized)
             if (
                 analyzer_name == "yara"
-                and target.read_path.suffix == ".py"
+                and target.read_path.suffix in {".py", ".js", ".mjs"}
                 and candidates
                 and len(candidates) == len(external_findings)
                 and not coverage.skipped
                 and not coverage.truncated
             ):
                 try:
-                    candidates = await _confirm_environment(content, analyzer, metadata, candidates)
+                    if target.read_path.suffix == ".py":
+                        candidates = await _confirm_environment(content, analyzer, metadata, candidates)
+                    candidates = await _confirm_processes(content, target.read_path, analyzer, metadata, candidates)
                 except Exception:
                     analyzer_failures.add(analyzer_name)
             findings.extend(candidates)

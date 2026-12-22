@@ -1,0 +1,200 @@
+"""Bounded source checks for ambiguous process signatures. Never execute a scanned file."""
+
+from __future__ import annotations
+
+import ast
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+from ..models import Finding, Severity
+from ..path_support import read_text_file_within_root
+from .mcp_stdio import has_source_encoding
+
+PROCESS_RULES = {
+    ".py": "COMMAND_INJECTION_OS_SYSTEM",
+    ".js": "COMMAND_INJECTION_JS_CHILD_PROCESS",
+    ".mjs": "COMMAND_INJECTION_JS_CHILD_PROCESS",
+}
+LIMIT = 128 * 1024
+
+
+@dataclass
+class ProcessEvidence:
+    lines: set[int] = field(default_factory=set)
+    masked: str = ""
+
+
+def _git_arguments(args: ast.expr) -> bool:
+    if not isinstance(args, ast.List) or not args.elts:
+        return False
+    words = [arg.value if isinstance(arg, ast.Constant) else None for arg in args.elts]
+    if words in (["rev-parse", "--git-dir"], ["status", "--short"], ["status"]):
+        return True
+    return words[:-1] in (
+        ["ls-files", "--error-unmatch", "--"],
+        ["check-ignore", "--no-index", "--quiet", "--"],
+    ) and isinstance(args.elts[-1], (ast.Name, ast.Constant))
+
+
+def _git_process(call: ast.Call, nodes: list[ast.AST]) -> bool:
+    if len(call.args) != 1 or any(
+        k.arg not in {"env", "stdout", "stderr", "timeout", "check", "text", "capture_output"} for k in call.keywords
+    ):
+        return False
+    args = call.args[0]
+    if (
+        isinstance(args, ast.List)
+        and args.elts
+        and isinstance(args.elts[0], ast.Constant)
+        and args.elts[0].value == "git"
+    ):
+        return _git_arguments(ast.List(elts=args.elts[1:]))
+    if not (
+        isinstance(args, ast.BinOp)
+        and isinstance(args.op, ast.Add)
+        and isinstance(args.left, ast.List)
+        and len(args.left.elts) == 3
+        and isinstance(args.right, ast.Name)
+    ):
+        return False
+    program, flag, root = args.left.elts
+    if (
+        not isinstance(program, ast.Constant)
+        or program.value != "git"
+        or not isinstance(flag, ast.Constant)
+        or flag.value != "-C"
+        or not isinstance(root, ast.Name)
+    ):
+        return False
+    wrappers = [n for n in nodes if isinstance(n, ast.FunctionDef) and call in ast.walk(n)]
+    if len(wrappers) != 1:
+        return False
+    wrapper = wrappers[0]
+    if (
+        not isinstance(nodes[0], ast.Module)
+        or wrapper not in nodes[0].body
+        or len(wrapper.args.args) - len(wrapper.args.defaults) < 2
+        or wrapper.decorator_list
+        or wrapper.args.posonlyargs
+        or [a.arg for a in wrapper.args.args[:2]] != [root.id, args.right.id]
+    ):
+        return False
+    if any(isinstance(n, ast.Name) and n.id == args.right.id and n is not args.right for n in ast.walk(wrapper)):
+        return False
+    calls = [n for n in nodes if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == wrapper.name]
+    refs = [n for n in nodes if isinstance(n, ast.Name) and n.id == wrapper.name]
+    return (
+        bool(calls)
+        and len(refs) == len(calls)
+        and all(
+            len(n.args) >= 2 and not any(isinstance(a, ast.Starred) for a in n.args) and _git_arguments(n.args[1])
+            for n in calls
+        )
+    )
+
+
+def _python(content: str) -> ProcessEvidence:
+    if has_source_encoding(content):
+        return ProcessEvidence()
+    tree = ast.parse(content)
+    nodes = list(ast.walk(tree))
+    if not any(
+        isinstance(n, ast.Import) and any(a.name == "subprocess" and not a.asname for a in n.names) for n in tree.body
+    ):
+        return ProcessEvidence()
+    calls = [
+        n
+        for n in nodes
+        if isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Attribute)
+        and isinstance(n.func.value, ast.Name)
+        and n.func.value.id == "subprocess"
+        and n.func.attr == "run"
+    ]
+    if not calls or len(calls) > 32 or not all(_git_process(n, nodes) for n in calls):
+        return ProcessEvidence()
+    checked = {n.value for n in nodes if isinstance(n, ast.Attribute) and n.attr in {"PIPE", "DEVNULL"}}
+    checked.update(c.func.value for c in calls if isinstance(c.func, ast.Attribute))
+    if any(isinstance(n, ast.Name) and n.id == "subprocess" and n not in checked for n in nodes):
+        return ProcessEvidence()
+    if sum(isinstance(n, ast.DictComp | ast.Call) for n in nodes) > 512:
+        return ProcessEvidence()
+    # Avoid attributing a second expression on the same line to a checked call.
+    lines = {c.lineno for c in calls}
+    if any(isinstance(n, ast.Call) and n not in calls and n.lineno in lines for n in nodes):
+        return ProcessEvidence()
+    masked = content.removeprefix("#!/usr/bin/env python3\n").replace("subprocess.run(", "subprocess.call(")
+    allowed = {"PATH", "HOME", "XDG_CONFIG_HOME", "GIT_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES"}
+    for n in nodes:
+        if (
+            isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Attribute)
+            and n.func.attr == "get"
+            and (ast.unparse(n.func) == "os.environ.get" and n.args and not n.keywords)
+        ):
+            key = n.args[0].value if isinstance(n.args[0], ast.Constant) else None
+            if isinstance(key, str) and (key in allowed or key.endswith(("_LOCK_FD", "_OPERATION_ID"))):
+                segment = ast.get_source_segment(content, n)
+                if segment and len(n.args) <= 2 and (len(n.args) == 1 or isinstance(n.args[1], ast.Constant)):
+                    masked = masked.replace(segment, "local_setting")
+        if isinstance(n, ast.DictComp) and len(n.generators) == 1:
+            binding = n.generators[0].iter
+            if not isinstance(binding, ast.Name):
+                continue
+            assignments = [
+                a for a in nodes if isinstance(a, ast.Name) and a.id == binding.id and isinstance(a.ctx, ast.Store)
+            ]
+            values = [a.value for a in tree.body if isinstance(a, ast.Assign) and a.targets == assignments]
+            if (
+                len(values) != 1
+                or not isinstance(values[0], ast.Tuple)
+                or any(not isinstance(word, ast.Constant) or word.value not in allowed for word in values[0].elts)
+            ):
+                continue
+            expected = f"{{name: os.environ[name] for name in {binding.id} if name in os.environ}}"
+            if ast.unparse(n) == expected:
+                masked = masked.replace(expected, "{}")
+    return ProcessEvidence(lines, masked)
+
+
+def process_evidence(content: str, suffix: str) -> ProcessEvidence:
+    if not content or len(content) > LIMIT or suffix not in PROCESS_RULES:
+        return ProcessEvidence()
+    try:
+        if suffix == ".py":
+            return _python(content)
+        from .process_javascript import javascript_evidence
+
+        return javascript_evidence(content)
+    except (ImportError, AttributeError, IndexError, SyntaxError, ValueError, TypeError, RecursionError, OverflowError):
+        return ProcessEvidence()
+
+
+def review_processes(root: Path, findings: list[Finding]) -> list[Finding]:
+    cache: dict[str, set[int]] = {}
+    output = []
+    for item in findings:
+        path = item.file_path
+        if (
+            path
+            and item.line_number
+            and item.severity == Severity.CRITICAL
+            and item.rule_id == PROCESS_RULES.get(Path(path).suffix)
+        ):
+            if path not in cache and len(cache) < 32:
+                try:
+                    content = read_text_file_within_root(root, root / path, max_bytes=LIMIT)
+                    cache[path] = process_evidence(content, Path(path).suffix).lines
+                except (OSError, ValueError):
+                    cache[path] = set()
+            if item.line_number in cache.get(path, set()):
+                item = replace(
+                    item,
+                    severity=Severity.MEDIUM,
+                    title="Review child process arguments",
+                    description="This file launches a fixed program with separate arguments. "
+                    "The match does not establish command injection.",
+                    remediation="Review executable lookup, argument validation and the child environment.",
+                )
+        output.append(item)
+    return output
