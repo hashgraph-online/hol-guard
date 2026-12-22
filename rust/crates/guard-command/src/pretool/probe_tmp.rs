@@ -1,6 +1,8 @@
 use crate::pretool::workspace_contained_tests::{controls, host, workspace};
 use std::path::Path;
 
+static PRINTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 fn ask(command: &str, ws: &Path, home: &str, guard: Option<&Path>, git_env: bool) {
     let environment = guard_contracts::GuardExecutionEnvironmentV1 {
         path: std::env::var("PATH").unwrap(),
@@ -25,6 +27,7 @@ fn ask(command: &str, ws: &Path, home: &str, guard: Option<&Path>, git_env: bool
         environment,
     );
     let entry = if guard.is_some() { "gate" } else { "none" };
+    PRINTED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     println!(
         "PROBE [{entry}] home={home} | {command} => {} {} sensitive={} | {}",
         d.minimum_action, d.reason_code, d.action.sensitive_target, d.reason
@@ -51,9 +54,6 @@ fn probe_decisions() {
     std::fs::write(scratch.path().join("package.json"), "{}\n").unwrap();
     let scratch = scratch.path().canonicalize().unwrap();
     let scratch = scratch.to_str().unwrap();
-    let gate = std::env::temp_dir().join(format!("guard-probe-home-{}", std::process::id()));
-    std::fs::create_dir_all(&gate).unwrap();
-    crate::contained_entry::write(&gate, &crate::contained_entry_tests_support::only(&["omp"])).unwrap();
     let real = base.canonicalize().unwrap();
     let real = real.to_str().unwrap();
     for home in ["/Users/nobody", "/home/nobody", real] {
@@ -76,7 +76,6 @@ fn probe_decisions() {
             format!("grep -C 3 key {home}/.ssh/id_ed25519"),
         ] {
             ask(&command, &ws, home, None, false);
-            ask(&command, &ws, home, Some(&gate), false);
         }
     }
     for home in ["/Users/nobody", "/home/nobody", real] {
@@ -104,7 +103,6 @@ fn probe_decisions() {
                 .replace("${HOME}", home)
                 .replace("${GAUNTLET_ROOT}/scratch/slug-repro", scratch);
             ask(&command, &ws, home, None, false);
-            ask(&command, &ws, home, Some(&gate), false);
         }
     }
     let init = std::process::Command::new("git")
@@ -124,6 +122,8 @@ fn probe_decisions() {
         "python3 -c 'print(1)'",
     ] {
         ask(command, &ws, plain, None, true);
-        ask(command, &ws, plain, Some(&gate), true);
     }
+    let printed = PRINTED.load(std::sync::atomic::Ordering::SeqCst);
+    println!("PROBE printed={printed}");
+    assert!(printed > 0, "no command was printed");
 }
