@@ -15,6 +15,10 @@ pub(crate) const UNAVAILABLE_REASON: &str = "HOL Guard could not authenticate th
 (daemon_unavailable). Guard may still be recovering: retry the same action once. If it fails \
 again, ask the user to run `hol-guard daemon repair`.";
 
+/// The daemon's refusal while it is still starting. The bridge waits a
+/// bounded time and asks again before passing it on.
+pub(crate) const STARTING_REASON: &str = "HOL Guard is still starting (it restarts after each update), so it could not review this action and did not run it. Retry in a few seconds.";
+
 const UNIVERSAL_KEYS: [&str; 4] = ["continue", "stopReason", "suppressOutput", "systemMessage"];
 const POST_TOOL_OUTPUT_KEYS: [&str; 3] =
     ["hookEventName", "additionalContext", "updatedMCPToolOutput"];
@@ -48,7 +52,7 @@ pub(crate) fn fail_closed(event_name: &str) -> String {
     fail_closed_with(event_name, FAIL_CLOSED_REASON)
 }
 
-fn fail_closed_with(event_name: &str, reason: &str) -> String {
+pub(crate) fn fail_closed_with(event_name: &str, reason: &str) -> String {
     let reason = json_string(reason, true, false);
     if is_permission_request(event_name) {
         format!(

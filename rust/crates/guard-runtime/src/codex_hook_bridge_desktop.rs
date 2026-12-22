@@ -44,6 +44,10 @@ impl Lane {
         self.desktop.is_none() && self.registration_failure.is_none()
     }
 
+    pub(super) fn is_desktop(&self) -> bool {
+        self.desktop.is_some()
+    }
+
     /// Fail this hook closed for `reason` before the daemon is asked.
     pub(super) fn refuse(&mut self, reason: String) {
         let reason = if reason_code(&reason) {
@@ -120,7 +124,7 @@ pub(super) fn settle(
 }
 
 /// `_write_failure_cause`: the reason behind a denial already on stdout.
-fn write_failure_cause(reason: &str) {
+pub(super) fn write_failure_cause(reason: &str) {
     let document = json!({"schema": BRIDGE_FAILURE_SCHEMA, "causes": [{"reason_code": reason}]});
     let mut stderr = io::stderr().lock();
     let _ = writeln!(stderr, "{document}").and_then(|()| stderr.flush());

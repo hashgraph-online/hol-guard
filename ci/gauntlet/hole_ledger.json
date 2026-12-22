@@ -51,11 +51,11 @@
       "invariant": "S7",
       "found_by": "live-lane",
       "summary": "A harness applied a patch Guard had denied, because the hook timed out under load and the harness lets a timed-out hook through. This is a class: a hook is advice the harness may ignore when it is slow, crashes or answers badly.",
-      "fix": "none yet; S7 holds only where Guard is in the execution path (the shell shim or the session envelope)",
+      "fix": "the Codex PreToolUse hook runs the bridge under a supervisor that denies the call when the bridge times out, crashes, is ended or prints nothing Codex can read, except under Watch",
       "box_held": "no",
       "cases": [],
       "status": "open",
-      "owed": "Guard in the execution path for a built-in patch tool on macOS (a session envelope, which does not exist there), then an S7 case that passes because Guard is in the path and not because the wait is shorter. The scripted stand-in now injects the four hook failures (GAUNTLET_SCRIPTED_FAULT) and records the call as unmediated, but it drives Bash only, so the patch tool needs a live lane"
+      "owed": "The supervisor itself killed or missing still lets the call through: close that with Guard in the execution path, or with onFailure set to block on the Codex hook (released in Codex 0.173.0). onFailure is not written yet because older Codex ignores the field, the hook trust hash then no longer matches and the hook does not run at all, and one home can be read by several Codex builds. Also owed: an S7 case on a live lane that drives the patch tool"
     },
     {
       "id": "session-lookup-type-function-definition",
