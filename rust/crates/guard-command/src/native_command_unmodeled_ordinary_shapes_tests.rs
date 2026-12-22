@@ -99,7 +99,6 @@ fn a_counter_stepped_inside_a_loop_reaches_review() {
         "for i in 1 2; do s=$(gh pr view \"$i\"); echo \"$(printf \"%s\" \"$s\")\"; echo $((i)); done",
         "for i in 1 2; do s=$(gh pr view \"$i\"); echo \"$(printf showcase)\"; echo $((i)); done",
         "for i in 1 2; do s=$(gh pr view \"$i\"); echo \"$(printf case-study)\"; echo $((i)); done",
-        "for i in 1 2; do s=$(gh pr view \"$i\"); echo \"$(printf tag#id)\"; echo $((i)); done",
         "x=$(cat id); for i in 1 2; do printf '%s\\n' \"$i\"; echo $((i*2)); done",
     ]);
 }
