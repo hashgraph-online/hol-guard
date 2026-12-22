@@ -301,6 +301,8 @@ def test_self_described_test_values_are_not_credentials(path, parts):
         ("privatephrase",),
         ("gh", "p_", "a1B2" * 9),
         ("test-", "1234567", "890123"),
+        ("test-", "482915-", "730648-", "159"),
+        ("test482-", "token915-", "fake730"),
     ],
 )
 def test_unreadable_or_live_values_in_tests_remain_findings(parts):

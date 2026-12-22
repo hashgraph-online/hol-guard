@@ -28,6 +28,7 @@ _READABLE_WORD_RE = re.compile(
     r"[a-z]{1,3}|(?=[a-z]*[aeiouy])(?!.*[bcdfghjklmnpqrstvwxz]{4})(?!.*[aeiou]{4})(?!.*q(?!u))[a-z]{4,}"
 )
 _MAX_UNLISTED_LETTERS = 8
+_MAX_DIGITS = 6
 _PADDING_RE = re.compile(r"[ \t]*\+[ \t]*([\"'])[A-Za-z0-9]\1[ \t]*\*[ \t]*[0-9]+")
 _VALUE_END_RE = re.compile(r"[ \t]*(?:\)[ \t]*)*(?P<end>[,;\]}]|(?<=[ \t])(?:#|//)|\r?\n|\Z)")
 _BLANKS_AND_COMMENTS_RE = re.compile(r"(?:\s|#[^\n]*|//[^\n]*)*")
@@ -72,11 +73,13 @@ def is_self_described_test_value(value: str) -> bool:
 
     Without a stand-in word, every word must be a plain role or state such as
     ``bot``, ``token`` or ``old``; ``token`` next to any other word proves
-    nothing. With one, a few readable letters may be unlisted, too few to hold a
-    secret, so a random value labelled ``test`` keeps its finding.
+    nothing. With one, a few digits and readable letters may be unlisted, too few to
+    hold a secret, so a random value labelled ``test`` keeps its finding.
     """
     parts = [part for part in re.split(r"[-_.:]", value) if part]
     if len(value) > 48 or not 2 <= len(parts) <= 6:
+        return False
+    if sum(character.isdigit() for character in value) > _MAX_DIGITS:
         return False
     words = set()
     unlisted = []
