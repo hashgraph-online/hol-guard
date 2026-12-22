@@ -131,6 +131,28 @@ fn control(
 }
 
 impl Scan {
+    /// Whether `at` stands after the `=~` of an open `[[`, where quotes turn
+    /// a pattern into plain text.
+    fn in_pattern(&self, at: usize) -> bool {
+        let pair = |index: usize, text: &str| {
+            index + 1 < at
+                && self.bare(index)
+                && self.bare(index + 1)
+                && self.text(index, index + 2) == text
+        };
+        let (mut test, mut pattern) = (false, false);
+        for index in 0..at {
+            if !test && pair(index, "[[") && self.blank(index + 2) {
+                (test, pattern) = (true, false);
+            } else if test && pair(index, "]]") && self.blank(index - 1) {
+                test = false;
+            } else if test && pair(index, "=~") {
+                pattern = true;
+            }
+        }
+        test && pattern
+    }
+
     /// `py$` at the end of a word: nothing follows for the shell to expand.
     fn ending_dollar(&self, at: usize) -> Option<Edit> {
         let word = |index: usize| self.bare(index) && name_char(self.chars[index]);
@@ -145,6 +167,7 @@ impl Scan {
             && word(at - 1)
             && (at + 1 == self.chars.len() || ends(at + 1))
             && !self.in_parameter(at)
+            && !self.in_pattern(at)
             && !self.delimits_heredoc(at))
         .then(|| (at, at + 1, "'$'".to_owned()))
     }
@@ -162,6 +185,7 @@ impl Scan {
             && self.bare(close)
             && self.chars[close] == '}'
             && !self.in_parameter(at)
+            && !self.in_pattern(at)
             && !self.delimits_heredoc(at))
         .then(|| (at, close + 1, format!("'{}'", self.text(at, close + 1))))
     }

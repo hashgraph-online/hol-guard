@@ -12,53 +12,85 @@ use crate::shell_structure::{
 
 /// Words that come before the command of a statement.
 const LEADS: &[&str] = &[
-    "do", "then", "else", "elif", "if", "while", "until", "!", "{", "time", "command", "builtin",
-    "exec", "nohup", "sudo", "env",
+    "do", "then", "else", "elif", "if", "while", "until", "!", "{",
+];
+
+/// Programs that run the command after their own options, with the options
+/// whose value is the next word: the letters, then the long names.
+const WRAPPERS: &[(&str, &str, &[&str])] = &[
+    ("builtin", "", &[]),
+    ("caffeinate", "tw", &[]),
+    ("command", "", &[]),
+    ("doas", "Cu", &[]),
+    ("env", "uC", &["--unset", "--chdir"]),
+    ("exec", "a", &[]),
+    ("ionice", "cn", &["--class", "--classdata"]),
+    ("nice", "n", &["--adjustment"]),
+    ("nohup", "", &[]),
+    ("setsid", "", &[]),
+    ("stdbuf", "ioe", &["--input", "--output", "--error"]),
+    (
+        "sudo",
+        "CDghpRrTtUu",
+        &[
+            "--chdir",
+            "--chroot",
+            "--group",
+            "--host",
+            "--other-user",
+            "--prompt",
+            "--user",
+        ],
+    ),
+    ("time", "fo", &["--format", "--output"]),
+    ("timeout", "ks", &["--kill-after", "--signal"]),
 ];
 
 /// Stands where a substitution was cut out. It is not a space, so a `#` after
 /// it still belongs to a word.
 const CUT: char = '\u{1}';
 
-/// Stands where a substitution that prints a plain word was cut out. The word
-/// stays, so what follows it is not the program of the statement.
-const PRINTED: char = '\u{2}';
+/// Stands for a quoted or escaped `<` or `>`, which redirects nothing.
+const QUOTED_ANGLE: char = '\u{2}';
 
 /// How deep a substitution inside a substitution is read.
-const MAX_DEPTH: usize = 3;
+const MAX_DEPTH: usize = 32;
 
 /// Whether a statement of `text` runs a Guard control command the critical
 /// floors block. Quoted words, comments and heredoc bodies are text.
 pub(super) fn runs_guard_control(text: &str) -> bool {
-    text.to_ascii_lowercase().contains("-guard") && any_statement(text, 0)
+    text.to_ascii_lowercase().contains("guard") && any_statement(text, 0)
 }
 
-/// A substitution has quotes of its own, so its body is read by itself. Past
-/// the depth limit the body stays in the text around it.
+/// A substitution has quotes of its own, so its body is read by itself. One
+/// past the depth limit is not read, and counts when it names Guard.
 fn any_statement(text: &str, depth: usize) -> bool {
+    if depth > MAX_DEPTH {
+        return text.to_ascii_lowercase().contains("-guard");
+    }
     let raw = mask_closed_heredoc_bodies(text, &extract_heredocs(text));
     let plain = without_inert_text(&raw);
     let commented = plain.is_none();
     let shown = plain.unwrap_or(raw);
-    let spans = if depth < MAX_DEPTH {
-        extract_command_substitution_spans(&shown)
-    } else {
-        Vec::new()
-    };
-    let mut around: Vec<char> = shown.chars().collect();
+    let spans = extract_command_substitution_spans(&shown);
+    let mut around = String::with_capacity(shown.len());
+    let mut characters = shown.chars();
+    let mut at = 0;
     for span in &spans {
-        let mark = if prints_a_word(&span.body) {
-            PRINTED
-        } else {
-            CUT
-        };
-        for character in around.iter_mut().take(span.end).skip(span.start) {
-            *character = mark;
+        around.extend(characters.by_ref().take(span.start.saturating_sub(at)));
+        match printed_words(&span.body) {
+            Some(words) => around.push_str(&words),
+            None => around.push(CUT),
         }
+        for _ in span.start.max(at)..span.end {
+            characters.next();
+        }
+        at = span.end.max(at);
     }
-    let around: String = around.into_iter().collect();
+    around.extend(characters);
     let found = statements(&around, commented).into_iter().any(|statement| {
-        shlex_split(&statement.replace(CUT, " ")).is_ok_and(|words| is_guard_control(&words))
+        shlex_split(&with_separate_redirects(&statement.replace(CUT, " ")))
+            .is_ok_and(|words| is_guard_control(&words))
     });
     found
         || spans
@@ -66,20 +98,44 @@ fn any_statement(text: &str, depth: usize) -> bool {
             .any(|span| any_statement(&span.body, depth + 1))
 }
 
-/// Whether a substitution's body prints a word that takes the place of the
-/// program, as `$(printf echo)` does. One that may print nothing, or prints a
-/// word that runs the next one, leaves the program to the words after it.
-fn prints_a_word(body: &str) -> bool {
-    let mut words = body.split_whitespace();
-    let printer = matches!(words.next(), Some("echo" | "printf"));
-    let words: Vec<&str> = words.collect();
-    let plain = |word: &&str| {
-        word.starts_with(|c: char| c.is_ascii_alphabetic())
-            && word
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+/// The plain words a substitution's body prints, as `$(printf echo)` does.
+/// They take its place in the statement. `None` for one that may print
+/// nothing or anything else, which leaves the program to the words after it.
+fn printed_words(body: &str) -> Option<String> {
+    if body.contains([
+        ';', '|', '&', '<', '>', '$', '`', '(', ')', '#', '*', '?', '[', '~', '{', '\n',
+    ]) || body.replace("\\n", "").contains('\\')
+    {
+        return None;
+    }
+    let words = shlex_split(body).ok()?;
+    let (printer, words) = words.split_first()?;
+    let printed = match printer.as_str() {
+        "echo" => {
+            let options = words
+                .iter()
+                .take_while(|word| matches!(word.as_str(), "-n" | "-e" | "-E"))
+                .count();
+            words[options..].join(" ")
+        }
+        "printf" => {
+            let words = match words.split_first() {
+                Some((first, rest)) if first == "--" => rest,
+                _ => words,
+            };
+            let (format, values) = words.split_first()?;
+            match format.as_str() {
+                "%s" | "%b" => values.concat(),
+                "%s\\n" | "%b\\n" | "%s " => values.join(" "),
+                _ => format.trim_end_matches("\\n").to_owned(),
+            }
+        }
+        _ => return None,
     };
-    printer && words.iter().all(plain) && words.first().is_some_and(|word| !LEADS.contains(word))
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | ' ');
+    (printed.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '/')
+        && printed.chars().all(plain))
+    .then_some(printed)
 }
 
 /// What a character of the text stands in.
@@ -225,8 +281,9 @@ fn statements(text: &str, commented: bool) -> Vec<&str> {
             }
             (Some(_), _) => {}
             (None, '\'' | '"') => quote = Some(character),
-            // `2>&1` and `>|` are redirects.
+            // `2>&1`, `>|` and `&>` are redirects.
             (None, '&' | '|') if matches!(previous, '<' | '>') => {}
+            (None, '&') if text[at + 1..].starts_with('>') => {}
             (None, ';' | '&' | '|' | '\n' | '(' | ')' | '`') => {
                 found.push(&text[start..at]);
                 start = at + 1;
@@ -239,16 +296,71 @@ fn statements(text: &str, commented: bool) -> Vec<&str> {
     found
 }
 
+/// `statement` with a space before each redirect that stands against a word,
+/// as in `rig>out.log`, and its quoted `<` and `>` replaced, which redirect
+/// nothing.
+fn with_separate_redirects(statement: &str) -> String {
+    let mut out = String::with_capacity(statement.len());
+    let mut quote = None;
+    // Where the word being read starts in `out`.
+    let mut word = 0;
+    let mut characters = statement.chars().peekable();
+    while let Some(character) = characters.next() {
+        let angle = matches!(character, '<' | '>');
+        match quote {
+            Some(open) => {
+                if character == open {
+                    quote = None;
+                }
+                out.push(if angle { QUOTED_ANGLE } else { character });
+                if open == '"' && character == '\\' {
+                    out.extend(characters.next());
+                }
+                continue;
+            }
+            None if character == '\\' => {
+                if characters.next_if(|c| matches!(c, '<' | '>')).is_some() {
+                    out.push(QUOTED_ANGLE);
+                } else {
+                    out.push(character);
+                    out.extend(characters.next());
+                }
+                continue;
+            }
+            None => {}
+        }
+        if matches!(character, '\'' | '"') {
+            quote = Some(character);
+        }
+        let opens = angle || (character == '&' && characters.peek() == Some(&'>'));
+        if opens && !out[word..].is_empty() && !opens_redirect(&out[word..]) {
+            out.push(' ');
+            word = out.len();
+        }
+        out.push(character);
+        if character.is_whitespace() {
+            word = out.len();
+        }
+    }
+    out
+}
+
+/// Whether a redirect may go on after `start`: a descriptor, `{name}`, `&` or
+/// the first character of `>>`.
+fn opens_redirect(start: &str) -> bool {
+    let named = start
+        .strip_prefix('{')
+        .and_then(|name| name.strip_suffix('}'))
+        .is_some_and(|name| !name.is_empty());
+    let digits = start.trim_end_matches(['<', '>']);
+    named || start == "&" || start == "&>" || digits.bytes().all(|byte| byte.is_ascii_digit())
+}
+
 /// Where the target of a redirect starts in `word`, when it is one: `>a`,
 /// `2>`, `{log}>>a`, `<&3`.
 fn redirect_target(word: &str) -> Option<usize> {
     let at = word.find(['<', '>'])?;
-    let descriptor = &word[..at];
-    let named = descriptor
-        .strip_prefix('{')
-        .and_then(|name| name.strip_suffix('}'))
-        .is_some_and(|name| !name.is_empty());
-    if !named && !descriptor.bytes().all(|byte| byte.is_ascii_digit()) {
+    if !opens_redirect(&word[..at]) {
         return None;
     }
     let rest = &word[at..];
@@ -274,6 +386,21 @@ fn without_redirects(words: &[String]) -> Vec<&String> {
 }
 
 fn is_guard_control(words: &[String]) -> bool {
+    let words = without_redirects(words);
+    let Some((program, arguments)) = program_of(&words) else {
+        return false;
+    };
+    let arguments: Vec<String> = arguments.iter().map(|word| word.to_lowercase()).collect();
+    matches!(program.as_str(), "hol-guard" | "plugin-guard")
+        && matches!(
+            guard_control_floor(&arguments),
+            Some((GuardAction::Block, _))
+        )
+}
+
+/// The program a statement runs and its arguments, past the shell's keywords,
+/// the statement's settings and the programs that only run another one.
+fn program_of<'a>(words: &'a [&'a String]) -> Option<(String, &'a [&'a String])> {
     let setting = |word: &str| {
         word.split_once('=').is_some_and(|(name, _)| {
             !name.is_empty()
@@ -282,20 +409,34 @@ fn is_guard_control(words: &[String]) -> bool {
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
         })
     };
-    let words = without_redirects(words);
-    let mut rest = words
-        .into_iter()
-        .skip_while(|word| LEADS.contains(&word.as_str()) || setting(word));
-    let Some(program) = rest.next() else {
-        return false;
-    };
-    let program = program.rsplit('/').next().unwrap_or("").to_lowercase();
-    let arguments: Vec<String> = rest.map(|word| word.to_lowercase()).collect();
-    matches!(program.as_str(), "hol-guard" | "plugin-guard")
-        && matches!(
-            guard_control_floor(&arguments),
-            Some((GuardAction::Block, _))
-        )
+    let mut rest = words;
+    loop {
+        let (word, after) = rest.split_first()?;
+        rest = after;
+        if LEADS.contains(&word.as_str()) || setting(word) {
+            continue;
+        }
+        let program = word.rsplit('/').next().unwrap_or("").to_lowercase();
+        let Some((_, letters, names)) = WRAPPERS.iter().find(|(name, ..)| *name == program) else {
+            return Some((program, rest));
+        };
+        while let Some((option, after)) = rest.split_first().filter(|(o, _)| o.starts_with('-')) {
+            rest = after;
+            let takes_next = names.contains(&option.as_str())
+                || (!option.starts_with("--")
+                    && option.find(|c| letters.contains(c)) == Some(option.len() - 1));
+            if takes_next {
+                rest = rest.get(1..)?;
+            }
+            if option.as_str() == "--" {
+                break;
+            }
+        }
+        if program == "timeout" {
+            // Its first operand is the time.
+            rest = rest.get(1..)?;
+        }
+    }
 }
 
 #[cfg(test)]

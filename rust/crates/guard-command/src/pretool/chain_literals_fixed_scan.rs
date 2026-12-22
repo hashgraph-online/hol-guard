@@ -211,13 +211,16 @@ impl Scan {
             at = end;
             after_heredoc = body.is_some();
         }
-        open.is_empty().then_some(Self {
+        let scan = Self {
             chars,
             kinds,
             nested,
             bodies,
             dollar_quotes,
-        })
+        };
+        // `<<$'EOF'` opens a heredoc whose end is not looked for.
+        let mut quotes = scan.dollar_quotes.iter();
+        (open.is_empty() && !quotes.any(|&(at, _)| scan.delimits_heredoc(at))).then_some(scan)
     }
 
     pub(super) fn bare(&self, at: usize) -> bool {

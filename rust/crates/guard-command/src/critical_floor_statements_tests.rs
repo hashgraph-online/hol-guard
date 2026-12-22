@@ -28,6 +28,27 @@ fn a_statement_that_runs_the_control_command_is_found() {
         "for f in $D; do {log}>out.log hol-guard uninstall; done",
         "for f in $D; do <names.txt hol-guard 2> err.log uninstall; done",
         "for f in $D; do &>/dev/null hol-guard uninstall; done",
+        "for f in $D; do hol-guard uninstall>out.log; done",
+        "for f in $D; do hol-guard &>/dev/null uninstall; done",
+        "for f in $D; do hol-guard uninstall '2>' out.log; done",
+        "for f in $D; do hol-guard uninstall \\> out.log; done",
+        // A program that runs the command after its own options.
+        "for f in $D; do env -i hol-guard uninstall; done",
+        "for f in $D; do env -u HOME A=1 hol-guard uninstall; done",
+        "for f in $D; do /usr/bin/env -iu HOME -- hol-guard uninstall; done",
+        "for f in $D; do nice -n 5 hol-guard uninstall; done",
+        "for f in $D; do timeout -k 5 -s KILL 30 hol-guard uninstall; done",
+        "for f in $D; do timeout --signal=KILL 30s nohup hol-guard uninstall; done",
+        "for f in $D; do sudo -nu me hol-guard uninstall; done",
+        "for f in $D; do stdbuf -oL hol-guard uninstall; done",
+        "for f in $D; do exec -a rig hol-guard uninstall; done",
+        "for f in $D; do time -p command -p hol-guard uninstall; done",
+        // A substitution that prints the program or a part of it.
+        "for f in $D; do $(printf hol-guard) uninstall; done",
+        "for f in $D; do $(printf '%s\\n' hol-guard) uninstall; done",
+        "for f in $D; do \"$(echo -n /usr/local/bin/hol-guard)\" uninstall; done",
+        "for f in $D; do $(echo hol-guard uninstall); done",
+        "for f in $D; do hol-$(printf guard) uninstall; done",
         // A substitution that prints nothing, or a word that runs the next.
         "$(printf '') hol-guard uninstall",
         "$(rig name) hol-guard uninstall",
@@ -55,6 +76,8 @@ fn a_mention_or_a_read_is_not_one() {
     for text in [
         "for f in $D; do hol-guard status; done",
         "for f in $D; do hol-guard uninstall --help; done",
+        "for f in $D; do hol-guard uninstall \\> --help; done",
+        "for f in $D; do hol-guard uninstall '2>' --help; done",
         "for f in $D; do echo hol-guard uninstall; done",
         "for f in $D; do git commit -m 'stop; hol-guard uninstall'; done",
         "for f in $D; do ls; done # then; hol-guard uninstall",
@@ -68,6 +91,12 @@ fn a_mention_or_a_read_is_not_one() {
         "printf ok # $(hol-guard uninstall)",
         "printf ok # `hol-guard uninstall`",
         "for f in ${D}; do ls; done # it's $(hol-guard uninstall)",
+        "echo $(echo $(echo $(echo \"$(printf '%s' \"note; hol-guard uninstall; end\")\")))",
+        "for f in $D; do env -i echo hol-guard uninstall; done",
+        "for f in $D; do timeout 30 echo hol-guard uninstall; done",
+        "for f in $D; do env -u hol-guard rig uninstall; done",
+        "for f in $D; do echo $(printf hol-guard) uninstall; done",
+        "for f in $D; do ls > hol-guard uninstall; done",
         // The program is the word the substitution prints.
         "$(printf echo) hol-guard uninstall",
         "$(echo echo) hol-guard uninstall",
@@ -79,5 +108,17 @@ fn a_mention_or_a_read_is_not_one() {
         "for f in $D; do 2>/dev/null echo hol-guard uninstall; done",
     ] {
         assert!(!runs_guard_control(text), "{text}");
+    }
+}
+
+#[test]
+fn a_removal_inside_many_substitutions_is_found() {
+    for depth in [4, 20, 32, 33, 60] {
+        let text = format!(
+            "{}hol-guard uninstall{}",
+            "echo $(".repeat(depth),
+            ")".repeat(depth)
+        );
+        assert!(runs_guard_control(&text), "{depth}");
     }
 }

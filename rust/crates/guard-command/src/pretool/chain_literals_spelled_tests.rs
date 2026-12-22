@@ -36,6 +36,10 @@ fn each_form_is_written_in_its_plain_spelling() {
             "while read -r f; do n=\"${f##*/}\"; done",
         ),
         ("N=${N:-3}; ls $N", "N=\"${N:-3}\"; ls $N"),
+        (
+            "[[ py =~ [[:alpha:]]y$ ]]; ls | grep py$",
+            "[[ py =~ [[:alpha:]]y$ ]]; ls | grep py'$'",
+        ),
     ] {
         assert_eq!(plainly(command).as_deref(), Some(expected), "{command}");
     }
@@ -56,6 +60,13 @@ fn text_with_another_meaning_is_left() {
         "type command git",
         // A heredoc's delimiter is read as it is spelled.
         "cat <<E$\nhi\nE$\n",
+        "cat <<$'EOF'\nls | grep py$\nEOF\n",
+        "cat <<-$'EOF'\nls | grep py$\nEOF\n",
+        "cat <<E$'OF'\nls | grep py$\nEOF\n",
+        // Quotes in a pattern of `[[` make it plain text.
+        "[[ py =~ py$ ]]",
+        "if [[ $x =~ ^a^{b}$ ]]; then ls; fi",
+        "[[ $x =~ \"]]\"y$ ]]",
         // `command` passes over what the text itself defines.
         "git() { ls; }; command git status",
         "alias git=ls; command git status",
