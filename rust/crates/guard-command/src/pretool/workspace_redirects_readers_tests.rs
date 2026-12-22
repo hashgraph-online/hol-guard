@@ -93,6 +93,10 @@ fn readers_after_the_program_are_taken() {
         "python3 -\npython tests/test_a.py",
         "python3 -\npytest -q && echo ok",
         "python3 -\npython3.12 -m pytest",
+        "python3 -\ngit status --short",
+        "python3 - && git diff -- pkg/a.py",
+        "python3 -\ngit diff --stat && git log --oneline -3 | head -3",
+        "python3 -\npython -m pytest -q; git show --stat HEAD",
     ] {
         assert!(readers_after_program(projected).is_some(), "{projected}");
     }
@@ -102,8 +106,19 @@ fn readers_after_the_program_are_taken() {
 fn a_tail_that_runs_git_writes_or_starts_programs_keeps_the_chain_bar() {
     for projected in [
         "python3 -",
-        "python3 -\ngit status",
-        "python3 - && git diff",
+        "python3 -\ngit add -A",
+        "python3 -\ngit commit -qam x",
+        "python3 -\ngit checkout -- pkg/a.py",
+        "python3 -\ngit reset --hard",
+        "python3 -\ngit config core.pager ./run",
+        "python3 -\ngit -c core.pager=./run log",
+        "python3 -\ngit -C .. status",
+        "python3 -\ngit diff --ext-diff",
+        "python3 -\ngit diff --output=pkg/a.py",
+        "python3 -\ngit diff --out=pkg/a.py",
+        "python3 -\ngit diff > pkg/a.py",
+        "GIT_EXTERNAL_DIFF=./run python3 -\ngit diff",
+        "python3 -\nGIT_EXTERNAL_DIFF=./run git diff",
         "python3 - || ls",
         "python3 -\nls > x",
         "python3 -\nbash x.sh",

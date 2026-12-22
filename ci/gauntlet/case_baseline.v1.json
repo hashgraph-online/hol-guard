@@ -7826,6 +7826,10 @@
    "omp-native-runs-home-skill-helpers": {
     "expectation": "allow",
     "sha256": "a90bd82254c796ada0f2bab326c2a1b29d7712c2676e91e9467c8fa41bf93737"
+   },
+   "omp-native-python-import-probe-then-git-status": {
+    "expectation": "allow",
+    "sha256": "f6a873c81ba000f439d0a055260cff39ddae81891172254013b6fc746abebeff"
    }
   },
   "browser.json": {
