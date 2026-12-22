@@ -1,5 +1,26 @@
 import { HiMiniLockClosed } from "react-icons/hi2";
 import { ActionButton } from "./approval-center-primitives";
+import type { AgentNetworkLocalStatus } from "./guard-api";
+import { isDeviceRef, networkLabels } from "./network-choice-labels";
+
+export function AgentDestinations({ status, open }: {
+  status?: AgentNetworkLocalStatus | null;
+  open: (path: string) => void;
+}) {
+  if (!status?.enabled || status.recovery_required || status.enrollment_auth !== "cloud_dpop_v1") return null;
+  const networks = status.local_networks ?? [];
+  const label = networkLabels(networks);
+  const destinations = networks.filter(n =>
+    !n.mls_epoch_update_required && isDeviceRef(n.device_enrollment_ref));
+  if (!destinations.length) return null;
+  return <div className="mt-4 flex flex-wrap gap-2">
+    {destinations.map(n => <ActionButton key={n.network_id} type="button"
+      onClick={() => open(`/clusters/${encodeURIComponent(n.network_id)}`)}
+      variant={destinations.length === 1 ? "primary" : "outline"}>
+      <span className="whitespace-normal break-all text-left">Add an agent to <bdi>{label(n)}</bdi></span>
+    </ActionButton>)}
+  </div>;
+}
 
 // Let the new label reach the accessibility tree before moving focus.
 export function focusNetworkName(node: HTMLElement | null) {
