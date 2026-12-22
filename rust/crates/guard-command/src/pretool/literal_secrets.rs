@@ -165,11 +165,7 @@ fn git_signing_key_id(name: &str, value: &str) -> bool {
 
 /// Whether `text` holds a credential that looks real.
 pub(super) fn holds_literal_secret(text: &str) -> bool {
-    holds_literal_secret_up_to(text, SCAN_LIMIT)
-}
-
-pub(super) fn holds_literal_secret_up_to(text: &str, limit: usize) -> bool {
-    let text = match text.char_indices().nth(limit) {
+    let text = match text.char_indices().nth(SCAN_LIMIT) {
         Some((end, _)) => &text[..end],
         None => text,
     };

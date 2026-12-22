@@ -262,6 +262,15 @@ pub(super) fn accepted_uncertainty(
         .count()
 }
 
+/// Whether Git ignores `operand` and tracks nothing beneath it.
+pub(super) fn ignored(
+    context: PathContext<'_>,
+    execution_environment: Option<&GuardExecutionEnvironmentV1>,
+    operand: &str,
+) -> bool {
+    IgnoreProbe::new(context, execution_environment).ignores(operand)
+}
+
 /// Whether a recursive removal could take work Git does not already ignore.
 pub(super) fn loses_work(
     result: &PreToolResultV1,
@@ -355,7 +364,7 @@ pub(super) fn loses_work(
 
 /// Where the entry really sits, so a `cd` through a link, a `..` step, or a
 /// `link/` that `rm -r` follows cannot pass a tracked tree off as ignored.
-fn resolved(path: &Path) -> Option<std::path::PathBuf> {
+pub(super) fn resolved(path: &Path) -> Option<std::path::PathBuf> {
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         return std::fs::canonicalize(path).ok();
     };

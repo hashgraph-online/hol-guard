@@ -9,11 +9,12 @@
 //! a command that fails on its first denied write.
 
 use super::credentials::patterns;
+use super::git_folders;
 use super::profiles::workspace_profile::{
     bare_head_pattern, git_exec_pattern, protected_patterns, ref_store_repository_pattern,
 };
 use super::workspace_linked::LinkedGit;
-use super::workspace_overlay_paths::{copy_hashing, open_beneath};
+use super::workspace_overlay_paths::{copy_hashing, folded, folds_case, open_beneath};
 use super::*;
 use regex::Regex;
 use std::fs::{FileTimes, OpenOptions};
@@ -71,42 +72,8 @@ struct Denials {
     only: Option<Regex>,
     /// Whether the workspace's disk folds case, so prefixes compare folded.
     fold: bool,
-}
-
-/// `path` lowercased, for comparisons that hold on a case-insensitive disk.
-fn folded(path: &Path) -> PathBuf {
-    PathBuf::from(path.to_string_lossy().to_lowercase())
-}
-
-/// Whether `workspace` is on a disk that folds case: the same directory
-/// answers to its path with every letter's case flipped. A path with no
-/// letters cannot tell, so it is read as folding, the stricter reading.
-#[cfg(not(unix))]
-fn folds_case(_workspace: &Path) -> bool {
-    true
-}
-
-#[cfg(unix)]
-fn folds_case(workspace: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let text = workspace.to_string_lossy();
-    let flipped: String = text
-        .chars()
-        .map(|c| {
-            if c.is_ascii_lowercase() {
-                c.to_ascii_uppercase()
-            } else {
-                c.to_ascii_lowercase()
-            }
-        })
-        .collect();
-    if flipped == text {
-        return true;
-    }
-    match (std::fs::metadata(workspace), std::fs::metadata(&flipped)) {
-        (Ok(named), Ok(other)) => named.dev() == other.dev() && named.ino() == other.ino(),
-        _ => false,
-    }
+    /// Where to look for Git folders not named `.git`, and what each protects.
+    git_folders: Option<(PathBuf, Vec<&'static str>)>,
 }
 
 fn compiled(sources: &[String]) -> Result<Vec<Regex>, RestrictedPytestError> {
@@ -138,6 +105,7 @@ impl Denials {
                 workspace.join(".git/logs/HEAD"),
             ],
             only: None,
+            git_folders: Some((workspace.to_path_buf(), git_folders::entries()?)),
         })
     }
 
@@ -151,6 +119,7 @@ impl Denials {
             own_heads: linked.heads(),
             only: Some(Regex::new(&linked.overlay_pattern()?).map_err(|_| invalid())?),
             fold: true,
+            git_folders: None,
         })
     }
 
@@ -174,6 +143,10 @@ impl Denials {
                 .any(|prefix| path_folded.starts_with(prefix) || prefix.starts_with(&path_folded))
             || (self.head.is_match(&text) && !self.own_heads.iter().any(|own| path == own))
             || self.only.as_ref().is_some_and(|only| !only.is_match(&text))
+            || self
+                .git_folders
+                .as_ref()
+                .is_some_and(|(root, entries)| git_folders::protects(root, path, entries))
     }
 }
 
@@ -295,7 +268,8 @@ fn validate(
         if change.kind == Kind::Directory {
             continue;
         }
-        if denials.denies(&target) {
+        let planted = change.kind == Kind::Symlink;
+        if denials.denies(&target) || planted && git_folders::inside_git_data(workspace, &target) {
             return Err(denied());
         }
         let lower_dir = target.symlink_metadata().is_ok_and(|lower| lower.is_dir());
