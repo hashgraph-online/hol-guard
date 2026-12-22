@@ -207,8 +207,10 @@ def _inline_script(command: str) -> str | None:
         if option.startswith("--"):
             continue
         if "c" in option:
+            # An ``o`` in the same group takes the next word as its own operand.
             rest = list(options)
-            return rest[0] if option.startswith("-") and option.endswith("c") and len(rest) == 1 else None
+            carries_script = option.startswith("-") and not set(option) & {"o", "O"}
+            return rest[0] if carries_script and len(rest) == 1 else None
         if option[-1] in "oO":
             next(options, None)
     return None
