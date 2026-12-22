@@ -800,9 +800,11 @@ pub(super) fn convert(
         .is_none()
         || command_shape(shaped, &workspace, command_text.filter(|_| rest.is_none())).is_none()
         // The same screen the entry route takes for a word only the shell knows.
-        || entry::unread::keeps(
-            entry::unread::read_in_full(issued),
+        || entry::unread_text_keeps_review(
+            issued,
             command_text.unwrap_or(&issued.normalized_text),
+            &workspace,
+            context.home_dir.map(Path::new),
         )
         // The sandbox's fresh shell has none of the session's definitions.
         || lookups::looks_up_session_definitions(

@@ -47,6 +47,10 @@ fn a_commit_that_runs_the_shared_script_is_seen() {
         "cd notes && git commit -m x",
         "echo ready; git commit -m x",
         "env git commit -m x",
+        "GIT commit -m x",
+        "/usr/libexec/git-core/git-commit -m x",
+        "env /usr/libexec/git-core/git-commit -m x",
+        "/usr/libexec/git-core/git-rebase -i HEAD~1",
     ] {
         assert!(meets(command, &root, &root), "{command}");
     }
@@ -65,6 +69,8 @@ fn work_that_runs_no_shared_hook_is_left_alone() {
         "git add notes",
         "git log --oneline",
         "git push",
+        "github commit -m x",
+        "/usr/libexec/git-core/git-status",
         "git -C vendor/lib commit -m x",
         "cd vendor/lib && git commit -m x",
         "grep -r commit notes",

@@ -351,18 +351,20 @@ fn held_naming(error: &JournalError, message: &str, file: Option<&Path>) -> Fail
         ),
         Limit::DiskPressure => "The disk has too little free space for an undo copy.".to_owned(),
     };
+    let fixed = format!("{message} {why}");
+    // A run that already happened is not one to run again.
+    if message == NOT_SETTLED {
+        return Failure::new(UNDO_JOURNAL_HELD, fixed);
+    }
     let next = match limit {
-        Limit::DiskPressure => "Free some disk space, then run the command again.",
+        Limit::DiskPressure => "Ask the user to free some disk space, then run the command again.",
         Limit::Bytes => {
-            "Move or delete the large files yourself in a terminal, or run the command on \
-             fewer files."
+            "Ask the user to move or delete the large files, or run the command on fewer files."
         }
         Limit::Entries | Limit::Time => {
-            "Move or delete those files yourself in a terminal, or run the command on fewer \
-             files."
+            "Ask the user to move or delete those files, or run the command on fewer files."
         }
     };
-    let fixed = format!("{message} {why}");
     let mut failure = Failure::new(UNDO_JOURNAL_HELD, format!("{fixed} {next}"));
     if let Some(file) = file {
         let name: String = file
@@ -373,8 +375,8 @@ fn held_naming(error: &JournalError, message: &str, file: Option<&Path>) -> Fail
         failure.fixed_part = Some(std::mem::replace(
             &mut failure.message,
             format!(
-                "{fixed} The file \"{name}\" is over that limit by itself. Move or delete it \
-                 yourself in a terminal, or run the command on fewer files."
+                "{fixed} The file \"{name}\" is over that limit by itself. Ask the user to move \
+                 or delete it, or run the command on fewer files."
             ),
         ));
     }

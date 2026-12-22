@@ -7,10 +7,30 @@ pub(super) const HIDDEN: char = '\u{1}';
 /// How deep substitutions and scripts may nest.
 pub(super) const MAX_DEPTH: u8 = 8;
 
+/// The operator after a command.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Join {
+    #[default]
+    Then,
+    And,
+    Or,
+    Pipe,
+}
+
 /// One simple command of the text.
 #[derive(Default)]
 pub(super) struct Command {
     pub(super) words: Vec<String>,
+    /// Each word as it was written, quotes and all.
+    pub(super) raw: Vec<String>,
+    /// Files it reads through `<`.
+    pub(super) inputs: Vec<String>,
+    /// Whether a redirection writes somewhere that is not thrown away.
+    pub(super) writes: bool,
+    pub(super) join: Join,
+    /// Inside a substitution or a subshell.
+    pub(super) nested: bool,
+    id: usize,
     /// Each heredoc it reads: the body, and whether the delimiter was quoted.
     pub(super) heredocs: Vec<(String, bool)>,
     /// The word of a `<<<`.
@@ -27,44 +47,15 @@ pub(super) fn commands(text: &str, depth: u8) -> Option<Vec<Command>> {
         return None;
     }
     let chars: Vec<char> = text.chars().collect();
-    let mut lexer = Lexer {
-        chars: &chars,
-        at: 0,
-        depth,
-        done: Vec::new(),
-        current: Command::default(),
-        word: None,
-        redirect: Redirect::None,
-        pending: Vec::new(),
-        nested: Vec::new(),
-    };
+    let mut lexer = Lexer::new(&chars, 0, depth);
     lexer.run(false)?;
-    let mut all = lexer.done;
-    // Numbered past the outer pipelines, so none are read as one.
-    let base = all.iter().map(|c| c.pipeline + 1).max().unwrap_or(0);
-    for command in lexer.nested {
-        all.push(Command {
-            pipeline: base + command.pipeline,
-            ..command
-        });
-    }
-    Some(all)
+    Some(lexer.done)
 }
 
 /// The commands of the substitutions in a heredoc body the shell expands.
 pub(super) fn substitutions(body: &str, depth: u8) -> Option<Vec<Command>> {
     let chars: Vec<char> = body.chars().collect();
-    let mut lexer = Lexer {
-        chars: &chars,
-        at: 0,
-        depth,
-        done: Vec::new(),
-        current: Command::default(),
-        word: None,
-        redirect: Redirect::None,
-        pending: Vec::new(),
-        nested: Vec::new(),
-    };
+    let mut lexer = Lexer::new(&chars, 0, depth);
     while let Some(next) = lexer.peek(0) {
         match next {
             '\\' => lexer.at += 2,
@@ -79,8 +70,12 @@ pub(super) fn substitutions(body: &str, depth: u8) -> Option<Vec<Command>> {
 #[derive(Clone, Copy)]
 enum Redirect {
     None,
-    /// The next word names a file, not an argument.
-    File,
+    /// The next word names a file it reads.
+    Input,
+    /// The next word names where it writes, or a descriptor to copy.
+    Output {
+        copies: bool,
+    },
     HereString,
     Heredoc {
         strip_tabs: bool,
@@ -103,12 +98,31 @@ struct Lexer<'a> {
     current: Command,
     /// The word being read, and whether any of it was quoted.
     word: Option<(String, bool)>,
+    /// Where the word being read starts.
+    mark: usize,
+    next_id: usize,
     redirect: Redirect,
     pending: Vec<Pending>,
     nested: Vec<Command>,
 }
 
-impl Lexer<'_> {
+impl<'a> Lexer<'a> {
+    fn new(chars: &'a [char], at: usize, depth: u8) -> Self {
+        Lexer {
+            chars,
+            at,
+            depth,
+            done: Vec::new(),
+            current: Command::default(),
+            word: None,
+            mark: at,
+            next_id: 1,
+            redirect: Redirect::None,
+            pending: Vec::new(),
+            nested: Vec::new(),
+        }
+    }
+
     fn peek(&self, ahead: usize) -> Option<char> {
         self.chars.get(self.at + ahead).copied()
     }
@@ -129,27 +143,59 @@ impl Lexer<'_> {
             return;
         };
         match std::mem::replace(&mut self.redirect, Redirect::None) {
-            Redirect::None => self.current.words.push(word),
-            Redirect::File => {}
+            Redirect::None => {
+                self.current.words.push(word);
+                let raw = self.chars[self.mark..self.at].iter().collect();
+                self.current.raw.push(raw);
+            }
+            Redirect::Input => {
+                if !descriptor(&word) {
+                    self.current.inputs.push(word);
+                }
+            }
+            Redirect::Output { copies } => {
+                self.current.writes |= word != "/dev/null" && !(copies && descriptor(&word));
+            }
             Redirect::HereString => self.current.here_string = Some(word),
             Redirect::Heredoc { strip_tabs } => self.pending.push(Pending {
                 delimiter: word,
                 quoted,
                 strip_tabs,
-                command: self.done.len(),
+                command: self.current.id,
             }),
         }
     }
 
-    fn end_command(&mut self, piped: bool) {
+    fn end_command(&mut self, join: Join) {
         self.end_word();
+        let piped = join == Join::Pipe;
         let pipeline = self.current.pipeline;
         let next = Command {
             pipeline: if piped { pipeline } else { pipeline + 1 },
             piped_in: piped,
+            id: self.next_id,
             ..Command::default()
         };
+        self.next_id += 1;
+        self.current.join = join;
+        // A substitution runs before the command that holds it.
+        self.done.append(&mut self.nested);
         self.done.push(std::mem::replace(&mut self.current, next));
+    }
+
+    /// Whether the cursor is inside `[[ ]]`, where `<` and `>` compare.
+    fn comparing(&self) -> bool {
+        let words = &self.current.words;
+        words.iter().any(|word| word == "[[") && !words.iter().any(|word| word == "]]")
+    }
+
+    /// Whether `((` here opens an arithmetic command.
+    fn arithmetic_command(&self) -> bool {
+        self.peek(1) == Some('(')
+            && self.word.is_none()
+            && self.current.words.iter().all(|word| {
+                ["for", "while", "until", "if", "elif", "then", "do", "!"].contains(&word.as_str())
+            })
     }
 
     /// Read to the end of the text, or with `closing` to the `)` that ends a
@@ -157,13 +203,16 @@ impl Lexer<'_> {
     fn run(&mut self, closing: bool) -> Option<()> {
         let mut open = 0usize;
         while let Some(next) = self.peek(0) {
+            if self.word.is_none() {
+                self.mark = self.at;
+            }
             match next {
                 ' ' | '\t' | '\r' => {
                     self.end_word();
                     self.at += 1;
                 }
                 '\n' => {
-                    self.end_command(false);
+                    self.end_command(Join::Then);
                     self.at += 1;
                     self.bodies()?;
                 }
@@ -191,6 +240,10 @@ impl Lexer<'_> {
                     self.at += 1;
                     self.parenthesized()?;
                 }
+                '<' | '>' if self.comparing() => {
+                    self.push(next);
+                    self.at += 1;
+                }
                 '<' | '>' => self.redirection(next),
                 '&' if self.peek(1) == Some('>') => {
                     self.end_word();
@@ -198,25 +251,32 @@ impl Lexer<'_> {
                 }
                 '|' => {
                     let or = self.peek(1) == Some('|');
-                    self.end_command(!or);
+                    self.end_command(if or { Join::Or } else { Join::Pipe });
                     self.at += 1 + usize::from(or || self.peek(1) == Some('&'));
                 }
+                '&' if self.peek(1) == Some('&') => {
+                    self.end_command(Join::And);
+                    self.at += 2;
+                }
                 ';' | '&' => {
-                    self.end_command(false);
+                    self.end_command(Join::Then);
                     self.at += 1;
                 }
+                '(' if self.arithmetic_command() && self.arithmetic(0)? => {}
                 '(' => {
                     open += 1;
-                    self.end_command(false);
+                    self.end_command(Join::Then);
+                    self.current.nested = true;
                     self.at += 1;
                 }
                 ')' => {
-                    self.end_command(false);
+                    self.end_command(Join::Then);
                     self.at += 1;
                     if closing && open == 0 {
                         return Some(());
                     }
                     open = open.saturating_sub(1);
+                    self.current.nested = open > 0;
                 }
                 other => {
                     self.push(other);
@@ -227,7 +287,7 @@ impl Lexer<'_> {
         if closing {
             return None;
         }
-        self.end_command(false);
+        self.end_command(Join::Then);
         // A body that never ends was still handed to its command.
         self.bodies()
     }
@@ -253,9 +313,17 @@ impl Lexer<'_> {
             }
             return;
         }
-        self.redirect = Redirect::File;
+        let second = self.peek(1);
+        // `<>` opens for writing too.
+        self.redirect = if first == '<' && second != Some('>') {
+            Redirect::Input
+        } else {
+            Redirect::Output {
+                copies: second == Some('&'),
+            }
+        };
         self.at += 1;
-        if matches!(self.peek(0), Some('>' | '&' | '|')) {
+        if matches!(second, Some('>' | '&' | '|')) {
             self.at += 1;
         }
     }
@@ -280,7 +348,8 @@ impl Lexer<'_> {
                 body.push('\n');
             }
             self.done
-                .get_mut(pending.command)?
+                .iter_mut()
+                .find(|command| command.id == pending.command)?
                 .heredocs
                 .push((body, pending.quoted));
         }
@@ -328,133 +397,11 @@ impl Lexer<'_> {
             }
         }
     }
-
-    fn dollar(&mut self) -> Option<()> {
-        match self.peek(1) {
-            Some('(') if self.peek(2) == Some('(') => {
-                // Arithmetic spells a number; only a substitution inside runs.
-                self.at += 1;
-                let body = self.balanced('(', ')')?;
-                if body.contains("$(") || body.contains('`') {
-                    self.nested.extend(substitutions(&body, self.depth + 1)?);
-                }
-                self.push(HIDDEN);
-            }
-            Some('(') => {
-                self.at += 1;
-                self.parenthesized()?;
-            }
-            Some('{') => {
-                self.at += 1;
-                let body = self.balanced('{', '}')?;
-                if body.contains("$(") || body.contains('`') {
-                    self.nested.extend(substitutions(&body, self.depth + 1)?);
-                }
-                self.push(HIDDEN);
-            }
-            // `$'...'` rewrites escapes this does not decode.
-            Some('\'') => {
-                self.at += 1;
-                self.single()?;
-                self.push(HIDDEN);
-            }
-            Some(c) if c.is_ascii_alphanumeric() || "_@*#?$!-".contains(c) => {
-                self.at += 2;
-                if c.is_ascii_alphabetic() || c == '_' {
-                    while self
-                        .peek(0)
-                        .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
-                    {
-                        self.at += 1;
-                    }
-                }
-                self.push(HIDDEN);
-            }
-            _ => {
-                self.push('$');
-                self.at += 1;
-            }
-        }
-        Some(())
-    }
-
-    /// A `(...)` at the cursor whose text runs as commands.
-    fn parenthesized(&mut self) -> Option<()> {
-        if self.depth >= MAX_DEPTH {
-            return None;
-        }
-        // Read in place: a heredoc or comment inside may hold any bracket or
-        // quote, so the closing one cannot be found ahead of reading.
-        let mut inside = Lexer {
-            chars: self.chars,
-            at: self.at + 1,
-            depth: self.depth + 1,
-            done: Vec::new(),
-            current: Command::default(),
-            word: None,
-            redirect: Redirect::None,
-            pending: Vec::new(),
-            nested: Vec::new(),
-        };
-        inside.run(true)?;
-        self.at = inside.at;
-        self.nested.extend(inside.done);
-        self.nested.extend(inside.nested);
-        self.push(HIDDEN);
-        Some(())
-    }
-
-    fn backtick(&mut self) -> Option<()> {
-        self.at += 1;
-        let mut body = String::new();
-        loop {
-            match self.peek(0)? {
-                '`' => break,
-                '\\' => {
-                    let escaped = self.peek(1)?;
-                    if !matches!(escaped, '$' | '`' | '\\') {
-                        body.push('\\');
-                    }
-                    body.push(escaped);
-                    self.at += 2;
-                }
-                other => {
-                    body.push(other);
-                    self.at += 1;
-                }
-            }
-        }
-        self.at += 1;
-        self.nested.extend(commands(&body, self.depth + 1)?);
-        self.push(HIDDEN);
-        Some(())
-    }
-
-    /// The text between the bracket at the cursor and its partner, minding
-    /// quotes and escapes, leaving the cursor after it.
-    fn balanced(&mut self, open: char, close: char) -> Option<String> {
-        let start = self.at + 1;
-        let mut level = 0usize;
-        let mut quote = None;
-        while let Some(next) = self.peek(0) {
-            match (quote, next) {
-                (Some('\''), '\'') | (Some('"'), '"') => quote = None,
-                (Some('\''), _) => {}
-                (_, '\\') => self.at += 1,
-                (None, '\'' | '"') => quote = Some(next),
-                (None, c) if c == open => level += 1,
-                (None, c) if c == close => {
-                    level -= 1;
-                    if level == 0 {
-                        let body = self.chars[start..self.at].iter().collect();
-                        self.at += 1;
-                        return Some(body);
-                    }
-                }
-                _ => {}
-            }
-            self.at += 1;
-        }
-        None
-    }
 }
+
+fn descriptor(word: &str) -> bool {
+    word == "-" || word.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+#[path = "workspace_contained_entry_unread_expansions.rs"]
+mod expansions;

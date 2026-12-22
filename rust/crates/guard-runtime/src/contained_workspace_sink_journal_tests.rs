@@ -315,7 +315,7 @@ fn a_limit_is_said_in_plain_words_with_a_next_step() {
         assert_eq!(failure.exit_code, 126);
         assert!(failure.message.starts_with(NOT_APPLIED));
         assert!(failure.message.contains(words), "{}", failure.message);
-        assert!(failure.message.contains("yourself in a terminal"));
+        assert!(failure.message.contains("Ask the user to move or delete"));
     }
 }
 
@@ -354,4 +354,68 @@ fn a_deleted_tree_names_the_one_file_over_the_limit() {
         failure.message
     );
     assert!(!failure.fixed_part.unwrap().contains("big"));
+}
+
+#[test]
+fn a_run_that_already_happened_is_not_asked_to_run_again() {
+    let failure = held(&JournalError::OverBudget(Limit::Time), NOT_SETTLED);
+    assert!(failure.message.starts_with(NOT_SETTLED));
+    assert!(!failure.message.contains("run the command"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_recorded_event_of_a_held_run_does_not_name_the_file() {
+    use super::super::failure_record::{record_failure, Delivery, Seen};
+    use crate::hook_evidence_writer_op::contained_failure::spool;
+
+    let home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let big = fs::File::create(workspace.path().join("quarterly-ledger.bin")).unwrap();
+    big.set_len(Budget::default().bytes + 1).unwrap();
+    let keeper = Keeper::open(home.path(), "session-r").unwrap();
+    let failure = keeper
+        .keep_overlay(
+            workspace.path(),
+            &[change("quarterly-ledger.bin", true)],
+            false,
+            NOT_APPLIED,
+        )
+        .err()
+        .unwrap();
+    assert!(failure.message.contains("quarterly-ledger"));
+    let path = home.path().display().to_string();
+    let arguments = [
+        ("--harness", "omp"),
+        ("--guard-home", path.as_str()),
+        ("--workspace", path.as_str()),
+        ("--request-file", "unused"),
+        ("--request-sha256", "unused"),
+        ("--home", path.as_str()),
+    ]
+    .into_iter()
+    .flat_map(|(name, value)| [name.to_owned(), value.to_owned()])
+    .collect::<Vec<_>>();
+    let arguments = super::super::Arguments::parse(&arguments).unwrap();
+
+    let mut sent = Vec::new();
+    record_failure(
+        &arguments,
+        &mut Seen::default(),
+        &failure,
+        |_, request, _| {
+            sent.extend_from_slice(request);
+            Delivery::Unconfirmed
+        },
+    );
+    let sent = String::from_utf8(sent).unwrap();
+    assert!(sent.contains(UNDO_JOURNAL_HELD), "{sent}");
+    assert!(!sent.contains("quarterly"), "{sent}");
+    let mut saved = 0;
+    spool::drain(home.path(), |record| {
+        saved += 1;
+        assert!(!format!("{record:?}").contains("quarterly"));
+        true
+    });
+    assert_eq!(saved, 1);
 }

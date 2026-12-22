@@ -195,9 +195,22 @@ fn git_meets(arguments: &[String], directory: &Path, workspace: &Path) -> bool {
     false
 }
 
-/// Words the parser did not take apart: `git` and, later, a command of its.
+/// The command a dashed program such as `git-commit` runs.
+fn dashed(word: &str) -> Option<String> {
+    program_name(word).strip_prefix("git-").map(str::to_owned)
+}
+
+/// Words the parser did not take apart: `git` and, later, a command of its,
+/// or one dashed program.
 fn spelled_meets(text: &[String], cwd: &Path, workspace: &Path) -> bool {
     let words: Vec<&str> = spelled(text).collect();
+    if words
+        .iter()
+        .filter_map(|word| dashed(word))
+        .any(|verb| closed_for(cwd, workspace, &verb))
+    {
+        return true;
+    }
     let Some(git) = words.iter().position(|word| program_name(word) == "git") else {
         return false;
     };
@@ -216,11 +229,11 @@ fn spelled_meets(text: &[String], cwd: &Path, workspace: &Path) -> bool {
 
 /// Whether any word of the command names Git, read from the model alone.
 fn names_git(model: &CanonicalCommandV1) -> bool {
-    let spells = |text: &[String]| spelled(text).any(|word| program_name(word) == "git");
+    let is_git = |word: &str| program_name(word) == "git" || dashed(word).is_some();
+    let spells = |text: &[String]| spelled(text).any(is_git);
     spells(std::slice::from_ref(&model.normalized_text))
         || model.segments.iter().any(|segment| {
-            segment.executable.as_deref().map(program_name) == Some("git")
-                || spells(&segment.arguments)
+            segment.executable.as_deref().is_some_and(is_git) || spells(&segment.arguments)
         })
 }
 
@@ -248,6 +261,9 @@ fn meets_a_closed_hook(model: &CanonicalCommandV1, cwd: &Path, workspace: &Path)
                 false
             }
             Some("git") => git_meets(&segment.arguments, &directory, &workspace),
+            Some(program) if program.starts_with("git-") => {
+                closed_for(&directory, &workspace, &program[4..])
+            }
             _ => spelled_meets(&segment.arguments, &directory, &workspace),
         },
     )

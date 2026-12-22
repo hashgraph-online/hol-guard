@@ -7,7 +7,7 @@ mod blank_command;
 #[path = "chain_literals.rs"]
 pub(crate) mod chain_literals;
 #[path = "generic_command_rewrite.rs"]
-mod command_rewrite;
+pub(in crate::pretool) mod command_rewrite;
 #[path = "contained_publish.rs"]
 pub(crate) mod contained_publish;
 #[path = "generic_cursor_compaction_writes.rs"]
@@ -1787,6 +1787,7 @@ fn evaluate_envelope(
                 event,
                 payload,
                 command_text: signals.command.as_deref(),
+                deadline,
             },
         );
     }
