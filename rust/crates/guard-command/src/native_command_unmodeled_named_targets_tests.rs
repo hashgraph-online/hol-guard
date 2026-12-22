@@ -99,6 +99,20 @@ fn a_guarded_name_elsewhere_keeps_the_target_as_written() {
         "cat <<E\ndon't\nE\n./rig > \"$f\"; f=a; echo 'x' \"$f\"",
         "echo $'\\''; ./rig > \"$f\"; f=a; echo 'x' \"$f\"",
         "for f in; do :; done; ./rig > \"$f\"",
+        // A later statement fills the name with what the text does not show.
+        "f=a; read f; ./rig > \"$f\"",
+        "f=a; IFS= read -r x \"f\" < names.txt; ./rig > \"$f\"",
+        "f=a; printf -v f %s \"$x\"; ./rig > \"$f\"",
+        "f=a; for i in 1 2; do ./rig > \"$f\"; read -r f; done",
+        // These print or name functions.
+        "declare -p f=a; ./rig > \"$f\"",
+        "typeset -xp f=a; ./rig > \"$f\"",
+        "declare -F f=a; ./rig > \"$f\"",
+        "export -f f=a; ./rig > \"$f\"",
+        // The branch that uses the name is not the one that sets it.
+        "if a; then f=a; else ./rig > \"$f\"; fi",
+        "if a; then f=a; elif b; then ./rig > \"$f\"; fi",
+        "if a; then f=a; elif b; then f=b; else ./rig > \"$f\"; fi",
         "./rig > \"$f\"; f=a",
         // A line of a file names the whole path, and the text shows none of it.
         "while IFS= read -r a f; do ./rig > \"$f\"; done < x",
@@ -117,6 +131,13 @@ fn a_guarded_name_elsewhere_keeps_the_target_as_written() {
         "f=a; d=${HOME}/notes; ./rig > \"$f\"",
         "export f=a; ./rig > \"$f\"",
         "A=1 f=a; ./rig > \"$f\"",
+        "declare -x f=a; ./rig > \"$f\"",
+        "export -p f=a; ./rig > \"$f\"",
+        "read f; f=a; ./rig > \"$f\"",
+        "f=a; read -r g; ./rig > \"$f\"",
+        "f=a; printf '%s' \"$f\"; ./rig > \"$f\"",
+        "if a; then f=a; ./rig > \"$f\"; else :; fi",
+        "if a; then f=a; else f=b; ./rig > \"$f\"; fi",
         "f=$(date +%s); ./rig > \"$f\"",
         "f=$(rig name \"$(date)\") || exit 1; ./rig > \"$f\"",
         "mkdir -p out && f=out/a.txt && ./rig > \"$f\"",
@@ -157,8 +178,24 @@ fn a_startup_file_spelled_in_parts_is_left() {
         ("f=.bash; ./rig >> \"${f}rc\"", "\"${f}rc\""),
         ("d=x; f=$d/.zsh; ./rig >> \"${f}rc\"", "\"${f}rc\""),
         ("f=; ./rig >> \"${f:-.bash}rc\"", "\"${f:-.bash}rc\""),
+        ("f=.; ./rig >> \"${f}bashrc\"", "\"${f}bashrc\""),
+        ("f='.'; ./rig >> \"${f}notes\"", "\"${f}notes\""),
+        ("f=.; g=bashrc; ./rig >> \"$f$g\"", "\"$f$g\""),
+        (
+            "for f in a .; do ./rig >> \"${f}bashrc\"; done",
+            "\"${f}bashrc\"",
+        ),
+        ("f=${g:-.}; ./rig >> \"${f}notes\"", "\"${f}notes\""),
     ] {
         assert_eq!(named_target(target, command), None, "{command}");
+    }
+    for (command, target) in [
+        ("f=.; ./rig > \"${f}/out.txt\"", "\"${f}/out.txt\""),
+        ("f=./; ./rig > \"${f}out.txt\"", "\"${f}out.txt\""),
+        ("f=a; ls .; ./rig > \"${f}_out.txt\"", "\"${f}_out.txt\""),
+        ("f=a; ./rig --root=. > \"${f}_out.txt\"", "\"${f}_out.txt\""),
+    ] {
+        assert!(named_target(target, command).is_some(), "{command}");
     }
     let command = "f=; ./rig > \"${f:-out.txt}\"";
     assert!(named_target("\"${f:-out.txt}\"", command).is_some());

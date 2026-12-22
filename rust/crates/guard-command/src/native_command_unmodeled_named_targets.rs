@@ -63,7 +63,7 @@ pub(super) fn named_target(target: &str, command: &str) -> Option<String> {
         || path.starts_with('-')
         || hidden
         || crate::pretool::sensitive_read_path_argument(&path)
-        || (computed && names_a_guarded_file(command, leads, finishes_a_name(&path)));
+        || (computed && names_a_guarded_file(command, leads, &path));
     (!refused).then_some(path)
 }
 
@@ -133,9 +133,10 @@ fn hidden_stem(word: &str) -> bool {
 /// A home path counts too when the variable `leads` the target, unless the
 /// path is a plain one a literal redirect could write. Each `${NAME}` is read
 /// as `$NAME` first, since the split at braces would part it from its path.
-/// What an expansion falls back to is read as well. With `finishes`, letters
-/// follow a variable in the target, so a hidden name may stand in two parts.
-fn names_a_guarded_file(command: &str, leads: bool, finishes: bool) -> bool {
+/// What an expansion falls back to is read as well. When letters follow a
+/// variable in the target `path`, a hidden name may stand in two parts.
+fn names_a_guarded_file(command: &str, leads: bool, path: &str) -> bool {
+    let finishes = finishes_a_name(path);
     static GUARDED: OnceLock<Regex> = OnceLock::new();
     let guarded = GUARDED.get_or_init(|| {
         Regex::new(
@@ -144,6 +145,10 @@ fn names_a_guarded_file(command: &str, leads: bool, finishes: bool) -> bool {
         .expect("guarded file names")
     });
     let plain = super::super::expansion::as_bare_parameters(command);
+    // A lone `.` is mostly a folder a program is given, so it counts only as a
+    // value, or when it would start one of the names above.
+    let dotted =
+        finishes && (sets_a_dot(command) || guarded.is_match(&path.replace(STAND_IN, ".")));
     let guarded_word = std::iter::once(plain.as_str())
         .chain(fallbacks(command))
         .flat_map(|text| text.split(|c: char| c.is_whitespace() || "'\"`(){}[],;|&<>=".contains(c)))
@@ -154,10 +159,22 @@ fn names_a_guarded_file(command: &str, leads: bool, finishes: bool) -> bool {
                 .any(|prefix| word.split('/').next() == Some(prefix));
             guarded.is_match(word)
                 || (finishes && hidden_stem(word))
+                || (dotted && word == ".")
                 || (word.contains(['/', '.']) && crate::pretool::sensitive_read_path_argument(word))
                 || (leads && home && !plain_home_word(word))
         });
     guarded_word
+}
+
+/// Whether a variable is given a lone `.`, by an assignment, a loop's list or
+/// what an expansion falls back to.
+fn sets_a_dot(command: &str) -> bool {
+    static DOT: OnceLock<Regex> = OnceLock::new();
+    let dot = DOT.get_or_init(|| {
+        Regex::new(r#"(?:(?:^|[\s;&|(])\w+\+?=\(?|\$\{\w+:?[-+?=]|\bin\s(?:[^;\n]*\s)?)["']*\.["']*(?:[\s;&|)}]|$)"#)
+            .expect("a lone dot")
+    });
+    dot.is_match(command)
 }
 
 /// Whether letters of the target follow what a variable is read as.

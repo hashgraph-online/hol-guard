@@ -14,6 +14,16 @@ use crate::shell_structure::extract_heredocs;
 const LEADS: &[&str] = &["do", "then", "else", "elif", "if", "while", "until", "!"];
 /// Builtins whose operands are assignments.
 const DECLARATORS: &[&str] = &["export", "local", "declare", "readonly", "typeset"];
+/// Builtins that give a name they are handed a value the text does not show.
+const FILLERS: &[&str] = &[
+    "read",
+    "mapfile",
+    "readarray",
+    "getopts",
+    "printf",
+    "unset",
+    "vared",
+];
 /// How many `if`s inside each other are read for a name each branch sets.
 const MAX_BRANCH_DEPTH: usize = 4;
 
@@ -23,7 +33,7 @@ fn name_char(c: char) -> bool {
 
 /// Whether every use of `name` in `command` follows a statement that sets it.
 /// With `shown_only`, a `read` does not count, since the text shows nothing of
-/// the value.
+/// the value, and neither does what an earlier statement set before it.
 pub(super) fn sets_before_use(command: &str, name: &str, shown_only: bool) -> bool {
     let raw: Vec<char> = command.chars().collect();
     let shown = without_text(command, &raw, false);
@@ -39,7 +49,38 @@ pub(super) fn sets_before_use(command: &str, name: &str, shown_only: bool) -> bo
                 _ => spells(&expanded, at + 1, name),
             }
     });
-    used.is_some_and(|used| sets_within(&shown, 0..used, name, shown_only, 0))
+    let from = if shown_only {
+        last_filled(&shown, &raw, name)
+    } else {
+        0
+    };
+    used.is_some_and(|used| from <= used && sets_within(&shown, from..used, name, shown_only, 0))
+}
+
+/// Where the last statement that fills `name` from outside the text ends, or
+/// zero. One after the use counts too: in a loop it runs before the next use.
+fn last_filled(shown: &[char], raw: &[char], name: &str) -> usize {
+    let mut from = 0;
+    let mut last = 0;
+    for at in 0..=shown.len() {
+        if shown.get(at).is_some_and(|c| !";&|\n(){}".contains(*c)) {
+            continue;
+        }
+        let text: String = shown[from..at].iter().collect();
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let fills = words
+            .iter()
+            .any(|word| FILLERS.contains(word) && (*word != "printf" || words.contains(&"-v")))
+            && (from..at).any(|index| {
+                spells(raw, index, name)
+                    && (index == 0 || !(name_char(raw[index - 1]) || "${".contains(raw[index - 1])))
+            });
+        if fills {
+            last = at;
+        }
+        from = at + 1;
+    }
+    last
 }
 
 /// Whether `name` stands at `at` as a whole word's start.
@@ -160,7 +201,15 @@ fn binds(
     let after = if assigned {
         if before.ends_with(char::is_whitespace) || before[statement..].is_empty() {
             if words.first().is_some_and(|word| DECLARATORS.contains(word)) {
-                words.remove(0);
+                let builtin = words.remove(0);
+                // `declare -p f=a` prints, and `-f` is about functions.
+                let printing = matches!(builtin, "declare" | "typeset" | "local");
+                if words.iter().any(|word| {
+                    word.starts_with('-')
+                        && (word.contains(['f', 'F']) || (printing && word.contains('p')))
+                }) {
+                    return None;
+                }
             }
         } else {
             return None;
@@ -316,5 +365,6 @@ fn reaches(shown: &[char], between: Range<usize>, skippable: bool) -> Option<Vec
         }
         leads = matches!(word.as_str(), ";" | "(" | "{") || LEADS.contains(&word.as_str());
     }
-    Some(others)
+    // A use inside a later branch runs only when this one did not.
+    branch.is_none().then_some(others)
 }
