@@ -2,8 +2,12 @@
 use super::rules::{executable_name, guard_control_floor};
 use crate::canonical_command::CanonicalCommand;
 use crate::command_launcher_floors::{launcher_child_commands, shlex_split, MAX_LAUNCHER_CHILDREN};
+use crate::critical_floor_context::parse_floor_command;
 use crate::effect_decision::GuardAction;
 use crate::CommandSegmentV1;
+
+/// Words after a shell that are searched for its `-c`.
+const MAX_SHELL_OPTIONS: usize = 8;
 
 /// Reason code for a Guard control command the critical floors classify as a
 /// block, so the native pre-tool path can refuse it exactly like the composite
@@ -58,9 +62,27 @@ pub(crate) fn guard_control_block_in_command(command: &CanonicalCommand) -> bool
 }
 
 /// Launcher form of [`guard_control_block_in_command`] for commands the native
-/// parser leaves unmodeled (`xargs`, `parallel`, `find -exec`): scans the raw
-/// tokens for each launcher and checks the commands it would run.
+/// parser leaves unmodeled (`xargs`, `parallel`, `find -exec`, and a shell
+/// handed its script): scans the raw tokens for each launcher and checks the
+/// commands it would run.
 pub(crate) fn guard_control_block_in_launcher_text(text: &str) -> bool {
+    launcher_text_blocks(text, 0)
+}
+
+/// The script a shell launch spells: the first operand after an option word
+/// that holds `c`, as in `bash -c`, `sh -ec` and `bash -o pipefail -lc`.
+fn spelled_script(options: &[String]) -> Option<&str> {
+    let at = options
+        .iter()
+        .take(MAX_SHELL_OPTIONS)
+        .position(|word| word.starts_with('-') && !word.starts_with("--") && word.contains('c'))?;
+    options[at + 1..]
+        .iter()
+        .find(|word| !word.starts_with(['-', '+']))
+        .map(String::as_str)
+}
+
+fn launcher_text_blocks(text: &str, depth: usize) -> bool {
     let Ok(tokens) = shlex_split(text) else {
         return false;
     };
@@ -72,6 +94,15 @@ pub(crate) fn guard_control_block_in_launcher_text(text: &str) -> bool {
             .next()
             .unwrap_or("")
             .to_lowercase();
+        if depth < 3 && matches!(name.as_str(), "sh" | "bash" | "dash" | "zsh" | "ksh") {
+            let blocks = spelled_script(&tokens[index + 1..]).is_some_and(|script| {
+                guard_control_block_in_command(&parse_floor_command(script, None, None))
+                    || launcher_text_blocks(script, depth + 1)
+            });
+            if blocks {
+                return true;
+            }
+        }
         if !matches!(name.as_str(), "xargs" | "parallel" | "find") {
             continue;
         }

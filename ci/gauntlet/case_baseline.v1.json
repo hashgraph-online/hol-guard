@@ -8237,6 +8237,10 @@
    }
   },
   "approval_retry.json": {
+   "approved-retry-inline-shell-behind-a-launcher": {
+    "expectation": "allow",
+    "sha256": "b33239873487cae3c9cc0a219d458d220ee7ec2140533a6b39ba3cce10ee4602"
+   },
    "approved-retry-loop-from-the-directory-it-enters": {
     "expectation": "allow",
     "sha256": "e28d43a0ad11a1f8b090d2b0eeee1569296f92196b3a8846a9b726337e86c296"

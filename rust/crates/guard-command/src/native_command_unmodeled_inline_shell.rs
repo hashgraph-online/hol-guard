@@ -55,6 +55,11 @@ impl CompiledNativeCommandControls {
         if command.path_overridden || command.dialect != "posix" {
             return None;
         }
+        // A script can put a program's name together from pieces, so while the
+        // user has any extension turned off its block stands.
+        if (0..self.active_extensions.len()).any(|index| self.disabled_by_the_user(index)) {
+            return None;
+        }
         let split = split_launches(&command.normalized_text)?;
         let listed = commands(&split.outer)?;
         // The scripts run where the list moved to, the text around them is
@@ -64,14 +69,20 @@ impl CompiledNativeCommandControls {
             cwd: entered.as_deref().or(context.cwd),
             ..context
         };
+        let request = |text: &str| crate::CommandModelRequestV1 {
+            command: text.to_owned(),
+            dialect: command.dialect.clone(),
+            transport: command.transport.clone(),
+            extraction_provenance: command.extraction_provenance.clone(),
+        };
+        // A script Guard stops outright when it stands alone keeps its block.
+        if split.scripts.iter().any(|script| {
+            crate::pretool::is_stopped_outright(&request(script), inside, deadline, environment)
+        }) {
+            return None;
+        }
         let observe = |text: &str, context| {
-            let model = crate::parse_command(&crate::CommandModelRequestV1 {
-                command: text.to_owned(),
-                dialect: command.dialect.clone(),
-                transport: command.transport.clone(),
-                extraction_provenance: command.extraction_provenance.clone(),
-            })
-            .ok()?;
+            let model = crate::parse_command(&request(text)).ok()?;
             self.observe_command(&model, deadline, context, environment)
                 .ok()
         };
@@ -123,7 +134,10 @@ fn split_launches(text: &str) -> Option<SplitLaunches> {
     // A script file one part starts may be a file another part just wrote,
     // which the scan of either one alone reads as it was before.
     let starts_a_file = |text: &str| prefix::interpreter_launch_reads_a_file(text, false);
-    let files = scripts.iter().filter(|script| starts_a_file(script)).count();
+    let files = scripts
+        .iter()
+        .filter(|script| starts_a_file(script))
+        .count();
     let outside = listed.iter().any(|command| starts_a_file(command));
     let inert = !outer.contains('>')
         && listed.iter().all(|command| {
@@ -185,7 +199,8 @@ fn changes_a_later_shell(command: &str) -> bool {
     };
     let unsettled = words.iter().any(|word| {
         word.split_once('=').is_some_and(|(name, _)| {
-            sets_a_variable(word) && !crate::command_compatibility::environment::ordinary_setting_name(name)
+            sets_a_variable(word)
+                && !crate::command_compatibility::environment::ordinary_setting_name(name)
         }) || word.contains("+=")
     });
     unsettled
