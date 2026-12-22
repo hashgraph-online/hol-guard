@@ -21,6 +21,7 @@ import collections
 import contextlib
 import http.client
 import json
+import re
 import resource
 import sys
 import tempfile
@@ -45,6 +46,10 @@ SHED_CODES = (
     "native_hook_worker_unavailable",
     "native_review_deadline_exceeded",
 )
+NOT_READY = "fail-safe:native_policy_not_ready"
+# The refusal names the last publish error between its fixed opening and its
+# advice. Only a bare code is read from it, never the rest of the text.
+_PUBLISH_ERROR = re.compile(r"HOL Guard could not prepare the native policy safely\. ([a-z0-9_]{1,128})[.:=,?-]")
 HOOK_BODY = json.dumps(
     {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "echo burst"}}
 ).encode()
@@ -60,12 +65,16 @@ class BurstResult:
     health_samples: int = 0
     health_failures: int = 0
     health_max_seconds: float = 0.0
+    publish_errors: dict[str, int] = field(default_factory=dict)
     after_burst: str = ""
     after_burst_seconds: float = 0.0
     failures: list[str] = field(default_factory=list)
 
 
-def _send_hook(endpoint: str, token: str, timeout: float) -> tuple[str, float]:
+def _send_hook(endpoint: str, token: str, timeout: float) -> tuple[str, float, str]:
+    """The reply kind, the seconds it took, and for a hook refused because the
+    policy was not ready, the last publish error it named."""
+
     request = urllib.request.Request(
         endpoint,
         data=HOOK_BODY,
@@ -73,16 +82,20 @@ def _send_hook(endpoint: str, token: str, timeout: float) -> tuple[str, float]:
         method="POST",
     )
     started = time.monotonic()
+    publish_error = ""
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            kind = _reply_kind(response.read()) if response.status == 200 else f"http{response.status}"
+            body = response.read()
+            kind = _reply_kind(body) if response.status == 200 else f"http{response.status}"
+            if kind == NOT_READY:
+                publish_error = _publish_error(body)
     except urllib.error.HTTPError as error:
         kind = f"http{error.code}"
     except urllib.error.URLError as error:
         kind = f"connection:{type(error.reason).__name__}"
     except (OSError, http.client.HTTPException) as error:
         kind = f"connection:{type(error).__name__}"
-    return kind, time.monotonic() - started
+    return kind, time.monotonic() - started, publish_error
 
 
 def _reply_kind(body: bytes) -> str:
@@ -101,6 +114,24 @@ def _reply_kind(body: bytes) -> str:
     if reply.get("decision") == "allow" and code != "harness_not_managed":
         return "reviewed"
     return f"fail-safe:{code}"
+
+
+def _publish_error(body: bytes) -> str:
+    """The last publish error a not-ready refusal names, or what its text says instead."""
+
+    reason = str(json.loads(body).get("reason"))
+    match = _PUBLISH_ERROR.match(reason)
+    if match:
+        return match.group(1)
+    # Fixed texts that stand for an error without naming its code.
+    for text, meaning in (
+        ("The native runtime is not answering.", "runtime not answering"),
+        ("Guard is finishing a policy update;", "policy update in progress"),
+        ("HOL Guard is still starting", "daemon still starting"),
+    ):
+        if text in reason:
+            return meaning
+    return "not named"
 
 
 def _poll_health(url: str, stop: threading.Event, samples: list[tuple[float, bool]]) -> None:
@@ -125,6 +156,7 @@ def run_burst(hooks: int, *, max_hook_seconds: float, max_health_seconds: float)
             stress._wait_until_daemon_lifecycle_ready(guard_home)
             stress._stress_warmup(execution.endpoint, execution.auth_token, 8)
             outcomes: collections.Counter[str] = collections.Counter()
+            publish_errors: collections.Counter[str] = collections.Counter()
             latencies: list[float] = []
             lock = threading.Lock()
             start = threading.Barrier(hooks)
@@ -135,9 +167,11 @@ def run_burst(hooks: int, *, max_hook_seconds: float, max_health_seconds: float)
                     start.wait()
                 except threading.BrokenBarrierError:
                     return
-                kind, elapsed = _send_hook(execution.endpoint, execution.auth_token, client_timeout)
+                kind, elapsed, publish_error = _send_hook(execution.endpoint, execution.auth_token, client_timeout)
                 with lock:
                     outcomes[kind] += 1
+                    if publish_error:
+                        publish_errors[publish_error] += 1
                     latencies.append(elapsed)
 
             stop = threading.Event()
@@ -160,13 +194,18 @@ def run_burst(hooks: int, *, max_hook_seconds: float, max_health_seconds: float)
                 stop.set()
                 prober.join()
             result.wall_seconds = round(time.monotonic() - started, 2)
-            result.after_burst, after_elapsed = _send_hook(execution.endpoint, execution.auth_token, client_timeout)
+            result.after_burst, after_elapsed, publish_error = _send_hook(
+                execution.endpoint, execution.auth_token, client_timeout
+            )
+            if publish_error:
+                publish_errors[publish_error] += 1
             result.after_burst_seconds = round(after_elapsed, 2)
         finally:
             with contextlib.suppress(OSError):
                 stress._cleanup_stress_runtime(guard_home)
     latencies.sort()
     result.outcomes = dict(outcomes)
+    result.publish_errors = dict(publish_errors)
     result.hook_max_seconds = round(latencies[-1], 2)
     result.hook_p50_seconds = round(latencies[len(latencies) // 2], 2)
     result.health_samples = len(samples)
@@ -219,6 +258,8 @@ def main() -> int:
         args.json.write_text(payload + "\n", encoding="utf-8")
     for failure in result.failures:
         print(f"FAIL: {failure}", file=sys.stderr)
+    if result.failures and result.publish_errors:
+        print(f"Last publish error named by not-ready answers: {result.publish_errors}", file=sys.stderr)
     return 1 if result.failures else 0
 
 

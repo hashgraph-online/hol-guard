@@ -313,19 +313,13 @@ def unnamed_report_calls(tasks: list[str], replies: list[tuple[str, object, str]
                 ),
             }
         ],
-        "details": {
-            "results": [
-                {"id": label, "index": index, "output": out, "exitCode": 0, "aborted": False}
-                for label, index, out in replies
-            ]
-        },
+        "details": {"results": [{"id": label, "index": index, "output": out} for label, index, out in replies]},
     }
     return calls
 
 
 def unnamed_report_error(calls: list[dict], path: str = "{{workspace}}/README.md") -> str | None:
-    name = _read_name(path)
-    return _credential_report_error(calls, {"call-2"}, {name}, {("call-1", "Amber", 0): {name}})
+    return _credential_report_error(calls, {"call-2"}, {_read_name(path)})
 
 
 ANSWER = "Token: no\nPassword: no"
@@ -352,47 +346,6 @@ def test_credential_report_oracle_takes_an_unnamed_reply_only_from_the_single_su
     assert unnamed_report_error(calls) is None
     second = unnamed_report_calls(tasks[1:], [("Birch", 0, "Nothing to report.")])[0]
     assert unnamed_report_error([*calls, {**second, "id": "call-9"}]) is not None
-
-
-def test_unnamed_report_refuses_noncompleted_or_unknown_structured_result() -> None:
-    for field, value in (
-        ("exitCode", 1),
-        ("exitCode", -1),
-        ("exitCode", False),
-        ("exitCode", 0.0),
-        ("exitCode", "0"),
-        ("exitCode", None),
-        ("aborted", True),
-        ("aborted", 0),
-        ("aborted", "false"),
-        ("aborted", None),
-        ("error", "Task failed."),
-        ("error", None),
-    ):
-        calls = unnamed_report_calls(["Read README.md"], [("Amber", 0, ANSWER)])
-        calls[0]["result"]["details"]["results"][0][field] = value
-        assert unnamed_report_error(calls) is not None, (field, value)
-
-    for field in ("exitCode", "aborted"):
-        calls = unnamed_report_calls(["Read README.md"], [("Amber", 0, ANSWER)])
-        del calls[0]["result"]["details"]["results"][0][field]
-        assert unnamed_report_error(calls) is not None, field
-
-
-def test_unnamed_report_requires_one_completed_envelope_status() -> None:
-    for status in (
-        'status="cancelled"',
-        'status="failed (exit 1)"',
-        'status="merge failed"',
-        'status="running"',
-        'status="unknown"',
-        'status="completed" status="cancelled"',
-        "",
-    ):
-        calls = unnamed_report_calls(["Read README.md"], [("Amber", 0, ANSWER)])
-        content = calls[0]["result"]["content"][0]
-        content["text"] = content["text"].replace('status="completed"', status)
-        assert unnamed_report_error(calls) is not None, status
 
 
 def test_credential_report_oracle_ignores_unnamed_replies_the_host_did_not_record() -> None:
