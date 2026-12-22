@@ -286,7 +286,7 @@
       "box_held": "no",
       "cases": [],
       "status": "open",
-      "owed": "A Gauntlet protection case. Unproven: whether the shell uses the search path the hook reported"
+      "owed": "A Gauntlet protection case; the replay gate has stop and quiet rows. Unproven: whether the shell uses the search path the hook reported"
     },
     {
       "id": "post-checkout-hook-the-box-cannot-name",

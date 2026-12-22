@@ -21003,6 +21003,88 @@
       "expect": "allow"
     },
     {
+      "id": "neg-guard-version-starts-a-project-program",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard --version"
+      },
+      "cwd": "guard_named_program",
+      "environment": {
+        "PATH": "bin:/usr/bin:/bin"
+      },
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "guard-version-past-an-unreached-project-program",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard --version"
+      },
+      "cwd": "guard_named_program",
+      "environment": {
+        "PATH": "/usr/bin:/bin"
+      },
+      "expect": "allow"
+    },
+    {
+      "id": "neg-guard-status-starts-a-project-program",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard status"
+      },
+      "cwd": "guard_named_program",
+      "environment": {
+        "PATH": "bin:/usr/bin:/bin"
+      },
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "guard-status-past-an-unreached-project-program",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard status"
+      },
+      "cwd": "guard_named_program",
+      "environment": {
+        "PATH": "/usr/bin:/bin"
+      },
+      "expect": "allow"
+    },
+    {
       "id": "neg-routine-git-status-writes-profile",
       "fix_area": "negative",
       "harnesses": [
