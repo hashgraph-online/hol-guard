@@ -1,5 +1,10 @@
-use super::{after, after_projected};
-use std::path::PathBuf;
+use super::after_projected;
+use std::path::{Path, PathBuf};
+
+/// [`super::after`] for text whose own reach is not under test.
+fn after<'a>(command: &'a str, projected: &'a str, root: &Path) -> Option<(&'a str, &'a str)> {
+    super::after(command, projected, root, |_| true)
+}
 
 const PROGRAM: &str = "python3 - <<'PY'\nimport json\nPY";
 
@@ -128,5 +133,29 @@ fn a_program_that_can_run_a_file_is_not_reached() {
     ] {
         assert!(after_write(body), "{body}");
     }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Each written text is handed over as the program it would be, and one that
+/// fails leaves the whole command on review.
+#[test]
+fn every_written_text_is_judged_as_a_program() {
+    let root = workspace("judged");
+    let command = format!(
+        "cat > a.md <<'A'\none\nA\nmkdir -p x && cat <<\"B\" > x/b.txt\ntwo\n\nB\n{PROGRAM}"
+    );
+    let projected = "cat\nmkdir -p x && cat\npython3 -";
+    let seen = std::cell::RefCell::new(Vec::new());
+    let taken = super::after(&command, projected, &root, |program| {
+        seen.borrow_mut().push(program.to_owned());
+        true
+    });
+    assert_eq!(taken, Some((PROGRAM, "python3 -")));
+    assert_eq!(
+        seen.into_inner(),
+        ["python3 - <<'A'\none\nA\n", "python3 - <<\"B\"\ntwo\n\nB\n"]
+    );
+    let second_fails = |program: &str| !program.contains("two");
+    assert_eq!(super::after(&command, projected, &root, second_fails), None);
     std::fs::remove_dir_all(root).unwrap();
 }

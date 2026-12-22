@@ -97,18 +97,39 @@ pub(in crate::pretool) fn text_reaches_host_only_by_computed_import_or_library_t
     })
 }
 
+/// Whether `command` is Python fed on standard input that reaches nothing
+/// past the workspace, itself or through a local module it imports. A command
+/// that cannot be read as such a program does not pass.
+pub(in crate::pretool) fn stays_in_workspace(
+    command: &str,
+    context: crate::pretool::PathContext<'_>,
+) -> bool {
+    findings(command, context)
+        .is_some_and(|found| !found.is_empty() && found.iter().all(|found| !found.host_reach))
+}
+
 fn assessed(
     command: &str,
     context: crate::pretool::PathContext<'_>,
     needs: impl Fn(&super::Findings) -> bool,
 ) -> bool {
+    findings(command, context).is_some_and(|found| found.iter().any(needs))
+}
+
+/// What each program `command` launches does, or `None` when the command
+/// cannot be parsed.
+fn findings(
+    command: &str,
+    context: crate::pretool::PathContext<'_>,
+) -> Option<Vec<super::Findings>> {
     crate::parse_command(&crate::CommandModelRequestV1 {
         command: command.to_owned(),
         dialect: "posix".to_owned(),
         transport: "shell_string".to_owned(),
         extraction_provenance: "guard-shell".to_owned(),
     })
-    .is_ok_and(|model| super::assess(&model, context).iter().any(needs))
+    .ok()
+    .map(|model| super::assess(&model, context))
 }
 
 /// Whether a shell script's `text` names none of `network_clients` anywhere

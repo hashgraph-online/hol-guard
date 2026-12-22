@@ -18,10 +18,14 @@
 //! them. The program could write the same file itself, and the whole command
 //! still runs in the workspace sandbox.
 //!
-//! An import is not the only way to run a file: a source loader, `runpy`, a
-//! pickle or a second interpreter takes any name, and the text just written
-//! was never read as code. A command that names one of those after the writes
-//! keeps its review.
+//! An import is not the only way to run a file: `timeit`, `runpy` and many
+//! others run text under any name. So the written text is held to what the
+//! program's own text is held to: read as Python, it may not reach past the
+//! workspace, itself or through a module it imports. Running it then does
+//! nothing the program could not do in its own words. A pickle or a second
+//! interpreter gives the text another meaning than Python's, so a command
+//! that names one of those, or a source loader, after the writes keeps its
+//! review whatever the text says.
 
 use crate::pretool::script_content::linked_modules::DATA;
 use regex::Regex;
@@ -55,12 +59,14 @@ pub(super) fn after_projected(projected: &str) -> Option<&str> {
 }
 
 /// The raw and projected text after the leading data writes of `command`, when
-/// every write [`after_projected`] skips is one, seen from `root`, and nothing
-/// after them names a way to run a file as code.
+/// every write [`after_projected`] skips is one, seen from `root`, nothing
+/// after them names a way to run a file as code, and `harmless` holds for each
+/// written text, given as the command that would run it as Python.
 pub(super) fn after<'a>(
     command: &'a str,
     projected: &'a str,
     root: &Path,
+    harmless: impl Fn(&str) -> bool,
 ) -> Option<(&'a str, &'a str)> {
     let end = after_projected(projected)?;
     let (mut raw, mut shown) = (command.trim_start(), projected);
@@ -70,11 +76,11 @@ pub(super) fn after<'a>(
         if directory != projected_directory || !directory.is_none_or(|name| unlinked(root, name)) {
             return None;
         }
-        let (target, rest) = data_write(written)?;
-        if !unlinked(root, target) {
+        let write = data_write(written)?;
+        if !unlinked(root, write.target) || !harmless(&write.as_program()) {
             return None;
         }
-        raw = rest;
+        raw = write.rest;
         shown = projected_write.strip_prefix("cat\n")?;
     }
     (!RUNS_A_FILE.is_match(raw)).then_some((raw, shown))
@@ -88,9 +94,27 @@ fn without_mkdir(text: &str) -> (&str, Option<&str>) {
         .map_or((text, None), |(directory, rest)| (rest, Some(directory)))
 }
 
-/// The target of the `cat > FILE <<'EOF'` that starts `text`, in either order
-/// of the two redirects, and the text after its delimiter line.
-fn data_write(text: &str) -> Option<(&str, &str)> {
+/// One `cat > FILE <<'EOF'` and what follows it.
+struct DataWrite<'a> {
+    target: &'a str,
+    /// The heredoc operator with its quoted delimiter.
+    heredoc: &'a str,
+    /// The written text through its delimiter line.
+    text: &'a str,
+    /// The command after the delimiter line.
+    rest: &'a str,
+}
+
+impl DataWrite<'_> {
+    /// The command that would run the written text as Python.
+    fn as_program(&self) -> String {
+        format!("python3 - {}\n{}", self.heredoc, self.text)
+    }
+}
+
+/// The `cat > FILE <<'EOF'` that starts `text`, in either order of the two
+/// redirects.
+fn data_write(text: &str) -> Option<DataWrite<'_>> {
     let (line, body) = text.split_once('\n')?;
     let words: Vec<&str> = line.split_whitespace().collect();
     let (target, heredoc) = match words.as_slice() {
@@ -113,7 +137,12 @@ fn data_write(text: &str) -> Option<(&str, &str)> {
     for row in body.split_inclusive('\n') {
         offset += row.len();
         if row.strip_suffix('\n') == Some(delimiter) {
-            return Some((target, &body[offset..]));
+            return Some(DataWrite {
+                target,
+                heredoc,
+                text: &body[..offset],
+                rest: &body[offset..],
+            });
         }
     }
     None
