@@ -3,6 +3,35 @@ use serde_json::{json, Value};
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
+/// What the writable pytest box denies in a workspace that holds no
+/// repository, written out apart from the code that composes it.
+fn project_git_denials(root: &str) -> String {
+    let fold = |text: &str| -> String {
+        text.chars()
+            .map(|c| match c {
+                c if c.is_ascii_alphabetic() => {
+                    format!("[{}{}]", c.to_ascii_lowercase(), c.to_ascii_uppercase())
+                }
+                '.' => "[.]".to_owned(),
+                c => c.to_string(),
+            })
+            .collect()
+    };
+    let entries: Vec<String> = super::git_folders::entries()
+        .unwrap()
+        .into_iter()
+        .map(fold)
+        .collect();
+    let (project, git) = (fold(&format!("{root}/project")), fold(".git"));
+    format!(
+        "(deny file-write* (literal \"{root}/project\"))\n\
+         (deny file-write* (regex \"^{project}/(.*/)?{git}(/({})(/.*)?)?$\"))\n\
+         (deny file-write-create (require-all (vnode-type SYMLINK) \
+         (regex \"^{project}/(.*/)?{git}/\")))",
+        entries.join("|")
+    )
+}
+
 fn expand(value: &Value, root: &str) -> Value {
     match value {
         Value::String(text) => {
@@ -20,6 +49,7 @@ fn expand(value: &Value, root: &str) -> Value {
                 .join(" ");
             json!(text
                 .replace("$FIXTURE_ANCESTORS", &ancestors)
+                .replace("$PROJECT_GIT_DENIALS", &project_git_denials(root))
                 .replace("$ROOT", root))
         }
         Value::Array(items) => json!(items.iter().map(|v| expand(v, root)).collect::<Vec<_>>()),
