@@ -12,10 +12,10 @@ from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard import native_mcp_proxy_decision
-from codex_plugin_scanner.guard.native_mcp_proxy_decision import (
+from codex_plugin_scanner.guard.native_mcp_proxy_decision import NativeMcpProxyDecisionError
+from tests import legacy_mcp_proxy_decision_driver as native_mcp_proxy_decision
+from tests.legacy_mcp_proxy_decision_driver import (
     MCP_PROXY_INLINE_APPROVAL_REPLY_FEATURE,
-    NativeMcpProxyDecisionError,
     native_inline_approval_reply,
 )
 
