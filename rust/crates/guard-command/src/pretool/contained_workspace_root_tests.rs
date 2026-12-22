@@ -178,7 +178,10 @@ fn an_unlisted_node_keeps_the_decision_it_would_have_had_without_a_box() {
     assert_eq!(held.minimum_action, "review", "{}", held.reason_code);
     // The sandbox, when the user's harness has it on.
     let command = "rg --no-ignore kept; node tool.js";
-    let entered = decide(command, &ws, home, &listed, &["claude-code"]);
+    // The box grants a tool directory only below folders no one else writes.
+    let own = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let own_listed = path_with(own.path(), ".nvm/versions/node/v20.0.0/bin", "node");
+    let entered = decide(command, &ws, own.path(), &own_listed, &["claude-code"]);
     assert_eq!(entered.reason_code, CONTAINED);
     let off = decide(command, &ws, home, &unlisted, &[]);
     let on = decide(command, &ws, home, &unlisted, &["claude-code"]);

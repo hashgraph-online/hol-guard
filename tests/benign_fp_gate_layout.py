@@ -202,6 +202,7 @@ class BenignFixture:
             "ci_checkout": self.home / "ci-checkout",
             "home_project": self.home / "project",
             "home_project_hooked": self.home / "project-hooked",
+            "home_project_hooked_own": self.home / "project-hooked-own",
             # Its `core.hooksPath` names a folder inside the checkout.
             "portal_web": self.org / "portal-web",
             "home_sibling": self.home / "other-project",

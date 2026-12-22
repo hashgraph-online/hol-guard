@@ -67,7 +67,8 @@ pub(super) fn reaches_outside(model: &CanonicalCommandV1, place: &Place<'_>) -> 
             ..segment.clone()
         });
         let segment = spelled.as_ref().unwrap_or(segment);
-        any_link_leaves(segment.arguments.iter(), place, scratch)
+        spread(&segment.text).any(|name| output_leaves(&name, place))
+            || any_link_leaves(segment.arguments.iter(), place, scratch)
             || segment.executable.is_some()
                 && reach::reaches_outside(
                     segment,
@@ -104,6 +105,20 @@ fn output_leaves(output: &str, place: &Place<'_>) -> bool {
                 || any_link_leaves(std::iter::once(&word), place, None))
 }
 
+/// The names a `{one,two}` outside quotes in `text` stands for, each with what
+/// comes ahead of the brace.
+fn spread(text: &str) -> impl Iterator<Item = String> + '_ {
+    let words = text.split_whitespace().filter_map(|word| {
+        let (ahead, inside) = word.split_once('{')?;
+        let plain = !word.contains(['\'', '"', '$', '`', '\\']) && inside.contains(',');
+        plain.then_some((ahead, inside))
+    });
+    words.flat_map(|(ahead, inside)| {
+        let names = inside.split(['{', ',', '}']);
+        names.map(move |name| format!("{ahead}{name}"))
+    })
+}
+
 /// Whether a name under the private folder or the devices walks back out.
 fn climbs_out(model: &CanonicalCommandV1) -> bool {
     let targets = overwritten(&model.normalized_text);
@@ -134,7 +149,15 @@ fn any_link_leaves<'a>(
     };
     let workspace = place.workspace;
     words
-        .map(|word| unquoted(word))
+        // `--file=link` and `of=link` name what stands behind the sign.
+        .flat_map(|word| {
+            [
+                Some(word.as_str()),
+                word.split_once('=').map(|(_, value)| value),
+            ]
+        })
+        .flatten()
+        .map(unquoted)
         .filter(|word| !word.is_empty() && !word.starts_with(['-', '~']))
         .any(|word| {
             if word.starts_with('/') {
@@ -186,6 +209,9 @@ pub(super) fn collect_redirect_losses(
 pub(super) fn overwritten(text: &str) -> Vec<String> {
     let characters: Vec<char> = text.chars().collect();
     let (mut single, mut double, mut at) = (false, false, 0);
+    // A substitution is a command of its own, also inside double quotes: what
+    // it goes back to when it ends, and how many brackets are open in it.
+    let mut outer: Vec<(bool, Option<usize>)> = Vec::new();
     let mut targets = Vec::new();
     while let Some(&current) = characters.get(at) {
         at += 1;
@@ -193,6 +219,30 @@ pub(super) fn overwritten(text: &str) -> Vec<String> {
             '\\' if !single => at += 1,
             '\'' if !double => single = !single,
             '"' if !single => double = !double,
+            '$' if !single && characters.get(at) == Some(&'(') => {
+                at += 1;
+                outer.push((std::mem::take(&mut double), Some(0)));
+            }
+            '`' if !single => match outer.last() {
+                Some((before, None)) => {
+                    double = *before;
+                    outer.pop();
+                }
+                _ => outer.push((std::mem::take(&mut double), None)),
+            },
+            '(' | ')' if !single && !double => {
+                let Some((before, Some(open))) = outer.last_mut() else {
+                    continue;
+                };
+                if current == '(' {
+                    *open += 1;
+                } else if *open > 0 {
+                    *open -= 1;
+                } else {
+                    double = *before;
+                    outer.pop();
+                }
+            }
             '>' if !single && !double => {
                 match characters.get(at) {
                     Some('>') => {
@@ -223,7 +273,7 @@ pub(super) fn overwritten(text: &str) -> Vec<String> {
                         Some(open) if next == open => quote = None,
                         Some(_) => word.push(next),
                         None if matches!(next, '\'' | '"') => quote = Some(next),
-                        None if next.is_whitespace() || ";|&<>()".contains(next) => break,
+                        None if next.is_whitespace() || ";|&<>()`".contains(next) => break,
                         None => word.push(next),
                     }
                     at += 1;
@@ -263,7 +313,7 @@ pub(super) fn collect_losses(
         return held;
     }
     // An archive names its files only inside it.
-    losses.changes_more |= matches!(name, "bsdtar" | "cpio" | "tar" | "unzip");
+    losses.changes_more |= super::archives::archives(name);
     collect(lost, folders, losses)
 }
 

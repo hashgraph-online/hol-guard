@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 #[path = "workspace_contained_entry_harm_gap_tests.rs"]
 mod gaps;
+#[path = "workspace_contained_entry_harm_shape_tests.rs"]
+mod shapes;
 
 fn repository(name: &str) -> PathBuf {
     let ws = workspace(name, true);
@@ -37,6 +39,10 @@ fn repository(name: &str) -> PathBuf {
 /// The decision for a session whose home and folder exist, so that the rule
 /// reads inline programs as it does for a real call.
 fn decide(command: &str, ws: &Path, guard: &Path) -> PreToolResultV1 {
+    decide_for("omp", command, ws, guard)
+}
+
+fn decide_for(harness: &str, command: &str, ws: &Path, guard: &Path) -> PreToolResultV1 {
     let home = guard.join("user");
     std::fs::create_dir_all(&home).unwrap();
     let context = PathContext {
@@ -44,7 +50,7 @@ fn decide(command: &str, ws: &Path, guard: &Path) -> PreToolResultV1 {
         ..PathContext::for_session(home.to_str(), ws.to_str(), None)
     };
     crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
-        "omp",
+        harness,
         "PreToolUse",
         &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
         Some(&controls()),

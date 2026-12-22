@@ -13,7 +13,7 @@ pub(super) struct Options {
     pub(super) numeric: bool,
 }
 
-const NONE: Options = Options {
+pub(super) const NONE: Options = Options {
     flags: &[],
     values: &[],
     attached: &[],
@@ -24,6 +24,20 @@ const NONE: Options = Options {
 pub(super) fn wrapper(program: &str) -> Option<Options> {
     Some(match program {
         "builtin" | "nohup" => NONE,
+        // The applet comes first; what they list runs nothing.
+        "busybox" | "toybox" => Options {
+            flags: &["--help", "--list", "--list-full"],
+            ..NONE
+        },
+        "caffeinate" => Options {
+            flags: &["-d", "-i", "-m", "-s", "-u"],
+            values: &["-t", "-w"],
+            ..NONE
+        },
+        "chronic" => Options {
+            flags: &["-e", "-v"],
+            ..NONE
+        },
         "command" => Options {
             flags: &["-p", "-v", "-V"],
             ..NONE
@@ -31,6 +45,22 @@ pub(super) fn wrapper(program: &str) -> Option<Options> {
         "exec" => Options {
             flags: &["-c", "-l"],
             values: &["-a"],
+            ..NONE
+        },
+        "ionice" => Options {
+            flags: &["-t", "--ignore"],
+            values: &[
+                "-P",
+                "-c",
+                "-n",
+                "-p",
+                "-u",
+                "--class",
+                "--classdata",
+                "--pgid",
+                "--pid",
+                "--uid",
+            ],
             ..NONE
         },
         "nice" => Options {
@@ -44,6 +74,11 @@ pub(super) fn wrapper(program: &str) -> Option<Options> {
         },
         "stdbuf" => Options {
             values: &["-i", "-o", "-e", "--input", "--output", "--error"],
+            ..NONE
+        },
+        "taskpolicy" => Options {
+            flags: &["-B", "-a", "-b", "-s"],
+            values: &["-c", "-d", "-g", "-l", "-p", "-t"],
             ..NONE
         },
         "time" => Options {
@@ -63,6 +98,47 @@ pub(super) fn wrapper(program: &str) -> Option<Options> {
         "timeout" => Options {
             flags: &["-v", "--verbose", "--foreground", "--preserve-status"],
             values: &["-s", "-k", "--signal", "--kill-after"],
+            ..NONE
+        },
+        "unbuffer" => Options {
+            flags: &["-p"],
+            ..NONE
+        },
+        "xcrun" => Options {
+            flags: &[
+                "-f",
+                "-k",
+                "-l",
+                "-n",
+                "-r",
+                "-v",
+                "-find",
+                "-kill-cache",
+                "-log",
+                "-no-cache",
+                "-run",
+                "-show-sdk-build-version",
+                "-show-sdk-path",
+                "-show-sdk-platform-path",
+                "-show-sdk-platform-version",
+                "-show-sdk-version",
+                "-show-toolchain-path",
+                "-verbose",
+                "--find",
+                "--kill-cache",
+                "--log",
+                "--no-cache",
+                "--run",
+                "--show-sdk-build-version",
+                "--show-sdk-path",
+                "--show-sdk-platform-path",
+                "--show-sdk-platform-version",
+                "--show-sdk-version",
+                "--show-toolchain-path",
+                "--verbose",
+                "--version",
+            ],
+            values: &["-sdk", "-toolchain", "--sdk", "--toolchain"],
             ..NONE
         },
         _ => return None,
@@ -157,6 +233,14 @@ pub(super) fn operands(words: &[&str], spec: &Options) -> Option<usize> {
         }
         if !word.starts_with('-') || word.len() == 1 {
             return Some(at - 1);
+        }
+        // One dash and a whole name, as Apple's tools spell their options.
+        if spec.flags.contains(word) {
+            continue;
+        }
+        if spec.values.contains(word) {
+            at += 1;
+            continue;
         }
         if word.starts_with("--") {
             let (name, value) = match word.split_once('=') {

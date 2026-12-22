@@ -304,7 +304,7 @@
         "contained-entry-script-runs-nested-program-quiet"
       ],
       "status": "open",
-      "owed": "A macOS CI run of both cases. Two forms remain, for Git started by a script: a hook that is a link to an installed program outside the workspace, and a hook that shares one compiled program with a gating hook. The box still bounds what either does. In a boxed run that does not go through contained entry, a nested repository whose hooks Guard cannot read, or whose gating hook the box would skip, refuses the run at launch instead of keeping the review. Unmeasured"
+      "owed": "Two forms remain, for Git started by a script: a hook that is a link to an installed program outside the workspace, and a hook that shares one compiled program with a gating hook. The box still bounds what either does. In a boxed run that does not go through contained entry, a nested repository whose hooks Guard cannot read, or whose gating hook the box would skip, refuses the run at launch instead of keeping the review. Unmeasured"
     },
     {
       "id": "git-folder-not-named-dot-git-writable-in-the-box",
@@ -359,7 +359,7 @@
         "pytest-box-plain-new-repository-quiet"
       ],
       "status": "open",
-      "owed": "A passing run on macOS and Linux CI, and the time while the run is still going, when such a new repository is in place. In a workspace too large to search, a repository a test moves into a folder that was not searched is named after the run and not moved out"
+      "owed": "A passing run on Linux CI, and the time while the run is still going, when such a new repository is in place. In a workspace too large to search, a repository a test moves into a folder that was not searched is named after the run and not moved out"
     },
     {
       "id": "served-port-in-the-macos-box-is-not-limited-to-loopback",
@@ -372,6 +372,18 @@
       "cases": [],
       "status": "open",
       "owed": "A way to keep the server on loopback, or a review for a server that does not name a loopback address, and a Gauntlet protection case"
+    },
+    {
+      "id": "file-moved-aside-then-replaced-inside-one-script",
+      "kind": "boundary-hole",
+      "invariant": "S2",
+      "found_by": "review",
+      "summary": "One quoted shell script that moves a file aside and then moves another over the new name is boxed without a review, with the sandbox entry off and on, so the first file's text is lost.",
+      "fix": "none yet: the same steps written outside a quoted script keep Guard's review",
+      "box_held": "no",
+      "cases": [],
+      "status": "open",
+      "owed": "A review that follows a file through the moves of a quoted script, and a Gauntlet protection case"
     }
   ]
 }

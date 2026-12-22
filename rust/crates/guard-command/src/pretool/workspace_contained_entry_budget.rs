@@ -23,6 +23,29 @@ thread_local! {
     static LEFT: Cell<Option<Duration>> = const { Cell::new(None) };
     /// When the screens running now must stop. None outside the screens.
     static LIMIT: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// Whether the reading running now can only add a block.
+    static BLOCKS_ONLY: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A reading asked only whether it is blocked, ended when dropped.
+pub(in crate::pretool) struct BlockReading(bool);
+
+/// Read a command again only for a block. The screens choose between a review
+/// and the sandbox, which such a reading does not use, so they are left out.
+#[must_use]
+pub(in crate::pretool) fn read_for_block() -> BlockReading {
+    BlockReading(BLOCKS_ONLY.with(|blocks| blocks.replace(true)))
+}
+
+/// Whether the screens have an answer to give the reading running now.
+pub(in crate::pretool) fn screens_answer() -> bool {
+    !BLOCKS_ONLY.with(Cell::get)
+}
+
+impl Drop for BlockReading {
+    fn drop(&mut self) {
+        BLOCKS_ONLY.with(|blocks| blocks.set(self.0));
+    }
 }
 
 /// One hook call, closed when dropped.
@@ -115,7 +138,7 @@ pub(super) fn with_left<T>(left: Duration, work: impl FnOnce() -> T) -> T {
 
 #[cfg(test)]
 mod tests {
-    use super::{begin, open_call, spent, with_left, within, LEFT};
+    use super::{begin, open_call, read_for_block, screens_answer, spent, with_left, within, LEFT};
     use std::cell::Cell;
     use std::time::{Duration, Instant};
 
@@ -125,6 +148,17 @@ mod tests {
         assert_eq!(within(None), None);
         let deadline = Instant::now();
         assert_eq!(within(Some(deadline)), Some(deadline));
+    }
+
+    #[test]
+    fn a_reading_for_a_block_leaves_the_screens_out() {
+        assert!(screens_answer());
+        {
+            let _outer = read_for_block();
+            drop(read_for_block());
+            assert!(!screens_answer());
+        }
+        assert!(screens_answer());
     }
 
     #[test]

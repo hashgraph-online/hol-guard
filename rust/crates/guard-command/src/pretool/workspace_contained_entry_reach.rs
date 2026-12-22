@@ -20,7 +20,7 @@ mod parts;
 use parts::{lead, parts, readable};
 #[path = "workspace_contained_entry_reach_launch.rs"]
 mod launch;
-pub(in crate::pretool) use launch::without_xargs;
+pub(in crate::pretool) use launch::{launches, quoted, without_xargs};
 
 /// A command naming more folders than this is not followed.
 const MAX_FOLDERS: usize = 16;

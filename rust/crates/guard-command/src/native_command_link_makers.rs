@@ -134,11 +134,18 @@ pub(super) fn link_precedes_a_write(text: &str, literal: &str) -> bool {
 /// taken out of. Only plain words count: a quote, an expansion, a glob, a
 /// comment, a second line or anything that could start another command answers
 /// `false`, and so does a descriptor number before the redirect.
+///
+/// A group is judged as its list with the brackets and the last `;` turned
+/// into blanks, so `{ ln -s a b; } < b` arrives here as one command with a run
+/// of blanks in it. Two blanks in a row answer `false` for that reason, which
+/// keeps the group's own answer.
 pub(super) fn one_command_reading_one_file(text: &str) -> bool {
     // `{}` is the word `xargs` fills in. No other brace is read.
     let text = text.trim_matches([' ', '\t']).replace("{}", "_");
     let plain = |c: char| c.is_ascii_alphanumeric() || " \t<./-_=,:+@%".contains(c);
-    if !text.chars().all(plain) {
+    let blank = |byte: &u8| matches!(byte, b' ' | b'\t');
+    let taken_apart = text.as_bytes().windows(2).any(|two| two.iter().all(blank));
+    if taken_apart || !text.chars().all(plain) {
         return false;
     }
     let Some((before, after)) = text.split_once('<') else {

@@ -479,7 +479,7 @@ use mutation::{
 mod redirect;
 #[path = "workspace_contained_entry_remote.rs"]
 mod remote;
-pub(in crate::pretool) use harm::overwrites_what_it_moved;
+pub(in crate::pretool) use harm::written_over;
 pub(in crate::pretool) use launch_folder::judge_as_written;
 pub(in crate::pretool) use protected::searches_a_linked_secret;
 use remote::{acts_on_a_remote_service, hint_program};

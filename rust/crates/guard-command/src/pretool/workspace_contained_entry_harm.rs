@@ -11,13 +11,18 @@
 //! The program lists here are deny lists. A program on none of them runs in
 //! the sandbox, with no network and no home directory.
 
+use super::super::started;
 use super::Call;
 use crate::pretool::PathContext;
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::path::Path;
 
+#[path = "workspace_contained_entry_harm_archives.rs"]
+mod archives;
 #[path = "workspace_contained_entry_harm_awk.rs"]
 mod awk;
+#[path = "workspace_contained_entry_harm_databases.rs"]
+mod databases;
 #[path = "workspace_contained_entry_harm_joined.rs"]
 mod joined;
 #[path = "workspace_contained_entry_harm_losses.rs"]
@@ -36,10 +41,13 @@ mod tests;
 #[path = "workspace_contained_entry_harm_variables.rs"]
 mod variables;
 #[path = "workspace_contained_entry_harm_written_over.rs"]
-mod written_over;
+pub(in crate::pretool) mod written_over;
+
+/// Programs judged when one Guard does not know is handed them by name,
+/// beside the destructive ones.
+const HANDED: &[&str] = &["cp", "gzip", "ln", "mv", "sed", "tar", "tee"];
 
 pub(super) use variables::piped_inputs;
-pub(in crate::pretool) use written_over::overwrites_what_it_moved;
 
 /// Whether `model`, about to enter the sandbox, keeps its decision, as it is
 /// written or as its quoting reads once it is spelled plainly.
@@ -129,7 +137,33 @@ fn does_harm(call: &Call<'_>, model: &CanonicalCommandV1, workspace: &Path) -> b
         }
         losses.changes_more = true;
     }
-    if paths::reaches_outside(model, &place) || holds(model, &place, &mut losses) {
+    // What a substitution runs is a part of the command wherever it stands.
+    if substitutes(&model.normalized_text) {
+        let Some(nested) = parts_with_substitutions(&model.normalized_text) else {
+            return true;
+        };
+        if let Some(nested) = nested {
+            // It names every part again, so its losses are counted apart.
+            let mut losses = losses::Losses::default();
+            let every = vec![place.all_joined(); nested.segments.len()];
+            let place = paths::Place {
+                joined: &every,
+                ..place
+            };
+            if runs_unsafe_code(&nested, Some(&nested.normalized_text), call.context)
+                || runs_handed_code(&nested, call.context)
+                || paths::reaches_outside(&nested, &place)
+                || holds(&nested, &place, &mut losses)
+                || paths::loses_work(losses, call, workspace)
+            {
+                return true;
+            }
+        }
+    }
+    if runs_handed_code(model, call.context)
+        || paths::reaches_outside(model, &place)
+        || holds(model, &place, &mut losses)
+    {
         return true;
     }
     for launched in &reach.launched {
@@ -157,6 +191,7 @@ fn does_harm(call: &Call<'_>, model: &CanonicalCommandV1, workspace: &Path) -> b
             };
             if runs_unsafe_code(&inner, Some(text), context)
                 || !read_in_full(&inner)
+                || runs_handed_code(&inner, context)
                 || detaches(&inner.normalized_text, false)
                 || paths::reaches_outside(&inner, &place)
                 || holds(&inner, &place, &mut losses)
@@ -198,23 +233,72 @@ fn holds(
             let name = program_name(segment);
             programs::held(&name, segment)
                 || paths::collect_losses(&name, segment, place, losses)
-                || super::super::started::named(&name, segment).any(|(name, inner)| {
-                    programs::held(name, &inner)
-                        || paths::collect_losses(name, &inner, place, losses)
-                })
+                // What a program on the list of wrappers starts is read apart.
+                || !super::reach_screens::reach::launches(&name)
+                    && started::named(&name, segment, HANDED).any(|(name, inner)| {
+                        programs::held(&name, &inner)
+                            || paths::collect_losses(&name, &inner, place, losses)
+                    })
         })
 }
 
-/// The segment's program by base name, so a path spelling names it too. The
-/// usual macOS filesystem ignores case, so the name does there as well.
-fn program_name(segment: &CommandSegmentV1) -> String {
-    let executable = segment.executable.as_deref().unwrap_or_default();
-    let name = super::super::super::executable_basename(executable.trim_start_matches('('));
-    if cfg!(target_os = "macos") {
-        name.to_ascii_lowercase()
-    } else {
-        name.to_owned()
+/// Whether a program Guard does not know is handed an interpreter with code
+/// on its command line that keeps its review when it is typed alone.
+fn runs_handed_code(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
+    use super::super::super::script_content::is_interpreter;
+    use super::reach_screens::reach::{launches, quoted};
+    model.segments.iter().any(|segment| {
+        let name = program_name(segment);
+        let arguments = &segment.arguments;
+        !launches(&name)
+            && !is_interpreter(&name)
+            && !started::TAKES_NO_COMMAND.contains(&name.as_str())
+            && arguments.iter().enumerate().any(|(at, word)| {
+                let inline = arguments
+                    .get(at + 1)
+                    .is_some_and(|next| next.starts_with('-'));
+                if !inline || !is_interpreter(&started::names::plain_name(word)) {
+                    return false;
+                }
+                let words: Vec<String> = arguments[at..].iter().map(|word| quoted(word)).collect();
+                let text = words.join(" ");
+                parsed(&text).is_none_or(|inner| runs_unsafe_code(&inner, Some(&text), context))
+            })
+    })
+}
+
+/// Whether `text` holds a substitution the shell would run.
+fn substitutes(text: &str) -> bool {
+    let (mut single, mut double) = (false, false);
+    let mut characters = text.chars().peekable();
+    while let Some(current) = characters.next() {
+        match current {
+            '\\' if !single => {
+                characters.next();
+            }
+            '\'' if !double => single = !single,
+            '"' if !single => double = !double,
+            '`' if !single => return true,
+            '$' if !single && characters.peek() == Some(&'(') => return true,
+            _ => {}
+        }
     }
+    false
+}
+
+/// Every part of `text`, those inside a substitution among them, as one
+/// command. `Some(None)` when only heredocs are left, and `None` when the
+/// parts cannot be read.
+fn parts_with_substitutions(text: &str) -> Option<Option<CanonicalCommandV1>> {
+    let Some(parts) = super::unread::read(text).parts else {
+        return Some(None);
+    };
+    super::reach_screens::parts_in_full(&parts).map(|(_, read)| Some(read))
+}
+
+/// The segment's program, however it is spelled.
+fn program_name(segment: &CommandSegmentV1) -> String {
+    started::names::plain_name(segment.executable.as_deref().unwrap_or_default())
 }
 
 /// The parts of a command the parser did not split, as one command it does.

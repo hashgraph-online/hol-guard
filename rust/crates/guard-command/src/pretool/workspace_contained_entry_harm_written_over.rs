@@ -6,6 +6,7 @@
 
 use crate::data_flow::{split_top_level_commands, split_top_level_pipes};
 use crate::parser_segments::shell_tokens;
+use guard_contracts::PreToolResultV1;
 use std::path::{Path, PathBuf};
 
 /// Whether a later part of `text` writes, replaces or deletes the name an
@@ -36,6 +37,29 @@ pub(in crate::pretool) fn overwrites_what_it_moved(text: &str, cwd: &Path) -> bo
             false
         }
     })
+}
+
+/// Ask about a command the sandbox would run but for the file it writes over.
+/// Without the sandbox, the write behind a move is a block nobody can approve,
+/// and here only the lost file is in question.
+pub(in crate::pretool) fn ask(result: &mut PreToolResultV1) {
+    result.minimum_action = "review".into();
+    result.policy_action = "review".into();
+    result.decision = "deny".into();
+    result.explicitly_benign = false;
+    result.reason_code = "native_command_review_required".into();
+    result.reason = MOVED_OVER.into();
+}
+
+const MOVED_OVER: &str = concat!(
+    "HOL Guard requires review because this command moves a file and then ",
+    "writes over it under its new name, which loses the file. Writing to ",
+    "another name avoids the review.",
+);
+
+/// Whether the file written over is all that keeps `result` out of the sandbox.
+pub(in crate::pretool) fn asks(result: &PreToolResultV1) -> bool {
+    result.minimum_action == "review" && result.reason == MOVED_OVER
 }
 
 /// The names one part writes over or deletes.

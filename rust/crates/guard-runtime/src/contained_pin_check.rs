@@ -179,8 +179,11 @@ fn hear(listener: UnixListener, address: &Path, ended: &AtomicBool) -> Answer {
         return Answer::Silent;
     };
     let mut said = Vec::new();
+    // macOS sets no timeout on a connection whose other end is gone. What was
+    // said is still there, and reading it needs no wait.
     let read = stream
         .set_read_timeout(Some(PATIENCE))
+        .or_else(|_| stream.set_nonblocking(true))
         .and_then(|()| (&stream).take(16).read_to_end(&mut said));
     drop(listener);
     let _ = std::fs::remove_file(address);

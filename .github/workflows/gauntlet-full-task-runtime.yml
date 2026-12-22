@@ -199,7 +199,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        # Eight shards ran past the 75-minute limit in the second pass.
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
     env:
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
@@ -263,7 +264,7 @@ jobs:
           echo "$tools" >> "$GITHUB_PATH"
       - name: Scripted Gauntlet floor gate (sandbox off, then on)
         env:
-          SHARD: ${{ matrix.shard }}/8
+          SHARD: ${{ matrix.shard }}/24
         run: |
           set -euo pipefail
           PYTHONPATH="$GITHUB_WORKSPACE" "$GAUNTLET_PYTHON" -m ci.gauntlet scripted \
@@ -272,7 +273,7 @@ jobs:
       - name: Scripted Gauntlet on the shipped default
         if: ${{ !cancelled() }}
         env:
-          SHARD: ${{ matrix.shard }}/8
+          SHARD: ${{ matrix.shard }}/24
         run: |
           set -euo pipefail
           PYTHONPATH="$GITHUB_WORKSPACE" "$GAUNTLET_PYTHON" -m ci.gauntlet scripted \

@@ -16,7 +16,7 @@ impl Bounds {
     pub(in crate::restricted_pytest) fn with_margin(self) -> Self {
         Self {
             entries: self.entries / 4 * 3,
-            time: self.time / 2,
+            time: self.time / 4 * 3,
         }
     }
 
@@ -29,7 +29,7 @@ impl Bounds {
     }
 }
 
-/// Three quarters of the launch's entry limit and half its time, so a folder
+/// Three quarters of the launch's entry limit and of its time, so a folder
 /// that grows a little or a busier machine does not turn a yes into a refusal.
 pub(crate) fn fit_bounds() -> Bounds {
     #[cfg(test)]

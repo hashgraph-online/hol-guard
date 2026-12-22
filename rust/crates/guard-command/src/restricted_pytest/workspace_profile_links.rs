@@ -29,6 +29,11 @@
 //! finds has a name elsewhere, which may be a credential, so every name of it
 //! under the roots is withheld.
 //!
+//! The indexes Git derives for its object store (`.git/objects/info/packs` and
+//! the commit graph) are the exception: a plain local `git clone` links them
+//! into the new repository. One that reads as an index holds no secret, so it
+//! stays readable, and every name of it inside the roots is write-protected.
+//!
 //! Package trees and a `.git` folder's `objects` are entered too, since a
 //! protected name there may have a second name anywhere. Package managers and
 //! Git link files there on purpose, so only protected names are examined in
@@ -68,7 +73,11 @@ use crate::restricted_command::RestrictedPytestError;
 use crate::restricted_pytest::git_folders::Found;
 use crate::restricted_pytest::workspace_fit::Bounds;
 use hook_scripts::HookScripts;
-use names::{credential_named, untracked};
+pub(in crate::restricted_pytest) use names::Withheld;
+use names::{
+    credential_file, credential_named, git_object_index, holds_git_index, index_lists, keep_count,
+    keep_seen, untracked,
+};
 use walker::{every_name, gone, nested_repository, unfound, walk, Stat};
 
 /// Reason code for a protected file whose other names could not all be found.
@@ -126,15 +135,6 @@ pub(in crate::restricted_pytest) fn nested_repositories_within(
     let mut found = Found::default();
     protected_names_within(roots, bounds, &mut found)?;
     Ok(found.nested)
-}
-
-/// The names a box withholds.
-#[derive(Default)]
-pub(in crate::restricted_pytest) struct Withheld {
-    /// Neither read nor written.
-    pub(in crate::restricted_pytest) closed: Vec<PathBuf>,
-    /// Read, so a gating hook can run, and never written.
-    pub(in crate::restricted_pytest) unwritable: Vec<PathBuf>,
 }
 
 /// [`linked_protected_aliases`], also naming every repository below `roots`.
@@ -207,6 +207,8 @@ fn withheld(
     let mut seen: BTreeMap<PathBuf, BTreeMap<FileId, u64>> = BTreeMap::new();
     // The names of those seen in a package tree under a credential name.
     let mut packaged: BTreeSet<PathBuf> = BTreeSet::new();
+    // The names of those that are indexes of a Git object store.
+    let mut index_names: BTreeMap<PathBuf, FileId> = BTreeMap::new();
     let mut hooks = HookScripts::default();
     let mut attempts = 0;
     let mut ordinary = loop {
@@ -254,7 +256,8 @@ fn withheld(
                     let in_git = relative
                         .split('/')
                         .any(|part| part.eq_ignore_ascii_case(".git"));
-                    if credentials && !entry.link && !in_git && credential_named(root, screened) {
+                    let named_so = || credential_file(root, screened, path, entry.package);
+                    if credentials && !entry.link && !in_git && named_so() {
                         named.insert((path.to_path_buf(), root.as_path()));
                         if installed {
                             packaged.insert(path.to_path_buf());
@@ -318,6 +321,9 @@ fn withheld(
                     if credentials && installed && credential_named(root, base) {
                         packaged.insert(path.to_path_buf());
                     }
+                    if git_object_index(relative) {
+                        index_names.extend(holds_git_index(path).map(|id| (path.into(), id)));
+                    }
                     match (entry.metadata)() {
                         Stat::File(metadata) => keep_seen(&mut seen, path, &metadata),
                         // A protected file that vanished before its identity
@@ -356,11 +362,17 @@ fn withheld(
     // roots, so there a credential name with a name elsewhere is ordinary. It
     // is withheld under every name inside them, as an ordinary file is.
     let mut stored: BTreeMap<FileId, u64> = BTreeMap::new();
+    let mut indexes: BTreeMap<FileId, u64> = BTreeMap::new();
     for (path, files) in seen {
-        let kept = if packaged.contains(&path) {
-            &mut stored
-        } else {
-            &mut linked
+        // Only the file that was read as an index is one.
+        let index = index_names.get(&path);
+        let mut keep = |id: FileId, count: u64| {
+            let kept = match index {
+                Some(read) if *read == id => &mut indexes,
+                None if packaged.contains(&path) => &mut stored,
+                _ => &mut linked,
+            };
+            keep_count(kept, id, count);
         };
         let now = match std::fs::metadata(&path) {
             Ok(metadata) => Some(((metadata.dev(), metadata.ino()), metadata.nlink())),
@@ -369,32 +381,38 @@ fn withheld(
         };
         let clear = cleared.contains(&path);
         if let Some((id, count)) = now.filter(|(_, count)| *count > 1 && !clear) {
-            keep_count(kept, id, count);
+            keep(id, count);
         }
         for (id, count) in files {
             if now.map(|(id, _)| id) != Some(id) {
-                keep_count(kept, id, if count > 1 { count } else { 0 });
+                keep(id, if count > 1 { count } else { 0 });
             } else if count > 1 && !clear {
-                keep_count(kept, id, count);
+                keep(id, count);
             }
         }
     }
-    // An ordinary file whose names were all seen, none of them protected,
-    // needs nothing more.
+    // An ordinary file with every name seen, none protected, needs no more.
     stored.retain(|id, _| !linked.contains_key(id));
     ordinary.retain(|id, (count, names)| {
         (names.len() as u64) < *count && !linked.contains_key(id) && !stored.contains_key(id)
     });
-    if linked.is_empty() && stored.is_empty() && ordinary.is_empty() {
+    // An index that is also a protected file, or has an ordinary name, is
+    // judged as that.
+    indexes.retain(|id, _| {
+        !linked.contains_key(id) && !stored.contains_key(id) && !ordinary.contains_key(id)
+    });
+    if linked.is_empty() && stored.is_empty() && ordinary.is_empty() && indexes.is_empty() {
         return Ok(Withheld {
             closed: named,
-            unwritable: Vec::new(),
+            ..Withheld::default()
         });
     }
-    // Second pass, only when one was found: every name of those files,
-    // package trees included.
+    // Second pass: every name of those files, package trees included.
     let mut names = every_name(&roots, bounds, |id| {
-        linked.contains_key(id) || stored.contains_key(id) || ordinary.contains_key(id)
+        linked.contains_key(id)
+            || stored.contains_key(id)
+            || ordinary.contains_key(id)
+            || indexes.contains_key(id)
     })?;
     let scripts = hooks.scripts(&roots, &found.nested);
     let (mut closed, mut unwritable) = (Vec::new(), Vec::new());
@@ -410,13 +428,17 @@ fn withheld(
         };
         list.extend(names.remove(id).unwrap_or_default());
     }
-    // The protected names are among them. They are withheld already, so
-    // naming them again changes nothing.
-    // A rule names each one as text, so a name that is not text refuses.
+    // The protected names among them are withheld already. A rule names each
+    // one as text, so a name that is not text refuses.
     let mut all = closed.iter().chain(&unwritable);
     if closed.len() + unwritable.len() > MAX_ALIASES || all.any(|name| name.to_str().is_none()) {
         return Err(unfound());
     }
+    let index_list = index_lists(
+        indexes.keys().filter_map(|id| names.remove(id)),
+        &index_names,
+        &mut unwritable,
+    )?;
     // A file with a name outside the roots may be a credential under that
     // name, so every name of it inside them is withheld. On Linux, where the
     // box cannot write through to the other name, a package file that holds
@@ -450,28 +472,11 @@ fn withheld(
     }
     closed.extend(unaccounted);
     closed.extend(named);
-    Ok(Withheld { closed, unwritable })
-}
-
-/// Records a linked protected file with the most links any look at it saw, so
-/// a name removed between two looks leaves the count short and refuses.
-fn keep_count(linked: &mut BTreeMap<FileId, u64>, id: FileId, count: u64) {
-    let kept = linked.entry(id).or_insert(count);
-    *kept = count.max(*kept);
-}
-
-/// Records the file a walk saw under a protected or credential name.
-fn keep_seen(
-    seen: &mut BTreeMap<PathBuf, BTreeMap<FileId, u64>>,
-    path: &Path,
-    metadata: &std::fs::Metadata,
-) {
-    let id = (metadata.dev(), metadata.ino());
-    keep_count(
-        seen.entry(path.to_path_buf()).or_default(),
-        id,
-        metadata.nlink(),
-    );
+    Ok(Withheld {
+        closed,
+        unwritable,
+        indexes: index_list,
+    })
 }
 
 #[cfg(test)]
@@ -480,6 +485,9 @@ mod credential_tests;
 #[path = "workspace_profile_links_hooks.rs"]
 mod hook_scripts;
 pub(in crate::restricted_pytest) use hook_scripts::alias_ancestors;
+#[cfg(test)]
+#[path = "workspace_profile_links_index_tests.rs"]
+mod index_tests;
 #[path = "workspace_profile_links_names.rs"]
 mod names;
 #[cfg(test)]

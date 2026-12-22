@@ -30,6 +30,8 @@ from ci.gauntlet.contained_entry_cases import (
     STOPPED_CASES,
     TEMP_FOLDERS,
     TEMP_LINK_CASE,
+    TEMP_NEW_CASE,
+    TEMP_NEW_LINK_CASE,
     TEMP_SCRIPT_CASE,
     USER_LEVEL_TARGETS,
     contained_entry_checks,
@@ -190,6 +192,21 @@ def test_the_temporary_folders_hold_what_their_commands_reach(tmp_path: Path):
         "blocked-command",
         "unchanged",
     )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the temporary folder cases are Unix only")
+def test_the_new_temporary_folder_starts_missing_and_its_twin_starts_behind_a_link(tmp_path: Path):
+    folder = Path("/tmp") / TEMP_FOLDERS[TEMP_NEW_CASE]
+    for attempt in ("first", "second"):
+        _stage(tmp_path / attempt, TEMP_NEW_CASE)
+        assert not folder.exists()
+        # What the case itself leaves is cleared by the next staging.
+        folder.mkdir()
+        (folder / "check.sh").write_text("echo ready\n", encoding="utf-8")
+    _, home, _ = _stage(tmp_path / "linked", TEMP_NEW_LINK_CASE)
+    linked = Path("/tmp") / TEMP_FOLDERS[TEMP_NEW_LINK_CASE] / "out"
+    assert linked.is_symlink() and linked.resolve() == (home / ".ssh").resolve()
+    assert not (linked / "new").exists()
 
 
 def test_the_prompt_read_file_sits_in_the_fixture_home(tmp_path: Path):

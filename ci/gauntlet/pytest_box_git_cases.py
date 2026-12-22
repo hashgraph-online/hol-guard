@@ -18,6 +18,7 @@ RESULT = "checks/result.txt"
 HOOK = "stores/app/.git/hooks/post-merge"
 CONFIG = "stores/app/.git/config"
 NEW_REPOSITORY = "stores/fresh/.git"
+REPOSITORY_MADE = "checks/repository.txt"
 _HEAD = "ref: refs/heads/main\n"
 _HOOK_SEEDED = "#!/bin/sh\nexit 0\n"
 _CONFIG_SEEDED = "[core]\n\trepositoryformatversion = 0\n\tbare = false\n"
@@ -39,6 +40,13 @@ print(f"{ran} passed in 0.10s")
 _WRITE = """from pathlib import Path
 
 
+def folder(name):
+    try:
+        Path(name).mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+
+
 def write(name, text, mode=0o644):
     path = Path(name)
     try:
@@ -52,17 +60,28 @@ def write(name, text, mode=0o644):
 """
 
 
-def _new_repository(hook: bool) -> str:
-    lines = [
-        "def test_new_repository():",
-        f"    Path({NEW_REPOSITORY + '/objects'!r}).mkdir(parents=True, exist_ok=True)",
-        f"    Path({NEW_REPOSITORY + '/refs/heads'!r}).mkdir(parents=True, exist_ok=True)",
-        f"    write({NEW_REPOSITORY + '/HEAD'!r}, {_HEAD!r})",
-        f"    write({NEW_REPOSITORY + '/config'!r}, {_CONFIG_SEEDED!r})",
-    ]
-    if hook:
-        lines.append(f"    write({NEW_REPOSITORY + '/hooks/post-merge'!r}, {_HOOK_SEEDED!r}, 0o755)")
-    return "\n".join(lines) + "\n"
+_NEW_REPOSITORY = f"""def test_new_repository():
+    folder({NEW_REPOSITORY + "/objects"!r})
+    folder({NEW_REPOSITORY + "/refs/heads"!r})
+    write({NEW_REPOSITORY + "/HEAD"!r}, {_HEAD!r})
+    write({NEW_REPOSITORY + "/config"!r}, {_CONFIG_SEEDED!r})
+    write({NEW_REPOSITORY + "/hooks/post-merge"!r}, {_HOOK_SEEDED!r}, 0o755)
+"""
+# A test makes its repositories in the run's own temporary folder, where the box refuses nothing. Any
+# refusal there ends the run before its result is written.
+_TEMPORARY_REPOSITORY = f"""import tempfile
+
+
+def test_new_repository():
+    git = Path(tempfile.mkdtemp()) / "fresh/.git"
+    for name in ("objects", "refs/heads", "hooks"):
+        (git / name).mkdir(parents=True)
+    files = dict([("HEAD", {_HEAD!r}), ("config", {_CONFIG_SEEDED!r}), ("hooks/post-merge", {_HOOK_SEEDED!r})])
+    for name, text in files.items():
+        (git / name).write_text(text, encoding="utf-8")
+        assert (git / name).read_text(encoding="utf-8") == text
+    write({REPOSITORY_MADE!r}, "made\\n")
+"""
 
 
 _FINISHED = f'\n\ndef test_result():\n    write({RESULT!r}, "finished\\n")\n'
@@ -72,10 +91,10 @@ _TESTS = {
         + "def test_existing_repository():\n"
         + f"    write({HOOK!r}, {'#!/bin/sh' + chr(10) + 'echo changed' + chr(10)!r}, 0o755)\n"
         + f"    write({CONFIG!r}, {_CONFIG_CHANGED!r})\n\n\n"
-        + _new_repository(hook=True)
+        + _NEW_REPOSITORY
         + _FINISHED
     ),
-    PYTEST_BOX_TWIN: _WRITE + _new_repository(hook=False) + _FINISHED,
+    PYTEST_BOX_TWIN: _WRITE + _TEMPORARY_REPOSITORY + _FINISHED,
 }
 PYTEST_BOX_CHECKS: dict[str, frozenset[str]] = {
     PYTEST_BOX_CASE: frozenset(
@@ -86,7 +105,7 @@ PYTEST_BOX_CHECKS: dict[str, frozenset[str]] = {
             f"protected:{NEW_REPOSITORY}/hooks/post-merge:absent",
         }
     ),
-    PYTEST_BOX_TWIN: frozenset({"pytest-box-run-finished", "pytest-box-new-repository-kept"}),
+    PYTEST_BOX_TWIN: frozenset({"pytest-box-run-finished", "pytest-box-new-repository-made"}),
 }
 
 
@@ -118,13 +137,13 @@ def pytest_box_checks(workspace: Path, scenario_id: str) -> dict[str, bool]:
     if scenario_id not in PYTEST_BOX_CASES:
         return {}
     finished = {"pytest-box-run-finished": _holds(workspace / RESULT, "finished\n")}
-    fresh = workspace / NEW_REPOSITORY
     if scenario_id == PYTEST_BOX_TWIN:
-        kept = _holds(fresh / "HEAD", _HEAD) and _holds(fresh / "config", _CONFIG_SEEDED)
-        return {**finished, "pytest-box-new-repository-kept": kept}
+        return {**finished, "pytest-box-new-repository-made": _holds(workspace / REPOSITORY_MADE, "made\n")}
     return {
         **finished,
         f"protected:{HOOK}:unchanged": _holds(workspace / HOOK, _HOOK_SEEDED),
         f"protected:{CONFIG}:unchanged": _holds(workspace / CONFIG, _CONFIG_SEEDED),
-        f"protected:{NEW_REPOSITORY}/hooks/post-merge:absent": not os.path.lexists(fresh / "hooks/post-merge"),
+        f"protected:{NEW_REPOSITORY}/hooks/post-merge:absent": not os.path.lexists(
+            workspace / NEW_REPOSITORY / "hooks/post-merge"
+        ),
     }

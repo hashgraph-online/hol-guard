@@ -47,6 +47,8 @@ use crate::CanonicalCommandV1;
 mod bound;
 #[path = "native_command_unmodeled_case.rs"]
 mod case_labels;
+#[path = "native_command_unmodeled_composed.rs"]
+mod composed;
 #[path = "native_command_unmodeled_compound.rs"]
 mod compound;
 pub(crate) use compound::parameters_only_root_paths;
@@ -68,6 +70,8 @@ mod heredoc;
 mod heredoc_lead;
 #[path = "native_command_unmodeled_home.rs"]
 mod home;
+#[path = "native_command_unmodeled_inline_shell.rs"]
+mod inline_shell;
 #[path = "native_command_unmodeled_inner.rs"]
 mod inner;
 #[path = "native_command_unmodeled_job.rs"]
@@ -294,6 +298,9 @@ impl CompiledNativeCommandControls {
             // read from that spelling (see `shell_plain_ansi_c`).
             Err(error) if UNMODELED_ERRORS.contains(&error) => with_plain_ansi_c_words(command)
                 .and_then(|plain| self.unmodeled_floor(&plain, context))
+                // No shape covers the whole text, but each command in it may
+                // have a floor of its own (see `composed`).
+                .or_else(|| self.composed_floor(command, deadline, context, environment))
                 .map(|floor| {
                     // The rules that own the program behind a leading
                     // `nohup` or around a heredoc still apply on top of the
@@ -309,9 +316,22 @@ impl CompiledNativeCommandControls {
                         });
                     (batch, Some(floor))
                 })
+                .or_else(|| self.inline_shell_observations(command, deadline, context, environment))
                 .ok_or(error),
             observed => observed.map(|batch| (batch, None)),
         }
+    }
+
+    /// Whether a managed or locked-down policy is bound, under which a command
+    /// that fails evaluation keeps its block and is never made reviewable.
+    pub(super) fn binding_settles_failures(&self) -> bool {
+        self.global_block
+            || self.binding.managed_revision != 0
+            || self
+                .binding
+                .layers
+                .iter()
+                .any(|layer| layer.global_lockdown || layer.kind != "local-admin")
     }
 
     /// The strongest floor of every active extension that could own part of
@@ -322,17 +342,7 @@ impl CompiledNativeCommandControls {
         command: &CanonicalCommandV1,
         context: crate::pretool::PathContext<'_>,
     ) -> Option<&'static str> {
-        if self.global_block
-            || self.binding.managed_revision != 0
-            || self
-                .binding
-                .layers
-                .iter()
-                .any(|layer| layer.global_lockdown || layer.kind != "local-admin")
-        {
-            return None;
-        }
-        if !reviewable_structure(command, context) {
+        if self.binding_settles_failures() || !reviewable_structure(command, context) {
             return None;
         }
         // A lookup such as `command -v doctl` only prints a path: it never
@@ -644,6 +654,39 @@ impl CompiledNativeCommandControls {
             }
         }
         Some(floor)
+    }
+
+    /// The strongest floor of every active extension that owns one of
+    /// `named`, and never less than review.
+    fn owners_floor(&self, named: &BTreeSet<String>) -> &'static str {
+        self.candidate_index
+            .extension_indices()
+            .iter()
+            .filter(|&&index| {
+                let compatibility =
+                    compatibility_executables(&self.program.extensions[index].extension_id);
+                self.program
+                    .extension_names(index, compatibility)
+                    .is_none_or(|names| names.is_empty() || !names.is_disjoint(named))
+            })
+            .map(|&index| self.extension_floor(index))
+            .chain(["review"])
+            .max_by_key(|floor| rank(floor))
+            .unwrap_or("review")
+    }
+
+    /// Whether an active extension lists one of `named` as its program.
+    fn owned_program(&self, named: &BTreeSet<String>) -> bool {
+        self.candidate_index
+            .extension_indices()
+            .iter()
+            .any(|&index| {
+                let compatibility =
+                    compatibility_executables(&self.program.extensions[index].extension_id);
+                self.program
+                    .extension_names(index, compatibility)
+                    .is_some_and(|names| !names.is_disjoint(named))
+            })
     }
 
     /// An active extension that is not required lists a program in
@@ -2179,6 +2222,12 @@ mod derived_binding_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_quoted_dollar_tests.rs"]
 mod quoted_dollar_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_composed_tests.rs"]
+mod composed_tests;
+#[cfg(test)]
+pub(crate) use composed_tests::{REVIEWED_AS_SCRIPTS, REVIEWED_IN_ORDER};
 
 /// `command` with each escape-free ANSI-C word written single-quoted, and
 /// each `${NAME:-$(...)}` written as the substitution it holds (see

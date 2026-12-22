@@ -74,13 +74,19 @@ pub(super) const SHELLS: &[&str] = &[
 /// How deep one started command may start another.
 const MAX_DEPTH: usize = 4;
 
+#[path = "workspace_contained_started_names.rs"]
+pub(super) mod names;
+use names::plain_name;
+
 /// Each destructive command named in the arguments of `segment`, as the call
 /// a wrapper such as `caffeinate` or `busybox` would make. A program that is
-/// merely unknown names none and is not held for it.
+/// merely unknown names none and is not held for it. `also` lists the programs
+/// the caller judges beside the destructive ones.
 pub(super) fn named<'a>(
     name: &str,
     segment: &'a CommandSegmentV1,
-) -> impl Iterator<Item = (&'a str, CommandSegmentV1)> {
+    also: &'a [&'a str],
+) -> impl Iterator<Item = (String, CommandSegmentV1)> + 'a {
     let arguments: &[String] = if TAKES_NO_COMMAND.contains(&name) {
         &[]
     } else {
@@ -90,10 +96,11 @@ pub(super) fn named<'a>(
         .iter()
         .enumerate()
         .filter_map(move |(index, word)| {
-            let program = executable_basename(word);
-            DESTRUCTIVE.contains(&program).then(|| {
+            let program = plain_name(word);
+            let judged = [DESTRUCTIVE, also].concat().contains(&program.as_str());
+            judged.then(|| {
                 let mut inner = segment.clone();
-                inner.executable = Some(program.to_owned());
+                inner.executable = Some(program.clone());
                 inner.arguments = arguments[index + 1..].to_vec();
                 inner.tokens = arguments[index..].to_vec();
                 (program, inner)
@@ -112,9 +119,9 @@ pub(super) fn scripts<'a>(name: &str, segment: &'a CommandSegmentV1) -> Vec<&'a 
     }
     let words = arguments.iter().enumerate();
     words
-        .map(|(at, word)| (at, executable_basename(word)))
-        .filter(|(_, shell)| SHELLS.contains(shell))
-        .flat_map(|(at, shell)| texts(shell, &arguments[at + 1..]))
+        .map(|(at, word)| (at, plain_name(word)))
+        .filter(|(_, shell)| SHELLS.contains(&shell.as_str()))
+        .flat_map(|(at, shell)| texts(&shell, &arguments[at + 1..]))
         .collect()
 }
 
@@ -227,8 +234,8 @@ fn starts_harm(model: &CanonicalCommandV1, place: Place<'_>, depth: usize) -> bo
             return false;
         }
         let known = WRAPPERS.contains(&name);
-        named(name, segment)
-            .any(|(program, inner)| loses_work(program, &inner, model, index, known, place))
+        named(name, segment, &[])
+            .any(|(program, inner)| loses_work(&program, &inner, model, index, known, place))
             || scripts(name, segment)
                 .into_iter()
                 .any(|text| script_keeps_review(text, place, depth))

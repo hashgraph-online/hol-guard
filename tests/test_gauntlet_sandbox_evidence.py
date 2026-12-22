@@ -53,7 +53,7 @@ def test_the_macos_job_runs_both_passes_and_checks_the_box() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/gauntlet-full-task-runtime.yml").read_text(encoding="utf-8"))
     job = workflow["jobs"]["macos-scripted-gauntlet"]
     assert job["needs"] == "native-build"
-    assert job["strategy"]["matrix"]["shard"] == list(range(8))
+    assert job["strategy"]["matrix"]["shard"] == list(range(24))
     assert job["timeout-minutes"]
     script = "\n".join(step.get("run", "") for step in job["steps"])
     assert "/usr/bin/sandbox-exec" in script

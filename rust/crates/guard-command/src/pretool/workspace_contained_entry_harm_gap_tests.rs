@@ -1,6 +1,6 @@
 //! Forms found by reading the rule: each held command and its quiet twin.
 
-use super::{check, decide, repository, CONTAINED};
+use super::{check, decide, decide_for, guard_home, host, repository, CONTAINED};
 
 #[test]
 fn git_forms_that_change_records_keep_their_review() {
@@ -366,4 +366,39 @@ fn an_output_outside_the_workspace_keeps_its_review() {
             r##"rg --no-ignore kept; find src -fprint out/new.txt"##,
         ],
     );
+}
+
+/// Scripts behind a launcher that only the reader of literal scripts takes to
+/// a review: the sandbox does not take the place of that review.
+#[test]
+fn a_launched_script_reviewed_by_its_text_is_not_boxed() {
+    use crate::native_command_controls::{REVIEWED_AS_SCRIPTS, REVIEWED_IN_ORDER};
+    if !host() {
+        return;
+    }
+    let ws = repository("launched-scripts");
+    std::fs::create_dir_all(ws.join("build")).unwrap();
+    for file in ["build/kept.txt", "a", "b", "n"] {
+        std::fs::write(ws.join(file), "kept\n").unwrap();
+    }
+    let harnesses = ["claude-code", "codex", "omp"];
+    let on = guard_home("harm-on-launched-scripts", &harnesses);
+    let mut commands = vec![REVIEWED_IN_ORDER.to_owned()];
+    for step in REVIEWED_AS_SCRIPTS {
+        commands.push(format!("timeout 5 bash -c 'echo ok'; {step}"));
+        commands.push(format!("{step}\ntimeout 5 bash -c 'echo ok'"));
+    }
+    let mut wrong = Vec::new();
+    for command in &commands {
+        for harness in harnesses {
+            let after = decide_for(harness, command, &ws, &on);
+            if after.minimum_action != "review" || after.reason_code == CONTAINED {
+                wrong.push(format!(
+                    "{harness} {command}: {} {}",
+                    after.minimum_action, after.reason_code
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

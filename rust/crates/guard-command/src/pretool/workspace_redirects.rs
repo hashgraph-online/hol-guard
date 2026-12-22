@@ -392,7 +392,12 @@ pub(super) fn contained(
                 )
             })
             .is_some();
-    if projected.reason_code != crate::pretool::workspace_contained::REASON && !allowed && !narrower
+    // The user may still approve a run only a file it writes over holds back.
+    let asks = crate::pretool::workspace_contained::entry::written_over::asks(&projected);
+    if projected.reason_code != crate::pretool::workspace_contained::REASON
+        && !allowed
+        && !narrower
+        && !asks
     {
         return None;
     }

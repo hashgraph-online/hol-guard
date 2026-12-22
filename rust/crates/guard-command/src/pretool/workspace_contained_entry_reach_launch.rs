@@ -2,6 +2,7 @@
 //! `find -exec`, `fd -x` and shell text.
 
 use super::{assignment, redirection, Launched, Walk};
+use crate::pretool::workspace_contained::started::names::{edited_in_place, plain_name};
 use options::{EnvStep, Options};
 use std::path::Path;
 
@@ -9,10 +10,15 @@ use std::path::Path;
 mod folders;
 #[path = "workspace_contained_entry_reach_options.rs"]
 mod options;
+#[path = "workspace_contained_entry_reach_wrapped.rs"]
+mod wrapped;
 
 const SHELLS: [&str; 6] = ["ash", "bash", "dash", "ksh", "sh", "zsh"];
 /// Programs that lose work on names the command does not spell.
-const DESTROYERS: [&str; 6] = ["dd", "mv", "rm", "shred", "srm", "truncate"];
+const DESTROYERS: [&str; 14] = [
+    "cp", "dd", "install", "ln", "mv", "patch", "rm", "rmdir", "rsync", "shred", "srm", "tee",
+    "truncate", "unlink",
+];
 /// How deep one launched command may launch another.
 const MAX_LAUNCHES: usize = 4;
 
@@ -23,7 +29,8 @@ impl Walk<'_> {
         let Some((first, rest)) = words.split_first() else {
             return Some(());
         };
-        let program = crate::executable_basename(first.trim_start_matches('('));
+        let program = plain_name(first);
+        let program = program.as_str();
         if depth > MAX_LAUNCHES {
             return None;
         }
@@ -34,6 +41,9 @@ impl Walk<'_> {
         }
         if let Some(spec) = options::wrapper(program) {
             return self.wrapped(program, &spec, rest, folder, depth);
+        }
+        if wrapped::reads(program) {
+            return self.shaped(program, rest, folder, depth);
         }
         match program {
             "git" | "make" | "gmake" | "tar" => self.folder_option(program, rest, folder),
@@ -326,10 +336,36 @@ fn exec_apart(text: &mut [char], rest: &[&str]) -> Option<()> {
     Some(())
 }
 
+/// Whether the command `name` starts is read by the walk, and so is judged as
+/// a command of its own.
+pub(in crate::pretool) fn launches(name: &str) -> bool {
+    matches!(
+        name,
+        "env" | "fd" | "fdfind" | "find" | "parallel" | "xargs"
+    ) || wraps(name)
+        || SHELLS.contains(&name)
+}
+
+fn wraps(name: &str) -> bool {
+    options::wrapper(name).is_some() || wrapped::reads(name)
+}
+
+/// Whether `words`, given names the command does not spell, would lose what
+/// they name. A wrapper or a shell among them hands the names on.
 fn destroys(words: &[&str]) -> bool {
-    words
-        .first()
-        .is_some_and(|word| DESTROYERS.contains(&crate::executable_basename(word)))
+    let loses = |at: usize| {
+        let name = plain_name(words[at]);
+        DESTROYERS.contains(&name.as_str()) || edited_in_place(&name, &words[at + 1..]).is_some()
+    };
+    let hands_on = words.first().is_some_and(|word| {
+        let name = plain_name(word);
+        name == "env" || wraps(&name) || SHELLS.contains(&name.as_str())
+    });
+    match words.len() {
+        0 => false,
+        _ if hands_on => (1..words.len()).any(loses),
+        _ => loses(0),
+    }
 }
 
 /// The program `fd` runs when it is in the word of `-x` or `--exec` itself,
@@ -380,7 +416,7 @@ fn until_terminator<'a, 'b>(words: &'a [&'b str]) -> &'a [&'b str] {
 
 /// `word` written so that a shell reads it back as one word. Wildcards stay
 /// bare, so the screens still see them as patterns.
-fn quoted(word: &str) -> String {
+pub(in crate::pretool) fn quoted(word: &str) -> String {
     let plain = !word.is_empty()
         && word
             .chars()

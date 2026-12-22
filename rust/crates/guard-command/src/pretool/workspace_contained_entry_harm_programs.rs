@@ -2,6 +2,7 @@
 //! process control (D4) and Git history or settings (D6). These are deny
 //! lists: a program on none of them runs in the sandbox.
 
+use super::super::super::started::names::cut_short;
 use super::super::super::started::{scripts, SHELLS, TAKES_NO_COMMAND};
 use super::super::remote::{acts_on_a_remote_service, hint_program};
 use crate::CommandSegmentV1;
@@ -39,6 +40,7 @@ const CONTROL_PROGRAMS: &[&str] = &[
     "disown",
     "docker",
     "docker-compose",
+    "doas",
     "gdbus",
     "halt",
     "kill",
@@ -50,20 +52,27 @@ const CONTROL_PROGRAMS: &[&str] = &[
     "open",
     "pg_ctl",
     "pg_ctlcluster",
+    "pkexec",
     "pkill",
     "pm2",
     "podman",
     "rc-service",
     "reboot",
+    "runuser",
+    "screen",
     "service",
     "setsid",
     "shutdown",
     "skill",
+    "su",
+    "sudo",
     "supervisorctl",
     "systemctl",
     "systemd-run",
     "taskkill",
+    "tmux",
     "xdg-open",
+    "zellij",
 ];
 
 /// Shells whose `-c` text the parser does not read as a command.
@@ -79,7 +88,7 @@ pub(super) fn held(name: &str, segment: &CommandSegmentV1) -> bool {
         || searches_hidden_files(name, &arguments)
         || hands_over_a_shell(name, segment)
         || (UNREAD_SHELLS.contains(&name) && !scripts(name, segment).is_empty())
-        || changes_a_database(name, &arguments)
+        || (name == "sqlite3" && super::databases::changes(&arguments))
         || reads_piped_code(name, &arguments, segment.pipeline_index)
         || (name == "brew" && arguments.first() == Some(&"services"))
         || (name == "git" && git_changes_records(&arguments))
@@ -166,30 +175,6 @@ fn hands_over_a_shell(name: &str, segment: &CommandSegmentV1) -> bool {
     !SHELLS.contains(&name) && !scripts(name, segment).is_empty()
 }
 
-/// A local database told to change what it holds, or given its statements
-/// where they cannot be read.
-fn changes_a_database(name: &str, arguments: &[&str]) -> bool {
-    const WRITES: &[&str] = &[
-        "alter", "attach", "create", "delete", "drop", "insert", "reindex", "replace", "truncate",
-        "update", "vacuum",
-    ];
-    if name != "sqlite3" {
-        return false;
-    }
-    let mut operands = arguments.iter().filter(|word| !word.starts_with('-'));
-    if operands.next().is_none() {
-        return false;
-    }
-    let statements: Vec<String> = operands.map(|word| word.to_ascii_lowercase()).collect();
-    statements.is_empty()
-        || statements.iter().any(|statement| {
-            statement.trim_start_matches(['"', '\'']).starts_with('.')
-                || statement
-                    .split(|c: char| !c.is_ascii_alphabetic())
-                    .any(|word| WRITES.contains(&word))
-        })
-}
-
 /// Global options that take no value.
 const GIT_FLAGS: &[&str] = &[
     "--bare",
@@ -231,7 +216,7 @@ pub(super) fn git_command<'a, 'w>(
             "-C" => 2,
             "-c" => {
                 let setting = arguments.get(1).map(|word| word.to_ascii_lowercase());
-                if setting.is_none_or(|setting| runs_a_program(&setting)) {
+                if !setting.is_some_and(|setting| only_displays(&setting)) {
                     return None;
                 }
                 2
@@ -361,7 +346,11 @@ fn git_changes_records(arguments: &[&str]) -> bool {
         "config" => {
             !(has(&["--get", "--get-all", "--get-regexp", "--list", "-l"])
                 || matches!(first, Some("get" | "list")))
-                && (operands().count() > 1 || has(&["--unset", "--unset-all", "--remove-section"]))
+                && (operands().count() > 1
+                    || first == Some("edit")
+                    || rest.iter().any(|word| {
+                        word.starts_with('-') && !CONFIG_READS.contains(&option_name(word))
+                    }))
         }
         "remote" => first.is_some_and(|word| !matches!(word, "show" | "get-url")),
         "worktree" => first.is_some_and(|word| word != "list"),
@@ -374,7 +363,20 @@ fn git_changes_records(arguments: &[&str]) -> bool {
                     "apply" | "create" | "list" | "push" | "save" | "show"
                 )
         }),
-        "reflog" => matches!(first, Some("expire" | "delete")),
+        "reflog" => matches!(first, Some("delete" | "drop" | "expire")),
+        // It starts the pager it is told to, or asks another host.
+        "grep" => rest.iter().any(|word| {
+            cut_short(word, "--open-files-in-pager")
+                || word.starts_with('-')
+                    && !word.starts_with("--")
+                    && word[1..]
+                        .split(['A', 'B', 'C', 'e', 'f', 'm'])
+                        .next()
+                        .is_some_and(|own| own.contains('O'))
+        }),
+        "archive" => rest
+            .iter()
+            .any(|word| cut_short(word, "--remote") || cut_short(word, "--exec")),
         "notes" => first.is_some_and(|word| !matches!(word, "list" | "show")),
         "interpret-trailers" => has(&["--in-place"]),
         "merge-file" => !has(&["-p", "--stdout"]),
@@ -382,36 +384,62 @@ fn git_changes_records(arguments: &[&str]) -> bool {
     }
 }
 
-/// A `-c` setting that names a program for Git to run.
-fn runs_a_program(setting: &str) -> bool {
-    [
-        "alias.",
-        "core.askpass",
-        "core.editor",
-        "core.fsmonitor",
-        "core.hookspath",
-        "core.pager",
-        "core.sshcommand",
-        "credential.",
-        "diff.",
-        "filter.",
-        "gpg.",
-        "merge.",
-        "difftool.",
-        "http.",
-        "include.",
-        "includeif.",
-        "interactive.",
-        "mergetool.",
-        "pager.",
-        "protocol.",
-        "receive.",
-        "remote.",
-        "sequence.",
-        "submodule.",
-        "uploadpack.",
-        "url.",
-    ]
-    .iter()
-    .any(|prefix| setting.starts_with(prefix))
+/// Options of `config` beside those that name what to read.
+const CONFIG_READS: &[&str] = &[
+    "-f",
+    "-z",
+    "--bool",
+    "--bool-or-int",
+    "--default",
+    "--file",
+    "--global",
+    "--includes",
+    "--int",
+    "--local",
+    "--name-only",
+    "--no-includes",
+    "--null",
+    "--path",
+    "--show-origin",
+    "--show-scope",
+    "--system",
+    "--type",
+    "--worktree",
+];
+
+fn option_name(word: &str) -> &str {
+    word.split_once('=').map_or(word, |(name, _)| name)
+}
+
+/// Whether a `-c` setting is known to change only what Git prints, names or
+/// counts. Any other may name a program or a file that Git then runs or loads.
+fn only_displays(setting: &str) -> bool {
+    const GROUPS: &[&str] = &["advice.", "color.", "column.", "log.", "status."];
+    const NAMES: &[&str] = &[
+        "commit.gpgsign",
+        "core.abbrev",
+        "core.autocrlf",
+        "core.bigfilethreshold",
+        "core.eol",
+        "core.filemode",
+        "core.ignorecase",
+        "core.longpaths",
+        "core.precomposeunicode",
+        "core.preloadindex",
+        "core.quotepath",
+        "core.safecrlf",
+        "core.whitespace",
+        "gc.auto",
+        "i18n.commitencoding",
+        "i18n.logoutputencoding",
+        "index.threads",
+        "init.defaultbranch",
+        "pack.threads",
+        "tag.gpgsign",
+        "user.email",
+        "user.name",
+        "user.signingkey",
+    ];
+    let name = option_name(setting.trim_matches(['"', '\'']));
+    GROUPS.iter().any(|group| name.starts_with(group)) || NAMES.contains(&name)
 }

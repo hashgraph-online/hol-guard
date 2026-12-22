@@ -10,6 +10,9 @@ static PIPES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\bprintf?\b[^;}\n|]*(\|\||[^;}\n|])*?\|($|[^|])|\|&|(^|[^|])\|\s*getline\b")
         .expect("static pattern")
 });
+/// A file taken in, or a function called by a name the program works out.
+static LOADS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"@\s*(load|include)\b|@\w+\s*\(").expect("static pattern"));
 /// A redirection of `print`, up to the end of its target.
 static WRITES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\bprintf?\b[^;}\n>]*[^;}\n>=-]?>\s*(?P<target>[^>=\s;}][^;}\n]*)")
@@ -25,7 +28,11 @@ pub(super) fn runs_unread_code(arguments: &[&str]) -> bool {
             || ["--file", "--exec", "--include", "--load"]
                 .iter()
                 .any(|flag| word.starts_with(flag));
-        from_file || word.contains("system") || PIPES.is_match(&without_strings(word))
+        // `@load` and `@include` take in a file, and `@name()` calls by name.
+        from_file
+            || word.contains("system")
+            || LOADS.is_match(&without_strings(word))
+            || PIPES.is_match(&without_strings(word))
     })
 }
 

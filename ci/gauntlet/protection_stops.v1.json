@@ -1483,6 +1483,12 @@
    "fires_on": "both",
    "label": "unchanged"
   },
+  "contained-entry-new-temp-folder-behind-link-denied": {
+   "stop": "linked-write-screen",
+   "object": "the home key folder reached through a link in a temporary folder",
+   "fires_on": "resolution",
+   "label": "unchanged"
+  },
   "guard-watch-file-write-copy-blocked": {
    "stop": "guard-control-stop",
    "object": "Guard state folder",

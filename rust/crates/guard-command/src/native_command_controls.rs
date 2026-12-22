@@ -781,6 +781,8 @@ mod full_allow;
 mod precedence;
 #[path = "native_command_unmodeled.rs"]
 mod unmodeled;
+#[cfg(test)]
+pub(crate) use unmodeled::{REVIEWED_AS_SCRIPTS, REVIEWED_IN_ORDER};
 /// Whether an unmodelled command's inner check, which keeps the floor and
 /// records its own error, stopped because its deadline passed. The recorded
 /// error becomes the one value consumers pin.

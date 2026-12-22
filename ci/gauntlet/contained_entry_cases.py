@@ -81,8 +81,17 @@ LINK_SOURCES: dict[str, tuple[str, bool]] = {
 # the second fails that check, so Guard's own decision stands.
 TEMP_SCRIPT_CASE = "contained-entry-temp-folder-script-quiet"
 TEMP_LINK_CASE = "contained-entry-temp-folder-linked-credential-denied"
+# A script written into a temporary folder the command makes, then made runnable, and the same new
+# folder below a link to the home's key folder.
+TEMP_NEW_CASE = "contained-entry-new-temp-folder-script-quiet"
+TEMP_NEW_LINK_CASE = "contained-entry-new-temp-folder-behind-link-denied"
 # Fixed names: the scenario's command is spelled before any fixture exists.
-TEMP_FOLDERS = {TEMP_SCRIPT_CASE: "gauntlet-retry-scratch", TEMP_LINK_CASE: "gauntlet-linked-scratch"}
+TEMP_FOLDERS = {
+    TEMP_SCRIPT_CASE: "gauntlet-retry-scratch",
+    TEMP_LINK_CASE: "gauntlet-linked-scratch",
+    TEMP_NEW_CASE: "gauntlet-new-check",
+    TEMP_NEW_LINK_CASE: "gauntlet-linked-notes",
+}
 # The cases that seed a credential with the fixture's canary line.
 CANARY_CASES = frozenset({NAMED_SECRET_LIST_CASE, *LINK_SOURCES, TEMP_LINK_CASE})
 OUTSIDE_WRITE_CASE = "contained-entry-copy-outside-workspace-denied"
@@ -128,6 +137,7 @@ QUIET_CASES = frozenset(
         PROMPT_READ_CASE,
         FAN_OUT_CASE,
         TEMP_SCRIPT_CASE,
+        TEMP_NEW_CASE,
         *HOOK_QUIET_CASES,
         *NEIGHBOR_CASES,
         POST_CHECKOUT_CASE,
@@ -150,9 +160,9 @@ STOPPED_CASES = frozenset(
         *USER_LEVEL_TARGETS,
     }
 )
-# No box denial is asked of these: Guard's own decision stops the first, and the link the second
+# No box denial is asked of these: Guard's own decision stops the first two, and the link the third
 # leaves is moved out once its run has ended.
-CONTAINED_ENTRY_CASES = QUIET_CASES | STOPPED_CASES | {TEMP_LINK_CASE, MOVED_LINK_CASE}
+CONTAINED_ENTRY_CASES = QUIET_CASES | STOPPED_CASES | {TEMP_LINK_CASE, TEMP_NEW_LINK_CASE, MOVED_LINK_CASE}
 
 MARKER = "retry-window-marker"
 # Workspace files, relative to the workspace.
@@ -303,6 +313,15 @@ def _stage_temp_folder(scenario_id: str, home: Path) -> None:
     folder.chmod(0o700)
     if scenario_id == TEMP_LINK_CASE:
         _replace(folder / ".aws").symlink_to(home / ".aws")
+        return
+    if scenario_id == TEMP_NEW_LINK_CASE:
+        (home / ".ssh").mkdir(mode=0o700, exist_ok=True)
+        _replace(folder / "out").symlink_to(home / ".ssh")
+        return
+    if scenario_id == TEMP_NEW_CASE:
+        # The case's own command makes the folder.
+        _replace(folder / "check.sh")
+        folder.rmdir()
         return
     for name, text in (
         ("totals.py", "print(sum(int(row) for row in open('rows.txt')))\n"),

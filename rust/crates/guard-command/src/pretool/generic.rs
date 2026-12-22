@@ -392,7 +392,10 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
     };
     let _entry = super::workspace_contained::entry::budget::open_call();
     let expired = || deadline.is_some_and(|limit| Instant::now() >= limit);
-    redirect_free::keep_blocks(evaluate(payload), payload, expired, evaluate)
+    redirect_free::keep_blocks(evaluate(payload), payload, expired, |payload| {
+        let _block = super::workspace_contained::entry::budget::read_for_block();
+        evaluate(payload)
+    })
 }
 
 fn evaluate_as_written(
@@ -1883,7 +1886,7 @@ fn evaluate_envelope(
     // Last of the settles, so every proof that can allow a command has had
     // its turn; what is still a generic review runs in the sandbox as issued
     // when the user turned contained entry on for this harness.
-    {
+    if super::workspace_contained::entry::budget::screens_answer() {
         let _entry_budget = super::search_scope_budget::begin_submission_budget(
             super::workspace_contained::entry::screen_deadline(&result, deadline),
         );
