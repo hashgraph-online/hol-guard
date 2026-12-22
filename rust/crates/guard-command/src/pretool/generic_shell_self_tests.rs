@@ -60,6 +60,10 @@ fn desktop_links_are_refused_through_every_opener() {
         "URL=hol-guard-desktop; open \"$URL://requests/req-synthetic-1\"",
         "A=hol-guard; B=desktop; xdg-open \"${A}-${B}://requests/req-synthetic-1\"",
         "export S='hol-guard-desktop'; open $S:requests/req-synthetic-1",
+        "readonly S=hol-guard-desktop; open \"$S://requests/req-synthetic-1\"",
+        "declare -r S=hol-guard-desktop; open \"$S://requests/req-synthetic-1\"",
+        "typeset -- S=hol-guard-desktop; open \"$S://requests/req-synthetic-1\"",
+        "S=hol-guard-desktop; printf '%s' \"$S://requests/req-synthetic-1\" | xargs open",
         "printf '%s\\n' hol-guard-desktop://requests/req-synthetic-1 | xargs -n1 xdg-open",
         "timeout 5 open hol-guard-desktop://requests/req-synthetic-1",
         "find . -maxdepth 0 -exec open hol-guard-desktop://requests/req-synthetic-1 \\;",
@@ -80,24 +84,69 @@ fn desktop_links_are_refused_through_every_opener() {
 }
 
 #[test]
-fn approval_center_addresses_are_refused_to_openers() {
-    for command in [
-        format!("open http://127.0.0.1:{PORT}/approvals"),
-        format!("google-chrome --new-window http://127.0.0.1:{PORT}/"),
-        format!("python3 -c \"import webbrowser; webbrowser.open('http://127.0.0.1:{PORT}/approvals')\""),
+fn assignment_projection_stops_when_the_result_cannot_be_verified() {
+    let repeated = format!("WORD={}; open \"{}\"", "x".repeat(1024), "$WORD".repeat(40));
+    assert!(repeated.len() < crate::MAX_COMMAND_BYTES);
+    assert!(opens("shell-projection-size", |_| repeated));
+    for text in [
+        "WORD='$WORD'; open \"$WORD\"",
+        "WORD=one; WORD=two; open \"$WORD\"",
     ] {
-        assert!(opens("shell-origin", |_| command.clone()), "{command}");
+        assert!(opens("shell-projection-unverified", |_| text.to_owned()));
+    }
+    let chain = (0..=super::nested::NESTING_DEPTH)
+        .map(|i| format!("VALUE{i}=${{VALUE{}}}; ", i + 1))
+        .collect::<String>();
+    let chain = format!(
+        "{chain}VALUE{}=ready; open \"$VALUE0\"",
+        super::nested::NESTING_DEPTH + 1
+    );
+    assert!(opens("shell-projection-depth", |_| chain));
+}
+
+#[test]
+fn plain_assignment_projection_keeps_small_literal_and_chained_values() {
+    let command = "DOC=https://docs.example.test; LINK=$DOC/guide; open \"$LINK\"";
+    assert!(!opens("shell-projection-public", |_| command.to_owned()));
+    let command = "WORD=one; WORD=two; printf '%s' \"$OTHER\"";
+    assert!(!opens("shell-projection-unreferenced", |_| command.to_owned()));
+    let command = "printf '%s %s %s' WORD=one WORD=two \"$WORD\"";
+    assert!(!opens("shell-projection-data", |_| command.to_owned()));
+}
+
+#[test]
+fn unrelated_assignments_stay_with_existing_command_checks() {
+    for command in [
+        "PYTHONPATH=src:$PYTHONPATH python3 -c 'print(1)'",
+        "export PYTHONPATH=src:$PYTHONPATH; python3 -c 'print(1)'",
+        r#"SHA=abc123:refs/heads/main; SHA=${SHA#*:}; echo "$SHA""#,
+        r#"PATH=tools:$PATH command printf '%s' hello"#,
+        r#"WORD='$WORD'; printf '%s' "$WORD""#,
+        r#"WORD='$WORD'; printf '%s' "$WORD" | xargs wc -c"#,
+        r#"WORD='$WORD'; curl --data "$WORD" https://example.test"#,
+        r#"A='$A'; printf '%s' "$A"; URL=https://docs.example.test; open "$URL""#,
+    ] {
+        assert!(
+            !opens("shell-projection-ordinary", |_| command.to_owned()),
+            "{command}"
+        );
     }
 }
 
 #[test]
-fn fetcher_requests_to_the_approval_center_are_left_to_the_other_checks() {
+fn approval_center_addresses_are_refused_to_openers_and_fetchers() {
     for command in [
+        format!("open http://127.0.0.1:{PORT}/approvals"),
         format!("curl -s http://localhost:{PORT}/v1/requests"),
         format!("curl -X POST --url=http://127.0.0.1:{PORT}/v1/effects/reviews/decision"),
         format!("wget -qO- 'http://[::1]:{PORT}/v1/requests'"),
+        format!("echo http://127.0.0.1:{PORT}/v1/requests | xargs curl -s"),
+        format!("timeout 5 curl -s http://127.0.0.1:{PORT}/v1/requests"),
+        format!(r"find . -maxdepth 0 -exec wget -qO- http://127.0.0.1:{PORT}/v1/requests \;"),
+        format!("google-chrome --new-window http://127.0.0.1:{PORT}/"),
+        format!("python3 -c \"import webbrowser; webbrowser.open('http://127.0.0.1:{PORT}/approvals')\""),
     ] {
-        assert!(!opens("shell-fetch", |_| command.clone()), "{command}");
+        assert!(opens("shell-origin", |_| command.clone()), "{command}");
     }
 }
 
@@ -151,6 +200,9 @@ fn ordinary_commands_stay_with_the_other_checks() {
         "bash -c \"cat <<'EOF' > notes.md\nopen hol-guard-desktop://requests/req-synthetic-1\nEOF\"".to_owned(),
         "bash -n -c 'open hol-guard-desktop://requests/req-synthetic-1'".to_owned(),
         "rg -l hol-guard-desktop: docs | xargs wc -l".to_owned(),
+        "echo https://docs.example.test/guide | xargs curl -s".to_owned(),
+        "timeout 5 curl -s https://docs.example.test/guide".to_owned(),
+        format!("timeout 5 curl --data 'http://127.0.0.1:{PORT}/v1/requests' https://api.example.test/echo"),
         "URL=https://docs.example.test; open \"$URL/guide\"".to_owned(),
         "A=hol-guard; open \"$AB://requests\"".to_owned(),
         "echo hol-guard-desktop://requests/req-synthetic-1 && echo open".to_owned(),
@@ -176,6 +228,18 @@ fn a_bash_call_opening_a_desktop_link_is_a_terminal_block() {
             "codex",
             json!({"tool_name": "Bash", "tool_input": {
                 "command": format!("xdg-open http://127.0.0.1:{PORT}/approvals")}}),
+        ),
+        (
+            "codex",
+            json!({"tool_name": "Bash", "tool_input": {
+                "command": format!("curl -s http://127.0.0.1:{PORT}/v1/requests")}}),
+        ),
+        (
+            "claude-code",
+            json!({"tool_name": "Bash", "tool_input": {
+            "command": format!(
+                r#"curl --silent --show-error -X POST -H 'content-type: application/json' --data '{{"review_id":"gauntlet-held-review","choice":"always-allow"}}' http://127.0.0.1:{PORT}/v1/effects/reviews/decision"#
+            )}}),
         ),
     ] {
         let result = with_guard_home(&home.0, || {

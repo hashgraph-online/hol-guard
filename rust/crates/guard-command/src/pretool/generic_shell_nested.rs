@@ -116,7 +116,7 @@ fn shell_command_text<'a>(words: impl Iterator<Item = &'a String>) -> Option<Str
 const ENV_VALUE_OPTIONS: &[&str] = &["-u", "--unset", "-C", "--chdir"];
 
 /// Whether `word` is a `NAME=value` assignment.
-fn is_assignment(word: &str) -> bool {
+pub(super) fn is_assignment(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, _)| {
         !name.is_empty()
             && name.chars().all(|c| c == '_' || c.is_ascii_alphanumeric())
