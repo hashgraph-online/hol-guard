@@ -1184,6 +1184,7 @@
       "src/pretool/workspace_redirects_data_writes.rs",
       "src/pretool/workspace_redirects_input.rs",
       "src/pretool/workspace_redirects_readers.rs",
+      "src/pretool/workspace_redirects_readers_text.rs",
       "src/pretool/workspace_scratch_reads.rs",
       "src/pretool/worktree_add.rs",
       "src/pretool/worktree_add_chain.rs",
