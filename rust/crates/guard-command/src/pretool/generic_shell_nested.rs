@@ -1,9 +1,7 @@
 //! Commands that run text as a command of their own (`env -S`, `eval`, `sh -c`), and
 //! interpreters that run code from their command line.
 
-use super::{
-    heredoc, launches_opener, opener, program_name, quote_aware_segments, LAUNCHERS, PREFIXES,
-};
+use super::{heredoc, opener, program_name, quote_aware_segments, FETCHERS, OPENERS, PREFIXES};
 
 /// How many commands inside commands are read.
 pub(super) const NESTING_DEPTH: usize = 4;
@@ -207,6 +205,37 @@ pub(super) fn runs_interpreter(words: &[String]) -> bool {
         after_option = word.starts_with('-');
     }
     false
+}
+
+/// Programs that run another program named among their arguments (`xargs open`,
+/// `find . -exec open {} +`, `timeout 5 open …`).
+const LAUNCHERS: &[&str] = &[
+    "busybox",
+    "chronic",
+    "doas",
+    "find",
+    "flock",
+    "ionice",
+    "nice",
+    "parallel",
+    "setsid",
+    "stdbuf",
+    "taskpolicy",
+    "timeout",
+    "watch",
+    "xargs",
+];
+
+/// Whether a segment hands an opener to a launcher, which may feed it an address the command
+/// names anywhere. A fetcher's requests are left to the other checks, as in [`super::opens_guard_surface`].
+pub(super) fn launches_opener(words: &[String]) -> bool {
+    let mut names = words.iter().map(|word| program_name(word));
+    let Some(first) = names.find(|name| !PREFIXES.contains(&name.as_str()) && !name.contains('='))
+    else {
+        return false;
+    };
+    LAUNCHERS.contains(&first.as_str())
+        && names.any(|name| OPENERS.contains(&name.as_str()) && !FETCHERS.contains(&name.as_str()))
 }
 
 /// Shell words that stand before a program without being one.

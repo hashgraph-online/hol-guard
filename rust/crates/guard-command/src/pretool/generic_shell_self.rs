@@ -21,8 +21,8 @@ mod heredoc;
 #[path = "generic_shell_nested.rs"]
 mod nested;
 
-use assignments::{with_assignments_expanded, TooLarge};
-use nested::{runs_interpreter, with_nested};
+use assignments::{scheme_from_shell, with_assignments_expanded, TooLarge};
+use nested::{launches_opener, runs_interpreter, with_nested};
 
 /// The scheme HOL Guard Desktop registers for its request links.
 pub(crate) const DESKTOP_LINK_SCHEME: &str = "hol-guard-desktop";
@@ -95,62 +95,94 @@ fn opens_in_a_mix(mixes: Vec<Vec<String>>, commands: &[Vec<String>], homes: &[Pa
     let mut others: [Option<bool>; 2] = [None; 2];
     mixes.into_iter().any(|words| {
         let text = words.join(" ");
-        let named = (names_scheme(&text), names_surface(&text, homes));
+        let named = Named::of(&text, homes);
         // An unquoted variable is split at its blanks, so `$RUN` may hold `sudo open`.
         let split = text.split_whitespace().map(str::to_owned).collect();
         opens_with(named, &with_nested(vec![words, split]), homes)
-            || (named.1
-                && *others[usize::from(named.0)]
-                    .get_or_insert_with(|| opens_with(named, commands, homes)))
+            || (named.surface
+                && *others[usize::from(named.scheme)].get_or_insert_with(|| {
+                    // Their own variables were read with the whole command.
+                    let named = Named {
+                        words: false,
+                        ..named
+                    };
+                    opens_with(named, commands, homes)
+                }))
     })
 }
 
-fn names_scheme(command: &str) -> bool {
-    command
-        .replace(['\'', '"', '\\'], "")
-        .to_ascii_lowercase()
-        .contains(&format!("{DESKTOP_LINK_SCHEME}:"))
+/// What a text names of Guard's surfaces.
+#[derive(Clone, Copy)]
+struct Named {
+    /// The Desktop scheme with its colon.
+    scheme: bool,
+    /// The words of the scheme, wherever they stand (`A=hol-guard; A+=-desktop`).
+    words: bool,
+    /// Any of the surfaces.
+    surface: bool,
 }
 
-/// Whether `command` names one of Guard's surfaces anywhere: code handed to an interpreter can
+impl Named {
+    fn of(text: &str, homes: &[PathBuf]) -> Self {
+        let plain = text.replace(['\'', '"', '\\'], "").to_ascii_lowercase();
+        let scheme = plain.contains(&format!("{DESKTOP_LINK_SCHEME}:"));
+        Self {
+            scheme,
+            words: plain.contains("hol-guard") && plain.contains("desktop"),
+            surface: scheme || names_surface(text, homes),
+        }
+    }
+}
+
+/// Whether `command` holds the address of a Guard surface anywhere: code handed to an interpreter can
 /// open any address it names.
 fn names_surface(command: &str, homes: &[PathBuf]) -> bool {
-    names_scheme(command)
-        || any_address(
-            &command.replace(['(', ')', ',', ';', '[', ']'], " "),
-            |address| guard_surface(address, homes),
-        )
+    any_address(
+        &command.replace(['(', ')', ',', ';', '[', ']'], " "),
+        |address| guard_surface(address, homes),
+    )
 }
 
 fn opens_in(command: &str, commands: &[Vec<String>], homes: &[PathBuf]) -> bool {
-    let named = (names_scheme(command), names_surface(command, homes));
-    opens_with(named, commands, homes)
+    opens_with(Named::of(command, homes), commands, homes)
 }
 
-/// [`opens_in`] for text already read: whether it names the Desktop scheme, and any surface.
-fn opens_with(
-    (names_scheme, names_surface): (bool, bool),
-    commands: &[Vec<String>],
-    homes: &[PathBuf],
-) -> bool {
+/// [`opens_in`] for text already read.
+fn opens_with(named: Named, commands: &[Vec<String>], homes: &[PathBuf]) -> bool {
+    // `"$(echo x)://…"` is split where its substitution ends, and no command starts like the rest.
+    let rest_of_a_link = named.words
+        && commands.iter().any(|words| {
+            words[0].starts_with("//") || words[0].len() > 1 && words[0].starts_with(':')
+        });
     // A command that names the Desktop scheme and hands an opener a variable, or runs an
     // interpreter, cannot be told apart from one that opens the link through it, so it counts
     // as opening it.
     commands.iter().any(|words| {
-        (names_surface && (runs_interpreter(words) || launches_opener(words)))
+        (named.surface && (runs_interpreter(words) || launches_opener(words)))
+            // `for A in hol-guard-desktop; do open "$A://…"` fills in the scheme where this
+            // check cannot follow, so naming its words is enough.
+            || (named.words
+                && opens_a_link(words)
+                && (rest_of_a_link || words.iter().any(|word| scheme_from_shell(word))))
             || opener(words).is_some_and(|program| {
                 // A fetcher's request to the approval center is the approval-forgery case the
                 // other checks already decide; this check covers what a fetcher could only open.
                 let fetcher = FETCHERS.contains(&program.as_str());
                 let mut operands = operands(&program, words);
                 operands.any(|word| {
-                    (names_scheme && word.contains('$'))
+                    (named.scheme && word.contains('$'))
                         || any_address(word, |address| {
                             guard_surface(address, homes) && !(fetcher && is_guard_origin(address))
                         })
                 })
             })
     })
+}
+
+/// Whether `words` runs or launches an opener that can open a Desktop link, which a fetcher cannot.
+fn opens_a_link(words: &[String]) -> bool {
+    launches_opener(words)
+        || opener(words).is_some_and(|program| !FETCHERS.contains(&program.as_str()))
 }
 
 /// The fetchers whose [`VALUE_OPTIONS`] are read as such. Other openers spell their options
@@ -298,37 +330,6 @@ fn quote_aware_segments(command: &str) -> Vec<Vec<String>> {
     segments.push(words);
     segments.retain(|words| !words.is_empty());
     segments
-}
-
-/// Programs that run another program named among their arguments (`xargs open`,
-/// `find . -exec open {} +`, `timeout 5 open …`).
-const LAUNCHERS: &[&str] = &[
-    "busybox",
-    "chronic",
-    "doas",
-    "find",
-    "flock",
-    "ionice",
-    "nice",
-    "parallel",
-    "setsid",
-    "stdbuf",
-    "taskpolicy",
-    "timeout",
-    "watch",
-    "xargs",
-];
-
-/// Whether a segment hands an opener to a launcher, which may feed it an address the command
-/// names anywhere. A fetcher's requests are left to the other checks, as in [`opens_guard_surface`].
-fn launches_opener(words: &[String]) -> bool {
-    let mut names = words.iter().map(|word| program_name(word));
-    let Some(first) = names.find(|name| !PREFIXES.contains(&name.as_str()) && !name.contains('='))
-    else {
-        return false;
-    };
-    LAUNCHERS.contains(&first.as_str())
-        && names.any(|name| OPENERS.contains(&name.as_str()) && !FETCHERS.contains(&name.as_str()))
 }
 
 /// The opener a segment runs, if it runs one. Assignments, the prefixes in

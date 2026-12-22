@@ -258,6 +258,37 @@ impl<'a> Expansion<'a> {
     }
 }
 
+/// Whether the scheme of the address in `word` comes from a variable or a substitution, as in
+/// `$A://x`, `${A:-b}:x` or `$A$(printf :)//x`. A path under one, such as `$HOME/x`, does not.
+pub(super) fn scheme_from_shell(word: &str) -> bool {
+    let mut filled = false;
+    let mut depth = 0_usize;
+    let mut quoted = false;
+    let mut chars = word.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '`' => {
+                quoted = !quoted;
+                filled = true;
+            }
+            _ if quoted => {}
+            '$' => {
+                filled = true;
+                if chars.next_if(|c| matches!(c, '{' | '(')).is_some() {
+                    depth += 1;
+                }
+            }
+            '{' | '(' if depth > 0 => depth += 1,
+            '}' | ')' if depth > 0 => depth -= 1,
+            _ if depth > 0 => {}
+            ':' => return filled,
+            '/' => return filled && chars.peek() == Some(&'/'),
+            _ => {}
+        }
+    }
+    false
+}
+
 /// The name a leading `$NAME` or `${NAME}` refers to, and the length of the reference.
 fn reference(text: &str) -> Option<(&str, usize)> {
     let braced = text[1..].starts_with('{');

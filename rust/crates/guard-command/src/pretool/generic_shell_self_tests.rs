@@ -349,3 +349,49 @@ fn text_in_a_quoted_word_is_not_a_command_in_any_mix() {
         assert!(!opens("shell-quoted-example", |_| command.to_owned()), "{command}");
     }
 }
+
+#[test]
+fn a_scheme_the_shell_fills_in_is_refused() {
+    let link = "\"$A://requests/req-synthetic-1\"";
+    for command in [
+        format!("for A in hol-guard-desktop; do open {link}; done"),
+        format!("for A in notes hol-guard-desktop; do open {link}; done"),
+        "for A in hol-guard-desktop://requests/x; do open \"$A\"; done".to_owned(),
+        format!("select A in hol-guard-desktop; do open {link}; done"),
+        format!("read A <<< hol-guard-desktop; open {link}"),
+        format!("echo hol-guard-desktop | while read A; do open {link}; done"),
+        format!("printf -v A %s hol-guard-desktop; open {link}"),
+        format!("printf -v A %s%s hol-guard -desktop; open {link}"),
+        format!("case x in x) A=hol-guard-desktop;; esac; open {link}"),
+        format!("export A=hol-guard-desktop; open {link}"),
+        format!("declare A=hol-guard-desktop; open {link}"),
+        format!("A=hol-guard; A+=-desktop; open {link}"),
+        "set -- hol-guard-desktop; open \"$1://requests/x\"".to_owned(),
+        "f() { open \"$1://requests/x\"; }; f hol-guard-desktop".to_owned(),
+        "open \"${A:-hol-guard-desktop}://requests/x\"".to_owned(),
+        format!("A=$(printf %s hol-guard-desktop); open {link}"),
+        "A=hol-guard-desktop; B=$(printf :); open \"$A$B//x\"".to_owned(),
+        "A=hol-guard-desktop; B=`printf :`; open \"$A$B//x\"".to_owned(),
+        "open \"$(echo hol-guard-desktop)://x\"".to_owned(),
+        "open \"`echo hol-guard-desktop`://x\"".to_owned(),
+        "read A <<< hol-guard-desktop; B=$A://x; open \"$B\"".to_owned(),
+        "sh -c 'open \"$1://x\"' _ hol-guard-desktop".to_owned(),
+        "read A <<< hol-guard-desktop; echo x | xargs open \"$A://x\"".to_owned(),
+    ] {
+        assert!(super::opens_guard_surface(&command), "{command}");
+    }
+}
+
+#[test]
+fn a_variable_that_is_not_a_scheme_stays_quiet_beside_the_desktop_name() {
+    for command in [
+        "for D in hol-guard-desktop notes; do open \"$D/index.html\"; done",
+        "cd hol-guard-desktop; open \"${OUT:-dist}/report.html\"",
+        "cd hol-guard-desktop; open \"$(ls -t dist | head -1)\"",
+        "cd hol-guard-desktop; open \"https://e.test/$PAGE\"",
+        "cd hol-guard-desktop; curl -s \"$PROTO://e.test/x\"",
+        "for S in http https; do open \"$S://e.test\"; done",
+    ] {
+        assert!(!super::opens_guard_surface(command), "{command}");
+    }
+}
