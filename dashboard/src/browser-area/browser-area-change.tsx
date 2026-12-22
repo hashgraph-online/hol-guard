@@ -8,14 +8,22 @@ import {
   previewRevoke,
   type BrowserChangePreview,
 } from "./browser-area-api";
+import { controlLive } from "./browser-area-live-api";
 import { browserErrorMessage, previewQuestion, settledMessage } from "./browser-area-model";
 
-export type ChangeRequest = { kind: "revoke"; decisionId: number } | { kind: "forget" | "block"; site: string };
+export type ChangeRequest =
+  | { kind: "revoke"; decisionId: number }
+  | {
+      kind: "forget" | "block";
+      site: string;
+      /** A paused session to continue once the site is blocked. */
+      resume?: string;
+    };
 
 type ChangeState =
   | { kind: "idle" }
   | { kind: "working" }
-  | { kind: "confirm"; preview: BrowserChangePreview }
+  | { kind: "confirm"; preview: BrowserChangePreview; resume?: string }
   | { kind: "message"; text: string; tone: "done" | "error" };
 
 function codeOf(error: unknown): string {
@@ -33,6 +41,18 @@ const DONE_COPY: Record<BrowserChangePreview["kind"], (subject: string) => strin
   block: (subject) => `${subject} is blocked for every agent.`,
 };
 
+/** What the applied change did, after also continuing the paused session it was made for. */
+async function finish(preview: BrowserChangePreview, resume: string | undefined): Promise<{ text: string; tone: "done" | "error" }> {
+  const done = preview.settled ? settledMessage(preview) : DONE_COPY[preview.kind](preview.subject);
+  if (resume === undefined) return { text: done, tone: "done" };
+  try {
+    await controlLive({ action: "continue", session: resume });
+    return { text: `${done} The session can use the browser again.`, tone: "done" };
+  } catch (error) {
+    return { text: `${done} The session did not continue. ${browserErrorMessage(codeOf(error))}`, tone: "error" };
+  }
+}
+
 /**
  * Every change is previewed first. The preview carries a one-use proof bound to exactly what it
  * showed, and only Confirm spends it, so a change never applies without the person seeing it.
@@ -43,17 +63,18 @@ export function useBrowserChange(onChanged: () => void) {
     setState({ kind: "working" });
     try {
       const preview = await previewFor(request);
-      setState(preview.settled ? { kind: "message", text: settledMessage(preview), tone: "done" } : { kind: "confirm", preview });
+      const resume = request.kind === "revoke" ? undefined : request.resume;
+      setState(preview.settled ? { kind: "message", ...(await finish(preview, resume)) } : { kind: "confirm", preview, resume });
     } catch (error) {
       setState({ kind: "message", text: browserErrorMessage(codeOf(error)), tone: "error" });
     }
   }, []);
   const confirm = useCallback(
-    async (preview: BrowserChangePreview) => {
+    async (preview: BrowserChangePreview, resume?: string) => {
       setState({ kind: "working" });
       try {
         await applyBrowserChange(preview);
-        setState({ kind: "message", text: DONE_COPY[preview.kind](preview.subject), tone: "done" });
+        setState({ kind: "message", ...(await finish(preview, resume)) });
         onChanged();
       } catch (error) {
         setState({ kind: "message", text: browserErrorMessage(codeOf(error)), tone: "error" });
@@ -91,9 +112,10 @@ export function BrowserChangePanel(props: { change: ReturnType<typeof useBrowser
     <div role="alertdialog" aria-labelledby="browser-change-question" className="rounded-lg border border-brand-blue/40 bg-brand-blue/[0.04] px-4 py-3">
       <p id="browser-change-question" className="text-sm font-medium text-brand-dark">
         {previewQuestion(state.preview)}
+        {state.resume === undefined ? null : " The paused session continues after that."}
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" className={`${BUTTON} bg-brand-blue text-white`} onClick={() => void confirm(state.preview)}>
+        <button type="button" className={`${BUTTON} bg-brand-blue text-white`} onClick={() => void confirm(state.preview, state.resume)}>
           Confirm
         </button>
         <button type="button" className={`${BUTTON} border border-slate-200/70 text-brand-dark`} onClick={cancel}>

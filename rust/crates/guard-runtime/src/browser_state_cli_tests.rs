@@ -8,11 +8,11 @@ use super::{daemon_answer, execute, Daemon, Failure, Prompt, Reply};
 #[derive(Default)]
 pub(super) struct FakeDaemon {
     replies: VecDeque<Reply>,
-    calls: Vec<(String, String, Value)>,
+    pub(super) calls: Vec<(String, String, Value)>,
 }
 
 impl FakeDaemon {
-    fn with(replies: Vec<Value>) -> Self {
+    pub(super) fn with(replies: Vec<Value>) -> Self {
         let replies = replies
             .into_iter()
             .map(|reply| Ok(reply.as_object().cloned().unwrap_or_default()))
@@ -42,7 +42,7 @@ impl Daemon for FakeDaemon {
 pub(super) struct FakePrompt {
     interactive: bool,
     answer: &'static str,
-    asked: usize,
+    pub(super) asked: usize,
 }
 
 impl Prompt for FakePrompt {
@@ -75,13 +75,13 @@ pub(super) fn command(words: &[&str]) -> Command {
     }
 }
 
-struct Outcome {
-    code: i32,
-    out: String,
+pub(super) struct Outcome {
+    pub(super) code: i32,
+    pub(super) out: String,
     err: String,
 }
 
-fn drive(words: &[&str], daemon: &mut FakeDaemon, prompt: &mut FakePrompt) -> Outcome {
+pub(super) fn drive(words: &[&str], daemon: &mut FakeDaemon, prompt: &mut FakePrompt) -> Outcome {
     let command = command(words);
     let mut out = Vec::new();
     let mut err = Vec::new();
@@ -154,7 +154,7 @@ fn parse_refuses_what_argparse_refused() {
     );
     assert_eq!(
         refused(&[]),
-        "the following arguments are required: {status,sites,grants}"
+        "the following arguments are required: {status,sites,grants,stop}"
     );
     assert_eq!(
         refused(&["--guard-home"]),
@@ -180,7 +180,14 @@ fn status_joins_sessions_and_grant_count() {
          Live browser grants: 1\n"
     );
     let paths: Vec<&str> = daemon.calls.iter().map(|call| call.1.as_str()).collect();
-    assert_eq!(paths, ["/v1/browser/sessions", "/v1/browser/grants"]);
+    assert_eq!(
+        paths,
+        [
+            "/v1/browser/sessions",
+            "/v1/browser/grants",
+            "/v1/browser/live"
+        ]
+    );
 }
 
 #[test]

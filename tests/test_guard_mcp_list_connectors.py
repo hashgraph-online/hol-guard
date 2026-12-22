@@ -407,6 +407,10 @@ def test_mcp_list_reuses_a_small_enough_capture_after_a_report_size_refusal(
     store = GuardStore(tmp_path / "home")
     _observe(store, "codex", "alpha")
     revision = store.read_local_cli_revision()
+    # The command loads some modules as it runs. Load them now: one first
+    # imported below would keep the patched call for every later test.
+    for flags in ((), ("--json",)):
+        _run(capsys, "mcp", "list", "--home", str(store.guard_home), *flags)
     url = "http://127.0.0.1:4781/" + ("x" * 4_096 if limit == "request" else "")
     monkeypatch.setattr(native_daemon_peer, "load_guard_daemon_endpoint_url", lambda _home: url)
     if limit == "request":

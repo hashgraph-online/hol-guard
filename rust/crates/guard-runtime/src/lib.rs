@@ -141,6 +141,8 @@ mod browser_grant_eligibility;
 mod browser_grant_scope;
 mod browser_grant_shape;
 mod browser_hold_text;
+mod browser_live;
+mod browser_live_routes;
 mod browser_open;
 mod browser_page_scope;
 mod browser_prompt_counts;

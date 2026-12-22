@@ -192,8 +192,7 @@ mod rule_reviews_then_runtime {
                 },
             }))
             .unwrap();
-            super::super::evaluate_pre_tool_chain(&envelope, "claude-code", "PreToolUse", None)
-                .unwrap()
+            super::super::judge_pre_tool(&envelope, "claude-code", "PreToolUse", None).unwrap()
         };
         let direct = verdict("cat .env");
         assert_eq!(
