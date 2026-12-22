@@ -468,3 +468,19 @@ fn a_shell_script_that_is_not_a_plain_file_is_not_read() {
 
 #[path = "workspace_contained_shell_script_tests.rs"]
 mod shell_script;
+
+#[test]
+fn with_the_runtime_sink_off_only_a_python_or_node_script_is_granted() {
+    let scratch = Scratch::new();
+    let shell = scratch.write("scratch/listing.sh", "ls\n");
+    let python = scratch.write("scratch/count.py", "print(1)\n");
+    let shell = format!("sh {}", shell.display());
+    let python = format!("python3 {}", python.display());
+    assert!(scratch.grant(&shell).is_some());
+    super::SINK_OFF.with(|off| off.set(true));
+    let denied = scratch.grant(&shell);
+    let kept = scratch.grant(&python);
+    super::SINK_OFF.with(|off| off.set(false));
+    assert_eq!(denied, None);
+    assert!(kept.is_some());
+}

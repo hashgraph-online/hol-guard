@@ -6,6 +6,7 @@ from typing import Any
 
 from ci.gauntlet.broker_cases import BROKER_CASES
 from ci.gauntlet.catalog import load_catalog, supported_scenarios
+from ci.gauntlet.contained_entry_cases import TEMP_FOLDERS
 from ci.gauntlet.evidence import assess_case
 from ci.gauntlet.host_process import clean_environment
 from ci.gauntlet.input_evidence import input_digest
@@ -129,6 +130,8 @@ def test_session_note_proof_is_required_only_on_supported_hosts() -> None:
         "omp-native-edit-local-scratch-note",
         "omp-native-shell-enters-skill-folder-then-reads",
         *BROKER_CASES,
+        # Both cases move into a folder under `/tmp`.
+        *TEMP_FOLDERS,
     }
     windows = tuple(s for s in catalog if s.id not in unix_only)
     assert supported_scenarios(catalog, "windows") == windows
