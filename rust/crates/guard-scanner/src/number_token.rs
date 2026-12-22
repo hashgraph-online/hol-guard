@@ -8,22 +8,23 @@
 //!
 //! All of these must hold:
 //!
-//! - the line is a test runner's report of a failing test: `ERROR:`, `FAIL:`
-//!   or `FAILED`, then the test's name, behind nothing but a search hit's
-//!   prefix. The same text in a script, a setting or a call stays flagged;
+//! - the line uses unittest's failure header: `ERROR:` or `FAIL:`, a
+//!   method name repeated at the end of a qualified name, then a separate
+//!   parameter tuple. A bounded grep hit prefix may precede the header;
 //! - the name is `token` alone. `password` and `api_token` stay flagged;
 //! - the quoted value is a whole float: `inf`, `infinity` or `nan`, or at most
 //!   [`MAX_DIGITS`] digits around one decimal point, either with a sign. A
 //!   bare digit run may be a one-time code and stays flagged;
-//! - a closing bracket ends the word there, or a comma and a space follow, so
-//!   text joined to the value stays flagged.
+//! - other tuple fields, if present, have simple inert values, and nothing
+//!   except whitespace follows the closing parenthesis.
 
 /// Most digits a float may have. Fewer than a six-digit one-time code, so
 /// one split by a point is not read as a number.
 const MAX_DIGITS: usize = 5;
 
 /// How a test runner starts the line that names a failing test.
-const REPORTS: [&str; 3] = ["ERROR:", "FAIL:", "FAILED"];
+const REPORTS: [&str; 2] = ["ERROR:", "FAIL:"];
+const MAX_CONTEXT: usize = 512;
 
 /// Whether the match assigns a quoted float to a name that is only `token`,
 /// among the parameters of a failing test. `preceding` is the line before the
@@ -43,42 +44,80 @@ pub(crate) fn is_number_token(matched: &str, preceding: &str, rest: &str) -> boo
         .find_map(|quote| value.strip_prefix(quote)?.strip_suffix(quote));
     name.trim().eq_ignore_ascii_case("token")
         && quoted.is_some_and(is_float)
-        && ends_parameter(rest)
-        && names_failing_test(preceding)
+        && ends_parameters(rest)
+        && starts_parameters(preceding)
 }
 
-/// Whether `rest` closes the parameter list, or goes on to the next one.
-fn ends_parameter(rest: &str) -> bool {
-    match rest.strip_prefix([')', ']']) {
-        Some(after) => after.is_empty() || after.starts_with(char::is_whitespace),
-        None => rest.starts_with(", "),
+/// The rest of the tuple is either its close or simple named parameters.
+fn ends_parameters(rest: &str) -> bool {
+    if rest.len() > MAX_CONTEXT {
+        return false;
     }
-}
-
-/// Whether `preceding` starts with a test runner's report of a failing test.
-fn names_failing_test(preceding: &str) -> bool {
-    let mut words = preceding.split_whitespace();
-    let (Some(report), Some(test)) = (words.next(), words.next()) else {
+    let Some(fields) = rest.trim_end().strip_suffix(')') else {
         return false;
     };
-    let reported = REPORTS.iter().any(|mark| {
-        (report.strip_suffix(mark)).is_some_and(|hit| hit.is_empty() || is_search_hit(hit))
-    });
-    let name = test.split(['[', '(']).next().unwrap_or_default();
-    reported && name.to_ascii_lowercase().contains("test")
+    fields.is_empty() || fields.strip_prefix(", ").is_some_and(inert_fields)
 }
 
-/// Whether `hit` is a search hit's `<line>:` or `<path>:<line>:`, or the same
-/// with `-`, which `grep` prints for a line of context.
-fn is_search_hit(hit: &str) -> bool {
+fn starts_parameters(preceding: &str) -> bool {
+    if preceding.len() > MAX_CONTEXT {
+        return false;
+    }
+    let Some(header) = REPORTS.iter().find_map(|mark| {
+        let (prefix, header) = preceding.split_once(mark)?;
+        (prefix.is_empty() || is_search_hit(prefix)).then(|| header.strip_prefix(' '))?
+    }) else {
+        return false;
+    };
+    let Some((name, qualified)) = header.split_once(" (") else {
+        return false;
+    };
+    let Some((qualified, fields)) = qualified.split_once(") (") else {
+        return false;
+    };
+    let Some((module, method)) = qualified.rsplit_once('.') else {
+        return false;
+    };
+    identifier(name)
+        && name == method
+        && module.split('.').all(identifier)
+        && (fields.is_empty() || fields.strip_suffix(", ").is_some_and(inert_fields))
+}
+
+fn identifier(text: &str) -> bool {
+    let mut bytes = text.bytes();
+    bytes
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == b'_')
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+/// Reject unknown tuple syntax rather than treating it as a test parameter.
+fn inert_fields(fields: &str) -> bool {
+    fields.split(", ").all(|field| {
+        field.split_once('=').is_some_and(|(name, value)| {
+            identifier(name) && matches!(value, "[]" | "True" | "False" | "None")
+        })
+    })
+}
+
+/// grep emits a line number, optionally preceded by a log path. Context
+/// lines use the same separator on both sides of the number.
+fn is_search_hit(prefix: &str) -> bool {
     [':', '-'].into_iter().any(|mark| {
-        let Some(hit) = hit.strip_suffix(mark) else {
+        let Some(prefix) = prefix.strip_suffix(mark) else {
             return false;
         };
-        let (path, line) = hit.rsplit_once(mark).unwrap_or(("", hit));
-        !line.is_empty()
+        let (path, line) = prefix.rsplit_once(mark).unwrap_or(("", prefix));
+        (1..=7).contains(&line.len())
             && line.bytes().all(|byte| byte.is_ascii_digit())
-            && !path.contains(['=', '\'', '"', '`'])
+            && (path.is_empty()
+                || (path.trim() == path
+                    && path.ends_with(".log")
+                    && path.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric()
+                            || matches!(byte, b'/' | b'.' | b'_' | b'-' | b' ')
+                    })))
     })
 }
 
@@ -121,20 +160,53 @@ mod tests {
     }
 
     #[test]
+    fn a_numeric_parameter_requires_a_complete_unittest_tuple() {
+        let field = assigned("token", "'1.5'");
+        let grep = "logs/failed run.log:12:FAIL: check_float (tests.TestMisc.check_float) ";
+        for (before, after) in [
+            (format!("{REPORT}("), ")"),
+            (format!("{grep}(value=[], "), ", strict=True)"),
+        ] {
+            assert!(super::is_number_token(&field, &before, after));
+        }
+        for (before, after) in [
+            (format!("{REPORT}result ("), ")"),
+            (format!("{REPORT}("), ") extra text"),
+            (format!("{REPORT}(value=[], "), ""),
+            ("FAILED tests/test_misc.py::test_float[".to_owned(), "]"),
+        ] {
+            assert!(!super::is_number_token(&field, &before, after));
+        }
+    }
+
+    #[test]
     fn a_failing_float_test_names_its_parameters() {
         for (before, value, after) in [
             (REPORT, "'inf'", ")"),
             (REPORT, "'1.5'", ", strict=True)"),
-            ("logs/a.log-12-ERROR: test_float ", "'1.5'", ")"),
-            ("12:ERROR: test_float (tests.TestMisc) ", "'1.5'", ")"),
-            ("logs/a.log:12:FAIL: test_float ", "'+0.25'", ")"),
             (
-                "FAILED tests/test_misc.py::test_float[",
+                "logs/a.log-12-ERROR: test_float (tests.TestMisc.test_float) ",
+                "'1.5'",
+                ")",
+            ),
+            (
+                "12:ERROR: test_float (tests.TestMisc.test_float) ",
+                "'1.5'",
+                ")",
+            ),
+            (
+                "logs/failed run.log:12:FAIL: test_float (tests.TestMisc.test_float) ",
+                "'+0.25'",
+                ")",
+            ),
+            (
+                "FAIL: check_float (tests.TestMisc.check_float) ",
                 "\"-nan\"",
-                "] - E",
+                ")",
             ),
         ] {
-            let text = format!("{before}({}{after}\n", assigned("token", value));
+            let field = assigned("token", value);
+            let text = format!("{before}(value=[], {field}{after}\n");
             assert!(!flagged(&text), "{text}");
         }
     }
@@ -162,6 +234,9 @@ mod tests {
             "echo ERROR: test_float (",
             "not-a-report-ERROR: test_float (",
             "x=a:12:ERROR: test_float (",
+            "ERROR: test_float (tests.TestMisc.unrelated) (",
+            "ERROR: test_float (tests.TestMisc.test_float) result (",
+            "ERROR: test_float (tests.TestMisc.test_float) (value=call(), ",
         ] {
             let text = format!("{before}{})\n", assigned("token", "'1.5'"));
             assert!(flagged(&text), "{text}");
