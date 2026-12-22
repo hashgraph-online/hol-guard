@@ -70,6 +70,14 @@ pub(super) fn nested_command(words: &[String]) -> Option<String> {
         if SHELLS.contains(&name.as_str()) {
             return shell_command_text(words);
         }
+        if LAUNCHERS.contains(&name.as_str()) {
+            // `timeout 5 sh -c '…'` and `find . -exec sh -c '…'` run the shell's text.
+            let rest = words.as_slice();
+            let shell = rest
+                .iter()
+                .position(|word| SHELLS.contains(&program_name(word).as_str()))?;
+            return shell_command_text(rest[shell + 1..].iter());
+        }
         if name == "env" {
             match env_options(&mut words) {
                 EnvOptions::Split(text) => return Some(text),

@@ -345,6 +345,8 @@ fn text_in_a_quoted_word_is_not_a_command_in_any_mix() {
     for command in [
         "A=one; A=two; B=x; B=y; echo \"$A $B; open hol-guard-desktop://requests/req-synthetic-1\"",
         "A=one; A=two; B=x; B=y; if true; then echo \"$A $B; open hol-guard-desktop://requests/x\"; fi",
+        "A=one; A=two; B=x; B=y; find . -exec echo \"open hol-guard-desktop://x\" $A $B \\;",
+        "timeout 5 sh -c 'echo \"open hol-guard-desktop://requests/x\"'",
     ] {
         assert!(!opens("shell-quoted-example", |_| command.to_owned()), "{command}");
     }
@@ -393,5 +395,17 @@ fn a_variable_that_is_not_a_scheme_stays_quiet_beside_the_desktop_name() {
         "for S in http https; do open \"$S://e.test\"; done",
     ] {
         assert!(!super::opens_guard_surface(command), "{command}");
+    }
+}
+
+#[test]
+fn a_link_opened_by_a_shell_that_a_launcher_starts_is_refused() {
+    for command in [
+        "timeout 5 sh -c 'open hol-guard-desktop://requests/x'",
+        "find . -maxdepth 0 -exec sh -c 'open hol-guard-desktop://requests/x' \\;",
+        "A=hol-guard; A=x; B=desktop; B=y; find . -exec sh -c \"open $A-$B://requests/x\" \\;",
+        "RUN='sudo open'; RUN=echo; A=hol-guard-desktop; A=x; $RUN $A://requests/x",
+    ] {
+        assert!(super::opens_guard_surface(command), "{command}");
     }
 }

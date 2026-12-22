@@ -96,9 +96,7 @@ fn opens_in_a_mix(mixes: Vec<Vec<String>>, commands: &[Vec<String>], homes: &[Pa
     mixes.into_iter().any(|words| {
         let text = words.join(" ");
         let named = Named::of(&text, homes);
-        // An unquoted variable is split at its blanks, so `$RUN` may hold `sudo open`.
-        let split = text.split_whitespace().map(str::to_owned).collect();
-        opens_with(named, &with_nested(vec![words, split]), homes)
+        opens_with(named, &with_nested(vec![words]), homes)
             || (named.surface
                 && *others[usize::from(named.scheme)].get_or_insert_with(|| {
                     // Their own variables were read with the whole command.

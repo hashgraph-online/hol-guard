@@ -144,12 +144,27 @@ impl<'a> Expansion<'a> {
                     self.mix.insert(*name, mix % count);
                     mix /= count;
                 }
-                let words = words
+                let mixed = words
                     .iter()
                     .map(|word| self.read(word))
                     .collect::<Result<Vec<_>, _>>()?;
-                if read.insert(words.clone()) {
-                    commands.push(words);
+                // An unquoted variable is split at its blanks, so `$RUN` may hold `sudo open`.
+                // A word written with a blank was quoted and stays whole.
+                let split = words
+                    .iter()
+                    .zip(&mixed)
+                    .flat_map(|(written, word)| {
+                        if written.contains(char::is_whitespace) {
+                            vec![word.clone()]
+                        } else {
+                            word.split_whitespace().map(str::to_owned).collect()
+                        }
+                    })
+                    .collect();
+                for reading in [mixed, split] {
+                    if read.insert(reading.clone()) {
+                        commands.push(reading);
+                    }
                 }
             }
         }
