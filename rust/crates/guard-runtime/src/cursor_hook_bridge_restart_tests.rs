@@ -213,11 +213,14 @@ fn a_failed_start_fails_closed() {
 fn an_unreachable_daemon_denies_every_gated_event_and_lets_observers_continue() {
     let home = guard_home("unreachable", None);
     let command = vec!["/bin/sh".to_owned(), "-c".to_owned(), "exit 3".to_owned()];
+    // Cursor names the event in each payload, and that name picks the answer.
     let gated = [
         "beforeReadFile",
         "beforeShellExecution",
         "beforeMCPExecution",
         "beforeWriteFile",
+        "preToolUse",
+        "notACursorEvent",
         "",
     ];
     let observers = ["afterShellExecution", "afterMCPExecution"];
@@ -229,10 +232,12 @@ fn an_unreachable_daemon_denies_every_gated_event_and_lets_observers_continue() 
         } else {
             closed()
         };
-        assert_eq!(
-            reply(&client, br#"{"command":"rm -rf /"}"#),
-            expected,
-            "{event:?}"
-        );
+        let payload = json!({"hook_event_name": event, "command": "rm -rf /"}).to_string();
+        assert_eq!(reply(&client, payload.as_bytes()), expected, "{event:?}");
     }
+    // A payload that names no event is read from its fields, as a call that
+    // has yet to run, whatever the hook was installed as.
+    let mut client = client_for(&home, command, Duration::from_secs(20));
+    client.event = "afterShellExecution".to_owned();
+    assert_eq!(reply(&client, br#"{"command":"rm -rf /"}"#), closed());
 }
