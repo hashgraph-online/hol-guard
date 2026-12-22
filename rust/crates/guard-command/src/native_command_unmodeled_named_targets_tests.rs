@@ -104,6 +104,19 @@ fn a_guarded_name_elsewhere_keeps_the_target_as_written() {
         "f=a; IFS= read -r x \"f\" < names.txt; ./rig > \"$f\"",
         "f=a; printf -v f %s \"$x\"; ./rig > \"$f\"",
         "f=a; for i in 1 2; do ./rig > \"$f\"; read -r f; done",
+        "f=a; for i in 1 2; do ./rig > \"$f\"; if a; then read -r f; fi; done",
+        "f=a; ./rig > \"$f\"; read -r f; ./rig > \"$f\"",
+        "f=a; w() { ./rig > \"$f\"; }; w; read -r f; w",
+        "f=a; command read f; ./rig > \"$f\"",
+        "f=a; <names.txt read f; ./rig > \"$f\"",
+        "f=a; if ! IFS= read -r f; then :; fi; ./rig > \"$f\"",
+        "if a; then :; elif b; then f=a; else f=b; fi; ./rig > \"$f\"",
+        "if a; then :; elif b; then if c; then f=a; else f=b; fi; else f=c; fi; ./rig > \"$f\"",
+        // Quotes inside a word leave one word.
+        "f=.\"\"zshrc; ./rig >> \"$f\"",
+        "f=''.zsh'rc'; ./rig >> \"$f\"",
+        "f=.zs\\hrc; ./rig >> \"$f\"",
+        "f=${g:-.\"\"zshrc}; ./rig >> \"$f\"",
         // These print or name functions.
         "declare -p f=a; ./rig > \"$f\"",
         "typeset -xp f=a; ./rig > \"$f\"",
@@ -135,6 +148,10 @@ fn a_guarded_name_elsewhere_keeps_the_target_as_written() {
         "export -p f=a; ./rig > \"$f\"",
         "read f; f=a; ./rig > \"$f\"",
         "f=a; read -r g; ./rig > \"$f\"",
+        "f=a; ./rig > \"$f\"; read f",
+        "f=a; for i in 1 2; do ./rig > \"$f\"; done; read -r f",
+        "f=a; echo read f; ./rig > \"$f\"",
+        "if a; then f=a; elif b; then if c; then f=b; else f=c; fi; else f=d; fi; ./rig > \"$f\"",
         "f=a; printf '%s' \"$f\"; ./rig > \"$f\"",
         "if a; then f=a; ./rig > \"$f\"; else :; fi",
         "if a; then f=a; else f=b; ./rig > \"$f\"; fi",
@@ -181,6 +198,8 @@ fn a_startup_file_spelled_in_parts_is_left() {
         ("f=.; ./rig >> \"${f}bashrc\"", "\"${f}bashrc\""),
         ("f='.'; ./rig >> \"${f}notes\"", "\"${f}notes\""),
         ("f=.; g=bashrc; ./rig >> \"$f$g\"", "\"$f$g\""),
+        ("f=; ./rig >> \"${f}.bashrc\"", "\"${f}.bashrc\""),
+        ("f=; ./rig >> \"out/$f.zshrc\"", "\"out/$f.zshrc\""),
         (
             "for f in a .; do ./rig >> \"${f}bashrc\"; done",
             "\"${f}bashrc\"",
@@ -192,6 +211,11 @@ fn a_startup_file_spelled_in_parts_is_left() {
     for (command, target) in [
         ("f=.; ./rig > \"${f}/out.txt\"", "\"${f}/out.txt\""),
         ("f=./; ./rig > \"${f}out.txt\"", "\"${f}out.txt\""),
+        (
+            "f=.; ./rig > \"${f}/namednotes.txt\"",
+            "\"${f}/namednotes.txt\"",
+        ),
+        ("f=a; ./rig > \"out/$f.txt\"", "\"out/$f.txt\""),
         ("f=a; ls .; ./rig > \"${f}_out.txt\"", "\"${f}_out.txt\""),
         ("f=a; ./rig --root=. > \"${f}_out.txt\"", "\"${f}_out.txt\""),
     ] {

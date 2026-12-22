@@ -26,6 +26,10 @@ mod target_names;
 /// What a variable is read as.
 const STAND_IN: &str = "named";
 
+/// Stands for a variable while its target is read, so that the letters of
+/// [`STAND_IN`] in the target itself are not taken for one.
+const VARIABLE: char = '\u{1}';
+
 /// Names that only say where temporary files go.
 const FOLDER_NAMES: &[&str] = &["TMPDIR", "RUNNER_TEMP"];
 
@@ -47,7 +51,7 @@ pub(super) fn named_target(target: &str, command: &str) -> Option<String> {
             '"' => quoted = !quoted,
             '$' => {
                 rest = after_parameter(rest, command, path.is_empty())?;
-                path.push_str(STAND_IN);
+                path.push(VARIABLE);
             }
             _ if character.is_ascii_alphanumeric() || "._-/+@%,=:".contains(character) => {
                 path.push(character);
@@ -55,6 +59,8 @@ pub(super) fn named_target(target: &str, command: &str) -> Option<String> {
             _ => return None,
         }
     }
+    let marked = path;
+    let path = marked.replace(VARIABLE, STAND_IN);
     let hidden = path
         .split('/')
         .any(|part| part.starts_with('.') && !matches!(part, "." | ".."));
@@ -63,7 +69,7 @@ pub(super) fn named_target(target: &str, command: &str) -> Option<String> {
         || path.starts_with('-')
         || hidden
         || crate::pretool::sensitive_read_path_argument(&path)
-        || (computed && names_a_guarded_file(command, leads, &path));
+        || (computed && names_a_guarded_file(command, leads, &marked));
     (!refused).then_some(path)
 }
 
@@ -133,8 +139,10 @@ fn hidden_stem(word: &str) -> bool {
 /// A home path counts too when the variable `leads` the target, unless the
 /// path is a plain one a literal redirect could write. Each `${NAME}` is read
 /// as `$NAME` first, since the split at braces would part it from its path.
-/// What an expansion falls back to is read as well. When letters follow a
-/// variable in the target `path`, a hidden name may stand in two parts.
+/// What an expansion falls back to is read as well, and each text once more
+/// without its quotes, since `.""zshrc` is one word. When letters follow a
+/// variable in the target `path`, a hidden name may stand in two parts, and a
+/// variable that is empty leaves the name after it.
 fn names_a_guarded_file(command: &str, leads: bool, path: &str) -> bool {
     let finishes = finishes_a_name(path);
     static GUARDED: OnceLock<Regex> = OnceLock::new();
@@ -148,9 +156,17 @@ fn names_a_guarded_file(command: &str, leads: bool, path: &str) -> bool {
     // A lone `.` is mostly a folder a program is given, so it counts only as a
     // value, or when it would start one of the names above.
     let dotted =
-        finishes && (sets_a_dot(command) || guarded.is_match(&path.replace(STAND_IN, ".")));
-    let guarded_word = std::iter::once(plain.as_str())
-        .chain(fallbacks(command))
+        finishes && (sets_a_dot(command) || guarded.is_match(&path.replace(VARIABLE, ".")));
+    if guarded.is_match(&path.replace(VARIABLE, "")) {
+        return true;
+    }
+    let joined = without_quotes(&plain);
+    let fallbacks: Vec<String> = fallbacks(command)
+        .flat_map(|text| [text.to_owned(), without_quotes(text)])
+        .collect();
+    let guarded_word = [plain.as_str(), joined.as_str()]
+        .into_iter()
+        .chain(fallbacks.iter().map(String::as_str))
         .flat_map(|text| text.split(|c: char| c.is_whitespace() || "'\"`(){}[],;|&<>=".contains(c)))
         .filter(|word| !word.is_empty())
         .any(|word| {
@@ -177,11 +193,29 @@ fn sets_a_dot(command: &str) -> bool {
     dot.is_match(command)
 }
 
-/// Whether letters of the target follow what a variable is read as.
+/// Whether letters of the target, or another variable, follow a variable.
 fn finishes_a_name(path: &str) -> bool {
-    path.match_indices(STAND_IN).any(|(at, stand_in)| {
-        path[at + stand_in.len()..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
-    })
+    path.split(VARIABLE)
+        .skip(1)
+        .any(|after| after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+        || path.contains("\u{1}\u{1}")
+}
+
+/// `text` with its quotes removed the way the shell removes them, and the
+/// backslashes that escape a character outside single quotes.
+fn without_quotes(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut quote = None;
+    let mut characters = text.chars();
+    while let Some(character) = characters.next() {
+        match (quote, character) {
+            (Some(open), _) if open == character => quote = None,
+            (None, '\'' | '"') => quote = Some(character),
+            (None, '\\') => out.extend(characters.next()),
+            _ => out.push(character),
+        }
+    }
+    out
 }
 
 /// A home path spelled `~/notes` or `$HOME/notes`.

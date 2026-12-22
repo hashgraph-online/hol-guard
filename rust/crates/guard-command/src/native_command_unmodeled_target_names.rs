@@ -49,38 +49,82 @@ pub(super) fn sets_before_use(command: &str, name: &str, shown_only: bool) -> bo
                 _ => spells(&expanded, at + 1, name),
             }
     });
-    let from = if shown_only {
-        last_filled(&shown, &raw, name)
-    } else {
-        0
-    };
-    used.is_some_and(|used| from <= used && sets_within(&shown, from..used, name, shown_only, 0))
+    used.is_some_and(|used| {
+        let from = if shown_only {
+            let again = |from: usize| {
+                (from..expanded.len()).any(|at| {
+                    expanded[at] == '$'
+                        && (spells(&expanded, at + 1, name) || expanded.get(at + 1) == Some(&'{'))
+                })
+            };
+            // A function may run again wherever its name stands.
+            let functions = command.contains("()") || command.contains("function ");
+            fills(&shown, &raw, name)
+                .into_iter()
+                .filter(|&at| at <= used || functions || again(at) || repeats(&shown, used, at))
+                .max()
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        from <= used && sets_within(&shown, from..used, name, shown_only, 0)
+    })
 }
 
-/// Where the last statement that fills `name` from outside the text ends, or
-/// zero. One after the use counts too: in a loop it runs before the next use.
-fn last_filled(shown: &[char], raw: &[char], name: &str) -> usize {
+/// Whether a loop open at `used` still runs at `filled`, so that the use
+/// comes round again after it.
+fn repeats(shown: &[char], used: usize, filled: usize) -> bool {
+    let mut open = 0usize;
+    for (at, word) in words_of(shown, used..shown.len()) {
+        match word.as_str() {
+            "do" => open += 1,
+            "done" if open > 0 => open -= 1,
+            "done" => return at >= filled || repeats(shown, at + word.len(), filled),
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Whether the statement `words` hands a name to a builtin that fills it.
+/// `echo read f` prints the words. Where something other than a plain program
+/// name comes first, as in `<x read f`, any of the words counts.
+fn runs_a_filler(words: &[&str]) -> bool {
+    let filler =
+        |word: &&str| FILLERS.contains(word) && (*word != "printf" || words.contains(&"-v"));
+    let first = words.iter().find(|word| {
+        !LEADS.contains(word)
+            && !word
+                .split_once('=')
+                .is_some_and(|(name, _)| !name.is_empty() && name.chars().all(name_char))
+    });
+    match first {
+        Some(&"echo") => false,
+        _ => words.iter().any(filler),
+    }
+}
+
+/// Where each statement that fills `name` from outside the text ends.
+fn fills(shown: &[char], raw: &[char], name: &str) -> Vec<usize> {
     let mut from = 0;
-    let mut last = 0;
+    let mut found = Vec::new();
     for at in 0..=shown.len() {
         if shown.get(at).is_some_and(|c| !";&|\n(){}".contains(*c)) {
             continue;
         }
         let text: String = shown[from..at].iter().collect();
         let words: Vec<&str> = text.split_whitespace().collect();
-        let fills = words
-            .iter()
-            .any(|word| FILLERS.contains(word) && (*word != "printf" || words.contains(&"-v")))
+        let fills = runs_a_filler(&words)
             && (from..at).any(|index| {
                 spells(raw, index, name)
                     && (index == 0 || !(name_char(raw[index - 1]) || "${".contains(raw[index - 1])))
             });
         if fills {
-            last = at;
+            found.push(at);
         }
         from = at + 1;
     }
-    last
+    found
 }
 
 /// Whether `name` stands at `at` as a whole word's start.
@@ -314,6 +358,29 @@ fn words_of(shown: &[char], within: Range<usize>) -> Vec<(usize, String)> {
     words
 }
 
+/// For each `if` still open at `at`, innermost last, whether `at` stands past
+/// its first branch.
+fn later_branches(shown: &[char], at: usize) -> Vec<bool> {
+    let mut open = Vec::new();
+    let mut leads = true;
+    for (_, word) in words_of(shown, 0..at) {
+        match word.as_str() {
+            "if" if leads => open.push(false),
+            "elif" | "else" if leads => {
+                if let Some(last) = open.last_mut() {
+                    *last = true;
+                }
+            }
+            "fi" if leads => {
+                open.pop();
+            }
+            _ => {}
+        }
+        leads = matches!(word.as_str(), ";" | "(" | "{") || LEADS.contains(&word.as_str());
+    }
+    open
+}
+
 /// Whether what a statement set still holds after `between`, the syntax from
 /// its end to the use, and which other branches must set the name as well.
 /// Leaving the loop, branch, group or subshell it stands in ends that, except
@@ -331,6 +398,7 @@ fn reaches(shown: &[char], between: Range<usize>, skippable: bool) -> Option<Vec
     if skippable && (list.contains([';', '\n']) || list.contains("||")) {
         return None;
     }
+    let mut later = later_branches(shown, between.start);
     let mut opened: Vec<String> = Vec::new();
     let mut others: Vec<Range<usize>> = Vec::new();
     // Where the branch being passed starts, and whether it is the `else`.
@@ -352,6 +420,10 @@ fn reaches(shown: &[char], between: Range<usize>, skippable: bool) -> Option<Vec
                     let Some((start, true)) = branch.take().filter(|_| word == "fi") else {
                         return None;
                     };
+                    // The branches before this one may leave the name unset.
+                    if later.pop() != Some(false) {
+                        return None;
+                    }
                     others.push(start..at);
                 }
             }
