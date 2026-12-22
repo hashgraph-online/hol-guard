@@ -11,6 +11,11 @@ fn reaches_a_person(commands: &[&str]) {
         let (action, code) = decision(&controls, command);
         assert_ne!(code, FAILED, "{command}");
         assert_ne!(action, "block", "{command}: {code}");
+        // Only the exact safe-command reader may run one of these unasked, as
+        // it does a loop that just prints numbers.
+        if action == "allow" {
+            assert_eq!(code, "native_exact_safe_command", "{command}");
+        }
     }
 }
 
@@ -88,6 +93,8 @@ fn a_counter_stepped_inside_a_loop_reaches_review() {
         "for i in $(seq 1 5); do echo $((i*2)); done",
         "for i in 1 2; do echo done; echo $((i)); done; echo end",
         "for i in 1 2; do if true; then echo not done; fi; echo $((i)); done",
+        "for i in 1 2; do echo read; echo $((i)); done",
+        "n=0; for f in a b; do read -r x < a.txt; n=$((n+1)); done; echo $n",
         "for i in 1 2; do for j in 3 4; do echo a; done; echo $((i)); done",
         "x=$(cat id); for i in 1 2; do printf '%s\\n' \"$i\"; echo $((i*2)); done",
     ]);
@@ -118,6 +125,12 @@ fn a_counter_over_unread_text_keeps_its_block() {
         "p=$(cat d.txt); for i in 1; do printf \"$o\" \"$m\" \"$p\"; echo $((i)); done",
         "p=$(cat d.txt); for i in 1; do x=1 $c -v \"$m\" \"$p\"; echo $((i)); done",
         "p=$(cat d.txt); for i in 1; do read -d ';' \"$m\" < d.txt; echo $((i)); done",
+        "p=$(cat d.txt); for i in 1; do read<d.txt $m; echo $((i)); done",
+        "p=$(cat d.txt); for i in 1; do <d.txt $c $m; echo $((i)); done",
+        "p=$(cat d.txt); for i in 1; do command $c $m; echo $((i)); done",
+        "p=$(cat d.txt); for i in 1; do x=\"a; echo\" read $m; echo $((i)); done",
+        "p=$(cat d.txt); i=0; for i in 1; do printf -v \"$m\" \"$p\"; echo $((i)); done",
+        "p=$(cat d.txt); i=0; read<d.txt $m; echo $((i))",
         "p=$(cat d.txt); for i in 1; do declare \"$m=$p\"; echo $((i)); done",
         "p=$(cat d.txt); for i in 1; do : ${!m:=$p}; echo $((i)); done",
         "t=$(cat id); command t=$t; gh pr view $t",

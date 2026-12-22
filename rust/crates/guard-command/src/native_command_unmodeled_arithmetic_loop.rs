@@ -166,56 +166,89 @@ fn in_command_position(chars: &[char], at: usize) -> bool {
 }
 
 /// Whether the text may write a variable whose name it does not spell, as
-/// `printf -v "$name"`, `read "$name"` or `${!name:=…}` do, or run text it
-/// does not show. `arithmetic` holds the arithmetic spans, which store only
-/// numbers.
-pub(super) fn may_write_unnamed(chars: &[char], arithmetic: &[(usize, usize)]) -> bool {
-    let text: String = chars
-        .iter()
-        .enumerate()
-        .filter(|(at, character)| {
-            !matches!(character, '\'' | '"' | '\\')
-                && !arithmetic
-                    .iter()
-                    .any(|&(open, close)| (open..=close).contains(at))
-        })
-        .map(|(_, character)| *character)
-        .collect();
+/// `printf -v "$name"`, `read "$name"` or `${!name:=…}` do. With `strict`, a
+/// command that runs text or a file this one does not show, or that an
+/// expansion names, counts too. `arithmetic` holds the arithmetic spans, which
+/// store only numbers.
+pub(super) fn may_write_unnamed(
+    chars: &[char],
+    arithmetic: &[(usize, usize)],
+    strict: bool,
+) -> bool {
+    let mut text = String::new();
+    for (at, &character) in chars.iter().enumerate() {
+        if arithmetic
+            .iter()
+            .any(|&(open, close)| (open..=close).contains(&at))
+        {
+            continue;
+        }
+        // A redirection ends a word with no blank beside it.
+        if matches!(character, '<' | '>') {
+            text.extend([' ', character, ' ']);
+        } else {
+            text.push(character);
+        }
+    }
     text.contains("${!")
         || text
             .split([';', '\n', '&', '|', '(', ')', '`'])
-            .any(statement_writes_unnamed)
+            .any(|statement| statement_writes_unnamed(statement, strict))
 }
 
-fn statement_writes_unnamed(statement: &str) -> bool {
+fn statement_writes_unnamed(raw: &str, strict: bool) -> bool {
+    let statement = raw.replace(['\'', '"', '\\'], "");
     let words: Vec<&str> = statement.split_whitespace().collect();
-    let command = words.iter().find(|word| {
-        let keyword = matches!(
+    let mut lead = words.iter().skip_while(|word| {
+        matches!(
             **word,
             "do" | "then" | "else" | "elif" | "if" | "while" | "until" | "{" | "!" | "time"
-        );
-        !keyword && (word.starts_with('$') || !word.contains('='))
+        )
     });
-    // A command named by an expansion could be any of the writers below.
-    if command.is_some_and(|word| {
-        *word == "." || (word.contains(['$', '*', '?', '[', '{']) && !matches!(*word, "[" | "[["))
-    }) {
+    // `echo read` only prints the word. A quote could have opened earlier, so
+    // that the `echo` is itself inside a value.
+    if lead.clone().next() == Some(&"echo") && !raw.contains(['\'', '"', '\\']) {
+        return false;
+    }
+    let command = lead.find(|word| {
+        !matches!(**word, "command" | "builtin")
+            && !word.starts_with('-')
+            && (word.starts_with('$') || !word.contains('='))
+    });
+    let computed = |word: &str| word.contains(['$', '*', '?', '[', '{']);
+    // A command named by an expansion, or one a redirection hides, could be
+    // any of the writers below.
+    let unread = command.is_some_and(|word| {
+        matches!(*word, "." | "<" | ">")
+            || word.chars().all(|character| character.is_ascii_digit())
+            || (computed(word) && !matches!(*word, "[" | "[["))
+    });
+    if unread && (strict || words.iter().any(|word| word.starts_with("-v"))) {
         return true;
     }
-    words.iter().enumerate().any(|(at, word)| match *word {
-        "printf" => {
-            let rest = &words[at + 1..];
-            rest.iter().any(|word| word.starts_with("-v"))
-                || rest
-                    .first()
-                    .is_some_and(|word| word.contains(['<', '>']) || word.starts_with('$'))
+    words.iter().enumerate().any(|(at, word)| {
+        let rest = &words[at + 1..];
+        match *word {
+            "printf" => {
+                rest.iter().any(|word| word.starts_with("-v"))
+                    || rest.first().is_some_and(|word| {
+                        word.starts_with(['$', '*', '?', '{', '<', '>'])
+                            || word.starts_with("[-")
+                            || (word.starts_with('-') && !word.starts_with("--"))
+                    })
+            }
+            "eval" | "source" | "alias" | "enable" | "trap" => strict,
+            "read" | "mapfile" | "readarray" | "declare" | "typeset" | "local" | "export"
+            | "readonly" | "getopts" | "let" | "wait" => {
+                strict
+                    || rest.iter().enumerate().any(|(index, word)| {
+                        // `< "$file"` names a file, and `A=$x` spells its name.
+                        let file = index > 0 && matches!(rest[index - 1], "<" | ">");
+                        !file && word.split('=').next().is_some_and(computed)
+                    })
+            }
+            _ => false,
         }
-        // Each can write a name an operand computes, and `command .` runs a
-        // file. A loop beside one of them keeps its refusal.
-        "." => at > 0 && matches!(words[at - 1], "command" | "builtin"),
-        "eval" | "source" | "read" | "mapfile" | "readarray" | "declare" | "typeset" | "local"
-        | "export" | "readonly" | "getopts" | "let" | "wait" => true,
-        _ => false,
     })
 }
 
