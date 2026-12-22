@@ -280,7 +280,9 @@ jobs:
           name: scripted-gauntlet-macos-pr-${{ matrix.shard }}
           path: |
             ${{ runner.temp }}/floor/summary.json
+            ${{ runner.temp }}/floor/summary.partial.json
             ${{ runner.temp }}/shipped/summary.json
+            ${{ runner.temp }}/shipped/summary.partial.json
           if-no-files-found: warn
 
   macos-real-cli:

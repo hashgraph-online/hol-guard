@@ -44,6 +44,7 @@ from .percentiles import percentile
 from .scripted_floor import FLOOR_PASS, floor_cases, floor_report
 from .scripted_gate import gate_failures
 from .scripted_lane import HOST_DRIVER, SCRIPTED_DRIVER, SCRIPTED_FAILURE_DIAGNOSTICS, SCRIPTED_HARNESS
+from .scripted_progress import Progress, TimedWorker
 from .stage_times import rank_stages
 
 SCHEMA = "hol.guard-gauntlet.scripted.v1"
@@ -352,9 +353,11 @@ def run_scripted_suite(
     if sandbox_floor:
         units += [(s, FLOOR_PASS) for s in floor_cases(selected)]
 
-    def spawn(unit: tuple[Scenario, str], *, attempt_root: Path = root, label: str = "") -> SubprocessCaseWorker:
+    progress = Progress(output, len(units))
+
+    def spawn(unit: tuple[Scenario, str], *, attempt_root: Path = root, label: str = "") -> TimedWorker:
         scenario, driver = unit
-        return SubprocessCaseWorker(
+        worker = SubprocessCaseWorker(
             scenario.id,
             _worker_spec(
                 scenario,
@@ -368,8 +371,9 @@ def run_scripted_suite(
             workdir,
             label=f"{scenario.id}.{driver}{label}",
         )
+        return progress.watch(worker, scenario.id, driver)
 
-    def respawn(unit: tuple[Scenario, str]) -> SubprocessCaseWorker:
+    def respawn(unit: tuple[Scenario, str]) -> TimedWorker:
         return spawn(unit, attempt_root=root / "retry", label=".retry")
 
     def died(_index: int, error: BaseException) -> dict[str, Any]:
@@ -458,4 +462,5 @@ def run_scripted_suite(
         "cases": cases,
     }
     (output / "summary.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    progress.complete()
     return report
