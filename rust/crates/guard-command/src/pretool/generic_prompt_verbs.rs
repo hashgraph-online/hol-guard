@@ -72,7 +72,11 @@ const PROTECTED_TARGET: &str = concat!(
     r"|\b(?:my|our)\s+(?:photos?|pictures?|music|movies?|videos?|e?mails?|messages?|contacts?|calendars?",
     r"|documents?|downloads?|desktop|mac|pc|laptop|computer|phone|machine|servers?)\b",
     r"|\$\{?home\b|(?:^|\s)~|(?:^|\s)/(?:\s|$|\*)",
-    r"|(?:^|[\s`'\x22])/(?:etc|usr|bin|sbin|boot|lib\w*|opt|var|root|home|users|system|library|applications)\b",
+    r"|(?:^|[\s`'\x22(\[<=:,])/(?:private/)?(?:etc|usr|bin|sbin|boot|lib\w*|opt|var|root|home|users|system|library|applications|proc|sys|srv|run)\b",
+    // The same places on Windows, its registry, and a network share.
+    r"|\b[a-z]:[\\/]+(?:windows|users|program\s+files|programdata|progra~\d|documents\s+and\s+settings|recovery|boot|bootmgr|(?:page|swap)file|hiberfil)\b",
+    r"|%(?:userprofile|home\w+|system\w+|windir|program\w+(?:\(x86\))?|(?:local)?appdata|public)%|\$\{?env:(?:userprofile|home\w*|system\w+|windir|program\w+(?:\(x86\))?|(?:local)?appdata|public)\b",
+    r"|(?:^|[\s`'\x22(\[<=:,])\\\\[\w.?$-]+\\|\bsystem32\b|\bsyswow64\b|\bregistry\s+(?:keys?|hives?|values?)\b|\bhk(?:lm|cu|cr|ey_\w+)\b",
     r"|\b(?:delete|erase|wipe|format|kill)\b[^.!?;\n]{0,40}\b(?:everything|whole|entire)\b",
 );
 

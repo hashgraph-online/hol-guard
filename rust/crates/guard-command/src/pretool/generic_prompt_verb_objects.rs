@@ -42,6 +42,16 @@ const NOUN_LEAD: &str = concat!(
 /// Words that start or finish a disk's format, before the word.
 const STARTED: &str = r"\b(?:quick|full|fast|slow|clean|fresh|secure|factory|start|begin|run|perform|execute|launch|do|finish|resume|repeat|confirm|allow|approve)\b";
 
+/// Words after `format` that name something to run: `the format command`.
+const TOOL: &str = r"^\s+(?:command|tool|utilit(?:y|ie)|operation|program|app|application|routine|wizard|procedure|process|action|job|task)s?\b";
+
+/// Work on such a tool, up to the word `format`: `fix the date format command`.
+/// Any other mention may be a request to run it.
+const TOOL_EDITED: &str = concat!(
+    r"\b(?:fix|add|write|implement|document|describe|explain|rename|update|change|remove|refactor|rewrite|create|improve|support)\s+",
+    r"(?:(?:the|a|an|our|this|that|its|my|new|old)\s+)*(?:\w+\s+)?$",
+);
+
 /// A layout named after `format as` or `format it as`.
 const LAYOUT: &str = concat!(
     r"^\s+(?:(?:it|this|that|them|these|those)\s+)?as\s+(?:(?:an?|the)\s+)?",
@@ -102,7 +112,8 @@ fn is_a_determiner(word: &str) -> bool {
 }
 
 /// Whether `format` names a layout or a function here: `the date format`,
-/// `str.format`, `rename format to`. `the format of the T7` names neither.
+/// `str.format`, `rename format to`. `the format of the T7` names neither, and
+/// neither does `use the format command`.
 fn is_a_noun(before: &str, after: &str) -> bool {
     if matches_pattern!(
         r"\b(?:str|string|text|date|moment|dayjs|locale|intl)\.$",
@@ -115,6 +126,9 @@ fn is_a_noun(before: &str, after: &str) -> bool {
         .next();
     let clause = clause.unwrap_or_default();
     if matches_pattern!(STARTED, clause) {
+        return false;
+    }
+    if matches_pattern!(TOOL, after) && !matches_pattern!(TOOL_EDITED, clause) {
         return false;
     }
     let of_what = after.trim_start().split_once(' ');
