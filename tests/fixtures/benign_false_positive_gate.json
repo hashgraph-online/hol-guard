@@ -14490,6 +14490,48 @@
       "expect": "allow"
     },
     {
+      "id": "post-tool-print-failed-number-test-log",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat portal/logs/number-tests.log"
+      },
+      "tool_response": {
+        "stdout": "======================================================================\nERROR: test_parse_float_rejects_lists (tests.test_misc.TestMisc.test_parse_float_rejects_lists) (value=[], token='1.5')\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"tests/test_misc.py\", line 71, in test_parse_float_rejects_lists\n    loads(\"number = \" + token, parse_float=lambda text: value)\nValueError: parse_float must not return lists\n\n======================================================================\nERROR: test_parse_float_rejects_lists (tests.test_misc.TestMisc.test_parse_float_rejects_lists) (value=[], token='inf')\n----------------------------------------------------------------------\nRan 1 test in 0.002s\n\nFAILED (errors=2)\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "post-tool-grep-failed-number-test-log-errors",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "grep -n ERROR portal/logs/number-tests.log"
+      },
+      "tool_response": {
+        "stdout": "2:ERROR: test_parse_float_rejects_lists (tests.test_misc.TestMisc.test_parse_float_rejects_lists) (value=[], token='1.5')\n10:ERROR: test_parse_float_rejects_lists (tests.test_misc.TestMisc.test_parse_float_rejects_lists) (value=[], token='inf')\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "post-tool-print-setup-guide-with-described-placeholders",
       "fix_area": "secrets",
       "harnesses": [
