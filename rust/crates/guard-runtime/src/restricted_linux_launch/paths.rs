@@ -207,6 +207,7 @@ fn walk(
     // Names read into a frame but not yet visited, across the whole stack.
     let mut buffered = stack[0].names.len();
     let mut visited = 0;
+    let mut records = guard_command::restricted_pytest::venv_record::VenvRecords::default();
     let mut grants = Vec::new();
     let mut candidates = Candidates::new();
     let mut inserted: Vec<(String, PathBuf)> = Vec::new();
@@ -265,9 +266,12 @@ fn walk(
         if protected(&path, root)? {
             continue;
         }
-        if kind == libc::S_IFLNK
-            || (kind == libc::S_IFREG && super::system_links::grantable(&path, metadata.st_nlink))
-        {
+        // Asked once: an environment's files are hashed against a bound.
+        #[allow(clippy::unnecessary_cast)]
+        let readable = kind == libc::S_IFREG
+            && (super::system_links::grantable(&path, metadata.st_nlink)
+                || records.verifies(&path, metadata.st_dev as u64, metadata.st_ino as u64));
+        if kind == libc::S_IFLNK || readable {
             candidates
                 .entry(text.to_owned())
                 .or_default()
@@ -328,8 +332,7 @@ fn walk(
                 checkpoint = Some(mark);
             }
             stack.push(child_frame);
-        } else if kind == libc::S_IFREG && super::system_links::grantable(&path, metadata.st_nlink)
-        {
+        } else if readable {
             grants.push((path, metadata.st_dev as u64, metadata.st_ino as u64));
         }
     }

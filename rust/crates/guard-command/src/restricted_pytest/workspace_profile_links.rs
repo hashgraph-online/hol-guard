@@ -341,11 +341,16 @@ fn withheld(
         return Err(unfound());
     }
     // A file with a name outside the roots may be a credential under that
-    // name, so every name of it inside them is withheld.
+    // name, so every name of it inside them is withheld. On Linux, where the
+    // box cannot write through to the other name, a package file that holds
+    // what its environment's RECORD lists is read instead.
+    let mut records = crate::restricted_pytest::venv_record::VenvRecords::default();
     let mut unaccounted = Vec::new();
     for (id, (count, _)) in &ordinary {
         let seen = names.remove(id).unwrap_or_default();
-        if (seen.len() as u64) < *count {
+        let listed =
+            cfg!(target_os = "linux") && seen.iter().all(|name| records.verifies(name, id.0, id.1));
+        if (seen.len() as u64) < *count && !listed {
             unaccounted.extend(seen);
         }
     }

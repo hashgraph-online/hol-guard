@@ -38,7 +38,10 @@ pub(super) fn rights(
     // checked by discovery. This keeps the mode and place it relied on.
     if identity.is_some_and(|v| {
         v != (evidence.device, evidence.inode)
-            || (evidence.links != 1 && !super::system_links::published(path, evidence.mode))
+            || (evidence.links != 1
+                && !super::system_links::published(path, evidence.mode)
+                // Discovery grants such a file only against its `RECORD`.
+                && !guard_command::restricted_pytest::venv_record::in_site_packages(path))
     }) {
         return Err("Linux read target changed after discovery.");
     }
@@ -83,5 +86,8 @@ mod tests {
         assert!(read(library, 0o100640, (1, 2)).is_err());
         assert!(read(library, 0o100644, (1, 3)).is_err());
         assert!(read("/workspace/source", 0o100644, (1, 2)).is_err());
+        let package = "/workspace/.venv/lib/python3.12/site-packages/sample/core.py";
+        assert_eq!(read(package, 0o100644, (1, 2)), Ok(4));
+        assert!(read(package, 0o100644, (1, 3)).is_err());
     }
 }
