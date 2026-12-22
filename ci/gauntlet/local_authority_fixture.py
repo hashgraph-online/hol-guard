@@ -1,9 +1,9 @@
-"""Domain-separated integrity for local approval authority outside policy rows.
+"""Source-only fixture and Gauntlet observer transport for historical authority rows.
 
-The native runtime signs and verifies these columns
-(`local-authority-integrity --stdin`) with the code its own approval gate and
-continuation grants use. Without a runtime that offers it, nothing is signed
-and nothing verifies.
+The native runtime owns signing and verification. Keep the historical wire
+client here, outside installed Guard, for fixture construction and independent
+journal verification. Without a compatible runtime, nothing is signed and
+nothing verifies. Production callers must use typed native authority operations.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import time
 from collections.abc import Mapping
 from typing import cast
 
-from .policy_integrity import PolicyIntegrityStatus, PolicyIntegrityVerificationResult
+from codex_plugin_scanner.guard.policy_integrity import PolicyIntegrityStatus, PolicyIntegrityVerificationResult
 
 LOCAL_AUTHORITY_INTEGRITY_VERSION = 1
 LOCAL_AUTHORITY_INTEGRITY_MAC_ALGORITHM = "hmac-sha256"
@@ -115,8 +115,8 @@ def _text(value: object) -> str | None:
 def _ask(request: dict[str, object], deadline: float | None = None) -> dict[str, object] | None:
     """One runtime answer, bounded by `deadline` and any active hook validation deadline."""
 
-    from .codex_hook_file_integrity import active_hook_validation_deadline
-    from .mdm.runtime_request import runtime_answer
+    from codex_plugin_scanner.guard.codex_hook_file_integrity import active_hook_validation_deadline
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_answer
 
     bounds = [time.monotonic() + _TIMEOUT_SECONDS, deadline, active_hook_validation_deadline()]
     return runtime_answer(
