@@ -59,7 +59,14 @@ fn text_with_another_meaning_is_left() {
         // `command` passes over what the text itself defines.
         "git() { ls; }; command git status",
         "alias git=ls; command git status",
+        "printf( ) { :; }; command printf ok",
+        "printf ( ) { :; }; command printf ok",
         "command -v git",
+        // The text of an operand runs nothing.
+        "echo ${X:-;command git}",
+        // A launcher behind a launcher.
+        "command sh -c 'ls src'",
+        "for f in a b; do command env ls $f; done",
         "command \"$tool\" status",
         // An argument, a setting for a program's own use and a value that a
         // home shortcut or a substitution changes.

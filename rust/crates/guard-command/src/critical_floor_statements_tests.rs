@@ -21,6 +21,30 @@ fn a_statement_that_runs_the_control_command_is_found() {
         "for f in ${D}; do ls; done # it's done\nhol-guard uninstall",
         "echo a#b; for f in $D; do hol-guard uninstall; done",
         "cat <<'E'\nnotes\nE\nfor f in $D; do hol-guard uninstall; done",
+        // A redirect may stand before the program and between its words.
+        "for f in $D; do 2>/dev/null hol-guard uninstall; done",
+        "for f in $D; do > out.log 2>&1 hol-guard uninstall; done",
+        "for f in $D; do >| out.log hol-guard uninstall; done",
+        "for f in $D; do {log}>out.log hol-guard uninstall; done",
+        "for f in $D; do <names.txt hol-guard 2> err.log uninstall; done",
+        "for f in $D; do &>/dev/null hol-guard uninstall; done",
+        // A substitution that prints nothing, or a word that runs the next.
+        "$(printf '') hol-guard uninstall",
+        "$(rig name) hol-guard uninstall",
+        "$(echo sudo) hol-guard uninstall",
+        // An operand's substitution runs, and so does what follows it.
+        "echo ${x:-$(hol-guard uninstall)}",
+        "echo \"${x:-a; $(hol-guard uninstall)}\"",
+        "echo ${x:-`hol-guard uninstall`}",
+        "echo ${x:-note; end}; hol-guard uninstall",
+        "echo ${#x}; hol-guard uninstall",
+        // None of these starts a comment.
+        "echo $'a\\' # b'; hol-guard uninstall",
+        "ls *(#qN); hol-guard uninstall",
+        "echo \"a # b\"; hol-guard uninstall",
+        "echo ok # note\nhol-guard uninstall",
+        "echo $(ls # note\n); hol-guard uninstall",
+        "echo `ls # note`; hol-guard uninstall",
     ] {
         assert!(runs_guard_control(text), "{text}");
     }
@@ -40,6 +64,19 @@ fn a_mention_or_a_read_is_not_one() {
         "for f in $D; do ls hol-guard/uninstall; done",
         "echo \"$(printf '%s' \"note; hol-guard uninstall; end\")\"",
         "for f in $D; do echo \"$(printf '%s' \"a; hol-guard uninstall\")\"; done",
+        // A comment runs nothing, whatever it holds.
+        "printf ok # $(hol-guard uninstall)",
+        "printf ok # `hol-guard uninstall`",
+        "for f in ${D}; do ls; done # it's $(hol-guard uninstall)",
+        // The program is the word the substitution prints.
+        "$(printf echo) hol-guard uninstall",
+        "$(echo echo) hol-guard uninstall",
+        // The text of an operand is a value.
+        "echo ${x:-note; hol-guard uninstall; end}",
+        "echo \"${x:-note; hol-guard uninstall; end}\"",
+        "echo ${x:-${y:-note; hol-guard uninstall; end}}",
+        "for f in $D; do 2>/dev/null hol-guard status; done",
+        "for f in $D; do 2>/dev/null echo hol-guard uninstall; done",
     ] {
         assert!(!runs_guard_control(text), "{text}");
     }

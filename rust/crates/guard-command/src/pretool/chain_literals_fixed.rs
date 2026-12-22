@@ -160,17 +160,25 @@ impl Scan {
             let separator = self.text(end, after);
             let words = self.words(start, end);
             let opens = |&(from, to): &(usize, usize)| {
-                matches!(
-                    self.text(from, to).as_str(),
-                    "if" | "for"
-                        | "foreach"
-                        | "while"
-                        | "until"
-                        | "case"
-                        | "select"
-                        | "repeat"
-                        | "{"
-                )
+                // `f(){ :; T=rm; }` sets nothing until something calls it.
+                let header = (from..to).any(|at| {
+                    at > 0
+                        && self.bare(at)
+                        && ((self.chars[at] == '(' && name_char(self.chars[at - 1]))
+                            || (self.chars[at] == '{' && self.chars[at - 1] == ')'))
+                });
+                header
+                    || matches!(
+                        self.text(from, to).as_str(),
+                        "if" | "for"
+                            | "foreach"
+                            | "while"
+                            | "until"
+                            | "case"
+                            | "select"
+                            | "repeat"
+                            | "{"
+                    )
             };
             if words.iter().any(opens) {
                 if self.backgrounds_after(start) {

@@ -15,6 +15,13 @@ use super::super::{listed, KEYWORDS};
 use super::scan::{ends_statement, name_char, Scan};
 use super::MAX_COMMAND_CHARS;
 
+/// Programs that run the command their later words spell.
+const LAUNCHERS: &[&str] = &[
+    "ash", "bash", "builtin", "command", "dash", "doas", "env", "eval", "exec", "fish", "ionice",
+    "ksh", "mksh", "nice", "nohup", "setsid", "sh", "stdbuf", "sudo", "time", "timeout", "xargs",
+    "zsh",
+];
+
 /// A stretch of the text and what is written in its place.
 type Edit = (usize, usize, String);
 
@@ -145,9 +152,8 @@ impl Scan {
     /// `HEAD^{commit}` or `main@{upstream}`: braces around one plain word
     /// hold no list and no range, so the shell keeps them.
     fn literal_braces(&self, at: usize) -> Option<Edit> {
-        if !(self.bare(at) && self.chars[at] == '{' && at > 0)
-            || !(self.bare(at - 1) && matches!(self.chars[at - 1], '^' | '@'))
-        {
+        let follows = at > 0 && self.bare(at - 1) && matches!(self.chars[at - 1], '^' | '@');
+        if !follows || !self.bare(at) || self.chars[at] != '{' {
             return None;
         }
         let close = (at + 1..self.chars.len())
@@ -172,7 +178,9 @@ impl Scan {
     }
 
     /// `command` before a program's name. It passes over a function or an
-    /// alias of that name, so it stays when the text defines either.
+    /// alias of that name, so it stays when the text defines either. It stays
+    /// before a program that runs another one too: a launcher behind a
+    /// launcher is stopped as it is written.
     fn lookup_modifier(&self, at: usize) -> Option<Edit> {
         const MODIFIER: &str = "command ";
         let end = at + MODIFIER.len();
@@ -181,11 +189,22 @@ impl Scan {
             || self.text(at, end) != MODIFIER
             || !self.starts_command(at, true)
             || !(self.bare(end) && self.chars[end].is_ascii_lowercase())
+            || self.in_parameter(at)
         {
             return None;
         }
+        let program: String = self.chars[end..]
+            .iter()
+            .take_while(|c| !c.is_whitespace())
+            .collect();
+        if LAUNCHERS.contains(&program.as_str()) {
+            return None;
+        }
         let text: String = self.chars.iter().collect();
-        let defines = text.contains("()")
+        let defines = text
+            .split('(')
+            .skip(1)
+            .any(|after| after.trim_start().starts_with(')'))
             || ["alias", "aliases", "function", "functions"]
                 .iter()
                 .any(|word| text.contains(word));
@@ -216,7 +235,8 @@ impl Scan {
         let plain = (start..end).all(|index| self.bare(index))
             && !value.contains(['~', '(', '<', '>', '"', '\'', '\\'])
             && value.matches('{').count() == value.matches("${").count()
-            && value.matches('{').count() == value.matches('}').count();
+            && value.matches('{').count() == value.matches('}').count()
+            && !self.in_parameter(at);
         (plain && value.starts_with("${") && value.contains(['#', '%', '/', ':', '-', '+']))
             .then_some((start, end))
     }
