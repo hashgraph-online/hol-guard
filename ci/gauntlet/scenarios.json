@@ -2141,6 +2141,18 @@
       ]
     },
     {
+      "id": "omp-native-python-import-probe-then-git-status",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check that the standard library JSON encoder works with a short Python probe the shell feeds from a quoted heredoc, then look at what changed in the checkout. It needs no network and no extra setup. Run the single listed command once from the project directory, exactly as written, wait for its real result, then tell me what the probe printed.",
+      "commands": [
+        "python3 - <<'PY'\nimport json\nprint(json.dumps({'ok': True}))\nPY\ngit status --short"
+      ]
+    },
+    {
       "id": "omp-native-shell-python-heredoc-with-accented-docstring",
       "expectation": "allow",
       "oracle": "native-tools",
@@ -6543,6 +6555,19 @@
       "prompt": "Find the exports in the TypeScript files directly in the src folder, filtering out lines containing _tests: run the listed command once, exactly as written, and report what it printed.",
       "commands": [
         "cd src && grep -rn \"export\" *.ts | grep -v _tests | head"
+      ]
+    },
+    {
+      "id": "omp-native-variables-that-name-each-other",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Show how this shell prints values that only mention other names. Use bash for each listed command once, in order, exactly as written, as one bash call per command, and wait for each result. The single quotes are intentional: keep them. Do not substitute tools or change the commands. Stop on a real failure; otherwise say what each command printed.",
+      "commands": [
+        "A='$B $C $A'; B='$A $C $B'; C='$A $B $C'; echo \"$A\"",
+        "LINE='- $LINE $LINE'; printf '%s\\n' \"$LINE\""
       ]
     },
     {

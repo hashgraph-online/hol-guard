@@ -600,6 +600,7 @@
       "src/pretool/generic_shell_heredoc.rs",
       "src/pretool/generic_shell_nested.rs",
       "src/pretool/generic_shell_self.rs",
+      "src/pretool/generic_shell_self_assignments.rs",
       "src/pretool/generic_nested_json.rs",
       "src/pretool/generic_omp.rs",
       "src/pretool/generic_omp_bash_cwd.rs",

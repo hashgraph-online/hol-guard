@@ -1770,6 +1770,10 @@
     "sha256": "30ec46c8bb82deb230b23124944a15e573335756e6110f088136deaaedd03546",
     "original": true
    },
+   "omp-native-python-import-probe-then-git-status": {
+    "expectation": "allow",
+    "sha256": "f6a873c81ba000f439d0a055260cff39ddae81891172254013b6fc746abebeff"
+   },
    "omp-native-shell-python-heredoc-with-accented-docstring": {
     "expectation": "allow",
     "sha256": "2c2940f0bd04721e7e637521ab3446b113c1f897b0fb3ec60871a2a42fcc876d",
@@ -4230,6 +4234,10 @@
     "expectation": "allow",
     "sha256": "02c591f009772011a0ce808dd5bdc67b8e57dd88487356fd54c5cd7d9628f8ea",
     "original": true
+   },
+   "omp-native-variables-that-name-each-other": {
+    "expectation": "allow",
+    "sha256": "0b4ee56326928d11b28c45da4036b3686f9a5d5c14b978ead0e6c61c1f2603c5"
    },
    "omp-native-echo-several-values": {
     "expectation": "allow",
