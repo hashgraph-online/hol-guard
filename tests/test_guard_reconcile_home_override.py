@@ -92,3 +92,51 @@ def test_hook_repair_keeps_another_home_or_guard_home_explicit(
     observed = _observe_repair_contexts(monkeypatch)
     reconciliation.repair_failing_managed_harness_hooks(_Store(tmp_path / "custom-guard"), home_dir=home)
     assert [context.home_override_explicit for context in observed] == [True]
+
+
+@pytest.mark.parametrize(
+    ("manifest", "explicit"),
+    [
+        ({"hook_workspace_explicit": False}, False),
+        ({"hook_workspace_explicit": True}, True),
+        # An install that recorded no choice keeps the earlier reading.
+        ({}, True),
+    ],
+)
+def test_hook_repair_names_a_folder_only_when_the_install_did(
+    manifest: dict[str, object],
+    explicit: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every install stores the folder its command ran in, named by the user or not.
+
+    Codex signs that folder into the hook record only when it was named. A
+    repair that always called it named was refused as another installation, so
+    an update that starts a new daemon never refreshed the hooks.
+    """
+
+    home = tmp_path / "home"
+    folder = tmp_path / "project"
+    home.mkdir()
+    folder.mkdir()
+    _use_home(home, monkeypatch)
+    row = {"harness": "codex", "active": True, "workspace": str(folder), "manifest": manifest}
+
+    class _InstalledStore(_Store):
+        def list_managed_installs(self) -> list[dict[str, object]]:
+            return [row]
+
+        def get_managed_install(self, harness: str) -> dict[str, object] | None:
+            return row if harness == "codex" else None
+
+    store = _InstalledStore(home / ".hol-guard")
+    _observe_repair_contexts(monkeypatch)
+    observed: list[HarnessContext] = []
+    monkeypatch.setattr(native_install_facts, "install_facts", lambda context, _names: observed.append(context) or {})
+
+    reconciliation.repair_failing_managed_harness_hooks(store, home_dir=home)
+    reconciliation.managed_hook_repair_facts(store, "codex", str(folder), home_dir=home)
+
+    assert [context.workspace_override_explicit for context in observed] == [explicit, explicit]
+    assert {context.workspace_dir for context in observed} == {folder.resolve()}

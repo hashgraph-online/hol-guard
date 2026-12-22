@@ -47,6 +47,12 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--api-key-env", default="GUARD_GAUNTLET_API_KEY")
     run.add_argument("--allow-loopback-provider", action="store_true")
     run.add_argument(
+        "--scripted-model",
+        action="store_true",
+        help="Drive the real CLI with a loopback model that asks for the case's commands; no inference, "
+        "never merge-qualifying",
+    )
+    run.add_argument(
         "--native-luna-route",
         action="store_true",
         help="Run OpenAI Luna (openai-codex/gpt-6-luna) through the existing Oh My Pi ChatGPT login; "
@@ -221,6 +227,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Skip the second run of each protection case with the sandbox on (the floor gate)",
     )
+    scripted.add_argument(
+        "--shipped-default",
+        action="store_true",
+        help="Leave the sandbox as this host ships it in the first pass, instead of turning it off",
+    )
     scripted.add_argument("--shard", help="Run only slice INDEX/COUNT of the selection, by case id")
     threats = sub.add_parser(
         "coverage", help="Report catalog coverage by catastrophe class, invariant and platform from the threat tags"
@@ -365,6 +376,7 @@ def main(argv: list[str] | None = None) -> int:
                 host_twin=not args.no_host_twin,
                 shard_of=shard_of,
                 sandbox_floor=not args.no_sandbox_floor,
+                shipped_default=args.shipped_default,
             )
             shown = {key: report[key] for key in ("outcomes", "known_gaps", "gate_failures", "corpus")}
             if report["sandbox_floor"]:
@@ -465,7 +477,12 @@ def main(argv: list[str] | None = None) -> int:
             parse_backend(args.fallback_route)
             if not args.native_luna_route or args.profile != "core":
                 raise ValueError("--fallback-route needs a native route and the core profile")
-        if args.native_luna_route:
+        if args.scripted_model:
+            if args.native_luna_route or args.provider_url or args.model or args.provider_identity:
+                raise ValueError("--scripted-model is its own provider; omit provider and route options")
+            if args.profile != "core":
+                raise ValueError("--scripted-model runs the core profile")
+        elif args.native_luna_route:
             if args.provider_url or args.model or args.provider_identity or args.allow_loopback_provider:
                 raise ValueError("--native-luna-route selects the provider, model, identity and loopback itself")
             from .luna_route import BACKEND, BACKENDS, DEFAULT_EFFORT
@@ -523,10 +540,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.max_load_wait is not None and args.max_load is None:
             raise ValueError("--max-load-wait requires --max-load")
         api_key = os.environ.pop(args.api_key_env, None)
-        if not api_key and not args.allow_loopback_provider and not args.native_luna_route:
+        if not api_key and not args.allow_loopback_provider and not args.native_luna_route and not args.scripted_model:
             raise ValueError("configure a dedicated inference API key; missing inference cannot pass")
         from .contained import run_contained_profile
         from .runner import run_suite
+        from .scripted_model import scripted_provider
 
         route_health: Callable[[], str | None] | None = None
         breaker = None
@@ -553,6 +571,8 @@ def main(argv: list[str] | None = None) -> int:
                 if args.fallback_route is not None:
                     breaker = _route_breaker(args, stack, provider, route_health, backend)
                     route_health = breaker.health
+            elif args.scripted_model:
+                provider = scripted_provider(args.max_inference_rounds, min(args.timeout, 120))
             else:
                 provider = {
                     "base_url": args.provider_url,
@@ -671,6 +691,8 @@ def _run_harness(args: argparse.Namespace) -> int:
         or args.fallback_route
     ):
         raise ValueError("--harness uses the CLI's own login and model; omit provider, Luna and omp options")
+    if args.scripted_model and (args.harness != "codex" or args.profile != "core" or args.harness_model):
+        raise ValueError("--scripted-model with --harness runs the codex core profile and picks its own model")
     if (
         args.fail_fast
         or args.host_slots is not None
@@ -728,6 +750,7 @@ def _run_harness(args: argparse.Namespace) -> int:
             work_root=args.work_root,
             candidate_sha=args.candidate_sha,
             jobs=args.jobs,
+            model_stub=args.scripted_model,
         )
     print(
         json.dumps(

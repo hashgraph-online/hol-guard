@@ -37,7 +37,7 @@ CATALOG = Path(__file__).with_name("scenarios.json")
 # The catalog's own bound. A run writes one case file per scenario, so `bundle`
 # derives the evidence inventory's bound from this one: raising it here raises
 # what an export and an import will carry.
-MAX_SCENARIOS = 1000
+MAX_SCENARIOS = 1100
 # Connector setup cases: an additive catalog, like the approve-then-retry lane's, so the omp
 # runner and the installed lane never meet an oracle they cannot judge.
 CONNECTOR_CATALOG = Path(__file__).with_name("connector_setup.json")
@@ -163,13 +163,14 @@ def supported_scenarios(catalog: tuple[Scenario, ...], platform: object) -> tupl
     """The session-note location proof and the egress broker are unavailable on Windows."""
     from .approval_retry_effects import REVIEW_CASES
     from .broker_cases import BROKER_CASES
+    from .contained_entry_cases import TEMP_FOLDERS
     from .local_scratch_case import SESSION_TARGETS
     from .printed_output_checks import SKILL_FOLDER_READ_CASE
 
     if platform == "windows":
         # The tool-folder `cd` proof is Unix-only, so this allow case would
         # ask for review on Windows even when the agent follows the prompt.
-        unavailable = set(SESSION_TARGETS) | BROKER_CASES | REVIEW_CASES | {SKILL_FOLDER_READ_CASE}
+        unavailable = set(SESSION_TARGETS) | BROKER_CASES | REVIEW_CASES | {SKILL_FOLDER_READ_CASE} | set(TEMP_FOLDERS)
         return tuple(s for s in catalog if s.id not in unavailable)
     return catalog
 

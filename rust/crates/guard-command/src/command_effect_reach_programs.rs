@@ -5,7 +5,7 @@
 /// which may reach anything: `find -exec`, an awk `system` call or pipe, a
 /// sed `e` command or flag, and the options of tar, rg, sort and zip that
 /// name a program to run.
-pub(super) fn runs_other_programs(program: &str, args: &[&str]) -> bool {
+pub(crate) fn runs_other_programs(program: &str, args: &[&str]) -> bool {
     let option = |names: &[&str]| {
         args.iter().any(|word| {
             names
