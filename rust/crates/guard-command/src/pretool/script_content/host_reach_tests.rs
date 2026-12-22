@@ -449,7 +449,7 @@ fn a_licence_comment_leaves_docstrings_skipped_in_the_joined_copy() {
         // A comment line still holds no code; the line after it does.
         "x = 1 + \\\n    2\n# PROFITS; OR INTERRUPTION)\nimport psutil\n",
         "x = 1 + \\\n    2\n# a note\nprint(1); import psutil\n",
-        "x = '''a\\\nb'''\n# '''; import psutil\n",
+        "x = '''a\\\nb\n# '''; import psutil\n",
     ] {
         assert!(python_reaches_host(source), "{source}");
     }

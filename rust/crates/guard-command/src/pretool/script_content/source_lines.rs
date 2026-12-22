@@ -7,9 +7,10 @@ use super::Language;
 /// The source without ordinary comments, so a path in a note is not
 /// mistaken for one the script opens. Python comment markers inside quoted
 /// strings are not comments: truncating there would hide later statements.
-/// When the simple quote scan cannot establish the boundary (triple-quoted
-/// strings, f-string fields or line continuations), retain the full Python
-/// line and split semicolons conservatively, erring toward review.
+/// `python_comments` pairs the quotes of the whole source. Past a string whose
+/// end it cannot settle, a line with a triple quote or an f-string field, or
+/// in a source with a line continuation, keeps its full text. Semicolons split
+/// conservatively, erring toward review.
 pub(super) fn code_lines(language: Language, source: &str) -> String {
     code_line_views(language, source).join("\n")
 }
@@ -31,6 +32,12 @@ pub(super) fn code_line_views(language: Language, source: &str) -> Vec<String> {
         std::borrow::Cow::Owned(source.replace("\r\n", "\n").replace('\r', "\n"))
     } else {
         std::borrow::Cow::Borrowed(source)
+    };
+    // Whatever comment is left after this follows a string whose end is
+    // uncertain, and is read line by line below.
+    let normalized = match language {
+        Language::Python => super::python_comments::without(&normalized),
+        Language::Node => std::borrow::Cow::Borrowed(&*normalized),
     };
     let opaque_python = language == Language::Python
         && (normalized.contains("\"\"\"")
