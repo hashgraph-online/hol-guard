@@ -4,7 +4,11 @@ use super::{screened, session, ScreenScope, Screened, RUNS};
 use crate::pretool::script_content::Language;
 
 fn scope(fed_python: bool) -> ScreenScope {
-    (Language::Python, fed_python, (false, true, Vec::new()))
+    (
+        Language::Python,
+        fed_python,
+        ([false, true, false], Vec::new()),
+    )
 }
 
 fn found() -> Screened {
