@@ -23,7 +23,14 @@ fn input(root: &Path, command: &[&str]) -> Input {
         linked_git: None,
         shared_upper: None,
         shared_work: None,
+        broker: None,
         _search_path: String::new(),
+        home: None,
+        guard_home: None,
+        session_reads: Vec::new(),
+        approved_reads: Vec::new(),
+        session_tmp: None,
+        derive_roots: false,
     }
 }
 
@@ -336,4 +343,311 @@ fn a_committed_key_named_page_is_bound_over_itself_read_only() {
         "only the page's own bind names it"
     );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_declared_sibling_checkout_is_bound_read_only_with_its_credentials_hidden() {
+    let root = root("derived");
+    let lib = root.join("lib");
+    std::fs::create_dir_all(lib.join("src")).unwrap();
+    std::fs::write(lib.join(".env"), "TOKEN=1").unwrap();
+    std::fs::write(lib.join("Cargo.toml"), "[package]\nname = \"lib\"\n").unwrap();
+    std::fs::write(
+        root.join("ws/Cargo.toml"),
+        "[dependencies]\nlib = { path = \"../lib\" }\n",
+    )
+    .unwrap();
+    let mut request = input(&root, &["/bin/sh", "-c", "cargo build"]);
+    let lib_text = lib.to_string_lossy().into_owned();
+    let off = workspace_argv(&request).unwrap();
+    assert!(
+        !off.contains(&lib_text),
+        "without contained entry no root is derived"
+    );
+    request.derive_roots = true;
+    let argv = workspace_argv(&request).unwrap();
+    assert!(after(&argv, "--ro-bind", &lib_text));
+    assert!(after(&argv, &lib_text, &lib_text));
+    assert!(after(&argv, "/dev/null", &format!("{lib_text}/.env")));
+    let bind = argv.iter().position(|value| *value == lib_text).unwrap();
+    let mask = argv
+        .iter()
+        .position(|value| *value == format!("{lib_text}/.env"))
+        .unwrap();
+    assert!(bind < mask, "the mask mounts over the derived root");
+}
+
+#[test]
+fn a_path_the_users_prompt_named_is_bound_read_only_and_a_hidden_one_is_not() {
+    let root = root("prompted");
+    let data = root.join("data");
+    std::fs::create_dir_all(data.join("run-1")).unwrap();
+    std::fs::create_dir_all(root.join(".settings")).unwrap();
+    std::fs::write(data.join("report.csv"), "a,b\n").unwrap();
+    std::fs::write(data.join("run-1/deploy.key"), "placeholder").unwrap();
+    let mut request = input(&root, &["/bin/sh", "-c", "wc -l ../../data/report.csv"]);
+    request.session_reads = vec![
+        data.join("report.csv"),
+        data.join("run-1"),
+        root.join(".settings"),
+        root.join("ws/src"),
+    ];
+    let argv = workspace_argv(&request).unwrap();
+    for granted in [data.join("report.csv"), data.join("run-1")] {
+        let text = granted.to_string_lossy().into_owned();
+        assert!(after(&argv, "--ro-bind", &text), "{text}");
+        assert!(!after(&argv, "--bind", &text), "{text}");
+    }
+    let key = format!("{}/deploy.key", data.join("run-1").display());
+    assert!(after(&argv, "/dev/null", &key));
+    let hidden = root.join(".settings").to_string_lossy().into_owned();
+    assert!(!argv.contains(&hidden));
+}
+
+#[test]
+fn an_allowed_folder_too_large_to_mount_fails_the_launch_and_a_prompted_one_is_left_out() {
+    let root = root("allowed-large");
+    let data = root.join("data");
+    for index in 0..=MAX_MASKS {
+        let run = data.join(format!("run-{index}"));
+        std::fs::create_dir_all(&run).unwrap();
+        std::fs::write(run.join("deploy.key"), "placeholder").unwrap();
+    }
+    let mut request = input(&root, &["/bin/sh", "-c", "ls ../../data"]);
+    request.session_reads = vec![data.clone()];
+    let argv = workspace_argv(&request).unwrap();
+    assert!(!argv.contains(&data.to_string_lossy().into_owned()));
+    request.approved_reads = vec![data];
+    let refused = workspace_argv(&request).unwrap_err();
+    assert_eq!(refused.reason_code, PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE);
+}
+
+#[test]
+fn the_sessions_shared_temp_directory_is_bound_writable_and_a_foreign_one_refuses() {
+    let root = root("session-tmp");
+    let session = format!("linux-tmp-{}", std::process::id());
+    let tmp = crate::contained_session_tmp::create("claude-code", &session).unwrap();
+    let mut request = input(&root, &["/bin/sh", "-c", "echo ok > \"$TMPDIR/out\""]);
+    request.session_tmp = Some(tmp.clone());
+    let argv = workspace_argv(&request).unwrap();
+    assert!(after(&argv, "--bind", &tmp.to_string_lossy()));
+    request.session_tmp = Some(root.join("ws"));
+    assert!(workspace_argv(&request).is_err());
+    std::fs::remove_dir_all(tmp).unwrap();
+}
+
+#[test]
+fn a_guard_home_inside_the_workspace_is_hidden_whole() {
+    let root = root("guard-home");
+    let guard_home = root.join("ws/state/guard");
+    std::fs::create_dir_all(&guard_home).unwrap();
+    std::fs::write(guard_home.join(".env"), "TOKEN=1").unwrap();
+    let mut request = input(&root, &["/bin/sh", "-c", "make"]);
+    request.guard_home = Some(guard_home.clone());
+    let argv = workspace_argv(&request).unwrap();
+    let text = guard_home.to_string_lossy().into_owned();
+    assert!(after(&argv, "--tmpfs", &text));
+    assert!(after(&argv, "--remount-ro", &text));
+    assert!(!argv.iter().any(|value| *value == format!("{text}/.env")));
+}
+
+#[test]
+fn a_guard_home_that_is_the_workspace_refuses_the_launch() {
+    let root = root("guard-home-is-ws");
+    let mut request = input(&root, &["/bin/sh", "-c", "make"]);
+    request.guard_home = Some(root.join("ws"));
+    let refused = workspace_argv(&request).unwrap_err();
+    assert_eq!(refused.reason_code, PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE);
+}
+
+#[cfg(unix)]
+#[test]
+fn many_credential_named_links_to_one_file_need_one_mask() {
+    let root = root("cred-links-one");
+    let ws = root.join("ws");
+    std::fs::create_dir_all(ws.join("config")).unwrap();
+    std::fs::write(ws.join("config/values.txt"), "").unwrap();
+    for index in 0..=MAX_MASKS {
+        std::fs::create_dir_all(ws.join(format!("app{index}"))).unwrap();
+        std::os::unix::fs::symlink(
+            ws.join("config/values.txt"),
+            ws.join(format!("app{index}/.env")),
+        )
+        .unwrap();
+    }
+    let masks = credential_masks(&ws, Unreadable::Refuse).unwrap();
+    assert_eq!(masks, vec![(ws.join("config/values.txt"), false)]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_credential_named_link_hides_the_file_it_reads_through_to() {
+    let root = root("cred-link");
+    let ws = root.join("ws");
+    std::fs::create_dir_all(ws.join("config")).unwrap();
+    std::fs::write(ws.join("config/values.txt"), "TOKEN=1").unwrap();
+    std::fs::create_dir_all(ws.join("keys")).unwrap();
+    std::os::unix::fs::symlink(ws.join("config/values.txt"), ws.join(".env")).unwrap();
+    std::os::unix::fs::symlink("keys", ws.join(".aws")).unwrap();
+    std::os::unix::fs::symlink(root.join("private"), ws.join(".npmrc")).unwrap();
+    let argv = workspace_argv(&input(&root, &["/bin/sh", "-c", "make"])).unwrap();
+    let values = ws.join("config/values.txt").to_string_lossy().into_owned();
+    let keys = ws.join("keys").to_string_lossy().into_owned();
+    assert!(after(&argv, "/dev/null", &values), "{argv:?}");
+    assert!(after(&argv, "--tmpfs", &keys), "{argv:?}");
+    assert!(after(&argv, "--remount-ro", &keys), "{argv:?}");
+    // A target outside every bound root is not mounted over.
+    let private = root.join("private").to_string_lossy().into_owned();
+    assert!(!after(&argv, "--tmpfs", &private));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_that_hides_the_directory_being_listed_ends_its_walk() {
+    use std::os::unix::fs::PermissionsExt;
+    // `store` holds a credential-named link to itself and many directories
+    // Guard cannot read. Once the link hides `store` whole, nothing below it
+    // is walked, so none of them refuses the launch, in whatever order the
+    // listing returns them.
+    let root = root("cred-self-link");
+    let ws = root.join("ws");
+    let store = ws.join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    std::os::unix::fs::symlink(&store, store.join(".aws")).unwrap();
+    let mut locked = Vec::new();
+    for index in 0..32 {
+        let directory = store.join(format!("part{index}"));
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o000)).unwrap();
+        locked.push(directory);
+    }
+    let readable = std::fs::read_dir(&locked[0]).is_ok();
+    let masks = credential_masks(&ws, Unreadable::Refuse);
+    for directory in &locked {
+        std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    if readable {
+        // Permissions do not bind this user (root): nothing to prove here.
+        return;
+    }
+    assert_eq!(masks, Some(vec![(store, true)]));
+}
+
+#[test]
+fn the_argument_budget_holds_more_than_one_walk_of_masks() {
+    // Many roots each within their mask budget can still pass the kernel's
+    // argument limit together: the launch is refused, never trimmed.
+    let mask = "/".to_owned() + &"d".repeat(600);
+    let mut argv = vec!["bwrap".to_owned()];
+    while masks::fits(&argv) {
+        argv.extend(["--ro-bind".to_owned(), "/dev/null".to_owned(), mask.clone()]);
+    }
+    // Past one walk's mask budget: only many roots together reach this.
+    assert!(argv.len() > 3 * MAX_MASKS);
+    assert!(!masks::fits(&argv));
+    argv.truncate(argv.len() - 3);
+    assert!(masks::fits(&argv));
+}
+
+#[test]
+fn a_directory_mask_replaces_the_file_masks_below_it_before_the_budget() {
+    // A link that hides the full directory whole replaces its file masks.
+    let root = root("cred-dir-budget");
+    let ws = root.join("ws");
+    let store = ws.join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    for index in 0..MAX_MASKS {
+        std::fs::write(store.join(format!("item-{index}.key")), "x").unwrap();
+    }
+    std::os::unix::fs::symlink(&store, store.join(".aws")).unwrap();
+    std::fs::create_dir_all(ws.join("tools")).unwrap();
+    std::os::unix::fs::symlink(&store, ws.join("tools/.aws")).unwrap();
+    let masks = credential_masks(&ws, Unreadable::Refuse).unwrap();
+    assert_eq!(masks, vec![(store, true)]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_broker_session_runs_the_command_under_the_relay() {
+    let root = root("broker");
+    let forwarder = root.join("runtime");
+    std::fs::write(&forwarder, b"").unwrap();
+    let mut value = input(&root, &["/bin/sh", "-c", "npm ci"]);
+    let socket = root.join("private").join("egress.sock");
+    value.broker = Some(Broker {
+        port: 48123,
+        socket: socket.clone(),
+        forwarder: forwarder.clone(),
+    });
+    let argv = workspace_argv(&value).unwrap();
+    let forwarder_text = forwarder.to_string_lossy().into_owned();
+    assert!(after(&argv, "--ro-bind", &forwarder_text));
+    assert!(after(&argv, &forwarder_text, EGRESS_FORWARDER_IN_BOX));
+    assert!(argv.iter().any(|value| value == "--unshare-all"));
+    assert!(!argv.iter().any(|value| value == "--share-net"));
+    let socket_text = socket.to_string_lossy().into_owned();
+    assert_eq!(
+        &argv[argv.len() - 9..],
+        [
+            "--",
+            EGRESS_FORWARDER_IN_BOX,
+            EGRESS_FORWARD_VERB,
+            "48123",
+            socket_text.as_str(),
+            "--",
+            "/bin/sh",
+            "-c",
+            "npm ci"
+        ]
+    );
+    // A socket outside the private directory, a linked or missing relay,
+    // and port zero are each refused.
+    let link = root.join("runtime-link");
+    std::os::unix::fs::symlink(&forwarder, &link).unwrap();
+    for (port, socket, forwarder) in [
+        (48123, root.join("ws/egress.sock"), forwarder.clone()),
+        (48123, socket.clone(), link),
+        (48123, socket.clone(), root.join("missing")),
+        (0, socket.clone(), forwarder.clone()),
+    ] {
+        value.broker = Some(Broker {
+            port,
+            socket,
+            forwarder,
+        });
+        assert!(workspace_argv(&value).is_err());
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_self_check_refuses_a_box_on_the_host_network() {
+    let argv = |words: &[&str]| {
+        words
+            .iter()
+            .map(|word| (*word).to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert!(holds_no_host_network(&argv(&[
+        "bwrap",
+        "--unshare-all",
+        "--",
+        "sh"
+    ])));
+    // A command may name the flag; only the box's own options count.
+    assert!(holds_no_host_network(&argv(&[
+        "bwrap",
+        "--unshare-all",
+        "--",
+        "echo",
+        "--share-net"
+    ])));
+    assert!(!holds_no_host_network(&argv(&[
+        "bwrap",
+        "--unshare-all",
+        "--share-net",
+        "--",
+        "sh"
+    ])));
+    assert!(!holds_no_host_network(&argv(&["bwrap", "--", "sh"])));
 }

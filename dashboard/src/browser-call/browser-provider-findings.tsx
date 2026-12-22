@@ -1,15 +1,18 @@
 import { useEffect, useId, useState } from "react";
 import type { GuardBrowserProviderFindingV1 } from "../guard-types";
+import { useLiveSponsoredProviders } from "../protection-center/provider-placements";
 import { checkedAgo, providerCapabilityText, STATE_TEXT, VERDICT_TEXT } from "./browser-provider-finding-model";
 import { ProviderQuietOffer, type QuietReason } from "./browser-provider-quiet-offer";
 
-const CHIP = "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium text-brand-dark";
+const CHIP = "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium";
 
+// Colours come from defined theme tokens or the Tailwind palette; an undefined token draws no colour,
+// which would show a provider's danger verdict the same as an out-of-date answer.
 const VERDICT_TONE: Record<GuardBrowserProviderFindingV1["verdict"], string> = {
-  danger: "border-brand-danger/30 bg-brand-danger/[0.08]",
-  caution: "border-brand-attention/30 bg-brand-attention/[0.08]",
-  ok: "border-brand-green/30 bg-brand-green/[0.08]",
-  unknown: "border-slate-200 bg-slate-50",
+  danger: "border-red-300 bg-red-50 font-semibold text-red-900",
+  caution: "border-brand-attention/30 bg-brand-attention/[0.08] text-brand-dark",
+  ok: "border-brand-green/30 bg-brand-green/[0.08] text-brand-dark",
+  unknown: "border-slate-200 bg-slate-50 text-brand-dark",
 };
 
 function VerdictChip({ row }: { row: GuardBrowserProviderFindingV1 }) {
@@ -24,12 +27,18 @@ function VerdictChip({ row }: { row: GuardBrowserProviderFindingV1 }) {
 }
 
 /** One provider's row: name, what it checked, its verdict, up to three reasons and the answer's age. */
-export function ProviderFindingRow({ row, nowMs, quiet }: { row: GuardBrowserProviderFindingV1; nowMs: number; quiet?: QuietReason }) {
+export function ProviderFindingRow({ row, nowMs, quiet, sponsored = false }: {
+  row: GuardBrowserProviderFindingV1;
+  nowMs: number;
+  quiet?: QuietReason;
+  /** A live placement in the discovery feed names this provider (BP-T142). The row's own flag is not enough. */
+  sponsored?: boolean;
+}) {
   return (
     <li data-provider-finding={row.provider_id} className="py-2 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-sm font-semibold text-brand-dark">{row.provider_name}</span>
-        {row.sponsored && <span className="text-xs font-medium text-brand-dark/60">Sponsor</span>}
+        {sponsored && <span data-provider-sponsor className="text-xs font-medium text-brand-dark/60">Sponsor</span>}
         <span className="text-xs text-brand-dark/60">{providerCapabilityText(row.capability)}</span>
         <VerdictChip row={row} />
       </div>
@@ -78,8 +87,12 @@ export function BrowserProviderFindings(props: {
   more?: number;
   nowMs?: number;
   quiet?: QuietReason;
+  /** Provider ids with a live placement. Read from the discovery feed when not given. */
+  sponsoredIds?: ReadonlySet<string>;
 }) {
   const labelId = useId();
+  const live = useLiveSponsoredProviders(props.sponsoredIds === undefined && props.findings.length > 0);
+  const sponsoredIds = props.sponsoredIds ?? live;
   const ticking = useNow(10_000, props.nowMs === undefined && props.findings.length > 0);
   if (props.findings.length === 0) return null;
   const nowMs = props.nowMs ?? ticking;
@@ -91,7 +104,13 @@ export function BrowserProviderFindings(props: {
       </p>
       <ul aria-labelledby={labelId} className="mt-1.5 divide-y divide-slate-100">
         {props.findings.map((row) => (
-          <ProviderFindingRow key={`${row.provider_id}:${row.capability}`} row={row} nowMs={nowMs} quiet={props.quiet} />
+          <ProviderFindingRow
+            key={`${row.provider_id}:${row.capability}`}
+            row={row}
+            nowMs={nowMs}
+            quiet={props.quiet}
+            sponsored={sponsoredIds.has(row.provider_id)}
+          />
         ))}
       </ul>
       {more > 0 && (

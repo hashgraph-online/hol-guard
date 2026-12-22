@@ -1,4 +1,5 @@
 import { fetchBrowserProtectionApi } from "../guard-api";
+import { normalizeConnections, type BrowserConnectionRow } from "./browser-area-connections";
 
 /** Mirrors the `profile_mode` text of `/v1/browser/sessions`. */
 export type BrowserProfileMode = "isolated" | "dedicated" | "remote-debugging" | "shared" | "unknown";
@@ -50,6 +51,26 @@ export type BrowserDriverRow = {
   profileModeDefault: string;
   toolCount: number;
   profileDigest: string | null;
+};
+
+/** BP-T171: how often Guard asked on a site a live session names, and how the user answered. */
+export type BrowserPromptCountRow = {
+  site: string;
+  raised: number;
+  allowed: number;
+  denied: number;
+  expired: number;
+  suggestSiteGrant: boolean;
+};
+
+/** BPN-T031: a browser card nobody answered before Guard retired it. */
+export type BrowserExpiredAsk = {
+  requestId: string;
+  harness: string;
+  intent: string;
+  site: string | null;
+  expiredAt: string | null;
+  canAskAgain: boolean;
 };
 
 export class BrowserProtectionApiError extends Error {
@@ -176,6 +197,42 @@ export function normalizeDrivers(payload: unknown): BrowserDriverRow[] {
   });
 }
 
+/** Counts ride on the site list. A Core without them sends none, which is not an error. */
+export function normalizePromptCounts(payload: unknown): BrowserPromptCountRow[] {
+  if (!isRecord(payload) || !Array.isArray(payload.prompt_counts)) return [];
+  return rows(payload, "prompt_counts", (row) => {
+    const site = text(row.site);
+    const raised = whole(row.raised);
+    if (site === null || raised === null || raised < 1) return null;
+    return {
+      site,
+      raised,
+      allowed: Math.max(0, whole(row.allowed) ?? 0),
+      denied: Math.max(0, whole(row.denied) ?? 0),
+      expired: Math.max(0, whole(row.expired) ?? 0),
+      suggestSiteGrant: row.suggest_site_grant === true,
+    };
+  });
+}
+
+/** A Core without the expired-ask route answers nothing, which is not an error. */
+export function normalizeExpiredAsks(payload: unknown): BrowserExpiredAsk[] {
+  if (!isRecord(payload) || !Array.isArray(payload.asks)) return [];
+  return rows(payload, "asks", (row) => {
+    const requestId = text(row.request_id);
+    const intent = text(row.intent);
+    if (requestId === null || intent === null) return null;
+    return {
+      requestId,
+      harness: text(row.harness) ?? "an agent",
+      intent,
+      site: text(row.site),
+      expiredAt: text(row.expired_at),
+      canAskAgain: row.can_ask_again === true,
+    };
+  });
+}
+
 async function readJson(response: Response): Promise<unknown> {
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
@@ -205,21 +262,67 @@ export type BrowserAreaData = {
   grants: BrowserGrantRow[];
   sites: BrowserSiteRow[];
   drivers: BrowserDriverRow[];
+  promptCounts: BrowserPromptCountRow[];
+  expiredAsks: BrowserExpiredAsk[];
+  /** Why the expired asks could not be read, or null. A Core without the route lists nothing. */
+  expiredAsksError: string | null;
+  connections: BrowserConnectionRow[];
+  /** Why the connected drivers could not be read, or null. */
+  connectionsError: string | null;
 };
 
+/** Read a list newer than the page's other ones. Only a Core without the route (404) answers an empty list. */
+async function getOptional(path: string): Promise<{ present: boolean; payload: unknown; error: string | null }> {
+  try {
+    return { present: true, payload: await get(path), error: null };
+  } catch (failure: unknown) {
+    if (failure instanceof BrowserProtectionApiError && failure.status === 404) {
+      return { present: false, payload: null, error: null };
+    }
+    return { present: false, payload: null, error: failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed" };
+  }
+}
+
+/** The connected drivers. A list this page cannot read never hides the rest of the page. */
+async function getConnections(): Promise<Pick<BrowserAreaData, "connections" | "connectionsError">> {
+  const { present, payload, error } = await getOptional("/v1/browser/drivers/connections");
+  if (!present) return { connections: [], connectionsError: error };
+  try {
+    return { connections: normalizeConnections(payload), connectionsError: null };
+  } catch {
+    return { connections: [], connectionsError: "browser_answer_invalid" };
+  }
+}
+
 export async function fetchBrowserArea(): Promise<BrowserAreaData> {
-  const [sessions, grants, sites, drivers] = await Promise.all([
+  const [sessions, grants, sites, drivers, expiredAsks, connected] = await Promise.all([
     get("/v1/browser/sessions"),
     get("/v1/browser/grants"),
     get("/v1/browser/sites"),
     get("/v1/browser/drivers"),
+    getOptional("/v1/browser/asks/expired"),
+    getConnections(),
   ]);
   return {
     sessions: normalizeSessions(sessions),
     grants: normalizeGrants(grants),
     sites: normalizeSites(sites),
     drivers: normalizeDrivers(drivers),
+    promptCounts: normalizePromptCounts(sites),
+    expiredAsks: normalizeExpiredAsks(expiredAsks.payload),
+    expiredAsksError: expiredAsks.error,
+    ...connected,
   };
+}
+
+/** Put an expired card back in the queue. Guard does this once per card. */
+export async function askAgain(requestId: string): Promise<void> {
+  await post("/v1/browser/asks/again", { request_id: requestId });
+}
+
+/** The installed driver profiles alone, for the Settings Browser tab. */
+export async function fetchBrowserDrivers(): Promise<BrowserDriverRow[]> {
+  return normalizeDrivers(await get("/v1/browser/drivers"));
 }
 
 /** A change Guard previewed: what it will do and the one-use proof that applies exactly that. */

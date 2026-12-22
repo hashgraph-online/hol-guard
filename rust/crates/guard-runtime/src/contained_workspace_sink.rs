@@ -15,22 +15,40 @@
 //! Rust owns every verdict: the resident's receipt, the operations' plan.
 
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
+use native_reply::envelope;
+
+#[path = "contained_workspace_sink_causes.rs"]
+mod causes;
+#[path = "contained_workspace_sink_config_held.rs"]
+mod config_held;
 #[path = "contained_workspace_sink_daemon.rs"]
 mod daemon;
 #[path = "contained_workspace_sink_directory.rs"]
 mod directory;
+#[path = "contained_workspace_sink_egress.rs"]
+mod egress;
+#[path = "contained_workspace_sink_entry_check.rs"]
+mod entry_check;
+#[path = "contained_workspace_sink_envelope.rs"]
+mod envelope;
 #[path = "contained_esbuild_image.rs"]
 mod esbuild_image;
+#[path = "contained_workspace_sink_failure_record.rs"]
+mod failure_record;
+pub(crate) use failure_record::run;
 #[path = "contained_workspace_sink_filters.rs"]
 mod filters;
 #[path = "contained_workspace_sink_grant.rs"]
 mod grant;
+#[path = "contained_workspace_sink_journal.rs"]
+mod journal;
+#[path = "contained_workspace_sink_native_reply.rs"]
+mod native_reply;
 #[path = "contained_node_build_sink.rs"]
 mod node_build;
 #[path = "contained_workspace_sink_output.rs"]
@@ -50,12 +68,22 @@ mod program;
 mod pytest;
 #[path = "contained_readonly_sink.rs"]
 mod readonly;
+#[path = "contained_workspace_sink_roots.rs"]
+mod roots;
 #[path = "contained_workspace_sink_launch.rs"]
 mod runner;
+#[path = "contained_workspace_sink_secrets.rs"]
+mod secrets;
+#[path = "contained_workspace_sink_self_check.rs"]
+mod self_check;
 #[path = "contained_workspace_sink_request.rs"]
 mod snapshot;
 #[path = "contained_workspace_sink_split.rs"]
 mod split;
+#[path = "contained_workspace_sink_terminal.rs"]
+mod terminal;
+#[path = "contained_workspace_sink_upstream.rs"]
+mod upstream;
 #[path = "contained_vitest_sink.rs"]
 mod vitest;
 #[path = "contained_workspace_sink_worktree.rs"]
@@ -69,16 +97,23 @@ use runner::{bootstrap_init, Launch, PrivateRoot};
 use snapshot::read_request;
 
 pub(crate) use directory::directory_change;
+#[cfg(unix)]
+pub(crate) use envelope::conformance as envelope_probe;
+pub(crate) use envelope::{run as run_envelope, VERB as ENVELOPE_VERB};
 #[cfg(all(unix, test))]
 pub(crate) use filters::matched;
+pub(crate) use filters::matched_with_limits;
 #[cfg(unix)]
 pub(crate) use filters::matched_within;
+use guard_command::contained_expectation::{same_chain, workspace_chain};
+use guard_command::contained_stage_clock::{self as clock, Stage};
 pub(crate) use plan_check::entered_sibling;
-pub(crate) use process::launch;
+pub(crate) use process::{launch, supervise_backend};
+#[cfg(test)]
+pub(crate) use readonly::readonly_route;
 pub(crate) use readonly::readonly_shape;
 #[cfg(test)]
 pub(crate) use split::PUBLISH_REASON;
-use split::{host_split, publishes};
 
 pub(crate) const SINK_COMMAND: &str = "contained-workspace-sink";
 pub(crate) const LAUNCH_COMMAND: &str = "contained-workspace-launch";
@@ -114,28 +149,9 @@ const PLAN_FIELDS: [&str; 20] = [
     "grant_identity_hash",
     "capabilities",
 ];
-/// The reasons a restricted-execution operation may fail with by name.
-const NATIVE_REASONS: [&str; 17] = [
-    "node_test_restricted_invalid_command",
-    "node_test_restricted_sandbox_unavailable",
-    "vitest_restricted_invalid_command",
-    "vitest_restricted_dependency_unavailable",
-    "inline_eval_invalid_command",
-    "linux_mapping_unavailable",
-    "pytest_restricted_external_pythonpath",
-    INVALID_COMMAND,
-    "pytest_restricted_invalid_workspace",
-    SANDBOX_UNAVAILABLE,
-    "git_restricted_invalid_command",
-    "git_restricted_invalid_metadata",
-    "git_restricted_sandbox_unavailable",
-    "node_tool_invalid_command",
-    "node_tool_dependency_unavailable",
-    "node_build_invalid_output",
-    "package_test_invalid_command",
-];
-const MAX_NATIVE_MESSAGE_CHARACTERS: usize = 4096;
-const NATIVE_BUDGET_MILLISECONDS: u64 = 9_000;
+/// Preparing a run indexes the trees it may read; on a loaded host that can
+/// outlast a hook's 9 s. Matches `BOOTSTRAP_TIMEOUT`.
+const NATIVE_BUDGET_MILLISECONDS: u64 = 30_000;
 const AUTHORIZE_BUDGET: Duration = Duration::from_secs(10);
 const IDENTITY_TIMEOUT: Duration = Duration::from_secs(10);
 const BOOTSTRAP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -164,11 +180,26 @@ const HOST_PLATFORM: &str = if cfg!(target_os = "macos") {
 };
 
 /// Why the sink stopped: printed as `reason: message`, exiting `exit_code`.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub(crate) struct Failure {
     reason: String,
     message: String,
     exit_code: i32,
+    /// Which refusal site raised it: a fixed identifier, never text from the call. Recorded on
+    /// the failure event so the sites that share one reason code can be told apart.
+    site: Option<&'static str>,
+    /// The fixed part of `message` when the rest is operating-system error
+    /// text, so one stop site keeps one digest whatever the error was.
+    fixed_part: Option<String>,
+}
+
+/// Two failures are the same when the agent is told the same thing; the site is a record only.
+impl PartialEq for Failure {
+    fn eq(&self, other: &Self) -> bool {
+        self.reason == other.reason
+            && self.message == other.message
+            && self.exit_code == other.exit_code
+    }
 }
 
 impl Failure {
@@ -181,11 +212,21 @@ impl Failure {
             reason: reason.to_owned(),
             message: message.into(),
             exit_code,
+            site: None,
+            fixed_part: None,
         }
     }
 
     fn unauthorized() -> Self {
         Self::new(AUTHORIZATION_FAILED, AUTHORIZATION_MESSAGE)
+    }
+
+    /// [`Self::unauthorized`], naming the refusal site that raised it.
+    fn unauthorized_at(site: &'static str) -> Self {
+        Self {
+            site: Some(site),
+            ..Self::unauthorized()
+        }
     }
 
     fn invalid(message: &str) -> Self {
@@ -228,31 +269,15 @@ impl Arguments {
     }
 }
 
-/// `contained-workspace-sink --harness H --guard-home G --workspace W
-/// --request-file R --request-sha256 D --home HOME`: the exit code.
-pub(crate) fn run(args: &[String]) -> i32 {
-    let signals = process::Signals::install();
-    let Some(arguments) = Arguments::parse(args) else {
-        return report(&Failure::unauthorized());
-    };
-    match sink(&arguments, &signals) {
-        Ok(code) => code,
-        Err(failure) => report(&failure),
-    }
-}
-
-fn report(failure: &Failure) -> i32 {
-    let mut stderr = std::io::stderr().lock();
-    let _ = writeln!(stderr, "{}: {}", failure.reason, failure.message);
-    let _ = stderr.flush();
-    failure.exit_code
-}
-
-fn sink(arguments: &Arguments, signals: &process::Signals) -> Outcome<i32> {
+fn sink(
+    arguments: &Arguments,
+    signals: &process::Signals,
+    seen: &mut failure_record::Seen,
+) -> Outcome<i32> {
     let workspace = std::fs::canonicalize(&arguments.workspace)
         .ok()
         .filter(|path| path.is_dir())
-        .ok_or_else(Failure::unauthorized)?;
+        .ok_or_else(|| Failure::unauthorized_at("workspace_not_a_folder"))?;
     let payload = read_request(
         &arguments.request_file,
         &arguments.request_sha256,
@@ -261,23 +286,37 @@ fn sink(arguments: &Arguments, signals: &process::Signals) -> Outcome<i32> {
     let authority = Authority {
         arguments,
         workspace: path_text(&workspace)?,
+        diagnosis: Default::default(),
+        run_id: seen.run.as_ref().map(|run| run.run_id.clone()),
     };
-    let receipt = authority
+    seen.payload = Some(payload.clone());
+    let ran = authority
         .authorize(&payload)
-        .ok_or_else(Failure::unauthorized)?;
-    wrapper::contained(&payload, &workspace, &authority, &receipt, signals)
+        .ok_or_else(|| Failure::unauthorized_at("first_authorize"))
+        .and_then(|receipt| {
+            seen.kind = failure_record::kind(&receipt);
+            failure_record::started(arguments, seen);
+            wrapper::contained(&payload, &workspace, &authority, &receipt, signals)
+        });
+    // The ask that stopped the run is the last one made.
+    seen.diagnosis = authority.diagnosis.take();
+    ran
 }
 
 fn path_text(path: &Path) -> Outcome<String> {
     path.to_str()
         .map(str::to_owned)
-        .ok_or_else(Failure::unauthorized)
+        .ok_or_else(|| Failure::unauthorized_at("path_not_text"))
 }
 
 /// Asks the live resident for the receipt of the call as this sink sees it.
 struct Authority<'a> {
     arguments: &'a Arguments,
     workspace: String,
+    /// How the latest ask went, for a failure record.
+    diagnosis: std::cell::RefCell<failure_record::Diagnosis>,
+    /// Names this run in every denial the box logs for it.
+    run_id: Option<String>,
 }
 
 impl Authority<'_> {
@@ -285,6 +324,30 @@ impl Authority<'_> {
     /// with the environment this process launches the command from, or the
     /// daemon's when the resident does not answer.
     fn authorize(&self, payload: &Map<String, Value>) -> Option<Map<String, Value>> {
+        self.authorize_as(Stage::Decision, payload)
+    }
+
+    /// [`Self::authorize`], timed as `stage`.
+    fn authorize_as(
+        &self,
+        stage: Stage,
+        payload: &Map<String, Value>,
+    ) -> Option<Map<String, Value>> {
+        let _timer = clock::start(stage);
+        let asked = Instant::now();
+        let answer = self.ask(payload);
+        *self.diagnosis.borrow_mut() = failure_record::Diagnosis {
+            cause: answer
+                .is_none()
+                .then(|| failure_record::NO_ANSWER.to_owned()),
+            direct_defer: None,
+            authority_elapsed_ms: u64::try_from(asked.elapsed().as_millis()).ok(),
+            message_digest: None,
+        };
+        answer
+    }
+
+    fn ask(&self, payload: &Map<String, Value>) -> Option<Map<String, Value>> {
         let mut asked = payload.clone();
         asked.insert(RECEIPT_ONLY_FIELD.to_owned(), Value::Bool(true));
         let text = serde_json::to_string(&asked).ok()?;
@@ -314,16 +377,7 @@ impl Authority<'_> {
     }
 }
 
-/// Whether `receipt` is a live workspace-sandbox requirement.
-fn receipt_matches(receipt: &Map<String, Value>) -> bool {
-    let text = |name: &str| receipt.get(name).and_then(Value::as_str);
-    text("decision") == Some("deny")
-        && text("policy_action") == Some("sandbox-required")
-        && text("reason_code") == Some(WORKSPACE_REASON)
-        && text("required_execution_profile") == Some(WORKSPACE_PROFILE)
-        && receipt.get("observe_mode") != Some(&Value::Bool(true))
-        && text("command_binding_digest").is_some()
-}
+use guard_command::contained_expectation::workspace_receipt as receipt_matches;
 
 fn run_workspace_contained(
     payload: &Map<String, Value>,
@@ -337,7 +391,8 @@ fn run_workspace_contained(
         .and_then(|input| input.get("command"))
         .and_then(Value::as_str)
         .ok_or_else(|| Failure::invalid("Invalid workspace sandbox request."))?;
-    if host_split(first_receipt.get("reason")) {
+    let chain = workspace_chain(first_receipt);
+    if chain == Some("worktree") {
         return worktree::run(payload, workspace, authority, first_receipt, signals);
     }
     // The session workspace, or the sibling repository the call is anchored
@@ -349,14 +404,29 @@ fn run_workspace_contained(
         .filter(|(name, _)| name.starts_with("GIT_CONFIG") || name == "XDG_CONFIG_HOME")
         .map(|(name, value)| (name, Value::String(value)))
         .collect();
-    let store = grant::request(&authority.arguments.guard_home, &home, &root, command)?;
+    let grants = Stage::RootsAndGrants;
+    let store = clock::time(grants, || {
+        grant::request(&authority.arguments.guard_home, &home, &root, command)
+    })?;
     // The Git steps after the checks run on the host, so no grant widens them.
-    let publish = publishes(first_receipt.get("reason"));
+    let publish = chain == Some("publish");
     let decided = if publish {
         None
     } else {
-        grant::decided(&store)?
+        clock::time(grants, || grant::decided(&store))?
     };
+    let entry = guard_command::contained_entry::enabled(
+        Some(&authority.arguments.guard_home),
+        &authority.arguments.harness,
+    );
+    let (session_reads, session_tmp) = clock::time(grants, || {
+        crate::contained_prompt_grants::session_inputs(
+            entry,
+            &authority.arguments.guard_home,
+            &authority.arguments.harness,
+            payload,
+        )
+    });
     let mut input = json!({
         "text": command,
         "workspace": root,
@@ -365,6 +435,9 @@ fn run_workspace_contained(
         "home": home,
         "git_environment": git_environment,
         "publish_suffix": publish,
+        // Read from the same Guard home the decision used; the second
+        // receipt below still has to bind this exact command.
+        "contained_entry": entry,
     });
     let expected = match &decided {
         Some(decided) => {
@@ -373,28 +446,60 @@ fn run_workspace_contained(
         }
         None => None,
     };
-    let plan = native("prepare_workspace_contained", input)?;
-    let plan = validated_plan(plan, command, &root, publish, expected.as_ref())?;
+    let plan = clock::time(Stage::Profile, || {
+        let plan = native("prepare_workspace_contained", input)?;
+        validated_plan(
+            plan,
+            command,
+            &root,
+            publish,
+            expected.as_ref(),
+            Some(&home),
+        )
+    })?;
     // A second receipt taken after planning must still bind the same evidence.
     let second = authority
-        .authorize(payload)
+        .authorize_as(Stage::SinkReceipt, payload)
         .filter(receipt_matches)
         .ok_or_else(|| {
             Failure::invalid("Guard could not re-authorize this workspace sandbox execution.")
         })?;
-    if second.get("command_binding_digest") != first_receipt.get("command_binding_digest")
-        || publishes(second.get("reason")) != publish
-        || host_split(second.get("reason"))
-    {
+    entry_check::finished(&second)?;
+    if !same_chain(&second, first_receipt) {
         return Err(Failure::invalid(
             "The command evidence changed before launch.",
         ));
     }
     if !publish {
-        grant::unchanged(&decided, grant::decided(&store))?;
+        clock::time(grants, || {
+            grant::unchanged(&decided, grant::decided(&store))
+        })?;
     }
+    let authorized = Path::new(&authority.workspace);
+    let (granted_roots, session_reads) = clock::time(grants, || {
+        let granted_roots = roots::granted(
+            entry,
+            first_receipt,
+            &second,
+            authority.arguments,
+            authorized,
+        );
+        let session_reads = roots::read_roots(&granted_roots, session_reads);
+        (granted_roots, session_reads)
+    });
     let exec_roots = plan_paths(&plan.exec_roots)?;
-    let write_denials = plan_paths(&plan.write_denials)?;
+    let mut write_denials = plan_paths(&plan.write_denials)?;
+    // A Guard home inside the workspace holds the contained-entry gate and the
+    // store, so no run may write it or rename a directory above it.
+    if let Some(inside) = guard_command::contained_entry::guard_home_within(
+        workspace,
+        &authority.arguments.guard_home,
+    ) {
+        write_denials.push(wire_path(&inside));
+    }
+    // Declared before what it times, so it ends after the box's values drop.
+    let teardown = clock::Deferred::new(Stage::Teardown);
+    let preparing = clock::start(Stage::Profile);
     let private = PrivateRoot::create().ok_or_else(|| {
         Failure::new(
             SANDBOX_UNAVAILABLE,
@@ -403,17 +508,38 @@ fn run_workspace_contained(
     })?;
     signals.clean_up(private.path.clone());
     grant::link_state(&private.path, expected.as_ref(), &plan.capabilities)?;
-    let launch = Launch {
+    let egress = egress::open(authority.arguments, payload, &root);
+    let session = payload
+        .get("session_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let journal = journal::Keeper::open(&authority.arguments.guard_home, session)?;
+    drop(preparing);
+    let mut launch = Launch {
         plan: &plan,
         workspace,
         workspace_text: &root,
         home: &home,
+        guard_home: &authority.arguments.guard_home,
         private: &private,
         exec_roots: &exec_roots,
         write_denials: &write_denials,
+        session_reads: &session_reads,
+        approved_reads: &granted_roots,
+        session_tmp: session_tmp.as_deref(),
+        derive_roots: entry,
         signals,
         loopback: grant::LoopbackNote::new(&store, decided.as_ref()),
+        egress: egress.as_ref(),
+        run_id: authority.run_id.as_deref(),
+        journal: &journal,
+        upstream_refused: std::cell::Cell::new(None),
+        config_refused: std::cell::Cell::new(None),
     };
+    // Declared after the box's values, so on every exit it drops first and
+    // the teardown interval covers their drops, early returns included.
+    let _teardown_on_exit = teardown.begin_on_drop();
+    self_check::gate(&mut launch, authority.arguments, session, &root)?;
     if let Some(prefix) = &plan.prefix {
         // `prefix && git init && rest`: a failed prefix ends the command.
         let exit_code = launch.contained(&["/bin/sh".into(), "-c".into(), prefix.clone()])?;
@@ -427,7 +553,35 @@ fn run_workspace_contained(
             return Ok(0);
         }
     }
-    let exit_code = launch.contained(&plan.argv)?;
+    signals.want_terminal(terminal::needed(command));
+    let ran = launch.contained(&plan.argv);
+    signals.want_terminal(false);
+    let mut exit_code = ran?;
+    if let Some(held) = launch.upstream_refused.get() {
+        upstream::record_refused(command, workspace, &private.path, &signals.output, held);
+    }
+    if let Some(held) = launch.config_refused.get() {
+        let guard_home = &authority.arguments.guard_home;
+        let output = &signals.output;
+        if config_held::record_refused(
+            command,
+            workspace,
+            &private.path,
+            guard_home,
+            session,
+            output,
+            held,
+        ) {
+            exit_code = 0;
+        }
+    }
+    if entry && exit_code != 0 {
+        let asked = roots::propose(authority.arguments, authorized, command, &granted_roots);
+        if let Some(sentence) = roots::sentence(&asked) {
+            use std::io::Write as _;
+            let _ = writeln!(std::io::stderr().lock(), "{sentence}");
+        }
+    }
     match &plan.suffix {
         Some(suffix) if exit_code == 0 => {
             split::run_publish_steps(payload, suffix, workspace, authority, signals)
@@ -440,35 +594,14 @@ fn run_workspace_contained(
 /// failure it named.
 fn native(operation: &str, mut input: Value) -> Outcome<Value> {
     input["search_path"] = Value::String(search_path());
-    let budget =
-        crate::request_context_op::Budget::bounded_milliseconds(NATIVE_BUDGET_MILLISECONDS);
-    match crate::restricted_pytest_op::evaluate(operation, &input, &budget) {
+    match crate::restricted_pytest_op::evaluate(operation, &input, &native_budget()) {
         Ok(reply) => envelope(reply),
         Err(code) => Err(unavailable(code)),
     }
 }
 
-fn envelope(reply: Value) -> Outcome<Value> {
-    let Value::Object(mut reply) = reply else {
-        return Err(unavailable("invalid_reply"));
-    };
-    if reply.len() == 1 {
-        if let Some(value) = reply.remove("value") {
-            return Ok(value);
-        }
-    }
-    if reply.len() == 2 {
-        if let (Some(Value::String(reason)), Some(Value::String(message))) =
-            (reply.get("reason_code"), reply.get("message"))
-        {
-            if NATIVE_REASONS.contains(&reason.as_str())
-                && message.chars().count() <= MAX_NATIVE_MESSAGE_CHARACTERS
-            {
-                return Err(Failure::new(reason, message.clone()));
-            }
-        }
-    }
-    Err(unavailable("invalid_reply"))
+fn native_budget() -> crate::request_context_op::Budget {
+    crate::request_context_op::Budget::sink_milliseconds(NATIVE_BUDGET_MILLISECONDS)
 }
 
 fn unavailable(code: &str) -> Failure {

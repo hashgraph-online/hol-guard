@@ -110,7 +110,7 @@ fn attach_facts(spec: &Spec, request: &Map<String, Value>, fields: &mut Map<Stri
 
 /// The fields `apply_install` takes: the launcher's names, the caller's
 /// process facts, the bounded hook argv and the surface.
-fn plan_fields(
+pub(super) fn plan_fields(
     spec: &Spec,
     ctx: &Ctx,
     request: &Map<String, Value>,

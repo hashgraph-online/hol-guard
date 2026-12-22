@@ -45,6 +45,7 @@ from scripts.ci.rust_io_ownership_policy import (
     _TRANSPORT_ENCODE_OPERATIONS,
     _TRANSPORT_IDENTITY_PATHS,
     _TRANSPORT_INTEGRITY_PATHS,
+    _TRANSPORT_REPLY_OPERATIONS,
     COMPATIBILITY_MODES,
     NATIVE_MODES,
     SCHEMA,
@@ -182,8 +183,8 @@ def _calls(record: FunctionRecord) -> tuple[str, ...]:
 
 
 def _category(path: str, kind: str) -> str:
-    if kind == "transport_encode":
-        return "transport_encode"
+    if kind in {"transport_encode", "transport_reply"}:
+        return kind
     if path in _COMPATIBILITY_PATHS:
         return "compatibility_only"
     if path in _PERSISTENCE_ONLY_PATHS:
@@ -273,6 +274,8 @@ def _observations(record: FunctionRecord, shadowed: frozenset[str] = frozenset()
             operation: str | None = None
             if (path, chain) in _TRANSPORT_ENCODE_OPERATIONS:
                 kind, operation = "transport_encode", name
+            elif (path, chain) in _TRANSPORT_REPLY_OPERATIONS:
+                kind, operation = "transport_reply", name
             elif chain and chain[0] in _ARCHIVE_MODULES:
                 kind, operation = "archive", name
             elif name in _FS_FUNCTIONS or name in _FS_METHODS:
@@ -284,7 +287,8 @@ def _observations(record: FunctionRecord, shadowed: frozenset[str] = frozenset()
             elif name in _ARCHIVE_MODULES:
                 kind, operation = "archive", name
             if kind is not None and operation is not None:
-                yield IoObservation(path, node.lineno, operation, kind, _category(path, kind), True)
+                category = _category(path, kind)
+                yield IoObservation(path, node.lineno, operation, kind, category, True)
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 module = alias.name.split(".", maxsplit=1)[0]

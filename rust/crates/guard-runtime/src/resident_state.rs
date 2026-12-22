@@ -173,7 +173,7 @@ pub(crate) fn private_root_for_scope(scope: &Path) -> Result<PathBuf, String> {
 }
 
 #[cfg(unix)]
-fn socket_directory_path(scope: &Path, digest: &str) -> PathBuf {
+pub(crate) fn socket_directory_path(scope: &Path, digest: &str) -> PathBuf {
     use sha2::{Digest, Sha256};
 
     let mut hasher = Sha256::new();

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -119,3 +120,23 @@ def test_nonregular_or_missing_output_parent_is_rejected(tmp_path: Path) -> None
         exporter.write_catalog(tmp_path, "replacement\n")
     with pytest.raises(ValueError):
         exporter.write_catalog(tmp_path / "missing/catalog.json", "replacement\n")
+
+
+@pytest.mark.parametrize(
+    "arguments,cwd",
+    [
+        (["scripts/export_extension_directory.py", "--help"], REPOSITORY),
+        (["-m", "scripts.export_extension_directory", "--help"], REPOSITORY),
+        (["-c", "import export_extension_directory"], REPOSITORY / "scripts"),
+    ],
+)
+def test_exporter_imports_build_only_projection(arguments: list[str], cwd: Path) -> None:
+    """All supported command-line and build-tool imports can find the checkout helper."""
+    result = subprocess.run(
+        [sys.executable, *arguments],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr

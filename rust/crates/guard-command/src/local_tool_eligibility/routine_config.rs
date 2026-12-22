@@ -1,7 +1,6 @@
 //! The static configuration closure that a routine runner loads.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 
 use serde_json::Value;
 
@@ -106,7 +105,8 @@ pub(super) fn configuration_identity(
         if captured.len() >= MAX_CONFIG_FILES {
             return Err(Abort);
         }
-        let data = fs::read(canonical.to_string()).map_err(|_| Abort)?;
+        let data =
+            crate::pretool::regular_file::read_regular(canonical.to_string()).map_err(|_| Abort)?;
         total_bytes += data.len();
         if total_bytes > MAX_CONFIG_BYTES {
             return Err(Abort);

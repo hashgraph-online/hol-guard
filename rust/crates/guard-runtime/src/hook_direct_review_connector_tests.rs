@@ -283,7 +283,7 @@ fn a_changed_file_the_user_allowed_says_so_instead_of_not_set_up() {
         text.starts_with(
             "HOL Guard has not been set up for this version of `acme` (local CLI) on this \
              device: the user allowed an earlier version, and the file has changed since. \
-             It is waiting for the user to approve it"
+             It is waiting for the user's approval"
         ),
         "{text}"
     );

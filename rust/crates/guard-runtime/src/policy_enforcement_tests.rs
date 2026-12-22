@@ -107,6 +107,13 @@ fn post_request(payload: Value) -> NativeHookRequestV1 {
 #[path = "policy_enforcement_observed_mcp_tests.rs"]
 mod observed_mcp;
 
+#[path = "policy_enforcement_browser_tests.rs"]
+mod browser_routine;
+#[path = "policy_enforcement_browser_evidence_tests.rs"]
+mod browser_routine_evidence;
+#[path = "policy_enforcement_browser_home_tests.rs"]
+mod browser_routine_home;
+
 #[path = "policy_enforcement_containment_floor_tests.rs"]
 mod containment_floor;
 
@@ -463,6 +470,8 @@ mod omp_eval_output_tests;
 mod omp_github_output_tests;
 #[path = "policy_enforcement_post_tool_tests.rs"]
 mod post_tool_tests;
+#[path = "policy_enforcement_task_result_tests.rs"]
+mod task_result_tests;
 #[path = "policy_enforcement_task_schema_tests.rs"]
 mod task_schema_tests;
 #[path = "policy_enforcement_yield_result_tests.rs"]

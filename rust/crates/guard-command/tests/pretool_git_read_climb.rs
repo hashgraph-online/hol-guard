@@ -150,3 +150,100 @@ fn a_read_after_cd_semicolon_is_also_proven_where_it_started() {
     );
     assert_climb_proof(&chained, "cd ../api && git status --short");
 }
+
+/// `git -C <repository>` named from the directory the `cd` entered: nothing
+/// by that name is where the command started, so the starting directory alone
+/// says the read can start no helper. The read still needs the configuration
+/// probe in the directory it runs in, which then clears it.
+const ROUTED_AFTER_CLIMB: &[&str] = &[
+    "cd .. && git -C api log --oneline -1; git -C api log --oneline -2",
+    "cd .. && echo api; git -C api show HEAD:README.md",
+    "cd ..; git -C api log --oneline -1",
+    "cd .. && git -C api log --oneline -1 || git -C api show HEAD:README.md",
+    "cd .. && for name in app api; do git -C \"$name\" log --oneline -1; done",
+    "cd .. && for f in README.md; do git -C api show HEAD:\"$f\"; git -C app show HEAD:\"$f\"; done",
+    "cd .. && for f in README.md NOTES.md; do git -C api show HEAD:\"$f\" | diff - \"app/$f\" | head -20; done",
+];
+
+#[test]
+fn a_git_route_named_after_the_cd_is_probed_where_it_runs() {
+    let (home, org, _cleanup) = siblings("routed");
+    let app = org.join("app");
+    for harness in ["claude-code", "codex", "omp"] {
+        for command in ROUTED_AFTER_CLIMB {
+            let result = decide(&home, &app, harness, command);
+            assert_eq!(
+                (result.minimum_action.as_str(), result.reason_code.as_str()),
+                ("allow", "native_exact_safe_command"),
+                "{harness}: {command}"
+            );
+        }
+        let absolute = format!(
+            "cd '{}' && git -C api log --oneline -1; git -C api log --oneline -2",
+            org.display()
+        );
+        assert_eq!(
+            decide(&home, &app, harness, &absolute).minimum_action,
+            "allow",
+            "{harness}: {absolute}"
+        );
+    }
+}
+
+#[test]
+fn a_helper_configured_where_the_routed_read_runs_keeps_its_review() {
+    let (home, org, _cleanup) = siblings("routed-helper");
+    let app = org.join("app");
+    git(
+        &org.join("api"),
+        &home,
+        &["config", "diff.external", "/tmp/fixture-helper"],
+    );
+    for command in [
+        "cd .. && git -C app log --oneline -1; git -C api log -p -1 --ext-diff",
+        "cd .. && echo api; git -C api diff HEAD",
+        "cd ..; git -C api diff HEAD",
+        "cd .. && for name in app api; do git -C \"$name\" diff HEAD; done",
+    ] {
+        let result = decide(&home, &app, "claude-code", command);
+        assert_ne!(result.minimum_action, "allow", "{command}");
+    }
+    // A step that is no read keeps its own answer beside a cleared probe.
+    let result = decide(
+        &home,
+        &app,
+        "claude-code",
+        "cd .. && git -C app log --oneline -1; rm -rf app",
+    );
+    assert_ne!(result.minimum_action, "allow");
+}
+
+/// `f=README.md` sets a shell variable and moves nowhere, so the reads beside
+/// it are judged where the `cd` leaves them, as without it.
+#[test]
+fn a_variable_set_after_the_cd_is_no_directory_change() {
+    let (home, org, _cleanup) = siblings("assigned");
+    let app = org.join("app");
+    std::fs::create_dir_all(app.join("docs")).unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
+        for command in [
+            "cd docs && f=README.md; git show HEAD:\"$f\"",
+            "cd docs; f=README.md; git log -1 -- \"$f\"",
+            "cd docs && git log --oneline -1; f=README.md; git show HEAD:\"$f\"",
+            "cd docs && ref=HEAD; git diff --stat $ref",
+            "cd .. && f=README.md; git -C api show HEAD:\"$f\"",
+        ] {
+            let result = decide(&home, &app, harness, command);
+            assert_eq!(result.minimum_action, "allow", "{harness}: {command}");
+        }
+    }
+    for command in [
+        "cd docs && cdpath=/tmp; git log --oneline -1",
+        "cd docs && GIT_DIR=/tmp/other; git log --oneline -1",
+        "cd docs && GIT_PAGER=./page; git log --oneline -1",
+        "cd docs && f=README.md; rm -rf ../../api",
+    ] {
+        let result = decide(&home, &app, "claude-code", command);
+        assert_ne!(result.minimum_action, "allow", "{command}");
+    }
+}

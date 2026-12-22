@@ -21,19 +21,25 @@ approval the user has given.
    is present, and keeps the command, working directory, session and policy.
    A harness spells that session id in its own field: Cursor sends no
    `session_id` and names its session `conversation_id`, so Cursor's binding
-   reads that field instead. Claude Code's Bash tool also carries a
-   `description`, a label the model writes for the person watching that the
-   shell never sees and that the retry often rewords; the binding leaves out
-   that one field of that one tool and keeps every other argument.
+   reads that field instead. Claude Code's Bash tool, and the PowerShell tool
+   it uses on Windows, also carry a `description`, a label the model writes for
+   the person watching that the shell never sees and that the retry often
+   rewords; the binding leaves out that one field of those two tools and keeps
+   every other argument.
 3. Always allow is saved against the command's hash. Every part of Guard (the
    Rust resident, the Python daemon, the hook paths and the dashboard) honors
-   it.
+   it. A review raised at an effect boundary in enforced mode (see
+   "Effect-bound reviews" below) saves Always allow against the effect key
+   instead, and Allow once binds the effect digest.
 4. An approval ends only when:
    - the user removes it, or
-   - the command's hash changes.
+   - the identity it is bound to changes: the command's hash for a text-bound
+     review, the effect key or effect digest for an effect-bound review.
 
    An approval saved under the command hash survives a rule change, a new
-   extension, a different reason code or a change of environment.
+   extension, a different reason code or a change of environment. An approval
+   saved under an effect key survives the same changes, and also a change of
+   the command text that produced the effect.
 
 Requests queued by a release that predates retry bindings are the one
 exception. They carry `retry_cannot_reuse_approval` and no exact-action
@@ -50,7 +56,11 @@ graph, so a workspace allow also answers the identical install in a linked
 worktree of the same repository.
 
 Only terminal verdicts are excluded. `block`, `sandbox-required` and `allow`
-are not reviews, so there is nothing to approve.
+are not reviews, so there is nothing to approve. Running a call in Guard's box
+is the `sandbox-required` route completed, so it asks nothing. In enforced
+mode a denied crossing that policy could permit records a proposal that offers
+both choices; only invariant-level refusals (a secret-class read without a
+lease, access to approval authority, a write to Guard state) are terminal.
 
 The dashboard card for an MCP tool call shows the two choices as plain cards,
 "Just this once" (Allow once) and "Always allow this call" (Always allow),
@@ -83,6 +93,20 @@ person's own paste, and the reply goes only to the person who asked. Grok has
 no field for a notice on a prompt it sends, so a flagged prompt there passes
 without one. The tool call it leads to is still reviewed.
 
+### What may ask in a sandboxed session
+
+In a sandboxed session (contained entry on, see [contained entry](contained-entry.md)) the only
+things that stop or ask are:
+
+1. a stop a protection case depends on, with the reason code its Gauntlet case pins;
+2. a held crossing class;
+3. a folder grant offered after a denial;
+4. a rule you or an administrator wrote.
+
+Any other review in such a session is a defect. This narrows what asks, never what an ask offers:
+every review that remains keeps Allow once and Always allow, and no approval binding widens. A rule
+leaves the first class only through an entry in the [narrowing record](narrowing-record.json).
+
 ## Scope choices
 
 The review card preselects the narrowest choice: the exact reviewed action,
@@ -112,6 +136,53 @@ another site, verb, category or profile mode, or an unclean surface asks again.
 It sits beside the exact-action choices and does not replace them: the card
 still offers Allow once and the exact-action Always allow, and the scope
 contract is unchanged.
+
+In the person's own browser (a `shared` or `remote-debugging` profile) the first
+card also offers two choices that let the agent use that browser: for this
+session (`own-browser-session`, at most 8 hours) or for good (`own-browser`).
+They name no site and allow no call by themselves, so the next call asks once
+for its site. `site-verb` is offered there only once one of them holds, and a
+durable site allow saved there stops covering calls when the browser choice ends
+or is removed. A call that lists the open pages shows every site, so no site or
+browser choice answers it. An exact-action Always allow keeps answering its own call either
+way.
+
+## Effect-bound reviews
+
+In enforced mode Guard decides on the effect a call has where it becomes real,
+not on the command text that led to it ([ADR 0021](adr/0021-effect-model.md)).
+Contained calls and routine crossings ask nothing. A held crossing is the one
+effect-bound review, and it keeps both choices:
+
+- **Allow once** binds the effect digest: the effect key plus the exact
+  payload identity, such as the old and new object ids of a push. It releases
+  that one effect.
+- **Always allow** binds the effect key: the effect class, the target
+  identity, the credential identity and the verified condition set. The next
+  effect with the same key runs without a card until the user removes the
+  allow.
+
+Both choices require proof of presence on a path no box can reach. A held
+effect is released either by presence bound to its own digest or by a saved
+Always allow on its key that a present person created. A held effect that is
+retried unchanged after the answer is released on that retry, and an Allow
+once is spent by it. Saved answers stay listed, with their class and key,
+until the user removes them. The card
+shows the effect, built from what the broker observed (refs and commit counts,
+package and version, recipients, the diff of a host-trigger change), never
+only the command text.
+
+An effect key never covers another class. Always allow for `git.push.routine`
+on a remote does not cover `git.push.force` on that remote, and a change in
+target, credential or verified conditions is a different key, so Guard asks
+again with both choices.
+
+The release that introduces effect binding asks once more for saved approvals
+whose command reaches a held class, and saves the answer under the effect key.
+Saved approvals for commands that become contained stop being consulted,
+because nothing asks. Where Guard reports harness-contained or advisory
+([ADR 0023](adr/0023-enforcement-modes.md)), the text-bound rules above apply
+in full.
 
 ## What the hash covers
 
@@ -171,10 +242,14 @@ Changing any of these produces a new command, and Guard asks again.
 | Gathering of local tool-grant evidence on a native tool request, and the receipt `approval_source` label (a label of who approved; it never narrows the choices offered) | `rust/crates/guard-runtime/src/hook_artifact_compose_policy_tail.rs` (`local_eligibility_required`, `approval_source`) |
 | PreToolUse floor on a native command (a review or require-reapproval floor stays that tier and keeps both choices; a sandbox-required floor keeps that tier instead of collapsing to a block, while the containment rewrite stays routed from the edge result; an allowed local CLI grant never settles below a require-reapproval floor; no pre-tool review, or no local CLI grant answer, is the host outage response, never a floor or action the transport picks) | `rust/crates/guard-runtime/src/hook_decision_pretool_floor.rs` (`pretool_floor`), answered through the resident `hook_decide` operation; the local CLI grant step is `rust/crates/guard-runtime/src/local_cli_grant_op.rs` (`decide_allowed_launch`), reached from `src/codex_plugin_scanner/guard/local_cli_hook.py` (`_native_local_cli_hook_reply`) through `rust/crates/guard-runtime/src/local_cli_hook_op.rs` (`evaluate_local_cli_hook_request`) |
 | Containment routing of a native PreToolUse answer (a review that is not routed keeps its card with both choices; only a sandbox-required answer goes to the contained sink; an outside-roots review an allowed local CLI covers is lifted to allow by the edge's custom rule, as that CLI's Always allow would, and otherwise keeps the review; whether the sink takes a receipt is answered per harness and host, and a host with no sink for the profile, Windows included, keeps the receipt and says so instead of allowing; no resident answer is the host outage response, never a route the transport picks) | `rust/crates/guard-runtime/src/hook_decision_containment_route.rs` (`containment_route`, `containment_sink`; `edge_route` stamps the same route on the PreToolUse edge so no second round trip is needed) and `rust/crates/guard-runtime/src/hook_decision_containment_rewrite.rs` (`containment_rewrite`: the resident writes the private request snapshot and quotes the sink command, and a call it cannot snapshot keeps its receipt; `routed_shape` proves the response preserves every input field except command; `rust/crates/guard-runtime/src/edge_containment.rs` answers the same rewrite on the edge, after its self-check, when the daemon's envelope carries `containment_sink`, and marks it `containment_rewrite`; a sink route in a workspace without that mark is the host outage response, never a second resident call), consumed by `src/codex_plugin_scanner/guard/hook_review/hook_worker_native.py` as the resident's stamped route |
-| PostToolUse output of a call admitted on an approval (the PreToolUse that lets a reviewed call through on Allow once or Always allow records a witness keyed by the harness's own call id and the tool name; the PostToolUse with the same call id and tool reads it back, even when the host presents the executed input differently, and only then does a policy floor that already sent the call to review, such as `subprocess_action: review`, stop holding the output. A secret or sensitive-output verdict and a block floor are never lowered; a harness with no proven call id gets no witness) | `rust/crates/guard-runtime/src/native_admitted_call.rs` (`record_for_hook`, `admitted_for_post`), written from `rust/crates/guard-runtime/src/hook_direct_saved_decision.rs` (`admit_if_accepted`) and `src/codex_plugin_scanner/guard/native_hook_review_binding.py` (`admit_accepted_call`), read in `rust/crates/guard-runtime/src/policy_enforcement_post.rs` (`apply_post_tool_policy_with_witness`) |
+| PostToolUse output of a call admitted on an approval (the PreToolUse that lets a reviewed call through on Allow once or Always allow records a witness keyed by the harness's own call id and the tool name; the PostToolUse with the same call id and tool reads it back, even when the host presents the executed input differently, and only then does a policy floor that already sent the call to review, such as `subprocess_action: review`, stop holding the output. A secret or sensitive-output verdict and a block floor are never lowered; a harness with no proven call id gets no witness) | `rust/crates/guard-runtime/src/native_admitted_call.rs` (`accepted`, `record_for_hook`, `admitted_for_post`), written by the direct hook or from the daemon’s final delivered review after its binding check and any claimed approval spend, read in `rust/crates/guard-runtime/src/policy_enforcement_post.rs` (`apply_post_tool_policy_with_witness`) |
 | Guard's own wait for a review (`hol-guard approvals wait`, `approvals retry-hint` or a listing, on the hook's own Guard home) is not held by the subprocess floor, so the instruction a review card gives can be followed under `subprocess_action: review` | `rust/crates/guard-command/src/pretool/guard_home_option.rs` (`guard_approval_inspection_command`), applied in `rust/crates/guard-runtime/src/policy_enforcement.rs` (`apply_pre_tool_policy_with_inspection`) |
 | Review card choices | `dashboard/src/approval-retry-guidance.ts`, `dashboard/src/review-decision-card.tsx` |
 | Durable "Always allow <verb> on <site>" for a routine browser call (offered for a routine verb in an own profile with a clean surface, saved with no expiry, and covering only the same driver identity, site, category, verb and profile mode) | `rust/crates/guard-runtime/src/browser_site_grant.rs` (`site_selector`, `site_covers`), offered and picked in `rust/crates/guard-runtime/src/temporary_mcp_grant.rs`, tried by `rust/crates/guard-runtime/src/browser_grant_scope.rs` (`site_grant_selectors`), shown in `dashboard/src/temporary-mcp-approval.ts` |
+| Effect key and effect digest | `rust/crates/guard-contracts/src/effect_model.rs` (`compute_effect_key`, `compute_effect_digest`); the review and its two choices in `rust/crates/guard-contracts/src/effect_review.rs` (`EffectReviewV1`, `EffectDecisionV1::covers`) |
+| Effect-bound Allow once and Always allow for a held crossing, with presence proof | the broker consults the session's releaser before it holds: `rust/crates/guard-egress-broker/src/effect_release.rs` (`check`), at the outbox hold and on the unchanged retry of a held push (`outbox_effect.rs`) and the held credential route in `lend.rs`; the saved answers, signed with the local authority key, in `rust/crates/guard-runtime/src/guard_store_effect_reviews.rs` (`release`, `answer`); the answer itself in `rust/crates/guard-runtime/src/guard_store_effect_ops.rs`, reached only through the dashboard's high-risk gate |
+| Proposal with both choices for a denial policy could permit | `rust/crates/guard-egress-broker/src/effect_release.rs` (`proposal`), recorded from the unpinned-host refusal in `rust/crates/guard-egress-broker/src/terminate.rs` (`proposal_answered`) |
+| One more ask for a saved command approval that reaches a held class | `rust/crates/guard-runtime/src/guard_store_effect_reviews.rs` (`command_approval_reaches`, `migration_done`) with the command forms in `rust/crates/guard-runtime/src/guard_store_effect_command_reach.rs` |
 
 ## Regression tests
 
@@ -206,5 +281,12 @@ Changing any of these produces a new command, and Guard asks again.
 - `ci/gauntlet/approval_retry.json` (`approved-retry-waited-command`)
 - `dashboard/src/approval-retry-ux.test.ts`, `dashboard/e2e/approval-scope-ui.spec.ts`
 - `rust/crates/guard-runtime/src/temporary_mcp_grant_durable_tests.rs` (`a_routine_verb_in_an_own_profile_offers_the_durable_allow`, `the_durable_allow_is_saved_without_an_expiry_under_verb_site_and_profile`, `the_durable_allow_takes_only_its_own_duration_and_no_other_target_takes_it`), `rust/crates/guard-runtime/src/guard_store_temporary_mcp_site_tests.rs` (`a_durable_verb_site_allow_covers_the_same_verb_and_profile_only`), `dashboard/src/temporary-mcp-approval.test.tsx`
+- `rust/crates/guard-contracts/tests/effect_contracts.rs` (`effect_key_binds_class_target_credential_and_conditions`, `effect_key_is_stable_across_releases`)
+- `rust/crates/guard-contracts/src/effect_review_tests.rs` (`every_review_offers_both_choices_with_the_narrowest_preselected`, `allow_once_covers_only_the_digest_it_names`, `always_allow_on_a_routine_key_never_covers_a_held_variant_on_the_same_target`)
+- `rust/crates/guard-egress-broker/src/effect_release_tests.rs` (`an_unanswered_effect_is_held_and_recorded`, `a_refusal_policy_could_permit_records_a_proposal_and_unknown_records_none`) and `rust/crates/guard-egress-broker/tests/outbox.rs` (`an_always_allowed_effect_key_is_honored_and_covers_no_other_class`, `allow_once_is_spent_by_one_effect_digest`)
+- `rust/crates/guard-runtime/src/guard_store_effect_reviews_tests.rs` (`always_allow_is_honored_on_every_later_call_and_after_a_restart`, `a_changed_identity_is_asked_about_again`, `allow_once_is_spent_by_the_one_digest_it_names`, `always_allow_on_a_routine_key_never_covers_a_held_variant_on_the_same_target`, `an_answer_whose_signature_does_not_verify_covers_nothing`, `a_saved_command_approval_that_reaches_a_held_class_is_asked_about_once_more`)
+- `rust/crates/guard-runtime/src/daemon_edge_effects_tests.rs` (`only_the_two_effect_answers_are_routed`, `a_malformed_answer_is_refused_before_the_gate_or_the_store`)
+- `dashboard/src/effect-review-card.test.tsx`
+- `ci/gauntlet/approval_retry.json` (`effect-allow-once-force-push`, `effect-always-allow-survives-restart`, `effect-held-review-shows-staged-push`)
 
 If one of these fails after a change, fix the change. Do not relax the test.

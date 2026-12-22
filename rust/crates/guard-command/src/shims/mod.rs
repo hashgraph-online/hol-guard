@@ -17,6 +17,7 @@ mod audit_manifest;
 mod digest_binding_sink;
 mod frozen;
 mod generate;
+mod import_root;
 mod manifest;
 mod path_order;
 mod probe;

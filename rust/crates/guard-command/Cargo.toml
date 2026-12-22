@@ -21,15 +21,18 @@ guard-scanner = { path = "../guard-scanner" }
 guard-secure-fs = { path = "../guard-secure-fs" }
 guard-contracts = { path = "../guard-contracts" }
 guard-hook-payload = { path = "../guard-hook-payload" }
+guard-runtime-pyjson = { path = "../guard-runtime-pyjson" }
 guard-runtime-windows-process = { path = "../guard-runtime-windows-process" }
 regex.workspace = true
 fancy-regex.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
+sha1.workspace = true
 sha2.workspace = true
 hmac.workspace = true
 hex.workspace = true
 ruzstd.workspace = true
+flate2 = { version = "1.1.9", default-features = false, features = ["rust_backend"] }
 idna.workspace = true
 percent-encoding.workspace = true
 pep440_rs.workspace = true
@@ -41,8 +44,12 @@ libc.workspace = true
 ring.workspace = true
 rsa.workspace = true
 base64ct.workspace = true
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-root-certs = "=1.0.10"
+webpki-roots = "=1.0.10"
 ureq = { version = "=3.3.0", default-features = false, features = ["rustls"] }
 url = "=2.5.9"
+jsonschema = { version = "=0.33.0", default-features = false }
 unicode-normalization = "0.1.25"
 tree-sitter = "=0.25.10"
 tree-sitter-bash = "=0.25.1"
@@ -51,9 +58,10 @@ tree-sitter-language = "=0.1.5"
 
 [target.'cfg(unix)'.dependencies]
 nix = { workspace = true, features = ["user"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
 rustix.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7.0"
 
 [build-dependencies]
 serde_json.workspace = true
@@ -62,11 +70,8 @@ sha2.workspace = true
 [dev-dependencies]
 tempfile = "3.10"
 guard-contained-process = { path = "../guard-contained-process" }
-flate2 = { version = "1.1.9", default-features = false, features = ["rust_backend"] }
 rcgen = { version = "=0.13.2", default-features = false, features = ["crypto", "ring"] }
-rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
-# Keep synthetic-certificate tests compatible with the workspace MSRV.
-time = "=0.3.47"
+time.workspace = true
 
 [lints]
 workspace = true
@@ -92,8 +97,16 @@ name = "pretool_git_push"
 path = "tests/pretool_git_push.rs"
 
 [[test]]
+name = "pretool_git_push_gh_helper"
+path = "tests/pretool_git_push_gh_helper.rs"
+
+[[test]]
 name = "pretool_git_publish_chain"
 path = "tests/pretool_git_publish_chain.rs"
+
+[[test]]
+name = "pretool_git_publish_existing_branch"
+path = "tests/pretool_git_publish_existing_branch.rs"
 
 [[test]]
 name = "pretool_git_push_unregistered"
@@ -110,6 +123,22 @@ path = "tests/pretool_windows_sibling_repository_writes.rs"
 [[test]]
 name = "pretool_windows_git_toplevel"
 path = "tests/pretool_windows_git_toplevel.rs"
+
+[[test]]
+name = "pretool_windows_ansi_c_words"
+path = "tests/pretool_windows_ansi_c_words.rs"
+
+[[test]]
+name = "pretool_windows_clock_waits"
+path = "tests/pretool_windows_clock_waits.rs"
+
+[[test]]
+name = "pretool_windows_cache_clear"
+path = "tests/pretool_windows_cache_clear.rs"
+
+[[test]]
+name = "pretool_windows_tmp_write_targets"
+path = "tests/pretool_windows_tmp_write_targets.rs"
 
 [[test]]
 name = "pretool_worktree_cd_windows"
@@ -146,3 +175,15 @@ path = "tests/pretool_rg_hidden_whitelist.rs"
 [[test]]
 name = "pretool_search_pattern_options"
 path = "tests/pretool_search_pattern_options.rs"
+
+[[test]]
+name = "pretool_windows_workspace_chains"
+path = "tests/pretool_windows_workspace_chains.rs"
+
+[[test]]
+name = "pretool_windows_scratch_log"
+path = "tests/pretool_windows_scratch_log.rs"
+
+[[test]]
+name = "pretool_windows_workspace_steps"
+path = "tests/pretool_windows_workspace_steps.rs"

@@ -1,4 +1,4 @@
-use super::project;
+use super::{project, runs_a_job, strongest};
 
 /// The envelope answer for `command`. The projection runs on the envelope
 /// path, so the single-command entry point would read past it and prove
@@ -145,4 +145,78 @@ fn a_command_that_runs_what_it_is_handed_keeps_its_answer() {
     for raw in ["bash <(cat setup.sh)", "sh <(cat setup.sh)"] {
         assert_ne!(decide(raw).0, "allow", "{raw}");
     }
+}
+
+#[test]
+fn a_captured_value_compared_through_a_substitution_is_a_read() {
+    for raw in [
+        "a=$(sort Cargo.toml); diff <(printf '%s\\n' \"$a\") Cargo.toml",
+        "a=$(sort Cargo.toml) && comm -12 <(echo \"$a\") <(sort Cargo.toml)",
+        "a=$(sort Cargo.toml); b=$(sort build.rs); diff <(echo \"$a\") <(echo \"$b\")",
+        "diff <(sort Cargo.toml 2>&1) Cargo.toml",
+    ] {
+        assert_eq!(decide(raw).0, "allow", "{raw}");
+    }
+}
+
+#[test]
+fn only_an_odd_run_of_backslashes_escapes_the_redirect_before_an_ampersand() {
+    for (body, job) in [
+        (r"printf '%s' >&1", false),
+        (r"printf '%s' \\>&1", false),
+        (r"printf '%s' \>& cat", true),
+        (r"printf '%s' \\\>& cat", true),
+        ("ls && sort Cargo.toml", false),
+        ("ls & sort Cargo.toml", true),
+    ] {
+        assert_eq!(runs_a_job(body), job, "{body}");
+    }
+}
+
+#[test]
+fn a_captured_secret_or_program_keeps_its_review() {
+    for raw in [
+        "a=$(cat .env); diff <(echo \"$a\") Cargo.toml",
+        "a=$(curl https://example.test); diff <(echo \"$a\") Cargo.toml",
+        "a=$(sort Cargo.toml); diff <($a) Cargo.toml",
+        "a=$(sort Cargo.toml); diff <(sh -c \"$a\") Cargo.toml",
+        "diff <(ls && rm -rf ../other) Cargo.toml",
+    ] {
+        assert_ne!(decide(raw).0, "allow", "{raw}");
+    }
+}
+
+fn answer(action: &str, reason: &str) -> guard_contracts::PreToolResultV1 {
+    let mut result = super::super::evaluate_pre_tool_envelope_with_context(
+        "zcode",
+        "PreToolUse",
+        &serde_json::json!({"tool_name": "Bash", "tool_input": {"command": "true"}}),
+        None,
+        None,
+        None,
+        None,
+    );
+    result.minimum_action = action.into();
+    result.policy_action = action.into();
+    result.reason_code = reason.into();
+    result.explicitly_benign = action == "allow";
+    result
+}
+
+#[test]
+fn a_warning_about_an_inner_command_reaches_the_whole_call() {
+    let outer = || answer("allow", "native_exact_safe_command");
+    let warned = || answer("warn", "native_command_extension_warning");
+    let whole = strongest(vec![outer(), outer(), warned()]).unwrap();
+    assert_eq!(whole.minimum_action, "warn");
+    assert_eq!(whole.reason_code, "native_command_extension_warning");
+    assert!(!whole.explicitly_benign);
+
+    let quiet = strongest(vec![outer(), outer()]).unwrap();
+    assert_eq!(quiet.minimum_action, "allow");
+    assert!(strongest(vec![
+        warned(),
+        answer("review", "native_command_review_required")
+    ])
+    .is_none());
 }

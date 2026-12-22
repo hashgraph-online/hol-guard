@@ -139,3 +139,47 @@ fn an_existing_profile_must_be_a_private_directory_of_this_user() {
 
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn only_inert_markup_passes() {
+    assert!(super::inert_markup(
+            b"<!doctype html><meta charset=utf-8><title>Widgets</title><a href=about.html>About</a><p>contact us online</p>"
+        ));
+    for active in [
+        &b"<SCRIPT src=app.js></SCRIPT>"[..],
+        b"<body onload=go()>",
+        b"<svg/onload=go()>",
+        b"<a href='JavaScript:go()'>x</a>",
+        b"<meta http-equiv=refresh content=0>",
+        b"<iframe srcdoc='x'></iframe>",
+        b"<embed src=x>",
+        b"<object data=x></object>",
+        b"\xff\xfe<\0s\0",
+        b"<p>\x1b$B</p>",
+    ] {
+        assert!(!super::inert_markup(active), "{active:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_heredoc_page_target_reached_through_a_link_is_not_unlinked() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let cwd = root.path().join("site");
+    std::fs::create_dir_all(cwd.join("public")).unwrap();
+    std::fs::write(cwd.join("public/index.html"), "<title>Index</title>").unwrap();
+    std::fs::write(outside.path().join("notes.html"), "x").unwrap();
+    std::os::unix::fs::symlink(
+        outside.path().join("notes.html"),
+        cwd.join("public/linked.html"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(outside.path(), cwd.join("elsewhere")).unwrap();
+    let cwd = cwd.to_str().unwrap();
+    assert!(super::unlinked_page_target(cwd, "public/new.html"));
+    assert!(super::unlinked_page_target(cwd, "public/index.html"));
+    assert!(!super::unlinked_page_target(cwd, "public/linked.html"));
+    assert!(!super::unlinked_page_target(cwd, "elsewhere/new.html"));
+    assert!(!super::unlinked_page_target(cwd, "missing/new.html"));
+}

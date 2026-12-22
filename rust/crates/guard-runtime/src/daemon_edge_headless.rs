@@ -10,9 +10,10 @@
 use guard_contracts::{ManagedInstallFactV1, VerificationFactV1};
 use serde_json::{json, Map, Value};
 
+use super::super::super::activity_repair;
 use super::super::super::http::query_pairs;
 use super::super::super::library::{self, CallError};
-use super::super::{hook_scheduler, ReadConfig};
+use super::super::{hook_scheduler, NativeReads, ReadConfig};
 use super::supply_chain::truthy;
 use super::DROPPED;
 use crate::daemon_handler_fields::{query_bool, query_string};
@@ -276,8 +277,12 @@ pub(in super::super) fn get(
     path: &str,
     query: &str,
     config: &ReadConfig,
+    reads: &NativeReads,
     args: Map<String, Value>,
 ) -> Option<Option<(u16, Value, bool)>> {
+    if path == RUNTIME_PATH {
+        activity_repair::repair_if_degraded(config, reads);
+    }
     let mut call = |name: &str, args: Value| library::call_resident(config, name, args);
     let mut host = Host {
         call: &mut call,

@@ -1,3 +1,18 @@
+//! Platform secure-state store. Every macOS keychain call first settles
+//! keychain interaction through `guard_command::keychain_interaction`, so a
+//! background process never queues a dialog nobody can answer.
+
+/// The per-process keychain interaction decision, as this store's fail-closed
+/// error when the keychain must not be used.
+#[cfg(target_os = "macos")]
+fn settle_keychain_interaction() -> Result<(), String> {
+    if guard_command::keychain_interaction::settle_keychain_interaction() {
+        Ok(())
+    } else {
+        Err("native_approval_secure_state_unavailable".to_owned())
+    }
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) fn read_platform_secret_with_service(
     service: &str,
@@ -6,6 +21,7 @@ pub(crate) fn read_platform_secret_with_service(
 ) -> Result<Option<String>, String> {
     use security_framework::passwords::generic_password;
 
+    settle_keychain_interaction()?;
     let value = match generic_password(
         security_framework::passwords::PasswordOptions::new_generic_password(service, account),
     ) {
@@ -43,6 +59,7 @@ pub(crate) fn write_platform_secret_with_service(
     if value.len() > max_bytes {
         return Err("native_approval_secure_state_invalid".to_owned());
     }
+    settle_keychain_interaction()?;
     set_generic_password(service, account, value.as_bytes()).map_err(map_keychain_error)
 }
 
@@ -53,6 +70,7 @@ pub(crate) fn delete_platform_secret_with_service(
 ) -> Result<(), String> {
     use security_framework::passwords::delete_generic_password;
 
+    settle_keychain_interaction()?;
     match delete_generic_password(service, account) {
         Ok(()) => Ok(()),
         Err(error) if error.code() == -25300 => Ok(()),
@@ -66,7 +84,7 @@ fn map_keychain_error(_error: security_framework::base::Error) -> String {
 }
 
 #[cfg(target_os = "linux")]
-const SECRET_TOOL_MAX_VALUE_BYTES: usize = 8192;
+const SECRET_TOOL_MAX_VALUE_BYTES: usize = 64 * 1024;
 
 #[cfg(target_os = "linux")]
 fn validate_secret_tool_value(value: &str, max_bytes: usize) -> Result<(), String> {
@@ -147,11 +165,11 @@ mod tests {
     fn rejects_secret_tool_boundary_before_launch() {
         assert!(validate_secret_tool_value(
             &"x".repeat(SECRET_TOOL_MAX_VALUE_BYTES - 1),
-            16 * 1024,
+            64 * 1024,
         )
         .is_ok());
         assert!(
-            validate_secret_tool_value(&"x".repeat(SECRET_TOOL_MAX_VALUE_BYTES), 16 * 1024,)
+            validate_secret_tool_value(&"x".repeat(SECRET_TOOL_MAX_VALUE_BYTES), 64 * 1024,)
                 .is_err()
         );
     }

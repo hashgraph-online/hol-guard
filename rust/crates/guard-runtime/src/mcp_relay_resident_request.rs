@@ -3,6 +3,8 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use guard_command::browser_mcp_intent::classify_operation;
+use guard_command::browser_relay_action::{RELAY_SERVER_NAME, RELAY_TOOL};
 use guard_command::mcp_decision::{build_configured_environment_hash, build_mcp_server_identity};
 use guard_contracts::{McpToolArgumentsV1, McpToolCallServerIdentityV1};
 use serde_json::{json, Map, Value};
@@ -27,7 +29,7 @@ pub(super) fn relay_facts(
     };
     // `_normalized_tool_call_workspace(workspace_dir or Path.cwd())`.
     let anchor = args.workspace.clone().or_else(|| process.cwd.clone())?;
-    let hash_workspace = utf8(std::fs::canonicalize(anchor).ok()?)?;
+    let hash_workspace = crate::mcp_relay_ready::settled_directory(anchor.to_str()?).ok()?;
     let launch_env: Map<String, Value> = launch
         .launch_env
         .iter()
@@ -78,6 +80,8 @@ pub(super) fn relay_facts(
         identity_hash: identity.identity_hash,
     })
     .ok()?;
+    let browser_stops =
+        crate::browser_live::relay::stops_at_start(std::path::Path::new(&guard_home));
     Some(RelayFacts {
         guard_home,
         workspace,
@@ -104,6 +108,10 @@ pub(super) fn relay_facts(
             .as_ref()
             .and_then(|cwd| cwd.to_str())
             .map(str::to_owned),
+        // A failed draw leaves the session unset: the resident then counts
+        // this relay's calls from zero, which can only add reviews.
+        noise_session: noise_session(),
+        browser_stops,
     })
 }
 
@@ -127,6 +135,7 @@ fn resolved_executable(args: &RelayArgs, identity: &Value) -> Option<Value> {
 
 /// `_caller_launcher_path(os.environ.get("PATH"))`: relative entries are
 /// anchored to the working directory. `Some(None)` is an unset `PATH`.
+#[cfg(not(windows))]
 pub(super) fn launcher_path(process: &ProcessFacts) -> Option<Option<String>> {
     let Some(path) = process.path.as_ref() else {
         return Some(None);
@@ -154,6 +163,51 @@ pub(super) fn launcher_path(process: &ProcessFacts) -> Option<Option<String>> {
         .collect();
     Some(Some(anchored.join(":")))
 }
+
+/// Windows follows the legacy proxy's os.pathsep/ntpath rules. Entries
+/// that carry a drive but not its root, or a root but no drive, depend on
+/// per-drive process state and can differ across Python versions; refuse
+/// them rather than manufacturing an identity for a different launcher.
+#[cfg(windows)]
+pub(super) fn launcher_path(process: &ProcessFacts) -> Option<Option<String>> {
+    use std::path::{Component, Path};
+
+    let Some(path) = process.path.as_ref() else {
+        return Some(None);
+    };
+    let path = path.to_str()?;
+    if path.contains('\0') {
+        return None;
+    }
+    let mut anchored = Vec::new();
+    for part in path.split(';') {
+        let entry = Path::new(part);
+        if part.is_empty() || entry.is_absolute() {
+            anchored.push(part.to_owned());
+            continue;
+        }
+        if entry.has_root() || matches!(entry.components().next(), Some(Component::Prefix(_))) {
+            return None;
+        }
+        let cwd = process.cwd.as_ref()?;
+        if !cwd.is_absolute() {
+            return None;
+        }
+        // ntpath.join does not resolve or normalize relative pieces: retain
+        // their spelling exactly, including mixed separators and "..".
+        let cwd = cwd.to_str()?;
+        anchored.push(if cwd.ends_with(['\\', '/']) {
+            format!("{cwd}{part}")
+        } else {
+            format!(r"{cwd}\{part}")
+        });
+    }
+    Some(Some(anchored.join(";")))
+}
+
+#[cfg(all(test, windows))]
+#[path = "mcp_relay_resident_path_windows_tests.rs"]
+mod windows_path_tests;
 
 /// `os.path.expanduser("~")` with `HOME` set.
 pub(super) fn launcher_home(home: &OsString) -> Option<String> {
@@ -183,6 +237,14 @@ pub(super) fn decide_request(
         .filter(|name| crate::mcp_relay_servers::sendable_name(name))?;
     let arguments = arguments(params.get("arguments"), order)?;
     let expected = catalog.snapshot();
+    if expected.state != "complete" {
+        // A saved approval is only reused over a whole listing, so a call decided over any other
+        // state asks again; the session's stderr says which state it saw.
+        eprintln!(
+            "hol-guard mcp-relay: tool list {}: saved approvals are not reused",
+            expected.state
+        );
+    }
     let catalog_fingerprint = expected.fingerprint.clone()?;
     let entry = match catalog.definition(name) {
         None => None,
@@ -239,7 +301,47 @@ pub(super) fn decide_request(
             .as_object_mut()?
             .insert("resident_provider_catalog".to_owned(), Value::Bool(true));
     }
+    // BP-T127: only a browser call names the session, so every other request still reads the same
+    // to a resident that predates it. A relayed protocol command is a browser call too, and its
+    // session is the one its session-site grants name (BP-T065).
+    if let Some(session) = facts
+        .noise_session
+        .as_ref()
+        .filter(|_| is_browser_call(name, &facts.server_name))
+    {
+        let fields = request.as_object_mut()?;
+        fields.insert("noise_session".to_owned(), Value::String(session.clone()));
+        let stops = facts.browser_stops.or_else(|| {
+            crate::browser_live::relay::stops_at_start(std::path::Path::new(&facts.guard_home))
+        });
+        if let Some(stops) = stops {
+            fields.insert("browser_stops".to_owned(), json!(stops));
+        }
+    }
     Some((request, expected))
+}
+
+/// Whether `name` on `server` is a browser call: a browser MCP tool, or the protocol relay's one
+/// tool.
+fn is_browser_call(name: &str, server: &str) -> bool {
+    classify_operation(name, server).is_some()
+        || (server == RELAY_SERVER_NAME && name == RELAY_TOOL)
+}
+
+/// A random id for this relay's agent session: 128 bits as lowercase hex. The resident counts
+/// provider-caused reviews per session under it (`provider_noise_session.rs`), and keeps the
+/// session's read list under it (`browser_read_sites.rs`).
+///
+/// One process relays for one agent session, and its protocol relay decides page loads and
+/// commands beside the tool calls, so every part of the process names the same session.
+pub(crate) fn noise_session() -> Option<String> {
+    static SESSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    if let Some(session) = SESSION.get() {
+        return Some(session.clone());
+    }
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).ok()?;
+    Some(SESSION.get_or_init(|| hex::encode(bytes)).clone())
 }
 
 /// One decide request as the bytes the resident reads it from.

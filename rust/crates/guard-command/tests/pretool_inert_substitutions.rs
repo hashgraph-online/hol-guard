@@ -134,17 +134,18 @@ fn a_github_read_filling_a_quoted_gh_api_endpoint_is_judged_as_the_read() {
     for command in [
         "gh api \"repos/example-org/example-repo/activity?ref=refs/heads/$(gh pr view 12 --repo example-org/example-repo --json headRefName --jq .headRefName)&per_page=8\" --jq '.[].activity_type'",
         "gh api \"repos/example-org/example-repo/pulls/$(gh pr view 12 --repo example-org/example-repo --json number --jq .number)/comments\"",
+        "gh api repos/example-org/example-repo/pulls/$(gh pr view 12 --repo example-org/example-repo --json number --jq .number)/comments",
     ] {
         let result = evaluate(&root, &controls, command);
         assert_eq!(result.minimum_action, "allow", "{command}: {}", result.reason);
     }
-    // A method written after the endpoint, a value outside quotes, an inner
+    // A method written after the endpoint, a text value outside quotes, an inner
     // command that writes, and a value with no literal segment ahead of it
     // are each still more than a read.
     for command in [
         "gh api \"repos/example-org/example-repo/git/refs/heads/$(gh pr view 12 --repo example-org/example-repo --json headRefName --jq .headRefName)\" -X DELETE",
         "gh api \"repos/example-org/example-repo/issues/$(gh pr view 12 --repo example-org/example-repo --json number --jq .number)/comments\" -f body=done",
-        "gh api repos/example-org/example-repo/pulls/$(gh pr view 12 --repo example-org/example-repo --json number --jq .number)/comments",
+        "gh api repos/example-org/example-repo/pulls/$(gh pr view 12 --repo example-org/example-repo --json headRefName --jq .headRefName)/comments",
         "gh api \"repos/example-org/example-repo/pulls/$(gh pr merge 12 --repo example-org/example-repo --squash)/comments\"",
         "gh api \"$(gh pr view 12 --repo example-org/example-repo --json url --jq .url)\"",
         "gh api \"repos/example-org/example-repo/pulls/$(cat ~/.ssh/id_rsa)/comments\"",
@@ -183,16 +184,19 @@ fn a_listed_id_handed_to_a_gh_verb_is_judged_like_the_typed_id() {
             result.reason
         );
     }
-    // An id in an option, a lookup whose output is not one id, and a value
+    // A lookup of another kind in an option, a lookup whose output is not one id, and a value
     // read from a file still leave arguments the owner of `gh` cannot read.
+    // They take the extension's floor, a review card, rather than the typed
+    // id's decision.
     for command in [
-        "gh run view --job $(gh run list --json databaseId --jq '.[0].databaseId')",
+        "gh run view --job $(gh run view 12 --json name --jq .name)",
         "gh pr view $(gh pr list --json title --jq '.[0].title')",
         "gh pr merge $(cat pr-number.txt) --squash",
     ] {
         let result = evaluate(&root, &controls, command);
+        assert_ne!(result.minimum_action, "allow", "{command}");
         assert_eq!(
-            result.reason_code, EVALUATION_FAILED,
+            result.reason_code, "native_command_review_required",
             "{command}: {}",
             result.reason
         );
@@ -305,5 +309,112 @@ fn a_literal_printf_commit_message_plans_as_the_message_itself() {
             "{command}: {}",
             result.reason
         );
+    }
+}
+
+#[test]
+fn looked_up_ids_reach_every_github_read_as_a_typed_id_does() {
+    let (root, _cleanup) = workspace("gh-ids");
+    let controls = git_github_controls("default", "default");
+    for command in [
+        "id=$(gh run list --repo example-org/widgets --limit 1 --json databaseId --jq '.[0].databaseId'); gh api repos/example-org/widgets/actions/runs/$id/jobs --jq '.jobs[].name'",
+        "job=$(gh api repos/example-org/widgets/actions/runs/12/jobs --jq '[.jobs[] | select(.conclusion==\"failure\") | .id][0]'); gh api --allow-escape-sequences repos/example-org/widgets/actions/jobs/$job/logs | grep -n error | head -5",
+        "sha=$(gh pr view 5 --repo example-org/widgets --json headRefOid --jq .headRefOid) && gh run list --repo example-org/widgets --commit $sha --limit 5",
+        "job=$(gh run view 12 --json jobs --jq '.jobs[] | select(.conclusion==\"failure\") | .databaseId' | head -1); gh run view --job \"$job\" --log | tail -40",
+        "for id in $(gh run list --limit 3 --json databaseId --jq '.[].databaseId'); do echo \"== $id\"; gh run view $id --json conclusion --jq .conclusion; done",
+        "for id in $(gh api repos/example-org/widgets/actions/runs/12/jobs --jq '.jobs[] | select(.conclusion==\"failure\") | .id'); do gh api \"repos/example-org/widgets/actions/jobs/$id/logs\" | tail -5; done",
+    ] {
+        let result = evaluate(&root, &controls, command);
+        assert_eq!(result.minimum_action, "allow", "{command}: {}", result.reason);
+    }
+    for command in [
+        // A write stays a write whatever the id is.
+        "id=$(gh run list --limit 1 --json databaseId --jq '.[0].databaseId'); gh api repos/example-org/widgets/actions/runs/$id -X DELETE",
+        "for id in $(gh run list --limit 3 --json databaseId --jq '.[].databaseId'); do gh run delete $id; done",
+        // Text someone else wrote can hold a blank and an option after it.
+        "name=$(gh pr view 5 --json title --jq .title); gh api repos/example-org/widgets/branches/$name",
+        "for name in $(gh pr list --json title --jq '.[].title'); do gh api repos/example-org/widgets/branches/$name; done",
+        // A file named by an id is not read as an id.
+        "for id in $(gh run list --limit 3 --json databaseId --jq '.[].databaseId'); do bash $id; done",
+        "for id in $(gh run list --limit 3 --json databaseId --jq '.[].databaseId'); do cat \"$((id))\"; done",
+        "for id in $(gh run list --limit 3 --json databaseId --jq '.[].databaseId'); do cat \"$[id]\"; done",
+    ] {
+        let result = evaluate(&root, &controls, command);
+        assert_ne!(result.minimum_action, "allow", "{command}");
+    }
+}
+
+#[test]
+fn a_looked_up_value_narrows_a_read_as_a_typed_one_does() {
+    let (root, _cleanup) = workspace("read-values");
+    let controls = git_github_controls("default", "default");
+    for command in [
+        "gh run list --branch \"$(git branch --show-current)\" --limit 3",
+        "branch=$(git branch --show-current); gh run list --branch \"$branch\" --limit 3",
+        "sha=$(git rev-parse HEAD); gh run list --commit \"$sha\" --limit 3",
+        "gh pr list --head $(git branch --show-current) --json number",
+        "gh pr view \"$(git rev-parse HEAD)\" --json state",
+    ] {
+        let result = evaluate(&root, &controls, command);
+        assert_eq!(
+            result.minimum_action, "allow",
+            "{command}: {}",
+            result.reason
+        );
+    }
+    // Deciding on the typed form is what decides the looked-up one.
+    for (looked_up, typed) in [
+        (
+            "who=$(git config user.name); git log --author \"$who\" --oneline -3",
+            "git config user.name; git log --author example --oneline -3",
+        ),
+        (
+            "n=$(git rev-list --count HEAD); git log --oneline -n \"$n\"",
+            "git rev-list --count HEAD; git log --oneline -n 12",
+        ),
+        (
+            "git log --oneline origin/$(git branch --show-current)..HEAD",
+            "git log --oneline origin/topic..HEAD",
+        ),
+    ] {
+        let expected = evaluate(&root, &controls, typed);
+        let result = evaluate(&root, &controls, looked_up);
+        assert_ne!(result.reason_code, EVALUATION_FAILED, "{looked_up}");
+        assert_eq!(
+            (&result.minimum_action, &result.reason_code),
+            (&expected.minimum_action, &expected.reason_code),
+            "{looked_up}"
+        );
+    }
+    for command in [
+        "gh run list --branch \"$(cat .env)\"",
+        "git log --grep \"$(cat ~/.ssh/id_rsa)\"",
+        "gh pr merge $(git branch --show-current) --admin",
+        "git push --force origin $(git branch --show-current)",
+        "git log --author --grep \"$(echo --output=notes.md)\"",
+        "git log \"$(echo --output=notes.md)\"",
+    ] {
+        let result = evaluate(&root, &controls, command);
+        assert_ne!(result.minimum_action, "allow", "{command}");
+    }
+}
+
+#[test]
+fn a_looked_up_value_that_could_spell_more_stays_reviewed() {
+    let (root, _cleanup) = workspace("read-values-spelled");
+    let controls = git_github_controls("default", "default");
+    for command in [
+        // A branch may be named `--web`, which `gh pr view` reads as an option.
+        "gh pr view \"$(git branch --show-current)\" --web",
+        "gh pr checks $(git branch --show-current)",
+        "branch=$(git branch --show-current); gh pr diff \"$branch\"",
+        // A count for each line becomes several words, the second a file.
+        "head -n $(awk '{print int($1)}' counts.txt) README.md",
+        "git log --oneline -n $(awk '{print int($1)}' counts.txt)",
+        // Errors passed on to standard output are not a count.
+        "head -n $(grep -c ok missing.log 2>&1 | tr -d ' ') README.md",
+    ] {
+        let result = evaluate(&root, &controls, command);
+        assert_ne!(result.minimum_action, "allow", "{command}");
     }
 }

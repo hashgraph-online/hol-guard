@@ -57,6 +57,7 @@ fn empty_response_neither_queues_nor_builds_an_item() {
             "queue": false,
             "review_reason_code": "native_package_review",
             "item": null,
+            "exception_requests": [],
         })
     );
 }
@@ -286,4 +287,99 @@ fn observe_mode_envelope_is_kept_unless_it_observed_the_policy_action() {
         not_observing["item"]["envelope"],
         json!({"drop": [], "set": []})
     );
+}
+
+fn cloud_block_evaluation(packages: Value) -> Value {
+    json!({
+        "decision": "block",
+        "policy_action": "block",
+        "enforcement": "premium_cloud",
+        "matched_rule_id": "default-critical-block",
+        "exception_id": null,
+        "packages": packages,
+    })
+}
+
+fn cloud_block_plan(evaluation: Value) -> Value {
+    plan(
+        json!({"harness": "claude-code", "package_manager": "pip"}),
+        Value::Null,
+        json!({"action": "block", "blocking": true}),
+        evaluation,
+    )
+}
+
+#[test]
+fn cloud_policy_rule_block_files_one_exception_request_per_blocked_package() {
+    let answer = cloud_block_plan(cloud_block_evaluation(json!([
+        {"decision": "block", "ecosystem": "pypi", "name": "pyyaml",
+         "requestedVersion": "6.0.3", "resolvedVersion": "6.0.3"},
+        {"decision": "allow", "ecosystem": "pypi", "name": "rich", "resolvedVersion": "14.0.0"},
+        {"decision": "block", "ecosystem": "npm", "namespace": "@scope", "name": "pkg",
+         "requestedVersion": "^1"},
+        {"decision": "block", "ecosystem": "pypi", "name": "pyyaml",
+         "requestedVersion": "6.0.3", "resolvedVersion": "6.0.3"},
+        {"decision": "block", "name": "no-ecosystem"},
+    ])));
+    assert_eq!(answer["policy_action"], json!("block"));
+    assert_eq!(answer["queue"], json!(false));
+    assert_eq!(
+        answer["exception_requests"],
+        json!([
+            {
+                "ecosystem": "pypi",
+                "packageName": "pyyaml",
+                "packageVersion": "6.0.3",
+                "scope": "package",
+                "reason": "HOL Guard blocked pyyaml 6.0.3 for claude-code under policy rule default-critical-block. Filed by Guard so a workspace admin can review it.",
+            },
+            {
+                "ecosystem": "npm",
+                "packageName": "pkg",
+                "packageNamespace": "@scope",
+                "packageVersion": "^1",
+                "scope": "package",
+                "reason": "HOL Guard blocked pkg ^1 for claude-code under policy rule default-critical-block. Filed by Guard so a workspace admin can review it.",
+            },
+        ])
+    );
+}
+
+#[test]
+fn exception_requests_cap_at_five_packages() {
+    let packages: Vec<Value> = (0..8)
+        .map(|index| json!({"decision": "block", "ecosystem": "npm", "name": format!("p{index}")}))
+        .collect();
+    let answer = cloud_block_plan(cloud_block_evaluation(Value::Array(packages)));
+    let requests = answer["exception_requests"].as_array().unwrap();
+    assert_eq!(requests.len(), 5);
+    assert_eq!(requests[4]["packageName"], json!("p4"));
+    assert!(requests[0].get("packageVersion").is_none());
+}
+
+#[test]
+fn only_an_unexcepted_cloud_rule_block_files_exception_requests() {
+    let blocked = json!([{"decision": "block", "ecosystem": "pypi", "name": "pyyaml"}]);
+    let mut local = cloud_block_evaluation(blocked.clone());
+    local["enforcement"] = json!("local");
+    let mut no_rule = cloud_block_evaluation(blocked.clone());
+    no_rule["matched_rule_id"] = json!("  ");
+    let mut excepted = cloud_block_evaluation(blocked.clone());
+    excepted["exception_id"] = json!("exc-1");
+    for evaluation in [local, no_rule, excepted] {
+        assert_eq!(
+            cloud_block_plan(evaluation)["exception_requests"],
+            json!([])
+        );
+    }
+    let mut review = cloud_block_evaluation(blocked);
+    review["policy_action"] = json!("review");
+    let answer = plan(
+        json!({"package_manager": "pip"}),
+        Value::Null,
+        json!({"action": "review"}),
+        review,
+    );
+    assert_eq!(answer["policy_action"], json!("review"));
+    assert_eq!(answer["exception_requests"], json!([]));
 }

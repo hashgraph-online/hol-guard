@@ -7,9 +7,9 @@ import { parseIntegrationsRoute } from "./integrations-route";
 import { IntegrationsWorkspace } from "./integrations-workspace";
 
 /**
- * `/extensions` routes: the Browser area for `/extensions/browser`, the Integrations pages for
- * `/extensions/integrations` and `/extensions/provider.<slug>`, the Protection Center for
- * everything else.
+ * `/extensions` routes: the Browser area for `/extensions/browser`, a provider's page for
+ * `/extensions/provider.<slug>`, a redirect to Settings > Browser for the retired
+ * `/extensions/integrations`, and the Protection Center for everything else.
  */
 export function ExtensionsRouteSwitch(props: ComponentProps<typeof ProtectionCenterWorkspace>) {
   const [path, setPath] = useState(() => window.location.pathname);

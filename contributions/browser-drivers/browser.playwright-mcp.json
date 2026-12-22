@@ -58,7 +58,7 @@
     },
     {
       "name": "browser_auth_headers",
-      "verb": "Other"
+      "verb": "CookieRead"
     },
     {
       "name": "browser_click",
@@ -95,7 +95,7 @@
     },
     {
       "name": "browser_context_manage",
-      "verb": "Other"
+      "verb": "ProfileManage"
     },
     {
       "name": "browser_cookie_clear",
@@ -163,7 +163,7 @@
     },
     {
       "name": "browser_emulate_media",
-      "verb": "Other"
+      "verb": "Emulate"
     },
     {
       "name": "browser_evaluate",
@@ -306,7 +306,7 @@
     },
     {
       "name": "browser_network_state_set",
-      "verb": "Other"
+      "verb": "Emulate"
     },
     {
       "name": "browser_new_context",
@@ -336,7 +336,7 @@
     },
     {
       "name": "browser_profile_manage",
-      "verb": "Other"
+      "verb": "ProfileManage"
     },
     {
       "name": "browser_raw_cdp",
@@ -348,11 +348,11 @@
     },
     {
       "name": "browser_resize",
-      "verb": "Other"
+      "verb": "Emulate"
     },
     {
       "name": "browser_resume",
-      "verb": "Other"
+      "verb": "Evaluate"
     },
     {
       "name": "browser_route",
@@ -400,7 +400,7 @@
     },
     {
       "name": "browser_session_manage",
-      "verb": "Other"
+      "verb": "ProfileManage"
     },
     {
       "name": "browser_sessionstorage_clear",
@@ -435,27 +435,27 @@
     },
     {
       "name": "browser_start_recording",
-      "verb": "Other"
+      "verb": "Record"
     },
     {
       "name": "browser_start_tracing",
-      "verb": "Other"
+      "verb": "Record"
     },
     {
       "name": "browser_start_video",
-      "verb": "Other"
+      "verb": "Record"
     },
     {
       "name": "browser_stop_recording",
-      "verb": "Other"
+      "verb": "Record"
     },
     {
       "name": "browser_stop_tracing",
-      "verb": "Other"
+      "verb": "Record"
     },
     {
       "name": "browser_stop_video",
-      "verb": "Other"
+      "verb": "Record"
     },
     {
       "name": "browser_storage_clear",
@@ -514,15 +514,15 @@
     },
     {
       "name": "browser_video_chapter",
-      "verb": "Other"
+      "verb": "Record"
     },
     {
       "name": "browser_video_hide_actions",
-      "verb": "Other"
+      "verb": "Record"
     },
     {
       "name": "browser_video_show_actions",
-      "verb": "Other"
+      "verb": "Record"
     },
     {
       "name": "browser_wait_for",

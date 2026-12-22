@@ -48,11 +48,12 @@ pub(super) const SKIPPED_DIRS: &[&str] = &[
     "DerivedData",
 ];
 const TEXT_EXTENSIONS: &[&str] = &[
-    "adoc", "astro", "c", "cc", "cjs", "clj", "cpp", "cs", "css", "dart", "erl", "ex", "exs", "go",
-    "gradle", "graphql", "h", "hpp", "html", "java", "js", "json", "jsx", "kt", "kts", "less",
-    "lua", "m", "md", "mdx", "mjs", "mm", "nix", "php", "proto", "py", "r", "rb", "rs", "rst",
-    "sass", "scala", "scss", "sh", "sql", "svelte", "swift", "toml", "ts", "tsx", "txt", "vue",
-    "xml", "yaml", "yml", "zig",
+    "adoc", "astro", "c", "cc", "cjs", "clj", "cpp", "cs", "css", "csv", "cts", "cxx", "dart",
+    "eml", "erl", "ex", "exs", "go", "gradle", "graphql", "h", "hh", "hpp", "htm", "html", "hxx",
+    "java", "js", "json", "jsx", "kt", "kts", "less", "lua", "m", "markdown", "md", "mdx", "mjs",
+    "mm", "mts", "nix", "php", "proto", "py", "pyi", "r", "rb", "rs", "rst", "sass", "scala",
+    "scss", "sh", "sql", "svelte", "svg", "swift", "toml", "ts", "tsv", "tsx", "txt", "vue", "xml",
+    "yaml", "yml", "zig",
 ];
 const SKIPPED_FILES: &[&str] = &[
     "package-lock.json",
@@ -136,6 +137,8 @@ pub(crate) struct Walk {
     /// How many files hold each name `walk_exact` was given, as a word, when
     /// the walk read them all; empty when it did not.
     pub(crate) exact: Vec<(String, usize)>,
+    /// The first paths of the files holding each of `exact`, in its order.
+    pub(crate) exact_in: Vec<Vec<String>>,
 }
 
 impl Walk {
@@ -184,6 +187,20 @@ pub(crate) fn walk_exact(
     terms: &[String],
     phrases: &[String],
     named: &[String],
+    exact: (&[String], &dyn Fn() -> Vec<String>),
+    budget: Duration,
+) -> Walk {
+    walk_in(&[], root, terms, phrases, named, exact, budget)
+}
+
+/// `walk_exact`, matching only what `folders`, the ones the prompt says to
+/// work in, cover, and reading them first.
+pub(crate) fn walk_in(
+    folders: &[String],
+    root: &Path,
+    terms: &[String],
+    phrases: &[String],
+    named: &[String],
     (exact, searched): (&[String], &dyn Fn() -> Vec<String>),
     budget: Duration,
 ) -> Walk {
@@ -195,7 +212,7 @@ pub(crate) fn walk_exact(
     let Ok(rules) = root_chain(root) else {
         return Walk::default();
     };
-    let mut reading = Reading::new(terms, phrases, named, exact);
+    let mut reading = Reading::new(terms, phrases, named, exact, folders);
     let mut stack = vec![(root.to_path_buf(), String::new(), 0_usize, rules.clone())];
     let (mut visited, mut stopped) = (0_usize, false);
     let mut prose = Vec::new();
@@ -240,7 +257,8 @@ pub(crate) fn walk_exact(
                     let path = entry.path();
                     if let Ok(inner) = extend(rules.clone(), &path.join(".gitignore"), &relative) {
                         let tests = TEST_DIRS.contains(&name.as_str());
-                        inside.push((tests, (path, relative, depth + 1, inner)));
+                        let asked = folder::leads_to(folders, &relative);
+                        inside.push(((asked, !tests), (path, relative, depth + 1, inner)));
                     } else {
                         reading.complete = false;
                     }
@@ -257,7 +275,7 @@ pub(crate) fn walk_exact(
             }
             reading.file(&entry.path(), relative, entry.metadata().ok());
         }
-        inside.sort_by_key(|(tests, _)| !tests);
+        inside.sort_by_key(|(order, _)| *order);
         stack.extend(inside.into_iter().map(|(_, dir)| dir));
     }
     // Prose is read last: a busy machine that runs out of time has then read
@@ -438,7 +456,8 @@ fn prose_file(name: &str) -> bool {
         .is_some_and(|ext| PROSE_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
 }
 
-const PROSE_EXTENSIONS: &[&str] = &["md", "markdown", "rst", "txt", "adoc"];
+/// Data and mail exports go with them: a CRM export names every account once.
+const PROSE_EXTENSIONS: &[&str] = &["md", "markdown", "rst", "txt", "adoc", "csv", "tsv", "eml"];
 
 /// The path without Windows' `\\?\` prefix, as grants spell it.
 pub(crate) fn plain(path: PathBuf) -> PathBuf {
@@ -455,8 +474,13 @@ pub(crate) fn plain(path: PathBuf) -> PathBuf {
     path
 }
 
+#[path = "context_assistance_prompt_files_drafts.rs"]
+mod drafts;
 #[path = "context_assistance_prompt_files_finish.rs"]
 mod finish;
+#[path = "context_assistance_prompt_files_folder.rs"]
+mod folder;
+pub(crate) use folder::{covers, worked_in};
 #[path = "context_assistance_prompt_files_read.rs"]
 mod read;
 use read::Reading;

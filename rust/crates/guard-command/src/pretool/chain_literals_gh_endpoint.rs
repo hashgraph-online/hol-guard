@@ -16,9 +16,11 @@
 //! The slot is refused when:
 //!
 //! - the substitution is not inside double quotes, where the shell would
-//!   split the value into words of its own, an option among them;
-//! - the endpoint word is not the first word after `gh api`, so it might not
-//!   be the endpoint at all;
+//!   split the value into words of its own, an option among them, unless the
+//!   lookup prints nothing but ids (`gh_id::printed`) and the rest of the word
+//!   has no `?` or `&`;
+//! - the endpoint word is not the first word after `gh api` and its options
+//!   that take no value, so it might not be the endpoint at all;
 //! - the word has no literal path segment of its own ahead of the value
 //!   (`repos/`): a value at the start could begin with `-` and be read as an
 //!   option, name `graphql`, whose request is a query of its own, or name a
@@ -32,8 +34,19 @@
 //!   `alias`, a function definition), or the command uses `$'...'`, `$"..."`
 //!   or a `#` comment, as for a printed value (`display`).
 
+use super::super::gh_id::printed::prints_ids;
 use super::{commented, dollar_quoted, looped, steered, unquoted_words, MAX_BODY_CHARS};
 use crate::shell_structure::ShellCommandSubstitution;
+
+/// Options of `gh api` that take no value, so the word after one is still the
+/// endpoint. They change how the answer is paged and printed.
+const FLAGS: [&str; 5] = [
+    "--allow-escape-sequences",
+    "--include",
+    "--paginate",
+    "--slurp",
+    "-i",
+];
 
 /// A character a static `gh api` endpoint may hold. `{` and `}` are left
 /// out: `gh` fills `{owner}` and its siblings itself.
@@ -50,8 +63,8 @@ fn in_span(spans: &[ShellCommandSubstitution], at: usize) -> bool {
     spans.iter().any(|span| span.start <= at && at < span.end)
 }
 
-/// Whether `substitution` fills part of the double-quoted endpoint of a
-/// `gh api` call, behind a literal first path segment.
+/// Whether `substitution` fills part of the endpoint of a `gh api` call,
+/// behind a literal first path segment.
 ///
 /// `chars` is the heredoc-masked command, which keeps every index.
 pub(in super::super) fn endpoint_slot(
@@ -100,17 +113,20 @@ pub(in super::super) fn endpoint_slot(
     } else {
         substitution.start
     };
-    if single || !double || steered(chars, spans, steering_end) {
+    if single || (!double && !prints_ids(body)) || steered(chars, spans, steering_end) {
         return false;
     }
-    // The endpoint word opens its quote first and holds nothing but a literal
-    // prefix ahead of the value.
-    if chars.get(word_start) != Some(&'"')
-        || (word_start + 1..substitution.start).any(|at| in_span(spans, at))
+    // The endpoint word opens its quote first, when it has one, and holds
+    // nothing but a literal prefix ahead of the value.
+    let text_start = word_start + usize::from(double);
+    if (double && chars.get(word_start) != Some(&'"'))
+        || (text_start..substitution.start).any(|at| in_span(spans, at))
     {
         return false;
     }
-    let prefix = &chars[word_start + 1..substitution.start];
+    let prefix = &chars[text_start..substitution.start];
+    // Outside quotes `?` is a pattern and `&` ends the command.
+    let endpoint_character = |c: char| endpoint_character(c) && (double || !matches!(c, '?' | '&'));
     let Some(slash) = prefix.iter().position(|&c| c == '/') else {
         return false;
     };
@@ -126,24 +142,19 @@ pub(in super::super) fn endpoint_slot(
     }
     // After the value, more literal endpoint text up to the closing quote,
     // and then the end of the word.
-    let mut close = None;
-    for (at, &character) in chars.iter().enumerate().skip(substitution.end) {
-        if in_span(spans, at) {
-            return false;
-        }
-        if character == '"' {
-            close = Some(at);
-            break;
-        }
-        if !endpoint_character(character) {
-            return false;
-        }
-    }
-    let Some(close) = close else {
+    let tail = &chars[substitution.end..];
+    let length = tail
+        .iter()
+        .position(|&c| !endpoint_character(c))
+        .unwrap_or(tail.len());
+    let end = substitution.end + length;
+    if (substitution.end..end).any(|at| in_span(spans, at))
+        || (double && chars.get(end) != Some(&'"'))
+    {
         return false;
-    };
+    }
     if chars
-        .get(close + 1)
+        .get(end + usize::from(double))
         .is_some_and(|&next| !next.is_ascii_whitespace() && !";&|".contains(next))
     {
         return false;
@@ -159,7 +170,8 @@ pub(in super::super) fn endpoint_slot(
             break;
         }
     }
-    matches!(words, [program, verb] if program == "gh" && verb == "api")
+    matches!(words, [program, verb, flags @ ..]
+        if program == "gh" && verb == "api" && flags.iter().all(|flag| FLAGS.contains(&flag.as_str())))
 }
 
 #[cfg(test)]

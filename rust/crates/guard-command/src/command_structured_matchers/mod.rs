@@ -18,7 +18,7 @@ use crate::{CanonicalCommandV1, CommandSegmentV1};
 mod grammar;
 
 pub(crate) use grammar::{leading_flags_and_operands, operands_without_options, present_flags};
-use grammar::{option_values, split_option_setting};
+use grammar::{option_region, option_values, split_option_setting};
 
 type MatchResult = Result<Vec<usize>, &'static str>;
 
@@ -247,13 +247,14 @@ impl StructuredMatcher {
                     if !segment_matches_executable(segment, &config.executables)? {
                         continue;
                     }
-                    let flags = present_flags(&segment.arguments, &config.all_value_options);
+                    let (flags, region_end) =
+                        option_region(&segment.arguments, &config.all_value_options);
                     if !config.forbidden_flags.is_disjoint(&flags) {
                         continue;
                     }
                     let mut settings = BTreeMap::new();
                     for value in option_values(
-                        &segment.arguments,
+                        &segment.arguments[..region_end],
                         &config.option_names,
                         &config.ordered_options,
                         &config.all_value_options,

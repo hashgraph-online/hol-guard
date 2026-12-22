@@ -49,6 +49,20 @@ fn a_list_of_runs_below_a_sibling_root_stays_contained() {
             "cd {0}/scripts && ./report.sh && ls | wc -l",
             tree.display()
         ),
+        // A run may pipe through a short chain of such stages, each one
+        // screened on its own: filter, then sort, then bound.
+        format!(
+            "cd {0}/scripts && ./report.sh 2>&1 | grep -E \"passed\" | head -5 && ./report.sh",
+            tree.display()
+        ),
+        format!(
+            "cd {0}/scripts && ls | sort | tail -2 && ./report.sh | grep -v warn | sort | uniq -c",
+            tree.display()
+        ),
+        format!(
+            "cd {0}/scripts && ./report.sh 2>&1 | sort -n | tail -5 && ls",
+            tree.display()
+        ),
         // A run may drop its standard error, as long as a bound follows it.
         format!(
             "cd {0}/scripts && ./report.sh 2>/dev/null | head -20 && ./report.sh",
@@ -66,9 +80,10 @@ fn a_list_of_runs_below_a_sibling_root_stays_contained() {
 
 /// The list keeps the narrower grammar the root's own list keeps.
 ///
-/// A stage naming a file reads something other than the run's own output, and
-/// a second stage on one run leaves the sink rejoining a chain it does not
-/// read, so both keep their review. A run naming a path outside the trees the
+/// A stage naming a file reads something other than the run's own output, a
+/// stage that runs its input as code is not a reader, and a chain longer than
+/// a lone pipeline's peel reads is not rejoined, so all of them keep their
+/// review. A run naming a path outside the trees the
 /// sandbox mounts, a redirection the sink hands no shell, or a second `cd`
 /// moving the rest of the list somewhere else, keeps its review too.
 #[test]
@@ -82,9 +97,22 @@ fn a_list_outside_that_grammar_keeps_its_review() {
             "cd {0}/scripts && ./report.sh 2>&1 | grep -E \"passed\" out.txt && ./report.sh",
             tree.display()
         ),
-        // One stage per run is the bound the sink rejoins.
+        // Any stage in the chain naming a file, running its input, or one
+        // stage past the bound keeps the review.
         format!(
-            "cd {0}/scripts && ./report.sh 2>&1 | grep -E \"passed\" | head -5 && ./report.sh",
+            "cd {0}/scripts && ./report.sh | sort | grep -E \"passed\" out.txt && ./report.sh",
+            tree.display()
+        ),
+        format!(
+            "cd {0}/scripts && ./report.sh | sort | sh && ./report.sh",
+            tree.display()
+        ),
+        format!(
+            "cd {0}/scripts && ./report.sh | sort | uniq | grep a | head -5 && ./report.sh",
+            tree.display()
+        ),
+        format!(
+            "cd {0}/scripts && ./report.sh | sort | tee out.txt && ./report.sh",
             tree.display()
         ),
         format!(
@@ -157,6 +185,19 @@ fn a_sequenced_list_after_a_sibling_cd_stays_contained() {
         format!("cd {0}; npm run build; ls dist", tree.display()),
         format!("cd {0} && npm run build; ls dist", tree.display()),
         format!("cd {0}/scripts; ./report.sh; ls", tree.display()),
+        // A step may read through a short chain of stages before the next.
+        format!(
+            "cd {0}/scripts && ./report.sh; ./report.sh | head | tail -2",
+            tree.display()
+        ),
+        format!(
+            "cd {0}/scripts && ls | sort | tail -2; which ls",
+            tree.display()
+        ),
+        format!(
+            "cd {0}/scripts && wc -l report.sh | sort -n | tail -5; command -v node",
+            tree.display()
+        ),
     ] {
         assert_eq!(
             contained(&reason("omp", &home, &main, &command)),
@@ -189,7 +230,11 @@ fn a_sequenced_list_outside_that_grammar_keeps_its_review() {
             tree.display()
         ),
         format!(
-            "cd {0}/scripts && ./report.sh; ./report.sh | head | tail -2",
+            "cd {0}/scripts && ./report.sh; ./report.sh | sort | sh",
+            tree.display()
+        ),
+        format!(
+            "cd {0}/scripts && ./report.sh; ./report.sh | head | sort | uniq | tail -2",
             tree.display()
         ),
         format!(
@@ -272,6 +317,22 @@ fn a_sequenced_sibling_list_reaches_the_sink_with_its_root() {
             &scripts,
             "./report.sh; ./report.sh && ls",
         ),
+        (
+            format!(
+                "cd {0}/scripts && ./report.sh; ./report.sh | head | tail -2",
+                tree.display()
+            ),
+            &scripts,
+            "./report.sh; ./report.sh | head -n 10 | tail -n 2",
+        ),
+        (
+            format!(
+                "cd {0}/scripts && ./report.sh 2>&1 | grep -v warn | sort; ls",
+                tree.display()
+            ),
+            &scripts,
+            "./report.sh 2>&1 | grep -v warn | sort; ls",
+        ),
     ] {
         assert_eq!(
             contained(&reason("omp", &home, &main, &command)),
@@ -300,6 +361,112 @@ fn a_sequenced_sibling_list_reaches_the_sink_with_its_root() {
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
+/// A quoted `|` in a step of a sibling list stays contained.
+///
+/// The parse splits a list at every pipe the shell acts on, so a `|` left
+/// inside a word was quoted or escaped: the alternation of `grep -n
+/// "a\|b"`, or `echo "a|b"`. The rejoin refused any word holding one, so
+/// reading two things out of a checkout beside the session went to review
+/// while the same list with plain words ran. The sink single-quotes the word
+/// back whole, which is what it already does for a peeled core. A quoted
+/// `;`, `&`, `<` or `>` keeps its review.
+#[test]
+fn a_quoted_pipe_in_a_sibling_list_stays_contained() {
+    let (home, main, tree) = fixture();
+    worktree_packages(&main, &tree);
+    let scripts = tree.join("scripts");
+    for (command, core) in [
+        (
+            format!(
+                "cd {0}/scripts && grep -n \"^a\\|b = \" report.sh | head -2; ./report.sh",
+                tree.display()
+            ),
+            "grep -n '^a\\|b = ' report.sh | head -n 2; ./report.sh",
+        ),
+        (
+            format!(
+                "cd {0}/scripts && echo \"a|b\"; ./report.sh",
+                tree.display()
+            ),
+            "echo 'a|b'; ./report.sh",
+        ),
+        (
+            format!(
+                "cd {0}/scripts && ./report.sh 2>&1 | grep -E \"passed|failed\"; ls",
+                tree.display()
+            ),
+            "./report.sh 2>&1 | grep -E 'passed|failed'; ls",
+        ),
+    ] {
+        assert_eq!(
+            contained(&reason("omp", &home, &main, &command)),
+            host(),
+            "{command}"
+        );
+        let answer = crate::pretool::contained_wrapper_plan(
+            &command,
+            main.to_str().unwrap(),
+            main.to_str(),
+            home.to_str(),
+            None,
+        );
+        let plan = answer
+            .plan
+            .unwrap_or_else(|| panic!("{command}: {:?}", answer.refusal));
+        assert_eq!(plan.directory, scripts, "{command}");
+        assert_eq!(plan.core, core, "{command}");
+    }
+    for word in ["\"a;b\"", "\"a&b\"", "\"a>b\"", "\"a<b\""] {
+        let command = format!("cd {0}/scripts && echo {word}; ./report.sh", tree.display());
+        let answer = crate::pretool::contained_wrapper_plan(
+            &command,
+            main.to_str().unwrap(),
+            main.to_str(),
+            home.to_str(),
+            None,
+        );
+        assert!(answer.plan.is_none(), "{command}: {:?}", answer.plan);
+    }
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+}
+
+/// A leading assignment the sink cannot write back is not contained.
+///
+/// The lexer drops quotes, so `CI='a|b'` (an assignment) and `'CI=a|b'` (a
+/// command name) reach the sink as the same word and it declines to rejoin
+/// either. The classifier admitted the list anyway, which left a review that
+/// approving could not clear. Both now refuse it, so the list is reviewed
+/// once and an approval runs it.
+#[test]
+fn a_quoted_leading_assignment_in_a_sibling_list_is_not_contained() {
+    let (home, main, tree) = fixture();
+    worktree_packages(&main, &tree);
+    for command in [
+        format!(
+            "cd {0}/scripts && CI='a|b' ./report.sh && ls",
+            tree.display()
+        ),
+        format!(
+            "cd {0}/scripts && CI='a b' ./report.sh && ls",
+            tree.display()
+        ),
+    ] {
+        assert!(
+            !contained(&reason("omp", &home, &main, &command)),
+            "{command}"
+        );
+        let answer = crate::pretool::contained_wrapper_plan(
+            &command,
+            main.to_str().unwrap(),
+            main.to_str(),
+            home.to_str(),
+            None,
+        );
+        assert!(answer.plan.is_none(), "{command}: {:?}", answer.plan);
+    }
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+}
+
 /// The peel rejoins only the grammar the classifier contains.
 #[test]
 fn a_sequenced_sibling_list_outside_that_grammar_is_not_rejoined() {
@@ -311,7 +478,11 @@ fn a_sequenced_sibling_list_outside_that_grammar_is_not_rejoined() {
             tree.display()
         ),
         format!(
-            "cd {0}/scripts && ./report.sh; ./report.sh | head | tail -2",
+            "cd {0}/scripts && ./report.sh; ./report.sh | head | sort | uniq | tail -2",
+            tree.display()
+        ),
+        format!(
+            "cd {0}/scripts && ./report.sh; ./report.sh | sort | tee out.txt",
             tree.display()
         ),
         format!(

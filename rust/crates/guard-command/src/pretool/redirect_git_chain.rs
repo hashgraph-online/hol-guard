@@ -31,7 +31,7 @@ use std::time::Instant;
 /// Steps that print or read. None changes directory, renames a file or
 /// creates a link.
 const PEERS: &[&str] = &[
-    "cat", "echo", "grep", "head", "ls", "printf", "rg", "tail", "true", "wc",
+    "cat", "echo", "false", "grep", "head", "ls", "printf", "rg", "tail", "true", "wc",
 ];
 
 /// Git commands that leave the checked-out tree as it is. Each still has to

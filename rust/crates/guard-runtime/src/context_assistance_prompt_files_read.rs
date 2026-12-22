@@ -3,6 +3,7 @@
 //! did not reach. A large project has more files than the walk visits, so a
 //! named constant or test deep in it was never read.
 use super::finish::{finish, holds_word};
+use super::folder::covers;
 use super::{named_as, wanted_file, Seen, Walk, MAX_DEPTH, MAX_FILE_BYTES, SKIPPED_DIRS};
 use crate::context_assistance_engine::prose;
 use crate::context_assistance_prompt_ignore::{extend, ignored, Chain};
@@ -17,6 +18,8 @@ use std::time::SystemTime;
 const MAX_SCANNED_BYTES: u64 = 12 * 1024 * 1024;
 /// Files read from Git's search, at most.
 const MAX_SEARCHED: usize = 16;
+/// Paths kept per exact name, for a rename note to name the files it did not list.
+const MAX_HELD_PATHS: usize = 24;
 
 /// What the walk has read so far.
 pub(super) struct Reading<'a> {
@@ -29,7 +32,15 @@ pub(super) struct Reading<'a> {
     pub(super) complete: bool,
     spelled_in: Vec<usize>,
     held: Vec<(String, usize)>,
+    held_in: Vec<Vec<String>>,
     read: HashSet<String>,
+    /// The folders the prompt says to work in, and per exact name and
+    /// quoted phrase whether one of them holds it.
+    folders: &'a [String],
+    held_inside: Vec<bool>,
+    quoted_inside: Vec<bool>,
+    /// Files outside them, with the exact names each holds.
+    outside: Vec<(Seen, Vec<usize>)>,
 }
 
 impl<'a> Reading<'a> {
@@ -38,6 +49,7 @@ impl<'a> Reading<'a> {
         phrases: &'a [String],
         named: &'a [String],
         exact: &[String],
+        folders: &'a [String],
     ) -> Self {
         let mut held: Vec<(String, usize)> = Vec::new();
         for word in exact.iter().filter(|word| !word.is_empty()) {
@@ -54,15 +66,32 @@ impl<'a> Reading<'a> {
             scanned: 0,
             complete: true,
             spelled_in: vec![0; terms.len()],
+            held_in: vec![Vec::new(); held.len()],
+            held_inside: vec![false; held.len()],
+            quoted_inside: vec![false; phrases.len()],
+            outside: Vec::new(),
+            folders,
             held,
             read: HashSet::new(),
         }
     }
 
     /// The walk's result; `stopped` when it ran out of time or visits.
-    pub(super) fn finish(self, stopped: bool) -> Walk {
+    pub(super) fn finish(mut self, stopped: bool) -> Walk {
+        // Code or text the prompt gives that its folder does not hold is elsewhere.
+        // So is a file it names, unless the folder has one of that name.
+        let named_inside: HashSet<usize> = self.seen.iter().filter_map(|s| s.named).collect();
+        for (seen, holds) in std::mem::take(&mut self.outside) {
+            let quotes =
+                (seen.quoted.iter().zip(&self.quoted_inside)).any(|(q, inside)| *q && !inside);
+            let names = holds.iter().any(|&name| !self.held_inside[name]);
+            let named = (seen.named).is_some_and(|name| !named_inside.contains(&name));
+            if named || quotes || names {
+                self.seen.push(seen);
+            }
+        }
         let complete = self.complete && !stopped;
-        let counts = (self.spelled_in, self.held, complete);
+        let counts = (self.spelled_in, (self.held, self.held_in), complete);
         finish(self.seen, self.files, self.terms, self.phrases, counts)
     }
 
@@ -89,8 +118,20 @@ impl<'a> Reading<'a> {
         }
         // Read as written, as the rename list reads each file it lists.
         let text = text.unwrap_or_default();
-        for (word, count) in &mut self.held {
-            *count += usize::from(holds_word(&text, word));
+        let inside = covers(self.folders, &relative);
+        let mut names = Vec::new();
+        for (at, ((word, count), paths)) in
+            (self.held.iter_mut().zip(&mut self.held_in)).enumerate()
+        {
+            let holds = holds_word(&text, word);
+            if holds {
+                names.push(at);
+                self.held_inside[at] |= inside;
+            }
+            *count += usize::from(holds);
+            if holds && paths.len() < MAX_HELD_PATHS {
+                paths.push(relative.clone());
+            }
         }
         let text = text.to_lowercase();
         let hits: Vec<u8> = terms
@@ -111,7 +152,7 @@ impl<'a> Reading<'a> {
             || quoted.contains(&true)
             || named.is_some()
         {
-            self.seen.push(Seen {
+            let seen = Seen {
                 relative,
                 modified: (metadata.and_then(|m| m.modified().ok()))
                     .unwrap_or(SystemTime::UNIX_EPOCH),
@@ -120,7 +161,15 @@ impl<'a> Reading<'a> {
                 whole,
                 quoted,
                 named,
-            });
+            };
+            if inside {
+                for (known, holds) in self.quoted_inside.iter_mut().zip(&seen.quoted) {
+                    *known |= holds;
+                }
+                self.seen.push(seen);
+            } else {
+                self.outside.push((seen, names));
+            }
         }
     }
 

@@ -183,23 +183,12 @@ def _emit_omissions(notes: object, output: TextIO) -> None:
         code = note.get("code")
         template = _OMISSION_NOTES.get(code) if isinstance(code, str) else None
         if template:
-            print(
-                "  "
-                + template.format(
-                    tool=_shown(note.get("tool", "a tool")), detail=_shown(note.get("detail", "unreadable"))
-                ),
-                file=output,
-            )
+            print("  A browser profile item was omitted. Use --json for bounded diagnostics.", file=output)
 
 
 def emit_browser_summary(command: str, result: dict[str, object], output: TextIO) -> None:
     if command == "generate":
-        print(f"Drafted {result['tools']} tools for {result['driverId']} in {result['output']}.", file=output)
-        print(f"Drafted {result['gateRows']} benign gate rows in {result['gateRowsOutput']}.", file=output)
-        for proposal in result["proposals"] if isinstance(result["proposals"], list) else []:
-            if isinstance(proposal, dict):
-                evidence = proposal.get("evidence") or "no matching name"
-                print(f"  {proposal.get('tool')}: {proposal.get('verb')} ({evidence})", file=output)
+        print("Drafted a browser driver profile and benign gate rows.", file=output)
         _emit_omissions(result["notes"], output)
         print(
             "Check every verb and gate row, set profileMode once you know how the driver launches its browser, "
@@ -207,14 +196,5 @@ def emit_browser_summary(command: str, result: dict[str, object], output: TextIO
             file=output,
         )
         return
-    print(
-        f"Validated {result['driverId']}: {result['tools']} tools, profile mode {result['profileMode']}, "
-        f"{result['gateRows']} gate rows.",
-        file=output,
-    )
-    other = result["otherTools"] if isinstance(result["otherTools"], list) else []
-    if other:
-        print(f"Unclassified tools (reviewed as privileged): {', '.join(map(str, other))}.", file=output)
-    overlap = result["firstPartyOverlap"] if isinstance(result["firstPartyOverlap"], list) else []
-    if overlap:
-        print(f"A shipped profile already matches this driver: {', '.join(map(str, overlap))}.", file=output)
+    print("Validated the browser driver profile.", file=output)
+    print("Use --json for bounded profile diagnostics.", file=output)

@@ -1,0 +1,61 @@
+{
+  "activation": "opt-in",
+  "description": "Local-first post-sales AI harness: 22 specialist agents draft renewals, expansions, QBRs, and more into a human approval queue. Runs on your machine with local storage; processing location depends on the configured LLM provider (local Ollama by default, hosted provider if configured). Free and open source.",
+  "homepage": "https://github.com/jfournier555/belay",
+  "icon": {
+    "kind": "none"
+  },
+  "id": "mcp.belay",
+  "launch": {
+    "command": "belay",
+    "kind": "direct-command"
+  },
+  "license": "MIT",
+  "name": "Belay",
+  "publisher": {
+    "displayName": "Justin Fournier",
+    "id": "io.github.jfournier555",
+    "url": "https://github.com/jfournier555/belay"
+  },
+  "referenceUrls": [
+    "https://github.com/jfournier555/belay"
+  ],
+  "riskClasses": [
+    "external-network-read",
+    "external-shared-state-write",
+    "external-content-ingestion"
+  ],
+  "saferAlternatives": [
+    "Use the read tools (belay_list_agents, belay_list_approvals) for checks that change nothing.",
+    "Keep belay_run_agent, belay_approve_draft, and belay_reject_draft on Review so a person approves before any draft runs or queue state changes."
+  ],
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "tools": [
+    {
+      "name": "belay_list_agents",
+      "state": "inherit"
+    },
+    {
+      "name": "belay_list_approvals",
+      "state": "inherit"
+    },
+    {
+      "name": "belay_run_agent",
+      "state": "review"
+    },
+    {
+      "name": "belay_approve_draft",
+      "state": "review"
+    },
+    {
+      "name": "belay_reject_draft",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "trustClass": "external",
+  "version": "1.0.0"
+}

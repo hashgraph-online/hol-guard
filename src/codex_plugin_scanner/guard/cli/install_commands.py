@@ -38,6 +38,7 @@ from .native_install_checks import _grok_hook_command_is_guard as _grok_hook_com
 from .native_install_checks import _grok_protection_checks as _grok_protection_checks
 from .native_install_checks import _opencode_protection_checks as _opencode_protection_checks
 from .native_install_checks import grok_hooks_protection_ready as grok_hooks_protection_ready
+from .native_install_preview import native_install_preview
 from .native_managed_install import native_managed_install
 
 _HARNESS_OBSERVED_COPY = {
@@ -157,6 +158,20 @@ def build_harness_setup_plan(
     surface: str | None = None,
 ) -> dict[str, object]:
     harness = canonical_harness(requested_harness)
+    native = native_install_preview(action, [harness], context, dry_run=dry_run, surface=surface)
+    if native is not None:
+        return native
+    return _legacy_harness_setup_plan(action, harness, context, dry_run=dry_run, surface=surface)
+
+
+def _legacy_harness_setup_plan(
+    action: str,
+    harness: str,
+    context: HarnessContext,
+    *,
+    dry_run: bool,
+    surface: str | None = None,
+) -> dict[str, object]:
     contract = setup_contract(harness)
     if action == "repair":
         steps = repair_steps(harness)

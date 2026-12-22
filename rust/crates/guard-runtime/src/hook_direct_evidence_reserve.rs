@@ -30,8 +30,9 @@ impl DirectEvidenceQueue {
 
 impl Reserved {
     /// Queue the record into the promised room. Only a record larger than
-    /// any the queue takes is refused.
-    pub(crate) fn offer(mut self, record: Value) -> bool {
+    /// any the queue takes is refused. `activity` is the bound daemon's leave
+    /// to record the answer's activity, as with any other offer.
+    pub(crate) fn offer(mut self, record: Value, activity: bool) -> bool {
         let Some(queue) = self.0.take() else {
             return false;
         };
@@ -47,7 +48,7 @@ impl Reserved {
             return false;
         }
         let native = crate::mcp_relay_receipt::is_plain(&record);
-        state.append(record, bytes, native, false);
+        state.append(record, bytes, native, activity);
         true
     }
 }

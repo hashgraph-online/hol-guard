@@ -16,23 +16,30 @@ class _Publisher(NativePolicySnapshotPublisherInputs):
         self._condition = threading.Condition()
         self._workspace_paths = {Path("workspace")}
         self._started = started
+        self.guard_home = Path("guard-home")
         self.failure = failure
         self.compiled: list[frozenset[Path] | None] = []
 
     def _compiled_effective_policy(
         self, *, settled_only: bool = False, workspaces: frozenset[Path] | None = None
-    ) -> dict[str, object]:
+    ) -> tuple[dict[str, object], str | None]:
         del settled_only
         if self.failure is not None:
             raise self.failure
         self.compiled.append(workspaces)
-        return {"mode": "prompt"}
+        return {"mode": "prompt"}, None
 
 
 @pytest.fixture
 def effective(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     calls: list[object] = []
-    monkeypatch.setattr(native_policy_effective, "effective_native_policy_v3", lambda config: calls.append(config))
+
+    def record(config: object, *, guard_home: Path | None = None) -> None:
+        # The warm compile offers the publisher's own home to the idle resident.
+        assert guard_home == Path("guard-home")
+        calls.append(config)
+
+    monkeypatch.setattr(native_policy_effective, "effective_native_policy_v3", record)
     return calls
 
 

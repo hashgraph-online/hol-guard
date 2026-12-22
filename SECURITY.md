@@ -4,12 +4,13 @@
 
 | Version | Supported |
 |---------|-----------|
-| 2.x     | Yes       |
+| 3.x     | Yes       |
+| 2.x     | No        |
 | 1.x     | No        |
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability in `ai-plugin-scanner`, please report it privately:
+If you discover a security vulnerability in `hol-guard`, please report it privately:
 
 1. Do not open a public issue for the vulnerability.
 2. Email `security@hol.org`.

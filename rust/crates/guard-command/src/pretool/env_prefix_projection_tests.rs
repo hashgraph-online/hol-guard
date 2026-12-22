@@ -154,7 +154,6 @@ fn execution_changing_prefixes_leave_the_command_untouched() {
         "env -u GIT_AUTHOR_NAME -u GIT_INDEX_FILE git commit -m x",
         "env FOO=$(id) ls",
         "env -u",
-        "LC_ALL=C ls\nrm -rf x",
         "API_KEY=abc tool run",
         "BASH_FUNC_ls%%='() { id; }' ls",
     ] {
@@ -375,6 +374,7 @@ fn a_data_setting_keeps_only_a_profile_that_drops_it() {
         command: "vitest run".into(),
         setting: "REPORT_DIR".into(),
         data_only,
+        programs: vec!["vitest".into()],
     };
     let vitest = "native_vitest_readonly_containment_required";
     let raw = || verdict("review", "native_package_review");

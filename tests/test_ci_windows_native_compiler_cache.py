@@ -38,14 +38,16 @@ def test_only_trusted_main_pushes_write_windows_compiler_cache() -> None:
     assert env["SCCACHE_GHA_ENABLED"] == "on"
     assert env["SCCACHE_GHA_VERSION"] == "windows-ci-runtime-fast-v1"
     assert env["SCCACHE_GHA_RW_MODE"] == (
-        "${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}"
+        "${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && "
+        "github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}"
     )
     assert env["SCCACHE_IGNORE_SERVER_IO_ERROR"] == "1"
 
     saved = next(step for step in steps if step.get("uses", "").startswith("actions/cache/save@"))
     assert saved["if"] == (
         "steps.runtime-cache.outputs.cache-hit != 'true' && "
-        "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') "
+        "&& github.ref == 'refs/heads/main'"
     )
     restore = next(step for step in steps if step.get("id") == "runtime-cache")
     key = restore["with"]["key"]

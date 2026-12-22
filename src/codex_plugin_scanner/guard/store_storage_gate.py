@@ -29,7 +29,12 @@ from typing import IO
 from .sqlite_tuning import sqlite_connect_timeout_seconds
 
 _LOCK_FILE_NAME = "storage-access.lock"
+_QUARANTINE_PENDING_FILE = "guard.db.quarantine-pending"
 _LOCAL = threading.local()
+
+
+class StorageQuarantinePendingError(BlockingIOError):
+    """An interrupted native recovery is fencing ordinary store access."""
 
 
 class _Hold:
@@ -50,6 +55,14 @@ def _holds() -> dict[str, _Hold]:
 
 def _gate_key(lock_path: Path) -> str:
     return os.path.normcase(os.path.abspath(lock_path))
+
+
+def _require_complete_quarantine(guard_home: Path) -> None:
+    try:
+        (guard_home / _QUARANTINE_PENDING_FILE).lstat()
+    except FileNotFoundError:
+        return
+    raise StorageQuarantinePendingError("Guard storage quarantine is pending.")
 
 
 def _lock(handle: IO[bytes], *, exclusive: bool) -> None:
@@ -120,6 +133,7 @@ def hold_storage_gate(guard_home: Path, *, exclusive: bool) -> Iterator[None]:
                     raise TimeoutError("Timed out waiting for Guard storage access.") from None
                 time.sleep(0.01)
         try:
+            _require_complete_quarantine(guard_home)
             with _owned(key, exclusive=exclusive):
                 yield
         finally:
@@ -157,6 +171,11 @@ def try_hold_storage_gate(guard_home: Path, *, exclusive: bool) -> Iterator[bool
             yield False
             return
         try:
+            try:
+                _require_complete_quarantine(guard_home)
+            except OSError:
+                yield False
+                return
             with _owned(key, exclusive=exclusive):
                 yield True
         finally:

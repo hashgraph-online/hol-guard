@@ -17,8 +17,13 @@ Usage:
     sqlite3 ~/.hol-guard/guard.db ".backup /tmp/guard-copy.db"
     python scripts/mine_browser_prompts.py /tmp/guard-copy.db --runtime "$(command -v hol-guard-runtime)"
 
-Add ``--json`` for machine-readable output. The per-site counts from ``browser_prompt_stats``
-join in once BP-T171 adds that table; until then a store without it mines the same way.
+Add ``--json`` for machine-readable output.
+
+The counts in ``browser_prompt_stats`` join in by intent code: how often each browser intent was
+raised, allowed and denied, on how many sites and drivers. That table keys sites and drivers by
+digest only, so the join prints counts and never a site. An intent the user allowed and never
+denied is flagged as a candidate alongside the approval-row classes. A store copy without the
+table mines the same way and prints no counts.
 """
 
 from __future__ import annotations
@@ -80,6 +85,33 @@ class BrowserClass:
         }
 
 
+@dataclass
+class IntentCount:
+    """One intent's summed ``browser_prompt_stats`` counts."""
+
+    intent: str
+    sites: int
+    drivers: int
+    raised: int
+    allowed: int
+    denied: int
+
+    @property
+    def candidate(self) -> bool:
+        return self.allowed > 0 and self.denied == 0
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "intent": self.intent,
+            "sites": self.sites,
+            "drivers": self.drivers,
+            "raised": self.raised,
+            "allowed": self.allowed,
+            "denied": self.denied,
+            "candidate": self.candidate,
+        }
+
+
 def live_store_paths(environ: dict[str, str] | None = None) -> list[Path]:
     env = os.environ if environ is None else environ
     homes = [Path.home() / ".hol-guard"]
@@ -104,8 +136,7 @@ def _same_file(left: Path, right: Path) -> bool:
 
 def approval_rows(store: Path) -> list[tuple[str, str, str]]:
     """Request id, status and resolution action of every approval row in the copy."""
-    uri = f"{store.resolve().as_uri()}?mode=ro&immutable=1"
-    connection = sqlite3.connect(uri, uri=True)
+    connection = _read_only(store)
     try:
         tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
         if "approval_requests" not in tables:
@@ -121,6 +152,33 @@ def approval_rows(store: Path) -> list[tuple[str, str, str]]:
         ]
     finally:
         connection.close()
+
+
+def _read_only(store: Path) -> sqlite3.Connection:
+    return sqlite3.connect(f"{store.resolve().as_uri()}?mode=ro&immutable=1", uri=True)
+
+
+def prompt_counts(store: Path) -> list[IntentCount]:
+    """The ``browser_prompt_stats`` counts summed per intent code. Sites and drivers are counted,
+    never named: the table holds only their digests, and ``none`` marks a review with no site."""
+    connection = _read_only(store)
+    try:
+        tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
+        if "browser_prompt_stats" not in tables:
+            return []
+        query = (
+            "select intent, count(distinct case when site_digest != 'none' then site_digest end), "
+            "count(distinct case when driver_digest != 'none' then driver_digest end), "
+            "sum(raised), sum(allowed), sum(denied) from browser_prompt_stats group by intent"
+        )
+        counts = [
+            IntentCount(intent, int(sites), int(drivers), int(raised or 0), int(allowed or 0), int(denied or 0))
+            for intent, sites, drivers, raised, allowed, denied in connection.execute(query)
+            if isinstance(intent, str) and _IDENTIFIER.fullmatch(intent)
+        ]
+    finally:
+        connection.close()
+    return sorted(counts, key=lambda item: (not item.candidate, -item.raised, item.intent))
 
 
 def native_classifier(runtime: Path) -> Classify:
@@ -228,6 +286,18 @@ def render(classes: list[BrowserClass]) -> str:
     return "\n".join(lines)
 
 
+def render_counts(counts: list[IntentCount]) -> str:
+    if not counts:
+        return "No browser prompt counts in this store copy."
+    lines = ["candidate  raised  allowed  denied  sites  drivers  intent"]
+    for item in counts:
+        lines.append(
+            f"{'yes' if item.candidate else 'no':<9}  {item.raised:>6}  {item.allowed:>7}  {item.denied:>6}  "
+            f"{item.sites:>5}  {item.drivers:>7}  {item.intent}"
+        )
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("store", type=Path, help="a copy of the Guard store (never the live file)")
@@ -236,13 +306,20 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         classes = mine(args.store, native_classifier(args.runtime))
+        counts = prompt_counts(args.store)
     except MiningError as error:
         print(str(error), file=sys.stderr)
         return 2
     if args.json:
-        print(json.dumps([item.as_dict() for item in classes], indent=2))
+        payload = {
+            "classes": [item.as_dict() for item in classes],
+            "prompt_counts": [item.as_dict() for item in counts],
+        }
+        print(json.dumps(payload, indent=2))
     else:
         print(render(classes))
+        print()
+        print(render_counts(counts))
     return 0
 
 

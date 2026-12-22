@@ -9,6 +9,8 @@ use guard_contracts::{PreToolActionTypeV1, PreToolOperationV1, PreToolResultV1};
 
 #[path = "generic_build_review.rs"]
 mod build_review;
+#[path = "generic_guard_origin.rs"]
+mod guard_origin;
 
 pub(super) fn evaluate_signals(
     harness: &str,
@@ -36,10 +38,10 @@ pub(super) fn evaluate_signals(
         action_type = PreToolActionTypeV1::Package;
         operation = PreToolOperationV1::Install;
     }
-    // One of Oh My Pi's `github` lookups is a request to GitHub, not an
-    // unrecognized tool.
-    let github_read = super::github::proven_read(signals);
-    if github_read {
+    // An Oh My Pi `github` lookup, or a `read` of a public web page, is a
+    // request to the web, not an unrecognized tool or a file read.
+    let (github_read, web_read) = super::web_fetch::request_reads(harness, signals);
+    if github_read || web_read {
         (action_type, operation) = (PreToolActionTypeV1::Network, PreToolOperationV1::Request);
     }
     let benign_prompt = event == "UserPromptSubmit"
@@ -53,6 +55,9 @@ pub(super) fn evaluate_signals(
         true,
         signals.sensitive_target && !benign_prompt,
     );
+    if let Some(refused) = guard_origin::refusal(&action, signals, cwd, home_dir) {
+        return refused;
+    }
     let command_proves_benign = command_decision
         .and_then(|decision| decision.as_ref().ok())
         .is_some_and(|decision| decision.explicitly_benign);
@@ -252,13 +257,13 @@ pub(super) fn evaluate_signals(
         && signals.url_values.is_empty()
         && signals.command.is_none()
         && signals.path_values.len() == 1
-        && super::omp::host_reference_reason(&signals.path_values[0]).is_some()
+        && super::omp::host_reference_reason(&signals.path_values[0], cwd).is_some()
     {
         return generic_result(
             action,
             "allow",
-            super::omp::host_reference_reason(&signals.path_values[0]).unwrap_or_default(),
-            "This Oh My Pi artifact, skill, job or session-local reference names host-held content, not a filesystem path.",
+            super::omp::host_reference_reason(&signals.path_values[0], cwd).unwrap_or_default(),
+            "This Oh My Pi artifact, skill, agent output, job or session-local reference names host-held content, not a filesystem path.",
         );
     }
     if action_type == PreToolActionTypeV1::FileRead
@@ -414,7 +419,7 @@ pub(super) fn evaluate_signals(
         );
     }
     if action_type == PreToolActionTypeV1::Network
-        && super::web_fetch::plain_public_web_request(signals)
+        && (web_read || super::web_fetch::plain_public_web_request(signals))
     {
         // A plain public GET is low risk by itself; the installed
         // new_network_domain_action floor decides whether it runs.

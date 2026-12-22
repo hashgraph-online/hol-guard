@@ -31,7 +31,7 @@
       "discriminator": "action",
       "cases": {
         "act": {
-          "verb": "Other"
+          "verb": "Delegate"
         },
         "close": {
           "verb": "TabControl"
@@ -40,7 +40,7 @@
           "verb": "Read"
         },
         "dialog": {
-          "verb": "Other"
+          "verb": "Click"
         },
         "focus": {
           "verb": "TabControl"
@@ -111,7 +111,7 @@
           ]
         },
         "resize": {
-          "verb": "Other"
+          "verb": "Emulate"
         },
         "scroll_down": {
           "verb": "Scroll"

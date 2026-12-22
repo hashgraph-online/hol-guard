@@ -254,13 +254,15 @@ def build_local_review_request_claim(
         raise GuardReviewContractError("invalid_request_row")
     assert local_request_id is not None
     native_bindings = _native_review_claim_bindings(request_row)
+    correlation = canonical_continuation_correlation_id(
+        request_id=local_request_id,
+        request_row=request_row,
+        operation_metadata={},
+        guard_home=getattr(store, "guard_home", None),
+    )
     claim: dict[str, object] = {
         "contractVersion": _LOCAL_REVIEW_REQUEST_CONTRACT_VERSION,
-        "correlationId": canonical_continuation_correlation_id(
-            request_id=local_request_id,
-            request_row=request_row,
-            operation_metadata={},
-        ),
+        "correlationId": correlation,
         "actionEnvelopeHash": _action_envelope_hash(request_row),
         "actionIdentity": _non_empty_string(request_row.get("action_identity")) or local_request_id,
         "approvalId": approval_id,

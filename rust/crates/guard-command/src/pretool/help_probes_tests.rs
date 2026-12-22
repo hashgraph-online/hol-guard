@@ -9,6 +9,7 @@ fn context() -> super::super::PathContext<'static> {
         npm_config_inert: true,
         pip_config_inert: true,
         python_environment_inert: true,
+        perl_environment_inert: true,
         ..Default::default()
     }
 }
@@ -34,6 +35,7 @@ fn a_configuration_the_session_can_write_refuses_the_probe() {
         npm_config_inert: true,
         pip_config_inert: true,
         python_environment_inert: true,
+        perl_environment_inert: true,
         shell_home_matches: true,
         home_dir: Some(&home),
         cwd: Some(&project),
@@ -318,6 +320,7 @@ fn a_redirected_manager_configuration_keeps_the_question() {
     let npm_moved = super::super::PathContext {
         pip_config_inert: true,
         python_environment_inert: true,
+        perl_environment_inert: true,
         ..Default::default()
     };
     assert!(!safe_help_probe(

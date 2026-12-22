@@ -64,7 +64,17 @@ pub(crate) fn dispatch(
             )
         }
         "worker_refresh_status" => refresh_status(connection, args),
-        "take_worker_refresh_request" => take_refresh_request(connection),
+        "take_worker_refresh_request" => {
+            let include_outbox_generation = args.flag("include_outbox_generation")?;
+            let nonce = take_refresh_request(connection)?;
+            if include_outbox_generation {
+                // An unreadable wake counter must not discard a queue refresh.
+                let generation = crate::guard_store_op::outbox_generation(connection).ok();
+                Ok(json!({"nonce": nonce, "outbox_generation": generation}))
+            } else {
+                Ok(nonce)
+            }
+        }
         "record_worker_refresh_status" => {
             let row = json!({
                 "nonce": text_arg(args, "nonce", "invalid_nonce")?,

@@ -114,6 +114,9 @@ pub const BROWSER_ACTION_FIELD_SHARING: &[(&str, Option<ProviderShareableFactV1>
     ("/session/harness", None),
     ("/session/session_ref_digest", None),
     ("/session/profile_mode", None),
+    ("/session/place", None),
+    ("/session/read_sites", None),
+    ("/session/act_sites", None),
     ("/intent", Some(ProviderShareableFactV1::ActionIntent)),
     ("/operation", None),
     ("/verb", Some(ProviderShareableFactV1::ActionVerb)),
@@ -132,6 +135,8 @@ pub const BROWSER_ACTION_FIELD_SHARING: &[(&str, Option<ProviderShareableFactV1>
     ("/target/is_loopback", None),
     ("/target/is_guard_origin", None),
     ("/target/url_redacted", None),
+    ("/target/address_class", None),
+    ("/target/address_flags", None),
     ("/element/role", None),
     ("/element/name_digest", None),
     ("/element/name_preview", None),
@@ -147,6 +152,8 @@ pub const BROWSER_ACTION_FIELD_SHARING: &[(&str, Option<ProviderShareableFactV1>
     ("/cdp/method", None),
     ("/cdp/classified", None),
     ("/volatile_fields_dropped", None),
+    ("/step_kind", None),
+    ("/secret_kind", None),
 ];
 
 /// The fact a `BrowserActionV2` field may be shared as, or `None` when it never leaves the device

@@ -5,9 +5,10 @@
 //! ignored files, links, and anything unreadable keep the review.
 
 use std::collections::{HashMap, HashSet};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
-const MAX_FILE_BYTES: u64 = 256 * 1024;
+pub(super) const MAX_FILE_BYTES: u64 = 256 * 1024;
 /// Content one walk may read and scan across all of its fixtures.
 const MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024;
 /// Content one walk may read and scan across all of its committed images.
@@ -20,15 +21,19 @@ const MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_TOTAL_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_INDEX_BYTES: u64 = 64 * 1024 * 1024;
+/// A `.git` pointer file names one directory.
+const MAX_DOT_GIT_BYTES: u64 = 4096;
 const MAX_ANCESTORS: usize = 64;
-const STORE_DIRECTORIES: &[&str] = &[
-    ".aws", ".ssh", ".gnupg", ".kube", ".docker", ".azure", ".gcloud", ".config", ".npm",
-];
-
+#[path = "tracked_index_blobs.rs"]
+pub(crate) mod blobs;
 #[path = "tracked_listing_names.rs"]
 pub(in crate::pretool) mod listing;
 #[path = "tracked_credential_names.rs"]
-pub(super) mod names;
+pub(crate) mod names;
+#[path = "tracked_store_directories.rs"]
+mod stores;
+#[path = "tracked_scan_verdicts.rs"]
+pub(in crate::pretool) mod verdicts;
 
 /// The text a credential-word write screen outside this module reads for
 /// `segment`: its own text, without the words that name tracked documents
@@ -77,7 +82,12 @@ impl TrackedFiles {
     }
 
     pub(super) fn classify(&mut self, path: &Path) -> Tracked {
-        let Some((length, rendered)) = self.tracked(path, MAX_FILE_BYTES) else {
+        self.classify_within(path, MAX_FILE_BYTES)
+    }
+
+    /// [`Self::classify`] for a file of at most `limit` bytes.
+    pub(super) fn classify_within(&mut self, path: &Path, limit: u64) -> Tracked {
+        let Some((length, rendered)) = self.tracked(path, limit) else {
             return Tracked::Unproven;
         };
         // Past the budget the scope stays unproven and the search is reviewed.
@@ -85,24 +95,7 @@ impl TrackedFiles {
         if self.spent > MAX_TOTAL_BYTES {
             return Tracked::Unproven;
         }
-        let Ok(bytes) = std::fs::read(path) else {
-            return Tracked::Unproven;
-        };
-        let text = String::from_utf8_lossy(&bytes);
-        // A Kubernetes `Secret` holds base64 values the detector does not
-        // flag, so a manifest that declares one is never a fixture, whether
-        // a tool names it or a recursive search walks into it.
-        // A JSON Web Key holds its private parts in one-letter members the
-        // detector does not read either, so a document carrying one is held
-        // the same way, whatever its name or format.
-        if names::secret_object(&text) || names::private_jwk(&text) {
-            return Tracked::SecretManifest;
-        }
-        if clean(&text, &rendered) {
-            Tracked::Clean
-        } else {
-            Tracked::Unproven
-        }
+        verdicts::scan(path, &rendered)
     }
 
     /// Whether `path` is a PNG image the repository tracks, outside every
@@ -133,7 +126,7 @@ impl TrackedFiles {
             return false;
         };
         self.image_spent += length;
-        let Ok(bytes) = std::fs::read(path) else {
+        let Ok(bytes) = crate::pretool::regular_file::read_regular(path) else {
             return false;
         };
         // A file that grew after its length was checked is not the file the
@@ -145,10 +138,10 @@ impl TrackedFiles {
         !image_declares_secret(&text) && clean(&text, &rendered)
     }
 
-    /// Whether `path` is a regular file the nearest repository tracks outside
-    /// every credential store, whatever its size or content.
-    pub(super) fn committed(&mut self, path: &Path) -> bool {
-        self.tracked(path, u64::MAX).is_some()
+    /// Whether the nearest repository tracks regular file `path` outside every
+    /// store, and outside program folders unless its bytes are `read` after.
+    pub(super) fn committed(&mut self, path: &Path, read: bool) -> bool {
+        self.tracked(path, u64::MAX).is_some() && (read || !stores::in_program_folder(path))
     }
 
     /// The length of `path` and its name in the repository index, when it is
@@ -170,18 +163,8 @@ impl TrackedFiles {
         // `api-tokens/` name a store and keep the review.
         // A repository kept inside a store, such as a dotfiles checkout under
         // `.config`, is a store too.
-        let store_part = |directory: &Path| {
-            directory.components().any(|part| {
-                part.as_os_str().to_str().is_none_or(|part| {
-                    STORE_DIRECTORIES.contains(&part.to_ascii_lowercase().as_str())
-                })
-            })
-        };
-        let in_store = relative.parent().is_some_and(|parent| {
-            store_part(parent) || guard_secure_fs::credential_directory_path(parent)
-        });
-        if in_store
-            || store_part(repository)
+        if stores::file_in_store(repository, relative)
+            || stores::store_part(repository)
             || guard_secure_fs::credential_directory_path(repository)
         {
             return None;
@@ -277,16 +260,14 @@ fn clean(text: &str, rendered: &[u8]) -> bool {
 
 /// Whether the readable text of an image declares a Kubernetes `Secret`,
 /// as a manifest in a text chunk would, read as written and with its escapes
-/// decoded. `secret_object` would also reject any backslash, and compressed
-/// pixels hold plenty of those, so an escape counts only when decoding it
-/// spells a `Secret` kind.
+/// decoded.
 fn image_declares_secret(text: &str) -> bool {
     names::declares_secret_object(text) || names::declares_secret_object(&unescaped(text))
 }
 
 /// `text` with the backslash escapes of YAML, JSON and TOML strings decoded:
-/// `\xHH`, `\uHHHH`, `\UHHHHHHHH`, octal digits, a folded line break, and a
-/// backslash before any other character dropped. Decoding more than one
+/// `\xHH`, `\uHHHH`, `\UHHHHHHHH`, octal digits, a line-ending backslash with
+/// every blank after it, and a backslash before any other character dropped. Decoding more than one
 /// format would is the safe direction here: it can only reveal a kind.
 fn unescaped(text: &str) -> String {
     let mut decoded = String::with_capacity(text.len());
@@ -318,10 +299,12 @@ fn unescaped(text: &str) -> String {
                     .and_then(char::from_u32)
                     .map(|character| (character, digits))
             }
-            '\n' | '\r' => {
-                rest = rest
-                    .trim_start_matches(['\r', '\n'])
-                    .trim_start_matches([' ', '\t']);
+            ' ' | '\t' | '\n' | '\r'
+                if rest
+                    .trim_start_matches([' ', '\t'])
+                    .starts_with(['\n', '\r']) =>
+            {
+                rest = rest.trim_start_matches([' ', '\t', '\r', '\n']);
                 continue;
             }
             _ => None,
@@ -422,12 +405,25 @@ fn png_chunk(bytes: &[u8]) -> Option<(&[u8; 4], &[u8], &[u8])> {
 }
 
 /// The index of the repository at `directory`, or a linked worktree's own.
-fn read_index(directory: &Path) -> Option<HashSet<Vec<u8>>> {
+pub(in crate::pretool) fn read_index(directory: &Path) -> Option<HashSet<Vec<u8>>> {
+    parse_index(&read_index_bytes(directory)?)
+}
+
+/// The bytes of the index [`read_index`] reads.
+fn read_index_bytes(directory: &Path) -> Option<Vec<u8>> {
     let dot_git = directory.join(".git");
     let git_dir = if std::fs::symlink_metadata(&dot_git).ok()?.is_dir() {
         dot_git
     } else {
-        let text = std::fs::read_to_string(&dot_git).ok()?;
+        let mut text = String::new();
+        super::regular_file::open_regular(&dot_git)
+            .ok()?
+            .take(MAX_DOT_GIT_BYTES + 1)
+            .read_to_string(&mut text)
+            .ok()?;
+        if text.len() as u64 > MAX_DOT_GIT_BYTES {
+            return None;
+        }
         let target = text.lines().next()?.strip_prefix("gitdir:")?.trim();
         let target = Path::new(target);
         if target.is_absolute() {
@@ -441,7 +437,14 @@ fn read_index(directory: &Path) -> Option<HashSet<Vec<u8>>> {
     if !metadata.is_file() || metadata.len() > MAX_INDEX_BYTES {
         return None;
     }
-    parse_index(&std::fs::read(index).ok()?)
+    // The type was checked above, but the entry can change before the open.
+    let mut bytes = Vec::new();
+    super::regular_file::open_regular(&index)
+        .ok()?
+        .take(MAX_INDEX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() as u64 <= MAX_INDEX_BYTES).then_some(bytes)
 }
 
 fn be32(bytes: &[u8], at: usize) -> Option<u32> {
@@ -450,48 +453,7 @@ fn be32(bytes: &[u8], at: usize) -> Option<u32> {
 
 /// Entry paths of a version 2, 3 or 4 index. Anything else is unproven.
 fn parse_index(bytes: &[u8]) -> Option<HashSet<Vec<u8>>> {
-    if bytes.get(..4)? != b"DIRC" {
-        return None;
-    }
-    let version = be32(bytes, 4)?;
-    let count = be32(bytes, 8)? as usize;
-    if !(2..=4).contains(&version) || count > bytes.len() {
-        return None;
-    }
-    let mut names = HashSet::with_capacity(count);
-    let mut at = 12_usize;
-    let mut previous: Vec<u8> = Vec::new();
-    for _ in 0..count {
-        let flags = u16::from_be_bytes(bytes.get(at + 60..at + 62)?.try_into().ok()?);
-        let mut fixed = 62;
-        if version >= 3 && flags & 0x4000 != 0 {
-            fixed += 2;
-        }
-        let name_at = at + fixed;
-        if version == 4 {
-            let mut strip = 0_usize;
-            let mut cursor = name_at;
-            loop {
-                let byte = *bytes.get(cursor)?;
-                cursor += 1;
-                strip = (strip << 7) | usize::from(byte & 0x7f);
-                if byte & 0x80 == 0 {
-                    break;
-                }
-                strip = strip.checked_add(1)?;
-            }
-            let end = cursor + bytes.get(cursor..)?.iter().position(|byte| *byte == 0)?;
-            previous.truncate(previous.len().checked_sub(strip)?);
-            previous.extend_from_slice(&bytes[cursor..end]);
-            names.insert(previous.clone());
-            at = end + 1;
-        } else {
-            let end = name_at + bytes.get(name_at..)?.iter().position(|byte| *byte == 0)?;
-            names.insert(bytes[name_at..end].to_vec());
-            at += (fixed + (end - name_at) + 8) & !7;
-        }
-    }
-    Some(names)
+    blobs::parse_entries(bytes).map(|entries| entries.into_iter().map(|(name, _)| name).collect())
 }
 
 // The fixture commits a link, so it builds where links do.

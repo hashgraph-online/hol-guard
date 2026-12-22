@@ -25,6 +25,7 @@ from .plugin_release_evidence import (
 )
 from .plugin_release_registration import DEFAULT_ENDPOINT, register_plugin_release_evidence
 from .plugin_release_sbom import build_plugin_release_sbom
+from .plugin_release_sbom_admission import NativeReleaseSbomAdmissionError
 
 
 def _env(name: str, default: str = "") -> str:
@@ -50,9 +51,9 @@ def _optional_int_env(name: str) -> int | None:
     return int(value) if value.isdigit() else None
 
 
-def _scanner_score_evidence() -> tuple[int | None, Mapping[str, Mapping[str, object]] | None]:
+def _scanner_score_evidence() -> tuple[int | None, Mapping[str, object] | None]:
     weighted_score = _optional_int_env("WEIGHTED_SCORE")
-    dimensions: Mapping[str, Mapping[str, object]] | None = None
+    dimensions: Mapping[str, object] | None = None
     scanner_path = _env("SCANNER_JSON_PATH")
     if not scanner_path:
         return weighted_score, dimensions
@@ -74,12 +75,14 @@ def _scanner_score_evidence() -> tuple[int | None, Mapping[str, Mapping[str, obj
     ):
         weighted_score = candidate_weighted_score
     score_dimensions = decision.get("scoreDimensions")
+    if score_dimensions is not None and not isinstance(score_dimensions, Mapping):
+        raise ValueError("scanner scoreDimensions must be an object when supplied")
     if isinstance(score_dimensions, Mapping):
-        candidate_dimensions: dict[str, Mapping[str, object]] = {}
+        candidate_dimensions: dict[str, object] = {}
         for key, value in score_dimensions.items():
-            if isinstance(key, str) and isinstance(value, Mapping):
+            if isinstance(key, str):
                 candidate_dimensions[key] = value
-        dimensions = candidate_dimensions or None
+        dimensions = candidate_dimensions
     return weighted_score, dimensions
 
 
@@ -344,7 +347,11 @@ def main(argv: list[str] | None = None) -> int:
     if len(args) != 1 or args[0] not in _STEPS:
         print(f"usage: plugin_release_runner {{{','.join(_STEPS)}}}", file=sys.stderr)
         return 2
-    return _STEPS[args[0]]()
+    try:
+        return _STEPS[args[0]]()
+    except NativeReleaseSbomAdmissionError as error:
+        print(f"Could not build release SBOM: {error}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

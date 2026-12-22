@@ -8,6 +8,16 @@ use super::{background_pipeline, literal_redirects_only, unquoted_literal};
 use crate::pretool::PathContext;
 use crate::CanonicalCommandV1;
 
+#[path = "native_command_unmodeled_inline_sources.rs"]
+pub(super) mod inline_sources;
+#[path = "native_command_unmodeled_listed_script.rs"]
+pub(super) mod listed_script;
+#[path = "native_command_unmodeled_quoted_operand.rs"]
+mod quoted_operand;
+#[cfg(test)]
+use inline_sources::changes_directory;
+pub(super) use inline_sources::{listed_inline_sources, past_reserved_words};
+
 /// Whether the only part of the command the parser could not read is a
 /// redirect into a literal path, so the launch it carries is the one the same
 /// text without that redirect runs.
@@ -88,6 +98,49 @@ fn launch_models_exactly(text: &str, context: PathContext<'_>) -> bool {
         && crate::pretool::models_exactly(&bare, context)
 }
 
+/// The words the output redirects of `text` write to, apart from
+/// `/dev/null`. `None` when the scan cannot pick one out.
+fn written_files(text: &str) -> Option<Vec<&str>> {
+    let words = split_unquoted(text, char::is_whitespace)?;
+    let words: Vec<&str> = words.into_iter().filter(|word| !word.is_empty()).collect();
+    let mut targets = Vec::new();
+    for (index, rest) in words.iter().enumerate().flat_map(|(index, word)| {
+        redirects_in(word)
+            .into_iter()
+            .map(move |rest| (index, rest))
+    }) {
+        let rest = rest.trim_start_matches('|');
+        // `>&2` copies a stream, `>&run.js` writes the file.
+        let rest = match rest.strip_prefix('&') {
+            Some(stream) if stream.starts_with(|c: char| c == '-' || c.is_ascii_digit()) => {
+                continue;
+            }
+            Some(file) => file,
+            None => rest,
+        };
+        let target = match rest {
+            "" => match words.get(index + 1) {
+                Some(next) => *next,
+                None => return None,
+            },
+            rest => rest,
+        };
+        // `>run.js&&node run.js` ends the target at the operator, and a
+        // process substitution such as `> >(sh)` writes to a command.
+        if target.starts_with(['>', '(']) {
+            return None;
+        }
+        let target = target.split([';', '&', '|', ')']).next().unwrap_or(target);
+        if target.is_empty() || target.contains('(') {
+            return None;
+        }
+        if target != "/dev/null" {
+            targets.push(target);
+        }
+    }
+    Some(targets)
+}
+
 /// Whether a redirect in `text` writes a file that `bare`, the same text
 /// without its redirects, could name. Words compare by their last path
 /// component with every quote and escape removed, so `./run.js`,
@@ -100,7 +153,7 @@ fn launch_models_exactly(text: &str, context: PathContext<'_>) -> bool {
 /// outside single quotes, counts as naming it, as does a target the scan
 /// cannot pick out.
 fn writes_a_named_file(text: &str, bare: &str) -> bool {
-    let Some(words) = split_unquoted(text, char::is_whitespace) else {
+    let Some(targets) = written_files(text) else {
         return true;
     };
     let Some(spelled) = split_unquoted(bare, |character| {
@@ -108,37 +161,6 @@ fn writes_a_named_file(text: &str, bare: &str) -> bool {
     }) else {
         return true;
     };
-    let words: Vec<&str> = words.into_iter().filter(|word| !word.is_empty()).collect();
-    let mut targets = Vec::new();
-    for (index, rest) in words.iter().enumerate().flat_map(|(index, word)| {
-        redirects_in(word)
-            .into_iter()
-            .map(move |rest| (index, rest))
-    }) {
-        let rest = rest.trim_start_matches('|');
-        if rest.starts_with('&') {
-            continue;
-        }
-        let target = match rest {
-            "" => match words.get(index + 1) {
-                Some(next) => *next,
-                None => return true,
-            },
-            rest => rest,
-        };
-        // `>run.js&&node run.js` ends the target at the operator, and a
-        // process substitution such as `> >(sh)` writes to a command.
-        if target.starts_with(['>', '(']) {
-            return true;
-        }
-        let target = target.split([';', '&', '|', ')']).next().unwrap_or(target);
-        if target.is_empty() || target.contains('(') {
-            return true;
-        }
-        if target != "/dev/null" {
-            targets.push(target);
-        }
-    }
     if targets.is_empty() {
         return false;
     }
@@ -171,12 +193,19 @@ fn writes_a_named_file(text: &str, bare: &str) -> bool {
     {
         return true;
     }
-    let names: Vec<String> = spelled.iter().map(|word| file_name(word)).collect();
+    // Only a word an interpreter could load names the written file: reading
+    // the output back, or passing it to a script as data, runs nothing new.
+    let loadable = loadable::loadable_words(bare).unwrap_or_else(|| spelled.clone());
+    let names: Vec<String> = loadable
+        .iter()
+        .filter(|word| !word.is_empty())
+        .map(|word| file_name(word))
+        .collect();
     let dotted = names.iter().any(|name| matches!(name.as_str(), "." | ".."));
     targets.iter().any(|target| {
         let target = unquoted_word(target);
         let written = target.rsplit('/').next().unwrap_or(&target);
-        if inert_output(written) {
+        if loadable::inert_output(written) {
             return names.iter().any(|name| name == written);
         }
         dotted
@@ -187,20 +216,8 @@ fn writes_a_named_file(text: &str, bare: &str) -> bool {
                     names
                         .iter()
                         .filter(|name| !name.is_empty())
-                        .any(|name| name == part || stem(name) == stem(part))
+                        .any(|name| name == part || loadable::stem(name) == loadable::stem(part))
                 })
-    })
-}
-
-/// Whether the written file is plain output, such as a log, that no
-/// interpreter resolves as a module when it is named without its extension.
-fn inert_output(name: &str) -> bool {
-    name.rsplit_once('.').is_some_and(|(stem, extension)| {
-        !stem.is_empty()
-            && matches!(
-                extension,
-                "log" | "txt" | "out" | "err" | "csv" | "tsv" | "md"
-            )
     })
 }
 
@@ -209,14 +226,6 @@ fn unquoted_word(word: &str) -> String {
     word.chars()
         .filter(|character| !matches!(character, '\'' | '"' | '\\'))
         .collect()
-}
-
-/// A file name before its first `.`, or the whole name when that is empty.
-fn stem(name: &str) -> &str {
-    match name.split('.').next() {
-        Some(stem) if !stem.is_empty() => stem,
-        _ => name,
-    }
 }
 
 /// The text after each redirect operator in one word, up to the next one: a
@@ -319,51 +328,10 @@ fn could_expand(word: &str) -> bool {
     found.any || found.number
 }
 
-/// The inline program of every interpreter launch in a list or a loop, read
-/// as each launch is read standing alone, or `None` when one of them is not
-/// an inline program this scan reads.
-///
-/// `for f in a b; do [ -f "$f" ] && node -e '...' "$f"; done` runs the program
-/// spelled between the quotes once per name. On its own, `node -e '...' "$f"`
-/// is read and routed, but inside the loop the launch had no segments, so it
-/// looked like an interpreter running a file nobody read and blocked outright.
-/// A launch that names a script file, carries an environment of its own or
-/// hands its program to a shell is still refused. So is any text that changes
-/// directory or sources a file, since either moves where the program's
-/// imports resolve from.
-pub(super) fn listed_inline_sources(
-    shell: &str,
-    sources_files: bool,
-    context: PathContext<'_>,
-) -> Option<Vec<String>> {
-    let commands: Vec<&str> = split_unquoted(shell, |character| {
-        matches!(
-            character,
-            ';' | '&' | '|' | '(' | ')' | '{' | '}' | '\n' | '`'
-        )
-    })?
-    .into_iter()
-    .filter_map(past_reserved_words)
-    .collect();
-    if sources_files || commands.iter().any(|command| changes_directory(command)) {
-        return None;
-    }
-    let mut sources = Vec::new();
-    for launch in commands {
-        if !prefix::interpreter_launch_reads_a_file(launch, false) {
-            continue;
-        }
-        let request = serde_json::from_value(serde_json::json!({ "command": launch })).ok()?;
-        let model = crate::parse_command(&request).ok()?;
-        sources.extend(crate::pretool::sole_program_sources(&model, context)?);
-    }
-    (!sources.is_empty()).then_some(sources)
-}
-
 /// The text between the characters `split` picks out that stand outside
 /// quotes, so an inline program such as `'console.log(a); b()'` stays whole.
 /// `None` when a quote is left open.
-fn split_unquoted(shell: &str, split: impl Fn(char) -> bool) -> Option<Vec<&str>> {
+pub(super) fn split_unquoted(shell: &str, split: impl Fn(char) -> bool) -> Option<Vec<&str>> {
     let (mut pieces, mut start) = (Vec::new(), 0);
     let (mut single, mut double, mut escaped) = (false, false, false);
     for (index, character) in shell.char_indices() {
@@ -384,65 +352,6 @@ fn split_unquoted(shell: &str, split: impl Fn(char) -> bool) -> Option<Vec<&str>
     }
     pieces.push(&shell[start..]);
     (!single && !double && !escaped).then_some(pieces)
-}
-
-/// The command a list or loop piece runs, past the reserved words that only
-/// say when it runs.
-fn past_reserved_words(piece: &str) -> Option<&str> {
-    let mut rest = piece.trim_start();
-    loop {
-        let (word, tail) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-        if !matches!(
-            word,
-            "do" | "then" | "else" | "if" | "elif" | "while" | "until" | "!"
-        ) {
-            break;
-        }
-        rest = tail.trim_start();
-    }
-    let rest = rest.trim_end();
-    (!rest.is_empty()).then_some(rest)
-}
-
-/// Whether the command, past the variables it sets and the shell prefixes
-/// that run the word after them (`builtin cd`, `command cd`, `time cd`), is
-/// one that moves the shell to another directory, a word that hands its
-/// arguments back to the shell, or a word that could expand to either.
-fn changes_directory(command: &str) -> bool {
-    let Some(words) = split_unquoted(command, char::is_whitespace) else {
-        return true;
-    };
-    let mut prefixed = false;
-    words
-        .into_iter()
-        .filter(|word| !word.is_empty())
-        .find(|word| {
-            if sets_a_variable(word) {
-                return false;
-            }
-            if matches!(*word, "builtin" | "command" | "time" | "nohup" | "exec") {
-                prefixed = true;
-                return false;
-            }
-            !(prefixed && word.starts_with('-'))
-        })
-        .is_some_and(|word| {
-            matches!(
-                word.trim_matches(['\'', '"']),
-                "cd" | "pushd" | "popd" | "eval" | "source" | "."
-            ) || word.contains(['$', '\\', '\'', '"'])
-        })
-}
-
-fn sets_a_variable(word: &str) -> bool {
-    word.split_once('=').is_some_and(|(name, _)| {
-        name.chars()
-            .next()
-            .is_some_and(|first| !first.is_ascii_digit())
-            && name
-                .chars()
-                .all(|character| character.is_ascii_alphanumeric() || character == '_')
-    })
 }
 
 /// Whether every `$` in the text opens a parameter, inside double quotes,
@@ -527,7 +436,9 @@ fn path_parameter_end(chars: &[char], start: usize) -> Option<usize> {
 pub(super) fn binds_a_shell_variable(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, value)| {
         name.chars().any(|character| character.is_ascii_lowercase())
-            && crate::pretool::generic::chain_literals::ordinary_name(name)
+            && crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(
+                name,
+            )
             && (!value.contains('$') || parameters_only_root_paths(value))
     })
 }
@@ -548,10 +459,14 @@ pub(super) fn binds_a_shell_variable(word: &str) -> bool {
 /// the loop reached review.
 pub(super) fn binds_a_scratch_name(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, value)| {
-        crate::pretool::generic::chain_literals::ordinary_name(name) && !value.contains(['$', '`'])
+        crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(name)
+            && !value.contains(['$', '`'])
     })
 }
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_compound_tests.rs"]
 mod tests;
+
+#[path = "native_command_unmodeled_loadable.rs"]
+mod loadable;

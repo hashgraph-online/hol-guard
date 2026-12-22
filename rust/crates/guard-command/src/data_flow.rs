@@ -93,7 +93,7 @@ fn strip_shell_quotes(value: &str) -> String {
 }
 
 /// `_split_top_level_commands` (:255-277). Indices are char offsets.
-fn split_top_level_commands(command: &str) -> Vec<String> {
+pub(crate) fn split_top_level_commands(command: &str) -> Vec<String> {
     let chars: Vec<char> = command.chars().collect();
     let n = chars.len();
     let mut parts: Vec<String> = Vec::new();

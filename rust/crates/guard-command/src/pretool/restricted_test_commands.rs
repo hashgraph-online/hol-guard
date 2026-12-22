@@ -13,6 +13,9 @@ mod tests;
 #[cfg(test)]
 #[path = "restricted_test_commands_tsx_tests.rs"]
 mod tsx_tests;
+#[cfg(test)]
+#[path = "restricted_test_commands_unbuffered_tests.rs"]
+mod unbuffered_tests;
 
 use crate::contained_argv::{
     ava_contained_call, borp_contained_call, contained_runner_call, cucumber_contained_call,
@@ -51,7 +54,9 @@ fn python_runtime_name(name: &str) -> bool {
     })
 }
 
-/// Strip capability-reducing isolation flags; anything else ends the prefix.
+/// Strip capability-reducing isolation flags, and `-u`, which only stops
+/// Python buffering its own output; anything else ends the prefix. The sink
+/// reads the same flags (`crate::contained_argv::python_runtime_args`).
 fn python_after_isolation_flags(arguments: &[String]) -> Option<&[String]> {
     let mut rest = arguments;
     let mut flags = 0_u8;
@@ -60,6 +65,7 @@ fn python_after_isolation_flags(arguments: &[String]) -> Option<&[String]> {
             "-I" => 1,
             "-S" => 2,
             "-IS" | "-SI" => 3,
+            "-u" => 4,
             _ => break,
         };
         if flags & bits != 0 {
@@ -604,7 +610,11 @@ pub(super) fn readonly_test_reason(
         // inside the same credential-filtering, read-only Vitest boundary.
         return Some("native_vitest_readonly_containment_required");
     }
-    let arguments = if matches!(super::executable_basename(executable), "node" | "nodejs") {
+    // Windows hands over the resolved image, `node.exe` for `node` and
+    // `bun.exe` for `bun`; read those two by their program name.
+    let program = crate::program_basename(executable);
+    let runtime = matches!(program, "node" | "nodejs" | "bun");
+    let arguments = if matches!(program, "node" | "nodejs") {
         match arguments {
             [flag, rest @ ..] if flag.starts_with("--max-old-space-size=") => {
                 let value = flag.strip_prefix("--max-old-space-size=")?;
@@ -621,11 +631,9 @@ pub(super) fn readonly_test_reason(
     } else {
         arguments
     };
-    // Windows hands over the resolved image, `bun.exe` for `bun`.
-    let bun = crate::program_basename(executable) == "bun";
     match (
-        if bun {
-            "bun"
+        if runtime {
+            program
         } else {
             super::executable_basename(executable)
         },

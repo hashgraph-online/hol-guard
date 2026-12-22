@@ -26,6 +26,9 @@ pub(super) fn command_without_patterns(model: &CanonicalCommandV1) -> Option<Str
                 .or_else(|| super::git_message_text::segment_without_messages(segment))
                 .or_else(|| super::filter_pattern_text::segment_without_patterns(segment))
                 .or_else(|| super::name_pattern_text::segment_without_patterns(model, index))
+                .or_else(|| super::literal_text_args::segment_without_text(model, index))
+                .or_else(|| super::sqlite_reads::segment_without_query_literals(segment))
+                .or_else(|| super::guard_catalog_names::segment_without_catalog_names(segment))
             {
                 Some(text) => {
                     masked = true;
@@ -42,7 +45,11 @@ pub(super) fn command_without_patterns(model: &CanonicalCommandV1) -> Option<Str
 /// patterns are set aside, reading `text` without heredoc data bodies and
 /// without the words that name tracked documents.
 pub(super) fn command_sensitive(model: &CanonicalCommandV1, text: &str, cwd: Option<&str>) -> bool {
+    // A file redirect keeps the parser from modelling the command, so its
+    // printed text is set aside on the command with the redirect projected
+    // out, and the projected-out target still meets the screen.
     let rest = command_without_patterns(model)
+        .or_else(|| super::literal_text_args::redirected_command_rest(text))
         .map(|rest| names::screened(model, rest, names::command_words(model), cwd));
     super::git_search_text::sensitive_beyond_patterns(
         &names::command_screen_text(model, text, cwd),
@@ -93,8 +100,52 @@ mod tests {
             "git grep -n foo -- .env",
             "git log -p -- ~/.aws/credentials | rg -n token",
             "printenv | grep -i token",
+            "printf '%s\\n' 'note' >> .env",
+            "echo 'note' > ~/.ssh/authorized_keys",
+            "echo \"$API_SECRET\" >> scan-log.txt",
         ] {
             assert!(sensitive(command), "{command} lost a signal to the mask");
+        }
+    }
+
+    #[test]
+    fn sqlite_comparison_values_are_data_but_paths_and_column_names_still_count() {
+        for command in [
+            r#"sqlite3 -readonly catalog.db "select count(*) from rows where label like '%secret%';""#,
+            r#"sqlite3 catalog.db "select * from rows where label = 'secret\$'""#,
+            r#"sqlite3 -json catalog.db "select * from rows where label = 'owner''s password'"; echo done"#,
+        ] {
+            assert!(!sensitive(command), "{command}");
+        }
+        for command in [
+            r#"sqlite3 -readonly private_key.db "select 'secret'""#,
+            r#"sqlite3 -readonly catalog.db "select password from rows where label = 'secret'""#,
+            r#"sqlite3 catalog.db "select * from 'passwords' where label like '%secret%'""#,
+            r#"sqlite3 catalog.db "select * from rows join 'passwords' using (id)""#,
+            r#"sqlite3 catalog.db "select rows.'password' from rows""#,
+            r#"sqlite3 catalog.db "select payload -> 'password' from rows""#,
+            r#"sqlite3 catalog.db "select payload->>'secret' from rows where label = 'item'""#,
+            r#"sqlite3 catalog.db "select * from like 'password'""#,
+            r#"sqlite3 catalog.db "select 'secret'; update rows set value = 'sample'""#,
+            r#"sqlite3 catalog.db "select '$PASSWORD'""#,
+            r#"sqlite3 catalog.db "select * from rows where label = 'secret$VALUE'""#,
+            r#"sqlite3 catalog.db "select * from rows where label = 'secret\\$VALUE'""#,
+            r#"sqlite3 catalog.db "select * from rows where label = '"$((API_SECRET))"'""#,
+        ] {
+            assert!(sensitive(command), "{command}");
+        }
+    }
+
+    /// A file redirect keeps the parser from modelling the command. Printed
+    /// text is still set aside on the projected command, while the target
+    /// meets the screen.
+    #[test]
+    fn printed_text_written_to_a_file_is_set_aside() {
+        for command in [
+            "printf '%s\\n' 'update the secret-scan ignore list' >> scan-log.txt",
+            "echo 'rotate the token cache' > notes/todo.txt",
+        ] {
+            assert!(!sensitive(command), "{command} still reads as sensitive");
         }
     }
 }

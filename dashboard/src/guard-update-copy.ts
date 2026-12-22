@@ -126,6 +126,9 @@ export function updateHelpCopy(
     }
     return "Automatic update already ran but this install is still behind the latest release.";
   }
+  if (status?.update_attempt_message) {
+    return status.update_attempt_message;
+  }
   if (status?.update_available) {
     if (embeddedInDesktop) {
       return "Updates run through the HOL Guard app. Use Check for Updates in the HOL Guard menu-bar icon, and the app installs this version with its own progress screen.";

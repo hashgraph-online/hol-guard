@@ -396,3 +396,14 @@ def test_health_is_silent_before_the_adapter_is_started(tmp_path, monkeypatch):
     _root, omp = _sdk(tmp_path)
     monkeypatch.setenv("PATH", str(_fake_bun(tmp_path, "exit 0\n")) + os.pathsep + os.environ["PATH"])
     assert NativeLunaRoute(omp=str(omp)).health() is None
+
+
+def test_mistral_devstral_is_a_native_backend_at_the_default_effort_only(tmp_path, monkeypatch):
+    backend = luna_route.parse_backend("mistral/devstral-latest")
+    assert backend == ("mistral", "devstral-latest")
+    with pytest.raises(ValueError):
+        luna_route.parse_backend("mistral/mistral-large-latest")
+    _root, omp = _sdk(tmp_path)
+    monkeypatch.setenv("PATH", str(_fake_bun(tmp_path, "exit 0\n")) + os.pathsep + os.environ["PATH"])
+    with pytest.raises(ValueError):
+        NativeLunaRoute(omp=str(omp), effort="high", backend=backend)

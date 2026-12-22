@@ -47,17 +47,19 @@ pub(super) fn contained(
         // carry the receipt; the projected text is then asked about on its
         // own and run as that call.
         if !contained_receipt(receipt) {
-            return Err(Failure::unauthorized());
+            return Err(Failure::unauthorized_at("wrapper_no_receipt"));
         }
         let asked = with_text(payload, &projected);
         let receipt = authority
             .authorize(&asked)
-            .ok_or_else(Failure::unauthorized)?;
+            .ok_or_else(|| Failure::unauthorized_at("wrapper_projected_authorize"))?;
         return contained(&asked, workspace, authority, &receipt, signals);
     }
     match peel(payload, workspace, &authority.arguments.home) {
         Peel::Wrapped(peeled) => wrapped(payload, workspace, authority, receipt, peeled, signals),
-        Peel::Refused if !receipt_matches(receipt) => Err(Failure::unauthorized()),
+        Peel::Refused if !receipt_matches(receipt) => {
+            Err(Failure::unauthorized_at("wrapper_refused_unmatched"))
+        }
         Peel::Bare | Peel::Refused => plain(payload, workspace, authority, receipt, signals),
     }
 }
@@ -115,7 +117,7 @@ fn plain(
         return readonly::run(payload, workspace, authority, route, signals);
     }
     if !receipt_matches(receipt) {
-        return Err(Failure::unauthorized());
+        return Err(Failure::unauthorized_at("plain_receipt_mismatch"));
     }
     let root = sibling_root(payload, &authority.workspace, &authority.arguments.home);
     let root = root.unwrap_or_else(|| workspace.to_path_buf());
@@ -131,37 +133,30 @@ fn wrapped(
     signals: &process::Signals,
 ) -> Outcome<i32> {
     if !contained_receipt(receipt) {
-        return Err(Failure::unauthorized());
+        return Err(Failure::unauthorized_at("peeled_no_receipt"));
     }
     let home = authority.arguments.home.to_str();
     let (root, at_root) = home
         .and_then(|home| rooted(&peeled.directory, workspace, home))
-        .ok_or_else(Failure::unauthorized)?;
+        .ok_or_else(|| Failure::unauthorized_at("peeled_authorize"))?;
     if !at_root {
         // The workspace sandbox starts only at its root, where the resident
         // classified the whole text, so the `cd` runs inside it as issued.
         if receipt_matches(receipt) {
             return run_workspace_contained(payload, &root, authority, receipt, signals);
         }
-        return Err(Failure::unauthorized());
+        return Err(Failure::unauthorized_at("cd_receipt_mismatch"));
     }
     let asked = with_core(payload, &peeled.core, &path_text(&peeled.directory)?);
     bounded(peeled.output.as_ref(), signals, || {
         let receipt = authority
             .authorize(&asked)
-            .ok_or_else(Failure::unauthorized)?;
+            .ok_or_else(|| Failure::unauthorized_at("cd_authorize"))?;
         contained(&asked, &root, authority, &receipt, signals)
     })
 }
 
-/// Whether `receipt` sends the call to any contained profile.
-pub(super) fn contained_receipt(receipt: &Map<String, Value>) -> bool {
-    let text = |name: &str| receipt.get(name).and_then(Value::as_str);
-    text("decision") == Some("deny")
-        && text("policy_action") == Some("sandbox-required")
-        && text("required_execution_profile").is_some()
-        && receipt.get("observe_mode") != Some(&Value::Bool(true))
-}
+pub(super) use guard_command::contained_expectation::contained_receipt;
 
 /// The root a peeled `directory` runs from, and whether it is that root as
 /// spelled: the workspace when the directory lies in it, else the root of
@@ -205,17 +200,20 @@ fn bounded(
     // A scratch log is opened first, as the shell opens it, and takes the
     // output the core prints in place of the terminal.
     let log = match output.and_then(|output| output.file.as_deref()) {
-        Some(path) => Some(output::open_log(path).ok_or_else(Failure::unauthorized)?),
+        Some(path) => Some(
+            output::open_log(path).ok_or_else(|| Failure::unauthorized_at("output_log_open"))?,
+        ),
         None => None,
     };
     let capture = output.is_some_and(|output| output.kind != "all") || log.is_some();
     let merge = output.is_some_and(|output| output.merge_stderr);
     // A core wrapped again is peeled only by Guard's own sink.
     if !signals.output.enter(merge, capture) {
-        return Err(Failure::unauthorized());
+        return Err(Failure::unauthorized_at("output_nested"));
     }
     let result = run();
     let (captured, cut) = signals.output.leave();
+    let result = deadline_reported(result, output, signals);
     let mut saved = true;
     let chain = match (output, log) {
         (_, Some(file)) => {
@@ -274,6 +272,32 @@ fn bounded(
     signals.output.out(format!("{label}\n").as_bytes());
     Ok(0)
 }
+
+/// A run stopped at its deadline ends as `timeout` ends it under the shell:
+/// with status 124, after which the report the agent wrote still runs, so a
+/// `|| echo <label>` fallback prints and the call succeeds. The deadline is
+/// the one the agent asked for or Guard's cap below it; nothing else the
+/// sink refuses ends this way.
+fn deadline_reported(
+    result: Outcome<i32>,
+    output: Option<&ContainedOutput>,
+    signals: &process::Signals,
+) -> Outcome<i32> {
+    let reported = output
+        .is_some_and(|output| output.status_label.is_some() || output.failure_label.is_some());
+    match result {
+        Err(failure) if reported && failure.reason == DEADLINE_REASON => {
+            signals
+                .output
+                .err(format!("{}: {}\n", failure.reason, failure.message).as_bytes());
+            Ok(failure.exit_code)
+        }
+        other => other,
+    }
+}
+
+/// The reason a run stopped at its deadline gives.
+const DEADLINE_REASON: &str = "pytest_restricted_timeout";
 
 /// What the echo's `$?` reads: after a chain, its last stage's status; after
 /// `head` or `tail`, theirs; otherwise the core's.

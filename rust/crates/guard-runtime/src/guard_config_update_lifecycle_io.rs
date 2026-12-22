@@ -16,9 +16,11 @@ pub(crate) enum LifecycleFile {
     CatalogCache,
     CatalogKey,
     CatalogFeed,
+    #[cfg(feature = "agent_network_mls")]
+    NetworkEpoch,
 }
 impl LifecycleFile {
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Record => "cigar-lifecycle.json",
             Self::InitialSelection => "cigar-initial-selection.json",
@@ -29,6 +31,8 @@ impl LifecycleFile {
             Self::CatalogCache => "cigar-catalog.json",
             Self::CatalogKey => "cigar-catalog.key",
             Self::CatalogFeed => "cigar-catalog-feed.json",
+            #[cfg(feature = "agent_network_mls")]
+            Self::NetworkEpoch => "network-opt-in.epoch",
         }
     }
     fn limit(self) -> usize {
@@ -42,6 +46,8 @@ impl LifecycleFile {
             Self::CatalogCache => 4 * 1024 * 1024,
             Self::CatalogKey => 32,
             Self::CatalogFeed => 4096,
+            #[cfg(feature = "agent_network_mls")]
+            Self::NetworkEpoch => 32,
         }
     }
 }

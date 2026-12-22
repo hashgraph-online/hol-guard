@@ -34,18 +34,24 @@ async function readyV2(response: Response): Promise<boolean> {
 /**
  * Reads placements through v2, or through v1 when v2 has nothing ready. An opt-out answer from v2
  * is final: the device turned discovery off, and asking v1 would not change that.
+ *
+ * Only a read whose snapshot the page shows records its family. A read that only labels findings
+ * passes `recordFamily: false`, so it never sends a shown snapshot's renders to the other family.
  */
-export async function fetchDiscoveryPlacements(fetchApi: DiscoveryFetch = fetchExtensionDiscoveryApi): Promise<Response> {
+export async function fetchDiscoveryPlacements(
+  fetchApi: DiscoveryFetch = fetchExtensionDiscoveryApi,
+  { recordFamily = true }: { recordFamily?: boolean } = {},
+): Promise<Response> {
   try {
     const v2 = await fetchApi("/v1/discovery/extensions/v2/placements");
     if (v2.status === 403 || (await readyV2(v2))) {
-      lastFamily = "v2";
+      if (recordFamily) lastFamily = "v2";
       return v2;
     }
   } catch {
     // A daemon without the v2 family, or a failed v2 read, still serves v1.
   }
   const v1 = await fetchApi("/v1/discovery/extensions/placements");
-  lastFamily = "v1";
+  if (recordFamily) lastFamily = "v1";
   return v1;
 }

@@ -36,6 +36,8 @@ mod wake;
 #[path = "context_assistance_service_workspace.rs"]
 mod workspace;
 use lifecycle::configure;
+#[cfg(all(test, feature = "agent_network_mls"))]
+pub(crate) use workspace::network_workspace_result;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Check {
@@ -78,6 +80,10 @@ struct State {
     last_used: Instant,
     woke: Option<Instant>,
     started: Option<Instant>,
+    /// Workers in a row that stopped right after starting, and when the last
+    /// one did, so a crash is retried a bounded number of times.
+    crashes: u32,
+    crashed_at: Option<Instant>,
     maintenance_started: bool,
     stopping: bool,
     epoch: guard_context_assistance::ContextEpoch,
@@ -105,6 +111,8 @@ impl Default for State {
             last_used: Instant::now(),
             woke: None,
             started: None,
+            crashes: 0,
+            crashed_at: None,
             maintenance_started: false,
             stopping: false,
             epoch: Default::default(),
@@ -277,6 +285,7 @@ impl Service {
             });
             state.error = None;
             // Both checks may publish a new worker; its crash window starts now.
+            wake::clear_settled_streak(&mut state);
             state.started = Some(Instant::now());
             (
                 generation,

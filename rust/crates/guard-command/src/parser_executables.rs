@@ -107,6 +107,7 @@ pub(super) fn is_nested_command_executor(executable: &str, arguments: &[String])
         && !is_contained_compile_check_arguments(arguments)
         && !crate::read_only_fanout::find_exec_modeled(arguments, None)
         && find_exec_sed(arguments).is_none()
+        && crate::find_regenerated_removal(arguments).is_none()
         && arguments
             .iter()
             .any(|argument| matches!(argument.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir"))
@@ -230,7 +231,7 @@ pub(crate) fn find_exec_sed(arguments: &[String]) -> Option<&[String]> {
 /// the edit. The wipe screen checks the walk's paths, not any extra paths
 /// named inside sed's argv. Keep the admitted spelling to options, one or
 /// more literal scripts, and the substituted `{}` files only.
-fn sed_exec_only_found_files(child: &[String]) -> bool {
+pub(crate) fn sed_exec_only_found_files(child: &[String]) -> bool {
     let mut index = 1; // the sed/gsed executable
     let mut named_script = false;
     let mut positional_script = false;

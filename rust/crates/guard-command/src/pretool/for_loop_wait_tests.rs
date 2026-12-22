@@ -77,3 +77,11 @@ fn a_gated_loop_holding_an_inner_loop_keeps_its_review() {
         assert!(unroll_in_list(&command, None, false).is_some(), "{command}");
     }
 }
+
+/// A gated loop whose later pass changes shell state keeps its review, even
+/// when its first pass does not: the shell may skip the whole loop.
+#[test]
+fn a_gated_loop_with_a_later_pass_changing_state_keeps_its_review() {
+    let command = "for f in echo cd; do ${f:-x} safe; done";
+    assert_eq!(unroll_in_list(command, None, true), None, "{command}");
+}

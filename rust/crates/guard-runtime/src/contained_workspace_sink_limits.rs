@@ -16,6 +16,16 @@ const NODE_ADDRESS_SPACE_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 const FILE_SIZE_BYTES: u64 = 256 * 1024 * 1024;
 const OPEN_FILES: u64 = 256;
 
+pub(super) fn resources(ceiling: u64) -> guard_contained_process::ResourceLimits {
+    guard_contained_process::ResourceLimits {
+        cpu_seconds: CPU_SECONDS,
+        memory_bytes: ADDRESS_SPACE_BYTES,
+        file_bytes: FILE_SIZE_BYTES,
+        open_files: OPEN_FILES,
+        processes: ceiling,
+    }
+}
+
 /// Lower this process's limits for the sandboxed command, with `ceiling`
 /// processes and, when `node`, a Node run's memory bounds on Linux. `false`
 /// when the Node bounds could not be enforced.
@@ -52,9 +62,26 @@ fn lower(resource: Resource, requested: u64) {
 /// Lower `resource` to `requested`, and whether both limits now hold at or
 /// below it.
 fn enforce(resource: Resource, requested: u64) -> bool {
-    lower(resource, requested);
-    nix::sys::resource::getrlimit(resource)
-        .is_ok_and(|(soft, hard)| soft <= requested && hard <= requested)
+    enforce_with(
+        requested,
+        || nix::sys::resource::getrlimit(resource),
+        |soft, hard| nix::sys::resource::setrlimit(resource, soft, hard),
+    )
+}
+
+fn enforce_with(
+    requested: u64,
+    mut get: impl FnMut() -> nix::Result<(u64, u64)>,
+    set: impl FnOnce(u64, u64) -> nix::Result<()>,
+) -> bool {
+    let Ok((soft, hard)) = get() else {
+        return false;
+    };
+    let (soft, hard) = lowered(soft, hard, requested);
+    if set(soft, hard).is_err() {
+        return false;
+    }
+    get().is_ok_and(|(soft, hard)| soft <= requested && hard <= requested)
 }
 
 fn lowered(soft: u64, hard: u64, requested: u64) -> (u64, u64) {

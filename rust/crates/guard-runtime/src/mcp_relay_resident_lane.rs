@@ -30,6 +30,7 @@ use serde_json::{json, Value};
 
 use super::report::{self, CatalogReport, Progress};
 use super::{defer, RelayFacts, ResidentRelayAuthority};
+use crate::browser_relay_call_cover::Coverage;
 use crate::claude_hook_bridge_http::remaining;
 use crate::mcp_relay_lane::{kickable, Kick, LaneKick, RETRY_BUDGET, WARM_UP_BUDGET};
 use crate::mcp_relay_ready::MCP_RELAY_READY_SCHEMA;
@@ -50,6 +51,13 @@ impl ResidentRelayAuthority {
     /// Whether the first call waits for a lane that was not ready at startup.
     pub(crate) fn warming(mut self, warming: bool) -> Self {
         self.warming = warming;
+        self
+    }
+
+    /// The protocol relay runs in this process: allowed calls cover the driver's commands
+    /// (`browser_relay_cover.rs`, `browser_relay_call_cover.rs`).
+    pub(crate) fn covering(mut self, coverage: Coverage) -> Self {
+        self.page.cover_protocol_commands(coverage);
         self
     }
 
@@ -156,6 +164,17 @@ impl ResidentRelayAuthority {
         }
     }
 
+    /// Let a catalog report in flight land before a call is decided; a
+    /// recorded report is done.
+    pub(super) fn await_report(&mut self) {
+        let Some(report) = self.report.as_mut() else {
+            return;
+        };
+        if report.await_flight() == Progress::Recorded {
+            self.report = None;
+        }
+    }
+
     /// Whether a call deferred with `output` is decided again: the lane
     /// deferred it for a reason the daemon can clear, and either the daemon
     /// took the request to prepare the workspace, or it took one within the
@@ -164,10 +183,20 @@ impl ResidentRelayAuthority {
     /// closes for the tens of milliseconds the daemon takes to republish its
     /// policy snapshot and reopens without being asked; a hook defers to the
     /// daemon over that window, while the relay has nobody to defer to.
+    /// A store an approval re-signed ahead of the published generation is
+    /// waited on the same way, without asking the daemon, which republishes
+    /// it on its own.
     pub(super) fn rekick(&mut self, output: Option<&[u8]>, deadline: Instant) -> bool {
         let Some(code) = output.and_then(defer::defer_code) else {
             return false;
         };
+        if crate::mcp_relay_lane::republishing(&code) {
+            if remaining(deadline) < WARM_UP_POLL + super::MINIMUM_TIMEOUT {
+                return false;
+            }
+            std::thread::sleep(WARM_UP_POLL);
+            return true;
+        }
         let Some(kick) = self.kick.as_mut() else {
             return false;
         };

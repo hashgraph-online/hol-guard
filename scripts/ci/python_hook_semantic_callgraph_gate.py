@@ -125,10 +125,14 @@ def _load_modules(root: Path) -> dict[str, _Module]:
         path = root / relative
         if not path.is_file():
             continue
-        tree = ast.parse(_read(path), filename=str(path))
         name = _full_module_name(root, path)
-        modules[name] = _Module(name, path, tree, _functions(tree), _imports(name, tree))
+        modules[name] = _parse_module(name, path)
     return modules
+
+
+def _parse_module(name: str, path: Path) -> _Module:
+    tree = ast.parse(_read(path), filename=str(path))
+    return _Module(name, path, tree, _functions(tree), _imports(name, tree))
 
 
 def _is_semantic_module(value: str) -> bool:
@@ -209,25 +213,45 @@ def _root_node(
     return module.functions.get((class_name, function_name))
 
 
-def _reachable_functions(module: _Module, root: ast.AST) -> tuple[ast.AST, ...]:
-    by_name = {name: node for (_, name), node in module.functions.items()}
-    queue = [root]
+def _reachable_functions(
+    source_root: Path, modules: dict[str, _Module], entry_module: _Module, entry: ast.AST
+) -> tuple[tuple[_Module, ast.AST], ...]:
+    queue = [(entry_module, entry)]
     seen: set[int] = set()
-    result: list[ast.AST] = []
+    absent_modules: set[str] = set()
+    result: list[tuple[_Module, ast.AST]] = []
     while queue:
-        node = queue.pop()
+        module, node = queue.pop()
         marker = id(node)
         if marker in seen:
             continue
         seen.add(marker)
-        result.append(node)
+        result.append((module, node))
+        by_name = {name: function for (_, name), function in module.functions.items()}
         for child in ast.walk(node):
             if not isinstance(child, ast.Call):
                 continue
             owner, attribute = _call_target(child)
             candidate = attribute if attribute in by_name else owner
             if candidate in by_name:
-                queue.append(by_name[candidate])
+                queue.append((module, by_name[candidate]))
+            imported = module.imports.get(owner or "")
+            if not imported or not imported.startswith(f"{_SRC_PACKAGE}."):
+                continue
+            module_name, function_name = (
+                imported.rsplit(".", maxsplit=1) if attribute is None else (imported, attribute)
+            )
+            if module_name not in modules and module_name not in absent_modules:
+                path = source_root.joinpath("src", *module_name.split(".")).with_suffix(".py")
+                if path.is_file():
+                    modules[module_name] = _parse_module(module_name, path)
+                else:
+                    absent_modules.add(module_name)
+            imported_module = modules.get(module_name)
+            if imported_module is not None:
+                imported_function = imported_module.functions.get((None, function_name))
+                if imported_function is not None:
+                    queue.append((imported_module, imported_function))
     return tuple(result)
 
 
@@ -265,9 +289,9 @@ def _graph_failures(root: Path) -> list[str]:
         if node is None:
             failures.append(f"{relative}: missing hook entrypoint {class_name or 'module'}.{function_name}")
             continue
-        for reachable in _reachable_functions(module, node):
-            for failure in _semantic_references(reachable, module.name, module.imports):
-                failures.append(f"{relative}:{function_name}: {failure}")
+        for target, reachable in _reachable_functions(root, modules, module, node):
+            for failure in _semantic_references(reachable, target.name, target.imports):
+                failures.append(f"{relative}:{function_name}: {target.path.relative_to(root)}: {failure}")
     return list(dict.fromkeys(failures))
 
 

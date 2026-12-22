@@ -9,7 +9,6 @@ daemon answers an unmarked sink route in a workspace with the host outage.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,6 +18,7 @@ import pytest
 from codex_plugin_scanner.guard import contained_sink_command, native_hook_direct_route
 from codex_plugin_scanner.guard.hook_review import hook_worker_native
 from codex_plugin_scanner.guard.hook_review.hook_worker_native import HookWorkerNativeMixin
+from codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence import ReviewDelivery
 from codex_plugin_scanner.guard.native_hook_edge import (
     _decode_edge,
     review_raw_hook_native,
@@ -218,17 +218,10 @@ def test_only_a_cursor_envelope_offers_the_runtime_sink(
 @pytest.fixture(autouse=True)
 def _no_saved_command_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
     # The fixture daemon has no store; saved command blocks are tested elsewhere.
-    monkeypatch.setattr(hook_worker_native, "native_exact_command_block_response", lambda *_a, **_k: None)
     monkeypatch.setattr(
         hook_worker_native,
-        "native_hook_facts",
-        lambda *_a, **_k: SimpleNamespace(
-            event_name="PreToolUse",
-            command_only=True,
-            command="make build",
-            tool_name="Bash",
-            launch_target="make build",
-        ),
+        "native_allowed_exact_command_block_response",
+        lambda *_a, **_k: SimpleNamespace(response=None, failure_code=None),
     )
 
 
@@ -264,8 +257,7 @@ def _review(
     *,
     workspace: Path | None,
     harness: str = "claude-code",
-    capture_receipts: list[Mapping[str, object]] | None = None,
-    deferred_receipts: list[Mapping[str, object]] | None = None,
+    delivery: ReviewDelivery | None = None,
     defer_accepted_recording: bool = False,
     claim_saved_approval: bool = True,
 ) -> tuple[dict[str, object], bool]:
@@ -280,8 +272,7 @@ def _review(
         deadline=None,
         policy_snapshot={"mode": "enforce"},
         recording_only=False,
-        capture_receipts=capture_receipts,
-        deferred_receipts=deferred_receipts,
+        delivery=delivery,
         defer_accepted_recording=defer_accepted_recording,
         claim_saved_approval=claim_saved_approval,
     )
@@ -330,7 +321,7 @@ def test_a_direct_saved_allow_does_not_reenter_python_approval(tmp_path: Path, m
     assert fixture.captured == []
 
 
-def test_a_direct_receipt_reaches_capture_and_deferred_callers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_direct_receipt_reaches_deferred_callers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     edge = _edge(
         result={"decision": "review", "minimum_action": "review", "policy_action": "review"},
         harness_response={"policy_action": "allow", "permissionDecision": "allow"},
@@ -339,21 +330,18 @@ def test_a_direct_receipt_reaches_capture_and_deferred_callers(tmp_path: Path, m
     edge["harness"] = "codex"
     fixture = _SinkRouteFixture(edge=edge)
     monkeypatch.setattr(native_hook_direct_route, "native_hook_direct", lambda **_kwargs: edge)
-    capture: list[Mapping[str, object]] = []
-    deferred: list[Mapping[str, object]] = []
+    delivery = ReviewDelivery()
 
     _review(
         fixture,
         tmp_path,
         workspace=tmp_path,
         harness="codex",
-        capture_receipts=capture,
-        deferred_receipts=deferred,
+        delivery=delivery,
         defer_accepted_recording=True,
     )
 
-    assert capture == [edge["receipt"]]
-    assert deferred == [edge["receipt"]]
+    assert delivery.receipt == edge["receipt"]
 
 
 def test_a_direct_resident_defer_keeps_the_daemon_edge_fallback(
@@ -382,6 +370,30 @@ def test_unclaimed_saved_approval_uses_the_daemon_fallback(tmp_path: Path, monke
     _review(fixture, tmp_path, workspace=tmp_path, claim_saved_approval=False)
 
     assert [call["containment_sink"] for call in fixture.captured] == [True]
+
+
+@pytest.mark.parametrize("combined", [False, True], ids=["split", "final"])
+def test_containment_outage_frames_the_receipt_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, combined: bool):
+    from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence
+
+    class Writer:
+        supports_final_pre_tool_activity = combined
+
+    frames = []
+
+    def frame(kind, fields):
+        frames.append((kind, fields))
+        return True
+
+    fixture = _SinkRouteFixture(edge=_edge(), activity_writer=Writer())
+    monkeypatch.setattr(hook_worker_native_evidence, "frame_edge_facts", frame)
+    monkeypatch.setattr(hook_worker_native, "_record_unavailable_native", lambda *args, **kwargs: {})
+    _, native = _review(fixture, tmp_path, workspace=tmp_path)
+    assert not native
+    assert len(frames) == 1
+    kind, fields = frames[0]
+    assert kind == "pre" and fields["receipt"] == fixture.edge["receipt"]
+    assert fields["receipt_recorded"] is False and fields["activity"] is None
 
 
 def test_an_unmarked_sink_route_in_a_workspace_is_the_outage(tmp_path: Path) -> None:

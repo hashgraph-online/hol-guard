@@ -108,12 +108,26 @@ def _digest_material(request: Mapping[str, object]) -> dict[str, object]:
     """
 
     args = request.get("args")
-    if not isinstance(args, Mapping) or not any(name in args for name in _UNDIGESTED_ARGS):
+    if not isinstance(args, Mapping):
         return dict(request)
-    return {
-        **request,
-        "args": {name: value for name, value in args.items() if name not in _UNDIGESTED_ARGS},
-    }
+    cleaned_args = dict(args)
+    changed = False
+    for name in _UNDIGESTED_ARGS:
+        if name in cleaned_args:
+            cleaned_args.pop(name)
+            changed = True
+    nested = cleaned_args.get("args")
+    if request.get("method") == "hook_review_pause_effect" and isinstance(nested, Mapping):
+        cleaned_nested = dict(nested)
+        for name in _UNDIGESTED_ARGS:
+            if name in cleaned_nested:
+                cleaned_nested.pop(name)
+                changed = True
+        if cleaned_nested != nested:
+            cleaned_args["args"] = cleaned_nested
+    if not changed:
+        return dict(request)
+    return {**request, "args": cleaned_args}
 
 
 def native_guard_store_call(

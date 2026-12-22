@@ -3,9 +3,10 @@
 use std::time::Instant;
 
 use super::{containment, CLIENT_RETRY_DELAY};
+use crate::managed_resident::EVIDENCE_SUBMISSION_UNCERTAIN;
 
 /// Wait for an authenticated response, not for a child that has already exited.
-/// Errors still pass through the caller's identity-bound generation cleanup.
+/// The caller finishes the request and decides whether to clean up the child.
 pub(super) fn wait_for_response(
     child: &mut containment::SpawnedManaged,
     deadline: Instant,
@@ -16,19 +17,45 @@ pub(super) fn wait_for_response(
     })
 }
 
-/// Finish the caller's spawn attempt. Successful replies need no cleanup;
-/// failed replies keep their original error only when cleanup proves containment.
-pub(super) fn finish_request(
+/// Preserve a writer that may have accepted evidence before losing its reply.
+/// Other failed requests retain their error after successful cleanup.
+pub(super) fn finish_request<T>(
     request_result: Result<Vec<u8>, String>,
-    cleanup: impl FnOnce() -> Result<(), String>,
+    preserve_evidence_owner: bool,
+    child: T,
+    keep: impl FnOnce(T),
+    cleanup: impl FnOnce(T) -> Result<(), String>,
 ) -> Result<Vec<u8>, String> {
+    if preserve_evidence_owner
+        && (request_result.is_ok()
+            || matches!(&request_result, Err(error) if error == EVIDENCE_SUBMISSION_UNCERTAIN))
+    {
+        keep(child);
+        return request_result;
+    }
     match request_result {
         Ok(response) => Ok(response),
         Err(error) => {
-            cleanup()?;
+            cleanup(child)?;
             Err(error)
         }
     }
+}
+
+pub(super) fn reap_writer(child: containment::SpawnedManaged) {
+    #[cfg(unix)]
+    let _ = wait_for_writer_exit(child);
+    #[cfg(not(unix))]
+    drop(child);
+}
+
+#[cfg(unix)]
+fn wait_for_writer_exit(
+    mut child: containment::SpawnedManaged,
+) -> std::io::Result<std::thread::JoinHandle<bool>> {
+    std::thread::Builder::new()
+        .name("native-evidence-reaper".to_owned())
+        .spawn(move || child.wait().is_ok_and(|status| status.success()))
 }
 
 /// Poll authenticated discovery and owned-child liveness within the same deadline.
@@ -203,20 +230,29 @@ mod tests {
         let invalid_scope = root.join("not-a-directory");
         std::fs::write(&invalid_scope, b"invalid scope").unwrap();
         for scope in [&root, &invalid_scope] {
-            let mut child = std::process::Command::new("/bin/false").spawn().unwrap();
+            let mut child = std::process::Command::new("/bin/sh")
+                .args(["-c", "exit 1"])
+                .spawn()
+                .unwrap();
             // Synchronize the fixture, avoiding a scheduler-dependent exit race.
             assert!(!child.wait().unwrap().success());
             let request_result = wait_for_response(&mut child, deadline(), || Ok(None));
-            let result = finish_request(request_result, || {
-                containment::abort_spawned_managed(
-                    &mut child,
-                    scope,
-                    &"0".repeat(64),
-                    1,
-                    &[0; crate::AUTH_TOKEN_BYTES],
-                    deadline(),
-                )
-            });
+            let result = finish_request(
+                request_result,
+                false,
+                &mut child,
+                |_| unreachable!(),
+                |child| {
+                    containment::abort_spawned_managed(
+                        child,
+                        scope,
+                        &"0".repeat(64),
+                        1,
+                        &[0; crate::AUTH_TOKEN_BYTES],
+                        deadline(),
+                    )
+                },
+            );
             assert_eq!(
                 result,
                 Err("native_resident_spawn_containment_failed".to_owned())
@@ -232,7 +268,10 @@ mod tests {
         let mut cleanups = 0;
         let result = finish_request(
             Err("native_resident_managed_exit_failed".to_owned()),
-            || {
+            true,
+            (),
+            |_| panic!("failed startup must clean up the resident"),
+            |_| {
                 cleanups += 1;
                 Ok(())
             },
@@ -244,9 +283,55 @@ mod tests {
     /// A valid response must not tear down the resident that supplied it.
     #[test]
     fn caller_returns_success_without_cleanup() {
-        let result = finish_request(Ok(b"authenticated response".to_vec()), || {
-            panic!("successful requests must not clean up the resident")
-        });
+        let mut retained = false;
+        let result = finish_request(
+            Ok(b"authenticated response".to_vec()),
+            true,
+            (),
+            |_| retained = true,
+            |_| panic!("successful requests must not clean up the resident"),
+        );
         assert_eq!(result.unwrap(), b"authenticated response");
+        assert!(retained);
+    }
+
+    #[test]
+    fn cold_writer_keeps_running_after_accepting_evidence_without_a_reply() {
+        let mut submissions = 0;
+        let request_result = wait_with(
+            deadline(),
+            || {
+                submissions += 1;
+                Err(EVIDENCE_SUBMISSION_UNCERTAIN.to_owned())
+            },
+            || panic!("uncertain delivery must end startup polling"),
+        );
+        let mut retained = false;
+        let result = finish_request(
+            request_result,
+            true,
+            (),
+            |_| retained = true,
+            |_| panic!("the newly started writer must stay alive to drain its queue"),
+        );
+        assert_eq!(result.unwrap_err(), EVIDENCE_SUBMISSION_UNCERTAIN);
+        assert_eq!(submissions, 1);
+        assert!(retained);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writer_reaper_waits_for_the_child_to_exit_on_its_own() {
+        use std::process::{Command, Stdio};
+
+        let mut child = Command::new("/bin/cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let input = child.stdin.take().unwrap();
+        let reaper = wait_for_writer_exit(child).unwrap();
+        drop(input);
+        assert!(reaper.join().unwrap());
     }
 }

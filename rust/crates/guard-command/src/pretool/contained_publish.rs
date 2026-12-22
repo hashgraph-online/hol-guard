@@ -138,7 +138,7 @@ fn publish(
     result
 }
 
-fn allowed(result: &PreToolResultV1) -> bool {
+pub(super) fn allowed(result: &PreToolResultV1) -> bool {
     result.minimum_action == "allow"
         && result.decision == "allow"
         && result.policy_action == "allow"
@@ -146,7 +146,7 @@ fn allowed(result: &PreToolResultV1) -> bool {
 
 /// The receipt binds the whole chain's extension evidence, so it must be
 /// fully characterised: loaded, evaluated and free of uncertain matches.
-fn clean_evidence(result: &PreToolResultV1) -> bool {
+pub(super) fn clean_evidence(result: &PreToolResultV1) -> bool {
     result
         .command_extensions
         .as_ref()

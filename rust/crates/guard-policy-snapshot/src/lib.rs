@@ -26,8 +26,9 @@ mod canonical;
 mod crypto;
 mod direct_lane;
 pub use direct_lane::{
-    DirectLaneBindingV1, DirectLaneEnvironmentV1, DirectLaneInputV1,
-    DirectLanePolicyIntegrityStateV1, DirectLaneSecretV1, DirectLaneStatV1, DIRECT_LANE_MAX_INPUTS,
+    direct_lane_path_valid, DirectLaneBindingV1, DirectLaneEnvironmentV1, DirectLaneInputV1,
+    DirectLanePolicyIntegrityStateV1, DirectLaneSecretV1, DirectLaneStatV1,
+    WindowsWorkspaceReadinessLease, WorkspaceReadinessLease, DIRECT_LANE_MAX_INPUTS,
     DIRECT_LANE_MAX_PATH_BYTES, DIRECT_LANE_MAX_WORKSPACES,
 };
 #[path = "policy_snapshot_validation.rs"]
@@ -212,6 +213,10 @@ pub struct PolicySnapshotAckV1 {
     /// whose in-memory policy was updated, rather than only to the policy
     /// generation shared by successive residents.
     pub resident_generation: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_readiness_publication: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub windows_evidence_publication: Option<String>,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -345,6 +350,7 @@ pub fn normalized_harness_selector(value: &str) -> Option<String> {
         "oh-my-pi" => "omp",
         "zai" | "z-code" | "zai-zcode" => "zcode",
         "devin-cli" | "cognition-devin" => "devin",
+        "qoder-cli" | "qodercli" => "qoder",
         _ => normalized.as_str(),
     };
     Some(canonical.to_owned())

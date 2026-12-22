@@ -22,6 +22,12 @@ Run it locally without an account. Use the CLI and local dashboard to manage pro
 
 <!-- hol-sponsors:start -->
 ### Sponsors
+#### Platinum sponsors
+
+<p align="center">
+<a href="https://www.godaddy.com/"><img src="https://raw.githubusercontent.com/hashgraph-online/hol-guard/6d144296a3731812ffbd9ba210abaf00b6e2de39/assets/godaddy-sponsor-platinum.svg" alt="GoDaddy" width="240" height="96" /></a>
+</p>
+
 #### Gold sponsors
 
 <p align="center">
@@ -78,6 +84,7 @@ For manual setup, see the [installation guide](docs/guard/get-started.md). Annot
 | **Package installs** | Evaluates supported package-manager operations against supply-chain intelligence before installation. |
 | **Plugins, skills, and agent configuration** | Inventories local artifacts and reviews new or changed tools before launch. |
 | **MCP servers and tools** | Inspects server configuration and reviews tool calls through supported hooks and managed proxies. |
+| **Browser actions** | Reviews browser MCP tool calls by action, site, and browser profile. A routine task costs at most one card per site; cookies, scripts, file transfers, and password or payment fields are reviewed every time. Optional site-reputation providers can only make Guard more careful. Browser calls that reach a harness hook without the browser relay are reviewed as ordinary MCP tool calls. |
 | **Prompts and tool results** | Screens supported events for prompt injection and sensitive content. |
 | **Approvals and evidence** | Routes decisions to native prompts or the approval center, and records local receipts for review. |
 
@@ -85,7 +92,7 @@ Guard connects through native agent hooks, managed MCP proxies, and launch integ
 
 ## Supported AI Agents
 
-Codex, Claude Code, GitHub Copilot CLI, Cursor, Cline, Gemini CLI, Grok, Hermes, Kimi Code, Pi, oh-my-pi, OpenClaw, OpenCode, Antigravity, ZCode, and Devin. [Paseo](docs/guard/paseo.md) is supported through these native provider integrations, with per-provider coverage.
+Codex, Claude Code, GitHub Copilot CLI, Cursor, Cline, Gemini CLI, Grok, Hermes, Kimi Code, Pi, oh-my-pi, OpenClaw, OpenCode, Antigravity, ZCode, Devin, and Qoder. [Paseo](docs/guard/paseo.md) is supported through these native provider integrations, with per-provider coverage.
 
 For example, to set up Codex explicitly:
 
@@ -165,7 +172,7 @@ plugin-scanner verify .
 | `submit` | A submission artifact for one plugin package. |
 | `doctor` | Component diagnostics and troubleshooting bundles. |
 
-The scanner detects Codex, Claude Code, DeepSeek Harness, Gemini CLI, Kimi Code, and OpenCode package formats. Use `plugin-scanner --list-ecosystems` to list them or `--ecosystem` to select one. At a Codex marketplace root, it discovers local plugin entries automatically.
+The scanner detects portable Agent Plugins, host-specific packages, standalone MCP declarations, and Agent Skills. Use `plugin-scanner --list-ecosystems` to list supported formats or `--ecosystem` to select one. At a Codex marketplace root, it discovers local plugin entries automatically.
 
 Checks cover manifests, secrets, MCP transport and command configuration, approval defaults, skills, dependency lockfiles, and GitHub Actions permissions. Optional Cisco integrations add skill and MCP analysis. Reports support text, JSON, Markdown, and SARIF.
 
@@ -176,7 +183,7 @@ plugin-scanner scan . --format sarif --output plugin-scanner.sarif
 plugin-scanner scan . --fail-on-severity high
 ```
 
-Quality grades use the checks applicable to each package. Trust scoring has separate provenance and weights; see the [skill](docs/trust/skill-trust-local.md), [MCP](docs/trust/mcp-trust-draft.md), and [plugin](docs/trust/plugin-trust-draft.md) scoring references.
+Quality grades use the checks applicable to each package. See [how to read the scanner's security score](docs/trust/scanner-score-methodology.md) and the separate [skill](docs/trust/skill-trust-local.md), [MCP](docs/trust/mcp-trust-draft.md), and [plugin](docs/trust/plugin-trust-draft.md) trust scores.
 
 <a id="ci-and-automation"></a>
 
@@ -197,7 +204,11 @@ Runtimes: `claude-code`, `codex`, `gemini-cli`, `cursor`, `vscode`, `opencode`, 
 
 ### GitHub Actions
 
-Add the scanner to a plugin repository:
+Run `plugin-scanner init-ci` from the repository root and commit `.github/workflows/plugin-scanner.yml`.
+Use `plugin-scanner init-ci --stdout` to preview the read-only workflow. It reports findings in the
+job summary for pull requests and manual runs.
+
+This example checks pushes and pull requests. It fails on high or critical findings. Use `min_score` for a score threshold.
 
 ```yaml
 name: Plugin security
@@ -211,14 +222,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-      - uses: hashgraph-online/ai-plugin-scanner-action@fdb49f9d85321a2ced2933301b395dd3c1ce9c8f # v1.2.631
+        with:
+          persist-credentials: false
+      - uses: hashgraph-online/ai-plugin-scanner-action@5dcda50129c310b1c3c6865e57c1904e45d5cd14 # v1.2.827
         with:
           plugin_dir: "."
-          min_score: 80
           fail_on_severity: high
+          pr_comment: "off"
 ```
 
-See the [action documentation](https://github.com/hashgraph-online/ai-plugin-scanner-action) for SARIF uploads, submission workflows, and machine-readable outputs. The action source is maintained in [`action/`](action/).
+See the [action documentation](https://github.com/hashgraph-online/ai-plugin-scanner-action) for pull request comments, SARIF uploads, submission workflows, and machine-readable outputs. The action source is maintained in [`action/`](action/).
 
 <a id="install-the-package-you-need"></a>
 <a id="resolver-safe-cisco-extra"></a>
@@ -244,12 +257,15 @@ The published `cisco` extra provides skill scanning; the separate `cisco-mcp` gr
 
 | Ecosystem | Detection surfaces |
 | :--- | :--- |
+| Agent Plugins | Root `plugin.json` that declares an [Agent Plugins schema](https://agent-plugins.org/specification), `skills/`, `mcp.json`, and `assets/` |
 | Codex | `.codex-plugin/plugin.json`, `marketplace.json`, `.agents/plugins/marketplace.json` |
 | Claude Code | `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` |
 | DeepSeek Harness | `package.json` with `dsh.bundle`, declared patches, and Cordis `apply(ctx)` exports, or `dsh.bundle.mode` set to `"patch"` for patch-only bundles |
 | Gemini CLI | `gemini-extension.json`, `commands/**/*.toml` |
 | Kimi Code | `kimi.plugin.json`, `.kimi-plugin/plugin.json`, declared skills, agents, commands, prompts, and MCP servers |
 | OpenCode | `opencode.json`, `opencode.jsonc`, `.opencode/commands`, `.opencode/plugins` |
+
+The scanner uses HOL Guard's native Plugin Kit to check Agent Plugins 1.0 conformance. When the validator is unavailable, the report records the coverage gap and runs the other applicable static checks. Package conformance is reported separately from security findings.
 
 Use `--ecosystem auto` to detect supported packages in a repository, or select an ecosystem explicitly:
 
@@ -308,6 +324,11 @@ plugin-scanner doctor ./my-plugin --component mcp --bundle dist/doctor.zip
 
 For a repository marketplace, `scan`, `lint`, `verify`, and `doctor` can target the root. `submit` targets one plugin package.
 
+Submission artifacts include verification outcomes and redacted receipts. Use `plugin-scanner verify` locally for the full diagnostics.
+
+Use the [universal scan result schema](docs/guard/schemas/universal-scan-result.v1.schema.json) to validate the
+`universal` object in `plugin-scanner scan --format json` output.
+
 ## Codex Spec Alignment
 
 The scanner recognizes Codex plugin manifests, interface metadata, declared assets, and marketplace packages:
@@ -315,7 +336,12 @@ The scanner recognizes Codex plugin manifests, interface metadata, declared asse
 - Local manifest paths use `./` prefixes; `lint --fix` preserves or adds them.
 - `.agents/plugins/marketplace.json` is the preferred marketplace location, with root `marketplace.json` supported for compatibility.
 - Interface validation checks declared links and assets without requiring an undocumented `type` field.
-- `verify --online` checks HTTP remote reachability. Stdio server execution is skipped for manual review.
+- `verify --online` checks HTTP remote reachability and advertised OAuth metadata with credential-free requests.
+  The report summarizes HTTPS endpoints, supported bearer methods, and published scope counts.
+  On HTTP 429, verification reports the rate limit and any valid `Retry-After` delay. It stops probing that origin for the rest of the run.
+  See [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
+- `verify` skips stdio execution by default. Opt in with `--behavior` or [verify one MCP skill](docs/trust/mcp-skill-verification.md).
+- Filesystem MCP maintainers can [check that a test write persisted](docs/trust/mcp-write-verification.md) in a separate, opt-in Python test.
 
 See the [Codex plugin documentation](https://developers.openai.com/codex/plugins) and [Model Context Protocol specification](https://modelcontextprotocol.io) for upstream formats.
 
@@ -381,7 +407,7 @@ Yes. Local protection, CLI commands, approvals, and receipts work without signin
 
 ### Which AI agents does HOL Guard support?
 
-Guard includes adapters for Codex, Claude Code, GitHub Copilot CLI, Cursor, Cline, Gemini CLI, Grok, Hermes, Kimi Code, Pi, oh-my-pi, OpenClaw, OpenCode, Antigravity, ZCode, and Devin. [Paseo](docs/guard/paseo.md) is supported through these native provider integrations, with per-provider coverage. The [support matrix](docs/guard/harness-support.md) explains which events and enforcement paths each adapter supports.
+Guard includes adapters for Codex, Claude Code, GitHub Copilot CLI, Cursor, Cline, Gemini CLI, Grok, Hermes, Kimi Code, Pi, oh-my-pi, OpenClaw, OpenCode, Antigravity, ZCode, Devin, and Qoder. [Paseo](docs/guard/paseo.md) is supported through these native provider integrations, with per-provider coverage. The [support matrix](docs/guard/harness-support.md) explains which events and enforcement paths each adapter supports.
 
 ### What is the difference between HOL Guard and Plugin Scanner?
 
@@ -404,6 +430,8 @@ For enrollment or stale native authority errors, see [extension-control recovery
 | [Get started](docs/guard/get-started.md) | Installation, manual setup, package protection, and common commands. |
 | [Agent support](docs/guard/harness-support.md) | Integration coverage and approval behavior. |
 | [Architecture](docs/guard/architecture.md) | Runtime components and decision flow. |
+| [Browser protection](docs/guard/browser-protection.md) | Browser reviews, site grants, the Browser area, and how to report a prompt. |
+| [Provider integrations](docs/guard/provider-integrations.md) | Site-reputation providers: settings, signals, effect levels, and failure modes. |
 | [Policy specification](spec/guard-policy/v1alpha1/README.md) | GuardPolicy document format. |
 | [Policy recipes](docs/guard/policy-recipes.md) | Configuration examples for common workflows. |
 | [Extensions](docs/guard/extensions/README.md) | Built-in command rules and contribution guidance. |

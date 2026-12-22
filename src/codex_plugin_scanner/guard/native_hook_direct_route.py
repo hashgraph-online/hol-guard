@@ -4,12 +4,31 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 
 from .native_hook_direct import native_hook_direct
+from .native_post_tool_evidence import PostToolEvidenceAttempt
 
 if TYPE_CHECKING:
     from .hook_review.hook_worker_native import _HookWorkerNativeHost
+
+    class _HookEdgeOptions(TypedDict, total=False):
+        post_tool_evidence: PostToolEvidenceAttempt
+
+
+class _WorkerEvidence(TypedDict):
+    edge: str
+    receipt: list[str]
+    claimed: list[list[list[str]]]
+    settled_activity: bool
+
+
+def worker_evidence(event: str) -> _WorkerEvidence:
+    """Use the same packaged route for the request, response and deferred claim."""
+    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
+
+    rows = EVIDENCE_DELIVERY["worker"]
+    return rows.get(event, rows["*"])
 
 
 def native_or_daemon_edge(
@@ -26,11 +45,12 @@ def native_or_daemon_edge(
     policy_snapshot: Mapping[str, object] | None,
     recording_only: bool,
     defer_accepted_recording: bool,
-    probe: tuple[object, str] | None,
     claim_saved_approval: bool,
+    post_tool_evidence: PostToolEvidenceAttempt | None = None,
 ) -> tuple[dict[str, object] | None, bool]:
     """Return a direct Rust edge, or the established daemon edge fallback."""
 
+    options: _HookEdgeOptions = {"post_tool_evidence": post_tool_evidence} if post_tool_evidence is not None else {}
     direct_edge = (
         native_hook_direct(
             harness=harness,
@@ -39,12 +59,17 @@ def native_or_daemon_edge(
             workspace=workspace,
             home_dir=home_dir,
             deadline=deadline,
+            via_daemon=getattr(worker, "daemon_origin", False) is True,
+            **options,
         )
         if claim_saved_approval
         else None
     )
     if direct_edge is not None and direct_edge.get("outcome") != "defer":
         return direct_edge, True
+    defer_accepted_recording = defer_accepted_recording or (
+        post_tool_evidence is not None and post_tool_evidence.uncertain
+    )
     edge = worker._review_raw_hook_native(
         payload=payload,
         harness=harness,
@@ -52,24 +77,26 @@ def native_or_daemon_edge(
         guard_home=guard_home,
         home_dir=home_dir,
         cwd=workspace,
-        source_ref_external_allowed=default_harness.strip().lower().replace("_", "-") in {"pi", "omp"},
+        source_route_harness=default_harness,
         observe_mode=recording_only,
         deadline=deadline,
         policy_snapshot=policy_snapshot,
-        **({"request_id": probe[1]} if probe is not None else {}),
         local_cli_rules=True,
         observe_local_cli=True,
         record_receipt=(
             not defer_accepted_recording
             and callable(getattr(worker.activity_writer, "submit_native_decision_receipt", None))
         ),
-        record_activity=(
-            not defer_accepted_recording
-            and callable(getattr(worker.activity_writer, "submit_post_tool_activity", None))
-        ),
+        # Forward only the deferral intent. Rust owns event eligibility and
+        # records only an answer the resident rendered and a writer accepted.
+        record_activity=not defer_accepted_recording,
+        # This is a capability request for every settled PreToolUse. Rust owns
+        # the decision to record only an answer it rendered and a writer took.
+        record_pre_tool_activity=worker_evidence(event_name)["settled_activity"] and not defer_accepted_recording,
         containment_sink=True,
+        **options,
     )
     return edge, False
 
 
-__all__ = ["native_or_daemon_edge"]
+__all__ = ["native_or_daemon_edge", "worker_evidence"]

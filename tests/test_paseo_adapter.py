@@ -18,9 +18,9 @@ from codex_plugin_scanner.guard.inventory_contract import (
     inventory_snapshot_from_detection,
     serialize_inventory_snapshot,
 )
-from codex_plugin_scanner.guard.managed_install_proof import bind_managed_install_proof, verify_managed_install_proof
 from codex_plugin_scanner.guard.store import GuardStore
 from tests import harness_ops_support as harness_support
+from tests.managed_install_proof_support import bind_managed_install_proof, verify_managed_install_proof
 from tests.paseo_test_support import (
     PASEO_NATIVE_HARNESSES,
     paseo_config_path,

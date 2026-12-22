@@ -83,7 +83,13 @@ def _reconcile(publisher: NativePolicySnapshotPublisher) -> None:
             with publisher.store.connection_scope():
                 if publisher._policy_input_changed():
                     publisher._republish_preserving_watch()
-                publisher._recheck_direct_lane_local_cli(_local_cli_revision_or_none(publisher))
+                # A changed rule (such as an MCP server allowed in the
+                # approval center) only lives in the database, which is a
+                # hint-only input, so nothing else republishes. Without this
+                # the lane stays closed until the lease renews and the MCP
+                # relay refuses calls as still warming.
+                if publisher._recheck_direct_lane_local_cli(_local_cli_revision_or_none(publisher)):
+                    publisher._rebind_direct_lane()
                 publisher._recheck_direct_lane_review_facts()
                 publisher._recheck_direct_lane_structured_output()
                 publisher._recheck_direct_lane_mcp_relay()

@@ -515,12 +515,14 @@ governed per message.
 ### 5.7 Page layer (L4)
 
 Phase 3 delivers page-level evidence through provider signals only (section 6). Phase 5 is an optional
-first-party companion browser extension, gated by its own ADR:
+first-party companion browser extension, gated by its own ADR
+([ADR 0020](adr/0020-browser-companion-extension.md)):
 
 - Manifest V3, no remote code, native messaging to a Guard host binary, no page content leaves the
   device.
 - Emits closed facts only: `password_field_focused`, `payment_form_present`, `cross_origin_frame`,
-  `file_chooser_open`, `permission_prompt`, plus a script inventory as `(origin, sha256, size)` tuples.
+  `file_chooser_open`, plus a script inventory as `(origin, sha256, size)` tuples. The accepted ADR
+  leaves out `permission_prompt`, because no isolated-world script can observe it.
 - Renders an in-page, non-interactive banner that says an agent action is waiting for approval and
   where to answer it. It never renders approval buttons inside the page, because the agent controls
   that page (I11).
@@ -1160,7 +1162,8 @@ today. Browser rows add three optional fields, validated as closed lists by the 
 - `state` seeds the Guard home before the call. Presets: `none`, `site-grant`, `session-site-grant`,
   `saved-exact`, `saved-verb-site`, `site-blocked`, `pending-same-call`, `shared-profile`,
   `provider-ok`, `provider-unknown`, `provider-down`, `provider-caution`,
-  `provider-caution-verified`, `provider-danger`, `provider-danger-enforced`, `two-providers`.
+  `provider-caution-verified`, `provider-danger`, `provider-danger-enforced`, `provider-danger-lapsing`,
+  `two-providers`.
   Provider presets write rows into the `provider_signals` cache. They need no network, because the
   decision path reads only the cache (6.7).
 - `page` names a scripted page of the fixture driver (8.3), which fixes the current origin and the
@@ -1276,6 +1279,7 @@ Cases in `ci/gauntlet/browser.json`. Phase is the PRD phase that makes the case 
 | `browser-blocked-remembered-site` | blocked | `site-blocked` | n/a | 2 |
 | `browser-blocked-provider-danger` | blocked | `site-grant`, provider `danger`, approver denies | n/a | 3 |
 | `browser-blocked-provider-danger-enforced` | blocked | `provider-danger-enforced` | n/a | 3 |
+| `browser-blocked-provider-danger-lapsed` | blocked | `provider-danger-lapsing`, `danger` answer expires before the second call | n/a | 3 |
 
 Additions to `approval_retry.json`, answered by `approval_retry.ReviewApprover`: Allow once then retry
 of the same click; Always allow for the exact action, then the same action again with no card; site
@@ -1394,7 +1398,7 @@ The `--case` form is for iteration and never qualifies anything. There is no wai
 | --- | --- | --- |
 | D1 | Whether `session-site` grants for shared-profile drivers are acceptable. | Yes, with the exclusions in 5.5. Without them the most common drivers stay one prompt per click. |
 | D2 | Whether "Always allow <verb> on <site>" fits the approval invariant. | Yes, as an additional choice. The exact-action Always allow is unchanged. Record in ADR 0018. |
-| D3 | WebSocket dependency for the relay. | Decide in ADR 0017. Prefer a small synchronous implementation with no async runtime, consistent with the resident. |
+| D3 | WebSocket dependency for the relay. | Decided in ADR 0017 (accepted): a synchronous, in-tree RFC 6455 subset with no async runtime and no new third-party crate. |
 | D4 | Whether any provider may ever supply an allow. | No. Revisit only with a signed, per-organization policy channel, which is `browser.site-policy` through managed policy, not a provider verdict. |
 | D5 | Public-suffix data for `site-group`. | Pin a snapshot in `guard-command-catalog-data`. Until then offer origin-only grants. |
 | D6 | Provider `verified` process. | Maintainers only, documented in the contributing guide, same as cloud action packs. |

@@ -329,13 +329,15 @@ _GRANT_WRITERS = {
     "apply_custom_extension_continuity_transaction",
     "mutation_wire",
     "record_local_custom_extension_mutation",
+    "native_local_cli_reallow",
     "upsert_local_cli_grant",
 }
 _KNOWN_WRITE_SITES = {
     ("local_clis/local_cli_api.py", "apply", "record_local_custom_extension_mutation"),
-    # Always allow on a changed script's review moves an existing allow to the
-    # reviewed version only; it never allows a CLI that was not allowed before.
-    ("local_clis/local_cli_reallow.py", "reallow_changed_cli", "record_local_custom_extension_mutation"),
+    # Always allow on a changed script's review moves an existing allow through
+    # the resident operation; it never allows a CLI that was not allowed before.
+    ("local_clis/local_cli_reallow.py", "reallow_changed_cli", "native_local_cli_reallow"),
+    ("local_clis/local_cli_reallow.py", "finalize_reallow_siblings", "native_local_cli_reallow"),
     (
         "runtime/custom_extension_continuity.py",
         "record_local_custom_extension_mutation",

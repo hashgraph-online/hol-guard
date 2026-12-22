@@ -1,7 +1,7 @@
 //! The request environment the adapters this kind owns may read.
 
 /// Every variable a request's `env` may carry.
-pub(crate) const ENV_NAMES: [&str; 66] = [
+pub(crate) const ENV_NAMES: [&str; 67] = [
     "PATH",
     "PATHEXT",
     "NoDefaultCurrentDirectoryInExePath",
@@ -37,6 +37,7 @@ pub(crate) const ENV_NAMES: [&str; 66] = [
     // with (`isolated_hook_environment`); nothing else reads them.
     "HOME",
     "USERPROFILE",
+    "USERNAME",
     "LANG",
     // The locale a harness CLI probe runs with (`_PROBE_ENV_KEYS`).
     "LC_ALL",
@@ -54,8 +55,7 @@ pub(crate) const ENV_NAMES: [&str; 66] = [
     "HOL_GUARD_RUNTIME_DIR",
     "HOL_GUARD_DESKTOP",
     "HOL_GUARD_DESKTOP_HOOK_PROXY",
-    // The import path a managed MCP proxy launcher keeps
-    // (`merge_guard_launcher_env`).
+    // The import path managed harness shims and MCP proxy launchers keep.
     "PYTHONPATH",
     // The presence-only markers a harness runtime injects into the commands
     // it runs (`harness_attribution`).
@@ -78,7 +78,7 @@ pub(crate) const ENV_NAMES: [&str; 66] = [
 ];
 
 /// Prefixes of the variables that redirect Paseo's native runtimes.
-pub(crate) const ENV_PREFIXES: [&str; 15] = [
+pub(crate) const ENV_PREFIXES: [&str; 16] = [
     "CLAUDE_CONFIG_DIR",
     "CLAUDE_CODE_DISABLE_HOOKS",
     "CLAUDE_CODE_SIMPLE",
@@ -93,6 +93,7 @@ pub(crate) const ENV_PREFIXES: [&str; 15] = [
     "PI_PROFILE",
     "OMP_AGENT_DIR",
     "OMP_PROFILE",
+    "QODER_CONFIG_DIR",
     // The locale a Cline install's canary runs with.
     "LC_",
 ];

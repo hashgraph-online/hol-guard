@@ -52,11 +52,14 @@ pub(crate) fn desktop_opens_requests(guard_home: &Path) -> bool {
 pub(crate) fn approval_request_id(approval_url: &str) -> Option<&str> {
     let without_fragment = approval_url.split('#').next()?;
     let (_, id) = without_fragment.rsplit_once("/requests/")?;
-    let shaped = id.len() == REQUEST_ID_HEX
+    valid_request_id(id).then_some(id)
+}
+
+pub(crate) fn valid_request_id(id: &str) -> bool {
+    id.len() == REQUEST_ID_HEX
         && id
             .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
-    shaped.then_some(id)
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 /// `hol-guard-desktop://requests/<id>` for a request link.

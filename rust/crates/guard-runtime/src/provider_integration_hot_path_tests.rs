@@ -11,21 +11,6 @@
 //!   `MAX_PROVIDER_DECIDE_P95_MS`, which `scripts/native_slo_contract.py` mirrors.
 
 use std::path::{Path, PathBuf};
-use std::time::Instant;
-
-use guard_contracts::{
-    ProviderCapabilityV1 as Cap, ProviderConnectionStateV1 as State, ProviderInventoryV1,
-    ProviderSignalStateV1, ProviderSignalV1, ProviderSubjectKindV1, ProviderSubjectV1,
-    ProviderVerdictV1 as Verdict, PROVIDER_SIGNAL_V1_VERSION,
-};
-use guard_provider_integrations::noise::{BaselineDecision, NoiseLedger};
-use rusqlite::Connection;
-
-use crate::provider_integration_decide::{decide, DecideProvider, DecideRequest};
-use crate::provider_integration_managed::ManagedProviderSettings;
-use crate::provider_integration_store::{
-    ensure_provider_integration_schema, put_connection, put_signal, ProviderConnection,
-};
 
 /// The decide step's p95 ceiling for one cached subject. Mirrored by
 /// `MAX_PROVIDER_DECIDE_P95_MS` in `scripts/native_slo_contract.py`.
@@ -198,83 +183,12 @@ fn the_owner_list_still_names_real_files() {
     }
 }
 
-fn digest(n: u64) -> String {
-    format!("{n:064x}")
-}
-
 #[test]
 fn deciding_a_cached_subject_stays_inside_the_latency_budget() {
-    const PROVIDERS: [&str; 3] = [
-        "provider.exampleshield",
-        "provider.otherwatch",
-        "provider.fixture-third",
-    ];
-    const NOW: u64 = 10_000_000;
-    let connection = Connection::open_in_memory().unwrap();
-    ensure_provider_integration_schema(&connection).unwrap();
-    for (index, provider_id) in PROVIDERS.iter().enumerate() {
-        put_connection(
-            &connection,
-            &ProviderConnection {
-                provider_id: (*provider_id).to_owned(),
-                manifest_digest: digest(7),
-                state: State::Connected,
-                opt_in_facts: Vec::new(),
-                connected_at_ms: 1_000,
-                updated_at_ms: 1_000,
-                last_verified_at_ms: Some(1_000),
-            },
-        )
-        .unwrap();
-        put_signal(
-            &connection,
-            &ProviderSignalV1 {
-                version: PROVIDER_SIGNAL_V1_VERSION,
-                provider_id: (*provider_id).to_owned(),
-                capability: Cap::OriginReputation,
-                subject: ProviderSubjectV1 {
-                    kind: ProviderSubjectKindV1::Origin,
-                    digest: digest(1),
-                },
-                verdict: [Verdict::Ok, Verdict::Caution, Verdict::Danger][index],
-                reason_codes: vec!["phishing".to_owned()],
-                observed_at_ms: NOW - 1_000,
-                expires_at_ms: NOW + 60_000,
-                inventory: ProviderInventoryV1::None,
-                state: ProviderSignalStateV1::Fresh,
-            },
-        )
-        .unwrap();
-    }
-    let providers: Vec<DecideProvider<'_>> = PROVIDERS
-        .iter()
-        .map(|provider_id| DecideProvider {
-            provider_id,
-            verified: true,
-        })
-        .collect();
-    let subject = digest(1);
-    let request = DecideRequest {
-        baseline: BaselineDecision::Allow,
-        capability: Cap::OriginReputation,
-        subject_digest: &subject,
-        providers: &providers,
-        now_ms: NOW,
-        managed: &ManagedProviderSettings::none(),
-    };
-    let mut samples = Vec::with_capacity(400);
-    for round in 0..440 {
-        let mut ledger = NoiseLedger::new();
-        let started = Instant::now();
-        let decided = decide(&connection, &mut ledger, &request).unwrap();
-        let elapsed = started.elapsed().as_secs_f64() * 1_000.0;
-        assert_eq!(decided.decision, BaselineDecision::Review);
-        if round >= 40 {
-            samples.push(elapsed);
-        }
-    }
-    samples.sort_by(f64::total_cmp);
-    let p95 = samples[samples.len() * 95 / 100];
+    // The same bench the installed runtime runs for the release benchmark.
+    let samples = crate::provider_integration_decide_bench::decide_samples_ms(400).unwrap();
+    assert_eq!(samples.len(), 400);
+    let p95 = crate::provider_integration_decide_bench::p95(&samples);
     // The SLO holds for optimised builds. Debug and coverage-instrumented CI runs share the CPU with
     // other tests, so they only catch a decide step that has become grossly slow (a network wait
     // would be far over either bound).
@@ -284,4 +198,29 @@ fn deciding_a_cached_subject_stays_inside_the_latency_budget() {
         MAX_PROVIDER_DECIDE_P95_MS
     };
     assert!(p95 <= budget, "decide p95 {p95:.3} ms is over {budget} ms");
+}
+
+#[test]
+fn the_decide_bench_refuses_too_few_or_too_many_rounds() {
+    use crate::provider_integration_decide_bench::{report, MAX_ITERATIONS, MIN_ITERATIONS};
+    assert!(report(MIN_ITERATIONS - 1).is_err());
+    assert!(report(MAX_ITERATIONS + 1).is_err());
+    let answer = report(MIN_ITERATIONS).unwrap();
+    assert_eq!(answer["iterations"], MIN_ITERATIONS);
+    assert!(answer["decide_p95_ms"].as_f64().unwrap().is_finite());
+}
+
+#[test]
+fn the_decide_bench_names_no_network_worker_or_waiting_primitive() {
+    let code = code_of(&source_root().join("provider_integration_decide_bench.rs"));
+    let named: Vec<&str> = NETWORK_OR_WORKER_ITEMS
+        .iter()
+        .chain(BLOCKING_PRIMITIVES)
+        .copied()
+        .filter(|item| code.contains(item))
+        .collect();
+    assert!(
+        named.is_empty(),
+        "provider_integration_decide_bench.rs names {named:?}"
+    );
 }

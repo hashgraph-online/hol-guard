@@ -55,11 +55,26 @@ fn a_routine_tool_is_allowed_under_a_site_grant_and_paused_without_one() {
     assert_eq!(pair["expect"], "allow");
     assert_eq!(pair["state"], "site-grant");
     assert_eq!(pair["page"], "docs-article");
-    let click = row(rows, "browser-example-pilot-page_click-site-grant");
+}
+
+#[test]
+fn a_routine_tool_that_names_no_url_is_granted_by_an_exact_saved_approval() {
+    // A drafted profile has no page probe, so no site grant can cover a call that names no URL.
+    let result = drafted();
+    let rows = result["gateRows"].as_array().unwrap();
+    let stop = row(rows, "neg-browser-example-pilot-page_click");
+    assert_eq!(stop["expect"], "block");
+    assert_eq!(stop["state"], "none");
+    let click = row(rows, "browser-example-pilot-page_click-saved-exact");
+    assert_eq!(click["expect"], "allow");
+    assert_eq!(click["state"], "saved-exact");
     assert_eq!(
         click["arguments"],
         json!({"element": "Configuration", "ref": "e3"})
     );
+    assert!(rows
+        .iter()
+        .all(|row| row["id"] != "browser-example-pilot-page_click-site-grant"));
 }
 
 #[test]

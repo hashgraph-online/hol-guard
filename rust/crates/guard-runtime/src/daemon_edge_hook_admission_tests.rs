@@ -62,11 +62,92 @@ fn hints_are_taken_out_of_the_payload() {
 
 #[test]
 fn deadlines_stay_inside_the_admission_window() {
-    assert!((expires_at(100.0, None, true, false) - 102.75).abs() < 1e-9);
-    assert!((expires_at(100.0, Some(9.0), false, false) - 103.0).abs() < 1e-9);
-    assert!((expires_at(100.0, Some(0.0), false, false) - 100.1).abs() < 1e-9);
-    assert!((expires_at(100.0, None, true, true) - 109.75).abs() < 1e-9);
-    assert!((expires_at(100.0, Some(2.0), false, true) - 101.75).abs() < 1e-9);
+    assert!((expires_at(100.0, None, true, false, false) - 102.75).abs() < 1e-9);
+    assert!((expires_at(100.0, Some(9.0), false, false, false) - 103.0).abs() < 1e-9);
+    assert!((expires_at(100.0, Some(0.0), false, false, false) - 100.1).abs() < 1e-9);
+    assert!((expires_at(100.0, None, true, true, false) - 109.75).abs() < 1e-9);
+    assert!((expires_at(100.0, Some(2.0), false, true, false) - 101.75).abs() < 1e-9);
+}
+
+#[test]
+fn qoder_tool_hooks_may_use_the_budget_their_bridge_hints() {
+    // The Qoder host waits 310 s for a hook that may carry an approval
+    // request and its bridge waits 5 s for the daemon, so the route has to
+    // admit the review for longer than the scheduler's own service estimate
+    // (MAX_SERVICE_SECONDS + SERIALIZATION_RESERVE_SECONDS = 2.85 s), or the
+    // daemon refuses a qoder tool hook before it starts.
+    let hinted = uses_hinted_tool_budget("qoder");
+    assert!(hinted);
+    assert!((expires_at(100.0, Some(5.0), false, false, hinted) - 104.35).abs() < 1e-9);
+    assert!(expires_at(100.0, Some(5.0), false, false, hinted) - 100.0 > 2.85);
+}
+
+#[test]
+fn omp_tool_hooks_may_use_their_whole_hinted_budget() {
+    // The Oh My Pi extension hints 7.35 s for a tool hook; other routes stop at 3 s.
+    assert!((expires_at(100.0, Some(7.35), false, false, true) - 106.7).abs() < 1e-9);
+    assert!((expires_at(100.0, Some(7.35), false, false, false) - 103.0).abs() < 1e-9);
+    assert!((expires_at(100.0, Some(30.0), false, false, true) - 119.75).abs() < 1e-9);
+    assert!((expires_at(100.0, None, true, false, true) - 102.75).abs() < 1e-9);
+}
+
+#[test]
+fn claude_code_tool_hooks_wait_as_long_as_their_bridge_does() {
+    // The Claude Code bridge waits up to 5.5 s for the daemon and hints what
+    // is left; Claude Code itself gives the hook 30 s. A review that stopped at
+    // 3 s denied tool calls on a loaded host while the bridge still waited.
+    assert!(uses_hinted_tool_budget("claude-code"));
+    assert!(uses_hinted_tool_budget("omp"));
+    for route in ["pi", "cursor", "opencode", "claude", ""] {
+        assert!(!uses_hinted_tool_budget(route), "{route}");
+    }
+    let claude = uses_hinted_tool_budget("claude-code");
+    let expires = expires_at(100.0, Some(5.5), false, false, claude);
+    assert!((expires - 104.85).abs() < 1e-9);
+    // Even a late answer has to reach the bridge before its 5.5 s wait ends.
+    assert!(expires + LATE_ANSWER_GRACE.as_secs_f64() <= 105.25 + 1e-9);
+    // A tool hook's bridge now waits up to 17.5 s, and the review may use it
+    // rather than stopping at 8 s and denying the call for lack of time.
+    let tool = expires_at(100.0, Some(17.4), false, false, claude);
+    assert!((tool - 116.75).abs() < 1e-9);
+    assert!(tool + LATE_ANSWER_GRACE.as_secs_f64() <= 117.4 + 1e-9);
+    assert!((expires_at(100.0, None, true, false, claude) - 102.75).abs() < 1e-9);
+}
+
+#[test]
+fn codex_tool_hooks_wait_as_long_as_their_bridge_does() {
+    // Codex gives a tool hook 125 s and its bridge waits 8.5 s for the daemon.
+    // A review that stopped at 3 s denied git reads on a loaded host while the
+    // bridge and Codex were both still waiting.
+    let codex = uses_hinted_tool_budget("codex");
+    assert!(codex);
+    let expires = expires_at(100.0, Some(8.4), false, false, codex);
+    assert!((expires - 107.75).abs() < 1e-9);
+    assert!(expires + LATE_ANSWER_GRACE.as_secs_f64() <= 108.4 + 1e-9);
+    // The bridge's own wait sets the hint it sends, so a bridge that stopped
+    // at 4 s again would cut the review back to about 3 s.
+    let bridge = crate::codex_hook_bridge::RPC_TIMEOUT.as_secs_f64();
+    let hinted = expires_at(100.0, Some(bridge - 0.1), false, false, codex);
+    assert!(
+        hinted - 100.0 >= 7.5,
+        "bridge wait leaves only {}s",
+        hinted - 100.0
+    );
+    assert!(hinted + LATE_ANSWER_GRACE.as_secs_f64() <= 100.0 + bridge);
+    assert!((expires_at(100.0, Some(8.4), false, false, false) - 103.0).abs() < 1e-9);
+}
+
+#[test]
+fn grok_tool_hooks_wait_as_long_as_their_bridge_does() {
+    // Grok gives a PreToolUse hook 90 s and its bridge waits up to 17.5 s for
+    // the daemon and hints what is left. Stopping at 3 s denied parallel
+    // read_file and run_terminal_command bursts while Grok was still waiting.
+    let grok = uses_hinted_tool_budget("grok");
+    assert!(grok);
+    let expires = expires_at(100.0, Some(17.4), false, false, grok);
+    assert!((expires - 116.75).abs() < 1e-9);
+    assert!(expires + LATE_ANSWER_GRACE.as_secs_f64() <= 117.4 + 1e-9);
+    assert!((expires_at(100.0, None, true, false, grok) - 102.75).abs() < 1e-9);
 }
 
 #[test]

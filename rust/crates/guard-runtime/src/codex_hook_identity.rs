@@ -43,6 +43,7 @@ mod windows_identity;
 #[cfg(windows)]
 pub(crate) use windows_identity::{
     process_owner_marker, process_start_token, process_start_token_within,
+    running_process_start_token,
 };
 
 #[cfg(unix)]

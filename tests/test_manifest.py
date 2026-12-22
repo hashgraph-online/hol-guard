@@ -1,9 +1,13 @@
 """Tests for manifest checks."""
 
+import json
 import tempfile
 from pathlib import Path
 
+import pytest
+
 from codex_plugin_scanner.checks.manifest import (
+    check_declared_paths_safe,
     check_interface_assets,
     check_interface_metadata,
     check_kebab_case,
@@ -233,3 +237,27 @@ class TestRunManifestChecks:
         results = run_manifest_checks(FIXTURES / "good-plugin")
         assert isinstance(results, tuple)
         assert len(results) == 9
+
+
+@pytest.mark.parametrize(
+    ("skills", "safe"),
+    [
+        ("./", False),
+        ("./skills/../skills", False),
+        (".//skills", False),
+        ("skills", False),
+        ("./skills/", True),
+        ("./skills", True),
+    ],
+)
+def test_declared_paths_rejects_skills_paths_codex_ignores(tmp_path: Path, skills: str, safe: bool) -> None:
+    (tmp_path / ".codex-plugin").mkdir()
+    (tmp_path / "skills").mkdir()
+    (tmp_path / ".codex-plugin" / "plugin.json").write_text(
+        json.dumps({"name": "demo", "version": "1.0.0", "skills": skills}), encoding="utf-8"
+    )
+
+    result = check_declared_paths_safe(tmp_path)
+
+    assert result.passed is safe
+    assert [finding.rule_id for finding in result.findings] == ([] if safe else ["PLUGIN_JSON_UNSAFE_PATH"])

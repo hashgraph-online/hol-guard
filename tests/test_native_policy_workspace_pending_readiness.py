@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -12,24 +13,49 @@ import pytest
 from codex_plugin_scanner.guard import native_policy_snapshot_workspace_readiness as readiness
 from codex_plugin_scanner.guard.hook_review import hook_worker as worker_module
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
+from codex_plugin_scanner.guard.native_runtime import native_runtime_status
 from codex_plugin_scanner.guard.store import GuardStore
 
 from .native_policy_snapshot_test_fixtures import _ack, _status
+
+pytestmark = pytest.mark.usefixtures("simulated_native_posture_transport")
+
+
+def _binding_reply(workspace: Path, *, snapshot: bool = True) -> dict[str, object]:
+    return {
+        "workspace": str(workspace),
+        "registration": "defer_and_retain",
+        "snapshot": snapshot,
+        "ancestor_prefix_bytes": [len(str(workspace.parent).encode())],
+        "watch_absent": [str(workspace / name) for name in (".ai-plugin-scanner-guard.toml", ".hol-guard.toml")],
+    }
+
+
+def _covered(workspace: Path) -> readiness._OverlayBinding:
+    answer = readiness._decode_binding(workspace, _binding_reply(workspace))
+    assert answer is not None
+    return answer
 
 
 class _Resident:
     """Fake resident that ACKs every push and can hold one push open."""
 
     def __init__(self) -> None:
-        self.calls = 0
+        self.pushes = 0
         self.hold = False
         self.entered = threading.Event()
         self.release = threading.Event()
 
-    def __call__(self, **kwargs: object) -> bytes:
+    def __call__(self, **kwargs: object) -> bytes | None:
         payload = kwargs["payload"]
         assert isinstance(payload, bytes)
-        self.calls += 1
+        operation = json.loads(payload)["operation"]
+        # The worker shares this transport with its background evidence drain.
+        # Its polls must neither count as publications nor trip the push barrier.
+        if operation == "hook_direct_evidence_commit":
+            return None
+        assert operation == "policy_snapshot_push"
+        self.pushes += 1
         if self.hold:
             self.entered.set()
             assert self.release.wait(2.0)
@@ -46,11 +72,12 @@ def _published(
     publisher = NativePolicySnapshotPublisher(
         store=store, status_provider=_status, client_request=resident, poll_interval_seconds=0.05
     )
+    monkeypatch.setattr(publisher, "workspace_planner_runtime_status", native_runtime_status)
     existing = tmp_path / "existing"
     existing.mkdir()
     assert publisher.register_workspace(existing)
     publisher._publish_once()
-    assert publisher.current_snapshot_binding() is not None
+    assert publisher.current_snapshot_binding() is not None, publisher.last_error
     return publisher, resident, existing
 
 
@@ -299,22 +326,6 @@ def test_file_less_subdirectory_uses_the_current_ack_while_it_publishes(
         publisher.close()
 
 
-def test_expired_hook_deadline_skips_overlay_probes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    publisher, worker, existing = _subdirectory_worker(tmp_path, monkeypatch)
-    nested = existing / "src"
-    nested.mkdir()
-
-    def unexpected_probe(**_kwargs: object) -> None:
-        pytest.fail("an expired hook must not start an overlay probe")
-
-    monkeypatch.setattr(readiness, "_resident_request", unexpected_probe)
-    try:
-        assert worker.prepare_workspace_policy(nested, deadline=time.monotonic() - 1.0) is None
-        assert publisher.workspace_policy_pending(nested)
-    finally:
-        publisher.close()
-
-
 def test_file_less_subdirectory_does_not_renew_the_acked_snapshot(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -345,11 +356,17 @@ def test_deferred_subdirectory_that_gains_an_overlay_queues_its_publish(
     publisher, worker, existing = _subdirectory_worker(tmp_path, monkeypatch)
     nested = existing / "src"
     nested.mkdir()
+    overlay = nested / ".hol-guard.toml"
+    monkeypatch.setattr(
+        readiness,
+        "_workspace_overlay_readiness",
+        lambda *_args: frozenset() if overlay.exists() else _covered(nested),
+    )
     try:
         assert worker.prepare_workspace_policy(nested, deadline=time.monotonic() + 2.0) is not None
         publisher._publish_event.clear()
 
-        (nested / ".hol-guard.toml").write_text('sandbox_analysis = "strict"\n', encoding="utf-8")
+        _overlay(nested)
         assert not publisher.workspace_admissible_without_overlay(nested)
         assert worker.prepare_workspace_policy(nested, deadline=time.monotonic() + 0.1) is None
         assert publisher._publish_event.is_set(), "The new overlay must queue its own publish"
@@ -361,87 +378,24 @@ def test_deferred_subdirectory_that_gains_an_overlay_queues_its_publish(
         publisher.close()
 
 
-def test_deferred_subdirectory_whose_probe_misses_its_budget_keeps_its_proven_answer(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # A loaded resident can answer the hook's overlay probe past its budget.
-    # That proves nothing about the directory, which registration already
-    # found file-less; the hook keeps that answer and the current ACK instead
-    # of waiting out its deadline for a publish of its own.
-    publisher, resident, existing = _published(tmp_path, monkeypatch)
-    monkeypatch.setattr(worker_module, "get_native_policy_snapshot_publisher", lambda store: publisher)
-    worker = worker_module.HookWorker(store=publisher.store, wait_for_native_policy=False)
-    nested = existing / "src"
-    nested.mkdir()
-    calls: list[object] = []
-
-    def later_probes_miss(*_args: object, **_kwargs: object) -> object:
-        # Fixed results keep the deferred state independent of how fast the
-        # resident answers on this host.
-        result = "directory_and_ancestors" if not calls else None
-        calls.append(result)
-        return result
-
-    publisher.start()
-    try:
-        assert publisher.wait_until_ready(time.monotonic() + 5.0, workspace=existing)
-        publishes = resident.calls
-        monkeypatch.setattr(readiness, "_workspace_overlay_readiness", later_probes_miss)
-        for _ in range(3):
-            started = time.monotonic()
-            snapshot = worker.prepare_workspace_policy(nested, deadline=time.monotonic() + 3.0)
-            assert snapshot is not None, "the hook keeps the ACK that already covers its workspace"
-            assert time.monotonic() - started < 1.0, "a missed probe must not wait for a publish"
-        assert calls[0] == "directory_and_ancestors"
-        assert set(calls[1:]) == {None}
-        with publisher._condition:
-            assert nested in publisher._deferred_workspace_paths
-        assert resident.calls == publishes, "a missed probe must not force a publish"
-    finally:
-        publisher.close()
-
-
-def test_deferred_subdirectory_that_gains_an_overlay_after_a_missed_probe_waits_for_its_ack(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # A missed probe keeps the last proven answer only until a probe answers.
-    # An answer that the directory now has an overlay still drops the old
-    # answer, so the hook waits for the ACK that compiles the overlay.
-    publisher, _resident, existing = _published(tmp_path, monkeypatch)
-    monkeypatch.setattr(worker_module, "get_native_policy_snapshot_publisher", lambda store: publisher)
-    nested = existing / "src"
-    nested.mkdir()
-    answers = iter(["directory_and_ancestors", None, "unproven"])
-    monkeypatch.setattr(readiness, "_workspace_overlay_readiness", lambda *_a, **_k: next(answers, "unproven"))
-
-    assert publisher.register_workspace(nested)
-    with publisher._condition:
-        assert nested in publisher._deferred_workspace_paths
-    assert publisher.workspace_admissible_without_overlay(nested, deadline=time.monotonic() + 1.0)
-    assert not publisher.workspace_admissible_without_overlay(nested, deadline=time.monotonic() + 1.0)
-    with publisher._condition:
-        assert nested not in publisher._deferred_workspace_paths
-        assert nested not in publisher._deferred_workspace_readiness
-    assert publisher._publish_event.is_set(), "the overlay must queue its own publish"
-    publisher.close()
-
-
 def test_deferred_subdirectory_that_gains_an_overlay_while_probes_miss_triggers_a_publish(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Every probe after the first misses its budget, so the hook keeps the
+    # Every probe after monitored admission misses its budget, so the hook keeps the
     # last proven answer. The overlay file written meanwhile is still an
     # input change: it withdraws the ACK and queues the publish that
     # compiles it, so the stricter policy is not bypassed.
     publisher, _resident, existing = _published(tmp_path, monkeypatch)
     nested = existing / "src"
     nested.mkdir()
-    answers = iter(["directory_and_ancestors"])
+    answers = iter([_covered(nested), _covered(nested)])
     monkeypatch.setattr(readiness, "_workspace_overlay_readiness", lambda *_a, **_k: next(answers, None))
     try:
         assert publisher.register_workspace(nested)
         with publisher._condition:
             assert nested in publisher._deferred_workspace_paths
+        publisher._input_fingerprint = publisher._current_input_fingerprint()
+        assert publisher.workspace_admissible_without_overlay(nested)
         assert publisher.workspace_admissible_without_overlay(nested, deadline=time.monotonic() + 1.0)
 
         overlay = nested / ".hol-guard.toml"

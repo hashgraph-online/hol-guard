@@ -19,6 +19,18 @@ use super::{Fault, Step};
 use crate::codex_hook_authority_record::python_json::python_canonical_json;
 use crate::runtime_transition_record::check_change;
 
+pub(super) const RESTORE_ORDER: [usize; 3] = [1, 2, 0];
+
+pub(super) fn restored_prefix(value: Option<&Value>) -> Option<&'static [usize]> {
+    let items = value?.as_array()?;
+    let prefix = RESTORE_ORDER.get(..items.len())?;
+    items
+        .iter()
+        .zip(prefix)
+        .all(|(item, index)| item.as_u64() == Some(*index as u64))
+        .then_some(prefix)
+}
+
 const ACTION: &str = "apps.repair.codex-publication-inverse";
 const PLAN_SCHEMA: &str = "hol-guard.codex-publication-inverse-plan.v1";
 const MARKER_SCHEMA: &str = "hol-guard.codex-explicit-publication-inverse.v1";
@@ -89,10 +101,7 @@ pub(super) fn prior(home: &Path, record: &Map<String, Value>) -> Step<Option<Str
         .get("file_identities")
         .and_then(Value::as_array)
         .filter(|items| items.len() == 3);
-    let restored = marker.get("restored").and_then(Value::as_array);
-    let restored: Option<Vec<i64>> =
-        restored.and_then(|items| items.iter().map(Value::as_i64).collect());
-    let allowed = |values: &[i64]| [&[][..], &[1], &[1, 2], &[1, 2, 0]].contains(&values);
+    let restored = restored_prefix(marker.get("restored"));
     let valid = text(marker, "schema") == Some(MARKER_SCHEMA)
         && ["restoring", "restored", "verified"].contains(&phase)
         && text(plan, "schema") == Some(PLAN_SCHEMA)
@@ -107,8 +116,8 @@ pub(super) fn prior(home: &Path, record: &Map<String, Value>) -> Step<Option<Str
         && published.is_some_and(|value| value.is_finite() && value > 0.0)
         && files.is_some()
         && identities.is_some()
-        && restored.as_deref().is_some_and(allowed)
-        && (phase == "restoring" || restored.as_deref() == Some(&[1, 2, 0][..]))
+        && restored.is_some()
+        && (phase == "restoring" || restored == Some(RESTORE_ORDER.as_slice()))
         && (phase != "verified"
             || marker
                 .get("native_verification")

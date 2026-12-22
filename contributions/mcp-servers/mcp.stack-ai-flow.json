@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.stack-ai-flow",
+  "version": "1.0.0",
+  "name": "Stack AI Flow",
+  "description": "Hosted MCP at https://stack-ai-flow.stack-ai-flow-worker.workers.dev/mcp for shared, proof-gated bug-fix memory. Read-only lookups (search_fixes, get_fix) inherit Guard's handling; write tools that publish, rate, or branch public fixes (publish_fix, rate_fix, extend_fix) and unlisted tools require review even though the server scrubs secrets and local paths. External and off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.foremox22",
+    "displayName": "foremox22",
+    "url": "https://github.com/foremox22/stack-ai-flow"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniBolt",
+    "background": "#0F172A"
+  },
+  "homepage": "https://github.com/foremox22/stack-ai-flow",
+  "license": "MIT",
+  "launch": {
+    "kind": "remote-http",
+    "url": "https://stack-ai-flow.stack-ai-flow-worker.workers.dev/mcp",
+    "serverNames": [
+      "stack-ai-flow",
+      "stack-ai-flow-mcp"
+    ]
+  },
+  "riskClasses": [
+    "external-network-read",
+    "external-public-data-read",
+    "external-public-publish",
+    "external-shared-state-write"
+  ],
+  "tools": [
+    {
+      "name": "search_fixes",
+      "state": "inherit"
+    },
+    {
+      "name": "get_fix",
+      "state": "inherit"
+    },
+    {
+      "name": "publish_fix",
+      "state": "review"
+    },
+    {
+      "name": "rate_fix",
+      "state": "review"
+    },
+    {
+      "name": "extend_fix",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/foremox22/stack-ai-flow",
+    "https://stack-ai-flow.stack-ai-flow-worker.workers.dev/",
+    "https://github.com/foremox22/stack-ai-flow/blob/main/worker/src/mcp.ts",
+    "https://github.com/foremox22/stack-ai-flow/blob/main/README.md"
+  ],
+  "saferAlternatives": [
+    "Use read-only search_fixes and get_fix to inspect verified fixes without writing to the public board.",
+    "Keep publish_fix, rate_fix, extend_fix, and unlisted tools on Review because they submit patches, execution proofs, and branch notes to a public shared knowledge base.",
+    "Avoid passing private source code or sensitive stack-trace context in error_log even though the server scrubs common secrets and local paths before storage."
+  ]
+}

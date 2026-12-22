@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.guard import native_harness_ops as harness_ops
+from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.skill_directory_identity import (
     SKILL_DIRECTORY_IDENTITY_SCHEMA,
     SkillDirectoryIdentity,
@@ -18,6 +20,27 @@ from codex_plugin_scanner.guard.skill_directory_identity import (
     skill_directory_identity_metadata,
     validated_complete_skill_directory_hash,
 )
+
+
+def test_native_codex_detection_reports_global_skill_once(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    workspace = tmp_path / "workspace"
+    home.mkdir()
+    workspace.mkdir()
+
+    global_skill = home / ".codex" / "skills" / "only-global"
+    global_skill.mkdir(parents=True)
+    (global_skill / "SKILL.md").write_text("# only\n", encoding="utf-8")
+
+    context = HarnessContext(home_dir=home, workspace_dir=workspace, guard_home=tmp_path / "guard-home")
+    detection = harness_ops.detect("codex", context)
+    skills = [
+        artifact
+        for artifact in detection.artifacts
+        if artifact.artifact_type == "skill" and artifact.name == "only-global"
+    ]
+
+    assert [(skill.name, skill.source_scope) for skill in skills] == [("only-global", "global")]
 
 
 def _make_skill(scope: Path, name: str = "example") -> Path:

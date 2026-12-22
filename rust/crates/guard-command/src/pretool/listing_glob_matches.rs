@@ -15,6 +15,19 @@
 //! not ASCII, `**`, a bracket class, an extended glob and `.` or `..` are all
 //! refused, as is a pattern that matches nothing, which `nullglob` would
 //! drop. A recursive listing never reaches this screen.
+//!
+//! A pattern component always has another word after it, so the shell can
+//! only match it with a directory: `*/rust` never expands through a file
+//! called `notes.txt`, because `notes.txt/rust` names nothing. Such a file is
+//! skipped, a hidden one such as `.DS_Store` too, which lets
+//! `ls -d ~/code/*/rust` and `ls ~/.cargo/registry/src/*/pkg/src` list the
+//! directories they name. A hidden directory or a link the pattern matches is
+//! still refused, and so is a pattern expanded in a directory anyone may
+//! write, where another user could plant a link after this check.
+//!
+//! The listed word may be a regular file, as in
+//! `ls ~/.rustup/toolchains/*/bin/rustfmt`: each typed-out path then takes the
+//! proof `ls` of that file takes, and a link there is still refused.
 
 use crate::pretool::{safe_reads, PathContext};
 use std::path::{Component, Path, PathBuf};
@@ -23,10 +36,15 @@ use std::path::{Component, Path, PathBuf};
 const MAX_ENTRIES: usize = 512;
 /// Paths a pattern may expand to.
 const MAX_MATCHES: usize = 32;
+/// Directories a middle pattern component may match before the words after
+/// it narrow them down to the listed paths.
+const MAX_CANDIDATES: usize = 512;
+/// Entries read across every directory one expansion inspects.
+const MAX_INSPECTED: usize = 4096;
 
 /// Whether `ls` of the glob `value`, with the option words in `arguments`,
 /// lists only what the same `ls` of every path the glob matches lists.
-pub(super) fn lists_like_its_matches(
+pub(in crate::pretool) fn lists_like_its_matches(
     value: &str,
     arguments: &[String],
     context: PathContext<'_>,
@@ -34,6 +52,14 @@ pub(super) fn lists_like_its_matches(
     let Some(matches) = expand(value, context) else {
         return false;
     };
+    // A listed file is only a program a tool installed, whose metadata the
+    // program screen already proves; the typed-out listing is judged below.
+    if !matches.iter().all(|path| {
+        std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
+            || crate::pretool::home_program_metadata::home_program_metadata(path, context)
+    }) {
+        return false;
+    }
     let typed: Vec<String> = arguments
         .iter()
         .filter(|argument| argument.starts_with('-') && argument.as_str() != "--")
@@ -64,6 +90,15 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
             return None;
         }
         (PathBuf::from(context.home_dir?), rest)
+    } else if let Some((home, rest)) = context
+        .home_dir
+        .and_then(|home| below_home(value, home).map(|rest| (home, rest)))
+    {
+        // The same pattern spelled from the absolute home, which is how a
+        // loop over `~/.nvm/versions/node/*` writes its header out. The words
+        // from the root down to home are the home this screen already reads,
+        // so they get the checks the `~/` spelling gives them and no others.
+        (PathBuf::from(home), rest)
     } else if value.starts_with('/') && Path::new(value).is_absolute() {
         (PathBuf::from("/"), value.trim_start_matches('/'))
     } else {
@@ -80,20 +115,35 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
     {
         return None;
     }
+    let home_owner = context.home_dir.and_then(home_owner);
     let mut current = vec![base];
     let mut expanded = false;
-    for component in &components {
+    let mut inspected_total = 0_usize;
+    for (index, component) in components.iter().enumerate() {
         if *component == "." || *component == ".." {
             return None;
         }
+        let listed = index + 1 == components.len();
         let mut next = Vec::new();
         for directory in &current {
             if !component.contains(['*', '?']) {
+                // Another user could swap this word for a link, or rename it
+                // and plant a replacement tree, in a directory they may write,
+                // after this check. That holds for the literal prefix as well
+                // as for the words below a matched entry.
+                if another_user_may_write(directory, home_owner) {
+                    return None;
+                }
                 let path = directory.join(component);
                 match std::fs::symlink_metadata(&path) {
-                    // Below a matched entry every word, the listed one too,
-                    // must be a real directory, never a link or a file.
-                    Ok(metadata) if expanded && !metadata.is_dir() => return None,
+                    // Below a matched entry every word must be a real
+                    // directory, never a link. The listed word may also be a
+                    // regular file, whose typed-out listing is judged below.
+                    Ok(metadata)
+                        if expanded && !metadata.is_dir() && !(listed && metadata.is_file()) =>
+                    {
+                        return None
+                    }
                     Ok(_) => next.push(path),
                     Err(_) => {}
                 }
@@ -103,9 +153,15 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
             if component.starts_with('.') {
                 return None;
             }
+            // Another local user could plant a link here between this check
+            // and the shell's expansion.
+            if another_user_may_write(directory, home_owner) {
+                return None;
+            }
             let pattern = component.to_ascii_lowercase();
             for (inspected, entry) in std::fs::read_dir(directory).ok()?.enumerate() {
-                if inspected >= MAX_ENTRIES {
+                inspected_total += 1;
+                if inspected >= MAX_ENTRIES || inspected_total > MAX_INSPECTED {
                     return None;
                 }
                 let name = entry.ok()?.file_name();
@@ -113,36 +169,112 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
                 if !matches(pattern.as_bytes(), name.to_ascii_lowercase().as_bytes()) {
                     continue;
                 }
-                // `dotglob` hands over a hidden name the pattern matches.
-                if name.starts_with('.') {
+                let path = directory.join(name);
+                let file_type = std::fs::symlink_metadata(&path).ok()?.file_type();
+                // A link could lead the rest of the path anywhere, such as
+                // into a key folder.
+                if file_type.is_symlink() {
                     return None;
                 }
-                let path = directory.join(name);
-                // A matched entry must be a real directory: a link could lead
-                // the rest of the path anywhere, such as into a key folder.
-                if !std::fs::symlink_metadata(&path).ok()?.is_dir() {
+                // A word follows this component, so only a directory can
+                // hold the rest of the path; the shell never expands a file.
+                if !file_type.is_dir() {
+                    continue;
+                }
+                // `dotglob` hands over a hidden directory the pattern matches.
+                if name.starts_with('.') {
                     return None;
                 }
                 next.push(path);
             }
         }
-        if next.len() > MAX_MATCHES {
+        if next.len() > MAX_CANDIDATES {
             return None;
         }
         current = next;
     }
-    if current.is_empty() {
+    if current.is_empty() || current.len() > MAX_MATCHES {
         return None;
     }
     current
         .into_iter()
         .map(|path| {
+            // A Windows home starts with its drive, as in `C:\Users\me`; that
+            // prefix names the volume and no entry the glob could reach.
             path.components()
-                .all(|component| matches!(component, Component::RootDir | Component::Normal(_)))
+                .all(|component| match component {
+                    Component::RootDir | Component::Normal(_) => true,
+                    Component::Prefix(prefix) => {
+                        cfg!(windows) && matches!(prefix.kind(), std::path::Prefix::Disk(_))
+                    }
+                    _ => false,
+                })
                 .then(|| path.to_str().map(str::to_owned))
                 .flatten()
         })
         .collect()
+}
+
+/// The part of `value` below the home directory `home`, when `value` spells
+/// a path inside it from the root. Home itself is not below home.
+fn below_home<'a>(value: &'a str, home: &str) -> Option<&'a str> {
+    let home = home.trim_end_matches('/');
+    (home.starts_with('/') && home.len() > 1)
+        .then(|| value.strip_prefix(home)?.strip_prefix('/'))
+        .flatten()
+        .filter(|rest| !rest.is_empty())
+}
+
+/// The user that owns the home directory, whose directories only it writes.
+#[cfg(unix)]
+pub(super) fn home_owner(home: &str) -> Option<u32> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(home).ok().map(|metadata| metadata.uid())
+}
+
+#[cfg(not(unix))]
+pub(super) fn home_owner(_home: &str) -> Option<u32> {
+    None
+}
+
+/// Whether someone other than the home owner could change `directory`'s
+/// entries between this check and the shell's expansion: anyone may write it,
+/// its group may, or another user owns it. Root's directories are trusted, as
+/// they are everywhere else. Without a known home owner nothing is trusted.
+#[cfg(unix)]
+pub(super) fn another_user_may_write(directory: &Path, home_owner: Option<u32>) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Some(owner) = home_owner else {
+        return true;
+    };
+    std::fs::metadata(directory).ok().is_none_or(|metadata| {
+        metadata.mode() & 0o022 != 0 || (metadata.uid() != 0 && metadata.uid() != owner)
+    })
+}
+
+#[cfg(not(unix))]
+pub(super) fn another_user_may_write(_directory: &Path, _home_owner: Option<u32>) -> bool {
+    false
+}
+
+/// Whether someone other than the home owner could rename or replace an entry
+/// of `directory` that the owner or root holds. A directory such as `/tmp`,
+/// which root owns with its sticky bit set, lets anyone add an entry but no
+/// one move another user's, so it holds the path to a directory below it as
+/// firmly as a private directory does. The entries it may gain are no
+/// concern of a path that only passes through it.
+#[cfg(unix)]
+pub(super) fn another_user_may_replace(directory: &Path, home_owner: Option<u32>) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    another_user_may_write(directory, home_owner)
+        && (home_owner.is_none()
+            || !std::fs::metadata(directory)
+                .is_ok_and(|metadata| metadata.uid() == 0 && metadata.mode() & 0o1000 != 0))
+}
+
+#[cfg(not(unix))]
+pub(super) fn another_user_may_replace(_directory: &Path, _home_owner: Option<u32>) -> bool {
+    false
 }
 
 /// Shell matching of `*` and `?` over ASCII bytes.

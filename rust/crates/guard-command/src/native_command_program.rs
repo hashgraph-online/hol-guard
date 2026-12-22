@@ -23,7 +23,8 @@ use crate::command_database_matchers::DatabaseMatcher;
 use crate::command_operand_matchers::OperandMatcher;
 use crate::command_option_parsing::{
     argument_semantics, flags_present_in_all_option_parses_with_deadline, known_option_advance,
-    matches_subcommands_conservatively_with_deadline, ArgumentSemantics,
+    matches_subcommands_conservatively_with_deadline, valid_variadic_options,
+    variadic_option_advance, ArgumentSemantics,
 };
 use crate::command_specialized_matchers::SpecializedMatcher;
 use crate::command_structured_matchers::StructuredMatcher;
@@ -270,10 +271,15 @@ struct VersionedPackageSubcommandNode {
     leading_subcommands: Vec<String>,
     #[serde(default)]
     subcommands: Vec<String>,
+    /// Literal tokens in the target path that must precede its option terminator.
+    #[serde(default)]
+    subcommand_flags: BTreeSet<String>,
     #[serde(default)]
     required_flags: BTreeSet<String>,
     #[serde(default)]
     interspersed_options_with_values: BTreeSet<String>,
+    #[serde(default)]
+    interspersed_variadic_options: BTreeSet<String>,
     #[serde(default)]
     interspersed_flags: BTreeSet<String>,
 }
@@ -350,6 +356,22 @@ pub fn packaged_program_digests() -> (String, String, String) {
             )
         })
         .unwrap_or_default()
+}
+
+/// Build-time binding identities without parsing the program in a short-lived publisher.
+pub fn packaged_program_binding_digests() -> Option<(&'static str, &'static str, &'static str)> {
+    #[cfg(not(guard_source_bootstrap))]
+    {
+        Some((
+            PACKAGED_COMMAND_PROGRAM_ID,
+            guard_command_catalog_data::PROGRAM_CATALOG_ID,
+            guard_command_catalog_data::PROGRAM_TRUST_ID,
+        ))
+    }
+    #[cfg(guard_source_bootstrap)]
+    {
+        None
+    }
 }
 
 pub fn digest_value(domain: &[u8], value: &impl serde::Serialize) -> Result<String, &'static str> {

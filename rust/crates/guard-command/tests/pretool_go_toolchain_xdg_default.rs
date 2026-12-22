@@ -26,8 +26,14 @@ fn go_queries_stay_quiet_under_the_default_xdg_config_home_only() {
     let workspace = root.join("workspace");
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
-    let home = std::fs::canonicalize(&home).unwrap();
-    let workspace = std::fs::canonicalize(&workspace).unwrap();
+    // A shell never spells HOME with the verbatim `\\?\` prefix that
+    // canonicalize gives on Windows.
+    let plain = |path: &std::path::Path| {
+        let text = std::fs::canonicalize(path).unwrap().display().to_string();
+        std::path::PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text))
+    };
+    let home = plain(&home);
+    let workspace = plain(&workspace);
     let home_text = home.to_str().unwrap().to_owned();
     let default_config = home.join(".config").to_str().unwrap().to_owned();
     let other_config = root.join("elsewhere").to_str().unwrap().to_owned();
@@ -60,11 +66,13 @@ fn go_queries_stay_quiet_under_the_default_xdg_config_home_only() {
                 npm_config_inert: false,
                 pip_config_inert: false,
                 python_environment_inert: false,
+                perl_environment_inert: false,
                 shell_home_matches: false,
                 ripgrep_config_absent: false,
                 gem_config_absent: false,
                 http_config_absent: false,
                 openssl_config_absent: false,
+                ffreport_absent: false,
                 psql_environment: Default::default(),
                 creates_nothing: false,
             },

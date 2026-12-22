@@ -69,6 +69,39 @@ const DEVIN_FRESH: &str = r#"{
         ],
         "matcher": "{tools}"
       }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "HOL_GUARD_MANAGED_DEVIN=1 guard-hook",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "HOL_GUARD_MANAGED_DEVIN=1 guard-hook",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostCompaction": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "HOL_GUARD_MANAGED_DEVIN=1 guard-hook",
+            "timeout": 30
+          }
+        ]
+      }
     ]
   }
 }

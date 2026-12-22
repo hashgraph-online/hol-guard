@@ -23,7 +23,10 @@ fn normalize(value: Option<&str>) -> GuardAction {
     }
 }
 
-fn routine_browser(categories: &[String]) -> bool {
+/// Navigation and inspection, on any site, and nothing else: the browser calls
+/// a routine session makes. The hook route reads the same rule
+/// (`browser_hook_mcp.rs`).
+pub(crate) fn routine_browser(categories: &[String]) -> bool {
     let mut routine = false;
     for category in categories {
         match category.as_str() {
@@ -168,9 +171,17 @@ pub fn write_tool_policy_context(
 
 /// Whether this call is a routine browser action on a loopback development origin (D10).
 fn loopback_dev_quiet_call(request: &McpToolPolicyRequestV1, categories: &[String]) -> bool {
-    let Some(facts) =
-        crate::browser_mcp_intent::browser_risk_facts(&request.artifact, &request.arguments)
-    else {
+    loopback_dev_quiet_artifact(&request.artifact, &request.arguments, categories)
+}
+
+/// Whether a browser call on this artifact is a routine action on a loopback
+/// development origin (D10), for the relay and the hook route alike.
+pub(crate) fn loopback_dev_quiet_artifact(
+    artifact: &guard_contracts::BrowserMcpArtifactV1,
+    arguments: &Value,
+    categories: &[String],
+) -> bool {
+    let Some(facts) = crate::browser_mcp_intent::browser_risk_facts(artifact, arguments) else {
         return false;
     };
     loopback_dev_quiet(&LoopbackQuietFacts {
@@ -183,7 +194,7 @@ fn loopback_dev_quiet_call(request: &McpToolPolicyRequestV1, categories: &[Strin
 
 /// R-SELF: a browser action on Guard's own approval center is blocked. No configured action,
 /// grant, saved approval or contributed default changes that.
-const GUARD_ORIGIN: &str = "browser_guard_origin";
+pub(crate) const GUARD_ORIGIN: &str = "browser_guard_origin";
 
 pub fn evaluate_tool_policy(
     request: &McpToolPolicyRequestV1,

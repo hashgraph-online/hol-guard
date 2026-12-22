@@ -44,6 +44,8 @@ mod builtins;
 #[path = "generic_omp_eval_parser_commit.rs"]
 mod commit;
 pub(super) use commit::uses_earlier_cell_draft;
+#[path = "generic_omp_eval_parser_todo.rs"]
+mod todo;
 #[path = "generic_omp_eval_parser_vocabulary.rs"]
 mod vocabulary;
 use vocabulary::{PURE_METHODS, RESERVED};
@@ -195,6 +197,7 @@ impl Parser {
                 // An un-awaited `read(...)`, as inside `Promise.all([...])`.
                 "read" => self.read_helper()?,
                 "sh" => self.shell_helper()?,
+                "todo" => self.todo_call(depth)?,
                 "Promise" => self.promise_all(depth)?,
                 "JSON" | "typeof" | "Object" => self.builtin(&word, depth)?,
                 "true" | "false" | "null" => {}
@@ -291,6 +294,7 @@ impl Parser {
             Token::Ident(word) if word == "tool" => self.tool_call(depth),
             Token::Ident(word) if word == "read" => self.read_helper(),
             Token::Ident(word) if word == "sh" => self.shell_helper(),
+            Token::Ident(word) if word == "todo" => self.todo_call(depth),
             Token::Ident(word) if word == "Promise" => self.promise_all(depth),
             Token::Ident(word) if word == "commit" => self.commit_draft(),
             Token::Ident(word) if self.drafts.contains(&word) => self.draft_use(),
@@ -384,9 +388,12 @@ impl Parser {
         self.eat(')')
     }
 
-    fn tool_call(&mut self, _depth: usize) -> Option<()> {
+    fn tool_call(&mut self, depth: usize) -> Option<()> {
         self.eat('.')?;
         let tool = self.ident()?;
+        if tool == "todo" {
+            return self.todo_call(depth);
+        }
         if !matches!(tool.as_str(), "read" | "grep" | "glob" | "bash") {
             return None;
         }

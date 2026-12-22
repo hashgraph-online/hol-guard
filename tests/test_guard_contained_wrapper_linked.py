@@ -76,6 +76,21 @@ def test_a_sequence_after_cd_into_a_sibling_root_peels_like_an_and_list(tmp_path
         peel_contained_wrapper(f"cd {home / 'gone'}; npm test", workspace=workspace, home=home, cwd=workspace)
 
 
+def test_a_climb_below_a_sibling_root_peels_like_its_absolute_spelling(tmp_path: Path) -> None:
+    # `cd ../<sibling>/<dir>` names the directory its absolute spelling names,
+    # so the sink plans both the same way.
+    home, workspace, worktree = linked_home(tmp_path)
+    (worktree / "scripts").mkdir(exist_ok=True)
+    climbed = peel_contained_wrapper(
+        "cd ../project-report/scripts && node report.mjs", workspace=workspace, home=home, cwd=workspace
+    )
+    absolute = peel_contained_wrapper(
+        f"cd {worktree}/scripts && node report.mjs", workspace=workspace, home=home, cwd=workspace
+    )
+    assert absolute is not None
+    assert climbed == absolute
+
+
 @pytest.mark.parametrize(
     ("command", "core"),
     [
@@ -84,6 +99,15 @@ def test_a_sequence_after_cd_into_a_sibling_root_peels_like_an_and_list(tmp_path
         (
             "cd ../project-report && npm test 2>&1 | head -20; npm test 2>&1 | tail -5",
             "npm test 2>&1 | head -n 20; npm test 2>&1 | tail -n 5",
+        ),
+        # Each run may pipe through a short chain of filters.
+        (
+            "cd ../project-report; npm test | tail -4 | head -2; ls",
+            "npm test | tail -n 4 | head -n 2; ls",
+        ),
+        (
+            "cd ../project-report && npm test | tail -4 | head -2 && npm run build",
+            "npm test | tail -n 4 | head -n 2 && npm run build",
         ),
     ],
 )
@@ -103,15 +127,14 @@ def test_a_sequenced_sibling_list_is_rejoined_with_its_separators(tmp_path: Path
 @pytest.mark.parametrize(
     "command",
     [
-        # Relative targets inside the workspace, below a sibling root, or outside any repository.
+        # Relative targets inside the workspace or outside any repository.
         "cd web && pytest -q",
         "cd ./web && pytest -q",
-        "cd ../project-report/scripts && node report.mjs",
         "cd ../loose && pytest -q",
         "cd .. && pytest -q",
-        # Lists other than plain `&&` words, each bounded by at most one `head` or `tail`.
+        # Lists other than plain `&&` words, each bounded by at most three plain filters.
         "cd ../project-report && npm test && npm run build 2>&1",
-        "cd ../project-report && npm test | tail -4 | head -2 && npm run build",
+        "cd ../project-report && npm test | sort | uniq | tail -4 | head -2 && npm run build",
         "cd ../project-report && npm test | tail -f && npm run build",
         "cd ../project-report && npm test | tail -4 notes.txt && npm run build",
         "cd ../project-report && npm test || rm -rf /",
@@ -120,7 +143,7 @@ def test_a_sequenced_sibling_list_is_rejoined_with_its_separators(tmp_path: Path
         "cd ../project-report && npm test && echo $HOME",
         # A `;` list keeps the grammar of an `&&` one.
         "cd ../project-report && npm test; ls > out.txt",
-        "cd ../project-report; npm test | tail -4 | head -2; ls",
+        "cd ../project-report; npm test | sort | uniq | tail -4 | head -2; ls",
         "cd ../project-report; npm test; ls || rm -rf /",
         # `;` after the cd only for a sibling root.
         "cd ../project-report;; npm test",

@@ -295,6 +295,40 @@ def configure_each_extension_with_declared_permissions(
     return permissions, _commit_each_extension(daemon, password, permissions)
 
 
+def configure_extension_permission_states(
+    daemon: Any,
+    guard_home: Path,
+    extension_ids: list[str],
+    states: Callable[[Any], dict[str, tuple[tuple[str, bool], ...]]],
+) -> int:
+    """Enable several extensions, then set each permission ``states`` reads from the live catalog.
+
+    Like ``configure_each_extension_with_declared_permissions``, but a
+    permission may be denied as well as allowed, so one case can allow some
+    actions while it blocks others. ``states`` must name every extension in
+    ``extension_ids``: the final layer replaces the enabling one.
+    """
+    from ci.native_runtime.probe_installed_native_extensions import commit_controls
+
+    password = _authorize_extension_controls(daemon, guard_home)
+    required = _required_extension_ids()
+    enables = [
+        control
+        for extension_id in extension_ids
+        if extension_id not in required
+        for control in _extension_controls(extension_id, ())
+    ]
+    if enables:
+        commit_controls(daemon._server.extension_control_api, password, tuple(enables))
+    by_extension = states(daemon._server.extension_control_api._registry)
+    if set(by_extension) != set(extension_ids):
+        raise RuntimeError("permission_states_extension_mismatch")
+    controls: list[Any] = []
+    for extension_id in extension_ids:
+        controls += _extension_controls(extension_id, by_extension[extension_id])
+    return commit_controls(daemon._server.extension_control_api, password, tuple(controls))
+
+
 def configure_extension_permission_denial(daemon: Any, guard_home: Path, adapter: ExtensionAdapter) -> dict[str, Any]:
     """Install a signed synthetic extension control for one denial case.
 

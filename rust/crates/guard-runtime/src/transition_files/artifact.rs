@@ -191,7 +191,15 @@ pub(crate) fn artifact_digest(
     let trusted = trusted_artifact(target, role, ask)?;
     budget.forward()?;
     let unavailable = |_| Fault::Transition("artifact_dependency_unavailable");
+    #[cfg(unix)]
     let file = open_no_follow(target, true).map_err(unavailable)?;
+    #[cfg(windows)]
+    let file = if role == crate::transition_files::FROZEN_EXECUTABLE_ROLE {
+        guard_runtime_windows_process::open_bound_executable_file(target)
+    } else {
+        open_no_follow(target, true)
+    }
+    .map_err(unavailable)?;
     let changed = || Fault::Transition("generation_changed");
     let opened = file.metadata().map_err(unavailable)?;
     if path_print(target, &trusted).map_err(unavailable)?
@@ -223,7 +231,7 @@ pub(crate) fn artifact_digest(
         budget.forward()?;
         return Ok(recorded);
     }
-    let mut digest = Sha256::new();
+    let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
     let mut count = 0_u64;
     let mut buffer = vec![0_u8; 64 * 1024];
     loop {
@@ -249,7 +257,7 @@ pub(crate) fn artifact_digest(
         return Err(changed());
     }
     budget.forward()?;
-    let hex = format!("{:x}", digest.finalize());
+    let hex = hex::encode(digest.finish().as_ref());
     let settled_print = descriptor_fingerprint(target, &last).map_err(unavailable)?;
     digest_cache::record(target, settled_print, changed_ns(&last), started, &hex);
     Ok(hex)

@@ -19,6 +19,20 @@ pub(super) fn operation_guard_home(operation: &ResidentOperationV1) -> Option<&s
         ResidentOperationV1::CatalogPrepareV1(request) => request.guard_home.to_str(),
         ResidentOperationV1::CatalogReadPreparedV1(request) => request.guard_home.to_str(),
         ResidentOperationV1::WindowsPrivateState(request) => Some(&request.guard_home),
+        // Pinned even when the field is missing or not text: a request the
+        // resident cannot bind to its own home is refused, never loaded.
+        ResidentOperationV1::GuardConfigLoad(request) => {
+            Some(request["guard_home"].as_str().unwrap_or(""))
+        }
+        ResidentOperationV1::PolicyEffective(request)
+            if request.get("workspace_publication").is_some() =>
+        {
+            Some(
+                request["workspace_publication"]["guard_home"]
+                    .as_str()
+                    .unwrap_or(""),
+            )
+        }
         ResidentOperationV1::NativeBashPrepare(request) => Some(&request.capture.guard_home),
         ResidentOperationV1::NativeBashExecute(request) => Some(&request.capture.guard_home),
         ResidentOperationV1::NativeBashCancel(request) => Some(&request.guard_home),
@@ -28,8 +42,15 @@ pub(super) fn operation_guard_home(operation: &ResidentOperationV1) -> Option<&s
         ResidentOperationV1::ArchiveAcquisition(request) => Some(&request.guard_home),
         ResidentOperationV1::DirectoryTrust(request) => Some(&request.guard_home),
         ResidentOperationV1::HookDirect(request) => Some(&request.guard_home),
+        ResidentOperationV1::HookProtectionAdmission(request) => Some(&request.guard_home),
+        #[cfg(any(unix, windows))]
+        ResidentOperationV1::HookDirectReadiness(request) => Some(request.guard_home()),
         ResidentOperationV1::HookDirectEvidenceDrain(request) => Some(&request.guard_home),
         ResidentOperationV1::HookDirectEvidenceCommit(request) => Some(&request.guard_home),
+        ResidentOperationV1::HookReviewPauseEffect(request) => request
+            .store
+            .as_ref()
+            .map(|store| store.guard_home.as_str()),
         ResidentOperationV1::McpRelayDecide(request) => Some(&request.guard_home),
         ResidentOperationV1::McpRelayCommit(request) => Some(&request.guard_home),
         ResidentOperationV1::McpRelayReady(request) => Some(&request.guard_home),
@@ -55,7 +76,8 @@ pub(super) fn operation_guard_home(operation: &ResidentOperationV1) -> Option<&s
         ResidentOperationV1::PackageProtectFinalize(request) => Some(&request.guard_home),
         ResidentOperationV1::PackagePosture(request) => Some(&request.guard_home),
         ResidentOperationV1::PackageAuditProjection(request) => Some(&request.guard_home),
-        ResidentOperationV1::WorkspaceInventory(request) => Some(&request.guard_home),
+        ResidentOperationV1::WorkspaceInventory(request)
+        | ResidentOperationV1::WorkspaceAuditTargetChunk(request) => Some(&request.guard_home),
         ResidentOperationV1::PolicyDecisionLookup(request) => Some(&request.guard_home),
         ResidentOperationV1::ContainedNodeExecute(request) => Some(&request.guard_home),
         ResidentOperationV1::ContainedTypescriptExecute(request) => Some(&request.guard_home),
@@ -71,6 +93,7 @@ pub(super) fn operation_guard_home(operation: &ResidentOperationV1) -> Option<&s
         ResidentOperationV1::RuntimeDetectorRun(request) => Some(&request.guard_home),
         ResidentOperationV1::RunnerAuthority(request) => Some(&request.guard_home),
         ResidentOperationV1::LocalCliGrantDecide(request) => Some(&request.guard_home),
+        ResidentOperationV1::LocalCliReallow(request) => Some(&request.guard_home),
         ResidentOperationV1::LocalCliHook(request) => Some(&request.guard_home),
         ResidentOperationV1::HookLocalCliRule(request) => Some(&request.guard_home),
         ResidentOperationV1::ConnectorSetupContext(request) => Some(&request.guard_home),
@@ -112,6 +135,10 @@ pub(super) fn operation_store_path(operation: &ResidentOperationV1) -> Option<&s
         ResidentOperationV1::ApprovalReuseDiagnostic(request) => Some(&request.store_path),
         ResidentOperationV1::ClaimApprovalReuseDecisions(request) => Some(&request.store_path),
         ResidentOperationV1::GuardStore(request) => Some(&request.store_path),
+        ResidentOperationV1::HookReviewPauseEffect(request) => request
+            .store
+            .as_ref()
+            .map(|store| store.store_path.as_str()),
         ResidentOperationV1::SupplyChainEval(request) => Some(&request.store_path),
         ResidentOperationV1::ApplyStoredPackagePolicy(request) => Some(&request.store_path),
         ResidentOperationV1::PackageAuthorityDecide(request) => Some(&request.store_path),
@@ -125,6 +152,7 @@ pub(super) fn operation_store_path(operation: &ResidentOperationV1) -> Option<&s
         },
         ResidentOperationV1::PolicyDecisionLookup(request) => Some(&request.store_path),
         ResidentOperationV1::LocalCliGrantDecide(request) => Some(&request.store_path),
+        ResidentOperationV1::LocalCliReallow(request) => Some(&request.store_path),
         ResidentOperationV1::LocalCliHook(request) => Some(&request.store_path),
         ResidentOperationV1::HookLocalCliRule(request) => Some(&request.store_path),
         ResidentOperationV1::ConnectorSetupContext(request) => Some(&request.store_path),
@@ -140,5 +168,30 @@ pub(super) fn operation_store_path(operation: &ResidentOperationV1) -> Option<&s
             .as_ref()
             .map(|generation| generation.store_path.as_str()),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod audit_chunk_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn audit_chunk_wire_binds_the_same_guard_home_as_workspace_inventory() {
+        for kind in ["workspace_inventory", "workspace_audit_target_chunk"] {
+            let operation: ResidentOperationV1 = serde_json::from_value(json!({
+                "operation": kind,
+                "request": {
+                    "schema": guard_contracts::PACKAGE_AUTHORITY_REQUEST_SCHEMA,
+                    "request_id": "fixture",
+                    "guard_home": "/synthetic/guard",
+                    "workspace_dir": "/synthetic/workspace",
+                    "targets_only": true
+                }
+            }))
+            .unwrap();
+            assert_eq!(operation_guard_home(&operation), Some("/synthetic/guard"));
+            assert_eq!(operation_store_path(&operation), None);
+        }
     }
 }

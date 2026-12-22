@@ -50,3 +50,34 @@ fn a_redirect_beyond_dev_null_keeps_the_review() {
         assert_stays_reviewed(&session, command);
     }
 }
+
+/// A destination that only passes through a Go build cache is judged where it
+/// lands: `.gocache/../notes` overwrites untracked notes, not the cache.
+#[test]
+fn a_copy_through_a_go_build_cache_into_untracked_work_keeps_its_review() {
+    let session = session("rsync-through-go-cache");
+    let cache = session.primary.join(".gocache");
+    std::fs::create_dir_all(cache.join("ec")).unwrap();
+    std::fs::write(
+        cache.join("README"),
+        "This directory holds cached build artifacts from the Go build system.\n\
+Run \"go clean -cache\" if the directory is getting too large.\n\
+Run \"go clean -fuzzcache\" to delete the fuzz cache.\n\
+See golang.org to learn more about Go.\n",
+    )
+    .unwrap();
+    std::fs::write(cache.join("trim.txt"), "1765790000").unwrap();
+    std::fs::write(cache.join("ec").join(format!("{}-a", "e".repeat(64))), "x").unwrap();
+    std::fs::create_dir(session.primary.join("notes")).unwrap();
+    std::fs::write(session.primary.join("notes/draft.md"), "draft\n").unwrap();
+    for command in [
+        "rsync -a src/ .gocache/../notes/",
+        "rsync -a src/ ./.gocache/ec/../../notes",
+        // The cache counts as holding no work only for a removal: an earlier
+        // copy could plant a link there that a later copy follows.
+        "rsync -a src/ .gocache/",
+        "rsync -a src/ .gocache/ && rsync -a src/ .gocache/alias/",
+    ] {
+        assert_stays_reviewed(&session, command);
+    }
+}

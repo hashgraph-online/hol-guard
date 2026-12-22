@@ -35,6 +35,10 @@ use winapi::um::winbase::{
 };
 use winapi::um::winnt::{FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, GENERIC_WRITE};
 
+#[path = "owned_browser_child.rs"]
+mod owned_browser_child;
+pub use owned_browser_child::spawn_owned_browser_child;
+
 #[path = "bound_open.rs"]
 mod bound_open;
 #[path = "windows/capture.rs"]
@@ -45,8 +49,12 @@ mod child_tree;
 mod directory_binding;
 #[path = "file_identity.rs"]
 mod file_identity;
+#[path = "image_machine.rs"]
+mod image_machine;
 #[path = "windows/job_guard.rs"]
 mod job_guard;
+#[path = "package_links.rs"]
+mod package_links;
 #[path = "private_files.rs"]
 mod private_files;
 #[path = "process_command_line.rs"]
@@ -56,16 +64,17 @@ mod process_identity;
 #[path = "process_lifecycle.rs"]
 mod process_lifecycle;
 pub use bound_open::{
-    directory_file_id, handle_file_id, handle_final_path, link_stat, open_bound_executable_file,
-    open_bound_regular_file, open_bound_replaceable_file, open_skill_directory, path_stat,
-    regular_file_id, FileId, PathStat,
+    directory_file_id, exact_handle_file_id, handle_file_id, handle_final_path, link_stat,
+    open_bound_executable_file, open_bound_regular_file, open_bound_replaceable_file,
+    open_skill_directory, path_stat, regular_file_id, FileId, PathStat,
 };
 pub use capture::{
     capture as capture_managed_child, capture_owned_child, capture_pipes, CaptureCommand,
     CapturePipes, CapturedOutput, InheritWindow,
 };
 pub use child_tree::{
-    disinherit_standard_handles, ChildTree, ChildTreeOptions, CHILD_TREE_CREATION_FLAGS,
+    disinherit_standard_handles, spawn_contained_file_child, spawn_contained_output_child,
+    ChildTree, ChildTreeOptions, CHILD_TREE_CREATION_FLAGS,
 };
 pub use directory_binding::{
     bind_directory, bind_private_directory, bind_readonly_directory, create_private_directory,
@@ -74,7 +83,9 @@ pub use directory_binding::{
 pub use file_identity::{
     is_single_link_file, is_single_link_handle, remove_file_if_same, rename_no_replace,
 };
+pub use image_machine::runs_emulated;
 pub use job_guard::{attach_suspended_process, ChildJobGuard, ResourceLimits};
+pub use package_links::{links_stay_in_package_stores, PackageStores};
 pub use private_files::{
     create_private_file, delete_private_file_handle, mark_handle_for_delete,
     open_private_directory, open_private_file, rename_into_directory,
@@ -84,9 +95,9 @@ pub use process_identity::{
     command_line_to_argv, process_creation_time, process_owner_sid, terminate_if_creation_time,
 };
 pub use process_lifecycle::{
-    process_liveness, process_parent_ids, process_start_marker, running_process_image_path,
-    running_process_start_marker, terminate_process, terminate_process_verified,
-    wait_for_process_exit,
+    process_is_gone_or_replaced, process_liveness, process_parent_ids, process_start_marker,
+    running_process_image_path, running_process_start_marker, terminate_process,
+    terminate_process_verified, wait_for_process_exit, wait_for_process_exit_or_replacement,
 };
 
 // SAFETY: This module is the sole Win32 FFI boundary; borrowed handles remain valid

@@ -12,7 +12,6 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.config import load_guard_config
-from codex_plugin_scanner.guard.hook_review.hook_worker_unavailable import structured_outage_overlay
 from codex_plugin_scanner.guard.mdm.contracts import ManagedPolicyState
 from tests.structured_output_mediation_support import (
     WITHHOLD,
@@ -25,7 +24,6 @@ from tests.structured_output_mediation_support import (
     _real_observe_managed_config,
     _receipt,
     _review,
-    _UnavailableLoadErrorNativeRouteFixture,
     _UnavailableNativeRouteFixture,
 )
 
@@ -44,7 +42,7 @@ def _without_native_edge(fixture: _NativeRouteFixture) -> _NativeRouteFixture:
 
 
 @pytest.mark.parametrize("status", ["invalid", "inaccessible", "tampered"])
-def test_load_config_fail_closed_floor_keeps_structured_authority_required(
+def test_load_config_fail_closed_floor_keeps_managed_policy_required(
     tmp_path: Path,
     status: str,
 ) -> None:
@@ -56,13 +54,6 @@ def test_load_config_fail_closed_floor_keeps_structured_authority_required(
     assert config.mode == "enforce"
     assert config.default_action == "block"
     assert config.managed_policy is not None
-    assert structured_outage_overlay(
-        harness="pi", event_name="PostToolUse", guard_home=tmp_path, deadline=None, load_config=lambda: config
-    )["structured_content_mediation"] == {
-        "schema": "guard-structured-content-mediation.v1",
-        "action": "withhold",
-        "reason_code": "structured_native_edge_unavailable",
-    }
 
 
 @pytest.mark.parametrize("harness", ["pi", "omp"])
@@ -119,7 +110,25 @@ def test_native_denial_does_not_bypass_revoked_structured_authority_on_next_allo
 def test_native_unavailable_required_structured_route_withholds_model_output(
     tmp_path: Path,
     harness: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Simulate a renderer with a verified managed binding that predates the
+    # combined outage response. The older reply requires a separate projection.
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence.native_unavailable_event_response",
+        lambda *_args, **_kwargs: {
+            "event_name": "PostToolUse",
+            "response": {"decision": "allow", "policy_action": "allow"},
+            "post_tool_activity_pending": False,
+        },
+    )
+
+    def render(kind: str, rendered_harness: str, params: object, **_transport: object) -> object:
+        assert (kind, rendered_harness) == ("structured_outage", harness)
+        assert params == {"event_name": "PostToolUse", "workspace": str(tmp_path)}
+        return "document", {"structured_content_mediation": WITHHOLD}
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.hook_review.hook_worker_unavailable.native_render_cli", render)
     fixture = _without_native_edge(_UnavailableNativeRouteFixture(_config()))
     response, native_used = _review(fixture, tmp_path, harness=harness)
 
@@ -135,7 +144,8 @@ def test_native_unavailable_required_structured_route_withholds_model_output(
 
 
 def test_native_unavailable_route_with_an_unreadable_config_withholds(tmp_path: Path) -> None:
-    fixture = _without_native_edge(_UnavailableLoadErrorNativeRouteFixture(_config()))
+    (tmp_path / ".hol-guard.toml").write_text("[broken", encoding="utf-8")
+    fixture = _without_native_edge(_UnavailableNativeRouteFixture(_config()))
     response, native_used = _review(fixture, tmp_path)
     assert native_used is False
     assert response["structured_content_mediation"]["reason_code"] == "structured_native_edge_unavailable"  # type: ignore[index]
@@ -174,8 +184,10 @@ def test_the_unavailable_overlay_withholds_only_what_native_resolution_requires(
     answers = iter([("document", {}), None])
     queries: list[tuple[str, str]] = []
 
-    def render(kind: str, harness: str, _params: object, **_transport: object) -> object:
+    def render(kind: str, harness: str, params: object, **_transport: object) -> object:
         queries.append((kind, harness))
+        if isinstance(params, dict) and params.get("event_name") == "PreToolUse":
+            return None
         return next(answers)
 
     monkeypatch.setattr("codex_plugin_scanner.guard.hook_review.hook_worker_unavailable.native_render_cli", render)
@@ -186,6 +198,7 @@ def test_the_unavailable_overlay_withholds_only_what_native_resolution_requires(
     withheld = overlay({"decision": "allow"}, **kwargs)
     assert withheld["structured_content_mediation"]["reason_code"] == "structured_native_edge_unavailable"  # type: ignore[index]
     assert queries == [("structured_outage", "omp"), ("structured_outage", "omp")]
-    # No managed destination, no query.
+    # Rust remains authoritative for the event disposition even when the
+    # Python compatibility table would not withhold a destination.
     assert overlay({"decision": "allow"}, **{**kwargs, "event_name": "PreToolUse"}) == {"decision": "allow"}
-    assert len(queries) == 2
+    assert len(queries) == 3

@@ -24,7 +24,7 @@ use guard_command::browser_driver_compile::{
 use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 
-use crate::approval_browser_card::{envelope_text, tool_input};
+use crate::approval_browser_card::{envelope_text, launched_server, tool_input};
 use crate::local_store_read::{open_read_only, table_exists, STORE_FILE_NAME};
 
 pub(crate) const COMMAND: &str = "browser-report-prompt";
@@ -86,6 +86,7 @@ struct Request {
 struct StoredApproval {
     harness: String,
     envelope: Value,
+    browser_intent: Value,
     reason_codes: Vec<String>,
 }
 
@@ -127,8 +128,8 @@ fn read_approval(guard_home: &Path, request_id: &str) -> Result<Option<StoredApp
     }
     let row = connection
         .query_row(
-            "select harness, action_envelope_json, decision_v2_json, risk_signals_json \
-             from approval_requests where request_id = ?1",
+            "select harness, action_envelope_json, decision_v2_json, risk_signals_json, \
+             browser_intent_json from approval_requests where request_id = ?1",
             params![request_id],
             |row| {
                 Ok((
@@ -136,12 +137,13 @@ fn read_approval(guard_home: &Path, request_id: &str) -> Result<Option<StoredApp
                     row.get::<_, Option<String>>(1)?,
                     row.get::<_, Option<String>>(2)?,
                     row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
                 ))
             },
         )
         .optional()
         .map_err(|_| ())?;
-    let Some((harness, envelope, decision, signals)) = row else {
+    let Some((harness, envelope, decision, signals, intent)) = row else {
         return Ok(None);
     };
     let parse = |cell: Option<String>| {
@@ -158,6 +160,7 @@ fn read_approval(guard_home: &Path, request_id: &str) -> Result<Option<StoredApp
     Ok(Some(StoredApproval {
         harness: harness.unwrap_or_default(),
         envelope: parse(envelope),
+        browser_intent: parse(intent),
         reason_codes: codes.into_iter().collect(),
     }))
 }
@@ -197,12 +200,10 @@ fn report(drivers: &[CompiledBrowserDriverV1], stored: &StoredApproval) -> Value
     let Some(harness_tool_name) = envelope_text(envelope, "tool_name").or(mcp_tool) else {
         return not_browser();
     };
-    let call = BrowserToolCallIdentity {
-        harness_tool_name,
-        mcp_server_name: envelope_text(envelope, "mcp_server"),
-        mcp_tool_name: mcp_tool,
-        package: None,
-    };
+    let launched = launched_server(envelope, &stored.harness, &stored.browser_intent);
+    let mcp_server = envelope_text(envelope, "mcp_server").or(launched.as_deref());
+    let mcp_tool = mcp_tool.or(launched.as_ref().map(|_| harness_tool_name));
+    let call = BrowserToolCallIdentity::named(harness_tool_name, mcp_server, mcp_tool);
     let Some(matched) = match_browser_driver(drivers, &call) else {
         return not_browser();
     };

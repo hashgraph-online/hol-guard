@@ -188,7 +188,7 @@ fn after_done(tail: &str) -> Option<&str> {
 /// deeper each time `test` fails, so a list whose probe changes shell state
 /// keeps its review. A `;` between probes is not taken either: the loop then
 /// runs commands whose outcome nothing reads, which is not a question.
-fn asks_the_same_question_each_pass(test: &[(String, &'static str)]) -> bool {
+pub(super) fn asks_the_same_question_each_pass(test: &[(String, &'static str)]) -> bool {
     let Some((_, joined)) = test.split_last() else {
         return false;
     };
@@ -235,12 +235,48 @@ fn asks_the_same_question_each_pass(test: &[(String, &'static str)]) -> bool {
 /// already writes, so each stage opens nothing, and the pipe itself carries
 /// the same text on every pass. Each stage must stand on its own: a stage
 /// that writes or reads a file keeps the review exactly as a lone probe does.
-fn opens_no_file(probe: &str) -> bool {
+pub(super) fn opens_no_file(probe: &str) -> bool {
+    let probe =
+        &crate::shell_conditional::comparisons_as_words(&escaped_comparisons_as_words(probe));
     if !probe.contains(['<', '>']) {
         return true;
     }
     pipeline_stages(probe)
         .is_some_and(|stages| stages.iter().all(|stage| stage_opens_no_file(stage)))
+}
+
+/// `[ "$a" \> "$b" ]` and `test a \< b` compare strings. Outside quotes the
+/// backslash makes `<` or `>` the character itself, so the operator opens
+/// nothing and is read as a plain word when it stands alone between spaces.
+/// Any other backslash stays, and the readers below keep its review.
+fn escaped_comparisons_as_words(probe: &str) -> String {
+    let chars: Vec<char> = probe.chars().collect();
+    let mut out = String::with_capacity(probe.len());
+    let mut quote: Option<char> = None;
+    let mut index = 0;
+    while index < chars.len() {
+        let value = chars[index];
+        match quote {
+            Some(open) if value == open => quote = None,
+            Some(_) => {}
+            None if matches!(value, '\'' | '"') => quote = Some(value),
+            None if value == '\\'
+                && matches!(chars.get(index + 1), Some('<' | '>'))
+                && (index == 0 || matches!(chars[index - 1], ' ' | '\t'))
+                && chars
+                    .get(index + 2)
+                    .is_none_or(|next| matches!(next, ' ' | '\t')) =>
+            {
+                out.push('_');
+                index += 2;
+                continue;
+            }
+            None => {}
+        }
+        out.push(value);
+        index += 1;
+    }
+    out
 }
 
 /// The stages of `probe` split on each `|` outside quotes, or `None` when a
@@ -345,7 +381,7 @@ fn trailing_inert_redirect(chars: &[char]) -> Option<usize> {
 /// redirection belongs to the loop itself, so it keeps its review. The parse ends on a
 /// terminator of this reading's own, which a list that spells `done` itself
 /// would reach early, leaving text behind and keeping its review too.
-fn trailing_list(tail: &str) -> Option<Vec<(String, &'static str)>> {
+pub(super) fn trailing_list(tail: &str) -> Option<Vec<(String, &'static str)>> {
     let trimmed = tail.trim_start_matches([' ', '\t']);
     if trimmed.trim().is_empty() {
         return Some(Vec::new());
@@ -361,7 +397,7 @@ fn trailing_list(tail: &str) -> Option<Vec<(String, &'static str)>> {
 /// A second argument is another duration on GNU `sleep` and an error
 /// elsewhere, and neither is the pause this shape stands for, so only the
 /// single-argument spelling is taken.
-fn only_waits(text: &str) -> bool {
+pub(super) fn only_waits(text: &str) -> bool {
     let mut words = text.split_whitespace();
     if words.next() != Some("sleep") {
         return false;

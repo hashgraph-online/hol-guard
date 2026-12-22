@@ -44,6 +44,10 @@ jobs:
           bun src/native-review-contract.test.ts
           bun run build
 
+      - name: Verify Agent Clusters alpha Settings and stable gating
+        working-directory: dashboard
+        run: bunx playwright test e2e/network-settings.spec.ts e2e/network-note-review.spec.ts --project chromium
+
       - name: Verify approval details and password/Authenticator Enter submission
         working-directory: dashboard
         run: bunx playwright test e2e/approval-scope-ui.spec.ts --project chromium
@@ -60,3 +64,37 @@ jobs:
       - name: Verify the Extensions connector-scan banner names its failure
         working-directory: dashboard
         run: bunx playwright test e2e/extension-list-switch.spec.ts --project chromium
+
+      # Browser is a link away from Extensions and shares its layout, header
+      # links and contribute and sponsor actions. Layout needs a real browser.
+      - name: Verify Extensions and Browser share navigation and layout
+        working-directory: dashboard
+        run: bunx playwright test e2e/extensions-area-nav.spec.ts --project chromium
+
+      # The Browser page's own sections: sessions, grants and per-site memory,
+      # and every change going through a preview and a one-use proof.
+      - name: Verify the Browser page sections and changes
+        working-directory: dashboard
+        run: bunx playwright test e2e/browser-area.spec.ts --project chromium
+
+      # The provider list in Settings > Browser, a provider's page and its
+      # connect dialog (focus returns to Connect), and the finding rows on a
+      # browser card, whose Sponsor label needs a live discovery placement.
+      - name: Verify provider pages, the connect dialog and browser card findings
+        working-directory: dashboard
+        run: bunx playwright test e2e/provider-integrations.spec.ts --project chromium
+
+      # The browser approval card from phone to desktop width and at 200% text:
+      # the If-you-allow line, the scoped Always allow label and keyboard reach.
+      - name: Verify the browser approval card
+        working-directory: dashboard
+        run: bunx playwright test e2e/browser-approval-card.spec.ts --project chromium
+
+      - name: Verify Agent Cluster enrollment, recovery, owned identities and work controls
+        working-directory: dashboard
+        run: >-
+          bunx playwright test
+          e2e/network-enrollment.spec.ts e2e/network-enrollment-recovery.spec.ts
+          e2e/network-owned-identity.spec.ts e2e/network-work.spec.ts
+          e2e/network-shortcuts.spec.ts
+          --project chromium

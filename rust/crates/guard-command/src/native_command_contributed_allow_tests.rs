@@ -98,10 +98,20 @@ impl Fixture {
         fs::write(project.join("README.md"), "fixture\n").unwrap();
         fs::write(project.join(".env"), "SYNTHETIC_ONLY=fixture\n").unwrap();
         std::os::unix::fs::symlink(project.join(".env"), project.join("alias")).unwrap();
+        fs::create_dir_all(project.join("aliases")).unwrap();
+        fs::hard_link(project.join(".env"), project.join("aliases/linked.txt")).unwrap();
         Self(root.canonicalize().unwrap())
     }
 
     fn evaluate(&self, controls: &CompiledNativeCommandControls, command: &str) -> String {
+        self.result(controls, command).minimum_action
+    }
+
+    fn result(
+        &self,
+        controls: &CompiledNativeCommandControls,
+        command: &str,
+    ) -> guard_contracts::PreToolResultV1 {
         let home = self.0.join("home");
         let cwd: &Path = &home.join("project");
         crate::pretool::evaluate_pre_tool_envelope_with_context(
@@ -113,7 +123,6 @@ impl Fixture {
             home.to_str(),
             cwd.to_str(),
         )
-        .minimum_action
     }
 }
 
@@ -163,6 +172,55 @@ fn a_step_that_fails_alone_still_holds_the_compound() {
         fixture.evaluate(&unset, "ollama rm stale-model && ls -la && cat README.md"),
         "allow"
     );
+}
+
+/// A fresh home counts every configurable permission enabled. That Allow is
+/// for the programs, not for a secret a link reaches under an ordinary name,
+/// so a read through a symbolic or hard link keeps the review a direct read
+/// gets.
+#[test]
+fn enabled_permissions_keep_the_review_of_a_read_through_a_link() {
+    let fixture = Fixture::new();
+    let program = crate::native_command_program::authored_test_support::full_program();
+    // Every extension that owns the reading programs below, plus the ones
+    // the other regressions here enable. A layer holds at most 512 controls,
+    // so the whole catalog no longer fits in one.
+    let ids: Vec<(String, String)> = program
+        .extensions
+        .iter()
+        .filter(|extension| {
+            matches!(
+                extension.extension_id.as_str(),
+                "command.ollama" | "command.git"
+            ) || extension
+                .executables
+                .iter()
+                .any(|executable| matches!(executable.as_str(), "cat" | "head"))
+        })
+        .flat_map(|extension| {
+            std::iter::once(("extension".to_owned(), extension.extension_id.clone())).chain(
+                extension
+                    .permissions
+                    .iter()
+                    .map(|permission| ("permission".to_owned(), permission.permission_id.clone())),
+            )
+        })
+        .collect();
+    let enabled = controls_for(&ids);
+    for command in [
+        "cat .env",
+        "cat alias",
+        "cat aliases/linked.txt",
+        "head -n 5 aliases/linked.txt",
+    ] {
+        let result = fixture.result(&enabled, command);
+        assert_ne!(
+            result.minimum_action, "allow",
+            "{command}: {} {}",
+            result.reason_code, result.reason
+        );
+    }
+    assert_eq!(fixture.evaluate(&enabled, "cat README.md"), "allow");
 }
 
 /// `org/app` below a fresh home, one commit deep, with a GitHub `origin` whose
@@ -256,11 +314,13 @@ fn evaluate_in(
             npm_config_inert: false,
             pip_config_inert: false,
             python_environment_inert: false,
+            perl_environment_inert: false,
             shell_home_matches: false,
             ripgrep_config_absent: false,
             gem_config_absent: false,
             http_config_absent: false,
             openssl_config_absent: false,
+            ffreport_absent: false,
             psql_environment: Default::default(),
             creates_nothing: false,
         },
@@ -401,3 +461,6 @@ fn a_bare_name_counts_only_against_the_unchanged_checkout() {
         );
     }
 }
+
+#[path = "native_command_link_read_tests.rs"]
+mod link_reads;

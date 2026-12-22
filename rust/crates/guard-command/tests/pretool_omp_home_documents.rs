@@ -91,10 +91,17 @@ fn omp_home_document_reads_and_searches_keep_credential_and_link_floors() {
         skills.join("demo/credentials.md"),
         "synthetic sensitive fixture\n",
     );
-    assert!(!allowed(&omp(
+    // The glob lists only the names its selector matches: a credential file
+    // it cannot name stays out of the listing, one it can name holds it.
+    assert!(allowed(&omp(
         &f,
         "glob",
         json!({"path": selector, "hidden":true, "gitignore":false})
+    )));
+    assert!(!allowed(&omp(
+        &f,
+        "glob",
+        json!({"path": format!("{}/**/*.md", skills.display()), "hidden":true, "gitignore":false})
     )));
     assert!(!allowed(&omp(
         &f,

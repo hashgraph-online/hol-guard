@@ -57,13 +57,18 @@ fn a_declaration_that_does_more_than_keep_the_output_still_blocks() {
 
 /// An exported value reaches every later program through its environment,
 /// so a program with an owner of its own counts as receiving it even when it
-/// never names the variable.
+/// never names the variable. A name that program reads for itself keeps the
+/// block; a plain name reaches the review the unexported spelling reaches.
 #[test]
 fn an_exported_value_reaches_a_later_owned_program() {
     let controls = default_controls();
     assert_eq!(
-        decision(&controls, "export X=$(date); gh pr merge 12").0,
+        decision(&controls, "export GH_REPO=$(cat repo.txt); gh pr merge 12").0,
         "block"
+    );
+    assert_eq!(
+        decision(&controls, "export X=$(date); gh pr merge 12").0,
+        "review"
     );
     assert_eq!(decision(&controls, "X=$(date); gh pr merge 12").0, "review");
 }

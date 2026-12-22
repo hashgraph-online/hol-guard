@@ -921,7 +921,7 @@ fn codebase_label_from_remote(remote: &str) -> Result<Option<String>, String> {
 /// `Ok(None)` like a missing one.
 fn read_git_origin_codebase(workspace_dir: &Path) -> Result<Option<String>, String> {
     let config_path = workspace_dir.join(".git").join("config");
-    let config_text = match std::fs::read_to_string(&config_path) {
+    let config_text = match crate::pretool::regular_file::read_regular_to_string(&config_path) {
         Ok(text) => text,
         Err(_) => return Ok(None),
     };

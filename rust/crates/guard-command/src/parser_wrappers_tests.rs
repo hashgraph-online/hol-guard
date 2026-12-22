@@ -34,7 +34,7 @@ fn file_shell_invocation_is_not_a_transparent_wrapper() {
             Some("bash" | "sh" | "zsh")
         ));
     }
-    for command in ["bash -s", "bash -e ./preflight.sh", "sh --"] {
+    for command in ["bash -s", "bash -s ./preflight.sh", "sh --"] {
         assert_eq!(parse(command).confidence, "uncertain", "{command}");
     }
 }

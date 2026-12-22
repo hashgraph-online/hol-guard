@@ -152,7 +152,7 @@ fn write_locked(
     if request.kind == "settings" {
         verify_assistance_opt_in(home, stored.as_deref(), &computed.text)?;
     }
-    lock.publish(stored.as_deref(), &computed.text)?;
+    lock.publish_update(stored.as_deref(), &computed.text, request.kind == "reset")?;
     Ok(computed.previous.unwrap_or(Value::Null))
 }
 

@@ -245,6 +245,73 @@ fn contains_ip(text: &str) -> Result<bool, &'static str> {
     Ok(false)
 }
 
+/// The percent-decoded text of every `file:` URL among the arguments. A browser decodes a file
+/// URL's path before opening it, so `file:///home/user/.%65nv` opens the same file as `.env`.
+/// String arguments are read as JSON first, the way `browser_risk_facts` reads them.
+/// The percent-decoded, lowercased text of a `file:` URL, with its scheme read the way a browser reads it: leading
+/// and trailing controls and spaces are dropped, tabs and line breaks anywhere are removed before decoding, and
+/// `view-source:` wrappers are unwrapped. Any other scheme, or a web URL that only mentions `file:`
+/// in its query, yields nothing.
+fn file_url_path(text: &str) -> Option<String> {
+    let joined: String = text
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .collect();
+    let cleaned = percent_encoding::percent_decode_str(&joined)
+        .decode_utf8_lossy()
+        .trim_matches(|c: char| c <= ' ')
+        .to_lowercase();
+    let mut url = cleaned.as_str();
+    while let Some(inner) = url.strip_prefix("view-source:") {
+        url = inner;
+    }
+    url.starts_with("file:").then(|| url.to_owned())
+}
+
+fn decoded_file_urls(arguments: &Value) -> String {
+    fn collect(value: &Value, output: &mut String) {
+        match value {
+            Value::String(text) => {
+                if let Some(path) = file_url_path(text) {
+                    output.push(' ');
+                    output.push_str(&path);
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|item| collect(item, output)),
+            Value::Object(fields) => fields.values().for_each(|item| collect(item, output)),
+            _ => {}
+        }
+    }
+    let mut output = String::new();
+    match arguments {
+        Value::String(text) => match serde_json::from_str::<Value>(text) {
+            Ok(parsed @ Value::Object(_)) => collect(&parsed, &mut output),
+            _ => collect(arguments, &mut output),
+        },
+        _ => collect(arguments, &mut output),
+    }
+    output
+}
+
+/// True when an argument of a browser navigation passes `test`. String arguments are read as JSON
+/// first, the way `browser_mcp_intent::browser_risk_facts` reads them.
+fn navigation_argument(arguments: &Value, test: fn(&str) -> bool) -> bool {
+    if let Value::String(text) = arguments {
+        return match serde_json::from_str::<Value>(text) {
+            Ok(parsed @ Value::Object(_)) => navigation_argument(&parsed, test),
+            _ => test(text),
+        };
+    }
+    arguments
+        .as_object()
+        .is_some_and(|fields| fields.values().filter_map(Value::as_str).any(test))
+}
+
+/// Every risk category name this module can return, in bit order.
+pub fn risk_category_names() -> &'static [&'static str] {
+    &NAMES
+}
+
 pub fn evaluate_tool_risk(
     artifact: &BrowserMcpArtifactV1,
     arguments: &Value,
@@ -329,7 +396,9 @@ pub fn evaluate_tool_risk(
     if !navigation && (matches(&p.network, &combined)? || contains_ip(&combined)?) {
         bits |= NETWORK;
     }
-    if matches(&p.secret, &combined)? {
+    if matches(&p.secret, &combined)?
+        || (browser.is_some() && matches(&p.secret, &decoded_file_urls(arguments))?)
+    {
         bits |= SECRET;
     }
     if matches(&p.privileged, &combined)? {
@@ -343,6 +412,17 @@ pub fn evaluate_tool_risk(
     if mismatch_schema & (COMMAND | DESTRUCTIVE | NETWORK) != 0 && !dangerous_name {
         bits |= 1 << 6;
     }
+    let step_kind = browser.as_ref().and_then(|browser| browser.step_kind);
+    let named = browser
+        .as_ref()
+        .map_or_else(Vec::new, crate::browser_local_reach::named_categories);
+    let lookalike = browser
+        .as_ref()
+        .and_then(|browser| browser.destination.as_deref())
+        .is_some_and(|destination| {
+            crate::browser_lookalike::destination_lookalike_risk(destination, &artifact.metadata)
+        });
+    let mut special_address = false;
     if let Some(browser) = browser {
         if arg & FILESYSTEM == 0 && description_bits & FILESYSTEM == 0 {
             bits &= !FILESYSTEM;
@@ -355,6 +435,21 @@ pub fn evaluate_tool_risk(
                 if browser.external_domain {
                     bits |= 1 << 12;
                 }
+                // A `javascript:` URL runs script in the open page instead of
+                // navigating, so it is the privileged script evaluation it acts as.
+                // The parsed destination covers a URL nested inside the call's parameters.
+                let destination = browser.destination.as_deref();
+                let runs_script = crate::browser_action_target::url_runs_script;
+                if navigation_argument(arguments, runs_script)
+                    || destination.is_some_and(runs_script)
+                {
+                    bits |= 1 << 11;
+                }
+                // A file, inline-data or settings address, or one hiding direction controls or
+                // sign-in details (PRD B6), is never routine and no grant covers it.
+                let special = crate::browser_address::special_address_risk;
+                special_address =
+                    navigation_argument(arguments, special) || destination.is_some_and(special);
             }
             Inspect => bits |= 1 << 8,
             Interact => bits |= 1 << 9,
@@ -377,28 +472,23 @@ pub fn evaluate_tool_risk(
             categories.push((*name).to_owned());
         }
     }
+    // The bitset is full, so the step kind (PRD B3) is added by name.
+    if step_kind.is_some() {
+        categories.push(crate::browser_step_kind::HIGH_STAKES_STEP_CATEGORY.to_owned());
+    }
+    // A change to the browser itself (PRD C9), a local or metadata address reached from the open
+    // web (BPN-T066) and typing a secret (PRD B4) are never routine and no grant covers them.
+    categories.extend(named.into_iter().map(str::to_owned));
+    // A look-alike or mixed-script site (PRD B5) is never routine and no grant covers it.
+    if lookalike {
+        categories.push(crate::browser_lookalike::LOOKALIKE_CATEGORY.to_owned());
+    }
+    if special_address {
+        categories.push(crate::browser_address::SPECIAL_ADDRESS_CATEGORY.to_owned());
+    }
     Ok(categories)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ip_risk_respects_unicode_case_insensitive_boundary() {
-        for (name, expected) in [
-            ("\u{0131}192.168.1.1/safe", Vec::<String>::new()),
-            ("192.168.1.1/safe", vec!["outbound_network".to_owned()]),
-        ] {
-            let artifact = BrowserMcpArtifactV1 {
-                name: name.to_owned(),
-                command: None,
-                metadata: Default::default(),
-            };
-            assert_eq!(
-                evaluate_tool_risk(&artifact, &Value::Null).unwrap(),
-                expected
-            );
-        }
-    }
-}
+#[path = "mcp_tool_risk_tests.rs"]
+mod tests;

@@ -56,6 +56,8 @@ fn a_heredoc_followed_by_a_literal_redirect_or_a_pipe_is_input() {
         "sort <<'EOF' > out.txt\nb\na\nEOF",
         "sort <<'EOF' | head -1\nb\na\nEOF",
         "sort > out.txt <<'EOF'\nb\na\nEOF",
+        // A literal setting in front of the command ends with the command.
+        "FOO=1 sort <<'EOF' > out.txt\nb\nEOF",
         "grep foo <<'EOF'\nfoo\nEOF",
     ] {
         assert!(input_heredoc(text), "{text}");
@@ -65,9 +67,10 @@ fn a_heredoc_followed_by_a_literal_redirect_or_a_pipe_is_input() {
 #[test]
 fn the_rest_of_the_line_still_answers_for_what_it_moves() {
     for text in [
-        // An assignment outlives the command the heredoc feeds.
-        "FOO=1 sort <<'EOF' > out.txt\nb\nEOF",
-        "export OUT=out.txt && sort <<'EOF' > out.txt\nb\nEOF",
+        // A setting that chooses what runs, in front of the command.
+        "PATH=./bin sort <<'EOF' > out.txt\nb\nEOF",
+        "LD_PRELOAD=./x.so sort <<'EOF' > out.txt\nb\nEOF",
+        "export PATH=./bin && sort <<'EOF' > out.txt\nb\nEOF",
         // An unquoted delimiter leaves the body free to run a substitution.
         "sort <<EOF > out.txt\n$(id)\nEOF",
         // Nothing closes the body, so the delimiter names no end to it.

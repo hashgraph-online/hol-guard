@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import time
 from collections.abc import Iterator
@@ -240,6 +241,46 @@ def test_a_swapped_manifest_recomputes_for_a_bundled_status(
     native_runtime_status()
     assert len(calls) == 3
     assert binary.exists()
+
+
+def test_bundled_helper_keeps_the_selected_runtime_and_requires_its_own_manifest(
+    probe: tuple[Path, Path, list[Path]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bundled, manifest_path, _calls = probe
+    selected = tmp_path / "selected-runtime"
+    selected.write_bytes(b"older-runtime")
+    selected.chmod(0o700)
+    monkeypatch.setattr(native_runtime_module, "_runtime_candidates", lambda: (selected, bundled))
+    monkeypatch.setattr(native_runtime_module, "_bundled_runtime_candidate", lambda: bundled)
+    monkeypatch.setattr(native_runtime_module, "_is_bundled_candidate", lambda candidate: candidate == bundled)
+    monkeypatch.setattr(native_runtime_module, "_python_package_version", lambda: "0.0.0")
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "schema": "hol-guard-native-runtime.v1",
+                "protocol_version": 1,
+                "package_version": "0.0.0",
+                "target": "x86_64-unknown-linux-musl",
+                "platform_tag": "musllinux_1_2_x86_64",
+                "source_sha": "a" * 40,
+                "rule_digest": "b" * 64,
+                "runtime_sha256": hashlib.sha256(bundled.read_bytes()).hexdigest(),
+                "runtime_size": bundled.stat().st_size,
+            }
+        ),
+        encoding="utf-8",
+    )
+    deadline = time.monotonic() + 2
+    resident = native_runtime_status()
+    helper = native_runtime_module.native_bundled_helper_status(deadline_monotonic=deadline)
+
+    assert resident.identity is not None and resident.identity.path == selected
+    assert helper.identity is not None and helper.identity.path == bundled and helper.manifest is not None
+    assert native_runtime_status() is resident
+
+    manifest_path.unlink()
+    assert not native_runtime_module.native_bundled_helper_status(deadline_monotonic=deadline).available
+    assert native_runtime_status() is resident
 
 
 def test_a_fallback_candidate_is_never_cached(

@@ -18,18 +18,26 @@
 //! below an unsettled overlay still waits for it. Any other shape defers to
 //! the daemon path.
 
+use crate::hook_direct::workspace::realpath_spelling;
 use crate::package_authority_config::WORKSPACE_CONFIG_FILENAMES;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub(crate) const WORKSPACE_OVERLAY_READINESS_FEATURE: &str = "hook-workspace-overlay-readiness-v1";
+pub(crate) const LEGACY_OVERLAY_PLAN_FEATURE: &str = "native-hook-workspace-overlay-plan-v1";
+pub(crate) const OVERLAY_BINDING_FEATURE: &str = "native-hook-workspace-overlay-binding-v1";
+pub(crate) const REGISTRATION_FEATURE: &str = "native-hook-workspace-registration-plan-v1";
+pub(crate) const ACK_MATCH_FEATURE: &str = "native-hook-workspace-ack-match-v1";
+pub(crate) const LEGACY_OVERLAY_PLAN_COMMAND: &str = "hook-workspace-overlay-plan";
 const REQUEST_SCHEMA: &str = "guard-hook-workspace-overlay-readiness-request.v1";
 const RESULT_SCHEMA: &str = "guard-hook-workspace-overlay-readiness-result.v1";
+const REGISTRATION_PROBE_WAIT: Duration = Duration::from_millis(150);
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WorkspaceOverlayReadinessRequest {
     schema: String,
@@ -37,12 +45,250 @@ pub(crate) struct WorkspaceOverlayReadinessRequest {
     workspace: String,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum WorkspaceOverlayReadiness {
     Unproven,
     DirectoryOnly,
     DirectoryAndAncestors,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum WorkspaceAckBasis {
+    SettledAncestor,
+    AcknowledgedSnapshot,
+}
+
+/// The publisher matches these keys against its live ACK and watcher under
+/// the publication lock. Prefix lengths keep the response linear in depth.
+fn overlay_binding(workspace: &str, bases: &[WorkspaceAckBasis], hint: bool) -> serde_json::Value {
+    let path = Path::new(workspace);
+    let ancestors: Vec<usize> = if bases.contains(&WorkspaceAckBasis::SettledAncestor) {
+        path.ancestors()
+            .skip(1)
+            .filter_map(|parent| parent.to_str())
+            .filter(|parent| !parent.is_empty() && workspace.starts_with(parent))
+            .map(str::len)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    // A hint can defer publication but predates the publisher's first sample.
+    // Only the publisher's own observation may serve as timeout evidence.
+    let snapshot = bases.contains(&WorkspaceAckBasis::AcknowledgedSnapshot);
+    let registration = if !snapshot && ancestors.is_empty() {
+        "publish"
+    } else if hint {
+        "defer_until_probed"
+    } else {
+        "defer_and_retain"
+    };
+    json!({
+        "workspace": workspace,
+        "registration": registration,
+        "snapshot": snapshot,
+        "ancestor_prefix_bytes": ancestors,
+        "watch_absent": WORKSPACE_CONFIG_FILENAMES.map(|name| path.join(name)),
+    })
+}
+
+impl WorkspaceOverlayReadiness {
+    /// Each listed basis can cover the workspace on its own. Returning all
+    /// applicable bases lets the publisher check its state after the probe.
+    fn reuse_with(self) -> &'static [WorkspaceAckBasis] {
+        use WorkspaceAckBasis::{AcknowledgedSnapshot, SettledAncestor};
+        match self {
+            Self::Unproven => &[],
+            Self::DirectoryOnly => &[SettledAncestor],
+            Self::DirectoryAndAncestors => &[SettledAncestor, AcknowledgedSnapshot],
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LegacyOverlayPlanRequest {
+    request_id: String,
+    readiness: WorkspaceOverlayReadiness,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OverlayBindingRequest {
+    request_id: String,
+    workspace: String,
+    #[serde(default, deserialize_with = "present_reuse_with")]
+    reuse_with: Option<Vec<WorkspaceAckBasis>>,
+    #[serde(default)]
+    readiness: Option<WorkspaceOverlayReadiness>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AckMatchRequest {
+    request_id: String,
+    workspace: String,
+    ancestor_prefix_bytes: BTreeSet<usize>,
+    settled: BTreeSet<String>,
+}
+
+fn match_ack(request: AckMatchRequest) -> Result<serde_json::Value, String> {
+    let path = Path::new(&request.workspace);
+    if !path.is_absolute() || request.request_id.is_empty() || request.request_id.len() > 128 {
+        return Err("native_workspace_overlay_readiness_invalid".to_owned());
+    }
+    // The live set can change while this runs. Return one exact key for
+    // revalidation under the publisher lock, never a reusable boolean.
+    let ancestor = path
+        .ancestors()
+        .skip(1)
+        .filter_map(Path::to_str)
+        .find(|parent| {
+            request.ancestor_prefix_bytes.contains(&parent.len())
+                && request.workspace.starts_with(parent)
+                && request.settled.contains(*parent)
+        });
+    Ok(json!({
+        "schema": RESULT_SCHEMA,
+        "status": "ok",
+        "request_id": request.request_id,
+        "workspace": request.workspace,
+        "ancestor": ancestor,
+    }))
+}
+
+/// Translate the selected resident's observation without probing the filesystem again.
+pub(crate) fn legacy_overlay_plan(input: &[u8]) -> Result<serde_json::Value, String> {
+    let invalid = || "native_workspace_overlay_readiness_invalid".to_owned();
+    if input.len() <= 1024 * 1024 {
+        if let Ok(request) = serde_json::from_slice::<AckMatchRequest>(input) {
+            return match_ack(request);
+        }
+    }
+    if input.len() <= 64 * 1024 {
+        if let Ok(request) = serde_json::from_slice::<OverlayBindingRequest>(input) {
+            if request.request_id.is_empty()
+                || request.request_id.len() > 128
+                || !Path::new(&request.workspace).is_absolute()
+            {
+                return Err(invalid());
+            }
+            let bases = match (request.reuse_with, request.readiness) {
+                (Some(bases), None) => bases,
+                (None, Some(readiness)) => readiness.reuse_with().to_vec(),
+                _ => return Err(invalid()),
+            };
+            return Ok(json!({
+                "schema": RESULT_SCHEMA,
+                "status": "ok",
+                "request_id": request.request_id,
+                "binding": overlay_binding(&request.workspace, &bases, false),
+            }));
+        }
+    }
+    if input.len() > 512 {
+        return Err(invalid());
+    }
+    let request: LegacyOverlayPlanRequest = serde_json::from_slice(input).map_err(|_| invalid())?;
+    if request.request_id.is_empty() || request.request_id.len() > 128 {
+        return Err(invalid());
+    }
+    Ok(json!({
+        "schema": RESULT_SCHEMA,
+        "status": "ok",
+        "request_id": request.request_id,
+        "reuse_with": request.readiness.reuse_with(),
+    }))
+}
+
+#[derive(Deserialize)]
+struct RegistrationProbeReply {
+    schema: String,
+    status: String,
+    request_id: String,
+    #[serde(default, deserialize_with = "present_reuse_with")]
+    reuse_with: Option<Vec<WorkspaceAckBasis>>,
+    #[serde(default)]
+    readiness: serde_json::Value,
+}
+
+fn present_reuse_with<'de, D>(deserializer: D) -> Result<Option<Vec<WorkspaceAckBasis>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Vec::deserialize(deserializer).map(Some)
+}
+
+/// Read the publisher's overlay evidence through an already running resident.
+/// The worker still applies the evidence to its current publication state and
+/// observes it again before using the ACK for a deferred workspace.
+pub(crate) fn probe_registration(
+    guard_home: &Path,
+    workspace: &str,
+    deadline: Instant,
+) -> Option<serde_json::Value> {
+    let deadline = deadline.min(Instant::now() + REGISTRATION_PROBE_WAIT);
+    if Instant::now() >= deadline || !Path::new(workspace).is_absolute() {
+        return None;
+    }
+    let mut nonce = [0; 16];
+    getrandom::fill(&mut nonce).ok()?;
+    let request = WorkspaceOverlayReadinessRequest {
+        schema: REQUEST_SCHEMA.to_owned(),
+        request_id: hex::encode(nonce),
+        workspace: workspace.to_owned(),
+    };
+    let payload = serde_json::to_vec(&json!({
+        "operation": "hook_workspace_overlay_readiness", "request": request,
+    }))
+    .ok()?;
+    let observed_at_unix_ns = u64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()?
+            .as_nanos(),
+    )
+    .ok()?;
+    let state_base = guard_home.join(crate::codex_hook_bridge_direct::STATE_DIRECTORY);
+    let reply = crate::codex_hook_bridge_direct_resident::send_to_live_resident_reporting(
+        &state_base,
+        &payload,
+        deadline,
+    )
+    .ok()?;
+    registration_probe_from_reply(&request, &reply, observed_at_unix_ns, deadline)
+}
+
+fn registration_probe_from_reply(
+    request: &WorkspaceOverlayReadinessRequest,
+    reply: &[u8],
+    observed_at_unix_ns: u64,
+    deadline: Instant,
+) -> Option<serde_json::Value> {
+    let reply: RegistrationProbeReply = serde_json::from_slice(reply).ok()?;
+    let reuse_with = match reply.reuse_with {
+        Some(bases) => bases,
+        None => serde_json::from_value::<WorkspaceOverlayReadiness>(reply.readiness)
+            .ok()?
+            .reuse_with()
+            .to_vec(),
+    };
+    (Instant::now() < deadline
+        && reply.schema == RESULT_SCHEMA
+        && reply.status == "ok"
+        && reply.request_id == request.request_id)
+        .then(|| {
+            json!({
+                "workspace": request.workspace,
+                "observed_at_unix_ns": observed_at_unix_ns,
+                "expires_at_unix_ns": observed_at_unix_ns.saturating_add(
+                    u64::try_from(REGISTRATION_PROBE_WAIT.as_nanos()).unwrap_or(u64::MAX)
+                ),
+                "binding": overlay_binding(&request.workspace, &reuse_with, true),
+                "reuse_with": reuse_with,
+            })
+        })
 }
 
 pub(crate) fn evaluate_workspace_overlay_readiness(
@@ -60,6 +306,8 @@ pub(crate) fn evaluate_workspace_overlay_readiness(
         "status": "ok",
         "request_id": request.request_id,
         "readiness": readiness,
+        "binding": overlay_binding(&request.workspace, readiness.reuse_with(), false),
+        "reuse_with": readiness.reuse_with(),
     }))
     .map_err(|_| "native_workspace_overlay_readiness_encoding_failed".to_owned())
 }
@@ -164,11 +412,15 @@ fn under_settled(workspaces: &BTreeSet<String>, candidate: &Path) -> bool {
 }
 
 /// The candidate is its own realpath, byte for byte, and every overlay file
-/// name is absent.
+/// name is absent. The realpath is spelled the way the lane settles a
+/// workspace, so a Windows drive path is not rejected for lacking the `\\?\`
+/// prefix `canonicalize` adds.
 fn file_less_canonical(candidate: &Path) -> bool {
-    match std::fs::canonicalize(candidate) {
-        Ok(real) if real.as_os_str() == candidate.as_os_str() => {}
-        _ => return false,
+    let Ok(real) = std::fs::canonicalize(candidate) else {
+        return false;
+    };
+    if realpath_spelling(candidate, real).as_os_str() != candidate.as_os_str() {
+        return false;
     }
     overlay_absent(candidate)
 }
@@ -191,3 +443,7 @@ fn overlay_absent(directory: &Path) -> bool {
 #[cfg(all(test, unix))]
 #[path = "policy_store_direct_lane_subdirectory_tests.rs"]
 mod tests;
+
+#[cfg(all(test, windows))]
+#[path = "policy_store_direct_lane_subdirectory_windows_tests.rs"]
+mod windows_tests;

@@ -132,15 +132,32 @@ fn shared_tmp_denied(
 
 /// The home directory from both the account database and `$HOME`, resolved.
 fn home_paths() -> Vec<std::path::PathBuf> {
-    let named = [
+    named_homes().into_iter().flatten().flatten().collect()
+}
+
+/// [`home_paths`], or nothing when the account has no known home or either
+/// name does not resolve, so a caller never reads a partial list as complete.
+pub(crate) fn complete_home_paths() -> Option<Vec<std::path::PathBuf>> {
+    complete_homes(named_homes())
+}
+
+/// The account's home and `$HOME`: unnamed, named but unresolved, or resolved.
+type NamedHomes = [Option<Option<std::path::PathBuf>>; 2];
+
+fn named_homes() -> NamedHomes {
+    [
         seatbelt::account_home(),
         std::env::var_os("HOME").map(Into::into),
-    ];
-    named
-        .into_iter()
-        .flatten()
-        .filter_map(|path: std::path::PathBuf| std::fs::canonicalize(path).ok())
-        .collect()
+    ]
+    .map(|named| named.map(|path: std::path::PathBuf| std::fs::canonicalize(path).ok()))
+}
+
+fn complete_homes([account, variable]: NamedHomes) -> Option<Vec<std::path::PathBuf>> {
+    let mut homes = vec![account??];
+    if let Some(named) = variable {
+        homes.push(named?);
+    }
+    Some(homes)
 }
 
 /// `/tmp` and the per-user temporary directory from both the system and

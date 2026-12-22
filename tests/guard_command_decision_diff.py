@@ -208,10 +208,10 @@ def _evaluate_native_diff() -> tuple[str, str, int, tuple[DecisionDiffShard, ...
 
     state = _install_evaluator_packages()
     try:
-        from codex_plugin_scanner.guard.runtime.command_shadow_evaluation import (
+        from codex_plugin_scanner.guard.runtime.effect_decision import EFFECT_DECISION_SCHEMA_VERSION
+        from scripts.ci.command_shadow_oracle import (
             COMMAND_SHADOW_BASELINE_PROPOSAL_VERSION,
         )
-        from codex_plugin_scanner.guard.runtime.effect_decision import EFFECT_DECISION_SCHEMA_VERSION
         from tests.guard_command_decision_diff_runner import (
             MAX_CONCURRENT_WORKERS,
             evaluate_decision_diff_shards,

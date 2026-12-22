@@ -20,6 +20,8 @@ pub(crate) fn empty_target() -> BrowserTargetV2 {
         is_loopback: false,
         is_guard_origin: false,
         url_redacted: None,
+        address_class: None,
+        address_flags: Vec::new(),
     }
 }
 
@@ -27,8 +29,14 @@ pub(crate) fn empty_target() -> BrowserTargetV2 {
 pub(crate) fn browser_target(url: &str, guard_origins: &[&str]) -> BrowserTargetV2 {
     // The URL parser strips only what a browser strips (leading and trailing C0 controls and
     // spaces, inner tabs and newlines); a wider trim would drop a trailing U+00A0 the browser keeps.
+    let address_class = crate::browser_address::address_class(url);
+    let address_flags = crate::browser_address::address_flags(url);
     let Some(parts) = split_http_url(url) else {
-        return empty_target();
+        return BrowserTargetV2 {
+            address_class,
+            address_flags,
+            ..empty_target()
+        };
     };
     let origin = match parts.port {
         Some(port) => format!("{}://{}:{port}", parts.scheme, parts.host),
@@ -51,6 +59,8 @@ pub(crate) fn browser_target(url: &str, guard_origins: &[&str]) -> BrowserTarget
         is_guard_origin,
         origin: Some(origin),
         url_redacted,
+        address_class,
+        address_flags,
     }
 }
 
@@ -189,7 +199,7 @@ pub(crate) fn input_preview_class(text: &str) -> BrowserInputPreviewClassV1 {
     BrowserInputPreviewClassV1::Plain
 }
 
-fn looks_like_card_number(text: &str) -> bool {
+pub(crate) fn looks_like_card_number(text: &str) -> bool {
     if !text
         .chars()
         .all(|ch| ch.is_ascii_digit() || ch == ' ' || ch == '-')

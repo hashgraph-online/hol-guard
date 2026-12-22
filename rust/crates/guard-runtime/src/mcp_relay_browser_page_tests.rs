@@ -37,6 +37,60 @@ fn a_devtools_style_selected_page_sets_the_page() {
 }
 
 #[test]
+fn a_titled_devtools_page_entry_reports_its_url_not_its_title() {
+    for (line, url) in [
+        (
+            "1: Cart (https://shop.example.test/cart) [selected]",
+            "https://shop.example.test/cart",
+        ),
+        // The title is the page's own text, parentheses and all.
+        (
+            "1: Sale (50% off) (https://shop.example.test/sale_(a)) [selected]",
+            "https://shop.example.test/sale_(a)",
+        ),
+        (
+            "1: https://shop.example.test/sale_(a) [selected]",
+            "https://shop.example.test/sale_(a)",
+        ),
+    ] {
+        let mut page = BrowserPage::default();
+        answered(
+            &mut page,
+            &format!("## Pages\n0: Docs (https://docs.example.test/)\n{line}"),
+        );
+        assert_eq!(page.current(), Some(url), "{line}");
+    }
+    // A title alone is no URL.
+    let mut page = BrowserPage::default();
+    answered(&mut page, "## Pages\n0: Cart (not a url) [selected]");
+    assert_eq!(page.current(), None);
+    // A title may hold a colon.
+    let mut page = BrowserPage::default();
+    answered(
+        &mut page,
+        "## Pages\n0: Docs: Setup (https://docs.example.test/setup) [selected]",
+    );
+    assert_eq!(page.current(), Some("https://docs.example.test/setup"));
+}
+
+#[test]
+fn an_opaque_page_url_holding_a_parenthesised_url_names_no_page() {
+    for line in [
+        "0: data:text/html, (https://bank.example.test/) [selected]",
+        "0: javascript: (https://bank.example.test/) [selected]",
+        "0: javascript: void(0) (https://bank.example.test/) [selected]",
+        "0: data: ,<b>x (https://bank.example.test/) [selected]",
+        "0: DATA: ,x (https://bank.example.test/) [selected]",
+        "0: about:blank#x (https://bank.example.test/) [selected]",
+        "0: https://shop.example.test/a b (https://bank.example.test/) [selected]",
+    ] {
+        let mut page = BrowserPage::default();
+        answered(&mut page, &format!("## Pages\n{line}"));
+        assert_eq!(page.current(), None, "{line}");
+    }
+}
+
+#[test]
 fn a_redirect_is_followed_to_the_page_the_driver_reports() {
     let mut page = BrowserPage::default();
     answered(&mut page, &state("https://shop.example.test/"));
@@ -241,6 +295,8 @@ fn a_page_on_another_site_after_a_granted_call_has_left_the_granted_site() {
     let sent = page.for_decide().expect("the answered page is known");
     assert_eq!(sent.url, "https://pay.example.invalid/checkout");
     assert!(sent.left_granted_site && !sent.confirmed);
+    // PRD B5: the granted site travels with the page so the resident can name a look-alike.
+    assert_eq!(sent.granted_origin, Some("https://shop.example.test"));
 }
 
 #[test]
@@ -282,4 +338,116 @@ fn a_call_allowed_on_an_unconfirmed_page_names_no_granted_site() {
     page.forwarding();
     page.answered(&text_response(&state("https://pay.example.invalid/")));
     assert!(!page.left_granted_site());
+}
+
+fn inventoried(url: &str, hashes: Value) -> Value {
+    json!({"result": {"structuredContent": {"pageUrl": url, "scriptHashes": hashes}}})
+}
+
+#[test]
+fn a_probe_inventory_rides_with_its_confirmed_page_only() {
+    let hash = "a".repeat(64);
+    let mut page = BrowserPage::default();
+    page.probed(Some(&inventoried(
+        "https://docs.example.test/",
+        json!([hash]),
+    )));
+    let sent = page.for_decide().expect("the probed page is known");
+    assert!(sent.confirmed);
+    assert_eq!(sent.script_hashes, std::slice::from_ref(&hash));
+    let again = page.for_decide().expect("still known");
+    assert!(again.script_hashes.is_empty(), "the confirmation is spent");
+
+    page.probed(Some(&inventoried(
+        "https://docs.example.test/",
+        json!([hash]),
+    )));
+    page.forwarding();
+    page.answered(&inventoried("https://docs.example.test/", json!([hash])));
+    assert!(
+        page.for_decide().unwrap().script_hashes.is_empty(),
+        "an answered call never carries an inventory"
+    );
+}
+
+#[test]
+fn a_malformed_or_oversized_inventory_is_none() {
+    let oversized: Vec<String> = (0..=super::MAX_SCRIPT_HASHES)
+        .map(|index| format!("{index:064x}"))
+        .collect();
+    for hashes in [json!("a"), json!([1]), json!(["a", 2]), json!(oversized)] {
+        let mut page = BrowserPage::default();
+        page.probed(Some(&inventoried("https://docs.example.test/", hashes)));
+        let sent = page.for_decide().expect("the page is still known");
+        assert!(sent.confirmed);
+        assert!(sent.script_hashes.is_empty());
+    }
+}
+
+#[test]
+fn an_unknown_page_may_be_probed_once_per_call() {
+    let mut page = BrowserPage::default();
+    assert!(page.may_probe());
+    // The probe reported no page: the call is decided again with none and no second probe.
+    page.probed(Some(&text_response("no pages open")));
+    assert!(!page.may_probe());
+    // The next call may ask again.
+    answered(&mut page, "Clicked");
+    assert!(page.may_probe());
+    // The probe reported a page: it is known and confirmed, so there is nothing to probe.
+    page.probed(Some(&text_response("https://docs.example.test/guide")));
+    assert!(!page.may_probe());
+    let sent = page.for_decide().expect("the probed page is known");
+    assert!(sent.confirmed);
+}
+
+#[test]
+fn a_known_page_or_a_call_in_flight_is_never_probed() {
+    let mut page = BrowserPage::default();
+    answered(&mut page, &state("https://shop.example.test/cart"));
+    assert!(!page.may_probe());
+    let mut busy = BrowserPage::default();
+    busy.forwarding();
+    assert!(!busy.may_probe());
+}
+
+#[test]
+fn the_opening_site_is_never_a_mid_task_visit() {
+    let mut page = BrowserPage::default();
+    answered(&mut page, &state("https://shop.example.test/"));
+    answered(&mut page, &state("https://shop.example.test/cart"));
+    assert!(!page.for_decide().expect("known").reached_mid_task);
+}
+
+#[test]
+fn a_new_site_reached_mid_task_is_flagged_until_the_session_leaves_it() {
+    let mut page = BrowserPage::default();
+    answered(&mut page, &state("https://shop.example.test/"));
+    answered(&mut page, &state("https://sign-in.example.invalid/login"));
+    assert!(page.for_decide().expect("known").reached_mid_task);
+    // Further pages on the same new site keep the flag.
+    answered(
+        &mut page,
+        &state("https://sign-in.example.invalid/password"),
+    );
+    assert!(page.reached_mid_task());
+    // Going back to a site the session already knew clears it, and so does returning later.
+    answered(&mut page, &state("https://shop.example.test/cart"));
+    assert!(!page.reached_mid_task());
+    answered(&mut page, &state("https://sign-in.example.invalid/login"));
+    assert!(!page.reached_mid_task());
+}
+
+#[test]
+fn a_grant_on_the_new_site_or_an_unknown_page_clears_the_flag() {
+    let mut page = BrowserPage::default();
+    answered(&mut page, &state("https://shop.example.test/"));
+    answered(&mut page, "clicked");
+    assert!(!page.reached_mid_task(), "an unknown page is never flagged");
+    granted_then(
+        &mut page,
+        "https://docs.example.test/start",
+        "https://docs.example.test/next",
+    );
+    assert!(!page.reached_mid_task(), "the user allowed this site");
 }

@@ -2,19 +2,19 @@
 //! exact binding construction and value lifetime. Outward responses contain
 //! metadata only. A value is returned only to the delivery module.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::secret_reference::SecretReference;
-use crate::secret_store_platform;
+use crate::secret_store_platform::{self, NativeSecret};
 
 pub(crate) const SCHEMA: &str = "guard.secret-broker-request.v1";
 pub(crate) const FEATURE: &str = "secret-broker-v1";
 const MAX_PURPOSE_BYTES: usize = 128;
 const MAX_DIGEST_BYTES: usize = 64;
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Request {
     pub(crate) schema: String,
@@ -81,6 +81,23 @@ pub(crate) fn evaluate(request: &Request) -> Result<Value, String> {
     }
 }
 
+/// Resolve a native value for the resident execution path.
+///
+/// This function is intentionally separate from [`evaluate`]. The resident
+/// operation receives the value only after it has consumed an approval
+/// artifact, and callers receive the binding and value only inside the
+/// resident delivery scope.
+pub(crate) fn materialize(request: &Request) -> Result<(Binding, NativeSecret), String> {
+    if request.operation != "materialize" || request.capability != "secret.resolve" {
+        return Err("secret_value_delivery_requires_bound_sink".to_owned());
+    }
+    let (_reference, binding) = validate_request(request)?;
+    let value = secret_store_platform::read(&binding.reference_digest)
+        .map_err(|_| "native_secret_store_unavailable".to_owned())?
+        .ok_or_else(|| "native_secret_reference_missing".to_owned())?;
+    Ok((binding, value))
+}
+
 fn validate_request(request: &Request) -> Result<(SecretReference, Binding), String> {
     if request.schema != SCHEMA {
         return Err("secret_broker_schema_invalid".to_owned());
@@ -112,10 +129,7 @@ fn validate_request(request: &Request) -> Result<(SecretReference, Binding), Str
     ) {
         return Err("secret_capability_unsupported".to_owned());
     }
-    if !matches!(
-        request.sink.as_str(),
-        "environment" | "stdin" | "file_descriptor"
-    ) {
+    if !matches!(request.sink.as_str(), "environment" | "stdin") {
         return Err("secret_sink_unsupported".to_owned());
     }
     match request.sink.as_str() {
@@ -123,9 +137,6 @@ fn validate_request(request: &Request) -> Result<(SecretReference, Binding), Str
             return Err("secret_destination_invalid".to_owned());
         }
         "stdin" if !request.destination.is_empty() => {
-            return Err("secret_destination_invalid".to_owned());
-        }
-        "file_descriptor" if request.destination.is_empty() => {
             return Err("secret_destination_invalid".to_owned());
         }
         _ => {}

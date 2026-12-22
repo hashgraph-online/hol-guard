@@ -22,6 +22,9 @@ use serde_json::{json, Value};
 use super::super::http::Request;
 use super::writes::policy_write::{clear_filtered, file_row};
 use super::{authorize_origin, authorize_token, json_response, refusals, NativeReads, ReadConfig};
+use crate::browser_driver_connect::Environment;
+use crate::browser_driver_connect_routes::{self as connect_routes, ConnectContext};
+use crate::browser_live_routes as live;
 use crate::browser_routes::{
     self as routes, BrowserContext, ProofLedger, RouteAnswer, Step, STORE_UNAVAILABLE,
 };
@@ -31,7 +34,60 @@ use crate::browser_sites_routes as sites;
 use crate::hook_evidence_store_gate::hold_storage_gate;
 
 pub(super) fn owns(method: &str, path: &str) -> bool {
-    routes::owns(method, path)
+    routes::owns(method, path) || connect_routes::owns(method, path)
+}
+
+/// The driver connect routes read the AI tools' settings, not the store, so
+/// they run without the storage gate and keep a ledger of their own. A
+/// registry document a preview or connect needs is read before the ledger
+/// lock, and the read-only routes never take it, so a slow registry never
+/// holds up another connect. The clock is read after both waits, so a
+/// challenge gets its full life and an expired one is never spent.
+fn connect_answer(config: &ReadConfig, path: &str, body: &[u8]) -> RouteAnswer {
+    static LEDGER: OnceLock<Mutex<ProofLedger>> = OnceLock::new();
+    let prefetched = connect_routes::registry_driver(path, body).map(|driver| {
+        (
+            driver.id,
+            crate::browser_driver_pin::registry_document(driver),
+        )
+    });
+    let registry = |driver: &crate::browser_driver_connect::Driver| match &prefetched {
+        Some((id, document)) if *id == driver.id => document.clone(),
+        _ => crate::browser_driver_pin::registry_document(driver),
+    };
+    let environment = Environment::current();
+    let context = |now_ms| ConnectContext {
+        environment: environment.as_ref(),
+        guard_home: Path::new(&config.guard_home),
+        now_ms,
+        registry: &registry,
+    };
+    if !connect_routes::needs_ledger(path) {
+        return connect_routes::answer(&mut ProofLedger::new(), &context(now_ms()), path, body);
+    }
+    let mut ledger = LEDGER
+        .get_or_init(|| Mutex::new(ProofLedger::new()))
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    connect_routes::answer(&mut ledger, &context(now_ms()), path, body)
+}
+
+/// The driver and AI tool a connect request names, the driver by profile id,
+/// for the session check that holds a connect link to the pair it named.
+fn connect_target(body: &[u8]) -> serde_json::Map<String, Value> {
+    let fields: serde_json::Map<String, Value> = serde_json::from_slice(body).unwrap_or_default();
+    let mut target = serde_json::Map::new();
+    if let Some(name) = fields.get("driver").and_then(Value::as_str) {
+        let id = crate::browser_driver_connect::driver(name).map_or(name, |found| found.id);
+        target.insert("driver".to_owned(), Value::from(id));
+    }
+    if let Some(harness) = fields.get("harness").and_then(Value::as_str) {
+        target.insert("harness".to_owned(), Value::from(harness));
+    }
+    if let Some(version) = fields.get("version").and_then(Value::as_str) {
+        target.insert("version".to_owned(), Value::from(version));
+    }
+    target
 }
 
 fn lock_ledger() -> std::sync::MutexGuard<'static, ProofLedger> {
@@ -72,22 +128,31 @@ pub(super) fn response(
     if super::discovery::query_names_token(request.query) {
         return refused(refusals::Refusal::QueryToken);
     }
-    let Some(caller) = authorize_token(request, &config.token) else {
+    let caller = if request.method == "POST" && connect_routes::owns(request.method, request.path) {
+        super::super::auth::authorize_write_with(request, &config.token, &connect_target(body))
+    } else {
+        authorize_token(request, &config.token)
+    };
+    let Some(caller) = caller else {
         return refused(refusals::Refusal::Unauthorized);
     };
     reads.report_activity();
-    let answer = serve(
-        config,
-        now_ms(),
-        request.method,
-        request.path,
-        body,
-        &|filters| clear_filtered(config, reads, filters),
-        &|row| {
-            file_row(config, reads, row.clone())
-                .and_then(|written| written.get("decision_id")?.as_i64())
-        },
-    );
+    let answer = if connect_routes::owns(request.method, request.path) {
+        connect_answer(config, request.path, body)
+    } else {
+        serve(
+            config,
+            now_ms(),
+            request.method,
+            request.path,
+            body,
+            &|filters| clear_filtered(config, reads, filters),
+            &|row| {
+                file_row(config, reads, row.clone())
+                    .and_then(|written| written.get("decision_id")?.as_i64())
+            },
+        )
+    };
     json_response(
         answer.status,
         &answer.body,
@@ -134,6 +199,14 @@ pub(super) fn serve(
         }
         Some(Some(Step::Block(block))) => {
             site_block::blocked(&block, file(&site_block::block_row(&block)))
+        }
+        Some(Some(Step::Stopped(stop))) => {
+            let cleared: Vec<_> = stop
+                .grants
+                .iter()
+                .map(|grant| clear(&routes::clear_filters(grant)))
+                .collect();
+            live::stopped(&stop, &cleared)
         }
     }
 }

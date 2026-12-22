@@ -165,10 +165,10 @@ fn contain(
     if let Some(original) = routable(response, &payload.value) {
         let profile = text(response, "required_execution_profile");
         match sandbox::launching_turn(&payload.value) {
-            sandbox::Turn::Unknown => {}
-            turn => {
+            (sandbox::Turn::Unknown, _) => {}
+            (turn, root) => {
                 return match turn.check_profile(profile) {
-                    Some(check) => sandbox::checked(original, &payload, Some(check)),
+                    Some(check) => sandbox::checked(original, &payload, check, root.as_deref()),
                     None => Contained::Unchanged,
                 }
             }
@@ -368,7 +368,12 @@ fn routed(response: &PyVal, payload: &PyVal, mapped: bool, target: &Target<'_>) 
         .pointer("/payload/tool_input")
         .and_then(serde_json::Value::as_object)
         .and_then(|original| {
+            // The receipt's facts, as the direct route hands them to the
+            // sink's shape check, which matches a read-only route on all.
             let answer = serde_json::json!({
+                "decision": text(response, "decision"),
+                "policy_action": text(response, "policy_action"),
+                "observe_mode": response.get("observe_mode") == Some(&PyVal::Bool(true)),
                 "reason_code": text(response, "reason_code"),
                 "required_execution_profile": text(response, "required_execution_profile"),
                 "reason": text(response, "reason"),
@@ -515,6 +520,9 @@ mod codex;
 #[cfg(test)]
 #[path = "codex_hook_bridge_contain_host_tests.rs"]
 mod host_tests;
+#[cfg(all(test, unix))]
+#[path = "codex_hook_bridge_contain_readonly_tests.rs"]
+mod readonly_tests;
 #[path = "codex_hook_bridge_contain_sandbox.rs"]
 mod sandbox;
 #[cfg(all(test, unix))]

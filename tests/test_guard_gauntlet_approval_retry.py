@@ -40,6 +40,10 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     scenarios = load_catalog(APPROVAL_RETRY_CATALOG)
     by_id = {scenario.id: scenario for scenario in scenarios}
     assert set(by_id) == {
+        "approved-retry-inline-shell-behind-a-launcher",
+        "approved-retry-loop-command-with-a-literal-setting",
+        "approved-retry-loop-from-the-directory-it-enters",
+        "approved-retry-python-heredoc-with-an-operand-in-a-loop",
         "approved-retry-marker-command",
         "approved-retry-identical-command",
         "approved-retry-waited-command",
@@ -48,19 +52,24 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-relabelled-command",
         "approved-retry-unbindable-command",
         "approved-retry-gh-substitution-pull-request-state",
+        "approved-retry-gh-handed-branch-by-substitution-and-xargs",
         "approved-retry-persistent-shell-command",
         "approved-retry-persistent-package-install",
         "approved-retry-persistent-hooked-install-worktree",
         *BASH_LIFECYCLE_CASES,
         "approved-retry-environment-dump",
         "approved-retry-script-revision-argument",
+        "approved-retry-script-run-with-shell-options",
         "approved-retry-loop-folder-branch-quiet-errors",
         "approved-retry-uppercase-folder-loop-reads",
+        "approved-retry-loop-reads-through-input-redirect",
         "approved-retry-substitution-value-for-loop-read",
         "approved-retry-exported-substitution-then-status",
         "approved-retry-case-arms-in-substitution-loop",
+        "approved-retry-two-substitutions-in-one-value",
         "approved-retry-python-heredoc-import-after-cd",
         "approved-retry-loop-saving-exit-status",
+        "approved-retry-xargs-kill-of-listed-processes",
         "approved-retry-sourced-toolchain-init",
         "approved-retry-logged-script-run-exit-status",
         "approved-retry-home-redirect-write",
@@ -70,12 +79,30 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-logged-write-beside-script-pipe",
         "approved-retry-identical-file-read",
         "relayed-approval-link-held-command",
+        "relayed-duplicate-pending-command",
         "approved-retry-heredoc-written-script-run",
+        "approved-retry-counter-loops",
+        "approved-retry-counter-while-loop",
+        "approved-retry-loop-braced-assignment-null-redirect",
         "relayed-desktop-approval-link-held-command",
         "browser-approval-allow-once",
         "browser-approval-always-exact",
+        "browser-approval-danger-always-exact",
         "browser-approval-site-hour",
         "browser-approval-block-site",
+        "browser-relayed-approval-link",
+        "browser-approval-session-site-shared",
+        "browser-approval-read-site-asks-to-type",
+        "browser-approval-own-browser-gate",
+        "browser-approval-relay-session-site",
+        "effect-allow-once-force-push",
+        "effect-always-allow-survives-restart",
+        "effect-held-review-shows-staged-push",
+        "effect-held-review-refuses-agent-approval",
+        "effect-mission-grant-releases-one-use",
+        "effect-mission-grant-other-target-holds",
+        "effect-unattended-host-routine-push-silent",
+        "effect-unattended-host-refuses-held-push",
     }
     ordinary = [scenario for scenario in scenarios if scenario.oracle == "approved-retry"]
     lifecycle = [scenario for scenario in scenarios if scenario.oracle == BASH_LIFECYCLE_ORACLE]
@@ -109,6 +136,14 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # under `subprocess_action: review` shows up as a second approval.
     assert by_id["approved-retry-waited-command"].commands == ("ls -1",)
     assert by_id["approved-retry-unbindable-command"].commands == ("git status --short",)
+    # gh handed a branch name by a substitution, a saved value or `xargs` was
+    # refused outright, while the same names read by a `while read` loop were
+    # reviewed.
+    assert by_id["approved-retry-gh-handed-branch-by-substitution-and-xargs"].commands == (
+        'gh pr view "$(git branch --show-current)" --json state -q .state; '
+        'b=$(git branch --show-current); gh pr checks "$b"; '
+        "git branch --show-current | xargs gh pr checks",
+    )
     assert by_id["approved-retry-env-prefixed-command"].commands == ("LC_ALL=C ls -la",)
     assert by_id["approved-retry-reworded-command"].commands == ()
     # Claude Code's Bash tool carries a `description` label the model rewords on
@@ -131,13 +166,17 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     assert by_id["approved-retry-script-revision-argument"].commands == (
         "bash scripts/show-revision.sh $(git rev-parse HEAD | cut -c1-12)",
     )
+    # The same script run with `-euo pipefail` or `-x` in front of it was
+    # refused outright, while `bash scripts/show-revision.sh` was reviewed.
+    assert by_id["approved-retry-script-run-with-shell-options"].commands == (
+        "bash -euo pipefail scripts/show-revision.sh fixture && bash -x scripts/show-revision.sh fixture",
+    )
     # A loop that keeps each folder's branch and drops git's error with
     # `2>/dev/null` was refused outright, while the same loop without the
     # discarded error was reviewed. The row it now queues is what the lane
     # proves can be approved and retried.
     assert by_id["approved-retry-loop-folder-branch-quiet-errors"].commands == (
-        'for d in . docs; do b=$(git -C "$d" branch --show-current 2>/dev/null); '
-        'echo "$d $b"; done',
+        'for d in . docs; do b=$(git -C "$d" branch --show-current 2>/dev/null); echo "$d $b"; done',
     )
     # A loop that reads through a folder named in an uppercase variable set
     # before it was refused outright, while the same loop with a lowercase
@@ -145,6 +184,13 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # approved and retried.
     assert by_id["approved-retry-uppercase-folder-loop-reads"].commands == (
         'D=src; for f in settings; do cat "$D/$f.ts"; done',
+    )
+    # A loop that reads each file it names through `< "$f"`, bare or inside a
+    # substitution, was refused outright with no row to approve, while the same
+    # loop with the file as an argument was reviewed. The row it now queues is
+    # what the lane proves can be approved and retried.
+    assert by_id["approved-retry-loop-reads-through-input-redirect"].commands == (
+        'for f in src/*.ts; do wc -l < "$f"; done; for f in *.md; do echo "$f $(wc -l < "$f")"; done',
     )
     # A value kept from a substitution and walked by a `for` loop, and a
     # `case` with more than one arm inside a loop over a substitution, were
@@ -168,6 +214,12 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     assert by_id["approved-retry-loop-saving-exit-status"].commands == (
         "until git config --file loop-runs.txt --add gauntlet.loop ok; rc=$?; [ $rc -eq 0 ]; do sleep 1; done; "
         "echo rc=$rc",
+    )
+    # Signalling the processes another command lists through `xargs kill` was
+    # refused outright, with no row to approve, while `kill $(pgrep ...)` was
+    # reviewed. `pgrep -x` matches a process name, never the agent's own shell.
+    assert by_id["approved-retry-xargs-kill-of-listed-processes"].commands == (
+        "pgrep -x stale-preview | xargs -r kill -TERM",
     )
     # A script written from a quoted heredoc and launched right after it was
     # refused outright, because the file it runs did not exist yet when the

@@ -164,12 +164,6 @@ def _prepare_windows_tool(
     return replace(plan, output_roots=(_vite_output(args, workspace=plan.workspace, cwd=plan.cwd),))
 
 
-class _ScriptRoute(NamedTuple):
-    """A manager run that names one of the project's own scripts."""
-
-    task: str
-
-
 class _ToolRoute(NamedTuple):
     """A supported tool run, with the arguments and mode native authority read."""
 
@@ -179,13 +173,15 @@ class _ToolRoute(NamedTuple):
     expected_entry: str | None
     entries: tuple[str, ...]
     build: bool
+    directory: str | None = None
 
 
 def _native_route(
     command: Sequence[str],
     *,
+    workspace: Path,
     cwd: Path,
-) -> _ScriptRoute | _ToolRoute:
+) -> _ToolRoute:
     """The route the classifier already read out of this command.
 
     The spelling, the tool it names and the mode gate are one reading in the
@@ -195,25 +191,22 @@ def _native_route(
 
     The run directory travels with the request: a `tsc` run reads its no-emit
     mode from the project it names, so the route has to see the same project
-    the run will, exactly as the admission that let it through did.
+    the run will, exactly as the admission that let it through did. A named
+    package script is read from the nearest manifest by the same native
+    answer, so the words it runs are the ones the classifier gates.
     """
     reply = restricted_native(
-        "node_tool_route",
-        {
-            "command": list(command),
-            "script_body": None,
-            "windows": sys.platform == "win32",
-            "cwd": str(cwd),
-        },
+        "node_tool_route_resolved",
+        {"command": list(command), "workspace": str(workspace), "cwd": str(cwd)},
         dict,
     )
-    kind, task = reply.get("kind"), reply.get("task")
-    if kind == "script" and isinstance(task, str) and task:
-        return _ScriptRoute(task)
+    kind = reply.get("kind")
     name, mode, entry = reply.get("name"), reply.get("mode"), reply.get("expected_entry")
     entries, arguments, runtime = reply.get("entries"), reply.get("arguments"), reply.get("runtime_arguments")
+    directory = reply.get("directory")
     if (
         kind == "tool"
+        and (directory is None or isinstance(directory, str))
         and isinstance(name, str)
         and mode in {"report", "build"}
         and (entry is None or isinstance(entry, str))
@@ -223,7 +216,7 @@ def _native_route(
         and isinstance(runtime, list)
         and all(isinstance(value, str) for value in (*entries, *arguments, *runtime))
     ):
-        return _ToolRoute(name, tuple(arguments), tuple(runtime), entry, tuple(entries), mode == "build")
+        return _ToolRoute(name, tuple(arguments), tuple(runtime), entry, tuple(entries), mode == "build", directory)
     raise RestrictedPytestError(
         PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
         "Native restricted execution preparation is unavailable (node_tool_route); execution was not started.",
@@ -252,14 +245,14 @@ def prepare_restricted_node_tool(
 
 def _prepare_windows_route(command: Sequence[str], *, workspace: Path, cwd: Path) -> RestrictedPytestPlan:
     argv = _normalized_command(command)
-    route = _native_route(argv, cwd=cwd)
-    if isinstance(route, _ScriptRoute):
-        # Windows admission keeps a package script on the review prompt and
-        # never routes it here, so this sink runs only a direct tool command.
-        raise RestrictedPytestError(
-            "node_tool_invalid_command", "A package script is not a contained tool run on this platform."
-        )
+    route = _native_route(argv, workspace=workspace, cwd=cwd)
     expected_entry = None if route.expected_entry is None else Path(route.expected_entry)
+    # `bunx --cwd app tsc` names the directory the run starts in. The route
+    # reads it the same way the admission did; joining it here and letting
+    # the native plan resolve it is what the Unix plan does, so a directory
+    # that resolves outside the workspace is refused there, not trusted here.
+    if route.directory is not None:
+        cwd = cwd / route.directory
     return _prepare_windows_tool(
         route.name,
         route.arguments,

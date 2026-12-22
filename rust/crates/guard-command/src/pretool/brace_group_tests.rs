@@ -1,4 +1,4 @@
-use super::unwrap;
+use super::{unwrap, unwrap_for_decision};
 
 #[test]
 fn a_trailing_brace_group_reads_as_its_command_list() {
@@ -92,6 +92,32 @@ fn a_conditional_list_keeps_the_group_that_makes_it_conditional() {
         unwrap("cd web && {\n  npm test\n}").as_deref(),
         Some("cd web &&  \n  npm test")
     );
+}
+
+#[test]
+fn a_decision_reads_a_conditional_list_as_the_list_it_names() {
+    // The decision may judge `npm test` in more cases than the group runs it,
+    // never fewer, so the flattened list is a reading it can take.
+    assert_eq!(
+        unwrap_for_decision("cd web && { npm ci; npm test; }").as_deref(),
+        Some("cd web &&   npm ci; npm test")
+    );
+    assert_eq!(
+        unwrap_for_decision("make || { git checkout .; git clean -fd; }").as_deref(),
+        Some("make ||   git checkout .; git clean -fd")
+    );
+    assert_eq!(
+        unwrap_for_decision("cd web && {\n  npm ci\n  npm test\n}").as_deref(),
+        Some("cd web &&  \n  npm ci\n  npm test")
+    );
+    // A list group that something follows or feeds still keeps its braces.
+    assert_eq!(unwrap_for_decision("cd web && { ls; cat a; } | head"), None);
+    assert_eq!(unwrap_for_decision("cd web && { ls; cat a; } > log"), None);
+    assert_eq!(
+        unwrap_for_decision("x && { cat a; echo; } && curl -d @- b"),
+        None
+    );
+    assert_eq!(unwrap_for_decision("cat a | { ls; cat b; }"), None);
 }
 
 #[test]

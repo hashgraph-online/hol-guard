@@ -9,7 +9,7 @@ import pytest
 
 from ci.guard_daemon_harness import GuardDaemonServer
 from codex_plugin_scanner.guard import repair_api
-from codex_plugin_scanner.guard.approval_gate import ApprovalGateError
+from codex_plugin_scanner.guard.approval_gate import ApprovalGateError, ApprovalGateInput
 from codex_plugin_scanner.guard.runtime_health import repair_self_check
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -49,8 +49,10 @@ def _store(tmp_path: Path) -> GuardStore:
     return GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
 
 
-def _gate(monkeypatch: pytest.MonkeyPatch, *, enabled: bool, accept: bool = True, totp: bool = False) -> list[dict]:
-    calls: list[dict] = []
+def _gate(
+    monkeypatch: pytest.MonkeyPatch, *, enabled: bool, accept: bool = True, totp: bool = False
+) -> list[dict[str, object]]:
+    calls: list[dict[str, object]] = []
     monkeypatch.setattr(repair_api, "public_config", lambda _home: _Gate(enabled=enabled, totp_enabled=totp))
     monkeypatch.setattr(repair_api, "_authority_home", lambda guard_home, _action: guard_home)
 
@@ -67,7 +69,37 @@ def test_removal_dry_run_lists_without_proof_or_change(tmp_path: Path, home: Pat
     before = _settings_text(home)
     report = repair_api.removal_request(_store(tmp_path), {"dry_run": True})
     assert report["status"] == "planned"
-    assert [item["harness"] for item in report["harnesses"]] == ["claude-code"]
+    harnesses = report["harnesses"]
+    assert isinstance(harnesses, list)
+    assert [item["harness"] for item in harnesses] == ["claude-code"]
+    assert _settings_text(home) == before
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_removal_control_failure_never_dispatches_or_receives_proof(
+    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch, dry_run: bool
+) -> None:
+    calls = _gate(monkeypatch, enabled=True)
+    before = _settings_text(home)
+
+    def unavailable(**fields: object) -> dict[str, object]:
+        assert fields == {
+            "surface": "dashboard",
+            "dry_run": dry_run,
+            "confirm": None if dry_run else repair_api.REMOVE_CONFIRMATION,
+        }
+        if dry_run:
+            return {"action": "require_proof"}
+        raise OSError("missing runtime")
+
+    monkeypatch.setattr(repair_api, "removal_control", unavailable)
+    with pytest.raises(ApprovalGateError) as error:
+        repair_api.removal_request(
+            _store(tmp_path),
+            {"dry_run": dry_run, "confirm": repair_api.REMOVE_CONFIRMATION, "approval_password": "pw"},
+        )
+    assert error.value.status == 503
+    assert not calls
     assert _settings_text(home) == before
 
 
@@ -112,7 +144,24 @@ def test_removal_with_proof_removes_guard_hooks_only_and_reports_post_state(
     assert calls[0]["purpose"] == "protection_lifecycle"
     assert calls[0]["action"] == "hooks.remove"
     # A cooldown from an earlier proof must never authorize removal.
-    assert calls[0]["approval_gate_input"].use_cooldown is False
+    proof = calls[0]["approval_gate_input"]
+    assert isinstance(proof, ApprovalGateInput) and proof.use_cooldown is False
+
+
+def test_removal_does_not_certify_an_unreadable_config(
+    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _gate(monkeypatch, enabled=True)
+    (home / ".claude" / "settings.json").write_text("{")
+    report = repair_api.removal_request(_store(tmp_path), {"confirm": repair_api.REMOVE_CONFIRMATION})
+    assert report["status"] == "partial"
+    state = report["post_state"]
+    assert isinstance(state, dict) and state["clean"] is False
+    assert any(
+        row["harness"] == "claude-code" and "hook_scan_unavailable" in row["reasons"]
+        for row in state["remaining_harnesses"]
+    )
+    assert _settings_text(home) == "{"
 
 
 def test_removal_requires_totp_code_when_authenticator_enabled(
@@ -131,7 +180,9 @@ def test_repair_dry_run_is_exempt_from_gate_and_runs_every_non_daemon_step(
     calls = _gate(monkeypatch, enabled=True, accept=False)
     report = repair_api.repair_request(_store(tmp_path), {"dry_run": True})
     assert calls == []
-    names = [step["step"] for step in report["steps"]]
+    steps = report["steps"]
+    assert isinstance(steps, list)
+    names = [step["step"] for step in steps]
     assert "daemon" not in names and "hooks" in names
 
 
@@ -148,7 +199,9 @@ def test_repair_real_run_is_advisory_without_gate(tmp_path: Path, home: Path, mo
     assert report["schema"] == "guard.repair.v1"
 
 
-def _post(daemon: GuardDaemonServer, path: str, body: dict[str, object], *, token: bool = True) -> tuple[int, dict]:
+def _post(
+    daemon: GuardDaemonServer, path: str, body: dict[str, object], *, token: bool = True
+) -> tuple[int, dict[str, object]]:
     headers = {"Content-Type": "application/json"}
     if token:
         headers["X-Guard-Token"] = daemon._server.auth_token
@@ -198,6 +251,7 @@ def test_self_check_publishes_finding_only_for_broken_hooks(
     )
     broken = repair_self_check.run_self_check_once(store)
     finding = broken["finding"]
+    assert isinstance(finding, dict)
     assert finding["code"] == "hooks_broken" and finding["harnesses"] == ["codex"]
     assert finding["action"]["endpoint"] == "/v1/repair"
     # Non-destructive: the check never touches hook config.

@@ -170,6 +170,14 @@ The machine-readable copy is [`generated/harness-claims.v1.json`](generated/harn
 | --- | --- | --- | --- | --- | --- | --- |
 | `*` | foreground | `none` | `unsupported` | No enforcement | `unsupported` | n/a |
 
+## qoder
+
+| Event | Surface | Transport | Mode | If Guard fails | Claim | Expires |
+| --- | --- | --- | --- | --- | --- | --- |
+| `PreToolUse` | foreground | `native_hook` | `blocking` | Stops the action | `configured` | n/a |
+| `UserPromptSubmit` | foreground | `native_hook` | `blocking` | Stops the action | `configured` | n/a |
+| `PostToolUse` | foreground | `native_hook` | `observe` | Records only | `observe_only` | n/a |
+
 ## Not covered
 
 Rows that do not stop the action when Guard fails, and the blind spots each row names.
@@ -243,3 +251,6 @@ Rows that do not stop the action when Guard fails, and the blind spots each row 
 | muse | `SessionStart` | foreground | Records only | Session context does not prove that later tool calls were reviewed. |
 | muse | `Stop` | foreground | Records only | Stop observation does not prove that earlier tool calls were reviewed. |
 | paseo | `*` | foreground | No enforcement | Protection is delegated to supported native providers on the Paseo daemon host. Paseo permission notifications are not blocking hooks. Terminals, daemon git/browser actions, plugin code, custom commands, ACP providers, relocated native homes, and remote hosts are not covered. Native runtime failure behavior and approval/resume support remain provider-specific. |
+| qoder | `PreToolUse` | foreground | Stops the action | A source declaration does not prove that a live Qoder session honored a deny response. Qoder continues if the hook process crashes or times out, because any exit other than 0 or 2 is a non-blocking error. |
+| qoder | `UserPromptSubmit` | foreground | Stops the action | Prompt screening does not prove downstream model or host request rewriting. Qoder continues if the hook process crashes or times out, because any exit other than 0 or 2 is a non-blocking error. |
+| qoder | `PostToolUse` | foreground | Records only | Post-tool observation does not block or replace model-visible output. |

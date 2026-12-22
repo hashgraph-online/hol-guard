@@ -366,11 +366,29 @@ def installed_identity(authority):
     return invoke("installed", **release_evidence(authority))
 
 
+# The compare answer carries its own commit list beside the fields the runtime
+# checks. One listed commit with a long message and its signature payload can
+# alone pass 64 KiB, and an installed catalog whose floor sits before such a
+# commit then fails every refresh until it is reinstalled. A page past any
+# reachable commit count returns the comparison with no commits and no files.
+ANCESTRY_PAGE = 100_000
+# The floor commit is still returned twice (base and merge base) with its full
+# message, so the bound covers a long commit message as well.
+ANCESTRY_MAX_BYTES = 1024 * 1024
+
+
+def ancestry_url(floor_source, source):
+    from .transport import REPOSITORY
+
+    return (
+        f"https://api.github.com/repos/{REPOSITORY}/compare/{floor_source}...{source}?per_page=1&page={ANCESTRY_PAGE}"
+    )
+
+
 def ancestry(floor, source):
     from .pack_store import decode
-    from .transport import REPOSITORY, download
+    from .transport import download
 
     if floor["source"] == source:
         return None
-    url = f"https://api.github.com/repos/{REPOSITORY}/compare/{floor['source']}...{source}?per_page=1&page=2"
-    return decode(download(url, 64 * 1024))
+    return decode(download(ancestry_url(floor["source"], source), ANCESTRY_MAX_BYTES))

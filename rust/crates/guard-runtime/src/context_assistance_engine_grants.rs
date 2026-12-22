@@ -97,6 +97,8 @@ impl Engine {
             contexts: BTreeMap::new(),
             agent_contexts: BTreeMap::new(),
             action_context: None,
+            #[cfg(feature = "agent_network_mls")]
+            network_review: None,
             history: Default::default(),
             revoked: false,
             epoch: Default::default(),

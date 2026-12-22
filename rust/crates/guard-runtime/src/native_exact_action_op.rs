@@ -248,6 +248,7 @@ pub(crate) fn hook_review_evidence(
             binding,
             token,
             once_only_reason,
+            payload_facts,
         }) => {
             let (token, once_only_reason) = reasons::review_identity(token, once_only_reason);
             GuardHookReviewEvidenceV1 {
@@ -255,9 +256,13 @@ pub(crate) fn hook_review_evidence(
                 binding,
                 token,
                 once_only_reason,
+                payload_facts,
             }
         }
-        _ => unproven_review_evidence(hook_review::policy_binding_valid(query)),
+        _ => GuardHookReviewEvidenceV1 {
+            payload_facts: hook_review::payload_facts(query),
+            ..unproven_review_evidence(hook_review::policy_binding_valid(query))
+        },
     }
 }
 
@@ -268,6 +273,7 @@ pub(crate) fn unproven_review_evidence(policy_binding_valid: bool) -> GuardHookR
         binding: None,
         token: None,
         once_only_reason: Some(reasons::UNPROVEN_LAUNCH.to_owned()),
+        payload_facts: None,
     }
 }
 
@@ -370,6 +376,7 @@ fn decide_query(
             };
             NativeExactActionPayloadV1::HookReview {
                 policy_binding_valid: review.policy_binding_valid,
+                payload_facts: hook_review::payload_facts(query),
                 binding,
                 token,
                 once_only_reason,

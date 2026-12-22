@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import threading
 import time
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +24,7 @@ _PAYLOAD = {
 }
 
 
-def _worker(tmp_path: Any, monkeypatch: Any, action: str) -> HookWorker:
+def _worker(tmp_path: Any, monkeypatch: Any, action: str, *, leased: bool = True) -> HookWorker:
     worker = HookWorker(
         store=GuardStore(tmp_path / "guard-home"),
         wait_for_native_policy=False,
@@ -48,6 +49,11 @@ def _worker(tmp_path: Any, monkeypatch: Any, action: str) -> HookWorker:
         "codex_plugin_scanner.guard.hook_review.hook_worker_native_review.native_recording_only_for_binding",
         lambda *_a, **_k: False,
     )
+    if leased:
+        monkeypatch.setattr(
+            "codex_plugin_scanner.guard.hook_review.hook_worker_native_review.native_review_fence",
+            lambda **_kwargs: nullcontext(True),
+        )
     return worker
 
 
@@ -86,7 +92,7 @@ def test_a_deny_reached_after_the_deadline_is_not_downgraded(tmp_path, monkeypat
 def _unleased_worker(tmp_path: Any, monkeypatch: Any, tokens: list[object]) -> HookWorker:
     """A worker whose review runs without the lease, over the given bindings."""
 
-    worker = _worker(tmp_path, monkeypatch, "allow")
+    worker = _worker(tmp_path, monkeypatch, "allow", leased=False)
     monkeypatch.setattr(
         worker,
         "_review_native_edge_with_snapshot",

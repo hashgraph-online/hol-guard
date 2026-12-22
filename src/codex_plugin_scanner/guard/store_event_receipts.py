@@ -58,10 +58,6 @@ def _newest_first_cursor(last: dict[str, object]) -> dict[str, object]:
     return {"before": {"occurred_at": last["occurred_at"], "event_id": last["event_id"]}}
 
 
-def _oldest_first_cursor(last: dict[str, object]) -> dict[str, object]:
-    return {"after_event_id": last["event_id"]}
-
-
 class StoreEventReceiptsMixin:
     def record_local_once_approval(
         self,
@@ -116,20 +112,6 @@ class StoreEventReceiptsMixin:
         if event_name is not None:
             args["event_name"] = event_name
         return self._read_event_pages(args, limit, _newest_first_cursor)
-
-    def list_events_after(
-        self,
-        event_id: int,
-        *,
-        limit: int = 100,
-        event_names: tuple[str, ...] | None = None,
-    ) -> list[dict[str, object]]:
-        """The local event log past ``event_id``, oldest first, read from bounded native pages."""
-
-        args: dict[str, object] = {"after_event_id": event_id}
-        if event_names:
-            args["event_names"] = list(event_names)
-        return self._read_event_pages(args, limit, _oldest_first_cursor)
 
     def _read_event_pages(
         self,

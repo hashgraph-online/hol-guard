@@ -82,6 +82,8 @@ def test_the_unavailable_withhold_keeps_the_answer_and_names_no_receipt() -> Non
     ("answer", "withholds"),
     [
         (("document", {}), False),
+        (("document", {}, "absent_config_checked"), False),
+        (("document", {}, "absent"), True),
         (("document", withhold_structured_destination({})), True),
         (("document", {MEDIATION_FIELD: {"action": "forward"}}), True),
         (("document", {"decision": "allow"}), True),
@@ -108,11 +110,34 @@ def test_only_a_native_answer_that_requires_nothing_leaves_the_destination_open(
     monkeypatch.setattr("codex_plugin_scanner.guard.hook_review.hook_worker_unavailable.native_render_cli", render)
     deadline = monotonic() + 2
     overlay = structured_outage_overlay(
-        harness="omp", event_name="PostToolUse", guard_home=tmp_path, deadline=deadline, load_config=_config
+        harness="omp", event_name="PostToolUse", guard_home=tmp_path, deadline=deadline
     )
     assert overlay == (withhold_structured_destination({}) if withholds else {})
     params = {"event_name": "PostToolUse"}
     assert seen == [("structured_outage", "omp", params, tmp_path, deadline)]
+
+
+def test_native_outage_renderer_owns_alias_selection(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    withheld = withhold_structured_destination({})
+
+    def render(kind: str, harness: str, body: dict[str, object], **_kwargs: object) -> object:
+        assert kind == "structured_outage"
+        assert harness == "codex"
+        assert body == {"event_name": "PostToolUse"}
+        return "document", withheld
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_unavailable.native_render_cli",
+        render,
+    )
+    assert structured_outage_overlay(
+        harness="codex",
+        event_name="PostToolUse",
+        guard_home=tmp_path,
+        deadline=None,
+    ) == withheld
 
 
 def test_a_late_native_reply_keeps_the_destination_withheld(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -121,6 +146,6 @@ def test_a_late_native_reply_keeps_the_destination_withheld(monkeypatch: pytest.
     monkeypatch.setattr(f"{module}.monotonic", lambda: next(times))
     monkeypatch.setattr(f"{module}.native_render_cli", lambda *_args, **_kwargs: ("document", {}))
     overlay = structured_outage_overlay(
-        harness="pi", event_name="PostToolUse", guard_home=tmp_path, deadline=2.0, load_config=_config
+        harness="pi", event_name="PostToolUse", guard_home=tmp_path, deadline=2.0
     )
     assert overlay == withhold_structured_destination({})

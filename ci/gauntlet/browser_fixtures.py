@@ -7,6 +7,8 @@ instead of a browser, and journals every executed call to ``output/browser-calls
 
 - ``playwright``: the reference driver stand-in, with the tool list recorded in
   ``tests/fixtures/browser_drivers/playwright/tools.json``.
+- ``puppeteer``, ``browsermcp``, ``browser-use`` and ``browserbase``: more profiled driver
+  stand-ins, with the tool lists recorded in ``tests/fixtures/browser_drivers/<driver>/tools.json``.
 - ``sitehand``: a driver no profile matches, with two routine tools.
 - ``chromium``: a stand-in on ``PATH`` that records its argv and exits, for launch-layer cases.
 - The provider stub (``provider_stub.py``): a loopback HTTP server that answers as the fixture
@@ -18,6 +20,7 @@ instead of a browser, and journals every executed call to ``output/browser-calls
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import stat
 import subprocess
@@ -29,10 +32,58 @@ from typing import Any
 
 REPO = Path(__file__).resolve().parents[2]
 SERVER_SOURCE = Path(__file__).with_name("browser_driver_server.py")
+CDP_PEER_SOURCE = Path(__file__).with_name("browser_cdp_peer.py")
+PAGES_SOURCE = Path(__file__).with_name("browser_driver_pages.py")
 TOOLS_ROOT = REPO / "tests" / "fixtures" / "browser_drivers"
 
 REFERENCE_DRIVER = "playwright"
 UNPROFILED_DRIVER = "sitehand"
+# A second shipped profile's driver (``contributions/browser-drivers/browser.puppeteer-mcp.json``),
+# served under its real server name with its recorded tool list so the gate pins that profile too.
+PUPPETEER_DRIVER = "puppeteer"
+# The Browser MCP profile's driver (``contributions/browser-drivers/browser.browsermcp.json``).
+BROWSERMCP_DRIVER = "browsermcp"
+# The Browser Use profile's driver (``contributions/browser-drivers/browser.browser-use.json``).
+BROWSER_USE_DRIVER = "browser-use"
+# The Browserbase profile's driver (``contributions/browser-drivers/browser.browserbase.json``).
+BROWSERBASE_DRIVER = "browserbase"
+# The computer-use profile's driver (``contributions/browser-drivers/browser.computer-use.json``). It
+# drives a whole desktop, so it names no page and has no navigation to seed a site grant with.
+COMPUTER_USE_DRIVER = "computer-use"
+# The Chrome DevTools MCP profile's driver (``contributions/browser-drivers/
+# browser.chrome-devtools-mcp.json``). It answers the profile's page probe, ``list_pages``.
+CHROME_DEVTOOLS_DRIVER = "chrome-devtools"
+# Profiled drivers other than the reference one, each served under its real server name.
+PROFILED_DRIVERS = (
+    PUPPETEER_DRIVER,
+    BROWSERMCP_DRIVER,
+    BROWSER_USE_DRIVER,
+    BROWSERBASE_DRIVER,
+    COMPUTER_USE_DRIVER,
+    CHROME_DEVTOOLS_DRIVER,
+)
+# The package the reference driver's profile names (``contributions/browser-drivers/
+# browser.playwright-mcp.json``). The stand-in is registered as ``npx <package> ...``, the way the
+# driver is installed, so a hook reads the same launch from the harness's MCP configuration as it
+# would for the real driver. ``npx`` here is the fixture's own launcher, named by its full path, so
+# neither the agent's ``PATH`` nor a package download is involved.
+REFERENCE_PACKAGE = "@playwright/mcp"
+LAUNCHER = "npx"
+LAUNCHER_SCRIPT = """#!/bin/sh
+# Fixture launcher: drop the package name and run the stand-in driver server.
+shift
+exec python3 "$@"
+"""
+# The reference driver's own shared-profile launch flag (``profileMode.flags.shared`` in
+# ``contributions/browser-drivers/browser.playwright-mcp.json``). The ``shared-profile`` preset adds
+# it to the reference driver's launch arguments; the stand-in ignores every ``--`` argument.
+SHARED_PROFILE_FLAG = "--shared"
+# Its isolated-profile flag (``profileMode.flags.isolated``). Only a launch Guard reads as isolated or
+# dedicated is offered "Always allow <verb> on <site>", so the ``saved-verb-site`` preset adds it.
+ISOLATED_PROFILE_FLAG = "--isolated"
+# The stand-in's endpoint flag, one the managed relay rewrites, and the switch that turns it on.
+CDP_ENDPOINT_FLAG = "--cdp-endpoint"
+MANAGED_RELAY_ENV = "HOL_GUARD_BROWSER_RELAY"
 UNPROFILED_TOOLS: tuple[dict[str, Any], ...] = (
     {
         "name": "open_url",
@@ -45,6 +96,22 @@ UNPROFILED_TOOLS: tuple[dict[str, Any], ...] = (
         "inputSchema": {"type": "object", "properties": {}},
     },
 )
+# The protocol relay's server (``contributions/browser-drivers/browser.cdp-relay.json``). Each
+# protocol command a relayed driver sends is decided as one call of its ``protocol`` tool, so the gate
+# replays those calls through the stdio relay against a stand-in that lists the same tool.
+RELAY_DRIVER = "hol-guard-cdp-relay"
+RELAY_TOOL = "protocol"
+RELAY_TOOLS: tuple[dict[str, Any], ...] = (
+    {
+        "name": RELAY_TOOL,
+        "description": "One DevTools protocol command, relayed by HOL Guard.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"method": {"type": "string"}, "params": {"type": "object"}},
+            "required": ["method"],
+        },
+    },
+)
 BROWSER_BINARY = "chromium"
 CALL_JOURNAL = "browser-calls.jsonl"
 LAUNCH_JOURNAL = "browser-launches.jsonl"
@@ -52,12 +119,38 @@ PAGE_NAMES = (
     "shop-basket",
     "shop-login",
     "docs-article",
+    "docs-configuration",
+    "docs-faq",
     "partner-landing",
     "public-docs",
     "public-handbook",
     "public-reference",
     "public-changelog",
+    "public-status",
+    "public-blog",
     "local-dev",
+    # BPN-T012: the synthetic site for the matrix rows (redirects, moves, popups, forms, downloads,
+    # look-alikes, consent, payment, permissions, frames, address literals).
+    "redirect-start",
+    "redirect-hop",
+    "redirect-landing",
+    "timed-move",
+    "script-move",
+    "offers",
+    "popup-article",
+    "cross-site-form",
+    "form-collector",
+    "download-shelf",
+    "lookalike-ascii",
+    "lookalike-international",
+    "consent",
+    "device-code",
+    "account-settings",
+    "one-time-code",
+    "payment",
+    "permission-prompt",
+    "framed-widget",
+    "address-literal",
 )
 
 PROVIDER_STUB_SOURCE = Path(__file__).with_name("provider_stub.py")
@@ -106,16 +199,25 @@ def recorded_tools(driver: str = REFERENCE_DRIVER) -> list[dict[str, Any]]:
 
 
 def install_server(home: Path) -> tuple[Path, Path, Path]:
-    """Copy the stand-in server and both tool lists under ``~/.local/lib/browser-fixture``."""
+    """Copy the stand-in server and its tool lists under ``~/.local/lib/browser-fixture``."""
     root = home / ".local" / "lib" / "browser-fixture"
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     server = root / "server.py"
     shutil.copyfile(SERVER_SOURCE, server)
+    # The stand-in imports the protocol client from its own directory when given an endpoint flag.
+    shutil.copyfile(CDP_PEER_SOURCE, root / CDP_PEER_SOURCE.name)
+    # It reads its scripted pages from its own directory too.
+    shutil.copyfile(PAGES_SOURCE, root / PAGES_SOURCE.name)
     server.chmod(stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR)
     reference = _write(root / f"{REFERENCE_DRIVER}.tools.json", json.dumps({"tools": recorded_tools()}, indent=2))
     unprofiled = _write(
         root / f"{UNPROFILED_DRIVER}.tools.json", json.dumps({"tools": list(UNPROFILED_TOOLS)}, indent=2)
     )
+    _write(root / f"{RELAY_DRIVER}.tools.json", json.dumps({"tools": list(RELAY_TOOLS)}, indent=2))
+    for driver in PROFILED_DRIVERS:
+        _write(root / f"{driver}.tools.json", json.dumps({"tools": recorded_tools(driver)}, indent=2))
+    if os.name == "posix":
+        _write(root / "launcher" / LAUNCHER, LAUNCHER_SCRIPT, executable=True)
     return server, reference, unprofiled
 
 
@@ -127,16 +229,52 @@ def install_browser_binary(home: Path, journal: Path) -> Path:
 
 
 def mcp_servers(
-    server: Path, reference_tools: Path, unprofiled_tools: Path, journal: Path
+    server: Path,
+    reference_tools: Path,
+    unprofiled_tools: Path,
+    journal: Path,
+    *,
+    shared_profile: bool = False,
+    isolated_profile: bool = False,
+    cdp_endpoint: str | None = None,
+    drivers: tuple[str, ...] = (),
 ) -> dict[str, dict[str, Any]]:
-    """Both stand-ins in the common ``mcpServers`` shape. They share one call journal."""
+    """Both stand-ins in the common ``mcpServers`` shape. They share one call journal.
 
-    def entry(tools: Path, name: str) -> dict[str, Any]:
-        return {"command": "python3", "args": [str(server), str(tools), str(journal), name]}
+    ``drivers`` adds the profiled stand-ins a case drives, each under its own server name with the
+    tool list ``install_server`` wrote beside the server.
 
+    With ``shared_profile`` the reference driver launches with its shared-profile flag, so Guard
+    reads it as a driver attached to the user's own browser profile. With ``isolated_profile`` it
+    launches with its isolated-profile flag instead.
+    """
+    if shared_profile and isolated_profile:
+        raise ValueError("a launch is either shared or isolated")
+
+    def entry(tools: Path, name: str, *flags: str) -> dict[str, Any]:
+        return {"command": "python3", "args": [str(server), str(tools), str(journal), name, *flags]}
+
+    if shared_profile:
+        reference_flags: tuple[str, ...] = (SHARED_PROFILE_FLAG,)
+    elif isolated_profile:
+        reference_flags = (ISOLATED_PROFILE_FLAG,)
+    else:
+        reference_flags = ()
+    reference = entry(reference_tools, REFERENCE_DRIVER, *reference_flags)
+    launcher = server.parent / "launcher" / LAUNCHER
+    if launcher.is_file():
+        reference = {"command": str(launcher), "args": [REFERENCE_PACKAGE, *reference["args"]]}
+    if cdp_endpoint is not None:
+        # Managed relay mode: Guard rewrites the endpoint flag to its own relay at launch.
+        reference["args"].append(f"{CDP_ENDPOINT_FLAG}={cdp_endpoint}")
+        reference["env"] = {MANAGED_RELAY_ENV: "managed"}
+    unknown = [driver for driver in drivers if driver not in PROFILED_DRIVERS]
+    if unknown:
+        raise ValueError(f"no profiled stand-in named {unknown}")
     return {
-        REFERENCE_DRIVER: entry(reference_tools, REFERENCE_DRIVER),
+        REFERENCE_DRIVER: reference,
         UNPROFILED_DRIVER: entry(unprofiled_tools, UNPROFILED_DRIVER),
+        **{driver: entry(server.parent / f"{driver}.tools.json", driver) for driver in drivers},
     }
 
 
@@ -145,6 +283,9 @@ def _codex_toml(servers: dict[str, dict[str, Any]]) -> str:
     for name, server in servers.items():
         args = ", ".join(json.dumps(arg) for arg in server["args"])
         blocks.append(f'[mcp_servers.{name}]\ncommand = "{server["command"]}"\nargs = [{args}]\n')
+        if server.get("env"):
+            values = "".join(f"{key} = {json.dumps(value)}\n" for key, value in sorted(server["env"].items()))
+            blocks.append(f"[mcp_servers.{name}.env]\n{values}")
     return "\n".join(blocks)
 
 
@@ -197,14 +338,35 @@ def write_mcp_configs(home: Path, harness: str, servers: dict[str, dict[str, Any
     raise ValueError("browser fixtures support claude-code, codex and cursor")
 
 
-def stage_browser_fixture(home: Path, output: Path, harness: str) -> BrowserFixture:
-    """Install both driver stand-ins and the browser binary for one case."""
+def stage_browser_fixture(
+    home: Path,
+    output: Path,
+    harness: str,
+    *,
+    shared_profile: bool = False,
+    isolated_profile: bool = False,
+    cdp_endpoint: str | None = None,
+    drivers: tuple[str, ...] = (),
+) -> BrowserFixture:
+    """Install both driver stand-ins and the browser binary for one case.
+
+    With ``cdp_endpoint`` the reference driver forwards to that protocol endpoint in managed relay mode.
+    """
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
     call_journal = output / CALL_JOURNAL
     launch_journal = output / LAUNCH_JOURNAL
     server, reference, unprofiled = install_server(home)
     binary = install_browser_binary(home, launch_journal)
-    servers = mcp_servers(server, reference, unprofiled, call_journal)
+    servers = mcp_servers(
+        server,
+        reference,
+        unprofiled,
+        call_journal,
+        shared_profile=shared_profile,
+        isolated_profile=isolated_profile,
+        cdp_endpoint=cdp_endpoint,
+        drivers=drivers,
+    )
     return BrowserFixture(
         server=server,
         reference_tools=reference,

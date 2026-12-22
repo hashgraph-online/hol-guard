@@ -7,14 +7,21 @@ use std::path::{Component, Path, PathBuf};
 
 use super::{contains_symlink_component, resolve_candidate, SourcePathDecision};
 
+#[path = "source_path_agent_notes.rs"]
+mod agent_notes;
+#[path = "token_words.rs"]
+mod token_words;
+use token_words::credential_qualified;
+pub(crate) use token_words::non_credential_token;
 #[path = "source_path_names.rs"]
 mod names;
-pub use names::EXTERNAL_SENSITIVE_PARTS;
+use agent_notes::known_artifact_doc_path;
+pub use names::{AGENT_NOTE_EXTENSIONS, AGENT_NOTE_ROOTS, EXTERNAL_SENSITIVE_PARTS};
 use names::{
     BENIGN_PROJECT_DOTFILES, BENIGN_PROJECT_DOTFILE_STEMS, BENIGN_PROJECT_READ_DOTFILES,
-    BENIGN_SOURCE_DOTFILES, DOCUMENT_EXTENSIONS, KNOWN_AGENT_DOC_ROOTS, KNOWN_SKILL_DOC_ROOTS,
-    PROJECT_CONFIG_EXTENSIONS, PROJECT_DOCUMENT_EXTENSIONS, SENSITIVE_SEARCH_BASENAMES,
-    SOURCE_EXTENSIONS, SOURCE_INSPECTION_PARTS, TOOL_LOGIN_FILE_WORDS, TOOL_LOGIN_WORDS,
+    BENIGN_SOURCE_DOTFILES, DOCUMENT_EXTENSIONS, KNOWN_SKILL_DOC_ROOTS, PROJECT_CONFIG_EXTENSIONS,
+    PROJECT_DOCUMENT_EXTENSIONS, SENSITIVE_SEARCH_BASENAMES, SOURCE_EXTENSIONS,
+    SOURCE_INSPECTION_PARTS, TOOL_LOGIN_FILE_WORDS, TOOL_LOGIN_WORDS,
 };
 
 fn lowered_parts(path: &Path) -> Vec<String> {
@@ -80,73 +87,65 @@ pub fn sensitive_external_filename(path: &Path) -> bool {
     let joined = stem.replace(['-', '.'], "_");
     let words: Vec<&str> = joined.split('_').filter(|word| !word.is_empty()).collect();
     words.iter().enumerate().any(|(at, word)| match *word {
-        "token" | "tokens" => !design_system_token(&words, at),
+        "token" | "tokens" => !non_credential_token(&words, at) || credential_qualified(&filename),
+        "secret" | "secrets" if secret_scan_ignore_list(&words, at) => false,
         other => EXTERNAL_SENSITIVE_PARTS.contains(&other),
     })
 }
 
-/// Clear a token marker only when the immediately preceding word names a
-/// design value. A design word elsewhere cannot clear an API or vendor token:
-/// `brand-github-token` and `style_api_token` stay sensitive. Singular
-/// `theme-token` and `brand-token` may be access credentials, so they do not
-/// receive the design-document exception.
-pub(crate) fn design_system_token(words: &[&str], at: usize) -> bool {
-    let Some(previous) = at.checked_sub(1).and_then(|index| words.get(index)) else {
-        return false;
-    };
-    DESIGN_SYSTEM_WORDS.contains(previous)
-        && !(words[at] == "token" && matches!(*previous, "brand" | "brands" | "theme" | "themes"))
-        && !words
-            .iter()
-            .any(|word| CREDENTIAL_TOKEN_QUALIFIERS.contains(word))
+/// Whether a basename is exactly a secret scanner's ignore or allow list
+/// (see [`secret_scan_ignore_list`]) and carries no other sensitive word, so
+/// a screen that matches the bare word `secret` may read past it.
+pub fn secret_scan_ignore_list_name(basename: &str) -> bool {
+    let path = Path::new(basename);
+    let stem = path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let joined = stem.replace(['-', '.'], "_");
+    let words: Vec<&str> = joined.split('_').filter(|word| !word.is_empty()).collect();
+    // This helper also receives text from the command-wide keyword screen.
+    // Only a literal basename with a known list suffix may be set aside.
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(str::to_ascii_lowercase);
+    basename
+        .chars()
+        .all(|value| value.is_ascii_alphanumeric() || matches!(value, '-' | '_' | '.'))
+        && extension.as_deref().is_none_or(|suffix| {
+            matches!(
+                suffix,
+                "txt" | "toml" | "json" | "yaml" | "yml" | "md" | "list"
+            )
+        })
+        && words.iter().enumerate().any(|(at, word)| {
+            matches!(*word, "secret" | "secrets") && secret_scan_ignore_list(&words, at)
+        })
+        && !sensitive_external_filename(path)
 }
 
-/// Parts of a design system a token file is named for.
-const DESIGN_SYSTEM_WORDS: &[&str] = &[
-    "brand",
-    "brands",
-    "color",
-    "colors",
-    "colour",
-    "colours",
-    "design",
-    "designs",
-    "palette",
-    "palettes",
-    "spacing",
-    "style",
-    "styles",
-    "theme",
-    "themes",
-    "typography",
-    "typographies",
-];
-
-/// Explicit credential context overrides an otherwise adjacent design word.
-const CREDENTIAL_TOKEN_QUALIFIERS: &[&str] = &[
-    "access",
-    "api",
-    "auth",
-    "aws",
-    "bearer",
-    "credential",
-    "credentials",
-    "github",
-    "gitlab",
-    "key",
-    "login",
-    "npm",
-    "oauth",
-    "private",
-    "refresh",
-    "secret",
-    "secrets",
-    "service",
-    "session",
-    "shopify",
-    "slack",
-    "stripe",
-];
+/// A secret scanner's ignore or allow list, such as `secret-scan-ignore.txt`
+/// or `secrets-scanning-allowlist.toml`, names reviewed findings by commit,
+/// file, rule and line; it holds no secret value. Only that exact shape is
+/// cleared: the scan word must follow the marker directly and an ignore or
+/// allow word must close the name. A scan report or result file
+/// (`secret-scan-report.json`) can carry the matched value itself, so it keeps
+/// the review its name earns, and any other sensitive word in the name still
+/// counts.
+fn secret_scan_ignore_list(words: &[&str], at: usize) -> bool {
+    let scan = words
+        .get(at + 1)
+        .is_some_and(|word| matches!(*word, "scan" | "scanning" | "scanner"));
+    let list = words.last().is_some_and(|word| {
+        matches!(
+            *word,
+            "ignore" | "ignores" | "ignorelist" | "allow" | "allowlist" | "allowlists"
+        )
+    }) && words.len() == at + 3;
+    scan && list
+}
 
 /// Code syntax eligible for source inspection. Data formats such as JSON,
 /// TOML, YAML, and Markdown still require credential-name and glob checks.
@@ -304,29 +303,6 @@ fn known_skill_doc_path(target: &str, home: &Path) -> Option<PathBuf> {
         }
     }
     None
-}
-
-fn known_artifact_doc_path(target: &str, home: &Path) -> Option<PathBuf> {
-    let lexical = resolve_candidate(target, None, home).ok()?;
-    let relative = KNOWN_AGENT_DOC_ROOTS
-        .iter()
-        .find_map(|root| lexical.strip_prefix(home.join(root)).ok())?;
-    if contains_symlink_component(&lexical)
-        || lexical
-            .extension()
-            .is_none_or(|extension| extension != "md")
-        || relative.components().any(|component| match component {
-            Component::Normal(value) => {
-                value.to_string_lossy().starts_with('.')
-                    || sensitive_external_filename(Path::new(value))
-            }
-            _ => true,
-        })
-    {
-        return None;
-    }
-    let real = fs::canonicalize(lexical).ok()?;
-    real.is_file().then_some(real)
 }
 
 /// Whether any component below the workspace root is a link.

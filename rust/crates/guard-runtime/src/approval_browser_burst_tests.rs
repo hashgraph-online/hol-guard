@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 
-use super::approval_browser_burst_key;
+use super::{approval_browser_burst_key, approval_unknown_tool_burst};
 
 fn envelope(session: Option<&str>) -> Value {
     let mut raw = json!({"tool_name": "mcp__playwright__browser_click"});
@@ -83,4 +83,56 @@ fn another_driver_on_the_same_site_is_another_burst() {
         approval_browser_burst_key(&puppeteer, "codex", &card(Some(SHOP)), &Value::Null),
         key(Some("session-one"), Some(SHOP), Value::Null)
     );
+}
+
+fn unknown_call(server: &str, tool: &str, session: Option<&str>) -> Value {
+    let name = format!("mcp__{server}__{tool}");
+    let mut raw = json!({"tool_name": name});
+    if let Some(session) = session {
+        raw["session_id"] = json!(session);
+    }
+    json!({"action_type": "mcp_tool", "tool_name": name, "raw_payload_redacted": raw})
+}
+
+fn unknown(server: &str, tool: &str, session: Option<&str>) -> Option<(String, String)> {
+    approval_unknown_tool_burst(&unknown_call(server, tool, session), "codex")
+}
+
+#[test]
+fn unknown_tools_on_one_driver_in_one_session_share_a_key() {
+    let (open, key) = unknown("sitehand", "open_url", Some("session-one")).expect("open");
+    let (read, same) = unknown("sitehand", "read_page", Some("session-one")).expect("read");
+    assert_eq!((open.as_str(), read.as_str()), ("open_url", "read_page"));
+    assert_eq!(key, same);
+    assert_eq!(key.len(), 64);
+    assert!(!key.contains("session-one"));
+    assert_ne!(
+        unknown("sitehand", "open_url", Some("session-two")).map(|(_, k)| k),
+        Some(key.clone())
+    );
+    assert_ne!(
+        unknown("otherhand", "open_url", Some("session-one")).map(|(_, k)| k),
+        Some(key.clone())
+    );
+    let other_harness = approval_unknown_tool_burst(
+        &unknown_call("sitehand", "open_url", Some("session-one")),
+        "claude-code",
+    );
+    assert_ne!(other_harness.map(|(_, k)| k), Some(key));
+}
+
+#[test]
+fn an_unknown_tool_key_never_joins_a_site_burst() {
+    let (_, tools) = unknown("playwright", "browser_click", Some("session-one")).expect("tools");
+    let site = key(Some("session-one"), Some(SHOP), Value::Null).expect("site");
+    assert_ne!(tools, site);
+}
+
+#[test]
+fn an_unknown_session_or_a_non_mcp_row_never_coalesces() {
+    assert_eq!(unknown("sitehand", "open_url", None), None);
+    let mut shell = unknown_call("sitehand", "open_url", Some("session-one"));
+    shell["action_type"] = json!("shell_command");
+    assert_eq!(approval_unknown_tool_burst(&shell, "codex"), None);
+    assert_eq!(approval_unknown_tool_burst(&Value::Null, "codex"), None);
 }

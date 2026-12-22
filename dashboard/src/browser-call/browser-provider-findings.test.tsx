@@ -47,10 +47,19 @@ assert.match(html, /Provider findings/);
 assert.match(html, /ExampleShield/);
 assert.match(html, /Site reputation/);
 assert.match(html, /data-provider-verdict="danger"[^>]*>Flagged as dangerous</);
+// A danger verdict is drawn in red from defined colours, so it never reads like an out-of-date answer.
+assert.match(html, /data-provider-verdict="danger" class="[^"]*\btext-red-900\b[^"]*"/);
+assert.doesNotMatch(html, /brand-danger/);
 assert.match(html, /Reported for phishing/);
 assert.doesNotMatch(html, /Serves malware/);
 assert.match(html, /checked 40 s ago/);
-assert.match(html, /provider\.second[\s\S]*>Sponsor</);
+// The row's own flag never turns the label on (BP-T142): only a live placement in the feed does.
+assert.doesNotMatch(html, />Sponsor</);
+const sponsoredHtml = renderToStaticMarkup(
+  createElement(BrowserProviderFindings, { findings: rows, nowMs: 41_000, sponsoredIds: new Set(["provider.second"]) }),
+);
+assert.match(sponsoredHtml, /provider\.second[\s\S]*>Sponsor</);
+assert.equal(sponsoredHtml.match(/data-provider-sponsor/g)?.length, 1, "only the provider with a placement");
 assert.match(html, /No problems found/);
 
 // A row without a fresh answer names its state and never shows a verdict or reasons.
@@ -58,6 +67,7 @@ const stale = parseProviderFindings([{ ...row, state: "rate_limited" }]);
 const staleHtml = renderToStaticMarkup(createElement(BrowserProviderFindings, { findings: stale, nowMs: 41_000 }));
 assert.match(staleHtml, /Provider is limiting requests/);
 assert.doesNotMatch(staleHtml, /Flagged as dangerous|Reported for phishing/);
+assert.doesNotMatch(staleHtml, /text-red-900/);
 
 // A provider that never answered for the site (BP-T152) shows the outage and no answer age.
 const missing = parseProviderFindings([

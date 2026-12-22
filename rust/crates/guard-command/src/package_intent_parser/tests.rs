@@ -303,3 +303,38 @@ fn the_context_binding_matches_the_published_hmac_sha256_vector() {
         binding_hex(&key, b"hol-guard-intent")
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn execution_file_evidence_reports_a_named_pipe_or_directory_as_not_regular() {
+    // A named pipe is reported without waiting for a writer, and keeps the
+    // `not_regular` status rather than reading as unreadable.
+    let root = std::env::temp_dir().join(format!(
+        "guard-exec-evidence-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos())
+    ));
+    std::fs::create_dir_all(root.join("folder")).unwrap();
+    let pipe = root.join("run.sh");
+    assert!(std::process::Command::new("mkfifo")
+        .arg(&pipe)
+        .status()
+        .unwrap()
+        .success());
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let probe = pipe.clone();
+    std::thread::spawn(move || {
+        let _ = sender.send(local_files::execution_file_evidence(&probe, "run.sh").status);
+    });
+    let status = receiver
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("evidence for a named pipe must not wait for a writer");
+    assert_eq!(status, "not_regular");
+    assert_eq!(
+        local_files::execution_file_evidence(&root.join("folder"), "folder").status,
+        "not_regular"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}

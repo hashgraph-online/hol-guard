@@ -116,7 +116,9 @@ fn expired_one_shot_does_not_retry_a_busy_cleanup_lock() {
     LOCK_BUSY_NOTIFICATION.with(|notification| *notification.borrow_mut() = Some(busy_sender));
     LOCK_RETRY_DEADLINE_NOTIFICATION
         .with(|notification| *notification.borrow_mut() = Some(deadline_sender));
-    drop(lease);
+    // The heartbeat owns cleanup. Call the same lock policy here so its
+    // thread-local observers measure cleanup rather than heartbeat renewal.
+    assert!(owner::cleanup_lock(&directory, &private_root, Some(Instant::now())).is_none());
     let cleanup_attempt = busy_receiver.try_recv();
     cleanup_attempt.expect("cleanup must attempt the lock");
     assert!(
@@ -124,6 +126,7 @@ fn expired_one_shot_does_not_retry_a_busy_cleanup_lock() {
         "cleanup must not enter the retry loop"
     );
     LOCK_RETRY_DEADLINE_NOTIFICATION.with(|notification| *notification.borrow_mut() = None);
+    drop(lease);
     assert!(path.exists(), "a busy owned lease remains fail-closed");
     drop(lock);
     fs::remove_dir_all(root).expect("test directory should be removable");

@@ -20,6 +20,7 @@ tomllib = importlib.import_module("tomllib" if sys.version_info >= (3, 11) else 
 
 # Distributions whose import name is not the distribution name.
 IMPORT_NAMES = {
+    "markdown-it-py": ("markdown_it",),
     "pyyaml": ("yaml",),
     "typing-extensions": ("typing_extensions",),
 }

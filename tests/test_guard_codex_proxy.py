@@ -5,9 +5,9 @@ import os
 import pytest
 
 from codex_plugin_scanner.cli import _build_parser, _resolve_legacy_args
-from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_artifact, build_tool_call_hash
 from codex_plugin_scanner.guard.proxy import stdio as stdio_module
 from codex_plugin_scanner.guard.proxy.stdio import ProxyIoTimeoutError, _readline_with_timeout
+from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_artifact, build_tool_call_hash
 
 pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
 

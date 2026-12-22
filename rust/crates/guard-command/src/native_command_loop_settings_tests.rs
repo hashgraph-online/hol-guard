@@ -26,6 +26,24 @@ fn a_loop_after_a_saved_status_or_a_plain_setting_reaches_review() {
     }
 }
 
+/// A setting before a heredoc is projected now, so the write it redirects is
+/// reviewed on its own merits instead of failing the evaluation.
+#[test]
+fn a_setting_before_a_heredoc_reviews_the_write_it_redirects() {
+    let (home, project) = verified_context();
+    let binding = binding_with_layers(serde_json::json!([]));
+    let result = evaluate_in(
+        &binding,
+        "OUT=/tmp/o sort <<'EOF' > out.txt\nb\nEOF",
+        home.path(),
+        &project,
+    );
+    assert_eq!(
+        (result.minimum_action.as_str(), result.reason_code.as_str()),
+        ("review", "native_command_redirect_write_review")
+    );
+}
+
 /// A setting a program reads, a value the text does not spell, and a command
 /// word built from the setting keep the evaluation failure.
 #[test]
@@ -44,7 +62,6 @@ fn a_loop_after_a_setting_the_text_does_not_bound_still_blocks() {
         "GIT_DIR=$?; for f in a b; do git log $f; done",
         "STATUS=$?; for f in a b; do cp $f /tmp/h/; done",
         "GH_TOKEN=$?; until gh pr checks 12; do sleep 60; done",
-        "OUT=/tmp/o sort <<'EOF' > out.txt\nb\nEOF",
     ] {
         let result = evaluate_in(&binding, command, home.path(), &project);
         assert_ne!(
@@ -58,4 +75,36 @@ fn a_loop_after_a_setting_the_text_does_not_bound_still_blocks() {
             result.reason_code
         );
     }
+}
+
+/// Saving a patch and then restoring the file is how agents back out an edit.
+/// The restore may leave a committed symlink, but the write ran first, so the
+/// chain reaches the review the restore reaches on its own instead of
+/// blocking outright.
+#[test]
+fn a_write_before_a_working_tree_restore_reaches_review() {
+    let (home, project) = verified_context();
+    let binding = binding_with_layers(serde_json::json!([]));
+    for command in [
+        "echo hi > p.txt && git checkout src/a.py",
+        "echo hi > p.txt; git restore src/a.py",
+        "git diff src/a.py > /tmp/p.patch && git checkout src/a.py && python -m pytest -x",
+    ] {
+        let result = evaluate_in(&binding, command, home.path(), &project);
+        assert_eq!(
+            (result.minimum_action.as_str(), result.reason_code.as_str()),
+            ("review", "native_command_review_required"),
+            "{command}"
+        );
+    }
+    let result = evaluate_in(
+        &binding,
+        "git checkout src/a.py && echo hi > p.txt",
+        home.path(),
+        &project,
+    );
+    assert_eq!(
+        result.reason_code,
+        "native_command_extension_evaluation_failed"
+    );
 }

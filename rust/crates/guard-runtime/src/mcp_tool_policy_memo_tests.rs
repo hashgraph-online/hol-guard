@@ -50,6 +50,7 @@ fn pass(
         catalog: None,
         provider_store: None,
         page_url: None,
+        page_script_hashes: &[],
     };
     outcome(evaluate_pass(&ctx, subject, Phase::Initial, claim))
 }

@@ -23,3 +23,10 @@ pub(crate) fn detect(args: &Value) -> KindResult {
     )?;
     inventory.finish()
 }
+
+/// Guard's own Gemini hook: the bounded bridge command that names Gemini.
+pub(crate) fn guard_managed(command: &str) -> bool {
+    let normalized = command.replace("\\\"", "\"");
+    (command.contains("__guard-bounded-hook") || command.contains("bounded-hook-bridge"))
+        && normalized.contains("\"harness\":\"gemini\"")
+}

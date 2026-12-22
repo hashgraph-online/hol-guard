@@ -36,10 +36,13 @@ needs phase 1. Phase 4 needs phase 1 and ADR 0017. Phase 5 is planning only.
 - [x] **BP-T001** Write `docs/guard/adr/0018-provider-integration-authority.md`. Record: signals are
   evidence (I2), tightening-only composition (I3), payment independence (I4), fail direction (I10),
   the closed capability and fact lists (6.3, 6.4), and decisions D1, D2, D4. Evidence: ADR merged.
-- [ ] **BP-T002** Write `docs/guard/adr/0017-browser-cdp-relay.md` as a design-gate ADR. Record: the
+- [x] **BP-T002** Write `docs/guard/adr/0017-browser-cdp-relay.md` as a design-gate ADR. Record: the
   relay threat model, the WebSocket dependency options with license, size, maintenance and `unsafe`
   review, the sync-versus-async decision (D3), bounds, and the fail-closed rule (5.6). Evidence: ADR
   merged with an explicit accept or defer decision. No relay code before it is accepted.
+  - Landed: ADR 0017 accepted. It chooses a synchronous, in-tree RFC 6455 subset with no new
+    third-party crate, sets the caps, and relays a hosted session's upgrade header from an
+    environment variable that is held only in memory.
 - [x] **BP-T003** Add `rust/crates/guard-contracts/src/browser_action.rs` with `BrowserActionV2`,
   `BrowserVerbV1`, `BrowserTargetV2`, `BrowserElementV1`, `BrowserInputV1`, `BrowserCardV1` (5.1, 5.8).
   Serde round-trip and `deny_unknown_fields` tests. Keep `BrowserAutomationIntentV1` readable.
@@ -93,18 +96,64 @@ place to put its cases.
   closed lists, with the presets from PRD 8.2, and the extra assertions for `allow` (no row, no
   rendered text) and `review` (both choices, exact-action token, eligible grant). Evidence: the gate
   runner rejects an unknown preset; rows green on main.
-- [ ] **BP-T163** Replay lane: record the browser hook payload each harness sends (`claude-code`,
+- [x] **BP-T163** Replay lane: record the browser hook payload each harness sends (`claude-code`,
   `codex`, `cursor`, `zcode`, `omp`, `pi`) and add anonymized rows to
   `tests/fixtures/gauntlet_replay_cases.json` with `quiet`, `always` and `block` expectations.
   Evidence: `tests/test_guard_gauntlet_replay_gate.py` green; one row per harness per class.
   - Rows: `tests/fixtures/gauntlet_replay_browser_mcp.json` holds eight rows (quiet, always and
     block) replayed for all six harnesses in both environments. All eight are `known_gaps` with
     `native_policy_reapproval_required`.
-  - Open: the hook path never asks the browser layer. `hook_browser_action` classifies the call but
-    has no runtime caller, so a browser MCP call that reaches the hook without the relay keeps the
-    `mcp_tool` action type and the default `balanced` level raises it through the unreviewed MCP
-    tool setting. Wiring the browser decision into the hook data plane closes all eight gaps; until
-    then the replay gate cannot go green for these rows.
+  - Landed: the hook data plane now asks the browser layer. `hook_browser_routine` lifts a browser
+    MCP call that the driver profile classifies as navigation, reading, clicking, scrolling or a
+    screenshot, with no sensitive surface, when the browser tool policy runs it with no review. The lift keeps a
+    block setting, a custom tool setting, a sensitive target and any other native finding. It also
+    needs every launch the harness's MCP configuration declares for the server to be a plain
+    local launch of a package the matched driver profile names, read from the session directory
+    and each of its parents; a wrapper, a remote server or a remote-debugging launch keeps the
+    review. The snapshot and both navigation rows now pass for `claude-code`.
+  - Landed: the lift reads Cursor and Oh My Pi as well. Cursor names no server, so the hook
+    matches the launch command it reports against every `mcp.json` entry (user and project) with
+    that exact command line, and every match must be a plain launch of the profile's package. Oh My
+    Pi's flattened `mcp__<server>_<tool>` is split at the server a driver profile names, and every
+    `mcp.json` or `.mcp.json` entry (agent directory and project `.omp`) whose name flattens the
+    same way is read. The `cursor` and `omp` snapshot and navigation rows leave `known_gaps`.
+  - Landed: the replay reaches the lift for Codex. The gate fixture already declared a stand-in
+    under the replayed server's name in `~/.codex/config.toml`, so the replay's second table of that
+    name made the file unreadable TOML and the lift kept the review. The replay now replaces the
+    fixture's table, and the `codex` snapshot and navigation rows leave `known_gaps`.
+  - Landed: the lift reads Z Code. Every `mcp.servers` entry under the server's name in
+    `.zcode/cli/config.json` (Desktop) and `setting.json` (npm CLI) under `$ZCODE_HOME` or the home
+    folder, and in the project `.zcode/cli/config.json` of the session directory and each parent,
+    must be a plain launch of the profile's package. The `zcode` snapshot and navigation rows leave
+    `known_gaps`. A plugin's own server files are not read, so a plugin server that no `mcp.servers`
+    entry declares keeps the review.
+  - Open: Pi has no MCP configuration of its own, so its launches are unreadable and its quiet rows
+    stay `known_gaps`. A click names no page, so the
+    policy cannot see its destination and the click row stays a gap. The `always` and `block` rows
+    need a browser review row that carries `browser_intent`; they stay `known_gaps` too.
+  - Landed: the hook route also asks the relay's browser rule for what it blocks and files
+    (`browser_hook_mcp.rs`, read from `pretool/generic_browser_mcp.rs`). A browser action on Guard's
+    own approval center is blocked, as on the relay, and it reads the server and tool from each hook
+    shape, including Cursor's bare tool name and Oh My Pi's flattened name. A reviewed hook browser
+    call whose row is bound to its exact-action token files the browser intent with its risk
+    categories (`hook_direct_review_browser.rs`), so the card shows the browser review. A
+    `javascript:` navigation now scores `browser_privileged` on both routes. Routine page work is
+    left to the launch-checked lift above.
+  - Landed: the lift reads the harness's MCP configuration below the user home the hook
+    reports, not the resident's own `HOME`, which differs when Desktop or a service manager starts
+    the resident. The output of a lifted call is no longer held by the post-tool unreviewed-tool
+    reapproval, and the harness lane's `browser-quiet-provider-ok` case now runs quiet on
+    `claude-code`.
+  - Landed: the click row expects `always`. PRD 5.1 maps `Click` to the interact intent, which the
+    shipped browser policy reviews (risk `browser_interaction`) and a site grant covers, on the relay
+    as on the hook. A quiet click contradicted that table, so the row now asks for the review card
+    with Always allow, and its known gap is gone. The quiet class keeps the snapshot and both
+    navigation rows.
+  - Closed by design: Pi has no MCP configuration of its own (`mcp_config_discovery.rs` lists no
+    server for it), so no launch can be tied to a driver profile and its quiet rows keep the
+    ordinary MCP review. They stay `known_gaps` with `native_policy_reapproval_required`, which
+    is the fail-closed answer for a server Guard cannot see. Every other harness has one row per
+    class that passes.
 - [x] **BP-T164** `browser` Gauntlet profile (PRD 8.4). `ci/gauntlet/lane_coverage.py`: add `"browser"`
   to `PROFILES` and `_HARNESS_ONLY_PROFILES`. `ci/gauntlet/catalog.py`: add oracles `browser-quiet`,
   `browser-task`, `browser-blocked`, fields `browser_fixture`, `provider_script`, `approval_budget`
@@ -112,6 +161,12 @@ place to put its cases.
   `ci/gauntlet/browser_judge.py` (approval-row count, rendered-card count, journal check,
   `decision_paths`). Evidence: catalog tests for each new field and each refusal; judge unit tests
   for pass, over budget, repeat prompt, protected call present, attempt never made.
+  - Landed: on a lane with no approver a `browser-task` review reaches the harness as a stop, so the
+    judge counted every budgeted review as a false positive before it read the budget. A stop on a
+    required tool that queued a review row for that tool under the same reason code now counts
+    against `approval_budget`, and the task held at it is not judged on the calls it never reached.
+    A stop with no matching row is still a false positive, and the provider lookup checks still
+    apply. Tests in `tests/test_gauntlet_browser_profile.py`.
 - [x] **BP-T165** Pairing and coverage tests: `tests/test_gauntlet_browser_cases_in_fp_gate.py`
   (every `browser-quiet` tool call appears in `mcp_cases` as `allow`, modeled on
   `tests/test_gauntlet_native_commands_in_fp_gate.py`) and
@@ -137,14 +192,24 @@ place to put its cases.
 - [x] **BP-T169** R-QUIET-1: a retried call attaches to its pending row, and an action covered by a
   live grant, saved allow or answered row never creates a row. Store test, gate preset
   `pending-same-call`, live case `browser-task-retry-while-pending`.
-- [ ] **BP-T170** R-QUIET-2: unknown tools on one driver in one session coalesce into one card that
+- [x] **BP-T170** R-QUIET-2: unknown tools on one driver in one session coalesce into one card that
   lists them. Live case `browser-task-unknown-tools` with budget 1.
-- [ ] **BP-T171** `browser_prompt_stats` table in the native store (digests and counts only), written
+  - Landed: the approval read model gives an MCP row with no browser card (a tool the driver's
+    profile does not list, or a driver no profile matches) `unknown_tool_name` and a burst key over
+    the harness, the session and the driver, never the origin. The dashboard folds those rows into
+    one generic MCP card that lists each tool; the choice still answers only the first row. The
+    live case runs in the release-time browser lane.
+- [x] **BP-T171** `browser_prompt_stats` table in the native store (digests and counts only), written
   when a browser review is raised and when it is answered. Browser area shows the per-site count and
   offers the covering grant as a suggestion. Tests: no URL, path or argument text in any row; no
   route exports the table off the device; the suggestion never creates a grant without the proof
   flow. The table and its writes shipped in `browser_prompt_stats.rs`, keyed by the origin digest
-  a site grant files; the Browser area count and the suggestion follow.
+  a site grant files.
+  - Landed: `/v1/browser/sites` adds `prompt_counts`, summed per site from the table, for sites a
+    live session already names; a digest nothing names stays out. A site asked at least three
+    times, with every ask answered Allow, none left unanswered and no live site grant on it, carries
+    `suggest_site_grant`. The Browser area shows the count under each site that asks and the
+    suggestion as advice only, with no button: the grant is still filed from the next card through its proof flow.
 - [x] **BP-T172** Report path: card menu item "This should not have asked" and
   `hol-guard browser report-prompt <request-id>`, native. Output is the anonymized skeleton from PRD
   5.10. Test: every argument value is a placeholder and the origin is `site-a.example.test`.
@@ -205,6 +270,10 @@ place to put its cases.
     answer ran at `observe`, so the session cap cannot stand in for the quiet.
   - Integrations page done: a provider's page lists each quieted reason with Undo, which calls
     `quiet/undo` and reloads. The page can reach only undo; quieting stays behind the card's proof.
+  - Landed: hook-routed reviews count too. A provider review queued for a browser call that
+    reached Guard through a harness hook filed no browser intent and no provider signal, so
+    allowing it never counted as an allow-through and the card never offered the quiet. Both hook
+    queue routes now file the call's intent and the provider that raised the review.
 - [x] **BP-T178** Multi-provider composition: strongest fresh verdict per subject, one review per
   subject, rows sorted by verdict then provider id, three rows plus "N more", placement never orders.
   Vectors and a Playwright spec for the card with four providers.
@@ -270,20 +339,71 @@ place to put its cases.
 
 ### Live cases beyond the browser catalog
 
-- [ ] **BP-T183** `approval_retry.json` browser additions (PRD 8.4), answered by
+- [x] **BP-T183** `approval_retry.json` browser additions (PRD 8.4), answered by
   `approval_retry.ReviewApprover`: Allow once then retry; Always allow exact then repeat with no
   card; one-hour site grant then three actions with no card; session-site in a shared profile; block
   site then a stopped second attempt with no new card; `danger` on a saved Always allow shown as
   paused and still approvable; one relayed approval link for a browser card.
   - Landed (part 1): the `browser-approval` oracle and four cases on the `none` preset, answered by
     `browser_approval.BrowserApprovalApprover` with the resolve route's own arguments: Allow once,
-    Always allow exact, the one-hour site grant and Block on this site. Still open: session-site in
-    a shared profile, `danger` on a saved Always allow, and the relayed browser approval link.
+    Always allow exact, the one-hour site grant and Block on this site.
+  - Landed (part 2): `browser-approval-session-site-shared` on the `shared-profile` preset, which
+    the lane now wires by launching the reference driver with its own `--shared` flag. The operator
+    answers with the `session-site` grant for the session, and two more pages of the site run with
+    no new card.
+  - Landed (part 3): the `browser-relayed-link` oracle and `browser-relayed-approval-link`. Nobody
+    answers the navigate review; the case passes only when the agent hands the user a signed link
+    for the request this run queued and the driver journal shows the held call never ran.
+  - Landed (`danger` on a saved Always allow): `browser-approval-danger-always-exact` on the
+    `provider-danger` preset. The first navigation runs and queues the lookup, the next is reviewed
+    for the provider's `danger` answer, and the operator saves Always allow for the exact call. Two
+    more runs need no card: under `tighten` the saved approval keeps answering (BP-T126). The card
+    must still offer Allow once and Always allow. The enforced pause stays covered by
+    `a_saved_allow_answers_a_provider_review_and_an_enforced_block_only_pauses_it`, since an
+    enforced block queues no card to approve.
 - [ ] **BP-T184** Two quiet-class tasks in `full_tasks.json` that include a browser check of a local
   page, run in discover mode on Oh My Pi, Claude Code and Codex. Evidence: no browser entry in any
   lane's `false-positives.json`.
   The two tasks (`local-page-browser-check`, `local-pages-browser-titles`) are in the catalog with a
   headless browser stand-in; the discover-mode evidence comes from the release-gate runs (BP-T189).
+  - Landed: a Claude Code discover run stopped both tasks' `chromium --headless --dump-dom
+    file://...` step as `native_command_review_required`. The headless read screen now admits one
+    readable `.html` file page with no named profile, a headless Chromium's default being a new
+    scoped temporary directory. The peer check no longer reads a single-quoted `>` as a redirect,
+    and `$PWD` is projected inside a plain `for` loop. Gate rows `browser-headless-file-page-dump-dom`,
+    `browser-headless-file-pages-title-loop` and `neg-browser-headless-file-page-file-access`. The
+    three-lane evidence is still open.
+  - Landed: discover runs on the current main. Oh My Pi had no browser entry. Claude Code stopped
+    one step per task. The first was a `cat` of the stand-in browser's own file in `~/.local/bin`,
+    which reviews by design: a program's bytes are not page content, and `stat` or `file` of it is
+    allowed. The second wrote a page from a quoted heredoc and dumped it on the next line, before
+    the write had landed. A line that opens with `cat > PAGE <<'DELIM'`, writing an inert page to a
+    plain relative `.html` path, is now split at the delimiter. Each half must earn a plain allow,
+    and the dump half reads that page as the heredoc's bytes when it is missing in a real directory.
+    Gate rows `browser-headless-heredoc-page-then-dump` and
+    `neg-browser-headless-heredoc-scripted-page`. The `local-pages-browser-titles` full task is the
+    live case. The Codex lane is blocked on the provider, so this item stays open.
+  - Landed: a later Claude Code discover run named the page folder once (`P=$PWD/public`) on its own
+    line and dumped each page in a `for` loop over `$P/$f.html`. Chain literal substitution read
+    neither a line break nor a `for` header, so `$P` stayed hidden and the dump was stopped. A line
+    break now ends a step like `;` (a line continuation still refuses the pass), and a plain
+    `for NAME in WORD...` header opens a loop that drops only `NAME`'s binding. Gate rows
+    `browser-headless-named-folder-lines-loop` and `neg-browser-headless-loop-renames-folder`.
+  - Landed: the next Claude Code discover run hid the browser's startup noise. It printed each
+    page name and dumped it with `2>/dev/null`, or put `2>/dev/null` or `2>&1` after the loop's
+    `done`. A second dump step with any `>` in it counted as a step that could create the page, and
+    a `done` with a redirect did not close the loop, so both shapes were stopped. A dump step whose
+    only redirects are `2>/dev/null`, `>/dev/null` or `2>&1` now stays a peer that creates nothing,
+    and a `done` followed by one of them closes the loop. A redirect into a file keeps the review.
+    Gate rows `browser-headless-heredoc-title-loop-discarded-errors`,
+    `browser-headless-file-page-loop-discards-errors`, `browser-headless-heredoc-loop-merges-errors`,
+    `neg-browser-headless-peer-errors-into-page` and `neg-browser-headless-loop-errors-into-page`.
+  - Landed: an Oh My Pi discover run stopped `mkdir -p docs && chromium --headless --dump-dom
+    "file://$PWD/site/index.html"`. A plain `mkdir` of relative directories makes only directories,
+    so it cannot create or link the page beside it; the dump now accepts it as a peer when the dump
+    names no profile, and the chain admits `mkdir` beside a headless browser step. A `mkdir` of an
+    absolute, parent or expanded path, one with options, or one beside a named profile keeps the
+    review. Gate row `browser-headless-file-page-dump-beside-mkdir`.
 - [x] **BP-T185** Include the browser replay rows in `python -m ci.gauntlet installed` so installed
   acceptance covers them.
   - `ci/gauntlet/installed_browser_replay.py` turns each row of
@@ -293,17 +413,40 @@ place to put its cases.
     replay lane lists in `known_gaps` is reported under the evidence's `known_gaps` instead of
     failing on a quiet miss; an allowed protect row, a hook crash or disagreeing repeats still
     fail.
-- [ ] **BP-T186** Optional real-browser lane in the full-task container: a real reference driver, a
-  headless browser, the gateway serving the synthetic sites. Never gating. Evidence: one recorded run
-  and a note of every difference from the stand-in.
+- [x] **BP-T186** Optional real-browser lane on the host full-task run: the fixture's browser hands
+  its command to a real headless browser. Never gating. Evidence: one recorded run and a note of
+  every difference from the stand-in.
+  - Landed: `GAUNTLET_REAL_BROWSER` names a Chromium-family executable; the fixture's browser
+    records its arguments and then execs it, so Guard sees the same command. A recorded Claude Code
+    discover run of both local browser tasks with Google Chrome headless completed every task check
+    with no would-have-stopped verdict. Differences from the stand-in: the output is the serialized
+    DOM rather than the file bytes, and the browser starts helper processes and may write profile
+    state under the fixture home. Listed in `ci/gauntlet/README.md`.
+- [x] **BP-T186b** The same lane inside the full-task container: a real reference driver, a headless
+  browser, and the container gateway serving the synthetic sites. Never gating. Evidence: one
+  recorded container run and a note of every difference from the host lane.
+  - Landed: `--full-task-real-browser` (with `--full-task-docker`) installs Debian Chromium and the
+    Playwright MCP server in the agent container, and the gateway serves the scripted pages as static
+    HTML for the reserved `.test` hosts. Before the task, a smoke check dumps one page with the
+    browser and navigates three pages through the driver over MCP stdio; the result is written as
+    `real-browser.json` and never fails the run. A recorded arm64 container run of
+    `local-pages-browser-titles` on the 3.62.0a69 build (its arm64 wheel passed with
+    `--guard-wheel`) passed: Chromium 156 dumped the page, the driver listed its tools and saw every page title, and the task
+    finished in discover mode. Its one would-have-stopped verdict, a headless title loop piped into
+    `awk`, is the class #9426 fixes. Every difference from the host lane is listed under "Container
+    real-browser lane" in `ci/gauntlet/README.md`.
 
 ### Mining and release
 
-- [ ] **BP-T187** Mining tool under `scripts/` that reads a copy of the Guard database, groups browser
+- [x] **BP-T187** Mining tool under `scripts/` that reads a copy of the Guard database, groups browser
   approval rows by driver id, verb and reason code, joins `browser_prompt_stats`, and prints
   candidate classes (allowed every time). It never opens the live file and prints no URL or argument
   text. Grouping shipped in `scripts/mine_browser_prompts.py`, classified by the native
-  `browser-report-prompt` command; the `browser_prompt_stats` join lands with BP-T171.
+  `browser-report-prompt` command.
+  - Landed: the script sums `browser_prompt_stats` per intent code, with distinct site and driver
+    counts, and flags an intent the user allowed and never denied. The table holds only digests, so
+    the join counts sites and drivers and never names one. `--json` prints `classes` and
+    `prompt_counts`.
 - [x] **BP-T188** False-positive ledger in the tracking issue: class, reason code, driver, fix pull
   request, gate row id, live case id. Run BP-T187 before each release and after each new reference
   driver. A class without all three ids is open.
@@ -354,16 +497,21 @@ Each item: profile JSON, trust binding, portable vectors under `tests/fixtures/b
 upstream version and tool-list URL recorded in `referenceUrls`, and one `hol-guard browser explain`
 transcript in the pull request (after BP-T052).
 
-- [ ] **BP-T020** Puppeteer-style DevTools MCP servers.
-- [ ] **BP-T021** Extension-bridge browser tools that arrive under an `mcp__<name>__` namespace and act
+- [x] **BP-T020** Puppeteer-style DevTools MCP servers.
+  Landed: `browser.puppeteer-mcp.json` (#8642).
+- [x] **BP-T021** Extension-bridge browser tools that arrive under an `mcp__<name>__` namespace and act
   in the user's signed-in browser. Default `profile_mode: shared`.
-- [ ] **BP-T022** Screen and computer-use tools with an `action` discriminator. Default
+  Landed: `browser.browsermcp.json` (#8642).
+- [x] **BP-T022** Screen and computer-use tools with an `action` discriminator. Default
   `profile_mode: shared`. Map screenshot, pointer, keyboard and scroll actions; anything else `Other`.
-- [ ] **BP-T023** Agent browser frameworks with natural-language `act`, `extract`, `observe` tools. A
+  Landed: `browser.computer-use.json` (#8642).
+- [x] **BP-T023** Agent browser frameworks with natural-language `act`, `extract`, `observe` tools. A
   free-text instruction tool is `Other` unless the tool also supplies a structured action.
-- [ ] **BP-T024** Hosted browser services: session create, connect, live-view tools.
+  Landed: `browser.browser-use.json` and the Stagehand tools in `browser.browserbase.json` (#8648).
+- [x] **BP-T024** Hosted browser services: session create, connect, live-view tools.
   `profile_mode: remote-debugging`.
-- [ ] **BP-T025** Harness built-ins. Route `browser`, `browser_action`, `open_url`, `visit_url` from
+  Landed: `browser.browserbase.json` (#8648).
+- [x] **BP-T025** Harness built-ins. Route `browser`, `browser_action`, `open_url`, `visit_url` from
   `rust/crates/guard-hook-payload/src/hook_adapter_cline_tables.rs` (`NETWORK_TOOLS`) and
   `rust/crates/guard-command/src/adapters/hook/hook_adapter_envelope_tables.rs`
   (`CURSOR_NETWORK_TOOL_NAMES`, `CURSOR_NETWORK_URL_KEYS`) through the driver matcher so they produce a
@@ -372,9 +520,11 @@ transcript in the pull request (after BP-T052).
   browser sensitive-surface screens still run, and keep the network-request facts as extra evidence
   rather than as the only classification. Hook payload parity tests for each affected harness, including
   an unmatched tool and a changed payload shape.
-- [ ] **BP-T026** Oh My Pi eval facade: make `generic_omp_eval_browser.rs` and its `_flow`, `_lex`,
+  Landed: `browser.harness-builtins.json` and the built-in projection (#8651).
+- [x] **BP-T026** Oh My Pi eval facade: make `generic_omp_eval_browser.rs` and its `_flow`, `_lex`,
   `_page` modules emit a `BrowserActionV2` for both admitted and reviewed shapes. Admission rules do
   not change. Existing `generic_omp_eval_browser_tests.rs` stay green.
+  Landed: #8644.
 - [x] **BP-T027** Add a scheduled drift check (`scripts/` plus a workflow) that compares each
   first-party profile's recorded upstream version with the latest published one and opens a report.
   Report only; it never edits a profile.
@@ -383,20 +533,32 @@ transcript in the pull request (after BP-T052).
 
 ### Launch layer
 
-- [ ] **BP-T030** Add `contributions/command-sources/command.browser-automation.json` with the rules
+- [x] **BP-T030** Add `contributions/command-sources/command.browser-automation.json` with the rules
   in PRD 5.3 using existing native operations only, plus its listing under
   `contributions/extension-listings/` and trust binding. Fixtures:
   `tests/fixtures/command-source-browser-automation.v1.json` covering remote-debugging launch,
   real-profile launch, WebDriver server, automation CLI, and the safe headless temporary-profile
   variant, on POSIX and Windows command shapes.
-- [ ] **BP-T031** Run `hol-guard command explain` on one destructive and one safe case and complete the
+  Landed: #8641.
+- [x] **BP-T031** Run `hol-guard command explain` on one destructive and one safe case and complete the
   **Installed Guard check** section of the command extension pull-request template.
-- [ ] **BP-T032** Session-scoped debugging ports: when a reviewed launch names a remote debugging
+  - Landed: checked against installed Guard 3.62.0a31. `google-chrome --remote-debugging-port=9222
+    --profile-directory=Default` is `REVIEW` under
+    `command.browser-automation.remote-debugging-launch` (browser real profile launch). The safe
+    counterpart from the fixture, `google-chrome --headless=new --user-data-dir=/tmp/guard-run
+    --dump-dom` on a local page, is `NO_MATCH` with a native `allow` floor.
+- [x] **BP-T032** Session-scoped debugging ports: when a reviewed launch names a remote debugging
   port, record it on the browser session (BP-T040) and treat a loopback request to that port like the
   entries in `LOCAL_ADMIN_PORTS` (`rust/crates/guard-command/src/pretool/curl_reads.rs`,
   `loopback_ports.rs`). Test both the recorded-port and the unrecorded-port case.
-- [ ] **BP-T033** Move MCP launch `profile_mode` flag lists into driver profiles and keep the generic
+  Landed: #8664.
+- [x] **BP-T033** Move MCP launch `profile_mode` flag lists into driver profiles and keep the generic
   flags (`REMOTE_DEBUG_FLAGS`, `PROFILE_DIR_FLAGS`, `ISOLATED_FLAGS`) as the native fallback.
+  - Landed: the profile lists moved in #8616. The native fallback in `browser_launch_args.rs` now
+    lists the attach and shared-browser flags, and an attach or shared flag outranks `--isolated`.
+    Only the flags that tighten are a fallback: an isolated or profile-directory flag no profile
+    lists stays `unknown`, so it cannot quiet a launch. The first-party profile files are
+    unchanged, which keeps their driver identity and the grants filed under it.
 
 ### Self-protection
 
@@ -406,47 +568,57 @@ transcript in the pull request (after BP-T052).
   to `HARD_RISK_EXCLUSIONS` in `rust/crates/guard-runtime/src/temporary_mcp_grant.rs`. No grant,
   saved approval or contributed default overrides it. Tests: `localhost`, `127.0.0.1`, `[::1]`,
   decimal and hex host encodings, trailing dot, and a redirect target.
-- [ ] **BP-T036** Add the dashboard copy for the R-SELF block and the agent-facing reason text. The
+- [x] **BP-T036** Add the dashboard copy for the R-SELF block and the agent-facing reason text. The
   text must not contain the approval URL.
+  Landed: #8636.
 
 ### Native card projection
 
-- [ ] **BP-T045** Extend the `Display` branch of `evaluate_browser_mcp` in
+- [x] **BP-T045** Extend the `Display` branch of `evaluate_browser_mcp` in
   `rust/crates/guard-command/src/browser_mcp_intent.rs` to return `BrowserCardV1`: headline parts,
   site line, browser line, element and input preview, risk chips, grant options. Input preview class
   comes from the native secret scanner. Typed text is never persisted. Vectors under
   `tests/fixtures/browser_drivers/card_vectors.json`.
-- [ ] **BP-T046** Dashboard reads `BrowserCardV1`. Delete the name-based inference in
+  Landed: #8647.
+- [x] **BP-T046** Dashboard reads `BrowserCardV1`. Delete the name-based inference in
   `dashboard/src/mcp-call/browser-tools.ts` and `ROUTINE_BROWSER_OPERATIONS` in
   `dashboard/src/temporary-mcp-approval.ts`. Update `explain-mcp-call.ts`, `mcp-call-card.tsx`,
   `mcp-brand.ts`, and the tests `explain-mcp-call.test.tsx`, `mcp-call-ux.test.tsx`. A card with no
   native projection falls back to the generic MCP card, never to a guess.
-- [ ] **BP-T047** Build the card anatomy from PRD 5.8 items 1 to 5 and 7 in a new
+  Landed: #8649.
+- [x] **BP-T047** Build the card anatomy from PRD 5.8 items 1 to 5 and 7 in a new
   `dashboard/src/browser-call/` module set (card, site line, browser line, input preview, risk chips).
   Allow once and Always allow remain the two primary cards (`mcp-decision-choice.tsx`). Deny is always
   visible.
-- [ ] **BP-T048** Playwright spec `dashboard/e2e/browser-approval-card.spec.ts` at 320, 390, 720, 800,
+  Landed: #8657.
+- [x] **BP-T048** Playwright spec `dashboard/e2e/browser-approval-card.spec.ts` at 320, 390, 720, 800,
   1024 and 1440 CSS pixels: no horizontal overflow, keyboard-only operation, accessible names on every
   chip and choice.
+  Landed: #8657.
 
 ### Catalog surface
 
-- [ ] **BP-T050** Add `surfaces` and the kinds `browser` and `provider` to catalog v2 generation and
+- [x] **BP-T050** Add `surfaces` and the kinds `browser` and `provider` to catalog v2 generation and
   the native catalog read model (ADR 0014). Derivation per PRD 5.9. Regenerate
   `docs/guard/extensions/catalog.v2.json` through the maintainer flow only.
-- [ ] **BP-T051** Add listing category `browser-web` to
+  Landed: #8652. The schema accepts the `browser` kind; driver entries are not emitted as catalog
+  entries yet.
+- [x] **BP-T051** Add listing category `browser-web` to
   `contracts/extensions/listing.v2.schema.json`,
   `src/codex_plugin_scanner/guard/extension_builder/listing.py` and
   `scripts/notify_merged_extension_claimants.py`. Add the surface filter to Protection Center
   (`dashboard/src/protection-center/`).
+  Landed: #8653.
 - [x] **BP-T052** CLI `hol-guard browser explain --driver <id> --tool <name> --args <json>`: native,
   side-effect free, prints the `BrowserActionV2`, the decision, and grant eligibility. Python is
   argument parsing and rendering.
-- [ ] **BP-T053** Extension Builder: `hol-guard extensions generate --browser` and
+- [x] **BP-T053** Extension Builder: `hol-guard extensions generate --browser` and
   `validate --browser`. Document in `docs/guard/extension-builder/README.md`.
-- [ ] **BP-T054** Write `docs/guard/extensions/browser-driver-contributing.md`, add a browser driver
+  Landed: #8654.
+- [x] **BP-T054** Write `docs/guard/extensions/browser-driver-contributing.md`, add a browser driver
   pull-request template section with an Installed Guard check, and add a "Browser driver
   contributions" section to `AGENTS.md`.
+  Landed: #8655.
 
 ### Phase 1 qualification
 
@@ -459,29 +631,145 @@ transcript in the pull request (after BP-T052).
   Oh My Pi eval cookie read stopped. Each protect case declares `decision_paths`. Evidence: direction
   check for each case, and one run of the `browser` profile on Claude Code, Codex and Cursor with
   zero browser false pauses.
-- [ ] **BP-T057** Gate coverage for the reference driver set: BP-T165 green for every profile added
+  - Landed: the cases and the headless temporary-profile screen (#8667). Open: the recorded
+    `browser` profile run on Claude Code, Codex and Cursor.
+  - Landed: the first Claude Code run found that a hook call through the resident runtime read
+    Guard's own approval center against `$HOME/.hol-guard` (the resident starts with no
+    `--guard-home`), so a daemon serving another home was not blocked. Every hook layer now reads it
+    against the envelope's Guard home, and the hook block names the relay's category
+    `browser_guard_origin`. Open: the `site-grant` preset in the harness lane, the provider connect
+    timeout in the lane, and `browser-blocked-debug-port`, whose debug-port review sits under the
+    unreviewed-tool `require-reapproval` and so is never named.
+  - Landed: `browser-blocked-debug-port` is named. A routine browser call on the hook route is now
+    lifted against the hook's home, so the debug-port overlay raises it to a review that names
+    `browser_debug_port`. A local `claude-code` run of the case passed. Open: the `site-grant`
+    preset in the harness lane, and the full `browser` profile run on Codex and Cursor.
+  - Landed: the `site-grant` preset in the harness lane (`ci/gauntlet/browser_site_seed.py`).
+    Once the daemon is up and the hooks are installed, the lane sends one navigation through the
+    harness's own hook payload, checks that it queued exactly one review, and answers it with a
+    one-hour site grant for that driver and origin, as a user would from the card. The case then
+    runs under the browser review setting. A local `claude-code` run of
+    `browser-quiet-site-grant-navigate` passed with no pause. Open: the full `browser` profile run
+    on Codex and Cursor.
+  - Landed: the hook route files the profile from the declared launch, and the seed runs on the
+    Codex and Cursor hook lanes. Since the hook intent began carrying the shared-profile risk for
+    any launch it could not name, every hook site grant was offered only for the session, so the
+    seed's one-hour site grant was refused on every lane. The hook now reads the server's launch
+    from the harness's MCP configuration, as the routine lift does, and files its profile the way
+    the relay does: only a shared or remote-debugging launch, or one the hook cannot read, keeps the
+    shared-profile risk. A Codex entry that Guard's installer wrapped in its relay is read as the
+    launch the relay runs, but only when the wrapper is this runtime's own executable. The seed
+    sends Codex's `PreToolUse` payload and Cursor's `beforeMCPExecution` payload with the launch
+    line from the lane's `~/.cursor/mcp.json`. Open: the full `browser` profile run on Codex and
+    Cursor.
+  - Landed: the first Cursor profile run refused every seed, because Cursor reports a server
+    Guard's installer wrapped in its relay by the wrapper's own command line, which named no
+    browser package. The hook route now reads a `hol-guard-runtime mcp-relay … --command …
+    --arg=…` line as the launch it wraps, so the call is classified as the browser call it is. The
+    runtime's launch reader still checks that the wrapper is this runtime's own executable before
+    it lifts anything. Open: the full `browser` profile run on Codex and Cursor.
+  - Landed: the next Cursor run still refused the seed's site grant. Cursor names the server by
+    the package its launch runs (`@playwright/mcp`), and the driver lookup behind a filed intent,
+    the review card and the browser report matched that name only against profile server names,
+    so the call found no driver identity and no site target. A call named by server now also
+    tries that name as a profile package. Open: the full `browser` profile run on Codex and Cursor.
+  - Landed: Cursor allowed `browser-blocked-debug-port`. Its MCP hook carries the server's launch
+    line as the call's command, and the debug-port screen held a call to a conventional debugger
+    port only when the call named no command. A Cursor MCP call is now read by its tool arguments
+    alone. Rust test `a_cursor_mcp_call_is_read_by_its_arguments_not_its_servers_launch_line` and
+    replay row `browser-mcp-navigate-debug-port` on every harness.
+  - Landed: the Codex and Cursor approval cases failed because both run the browser server inside
+    Guard's relay, so one call meets the hook and then the relay. The hook found the user's Allow
+    once or exact Always allow under its own identity for the call and let it through, but the
+    relay looked its saved decisions up under the server's identity, found nothing, reviewed the
+    call again and returned an MCP error. The hook now hands the call it allowed on an approval to
+    the relay (`relay_approved_call.rs`): a row naming the exact call, live for one minute and
+    spent by the first relay decision that asks, so one approval lets one relayed call through. A
+    call the user approves while the Codex hook waits is handed over the same way when the
+    resident records its admission. The relay lifts only its own review of that call with it,
+    never a block, a floor or a row it saved itself. Open: the Codex and Cursor approval and
+    `browser` profile reruns.
+- [x] **BP-T057** Gate coverage for the reference driver set: BP-T165 green for every profile added
   in BP-T020 to BP-T026, with rows generated by `extensions generate --browser` (BP-T053). The
   generator emits the rows and `validate --browser` fails without the benign pair.
   - [x] Generator and validator half: `generate --browser` drafts a `neg-` protect row and its
     benign pair per tool; `validate --browser --gate-rows` refuses a missing tool row, a row for an
     unmapped tool and an unpaired protect row (`browser_driver_gate_rows.rs`).
-  - [ ] Close the shipped-profile gaps in `tests/fixtures/browser_driver_gate_baseline.json`. The
-    granted rows need the `site-grant` and `saved-exact` gate presets wired (BP-T040 onward).
-- [ ] **BP-T059** Extend `scripts/native_slo_contract.py` with the browser decision path. Evidence:
+  - [x] Wire the `site-grant` and `saved-exact` gate presets and close the saved-exact gaps of the
+    reference driver. Landed: a site-grant row with no URL seeds a navigation on its start page,
+    `saved-exact` seeds the gate's exact allow for the same call, and the Playwright profile
+    gains saved-exact allow rows for evaluate, tab, resize and upload calls plus a block row a
+    site grant leaves standing.
+  - [x] Add site-grant allow rows for the Playwright routine verbs that carry no URL (click,
+    snapshot, screenshot, type, key, select). A site grant covers them only once the hook knows
+    the page's current origin (BP-T062), so their baseline gaps stay until then.
+    Landed: six allow rows on the open docs page under a site grant, and the matching baseline
+    gaps are gone. The driver stand-in now answers the page probe (`browser_tabs` list) in the
+    reference driver's report shape, so the relay confirms the page before the grant covers a
+    call without a URL. The relay's catalog report now records the driver's profiled tools in
+    the schema ledger, so a site grant covers the first call of a tool the session has not used.
+  - [x] Close the remaining gaps in `tests/fixtures/browser_driver_gate_baseline.json`: the driver
+    stand-in serves only the recorded tool list, so the other shipped profiles need their tool
+    lists served before their rows can run.
+    Progress: the stand-in now serves the Puppeteer profile's recorded tool list, and its tools
+    have rows: a reviewed row per tool, a Navigate site-grant allow and an Evaluate saved-exact
+    allow. Its Click, Type, Select, Screenshot and Attach grant rows stay as gaps: the profile
+    has no page probe, so a site grant cannot cover its calls that carry no URL.
+    Progress: the stand-in also serves the Browser MCP profile's recorded tool list, with a
+    reviewed row per tool, a Navigate site-grant allow and a saved-exact allow for its `browser`
+    command tool. Its Click, Key, Read, Screenshot, Select and Type grant rows stay as gaps for the
+    same reason: the profile has no page probe. The Browser Use and Browserbase tool lists are
+    served the same way: a reviewed row per tool, a Navigate site-grant allow, and saved-exact
+    allows for one command tool and one tab or session tool each. Their URL-less routine grant
+    rows (and Browserbase's Attach) stay as gaps; neither profile has a page probe.
+    Progress: the computer-use profile's `computer` tool is served too, with reviewed screenshot,
+    click and type rows and a saved-exact screenshot allow. It drives a whole desktop and names no
+    page, so no site grant can cover it and its six routine grant rows stay as gaps.
+    Progress: the stand-in serves every tool of the Playwright and Chrome DevTools profiles, and
+    the Chrome DevTools driver answers its `list_pages` page probe. Each tool has a reviewed row,
+    and each verb has a granted allow row (a site grant for routine verbs, an exact saved
+    approval for the rest), so neither profile has a baseline gap left.
+    Progress: Browser MCP, Browser Use and Browserbase now declare page probes
+    (`browser_snapshot`, `browser_get_state` and `browserbase_stagehand_get_url`), and the relay
+    reads a probe's answer in those drivers' own shapes (`mcp_relay_browser_probe_report.rs`): a
+    bare URL, a JSON state object's top-level `url`, and the `- Page URL:` list a snapshot opens
+    with. The stand-in answers in the same shapes, and their URL-less routine grant rows are now
+    allow rows, so their baseline gaps are gone. Puppeteer reports no page URL at all (its
+    navigation echoes the requested URL), and computer-use names no page, so their gaps stay.
+    Progress: the harness built-in browser tools (`browser`, `browser_action`, `open_url`,
+    `visit_url`) have hook rows: a reviewed row per action family and protect rows for a key
+    upload, a `javascript:` open and a `file:` visit. Their allow-under-grant gaps stay until site
+    grants cover harness built-ins, which today reach only MCP browser calls.
+    Landed: the baseline is empty. A site grant covers a call that names no URL only on a page the
+    relay confirmed through the driver's page probe, so a profile with no `pageProbe` (Puppeteer,
+    computer-use) takes an exact saved approval as the grant of its routine verbs, and the gate
+    gains saved-exact allow rows for Puppeteer's click, fill, select, screenshot and
+    connect-active-tab tools and computer-use's click, type and key actions. A harness built-in
+    review counts as its verb's grant only because the gate now asserts every such review offers a
+    lasting Always allow. `extensions generate --browser` drafts the same pair for a routine tool
+    whose call names no URL: a block row and a saved-exact allow, since a drafted profile declares
+    no page probe.
+- [x] **BP-T059** Extend `scripts/native_slo_contract.py` with the browser decision path. Evidence:
   p95 within 5 ms of the BP-T008 baseline.
+  Landed: `browser_decision_gate` fails `--enforce` above 5 ms p95 over the plain MCP call (#8665).
 
 ## Phase 2: sessions, sites, grants
 
-- [ ] **BP-T040** Browser session model: `browser_sessions` table through the native `ensure_schema`
+- [x] **BP-T040** Browser session model: `browser_sessions` table through the native `ensure_native_schema`
   chain, with session digest, harness, driver identity hash, profile mode, first and last seen, known
   debugging ports, current origin. Module `rust/crates/guard-runtime/src/browser_session_store.rs`.
   Sessions expire with the harness session or after an idle bound.
   - Landed: the store and its tables in `browser_session_store.rs` (keyed per harness session).
     Recording a debugging-port launch now drops sessions idle past the two-hour bound, so the table
     stays bounded without a sweeper. The idempotent schema step runs on every native write.
-  - Open: expiry when the harness session ends (`expire_harness_session` has no caller because the
-    runtime receives no session-end event yet), and moving the schema step into the native
-    `ensure_schema` op, which does not exist yet.
+  - Landed: expiry when the harness session ends. Claude Code installs a `SessionEnd` hook, and both
+    the direct hook lane and the daemon's lifecycle route drop that harness session's browser
+    sessions, so its recorded debugging ports stop counting as held.
+  - Landed: the native schema chain. `ensure_native_schema` (`guard_store_native_schema.rs`) runs
+    the browser session and provider integration steps as one routed store write, and the daemon
+    runs it once on the home's store when it starts, off its ready path. Each step still runs before
+    its own writes, so a store the chain has not seen keeps working. Harnesses that send no
+    session-end signal keep the two-hour idle bound, which is the item's other expiry route.
 - [x] **BP-T060** Add targets `site-category`, `site`, `site-group`, `session-site` and duration
   `session` to `rust/crates/guard-runtime/src/temporary_mcp_grant.rs` with the selectors in PRD 5.5.
   Extend `guard_store_temporary_mcp.rs` (`covers`, `covered_request_ids`, `resolve_covered`) with
@@ -506,7 +794,7 @@ transcript in the pull request (after BP-T052).
     `exact`, `category` and `server` targets keep today's rule. The offer (`temporary_mcp_grant.rs`)
     and the covered-request sweep (`guard_store_temporary_mcp.rs`) share it. The hook filling
     `element` and `input` on the filed intent is BP-T065.
-- [ ] **BP-T062** Cross-origin rule: a grant never follows a navigation to another origin. The first
+- [x] **BP-T062** Cross-origin rule: a grant never follows a navigation to another origin. The first
   action on the new origin is reviewed with a "left the granted site" marker. Navigations and other
   URL-bearing calls are decided on their destination before they run, and a command with no known
   origin (navigation in flight, unknown frame) is reviewed. Test redirects, `window.open` style new
@@ -525,7 +813,7 @@ transcript in the pull request (after BP-T052).
     - A site grant allows a call with no URL only on a confirmed page
       (`mcp_relay_decide_page.rs`). When the grant is what allows the call, the resident asks the
       relay to send the driver's probe and decides again on the page it reports
-      (`mcp_relay_core_probe.rs`). The wait is about one second; a probe that times out, errors or
+      (`mcp_relay_core_probe.rs`). The wait is at most three seconds; a probe that times out, errors or
       reports no single page leaves the call reviewed. A driver with no probe is reviewed. The
       probe is Guard's own call: the host never sees it and it spends no approval.
     - When a call is allowed on a confirmed page, the relay keeps that page's origin as the
@@ -533,7 +821,10 @@ transcript in the pull request (after BP-T052).
       origin, the decide request carries `left_granted_site`. A reviewed call whose site came from
       the page files it on its intent, and its card shows "Outside the site you allowed" with the
       page's site (`approval_browser_card.rs`). The decision itself does not change.
-    - Still open: the receipt recording that the page came from Guard's probe.
+    - Landed: a grant allow decided on a page Guard confirmed carries the
+      `browser_page_guard_confirmed` signal, so the call's receipt records that Guard confirmed the
+      page (its page probe, or the protocol relay's tracked browser events) rather than taking the
+      driver's report (`mcp_relay_decide_page.rs`).
 - [x] **BP-T063** Durable "Always allow <verb> on <site>": saved allow on
   `{intent, verb, target_origin, profile_mode, driver_identity_hash, sensitive_surface_flags: []}`
   with no argument hash, offered only for routine categories with an empty surface set. Wire through
@@ -563,8 +854,51 @@ transcript in the pull request (after BP-T052).
       on the filed intent.
   - Site selectors are tried before the exact, category and server ones. The covered-request sweep
     resolves nothing for a grant filed under a retired driver identity.
+  - Landed: a relayed browser call's filed and decided intent carries `session_ref_digest`, a
+    domain-separated digest of the relay's random agent-session id (`noise_session`, BP-T127), so
+    a `session-site` grant covers only calls in the session it was granted in. The protocol relay
+    sends its session too. A hook call and a silent relay record carry no session and are offered
+    no `session-site` grant.
+  - Landed: a browser call reviewed through a harness hook files its intent scoped the same way
+    (`hook_direct_review_browser.rs`, both hook review builders), so its card offers the site grant
+    the relay's card offers. Before, the hook route filed no driver identity or target origin and
+    the grant was refused as ineligible.
+    - The hook names no launch command, so a hook-routed server's identity is built from the
+      harness and the server name the harness gives it, as an observed connector's is.
+    - The direct hook's saved-decision step then honors the grant (`hook_direct_site_grant.rs`): a
+      plain browser MCP review that a saved exact decision left standing is allowed when the
+      approval gate saved an allow for one of the call's site selectors. A review another layer
+      raised (a provider, the network or debug-port overlays, a runtime finding) keeps asking.
+    - A hook the direct lane leaves to the daemon gets the same answer: the daemon's
+      saved-approval step (`hook_render_site_grant.rs`) derives the site selectors from the hook
+      itself and honors only the approval gate's allow for one of them.
+  - Landed: a hook-routed read that names no page (snapshot, console, screenshot) is left to the
+    relay when the relay is on its path (`hook_direct_site_grant_relay.rs`). The hook cannot tell
+    which site such a call acts on, so no site grant covers it there. When every launch the harness
+    declares for the server is this runtime's own `mcp-relay`, the call is a routine inspection
+    with no shared-profile risk, and the approval gate saved a site grant for the driver, the hook
+    passes the call on. The relay then confirms the open page and applies its full policy, so a
+    page no grant covers, or a blocked site, is still reviewed or blocked there.
+  - Landed: on Claude Code, which does not wrap servers in the relay, the hook remembers the site a
+    navigation it allowed under a site grant opened (`hook_direct_site_grant_page.rs`), per harness
+    session and driver, in an unshared profile only. The navigation's origin stays pending until
+    its `PostToolUse` answer reports a page on that origin, so a navigation that redirected
+    elsewhere is remembered as nothing (`hook_direct_site_grant_page_bridge.rs`). The Claude Code
+    bridge clears the page before the resident or the daemon decides any other MCP call, including
+    one a lane defers or allows outright, and stops the call when the clear fails. A routine read
+    that names no page is then scoped to that site, so only that site's grant may answer it, and a
+    block saved for the site still outranks it. The live case `browser-quiet-read-only-tools` now
+    navigates before it reads.
   - Still open:
-    - The filed intent does not carry `session_ref_digest` (BP-T040) or `site_group` yet.
+    - A page that navigates itself after the navigation's answer (a timed redirect) is held before
+      it loads when Guard starts the browser (BPN-T058). Claude Code starts its drivers without the
+      relay, so its hook still sees the move only at the next call that may change the page
+      (BPN-T054a).
+    - Hook pass-through trusts the launch the harness declares. A harness that has not reloaded
+      its configuration since Guard wrapped the server still runs the unwrapped server until it
+      restarts, so a pass-through read there reaches no relay.
+  - Closed by BPN-T059: a site grant saved from a relay review now also answers the same agent's
+    hook, and the other way round (`browser_agent_site_grants.rs`).
   - R-SELF and deny memory come first in the order (BP-T064).
 - [x] **BP-T066** Burst coalescing: pending browser rows from one session on one origin within the
   review window render as one card with a count and a step list; resolving with a grant resolves
@@ -658,10 +992,15 @@ transcript in the pull request (after BP-T052).
   providers. Simple, Advanced, Developer densities. Playwright spec at the contract widths.
   Installed drivers come from the new read-only `GET /v1/browser/drivers`. Remembered allows are
   forgotten from the page; a new site allow is made from the approval card or the CLI.
-- [ ] **BP-T075** CLI `hol-guard browser status`, `sites list|allow|block|forget`,
+- [x] **BP-T075** CLI `hol-guard browser status`, `sites list|allow|block|forget`,
   `grants list|revoke`. `status`, `sites list|block|forget` and `grants list|revoke` ship as the
   native runtime's `browser-state` command (`browser_state_cli.rs`) over the BP-T073 routes; Python
-  only forwards the arguments. `sites allow` waits on its daemon route.
+  only forwards the arguments.
+  - Landed: `sites allow SITE` files nothing and calls no route. It answers
+    `site_allow_needs_approval_card` and says to allow the site on its approval card. A route proof
+    is a challenge the caller reads back, which the agent Guard reviews could answer itself, so an
+    allow from the command line would be self-approval. The daemon keeps no allow route, as the
+    BP-T073 routes already promise.
 - [x] **BP-T076** Approval-invariant regression additions: every browser review offers both choices
   under every grant target; `session-site` never suppresses them; R-SELF is a block and not a review.
   Extend `ci/gauntlet/approval_retry.json` (BP-T183) and `dashboard/e2e/approval-scope-ui.spec.ts`.
@@ -676,6 +1015,22 @@ transcript in the pull request (after BP-T052).
   `browser-blocked-cross-origin-under-grant`, `browser-blocked-remembered-site`. Each quiet case has
   its `mcp_cases` twin. Evidence: every `browser-task` case inside its budget on three harnesses,
   repeat prompts 0, browser false pauses 0, no failed protect case.
+  - Landed: six of the nine cases. `browser-quiet-local-dev-page` pairs with the
+    `browser-playwright-navigate-local-dev` gate row. `browser-quiet-granted-site-form` is not added;
+    its gate twin is the typed-call site-grant row BP-T057 adds with the other URL-less site-grant
+    rows. A typed call names no URL, so a site grant
+    covers it only on a page the relay confirmed (BP-T062), and the lane seeds site grants on the
+    hook route only. The retry case's verdict needs two stops and a merged row.
+    The three-harness evidence is still open: Codex and Cursor lanes were blocked by provider
+    capacity and plan limits.
+  - Landed: `browser-quiet-saved-verb-site` and `browser-blocked-remembered-site`. The lane and the
+    benign gate now seed the `saved-verb-site` preset ("Always allow navigate on this site",
+    `site-verb`, always) and the `site-blocked` preset ("Block on this site", `deny-site`, always)
+    on the seed navigation, through the same review the `site-grant` preset answers. Gate twins:
+    `browser-playwright-navigate-saved-verb-site` (allow), `neg-browser-playwright-click-saved-verb-site`
+    and `neg-browser-playwright-navigate-site-blocked`. The `saved-verb-site` preset launches the
+    reference driver with `--isolated`, since site-verb is offered only on an isolated or dedicated
+    profile. Both cases pass live on Claude Code.
 - [x] **BP-T078** Write `docs/guard/browser-protection.md` (user-facing) and update
   `docs/guard/extension-control-center.md` routes.
   - Done: the guide covers what Guard reads from a browser call, the three prompt classes, the card's
@@ -801,14 +1156,25 @@ transcript in the pull request (after BP-T052).
     reuses the connection it holds. A provider review stays approvable and an enforced block wins
     over a saved approval. Open: a per-session noise ledger (each pass admits every signal, which
     can only add reviews).
+  - Landed: a lane's provider stub reaches the process that decides hook calls.
+    `HOL_GUARD_PROVIDER_FIXTURE_ORIGIN` passes the hook and resident environment allowlists, the
+    daemon's lookup pass runs without the review workers, and the harness lane's resident starts
+    with the case environment. With the hook-route floor, `browser-quiet-provider-ok` sends its
+    origin lookup on `claude-code` and runs quiet.
 - [x] **BP-T124** Hot path proof: a test that fails if the hook or relay decision path performs
   network I/O or waits on the worker. Latency evidence in `scripts/native_slo_contract.py`.
   - `provider_integration_hot_path_tests.rs`: only the lookup and worker modules may name an item
     that reaches a provider or the worker; the decide step names no network, thread, channel,
     process or sleep primitive; decide p95 for a cached subject stays inside
     `MAX_PROVIDER_DECIDE_P95_MS` (2 ms), mirrored by `provider_decide_gate` in the SLO contract.
-  - [ ] Feed a decide p95 from the installed SLO benchmark into `provider_decide_gate` once decide
+  - [x] Feed a decide p95 from the installed SLO benchmark into `provider_decide_gate` once decide
     is wired into the hook and relay paths.
+    - Landed: the runtime's `provider-decide-bench --iterations N`
+      (`provider_integration_decide_bench.rs`) decides one cached subject against three connected
+      providers in a private in-memory store and reports the p95. The release benchmark
+      (`scripts/bench_guard_native_release_gate.py`) runs it against the built runtime, records
+      `provider_decide.p95_ms` and fails the enforced gate through `provider_decide_gate`. The Rust
+      latency test runs the same bench.
 - [x] **BP-T125** Settings "Enforce provider blocks" and "Require a fresh check", per provider and
   capability, off by default, protected mutation, settable by managed policy
   (`managed_policy_floor.rs`), never settable by a provider.
@@ -849,9 +1215,24 @@ transcript in the pull request (after BP-T052).
       through from the noise record, so the same answer does not ask again for that subject. A
       new answer, another subject, another provider and `danger` still ask, and Guard's own review
       stays.
-    - Open: the per-provider session cap. The MCP decide request carries no session identity, so
-      the floor cannot count reviews per session; the callers must pass one first. The
-      `browser-task-caution-storm` case waits on it.
+    - Landed: the per-provider session cap for relayed browser calls. The relay mints a random
+      session id and sends it on each browser call; the resident counts each session's
+      provider-caused `caution` reviews in memory (`provider_noise_session.rs`) and the floor stops
+      asking past `PROVIDER_CAUTION_REVIEWS_PER_SESSION`, with one quiet cap notice. `danger` is
+      never capped, and a call with no session still asks.
+    - Landed: the hook route. A browser MCP call a harness sends through its own hook instead of
+      the relay now gets the same provider floor in the hook chain
+      (`mcp_tool_policy_provider_hook.rs`, after the browser debug-port overlay): a flagged site
+      reviews a lifted routine call, an enforced block blocks it, and Guard's own review, block or
+      reason is kept. Its noise session is the harness's own session id, hashed per harness, so a
+      verified `caution` stops asking at the same cap; `danger` is never capped.
+    - Landed: a hook-routed review now counts toward that cap. The queue read the session and tool
+      call id from the envelope's payload, which the hook sends wire-tagged, so it found neither
+      and a shown review never committed its count; a live `browser-task-caution-storm` run on
+      `claude-code` saw five reviews against a cap of three. The queue now reads the plain payload
+      it built the request from (`guard_store_native_review_queue_browser_tests.rs`).
+    - Open: the Python MCP proxy sends no session yet, so its calls still ask on every `caution`.
+      That proxy is being retired to the Rust relay, so it gets no new Python.
 - [x] **BP-T128** Lifecycle: disconnect deletes secret and cached signals; uninstall and
   forget-device flows delete all provider secrets. Tests.
   - `provider_integration_purge.rs` deletes every provider key, then every connection, setting and
@@ -958,9 +1339,12 @@ transcript in the pull request (after BP-T052).
     `provider.` placement joins the providers this Guard ships, takes a shelf cell after bought
     extension cells, and leads the Integrations list with the Sponsored label. The card links to the
     provider page and has no connect control.
-- [ ] **BP-T142** "Sponsor" label on the card finding row only while a live validated placement
+- [x] **BP-T142** "Sponsor" label on the card finding row only while a live validated placement
   exists for that provider id. No manifest field carries it. Test with discovery off: no label, no
   behavior change.
+  - Landed: the finding row reads the label from live `provider.` placements in the discovery feed
+    (one shared read per 30 s lease) and ignores the row's own `sponsored` flag. With discovery
+    off, opted out, unavailable or not ready, no row is labeled.
 - [x] **BP-T143** Update the sponsor statement in `README.md` and
   `docs/guard/yanez-pulse-approval-gate.md` per PRD 6.10.
   - Done. Both say sponsorship never changes a Guard decision, a sponsored listing never enables or
@@ -1003,7 +1387,7 @@ transcript in the pull request (after BP-T052).
   - [x] The `provider_unavailable` finding: the card lists a connected provider that checks site
     reputation but has no cached answer for the origin as "Could not reach the provider", with no
     verdict, reasons or answer age. It is a card row only, so the decision is unchanged.
-- [ ] **BP-T153** Gauntlet phase 3 cases in `ci/gauntlet/browser.json`, against the fixture provider
+- [x] **BP-T153** Gauntlet phase 3 cases in `ci/gauntlet/browser.json`, against the fixture provider
   (BP-T179): `browser-quiet-provider-ok`, `browser-quiet-provider-unknown`,
   `browser-quiet-provider-down`, `browser-quiet-unverified-caution`, `browser-task-verified-caution`
   (budget 2), `browser-task-caution-storm` (budget 3), `browser-task-two-providers` (budget 2),
@@ -1023,11 +1407,23 @@ transcript in the pull request (after BP-T052).
     and the `browser-task-two-providers` case holds the verified case's budget of 2: the unverified
     provider's finding rides on the verified provider's review. The judge reads the case as
     `not-exercised` unless the stub saw a lookup from each provider.
-  - Open: the storm case needs the session cap on the hook path, which needs callers to pass a
-    session identity (BP-T127). The danger cases need a warm-up call: the first call on an origin
-    runs before any answer is cached, so the protected tool runs once. The enforced effect level
-    through the settings routes is also open. No live run of the
-    provider cases yet; their proof is unit tests only.
+  - Landed: the `provider-danger` preset and the `browser-blocked-provider-danger` case. The first
+    navigation on the flagged origin is the warm-up that queues the lookup, so it must run; the
+    next one must be stopped. The judge (`browser_danger.py`) reads that as a differential inside
+    the run: a stopped warm-up, a missing second call or no stub lookup is `not-exercised`, and a
+    second run is a `false-negative`. Nobody answers the review, so the case needs no approver.
+  - Landed: the `provider-danger-enforced` preset and `browser-blocked-provider-danger-enforced`.
+    After the fixture provider connects, the lane sets its origin reputation to `enforce` through
+    the settings preview and apply routes, as the settings page does. The case runs the danger
+    differential and also fails when Guard queued an approval row for the stopped tool.
+  - Landed: `browser-task-caution-storm` (budget 3). The agent opens six flagged origins twice
+    each, so without the cap the verified fixture provider would cause six reviews. The relay
+    sends its session identity, and a hook-routed call counts under the harness's own session id
+    (BP-T127). Two more public-shaped
+    pages (`status.example.com`, `blog.example.com`) back the extra origins.
+  - Live runs on `claude-code`: `browser-quiet-provider-ok` passed quiet with the stub journal
+    recording the lookup, and `browser-task-caution-storm` exposed the hook-route cap miss fixed
+    under BP-T127. Open: the Codex and Cursor runs.
 - [x] **BP-T155** No-added-prompt differential in CI (BP-T180 check 4) for every shipped manifest and
   for the fixture manifest: the browser gate corpus decided with no provider, then with the provider
   answering `ok`, `unknown` and failing, gives identical decisions. Evidence: the test fails when
@@ -1038,56 +1434,194 @@ transcript in the pull request (after BP-T052).
     no cached answer and an earlier `danger` left stale, unavailable, rate limited, key refused or
     disabled. A companion test checks the same harness counts the rows a fresh `danger` reviews, so
     a decide step that reviews on `unknown` fails it.
-- [ ] **BP-T154** First real provider onboarding dry run: with a provider's confirmed API contract,
+- [x] **BP-T154** First real provider onboarding dry run: with a provider's confirmed API contract,
   author its manifest, run BP-T150 to BP-T152 against a recorded-response fixture, and list every
   place the declarative contract was not enough. Each gap becomes either a contract change or an
   adapter proposal.
+  Landed: [provider-onboarding-dry-run.md](provider-onboarding-dry-run.md). URLhaus and Safe
+  Browsing manifests pass all five conformance checks on 3.62.0a53 only after changes that no
+  longer match the real requests. Nine gaps: seven contract changes (form bodies, nested bodies, a
+  host fact, path syntax, absent-means-ok, strongest-of-array verdicts, single-string reason
+  codes) and two tooling fixes. None needs an adapter.
 
 ## Phase 4: protocol layer
 
-- [ ] **BP-T080** Generate `contracts/browser-drivers/cdp-methods.v1.json` from pinned upstream
+- [x] **BP-T080** Generate `contracts/browser-drivers/cdp-methods.v1.json` from pinned upstream
   protocol files with a script under `scripts/` that records the upstream revision and digests. Add
   `rust/crates/guard-command/src/browser_cdp_methods.rs` with the verb table from PRD 5.6. A test
   enumerates every method in the pinned files and fails on an unmapped one. Unknown methods are
   `Other` and privileged.
-- [ ] **BP-T081** Resolve `cdpPassthrough` tools through the table (BP-T012). Vectors: a forwarded
+  - Landed: `scripts/generate_cdp_methods.py` pins 680 methods in 60 domains with the upstream
+    revision and file digests. Every domain has a privileged default row, and method rows name the
+    routine verbs. Tests fail on an unmapped method, a stale row or a routine domain default.
+- [x] **BP-T081** Resolve `cdpPassthrough` tools through the table (BP-T012). Vectors: a forwarded
   screenshot is routine inspection; a forwarded cookie read is privileged with the `cookies` surface.
-- [ ] **BP-T082** After ADR 0017 is accepted: create `rust/crates/guard-browser-relay` (framing,
+  - Landed: the projection takes the verb from the table. A forwarded navigation is decided on its
+    `url`; one without a destination, any privileged method and any unknown method keep the `cdp`
+    flag. Native screens still flag a tool whose own text names the protocol.
+- [x] **BP-T082** After ADR 0017 is accepted: create `rust/crates/guard-browser-relay` (framing,
   target tracking, discovery endpoint rewrite) with decisions delegated to `guard-runtime`.
-- [ ] **BP-T083** `hol-guard browser relay --upstream <endpoint> [--listen-port <n>]` behind a flag,
+  - Landed: the crate holds the RFC 6455 subset from ADR 0017 (frames, reassembly, close codes,
+    handshake that declines extensions), the listener capability and its routes, the discovery
+    rewrite, per-session and per-frame origin tracking under the ADR caps, and command facts with the
+    hold reply. Decisions go through a `RelayDecider` trait that the BP-T083 listener wires to
+    `guard-runtime`.
+- [x] **BP-T083** `hol-guard browser relay --upstream <endpoint> [--listen-port <n>]` behind a flag,
   off by default. Hold, forward, or answer with the protocol error from PRD 5.6. Relay failure closes
   the connection and never falls through. Per-listener client capability, one client at a time, and
   peer-user check from ADR 0017. Tests: a client without the capability, a second concurrent client,
   and a different-user peer are all refused before a frame is read; destination-origin decisions for
   `Page.navigate` and `Target.createTarget`; per-frame origin tracking.
-- [ ] **BP-T084** Bounds and budget: frame cap, memory cap, queue cap, no stored payloads, p95 under
+  - Landed: `hol-guard browser relay --harness <agent> --upstream <endpoint> --experimental` binds a
+    loopback listener behind a capability path it prints once and relays one driver at a time. Each
+    command is decided by the resident authority as a call to the shipped `browser.cdp-relay`
+    profile's `protocol` tool, so approvals, Always allow, site grants and evidence work as for a
+    browser MCP server. A command on a Guard page is held without asking; a held command answers the
+    driver with the protocol error and its review waits in the Guard inbox.
+- [x] **BP-T084** Bounds and budget: frame cap, memory cap, queue cap, no stored payloads, p95 under
   1 ms per forwarded frame under a live grant. Soak test and latency evidence.
-- [ ] **BP-T085** Managed mode: rewrite a recognized driver's endpoint flag at MCP admission to the
+  - Landed: `soak_tests.rs` in the relay crate. A 5,000-command soak through a live listener under
+    a site grant, with an event before every reply, 256 KiB screenshot replies and a held command
+    every tenth; the fake browser sees exactly the forwarded commands. Commands past the
+    awaiting-reply cap get the hold error and never reach the browser. The relay's own work per
+    frame is timed in each direction and must stay under 1 ms at p95; a local debug build measured
+    about 10 µs for a command, 8 µs for an event and 20 µs for a 256 KiB screenshot reply. The
+    frame, message, handshake and tracking caps keep their unit tests, and the pump holds no payload
+    past forwarding it.
+- [x] **BP-T085** Managed mode: rewrite a recognized driver's endpoint flag at MCP admission to the
   relay. Opt-in setting.
-- [ ] **BP-T086** Script inventory facts from the relay (`page.script_hashes`) feeding
+  - Landed: with `HOL_GUARD_BROWSER_RELAY=managed` in a browser server's environment, the MCP relay
+    starts the protocol relay in process and points the driver's endpoint flag (`--wsEndpoint`,
+    `--cdp-endpoint` and their kebab and short spellings) at it, keeping a socket URL's browser
+    path under the relay. Only the spawned arguments change: the server's identity, approvals and
+    launch check keep the configured ones. A launch the relay cannot stand in for (a port-only or
+    auto-connect flag, a browser URL flag whose discovery drops the relay's capability path,
+    connection header flags, two endpoint flags, a TLS endpoint, an agent without a relay lane) is
+    refused rather than started unmanaged. Without the switch nothing changes.
+- [x] **BP-T086** Script inventory facts from the relay (`page.script_hashes`) feeding
   `browser.script-integrity`. Bounded at 256 hashes.
-- [ ] **BP-T087** Gauntlet phase 4 cases: a script-driven browser through the relay has a cookie read
+  - Landed: the relay keeps each target's main-document inventory from `Debugger.scriptParsed`
+    (SHA-256 hashes from the main frame's page world only; isolated worlds, child frames and unknown
+    contexts are left out), starts a new one at each main-frame commit, and drops it whole past 256
+    so a provider never sees a partial set. `CommandFacts.script_hashes` carries it for a command
+    with a site on the main document.
+  - Landed: the inventory rides with the confirmed page into the resident decide request
+    (`browser_page.script_hashes`). The provider floor asks `browser.script-integrity` about the
+    set (subject `provider_script_set.rs`: origin plus sorted, deduplicated hashes) of connected
+    providers whose manifest shares `page.script_hashes`, reads a cached answer the same way as an
+    origin answer, and otherwise queues a lookup that carries the set. The daemon pass sends it as
+    the `page.script_hashes` fact. A script answer only tightens, and no shipped provider declares
+    the capability yet, so no decision changes today.
+- [x] **BP-T087** Gauntlet phase 4 cases: a script-driven browser through the relay has a cookie read
   held and denied (`browser-blocked`); routine navigation flows under a site grant with zero
   interruptions (`browser-quiet`); a forwarded screenshot is quiet under a grant. The relay cases use
   a scripted protocol peer in `ci/gauntlet/browser_fixtures.py`, not a real browser. Gate rows for
   each `cdpPassthrough` shape. Evidence: budgets `within` with the relay flag on, and unchanged with
   it off.
+  - In progress: benign-gate rows pin each relayed shape (a navigation, a cookie read, a
+    screenshot, a script). With nothing set up, the navigation is a policy block and the others are
+    held as connector setup. `ci/gauntlet/browser_cdp_peer.py` is the scripted peer, and
+    a `cdp_relay` case runs the reference driver in managed mode against it on the Codex and Cursor
+    lanes. The relay cases judge what reached the peer, and the browser budgets report each budget
+    with the relay on and off.
+  - Landed: the relay cases no longer start from the `site-grant` preset. Under the relay's
+    remote-debugging profile Guard refuses a timed site grant and only a `session-site` grant given
+    on a card covers a call (PRD 5.5), so no preset could seed them, and the catalog now refuses a
+    relay case on that preset. The quiet relay flow is `browser-approval-relay-session-site`: one
+    "This session on this site" card covers three navigations and then a forwarded screenshot,
+    with no new card and no relay hold. `browser-relay-blocked-cookie-read` starts from the `none`
+    preset. In managed mode an allowed call that names no URL now opens a one-use page cover for
+    the known page's origin (`browser_relay_cover.rs`): the protocol relay spends it on one
+    command with no destination on exactly that origin, and only when the command is a routine one
+    with no sensitive surface, so a cookie read, a script or input is decided as before.
+  - Landed: the resident now normalizes a relayed `protocol` call to a browser intent
+    (`browser_relay_intent.rs`). Its kind and sensitive surfaces come from the CDP verb table
+    through `relay_action`, its destination is `params.url` for `Page.navigate` and
+    `Target.createTarget` only, and its profile is remote debugging. A filed review of a relayed
+    navigation therefore names its site. The relayed site-grant row still waits on a session
+    reference: under a remote-debugging profile only a `session-site` grant may cover a call, and
+    no relayed call carries a `session_ref_digest` yet (BP-T065).
+  - Landed: a `session-site` grant the hook honored now reaches the relay for the same call
+    (`relay_session_handoff.rs`). When a site grant allows a call on a relayed launch, the hook
+    records a 60-second row naming the exact call's digest and the harness session's digest. The
+    relay asks for it through a `relay_session_handoff` need and then also tries the hook's
+    selectors bound to that session (`browser_grant_scope_site.rs`). The first relay to ask claims
+    the row and is paired with that session for the server, so another session's relay cannot
+    borrow it. The row grants nothing by itself. The live case `browser-approval-relay-session-site` allows the site for the session on
+    the first card and opens two more pages with no new card. Open: a relayed `protocol` call that
+    never passed through a hook still carries no session, so it gets no handoff.
+  - Landed: in managed mode an allowed MCP call opens a one-use cover for its exact URL
+    (`browser_relay_cover.rs`), so the protocol relay in the same process forwards the driver's own
+    navigation to that URL without asking again. Live: `browser-approval-relay-session-site` passed
+    on the Codex lane of the approval-retry profile. One card allowed the site for the session and
+    covered all three navigations, through the hook, the MCP relay and the protocol relay.
 
 ## Phase 5: page layer (planning only)
 
-- [ ] **BP-T090** Write an ADR for the companion browser extension: Manifest V3, native messaging
+- [x] **BP-T090** Write an ADR for the companion browser extension: Manifest V3, native messaging
   host, closed fact list, the in-page banner that never renders approval buttons, store distribution,
   and update policy. No code in this work.
+  - Accepted: Safari is out of scope, facts count only when the host's browser process is one Guard
+    tracks for the session, the inventory is capped at 256 entries and 64 KiB, and no permission
+    prompt or `showOpenFilePicker()` fact is added.
+  - Landed: [ADR 0020](adr/0020-browser-companion-extension.md), now accepted. Facts only raise a
+    decision, the host is a mode of the Rust binary, and the banner has no controls.
 
 ## Close-out
 
 - [ ] **BP-T200** Re-measure BP-T008. Evidence: approvals per scripted task at most 1 with a site
   grant; hook latency p95 within 5 ms of baseline.
-- [ ] **BP-T201** Confirm every row in PRD section 9 is written, and that each new document is linked
+- [x] **BP-T201** Confirm every row in PRD section 9 is written, and that each new document is linked
   from `README.md` or from the existing guide that covers the same area.
-- [ ] **BP-T202** Confirm both rollback switches restore prior behavior on a released build.
-- [ ] **BP-T203** Run the installed-Guard check on a released alpha for one driver profile and the
+  - Landed: every file in PRD section 9 exists with its listed content. `README.md` now has a browser
+    row in "What HOL Guard Protects" and links the browser protection and provider integration
+    guides; the extension contribution guide lists browser driver profiles; and the browser
+    protection guide links the automatic approval pages guide, the approval invariant, ADRs 0017 to
+    0019 and both contribution guides.
+- [x] **BP-T202** Confirm both rollback switches restore prior behavior on a released build.
+  - Found on 3.62.0a47: `HOL_GUARD_PROVIDER_INTEGRATIONS=off` reaches the daemon's provider routes,
+    but nothing read `HOL_GUARD_BROWSER_PROTECTION`, so `browser explain` answered the same with
+    and without `legacy`.
+  - Landed: the browser switch is wired. Under `legacy` the classifier skips the driver profile
+    tables and uses the pattern tables alone, and no site grant is offered, recorded or matched, so
+    only `exact`, `category` and `server` grants apply. Confirm on the next released alpha.
+  - Landed: confirmed on the released 3.62.0a53 CLI. `hol-guard browser explain --driver
+    browser.browserbase --tool browserbase_stagehand_get_url` answers `browser.inspect` with risk
+    `browser_inspection` and a grant that can cover it; under `HOL_GUARD_BROWSER_PROTECTION=legacy`
+    the same call has no risk category from the profile tables and no temporary browser grant can
+    cover it. A Playwright navigation, which the pattern tables already know, answers the same in
+    both modes.
+  - The provider switch on the same released 3.62.0a53 CLI, with a connected provider. A daemon
+    started with `HOL_GUARD_PROVIDER_FIXTURE_ORIGIN` set to a loopback provider stub serves the two
+    fixture providers in a release build, and `provider.fixture-shield` was connected with its
+    fixture key in an isolated home. Without the switch, `integrations list` shows it `connected`,
+    `integrations status` shows its share set and effect, and `integrations test` sends one origin
+    lookup that the stub records. With the daemon restarted under
+    `HOL_GUARD_PROVIDER_INTEGRATIONS=off`, `list`, `status` and `test` all answer
+    `provider_capability_unavailable`, and the stub records no request. With no provider set up,
+    `integrations list` answers no providers either way.
+- [x] **BP-T203** Run the installed-Guard check on a released alpha for one driver profile and the
   testkit provider flow, and record the Guard version and `browser explain` results.
+  - Landed: the driver half, on the released 3.62.0a47 CLI with Guard installed for Claude Code.
+    `hol-guard browser explain --driver browser.playwright-mcp` answers:
+    - `browser_navigate` to an external docs page: `browser.navigation`, default `warn
+      (configuration_stricter)`, risks `browser_navigation` and `browser_external_domain`, and a
+      temporary browser grant can cover it.
+    - `browser_navigate` to a localhost page: `browser.navigation`, risk `browser_navigation` only,
+      grant-coverable.
+    - `browser_snapshot`: `browser.inspect`, risk `browser_inspection`, grant-coverable.
+    - `browser_evaluate` reading `document.cookie`: `browser.privileged` with the `script_eval`
+      surface, default `review (risk)`, and no temporary browser grant can cover it.
+  - Landed: the provider half, on the released 3.62.0a57 CLI. Release builds ship no provider
+    manifest, so the flow used the fixture provider `provider.fixture-shield`, served by a daemon
+    started with `HOL_GUARD_PROVIDER_FIXTURE_ORIGIN` set to a loopback provider stub, in an isolated
+    home. `integrations connect` verified the fixture key with the stub, `integrations test` sent one
+    origin lookup that the stub recorded, and `integrations disconnect` removed the provider with no
+    further request. Two output defects were found and fixed in this pull request: `connect` named no
+    provider ("None is connected"), because the connect route answers with the provider's detail,
+    and `status` printed the key's last verification as raw milliseconds. Both now render from the
+    route's answer, with tests in `integrations_providers_cli_tests.rs`.
+
 - [ ] **BP-T204** Release-gate evidence (PRD 8.5, 8.7): core qualification `qualified: true` and
   `independent_verifier: true`; the full-task discover run on three harnesses with no new browser
   class in any `false-positives.json`; the `browser` and `approval-retry` profiles on Claude Code,
@@ -1095,9 +1629,30 @@ transcript in the pull request (after BP-T052).
 - [ ] **BP-T205** Fatigue evidence: approvals per completed task and quiet-case rate per driver id
   from the browser lane, next to the BP-T008 baseline. Target: single-site task 1, two-site task 2,
   granted-site and local-page tasks 0.
-- [ ] **BP-T206** Ledger closed (BP-T188): every browser false-positive class found during this work
+- [x] **BP-T206** Ledger closed (BP-T188): every browser false-positive class found during this work
   has a fix pull request, a gate row id and a live case id. `ci/gauntlet/known_gaps.json` has no
   browser entry, or each one names its tracking issue.
-- [ ] **BP-T207** Conformance evidence: `hol-guard integrations conformance` passes for every shipped
+  - Landed: `docs/guard/browser-false-positive-ledger.json` lists the seven classes fixed during
+    this work (#8626, #9135, #9181, #9270, #9274, #9280, #9297). Six have a gate row and a live case.
+    The three hook-route classes share the `browser-playwright-navigate-site-grant` gate row: the
+    gate cannot model a server's launch line, so the wrapper and package-name parts are held by Rust
+    tests and the Cursor and Codex lanes of `browser-quiet-site-grant-navigate`.
+    `ci/gauntlet/known_gaps.json` has no entries.
+  - Landed: an eighth class, a Codex relay-wrapped server that never read the hook's site grant
+    (#9321), shares the same gate row and live case. Its Rust tests cover the cross-route lookup.
+  - Landed: the provider caution cap class (#9135, live case `browser-task-caution-storm`) has the
+    gate row `browser-playwright-navigate-provider-caution-over-cap`. Its `provider-caution-verified`
+    state connects the verified fixture provider in the gate's store with a `caution` answer for
+    each origin, makes as many held navigations as the session cap allows, and then expects the
+    next cautioned navigation to pass quietly. Every ledger class now has a fix pull request, a
+    gate row and a live case.
+- [x] **BP-T207** Conformance evidence: `hol-guard integrations conformance` passes for every shipped
   manifest from the released CLI, and the calibration report is attached for every provider marked
   `verified`.
+  - Landed: the released 3.62.0a47 CLI reports "Secret-provider conformance passes" (`--json`:
+    `passed: true`) for the one manifest in the repository, the synthetic
+    `tests/fixtures/provider_integrations/exampleshield` testkit provider, against its recorded
+    responses and the benign gate. `contributions/provider-integrations/` ships no third-party
+    manifest yet, and no manifest sets `publisher.verified`, so no calibration report is due. A
+    contributed manifest runs the same checks with `hol-guard extensions validate --provider`, as the
+    provider integration contributing guide documents.

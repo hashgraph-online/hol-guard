@@ -15,32 +15,31 @@
 //! in manifest order, and answers whether the install needs its hooks
 //! reinstalled.
 
-use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
 use std::sync::OnceLock;
 
 use regex::Regex;
-use serde::de::{self, DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::Deserialize;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use crate::daemon_lifecycle_text::{py_isspace as py_space, shlex_split};
 use crate::guard_store_json::dumps_default;
 
 #[path = "hook_launch_scan_bounded.rs"]
 mod bounded;
+#[path = "hook_launch_scan_installs.rs"]
+mod installs;
+#[path = "hook_launch_scan_pins.rs"]
+mod pins;
+
+pub(crate) use installs::{scan_install, Install, MANIFEST_MAX_PATHS};
+use pins::names_stale_runtime;
 
 const COMMAND: &str = "hook-launch-scan";
 const SCHEMA: &str = "hook-launch-scan.v1";
 const BATCH_SCHEMA: &str = "hook-launch-scan.v2";
-const MAX_INSTALLS: usize = 64;
-/// Bounds on one manifest's walk. Paths come back in manifest order, so the
-/// bound drops the last artifacts, never the hook launchers an adapter lists
-/// first.
-const MANIFEST_MAX_PATHS: usize = 16;
-const MANIFEST_MAX_NODES: usize = 512;
 /// A batch carries every managed install's manifest.
 const MAX_REQUEST_BYTES: u64 = 1024 * 1024;
 const MAX_PATHS: usize = 64;
@@ -67,12 +66,18 @@ struct Request {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Interpreter {
+pub(crate) struct Interpreter {
     /// The interpreter this Guard bakes into hook artifacts, or `None` when
     /// frozen: a frozen Guard has no Python install of its own, so every
     /// launcher that runs the Guard package through an interpreter belongs to
     /// another install.
     current: Option<String>,
+    /// The frozen launchers this Guard writes as a bounded bridge's
+    /// `python_executable`. A frozen Core has no interpreter, so without them
+    /// the Core's own bridges read as another install's and no reinstall
+    /// could ever clear them. Older callers omit the field.
+    #[serde(default)]
+    launchers: Vec<String>,
     guard_home: String,
 }
 
@@ -92,16 +97,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
     let invalid = || "hook_launch_scan_request_invalid".to_owned();
     let schema: Schema = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
     let answer = if schema.schema == BATCH_SCHEMA {
-        let request: BatchRequest = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-        if request.installs.len() > MAX_INSTALLS
-            || request
-                .installs
-                .iter()
-                .any(|install| install.extra_paths.len() > MANIFEST_MAX_PATHS)
-        {
-            return Err(invalid());
-        }
-        scan_installs(&request)?
+        installs::scan_installs(&bytes)?
     } else {
         let request: Request = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
         if request.schema != SCHEMA || request.paths.len() > MAX_PATHS {
@@ -117,196 +113,6 @@ struct Schema {
     schema: String,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BatchRequest {
-    #[allow(dead_code)]
-    schema: String,
-    runtime_digest: Option<String>,
-    interpreter: Interpreter,
-    installs: Vec<Install>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Install {
-    harness: String,
-    /// The stored install manifest as JSON text, so its key order survives.
-    #[serde(default)]
-    manifest_json: Option<String>,
-    /// Existing files a fresh install would rewrite that the manifest may
-    /// not name.
-    #[serde(default)]
-    extra_paths: Vec<String>,
-    /// Whether the harness's live hooks verify (Grok: its hooks are ready).
-    hooks_ready: bool,
-}
-
-/// Per harness: what the launch scan found and whether its hooks need a
-/// reinstall. A launcher pinning an older runtime or running another Guard
-/// install's Python needs one even when its hooks verify.
-fn scan_installs(request: &BatchRequest) -> Result<Value, String> {
-    let mut answers = Map::new();
-    for install in &request.installs {
-        // A manifest that does not parse is this install's problem, not the
-        // batch's: its hooks get reinstalled and the rest still scan.
-        let (mut paths, unreadable) = match install.manifest_json.as_deref() {
-            Some(text) => match manifest_file_paths(text) {
-                Ok(paths) => (paths, false),
-                Err(_) => (Vec::new(), true),
-            },
-            None => (Vec::new(), false),
-        };
-        for extra in &install.extra_paths {
-            if !paths.contains(extra) {
-                paths.push(extra.clone());
-            }
-        }
-        let scanned = scan(&Request {
-            schema: SCHEMA.to_owned(),
-            paths,
-            runtime_digest: request.runtime_digest.clone(),
-            interpreter: Some(Interpreter {
-                current: request.interpreter.current.clone(),
-                guard_home: request.interpreter.guard_home.clone(),
-            }),
-        });
-        let stale_client =
-            scanned["stale_runtime"] == true || scanned["foreign_interpreter"] == true;
-        answers.insert(
-            install.harness.clone(),
-            json!({
-                "stale_runtime": scanned["stale_runtime"],
-                "foreign_interpreter": scanned["foreign_interpreter"],
-                "needs_repair": unreadable || stale_client || !install.hooks_ready,
-            }),
-        );
-    }
-    Ok(json!({ "installs": answers }))
-}
-
-/// Every existing absolute file a manifest names, in manifest order, bounded.
-///
-/// Harnesses record their artifacts under their own keys: Cursor keeps a list
-/// of written files, OpenCode names `managed_config_path` and Hermes points
-/// `config_path` at its YAML while its hook lives in `pretool_hook_path`.
-/// Reading every string the manifest holds covers all of them without a
-/// per-harness table that would silently miss the next adapter.
-fn manifest_file_paths(text: &str) -> Result<Vec<String>, String> {
-    let mut strings = Vec::new();
-    let mut nodes = 0;
-    let mut deserializer = serde_json::Deserializer::from_str(text);
-    Walk {
-        strings: &mut strings,
-        nodes: &mut nodes,
-    }
-    .deserialize(&mut deserializer)
-    .map_err(|_| "hook_launch_scan_request_invalid".to_owned())?;
-    let mut found: Vec<String> = Vec::new();
-    for candidate in strings {
-        if found.len() >= MANIFEST_MAX_PATHS {
-            break;
-        }
-        if found.contains(&candidate) {
-            continue;
-        }
-        // A persisted path can hold an embedded NUL or an unreadable mount;
-        // that is this harness's problem, not the whole pass's.
-        let path = Path::new(&candidate);
-        if path.is_absolute() && fs::metadata(path).is_ok_and(|meta| meta.is_file()) {
-            found.push(candidate);
-        }
-    }
-    Ok(found)
-}
-
-/// A depth-first walk in document order that keeps every non-empty, unseen
-/// string among the first `MANIFEST_MAX_NODES` nodes.
-struct Walk<'a> {
-    strings: &'a mut Vec<String>,
-    nodes: &'a mut usize,
-}
-
-impl Walk<'_> {
-    fn visit(&mut self) -> bool {
-        *self.nodes += 1;
-        *self.nodes <= MANIFEST_MAX_NODES
-    }
-
-    fn keep(&mut self, value: &str) {
-        if self.visit() && !value.is_empty() && !self.strings.iter().any(|seen| seen == value) {
-            self.strings.push(value.to_owned());
-        }
-    }
-
-    fn child(&mut self) -> Walk<'_> {
-        Walk {
-            strings: &mut *self.strings,
-            nodes: &mut *self.nodes,
-        }
-    }
-}
-
-impl<'de> DeserializeSeed<'de> for Walk<'_> {
-    type Value = ();
-
-    fn deserialize<D: de::Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
-        deserializer.deserialize_any(self)
-    }
-}
-
-impl<'de> Visitor<'de> for Walk<'_> {
-    type Value = ();
-
-    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("a JSON value")
-    }
-
-    fn visit_str<E: de::Error>(mut self, value: &str) -> Result<(), E> {
-        self.keep(value);
-        Ok(())
-    }
-
-    fn visit_bool<E: de::Error>(mut self, _value: bool) -> Result<(), E> {
-        self.visit();
-        Ok(())
-    }
-
-    fn visit_i64<E: de::Error>(mut self, _value: i64) -> Result<(), E> {
-        self.visit();
-        Ok(())
-    }
-
-    fn visit_u64<E: de::Error>(mut self, _value: u64) -> Result<(), E> {
-        self.visit();
-        Ok(())
-    }
-
-    fn visit_f64<E: de::Error>(mut self, _value: f64) -> Result<(), E> {
-        self.visit();
-        Ok(())
-    }
-
-    fn visit_unit<E: de::Error>(mut self) -> Result<(), E> {
-        self.visit();
-        Ok(())
-    }
-
-    fn visit_seq<A: SeqAccess<'de>>(mut self, mut seq: A) -> Result<(), A::Error> {
-        self.visit();
-        while seq.next_element_seed(self.child())?.is_some() {}
-        Ok(())
-    }
-
-    fn visit_map<A: MapAccess<'de>>(mut self, mut map: A) -> Result<(), A::Error> {
-        self.visit();
-        while map.next_key::<IgnoredAny>()?.is_some() {
-            map.next_value_seed(self.child())?;
-        }
-        Ok(())
-    }
-}
-
 fn scan(request: &Request) -> Value {
     let paths = || request.paths.iter().map(Path::new);
     let stale_runtime = request.runtime_digest.as_deref().is_some_and(|digest| {
@@ -315,7 +121,8 @@ fn scan(request: &Request) -> Value {
     let foreign_interpreter = request.interpreter.as_ref().is_some_and(|interpreter| {
         let home = posix(&interpreter.guard_home);
         let current = interpreter.current.as_deref();
-        paths().any(|path| names_foreign_interpreter(path, current, &home))
+        let launchers = &interpreter.launchers;
+        paths().any(|path| names_foreign_interpreter(path, current, launchers, &home))
     });
     json!({"stale_runtime": stale_runtime, "foreign_interpreter": foreign_interpreter})
 }
@@ -334,47 +141,16 @@ fn read_prefix(path: &Path, limit: u64) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// Whether one artifact still launches a runtime copy other than `digest`.
-fn names_stale_runtime(path: &Path, digest: &str, limit: u64) -> bool {
-    let Some(bytes) = read_prefix(path, limit) else {
-        return false;
-    };
-    runtime_pins(&String::from_utf8_lossy(&bytes))
-        .iter()
-        .any(|pin| *pin != digest)
-}
-
-/// Every digest a hook command pins: a frozen build launches its runtime from
-/// the content-addressed durable copy `native-runtime/<sha256>/hol-guard-runtime[.exe]`,
-/// and JSON configs may escape the separator. Requiring the executable name
-/// keeps a preserved user field that only names the directory from counting.
-fn runtime_pins(text: &str) -> BTreeSet<&str> {
-    static PIN: OnceLock<Regex> = OnceLock::new();
-    let pin = PIN.get_or_init(|| {
-        Regex::new(r"native-runtime[/\\]+([0-9a-f]{64})[/\\]+hol-guard-runtime(?:\.exe)?")
-            .expect("runtime pin pattern")
-    });
-    let mut pins = BTreeSet::new();
-    let mut at = 0;
-    while let Some(found) = pin.captures_at(text, at) {
-        let (Some(whole), Some(digest)) = (found.get(0), found.get(1)) else {
-            break;
-        };
-        let next = text[whole.end()..].chars().next();
-        if !next.is_some_and(|c| is_word(c) || matches!(c, '.' | '-')) {
-            pins.insert(digest.as_str());
-        }
-        // The match starts with an ASCII letter, so this is a char boundary.
-        at = whole.start() + 1;
-    }
-    pins
-}
-
 /// Whether one Guard-owned artifact launches an interpreter other than
 /// `current`. Only an invocation of Guard's own client counts: one that
 /// imports the package, or runs a worker under the Guard home. A user hook
 /// that happens to run `python -I` is left alone.
-fn names_foreign_interpreter(path: &Path, current: Option<&str>, home: &str) -> bool {
+fn names_foreign_interpreter(
+    path: &Path,
+    current: Option<&str>,
+    launchers: &[String],
+    home: &str,
+) -> bool {
     let Some(bytes) = read_prefix(path, CLIENT_SCAN_MAX_BYTES) else {
         return false;
     };
@@ -384,7 +160,7 @@ fn names_foreign_interpreter(path: &Path, current: Option<&str>, home: &str) -> 
     let text = String::from_utf8_lossy(&bytes);
     if commands(&text).iter().any(|command| {
         names_foreign_client(command, current, home)
-            || bounded::names_foreign_interpreter(command, current, home)
+            || bounded::names_foreign_interpreter(command, current, launchers, home)
     }) {
         return true;
     }

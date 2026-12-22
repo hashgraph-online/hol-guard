@@ -26,6 +26,8 @@ def test_generated_pre_tool_payload_binds_sdk_session(tmp_path: Path, harness: s
         """
 const GUARD_CONFIG_PATH = '/fixture/settings.json';
 const GUARD_TIMEOUT_MS = 4250, GUARD_DEADLINE_RESERVE_MS = 250;
+const GUARD_TOOL_HOOK_TIMEOUT_MS = GUARD_TIMEOUT_MS, GUARD_TOOL_HOOK_DAEMON_MS = undefined;
+const GUARD_DAEMON_TIMEOUT_MS = GUARD_TIMEOUT_MS;
 let approvalContinuationGeneration = 0;
 let handler;
 let captured;

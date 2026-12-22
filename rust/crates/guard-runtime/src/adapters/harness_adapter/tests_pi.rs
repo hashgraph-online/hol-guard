@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use super::super::{describe, pi, Ctx};
+use super::super::{describe, dispatch, pi, Ctx};
 use super::{after, shim, Home};
 
 fn runtime() -> Value {
@@ -97,6 +97,56 @@ fn pi_install_lists_the_extension_and_uninstall_removes_it() {
         serde_json::from_str(uninstall["writes"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(kept["extensions"], json!(["npm:custom"]));
     assert_eq!(uninstall["finish"]["tail"], json!([]));
+}
+
+#[test]
+fn current_extension_requires_the_running_renderer_and_enabled_settings() {
+    for harness in ["pi", "omp"] {
+        let home = Home::new();
+        let extra = json!({"shim": shim(), "runtime": runtime()});
+        let plan = home.ask(harness, "prepare_install", extra.clone());
+        let files = plan["files"].as_array().unwrap();
+        let current = || home.ask(harness, "extension_current", extra.clone())["current"] == true;
+        apply(files);
+        assert!(current());
+        let context = home.context(json!({}));
+        let proof_file = home.home().join("hook-proof.txt");
+        fs::write(&proof_file, "unchanged").unwrap();
+        let bound = dispatch(&json!({
+            "op": "proof_bind",
+            "context": context,
+            "manifest": {"config_path": proof_file},
+        }))
+        .unwrap();
+        let proof: Value = serde_json::from_str(bound["proof"].as_str().unwrap()).unwrap();
+        let request = json!({
+            "op": "live_hook_verification",
+            "context": context,
+            "repair_context": context,
+            "runtime": runtime(),
+            "managed_installs": [{
+                "harness": harness,
+                "active": true,
+                "manifest": {"protection_artifact_proof": proof},
+            }],
+        });
+        let repair_verified = || dispatch(&request).unwrap()["verified"][harness] == true;
+        assert!(repair_verified());
+        let extension = Path::new(files[0]["path"].as_str().unwrap());
+        fs::write(
+            extension,
+            format!("{}\n// previous build", after(&files[0])),
+        )
+        .unwrap();
+        assert!(!current());
+        assert!(!repair_verified());
+        let refresh = home.ask(harness, "prepare_install", extra.clone());
+        apply(refresh["files"].as_array().unwrap());
+        assert!(repair_verified());
+        assert!(current());
+        fs::write(files[1]["path"].as_str().unwrap(), "{}").unwrap();
+        assert!(!current());
+    }
 }
 
 fn install_notes(harness: &str) -> Vec<String> {

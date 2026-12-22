@@ -1,0 +1,3 @@
+GET http://registry.example.test/pkg HTTP/1.1
+Host: registry.example.test
+

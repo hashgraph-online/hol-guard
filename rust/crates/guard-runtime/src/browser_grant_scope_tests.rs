@@ -1,11 +1,10 @@
+use super::*;
+use crate::mcp_tool_policy_grants::normalized_browser_intent;
 use guard_command::browser_first_party_drivers::{
     first_party_profile_digest, PLAYWRIGHT_DRIVER_ID, PUPPETEER_DRIVER_ID,
 };
 use guard_contracts::{BrowserMcpArtifactV1, McpToolPolicyObservationV1};
 use serde_json::{json, Value};
-
-use super::*;
-use crate::mcp_tool_policy_grants::normalized_browser_intent;
 
 const SERVER_IDENTITY: &str = "server-identity-example";
 const SCHEMA: &str = "schema-text-example";
@@ -15,7 +14,7 @@ fn digest(seed: char) -> String {
     seed.to_string().repeat(64)
 }
 
-fn filed(tool: &str) -> Value {
+pub(super) fn filed(tool: &str) -> Value {
     json!({
         "version": 1,
         "intent": "browser.interact",
@@ -35,7 +34,7 @@ fn element_arguments() -> Map<String, Value> {
         .expect("object")
 }
 
-fn hash_in(home: &Path, tool: &str) -> Option<String> {
+pub(super) fn hash_in(home: &Path, tool: &str) -> Option<String> {
     driver_identity_hash(home, &filed(tool))
 }
 
@@ -81,6 +80,24 @@ fn answer_is_null_without_a_store_and_ignores_other_needs() {
     );
     let other = json!({"kind": "grant_lookup", "selector": "x"});
     assert_eq!(answer(None, None, &other), None);
+}
+
+/// Cursor names a server by the package its launch runs and sends no schema,
+/// so the filed intent still reaches the driver and its site selectors.
+#[test]
+fn a_package_named_server_reaches_its_driver_and_site() {
+    let home = tempfile::tempdir().expect("home");
+    let mut cursor = filed("browser_click");
+    cursor["mcp_server_name"] = json!("@playwright/mcp");
+    cursor.as_object_mut().unwrap().remove("mcp_schema_hash");
+    let asked = need("file", cursor.as_object().unwrap()).expect("need");
+    assert_eq!(asked["profile_id"], PLAYWRIGHT_DRIVER_ID);
+    let hash = driver_identity_hash(home.path(), &cursor).expect("identity");
+    let scoped = scoped_intent(&cursor, Some(&hash), &element_arguments(), "cursor", None);
+    assert_eq!(scoped["verb"], "click");
+    assert!(!site_grant_selectors(&scoped, &ROUTINE).is_empty());
+    cursor["mcp_server_name"] = json!("@example/unlisted-mcp");
+    assert!(need("file", cursor.as_object().unwrap()).is_none());
 }
 
 #[test]
@@ -130,11 +147,15 @@ fn an_own_profile_call_also_tries_its_durable_verb_selector() {
     assert!(selectors[0].contains(":session:"));
     assert!(selectors[1].ends_with(":category:browser_interaction:verb:click:profile:isolated"));
     assert!(selectors[2].ends_with(":category:browser_interaction"));
+    // In the user's own browser the durable selector counts only behind the gate, and in a profile
+    // Guard cannot name there is none (`browser_own_gate_tests.rs`).
     scoped["profile_mode"] = json!("shared");
     let selectors = site_grant_selectors(&scoped, &ROUTINE);
-    assert!(selectors
-        .iter()
-        .all(|selector| !selector.contains(":verb:")));
+    let durable = |selector: &String| selector.contains(":verb:");
+    let gated = |selector: &&String| crate::browser_own_gate::needs_gate(selector);
+    assert_eq!(selectors.iter().filter(gated).count(), 1);
+    scoped["profile_mode"] = json!("unknown");
+    assert!(!site_grant_selectors(&scoped, &ROUTINE).iter().any(durable));
     let unknown = scoped_intent(
         &filed("example_unlisted_tool"),
         Some(&digest('a')),
@@ -161,6 +182,56 @@ fn shared_profile_reaches_session_site_only() {
     assert!(selectors[0].contains(":session:"));
     scoped.as_object_mut().unwrap().remove("session_ref_digest");
     assert!(site_grant_selectors(&scoped, &risks).is_empty());
+}
+
+/// BP-T065: the relay's agent session names the session a shared-profile call's session-site grant
+/// covers, and only calls in that session.
+#[test]
+fn the_relay_session_names_the_session_site_grant() {
+    let session = "0123456789abcdef0123456789abcdef";
+    let digest_of = session_ref_digest(Some(session)).expect("digest");
+    assert!(is_digest(&digest_of) && !digest_of.contains(session));
+    assert_eq!(session_ref_digest(Some(session)), Some(digest_of.clone()));
+    assert_ne!(
+        session_ref_digest(Some("fedcba9876543210fedcba9876543210")),
+        Some(digest_of.clone())
+    );
+    for unusable in [
+        None,
+        Some(""),
+        Some("  "),
+        Some("a b"),
+        Some(&*"a".repeat(129)),
+    ] {
+        assert_eq!(session_ref_digest(unusable), None, "{unusable:?}");
+    }
+    let risks = ["browser_interaction", "browser_shared_profile"];
+    let scoped_in = |session: Option<&str>| {
+        let mut scoped = scoped_intent(
+            &filed("browser_click"),
+            Some(&digest('a')),
+            &element_arguments(),
+            "codex",
+            None,
+        );
+        with_session(&mut scoped, session);
+        scoped
+    };
+    let scoped = scoped_in(Some(session));
+    assert_eq!(scoped["session_ref_digest"], json!(digest_of));
+    let selectors = site_grant_selectors(&scoped, &risks);
+    assert_eq!(selectors.len(), 1, "{selectors:?}");
+    assert!(selectors[0].contains(&digest_of), "{selectors:?}");
+    let other = site_grant_selectors(&scoped_in(Some("another-session")), &risks);
+    assert_eq!(other.len(), 1);
+    assert_ne!(other, selectors, "another session names another grant");
+    assert!(site_grant_selectors(&scoped_in(None), &risks).is_empty());
+    let mut stale = scoped_in(Some(session));
+    with_session(&mut stale, None);
+    assert!(
+        stale.get("session_ref_digest").is_none(),
+        "never carried over"
+    );
 }
 
 #[test]
@@ -241,7 +312,7 @@ fn reported_page_gives_a_urlless_call_its_site() {
     );
 }
 
-fn subject() -> McpToolPolicySubjectV1 {
+pub(super) fn subject() -> McpToolPolicySubjectV1 {
     McpToolPolicySubjectV1 {
         config: Map::new(),
         workspace: None,
@@ -267,11 +338,20 @@ fn subject() -> McpToolPolicySubjectV1 {
             entries: element_arguments().into_iter().collect(),
         },
         extension: None,
+        noise_session: None,
     }
 }
 
-fn selectors_with(observations: &[McpToolPolicyObservationV1]) -> Flow<Vec<String>> {
-    let subject = subject();
+pub(super) fn selectors_with(observations: &[McpToolPolicyObservationV1]) -> Flow<Vec<String>> {
+    selectors_in_session(observations, None)
+}
+
+fn selectors_in_session(
+    observations: &[McpToolPolicyObservationV1],
+    session: Option<&str>,
+) -> Flow<Vec<String>> {
+    let mut subject = subject();
+    subject.noise_session = session.map(str::to_owned);
     let intent = normalized_browser_intent(&subject.artifact, &subject.arguments)
         .expect("normalizes")
         .expect("browser intent");
@@ -282,9 +362,33 @@ fn selectors_with(observations: &[McpToolPolicyObservationV1]) -> Flow<Vec<Strin
         catalog: None,
         provider_store: None,
         page_url: None,
+        page_script_hashes: &[],
     };
     let risks = vec!["browser_interaction".to_owned()];
     selectors_in_order(&ctx, Phase::Initial, &subject, Some(&intent), &risks)
+}
+
+/// Answers each driver scope need from the store under `home`; the selectors tried.
+pub(super) fn settled(session: Option<&str>, home: Option<&Path>) -> Vec<String> {
+    let mut observed = Vec::new();
+    for _ in 0..6 {
+        match selectors_in_session(&observed, session) {
+            Ok(selectors) => return selectors,
+            Err(Stop::Need(need)) => {
+                let relay = crate::relay_session_handoff::is_need(&need);
+                let result = relay.then(|| crate::relay_session_handoff::answer(home, &need));
+                let result = result
+                    .unwrap_or_else(|| {
+                        crate::browser_agent_site_grants::answer(None, home, &need)
+                            .or_else(|| answer(None, home, &need))
+                    })
+                    .unwrap();
+                observed.push(McpToolPolicyObservationV1 { need, result });
+            }
+            Err(_) => panic!("expected selectors or a scope need"),
+        }
+    }
+    panic!("the flow kept asking for the driver scope");
 }
 
 #[test]
@@ -294,18 +398,61 @@ fn flow_asks_for_the_driver_scope_then_tries_site_before_legacy_selectors() {
     };
     assert_eq!(need["kind"], NEED_KIND);
     let home = tempfile::tempdir().expect("home");
-    let result = answer(None, Some(home.path()), &need).expect("answered");
-    let observed = [McpToolPolicyObservationV1 { need, result }];
-    let Ok(selectors) = selectors_with(&observed) else {
-        panic!("expected selectors");
-    };
-    assert_eq!(selectors.len(), 5, "{selectors:?}");
+    let selectors = settled(None, Some(home.path()));
+    // Each driver scope tries the site with the category, the site, then the site group the
+    // filed intent names, before the legacy selectors.
+    assert_eq!(selectors.len(), 9, "{selectors:?}");
     assert!(selectors[0].starts_with("browser-grant:v2:"));
     assert!(selectors[0].ends_with(":category:browser_interaction"));
-    assert!(selectors[1].starts_with("browser-grant:v2:"));
-    assert!(selectors[2..]
+    assert!(selectors[..6]
+        .iter()
+        .all(|selector| selector.starts_with("browser-grant:v2:")));
+    for scope in [0, 3] {
+        assert!(selectors[scope + 1].contains(":site:"), "{selectors:?}");
+        assert!(
+            !selectors[scope + 1].contains(":category:"),
+            "{selectors:?}"
+        );
+        assert!(selectors[scope + 2].contains(":group:"), "{selectors:?}");
+    }
+    assert!(selectors[6..]
         .iter()
         .all(|selector| selector.starts_with("mcp-temporary-grant:v1:")));
+}
+
+/// The row path files a call's session through `scope_intent`, and the policy flow names the
+/// session in `selectors_in_order`; both must name the same session-site grant.
+#[test]
+fn filed_session_grant_is_the_one_the_policy_flow_tries() {
+    let session = "0123456789abcdef0123456789abcdef";
+    let home = tempfile::tempdir().expect("home");
+    let tried = |session: Option<&str>| settled(session, Some(home.path()));
+    let subject = subject();
+    let intent = normalized_browser_intent(&subject.artifact, &subject.arguments)
+        .expect("normalizes")
+        .expect("browser intent");
+    let mut projection = crate::mcp_relay_decide::ask_row::Projection {
+        launch_target: String::new(),
+        risk_summary: String::new(),
+        browser_intent: filed_intent(&intent),
+    };
+    crate::mcp_relay_decide::ask_row::scope_intent(
+        &mut projection,
+        &home.path().to_string_lossy(),
+        &element_arguments(),
+        "codex",
+        (None, Some(session)),
+    );
+    let filed = projection.browser_intent.expect("filed intent");
+    let risks = ["browser_interaction"];
+    let session_grants: Vec<String> = site_grant_selectors(&filed, &risks)
+        .into_iter()
+        .filter(|selector| selector.contains(":session:"))
+        .collect();
+    assert_eq!(session_grants.len(), 1, "{session_grants:?}");
+    assert!(tried(Some(session)).contains(&session_grants[0]));
+    assert!(!tried(Some("fedcba9876543210fedcba9876543210")).contains(&session_grants[0]));
+    assert!(!tried(None).contains(&session_grants[0]));
 }
 
 #[test]
@@ -328,45 +475,4 @@ fn first_party_profile_digests_are_distinct_digests() {
     assert!(is_digest(&playwright) && is_digest(&puppeteer));
     assert_ne!(playwright, puppeteer);
     assert_eq!(first_party_profile_digest("browser.example-unlisted"), None);
-}
-
-#[test]
-fn a_decision_snapshot_reads_the_ledger_without_recording_the_call() {
-    let home = tempfile::tempdir().expect("home");
-    let asked = need("initial", filed("browser_click").as_object().unwrap()).unwrap();
-    let snapshot = open(home.path()).expect("store");
-    ensure_browser_session_schema(&snapshot).expect("schema");
-    // An unrecorded tool is not covered, and reading it records nothing.
-    assert_eq!(
-        answer(Some(&snapshot), None, &asked),
-        Some(json!({"driver_identity_hash": null}))
-    );
-    assert_eq!(
-        answer(Some(&snapshot), None, &asked),
-        Some(json!({"driver_identity_hash": null}))
-    );
-    let filed_hash = hash_in(home.path(), "browser_click").expect("filed");
-    assert_eq!(
-        answer(Some(&snapshot), None, &asked),
-        Some(json!({ "driver_identity_hash": filed_hash }))
-    );
-    let mut intent = filed("browser_click");
-    intent["driver_identity_hash"] = json!(filed_hash);
-    assert!(is_current_driver(&snapshot, &intent));
-    let mut changed = filed("browser_click");
-    changed["mcp_schema_hash"] = json!("schema-text-changed");
-    assert!(driver_identity_hash(home.path(), &changed).is_some());
-    assert!(!is_current_driver(&snapshot, &intent));
-}
-
-#[test]
-fn a_store_without_the_ledger_answers_no_identity() {
-    let home = tempfile::tempdir().expect("home");
-    let asked = need("initial", filed("browser_click").as_object().unwrap()).unwrap();
-    let bare = open(home.path()).expect("store");
-    assert_eq!(
-        answer(Some(&bare), None, &asked),
-        Some(json!({"driver_identity_hash": null}))
-    );
-    assert!(!is_current_driver(&bare, &filed("browser_click")));
 }

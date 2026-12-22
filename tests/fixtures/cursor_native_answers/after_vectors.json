@@ -75,7 +75,8 @@
           "q": 1
         },
         "result_json": "{}",
-        "url": "https://example.invalid/mcp"
+        "url": "https://example.invalid/mcp",
+        "tool_response": {}
       },
       "answers": [
         {

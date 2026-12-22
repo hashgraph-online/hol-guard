@@ -1,11 +1,13 @@
-//! `hol-guard browser status|sites|grants`: what Guard remembers about browser use, and removing
+//! `hol-guard browser status|sites|grants|stop`: what Guard remembers about browser use, and removing
 //! it (BP-T075).
 //!
 //! The Python CLI resolves the Guard home, makes sure the daemon is running and hands every
 //! argument here. This module calls the daemon's browser routes (`/v1/browser/...`, BP-T073) and
 //! writes the answer. The daemon owns every rule: which rows are live, what a site block or forget
 //! covers, and the one-use proofs. Each change previews first, shows what it touches, asks, then
-//! presents the preview's proof. Nothing here can produce an allow.
+//! presents the preview's proof. Nothing here can produce an allow: `sites allow` names a site and
+//! says where it is allowed instead. An allow from a command line would let the agent Guard reviews
+//! allow a site for itself, so a site is allowed only by the user, on the site's approval card.
 
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::Path;
@@ -21,6 +23,12 @@ mod args;
 #[path = "browser_state_cli_render.rs"]
 mod render;
 #[cfg(test)]
+#[path = "browser_state_cli_run_tests.rs"]
+mod run_tests;
+#[cfg(test)]
+#[path = "browser_state_cli_stop_tests.rs"]
+mod stop_tests;
+#[cfg(test)]
 #[path = "browser_state_cli_tests.rs"]
 mod tests;
 
@@ -31,7 +39,10 @@ pub(crate) const COMMAND: &str = "browser-state";
 const SESSIONS_PATH: &str = "/v1/browser/sessions";
 const GRANTS_PATH: &str = "/v1/browser/grants";
 const SITES_PATH: &str = "/v1/browser/sites";
+const LIVE_PATH: &str = "/v1/browser/live";
 const TIMEOUT_MS: u64 = 10_000;
+/// The refusal `sites allow` answers with: a site is allowed on its approval card.
+const SITE_ALLOW_ON_CARD: &str = "site_allow_needs_approval_card";
 
 /// The daemon's browser routes. The runtime uses the loopback client; tests use a fake.
 trait Daemon {
@@ -56,21 +67,13 @@ pub(crate) fn run(argv: &[String]) -> i32 {
             let _ = out.write_all(text.as_bytes());
             0
         }
-        Ok(Parsed::Run(command)) => {
-            let mut prompt = Terminal;
-            match command.guard_home.as_deref().map(LoopbackDaemon::load) {
-                Some(Ok(mut daemon)) => {
-                    execute(&command, &mut daemon, &mut prompt, &mut out, &mut err)
-                }
-                Some(Err(refusal)) => fail(&refusal, command.json, &mut out, &mut err),
-                None => fail(
-                    &failure("daemon_unavailable", "Guard home is not set."),
-                    command.json,
-                    &mut out,
-                    &mut err,
-                ),
-            }
-        }
+        Ok(Parsed::Run(command)) => run_command(
+            &command,
+            LoopbackDaemon::load,
+            &mut Terminal,
+            &mut out,
+            &mut err,
+        ),
         Err(message) => {
             let _ = writeln!(err, "{}", args::usage_line());
             let _ = writeln!(err, "hol-guard browser: error: {message}");
@@ -81,6 +84,30 @@ pub(crate) fn run(argv: &[String]) -> i32 {
     match out.flush() {
         Ok(()) => code,
         Err(_) => 2,
+    }
+}
+
+/// Run one parsed command. A site allow is refused before the daemon is loaded, so its
+/// guidance holds while Guard is stopped and the refusal sends nothing to the daemon.
+fn run_command<D: Daemon>(
+    command: &Command,
+    load: impl FnOnce(&str) -> Result<D, Failure>,
+    prompt: &mut dyn Prompt,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    if let Action::SitesAllow(site) = &command.action {
+        return fail(&site_allow(site), command.json, out, err);
+    }
+    match command.guard_home.as_deref().map(load) {
+        Some(Ok(mut daemon)) => execute(command, &mut daemon, prompt, out, err),
+        Some(Err(refusal)) => fail(&refusal, command.json, out, err),
+        None => fail(
+            &failure("daemon_unavailable", "Guard home is not set."),
+            command.json,
+            out,
+            err,
+        ),
     }
 }
 
@@ -123,13 +150,26 @@ impl Session<'_> {
                 let grants = grants.get("grants").cloned().unwrap_or(Value::Null);
                 answer.insert("sessions".to_owned(), sessions);
                 answer.insert("grants".to_owned(), grants);
+                let live = daemon.get(LIVE_PATH)?;
+                let live = live.get("sessions").cloned().unwrap_or(Value::Null);
+                answer.insert("live".to_owned(), live);
                 self.emit(&answer, render::status)
             }
             Action::GrantsList => self.emit(&daemon.get(GRANTS_PATH)?, render::grants),
             Action::SitesList => self.emit(&daemon.get(SITES_PATH)?, render::sites),
             Action::GrantsRevoke(id) => self.revoke(daemon, *id),
+            Action::SitesAllow(site) => Err(site_allow(site)),
             Action::SitesBlock(site) => self.block(daemon, site),
             Action::SitesForget(site) => self.forget(daemon, site),
+            // A stop can only refuse, so it runs at once, without a preview.
+            Action::Stop(session) => {
+                let body = match session {
+                    Some(session) => json!({"action": "stop", "session": session}),
+                    None => json!({"action": "stop", "all": true}),
+                };
+                let answer = daemon.post(&format!("{LIVE_PATH}/control"), body)?;
+                self.emit(&answer, render::stopped)
+            }
         }
     }
 
@@ -229,6 +269,20 @@ fn named_site(site: &str) -> Result<&str, Failure> {
         ));
     }
     Ok(site)
+}
+
+/// Why `sites allow` files nothing, and where the user allows a site instead.
+fn site_allow(site: &str) -> Failure {
+    if let Err(refusal) = named_site(site) {
+        return refusal;
+    }
+    failure(
+        SITE_ALLOW_ON_CARD,
+        "Guard allows a site only from its approval card, never from a command, because the \
+         agent Guard reviews can run commands too. When Guard next asks about a browser action \
+         on this site, choose a site grant or \"Always allow this action on this site\" on the \
+         card. Remove a remembered allow with hol-guard browser sites forget SITE.",
+    )
 }
 
 fn challenge(preview: &Map<String, Value>) -> Result<String, Failure> {

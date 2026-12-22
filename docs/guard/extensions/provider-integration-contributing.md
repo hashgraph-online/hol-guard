@@ -46,7 +46,7 @@ Guard counts the reviews a provider causes, per session:
 
 When a user allows an action through a provider-caused review three times for the same reason code
 within seven days, the card offers "Stop asking for this reason from &lt;provider&gt;". Guard never
-does this on its own. Accepting it sets that reason code to `observe`; the Integrations page lists
+does this on its own. Accepting it sets that reason code to `observe`; the provider's page lists
 every quieted reason with an undo. Quieting lowers only the provider's effect, so it can never take
 a decision below what Guard decides without the provider.
 
@@ -88,6 +88,12 @@ The five checks are:
    inside the noise caps.
 
 CI runs the same checks for every manifest in `contributions/provider-integrations/`.
+
+Write the auth header name in lowercase (`auth-key`, not `Auth-Key`); HTTP header names are
+case-insensitive, and the compiler accepts only the lowercase form. Before you draft a manifest,
+read the [provider onboarding dry run](../provider-onboarding-dry-run.md): it lists request and
+response shapes the contract cannot express yet, such as form bodies, nested bodies and an empty
+answer that means no match.
 
 ## Verified means calibrated
 

@@ -31,6 +31,23 @@
 
 use std::collections::BTreeSet;
 
+pub(super) use super::quotes::with_default_substitutions_plain;
+
+#[path = "native_command_unmodeled_clock.rs"]
+mod clock;
+#[path = "native_command_unmodeled_substitution_login.rs"]
+mod login;
+pub(super) use login::holds_a_stored_login;
+#[path = "native_command_unmodeled_substitution_export.rs"]
+mod export;
+pub(super) use arithmetic_value::arithmetic_reads_unbounded_text;
+pub(super) use clock::{without_arithmetic_brackets, without_clock_arithmetic};
+
+#[path = "native_command_unmodeled_arithmetic_value.rs"]
+mod arithmetic_value;
+#[path = "native_command_unmodeled_substitution_mask.rs"]
+mod mask;
+
 use super::{find_exec_programs, is_assignment, named_words, INTERPRETERS, SHELL_PREFIXES};
 
 /// Stands in for a bounded substitution's output: one ordinary word.
@@ -69,13 +86,20 @@ pub(super) struct BoundedSubstitutions {
     pub(super) text: String,
     /// The programs the substitutions run and the commands their output
     /// reaches. The floor reads every name in the text instead, so only the
-    /// scan's tests read this set.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// scan's tests and the listing-only check read this set.
     pub(super) programs: BTreeSet<String>,
     /// The commands a substitution's output reaches: the program it is an
     /// argument of, and every command that expands a value one keeps. Their
     /// arguments are words this text does not hold.
     pub(super) receivers: BTreeSet<String>,
+    /// Whether an `export` handed a kept value to the environment of every
+    /// program the rest of the text starts.
+    pub(super) exported: bool,
+    /// Whether every name an `export` gave a kept value is one no program
+    /// reads for itself, as [`ordinary_variable_setting`] reads it.
+    ///
+    /// [`ordinary_variable_setting`]: crate::pretool::generic::chain_literals::shell_variable::ordinary_variable_setting
+    pub(super) exported_ordinary: bool,
 }
 
 /// The text with every `$(...)` read as the words it prints and every `<(...)`
@@ -159,6 +183,73 @@ pub(super) fn without_escaped_backticks(text: &str) -> String {
     out
 }
 
+/// The text with escaped backticks read as characters and each plain backtick
+/// substitution spelled `$(...)`.
+///
+/// `` gh pr view `cat id` `` runs `cat id` and hands its output to `gh`
+/// exactly as `gh pr view "$(cat id)"` does, yet the older spelling blocked
+/// outright with no approval left to give while the newer one reached the
+/// owner's review. A backtick body with no backslash, quote or newline means
+/// the same thing in both spellings. Any other backtick text is left as it
+/// was, so the callers still refuse it. So is text holding a `case`
+/// construct, whose labels are patterns: a substitution there keeps the
+/// refusal its construct already carries.
+pub(super) fn with_plain_backticks(text: &str) -> String {
+    let text = without_escaped_backticks(text);
+    if !text.contains('`')
+        || text.contains(['\\', '#'])
+        || text
+            .split(|character: char| character.is_whitespace() || ";&|(".contains(character))
+            .any(|word| word == "case")
+    {
+        return text;
+    }
+    let mut out = String::with_capacity(text.len() + 8);
+    let (mut single, mut double) = (false, false);
+    let mut chars = text.chars();
+    while let Some(character) = chars.next() {
+        if single {
+            single = character != '\'';
+            out.push(character);
+            continue;
+        }
+        match character {
+            '\'' if !double => single = true,
+            '"' => double = !double,
+            '`' => {
+                let mut inner = String::new();
+                let closed = loop {
+                    match chars.next() {
+                        Some('`') => break true,
+                        Some(next) => inner.push(next),
+                        None => break false,
+                    }
+                };
+                // A body that opens a subshell would read as `$((`, an
+                // arithmetic expansion that names no program, so it stays
+                // refused.
+                if !closed
+                    || inner.trim().is_empty()
+                    || inner.trim_start().starts_with('(')
+                    || inner.contains(['\'', '"', '\n'])
+                {
+                    return text;
+                }
+                out.push_str("$(");
+                out.push_str(&inner);
+                out.push(')');
+                continue;
+            }
+            _ => {}
+        }
+        out.push(character);
+    }
+    if single || double {
+        return text;
+    }
+    out
+}
+
 #[cfg(test)]
 #[test]
 fn declined_arithmetic_keeps_backticks_in_the_fallback() {
@@ -199,10 +290,9 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
     let mut quoted: Vec<bool> = Vec::new();
     let mut word_quoted = false;
     let mut redirect_target = false;
-    // The names standalone assignments gave a substitution's output.
-    let mut assigned: BTreeSet<String> = BTreeSet::new();
-    // Whether an `export` handed a kept value to the environment.
-    let mut exported = false;
+    // What assignments and exports did with a substitution's output, and
+    // which kept names hold a value not read here as a number.
+    let mut exports = export::Exports::default();
     let mut index = 0;
     while index < chars.len() {
         let character = chars[index];
@@ -226,30 +316,80 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
             // substitution around a subshell only when the arithmetic does
             // not close on a `))` of its own, so `$((count + 1))` is a number
             // and `$((cat id) | sh)` is a pipeline.
+            //
+            // A substitution inside the arithmetic is read only when it is a
+            // clock reading or a count (see `clock`): its output is digits,
+            // never a subscript that would run a command of its own.
+            let mut read_the_clock = false;
             let arithmetic = match chars.get(index + 2) {
-                Some(&'(') => Some(crate::parser_segments::arithmetic_close(&chars, index)?),
+                Some(&'(') => Some(
+                    match crate::parser_segments::arithmetic_close(&chars, index) {
+                        Some(close) => close,
+                        None => {
+                            read_the_clock = true;
+                            clock::number_arithmetic_close(&chars, index, &mut programs, |count| {
+                                inner_programs(count, flow)
+                            })?
+                        }
+                    },
+                ),
                 _ => None,
             };
             let close = match arithmetic {
                 Some(close) => close,
                 None => closing_parenthesis(&chars, index + 2)?,
             };
+            // `echo "secs=$(( … ))"` hands a number to `echo` inside an
+            // argument that only looks like an assignment.
+            if arithmetic.is_none()
+                && flow == ValueFlow::Assignments
+                && login::keeps_the_forge_login(
+                    &words,
+                    &quoted,
+                    &word,
+                    &chars[index + 2..close].iter().collect::<String>(),
+                )
+            {
+                // Every program the text starts may read the login, so each
+                // counts as receiving it.
+                programs.insert("gh".to_owned());
+                receivers.extend(named_words(text));
+                word.push_str(login::STORED);
+                out.push_str(login::STORED);
+                index = close + 1;
+                continue;
+            }
+            let argument =
+                arithmetic.is_some() && is_assignment(&word) && follows_a_program(&words, &quoted);
             let receiver = receiving_program(
                 &words,
                 &quoted,
-                &word,
+                if argument { "" } else { &word },
                 redirect_target,
                 flow,
                 command_continues(&chars, close + 1, double),
             )?;
-            if receiver.is_none() {
-                if let Some((name, _)) = word.split_once('=') {
-                    assigned.insert(name.to_owned());
-                }
-                exported |= words.iter().any(|word| word == "export");
-            }
+            // The number must be the whole value: `n=$(nproc)$m` and
+            // `n=x$(nproc)` hold text Bash evaluates as well.
+            let number = word.split_once('=').is_some_and(|(_, value)| {
+                value.trim_start_matches('"').is_empty()
+                    && arithmetic_value::value_ends(&chars, close + 1, double)
+                    && (arithmetic.is_some()
+                        || arithmetic_value::prints_a_number(
+                            &chars[index + 2..close].iter().collect::<String>(),
+                        ))
+            });
+            exports.record(&words, &word, receiver.is_some(), number);
             // Arithmetic prints a number and reaches no program of its own,
             // so it leaves the owner set the rest of the text names.
+            //
+            // A clock reading's value is not in the text, though: the program
+            // that receives it is recorded, so a source that judges that
+            // program's arguments still sees one it cannot read here.
+            if read_the_clock {
+                programs.extend(receiver.clone());
+                receivers.extend(receiver.clone());
+            }
             let printed = match arithmetic {
                 Some(_) => crate::parser_segments::ARITHMETIC_VALUE,
                 None => {
@@ -282,12 +422,7 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                 flow,
                 command_continues(&chars, close + 1, double),
             )?;
-            if receiver.is_none() {
-                if let Some((name, _)) = word.split_once('=') {
-                    assigned.insert(name.to_owned());
-                }
-                exported |= words.iter().any(|word| word == "export");
-            }
+            exports.record(&words, &word, receiver.is_some(), false);
             let inner: String = chars[index + 2..close].iter().collect();
             programs.extend(inner_programs(&inner, flow)?);
             programs.extend(receiver.clone());
@@ -381,24 +516,40 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
     if single || double {
         return None;
     }
+    // Bash evaluates a name's text inside arithmetic, and a subscript there
+    // runs its substitutions, so a kept value read through `$((...))` must
+    // be one this read knows prints a number.
+    // A name bound to another name (`n=m`) or by `read`/`for` reaches the
+    // same evaluation, so with any kept text in play every name arithmetic
+    // reads must be bound to a number.
+    if !exports.unproven.is_empty()
+        && (!arithmetic_value::arithmetic_names(text).is_disjoint(&exports.unproven)
+            || arithmetic_value::arithmetic_reads_unbounded_text(text))
+    {
+        return None;
+    }
     // The rewrite read never records an assignment, so this reader is reached
     // only by the reviewability read and the `Arguments` negatives stay exactly
     // where they were.
-    if !assigned.is_empty() {
-        let consumers = value_consumers(text, &assigned)?;
+    if !exports.assigned.is_empty() {
+        // A name in an arithmetic expansion reaches the program around it as
+        // a number, and the expansion's brackets end no statement.
+        let consumers = value_consumers(&without_arithmetic_brackets(text), &exports.assigned)?;
         programs.extend(consumers.iter().cloned());
         receivers.extend(consumers);
     }
     // An exported value reaches every program the rest of the text starts,
     // through its environment rather than its arguments, so each of them is
     // a receiver whether or not it expands the name.
-    if exported {
+    if exports.exported {
         receivers.extend(named_words(text));
     }
     Some(BoundedSubstitutions {
         text: out,
         programs,
         receivers,
+        exported: exports.exported,
+        exported_ordinary: exports.ordinary,
     })
 }
 
@@ -574,9 +725,33 @@ fn value_consumers(text: &str, names: &BTreeSet<String>) -> Option<BTreeSet<Stri
             receiver = Some(name);
             break;
         }
-        consumers.insert(receiver?);
+        match receiver {
+            Some(receiver) => {
+                consumers.insert(receiver);
+            }
+            None if assigns_followed_names(&piece, &names) => {}
+            None => return None,
+        }
     }
     Some(consumers)
+}
+
+/// Whether a statement only puts values in names `names` already follows, as
+/// `n=$((n+1))` does: no program receives the value there and it gains no
+/// second name. `U=$T` copies it to one this reader does not follow, and
+/// after `command`, `builtin` or `nohup` the word names a program.
+fn assigns_followed_names(piece: &str, names: &BTreeSet<String>) -> bool {
+    let mut words = piece
+        .split_whitespace()
+        .skip_while(|word| {
+            SHELL_PREFIXES.contains(word) && !matches!(*word, "command" | "builtin" | "nohup")
+        })
+        .peekable();
+    words.peek().is_some()
+        && words.all(|word| {
+            word.split_once('=')
+                .is_some_and(|(name, _)| names.contains(name))
+        })
 }
 
 /// The name a `for NAME in WORDS` header binds, when the statement is exactly
@@ -771,10 +946,27 @@ fn declares(words: &[String], quoted: &[bool]) -> bool {
     let mut read = words.iter().zip(quoted).skip_while(|(word, quoted)| {
         !**quoted && matches!(word.as_str(), "do" | "then" | "else" | "elif")
     });
-    matches!(
-        (read.next(), read.next()),
-        (Some((word, false)), None) if DECLARATIONS.contains(&word.as_str())
-    )
+    // `declare -x` and `typeset -x` export as `export` does. Any other option,
+    // such as `-n`, `-i` or `-a`, changes what the assignment means.
+    match (read.next(), read.next(), read.next()) {
+        (Some((word, false)), None, None) => DECLARATIONS.contains(&word.as_str()),
+        (Some((word, false)), Some((option, false)), None) => {
+            matches!(word.as_str(), "declare" | "typeset") && option == "-x"
+        }
+        _ => false,
+    }
+}
+
+/// Whether the word being read is an argument of a program the command
+/// already names, rather than an assignment in front of it: some earlier word
+/// is neither an assignment, a bare `do`, `then`, `else` or `elif`, nor a
+/// declaration such as `export`.
+fn follows_a_program(words: &[String], quoted: &[bool]) -> bool {
+    !declares(words, quoted)
+        && words.iter().zip(quoted).any(|(word, quoted)| {
+            !is_assignment(word)
+                && (*quoted || !matches!(word.as_str(), "do" | "then" | "else" | "elif"))
+        })
 }
 
 /// The `)` that closes a substitution opened just before `start`. A nested
@@ -813,6 +1005,9 @@ fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
     // words such as `2>/dev/null` and `2>&1` are dropped; any other redirect
     // keeps the refusal.
     let quieted = super::redirections::without_discarded_output(inner);
+    // `node --version` asks for one line and runs nothing, so a step that is
+    // only a version query reads as `true` (`version_query`).
+    let quieted = super::version_query::without_version_queries(&quieted);
     let inner = quieted.as_str();
     // `$(shasum -a 256 a.js | awk '{print $1}')` is the everyday way to keep
     // one field of a program's output. An `awk` whose program only filters and
@@ -873,9 +1068,13 @@ fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
     } else {
         quoted_literals_masked(inner)
     };
+    // A `$` inside single quotes is a character the program reads, so the
+    // names are read with single-quoted text masked: `grep -c '^M$'` ends its
+    // pattern with an anchor, not with an ANSI-C quote. Every other `$` is
+    // read as written, a double-quoted `"${X@P}"` included.
     if unquoted.contains(['`', '<', '>', '(', ')', '\n', '#'])
         || inner.contains("$(")
-        || !expansions_are_names(inner)
+        || !expansions_are_names(&mask::single_quoted_masked(inner))
     {
         return None;
     }
@@ -932,11 +1131,18 @@ fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
     {
         return None;
     }
+    let mut scripts = Vec::new();
     for command in split_commands(&plain)? {
         let Some(first) = command.split_whitespace().next() else {
             continue;
         };
-        let first = first.trim_matches(['\'', '"']);
+        // `~/bin/tool` and `$HOME/bin/tool` name the program `tool` in a
+        // fixed folder, as they do outside a substitution.
+        let raw = first.trim_matches(['\'', '"']);
+        let first = raw
+            .strip_prefix("~/")
+            .or_else(|| raw.strip_prefix("$HOME/"))
+            .unwrap_or(raw);
         let name = program_name(first);
         if first.is_empty()
             || first.starts_with('-')
@@ -949,6 +1155,17 @@ fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
         {
             return None;
         }
+        // `$(bash check.sh)` runs the named file, as `bash check.sh` does on
+        // its own. The caller reads that file, or refuses the text.
+        let operands: Vec<String> = command
+            .split_whitespace()
+            .skip(1)
+            .map(str::to_owned)
+            .collect();
+        if flow == ValueFlow::Assignments && runs_a_named_script(&name, &operands) {
+            scripts.push(name);
+            continue;
+        }
         programs.push(name);
     }
     if flow == ValueFlow::Assignments
@@ -959,6 +1176,7 @@ fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
         return None;
     }
     programs.extend(filters);
+    programs.extend(scripts);
     (!programs.is_empty()).then_some(programs)
 }
 
@@ -1204,6 +1422,8 @@ fn quoted_literals_masked(inner: &str) -> String {
                     double = false;
                     out.push(character);
                 }
+                // `"x$"`: a `$` the closing quote follows is a character.
+                '$' if chars.get(index + 1) == Some(&'"') => out.push('_'),
                 '$' | '`' => out.push(character),
                 '\\' if matches!(chars.get(index + 1), Some('$' | '`' | '"' | '\\' | '\n')) => {
                     out.push(character)

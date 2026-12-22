@@ -148,6 +148,9 @@
     "universal": {
       "$ref": "#/$defs/universalResult"
     },
+    "releaseDiff": {
+      "$ref": "#/$defs/releaseDiff"
+    },
     "verification": {
       "type": "object"
     },
@@ -273,6 +276,46 @@
     }
   },
   "$defs": {
+    "dimensionEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["securityBehavior", "packageProtocolConformance", "sourceDependencyProvenance", "runtimeBehavior", "maintenanceReliability", "transparency"],
+      "properties": {
+        "securityBehavior": {"$ref": "#/$defs/dimensionSupport"},
+        "packageProtocolConformance": {"$ref": "#/$defs/dimensionSupport"},
+        "sourceDependencyProvenance": {"$ref": "#/$defs/dimensionSupport"},
+        "runtimeBehavior": {"$ref": "#/$defs/dimensionSupport"},
+        "maintenanceReliability": {"$ref": "#/$defs/dimensionSupport"},
+        "transparency": {"$ref": "#/$defs/dimensionSupport"}
+      }
+    },
+    "dimensionSupport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["coverage", "confidence", "evidenceHash", "collectedAt", "expiresAt"],
+      "properties": {
+        "coverage": {"enum": ["complete", "partial", "missing"]},
+        "confidence": {"enum": ["high", "medium", "low", "unknown"]},
+        "evidenceHash": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "maxLength": 64},
+        "collectedAt": {"type": ["string", "null"], "format": "date-time"},
+        "expiresAt": {"type": ["string", "null"], "format": "date-time"}
+      },
+      "if": {"properties": {"coverage": {"const": "missing"}}},
+      "then": {
+        "properties": {
+          "confidence": {"const": "unknown"},
+          "evidenceHash": {"type": "null"},
+          "collectedAt": {"type": "null"},
+          "expiresAt": {"type": "null"}
+        }
+      },
+      "else": {
+        "properties": {"evidenceHash": {"type": "string"}, "collectedAt": {"type": "string"}},
+        "if": {"properties": {"coverage": {"const": "partial"}}},
+        "then": {"properties": {"confidence": {"const": "low"}}},
+        "else": {"properties": {"confidence": {"enum": ["high", "medium", "low"]}}}
+      }
+    },
     "severity": {
       "type": "string",
       "enum": ["critical", "high", "medium", "low", "info"]
@@ -316,7 +359,8 @@
         "remediation": {"type": ["string", "null"]},
         "filePath": {"type": ["string", "null"]},
         "lineNumber": {"type": ["integer", "null"], "minimum": 1},
-        "source": {"type": "string", "minLength": 1}
+        "source": {"type": "string", "minLength": 1},
+        "explanation": {"$ref": "#/$defs/findingExplanation"}
       }
     },
     "finding": {
@@ -332,7 +376,41 @@
         "filePath": {"type": ["string", "null"]},
         "lineNumber": {"type": ["integer", "null"], "minimum": 1},
         "source": {"type": "string", "minLength": 1},
-        "category": {"type": "string", "minLength": 1}
+        "category": {"type": "string", "minLength": 1},
+        "explanation": {"$ref": "#/$defs/findingExplanation"}
+      }
+    },
+    "findingExplanation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stableId",
+        "confidence",
+        "surface",
+        "evidenceLocation",
+        "summary",
+        "safeExample",
+        "dangerousExample",
+        "docsUrl",
+        "fixable"
+      ],
+      "properties": {
+        "stableId": {"type": "string", "minLength": 1},
+        "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
+        "surface": {"type": "string", "minLength": 1},
+        "evidenceLocation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "filePath": {"type": "string", "minLength": 1},
+            "lineNumber": {"type": "integer", "minimum": 1}
+          }
+        },
+        "summary": {"type": "string", "minLength": 1},
+        "safeExample": {"type": "string", "minLength": 1},
+        "dangerousExample": {"type": "string", "minLength": 1},
+        "docsUrl": {"type": "string", "format": "uri", "pattern": "^https://"},
+        "fixable": {"type": "boolean"}
       }
     },
     "check": {
@@ -399,6 +477,17 @@
         "rootPath": {"type": "string", "minLength": 1},
         "manifestPath": {"type": ["string", "null"]},
         "name": {"type": ["string", "null"]},
+        "hostFormat": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["reviewedOn", "declaredHostRange", "hostVersion", "specVersion"],
+          "properties": {
+            "reviewedOn": {"type": ["string", "null"], "format": "date"},
+            "declaredHostRange": {"type": ["string", "null"], "maxLength": 96},
+            "hostVersion": {"type": "null"},
+            "specVersion": {"type": ["string", "null"], "maxLength": 96}
+          }
+        },
         "version": {"type": ["string", "null"]}
       }
     },
@@ -520,14 +609,100 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["schemaVersion", "artifact", "evidence", "decision", "drift", "coverage", "resultHash"],
+      "if": {"properties": {"artifact": {"required": ["surfaceDigest"]}}},
+      "then": {"properties": {"evidence": {"items": {"required": ["surfaceDigest"]}}}},
+      "else": {"properties": {"evidence": {"items": {"not": {"required": ["surfaceDigest"]}}}}},
       "properties": {
         "schemaVersion": {"const": "universal-scan-result.v1"},
         "artifact": {"$ref": "#/$defs/universalArtifact"},
         "evidence": {"type": "array", "items": {"$ref": "#/$defs/universalEvidence"}},
         "decision": {"$ref": "#/$defs/universalDecision"},
+        "dimensionEvidence": {"$ref": "#/$defs/dimensionEvidence"},
         "drift": {"$ref": "#/$defs/universalDrift"},
+        "capabilitySnapshot": {"$ref": "#/$defs/capabilitySnapshot"},
+        "artifactGraph": {"$ref": "#/$defs/artifactGraph"},
         "coverage": {"$ref": "#/$defs/universalCoverage"},
         "resultHash": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "releaseDiff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "status", "comparable", "current", "baseline", "scoreChange", "findings", "capabilities"],
+      "properties": {
+        "schemaVersion": {"const": "release-diff.v1"},
+        "mcpToolInventory": {"enum": ["changed", "unchanged", "unknown"]},
+        "status": {"enum": ["changed", "unchanged", "unknown"]},
+        "reason": {"type": "string"},
+        "comparable": {"type": "boolean"},
+        "current": {"$ref": "#/$defs/releaseDiffArtifact"},
+        "baseline": {"$ref": "#/$defs/releaseDiffArtifact"},
+        "scoreChange": {
+          "description": "Current minus baseline security score when artifact kind, score version, and coverage basis match. For older reports without fingerprints, both recorded coverage percentages must match.",
+          "type": ["integer", "null"],
+          "minimum": -100,
+          "maximum": 100
+        },
+        "findings": {"$ref": "#/$defs/releaseDiffFindings"},
+        "capabilities": {"$ref": "#/$defs/releaseDiffCapabilities"}
+      }
+    },
+    "releaseDiffArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sourceRevision", "releaseVersion", "packageDigest", "artifactKind", "securityScore"],
+      "properties": {
+        "sourceRevision": {"type": ["string", "null"]},
+        "releaseVersion": {"type": ["string", "null"]},
+        "packageDigest": {"type": ["string", "null"]},
+        "artifactKind": {"type": ["string", "null"]},
+        "securityScore": {"type": ["integer", "null"], "minimum": 0, "maximum": 100}
+      }
+    },
+    "releaseDiffFinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ruleId", "severity", "filePath", "lineNumber", "count"],
+      "properties": {
+        "ruleId": {"type": "string", "minLength": 1},
+        "severity": {"$ref": "#/$defs/severity"},
+        "filePath": {"type": ["string", "null"]},
+        "lineNumber": {"type": ["integer", "null"], "minimum": 1},
+        "count": {"type": "integer", "minimum": 1}
+      }
+    },
+    "releaseDiffFindings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["new", "resolved", "severityChanged"],
+      "properties": {
+        "new": {"type": "array", "items": {"$ref": "#/$defs/releaseDiffFinding"}},
+        "resolved": {"type": "array", "items": {"$ref": "#/$defs/releaseDiffFinding"}},
+        "severityChanged": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["ruleId", "filePath", "lineNumber", "from", "to"],
+            "properties": {
+              "ruleId": {"type": "string", "minLength": 1},
+              "filePath": {"type": ["string", "null"]},
+              "lineNumber": {"type": ["integer", "null"], "minimum": 1},
+              "from": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}},
+              "to": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}}
+            }
+          }
+        }
+      }
+    },
+    "releaseDiffCapabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "added", "removed"],
+      "properties": {
+        "status": {"enum": ["compared", "unknown"]},
+        "added": {"type": "array", "items": {"type": "string"}},
+        "removed": {"type": "array", "items": {"type": "string"}}
       }
     },
     "universalArtifact": {
@@ -539,6 +714,7 @@
         "sourceRevision": {"type": ["string", "null"]},
         "releaseVersion": {"type": ["string", "null"]},
         "packageDigest": {"type": ["string", "null"]},
+        "surfaceDigest": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$"},
         "surfaces": {"type": "array", "items": {"type": "string"}}
       }
     },
@@ -547,15 +723,26 @@
       "additionalProperties": false,
       "required": ["type", "producer", "scannerVersion", "rulesetVersion", "sourceRevision", "packageDigest", "collectedAt", "expiresAt", "redactionState", "coverage", "evidenceHash"],
       "properties": {
-        "type": {"enum": ["static", "behavior"]},
+        "type": {"enum": ["static", "behavior", "remote", "runtime", "local-behavior", "remote-probe"]},
         "producer": {"type": "string", "minLength": 1},
         "scannerVersion": {"type": "string", "minLength": 1},
         "rulesetVersion": {"type": "string", "minLength": 1},
         "sourceRevision": {"type": ["string", "null"]},
         "packageDigest": {"type": ["string", "null"]},
+        "surfaceDigest": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$"},
         "collectedAt": {"type": "string", "minLength": 1},
         "expiresAt": {"type": ["string", "null"]},
         "redactionState": {"const": "redacted"},
+        "dependencySources": {
+          "type": "object", "additionalProperties": false,
+          "required": ["local", "direct", "exact", "other"],
+          "properties": {
+            "local": {"type": "integer", "minimum": 0, "maximum": 1023},
+            "direct": {"type": "integer", "minimum": 0, "maximum": 1023},
+            "exact": {"type": "integer", "minimum": 0, "maximum": 1023},
+            "other": {"type": "integer", "minimum": 0, "maximum": 1023}
+          }
+        },
         "coverage": {"$ref": "#/$defs/universalCoverage"},
         "evidenceHash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
         "verificationPass": {"type": "boolean"},
@@ -564,15 +751,55 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["name", "transport", "protocolVersion", "capabilities", "evidenceHash", "redacted", "timedOut"],
+            "required": ["transport", "protocolVersion", "capabilities", "evidenceHash", "redacted", "timedOut"],
             "properties": {
               "name": {"type": ["string", "null"]},
-              "transport": {"type": ["string", "null"]},
+              "type": {"enum": ["behavior", "remote", "runtime", "local-behavior", "remote-probe"]},
+              "transport": {"enum": ["stdio", "streamable-http", "runtime", null]},
               "protocolVersion": {"type": ["string", "null"]},
               "capabilities": {"type": "array", "items": {"type": "string"}},
-              "evidenceHash": {"type": ["string", "null"]},
-              "redacted": {"type": "boolean"},
-              "timedOut": {"type": "boolean"}
+              "evidenceHash": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+              "redacted": {"const": true},
+              "timedOut": {"type": "boolean"},
+              "exitCode": {"type": "integer", "minimum": -127, "maximum": 255},
+              "capturedStdoutBytes": {"type": "integer", "minimum": 0, "maximum": 262144, "description": "Bytes captured from the reported stdio attempt before summarization."},
+              "capturedStderrBytes": {"type": "integer", "minimum": 0, "maximum": 8388608, "description": "Diagnostic bytes retained before redaction. At the limit, more bytes may have been discarded."},
+              "discoveryComplete": {"type": "boolean"},
+              "toolInventorySha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+              "statusCode": {"type": ["integer", "null"], "minimum": 100, "maximum": 599},
+              "authorizationMetadata": {
+                "description": "Result of anonymous metadata discovery for the challenged resource and first advertised issuer. No token or tenant access was tested.",
+                "enum": ["advertised", "resource-invalid", "issuer-invalid", "scope-gap", "unverified"]
+              },
+              "rateLimit": {
+                "description": "An HTTP rate limit at the remote endpoint or during OAuth metadata discovery.",
+                "type": "object",
+                "required": ["stage"],
+                "additionalProperties": false,
+                "properties": {
+                  "stage": {"enum": ["endpoint", "resource-metadata", "issuer-metadata"]},
+                  "retryAfterSeconds": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
+                }
+              }
+            },
+            "dependentSchemas": {
+              "authorizationMetadata": {
+                "required": ["statusCode", "transport", "timedOut"],
+                "properties": {
+                  "statusCode": {"enum": [401, 403]},
+                  "transport": {"const": "streamable-http"},
+                  "timedOut": {"const": false}
+                },
+                "not": {"required": ["rateLimit"]}
+              }
+            },
+            "if": {"required": ["rateLimit"]},
+            "then": {
+              "required": ["statusCode"],
+              "properties": {"transport": {"const": "streamable-http"}},
+              "if": {"properties": {"rateLimit": {"properties": {"stage": {"const": "endpoint"}}}}},
+              "then": {"properties": {"statusCode": {"const": 429}}},
+              "else": {"properties": {"statusCode": {"enum": [401, 403]}}}
             }
           }
         }
@@ -603,6 +830,7 @@
           }
         },
         "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
+        "freshness": {"type": "string", "enum": ["fresh", "stale", "unknown"]},
         "tier": {"type": "string", "enum": ["unassessed", "reviewed", "verified", "monitored", "guarded", "blocked"]},
         "reasonCodes": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "profile": {"type": "string", "minLength": 1}
@@ -613,8 +841,87 @@
       "additionalProperties": false,
       "required": ["status", "changedCapabilities"],
       "properties": {
-        "status": {"const": "unknown"},
-        "changedCapabilities": {"type": "array", "items": {"type": "string"}}
+        "status": {"enum": ["unknown", "observed", "unchanged", "changed"]},
+        "changedCapabilities": {"type": "array", "items": {"type": "string"}},
+        "observedCapabilities": {"type": "array", "items": {"type": "string"}},
+        "observedCapabilityDigest": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+        "baselineCapabilityDigest": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "capabilitySnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["declared", "observed", "digest"],
+      "properties": {
+        "declared": {"type": "array", "items": {"type": "string"}},
+        "observed": {"type": "array", "items": {"type": "string"}},
+        "stdioDiscoveryVerified": {"const": true},
+        "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "artifactGraph": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "nodes", "edges"],
+      "properties": {
+        "schemaVersion": {"const": "artifact-graph.v1"},
+        "truncated": {"type": "boolean"},
+        "nodes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 512,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "kind"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "kind": {"enum": ["artifact", "package", "surface", "capability", "dependency"]},
+              "dependencyEcosystem": {"enum": ["npm", "pypi"]},
+              "artifactKind": {"enum": ["plugin", "repository"]},
+              "ecosystem": {"type": "string", "minLength": 1},
+              "packageKind": {"type": "string", "minLength": 1},
+              "components": {"type": "array", "items": {"type": "string", "minLength": 1}},
+              "surfaceType": {"type": "string", "minLength": 1},
+              "value": {"type": "string", "minLength": 1},
+              "name": {"type": "string", "minLength": 1},
+              "marketplaceEntryName": {"type": "string", "minLength": 1},
+              "version": {"type": "string", "minLength": 1},
+              "declaredCapabilities": {"type": "array", "items": {"type": "string", "minLength": 1}}
+            },
+            "if": {"properties": {"kind": {"const": "dependency"}}},
+            "then": {
+              "required": ["dependencyEcosystem"],
+              "maxProperties": 3,
+              "properties": {"id": {"pattern": "^dependency-[a-f0-9]{64}$"}}
+            },
+            "else": {"properties": {"dependencyEcosystem": false}}
+          }
+        },
+        "edges": {
+          "type": "array",
+          "maxItems": 1024,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["from", "to", "type"],
+            "properties": {
+              "from": {"type": "string", "minLength": 1},
+              "to": {"type": "string", "minLength": 1},
+              "type": {"enum": ["contains", "exposes", "declares", "declaresDependency"]},
+              "scope": {"enum": ["runtime", "development", "optional", "peer"]}
+            },
+            "if": {"properties": {"type": {"const": "declaresDependency"}}},
+            "then": {
+              "required": ["scope"],
+              "properties": {
+                "from": {"pattern": "^package-[a-f0-9]{64}$"},
+                "to": {"pattern": "^dependency-[a-f0-9]{64}$"}
+              }
+            },
+            "else": {"properties": {"scope": false}}
+          }
+        }
       }
     },
     "universalCoverage": {
@@ -628,7 +935,27 @@
         "incompleteIntegrationCount": {"type": "integer", "minimum": 0},
         "pointsCovered": {"type": "integer", "minimum": 0},
         "pointsAvailable": {"type": "integer", "minimum": 0},
-        "coveragePercent": {"type": "integer", "minimum": 0, "maximum": 100}
+        "coveragePercent": {"type": "integer", "minimum": 0, "maximum": 100},
+        "checkCoveragePercent": {"type": "integer", "minimum": 0, "maximum": 100},
+        "coverageFingerprint": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+        "analyzerGapCount": {"type": "integer", "minimum": 0},
+        "analyzerGaps": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/analyzerGap"}
+        }
+      }
+    },
+    "analyzerGap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "name", "status"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "kind": {"type": "string", "enum": ["analyzer_unavailable", "analyzer_timeout", "analyzer_failed", "analyzer_skipped", "analyzer_incomplete"]},
+        "name": {"type": "string", "minLength": 1},
+        "status": {"type": "string", "minLength": 1},
+        "analyzer": {"type": "string", "minLength": 1},
+        "analyzers": {"type": "array", "items": {"type": "string", "minLength": 1}}
       }
     },
     "scoreDimension": {

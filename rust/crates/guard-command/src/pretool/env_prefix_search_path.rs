@@ -27,10 +27,26 @@ pub(super) fn programs(name: &str, value: &str) -> Option<&'static [&'static str
         .iter()
         .find(|(known, _)| *known == name)?;
     (value.len() <= MAX_VALUE_CHARS
-        && value
-            .split(':')
-            .all(|entry| !entry.is_empty() && !entry.starts_with('-') && known_path_entry(entry)))
+        && value.split(':').all(|entry| {
+            inherited_entry(name, entry)
+                || (!entry.is_empty() && !entry.starts_with('-') && known_path_entry(entry))
+        }))
     .then_some(*programs)
+}
+
+/// Whether `entry` is the setting's own inherited value (`$PYTHONPATH` in
+/// `PYTHONPATH=src:$PYTHONPATH`). The program would run with that value if
+/// the setting were left out, so it adds nothing the command without the
+/// setting lacked.
+fn inherited_entry(name: &str, entry: &str) -> bool {
+    entry
+        .strip_prefix('$')
+        .map(|rest| {
+            rest.strip_prefix('{')
+                .and_then(|braced| braced.strip_suffix('}'))
+                .unwrap_or(rest)
+        })
+        .is_some_and(|variable| variable == name)
 }
 
 fn known_path_entry(entry: &str) -> bool {
@@ -112,6 +128,8 @@ mod tests {
             "${HOME}/x/target",
             "$PWD/src",
             "src:$HOME/lib",
+            "src:$PYTHONPATH",
+            "$PWD:${PYTHONPATH}",
         ] {
             assert!(programs("PYTHONPATH", value).is_some(), "{value}");
         }
@@ -121,6 +139,15 @@ mod tests {
     fn rejects_executable_substitutions_and_unknown_variables() {
         for value in ["$(id)", "$OTHER/src", "$HOME/$(id)", "$HOME;touch /tmp/x"] {
             assert!(programs("PYTHONPATH", value).is_none(), "{value}");
+        }
+        // Only a setting's own value is inherited, and only as a whole entry.
+        for (name, value) in [
+            ("PYTHONPATH", "src:$NODE_PATH"),
+            ("PYTHONPATH", "src:$PYTHONPATH/x"),
+            ("PYTHONPATH", "src:${PYTHONPATH"),
+            ("NODE_PATH", "lib:$PYTHONPATH"),
+        ] {
+            assert!(programs(name, value).is_none(), "{name}={value}");
         }
     }
 }

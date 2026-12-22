@@ -21,8 +21,8 @@ use crate::claude_hook_bridge_render::py_strip;
 use crate::pyjson::PyVal;
 use admission::{
     client_key, exec_workdir, expires_at, lane, missing_workdir, payload, payload_reference,
-    reply_event, runtime_event, take_hint, Directories, Rejection, MAX_PAYLOAD_REFERENCE_BYTES,
-    MISSING_WORKDIR_CODE,
+    reply_event, runtime_event, take_hint, uses_hinted_tool_budget, Directories, Rejection,
+    LATE_ANSWER_GRACE, MAX_PAYLOAD_REFERENCE_BYTES, MISSING_WORKDIR_CODE,
 };
 
 #[path = "daemon_edge_hook_admission.rs"]
@@ -50,6 +50,17 @@ use envelopes::{event_kind, fill, ENVELOPES, STARTING_REASON};
 const WORKER_UNAVAILABLE_REASON: &str =
     "HOL Guard could not complete the native hook decision safely.";
 const WORKER_UNAVAILABLE_CODE: &str = "native_hook_worker_unavailable";
+const WORKER_FAILURE: (&str, &str) = (
+    "HOL Guard could not complete local hook review safely.",
+    "daemon_worker_exception",
+);
+
+fn review_refusal(review: &Map<String, Value>) -> Option<(&str, &str)> {
+    if review.get("worker_failed") == Some(&Value::Bool(true)) {
+        return Some(WORKER_FAILURE);
+    }
+    review.get("fail_safe").and_then(refusal)
+}
 /// How far the hook's clock and the worker call's own may disagree. A step
 /// that went unanswered with no more than this left of the deadline and its
 /// grace spent the deadline waiting.
@@ -74,8 +85,6 @@ const REFERENCE_CODE: &str = "invalid_hook_payload_reference";
 /// How long a readiness step may take: it prepares a workspace's policy
 /// under its own setup budget.
 const READINESS_WAIT: Duration = Duration::from_secs(60);
-/// How long past its deadline a hook still waits for a review to finish.
-const LATE_ANSWER_GRACE: Duration = Duration::from_millis(400);
 
 /// What is left of a hook's deadline, plus the grace a late answer still
 /// counts within.
@@ -90,6 +99,14 @@ fn budget_left(expires: f64) -> Duration {
     let deadline = expires + LATE_ANSWER_GRACE.as_secs_f64();
     Duration::from_secs_f64((deadline - hook_scheduler::shared().now()).max(0.0))
 }
+/// The client's time hint less what the request already spent waiting on the
+/// resident's direct lane. A cold or busy resident can hold a hook for the
+/// lane's whole second; without this the daemon's review then started a
+/// fresh deadline and answered after the client had given up.
+fn hint_after(hint: Option<f64>, spent: Duration) -> Option<f64> {
+    hint.map(|seconds| (seconds - spent.as_secs_f64()).max(0.0))
+}
+
 /// How long a refused-directory audit waits for a store another writer
 /// holds, as the Python daemon's one inline attempt did.
 const AUDIT_BUSY_MS: u64 = 250;
@@ -116,6 +133,8 @@ pub(in crate::daemon_edge) fn owns(path: &str) -> bool {
 }
 
 /// The response to the hook, or `None` for a path that is not a hook route.
+/// `spent` is how long the request already waited on the resident's direct
+/// lane; it comes off the client's time hint.
 pub(in crate::daemon_edge) fn respond(
     request: &Request<'_>,
     body: &[u8],
@@ -123,6 +142,7 @@ pub(in crate::daemon_edge) fn respond(
     config: &ReadConfig,
     reads: &NativeReads,
     proof_verified: bool,
+    spent: Duration,
 ) -> Option<Vec<u8>> {
     let (harness, readiness) = route(request.path)?;
     if request.has_header("Transfer-Encoding") {
@@ -187,7 +207,7 @@ pub(in crate::daemon_edge) fn respond(
         hook.readiness(&payload)
     } else {
         let direct_miss = request.single_header("X-Guard-Direct-Miss");
-        (200, hook.runtime(payload, direct_miss), false)
+        (200, hook.runtime(payload, direct_miss, spent), false)
     };
     Some(answer(status, &body, no_store))
 }
@@ -223,11 +243,6 @@ impl Hook<'_> {
             .clone()
             .or_else(|| std::env::var("HOME").ok())
             .unwrap_or_default()
-    }
-
-    /// Runs one library step in the resident process.
-    fn call(&self, name: &str, extra: Value) -> Option<Map<String, Value>> {
-        self.call_within(name, extra, READINESS_WAIT)
     }
 
     /// A library step bounded by the hook's own deadline, plus the grace a
@@ -310,20 +325,32 @@ impl Hook<'_> {
 
     /// `POST /v1/hooks/<harness>`: admits the hook under its deadline and the
     /// scheduler's capacity, and answers the worker's review or a fail-safe.
-    fn runtime(&self, mut payload: Map<String, Value>, direct_miss: Option<&str>) -> Value {
+    fn runtime(
+        &self,
+        mut payload: Map<String, Value>,
+        direct_miss: Option<&str>,
+        spent: Duration,
+    ) -> Value {
         let arrived = std::time::Instant::now();
         let event = runtime_event(&payload);
         let (hint, missing) = take_hint(&mut payload);
+        let hint = hint_after(hint, spent);
         // A hook with no time hint has a client that waits for its answer;
         // one with a hint keeps its own clock from the moment it arrived.
         if missing {
             hook_scheduler::wait_for_warm(WARM_WAIT);
         }
         let scheduler = hook_scheduler::shared();
-        let expires = expires_at(scheduler.now(), hint, missing, event == "UserPromptSubmit");
+        let expires = expires_at(
+            scheduler.now(),
+            hint,
+            missing,
+            event == "UserPromptSubmit",
+            uses_hinted_tool_budget(self.harness),
+        );
         payload.remove("hook_env");
         let remaining = || (expires - scheduler.now()).max(0.0);
-        let runtime_harness = self.param("runtime-harness");
+        let runtime_harness = crate::daemon_edge::runtime_harness_from_query(self.query);
         let reply_harness = runtime_harness
             .as_deref()
             .unwrap_or(self.harness)
@@ -464,17 +491,10 @@ impl Hook<'_> {
         // The policy barrier runs inside the admitted slot: it can hold a
         // library worker for most of the hook's deadline, so a burst must
         // queue for it here, bounded, rather than all at once in the library.
-        let Some(prepared) = self.call_by(
-            "hook.prepare",
-            json!({
-                "workspace": workspace,
-                "remaining_seconds": remaining(),
-            }),
-            expires,
-        ) else {
+        let Some(prepared) = self.prepare_hook(workspace.as_deref(), expires) else {
             return unanswered();
         };
-        if let Some(refused) = prepared.get("fail_safe") {
+        if let Some(refused) = prepared.reply.get("fail_safe") {
             if policy_wait_outlived_deadline(refused, remaining()) {
                 let code = hook_scheduler::DEADLINE_EXHAUSTED;
                 return fail(
@@ -506,10 +526,15 @@ impl Hook<'_> {
             "hook.review",
             json!({
                 "payload": payload,
+                "event_name": event,
+                "worker_route": crate::hook_worker_route::select(&reply_harness, &event, &payload),
+                "runtime_harness": runtime_harness,
                 "workspace": workspace,
                 "home_dir_effective": home_dir,
                 "guard_home_effective": guard_home,
                 "remaining_seconds": remaining(),
+                "workspace_policy_observed": prepared.observed_workspace_policy,
+                "accept_worker_failure": true,
             }),
             expires,
         );
@@ -519,13 +544,13 @@ impl Hook<'_> {
         let Some(review) = review else {
             return unanswered();
         };
+        if let Some((reason, code)) = review_refusal(&review) {
+            return fail(reason, code);
+        }
         if let Some(answer) = review.get("answer").filter(|answer| answer.is_object()) {
             return answer.clone();
         }
-        review
-            .get("fail_safe")
-            .and_then(refusal)
-            .map_or_else(unavailable, |(reason, code)| fail(reason, code))
+        unavailable()
     }
 }
 

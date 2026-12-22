@@ -71,7 +71,7 @@ pub(super) fn directory_ready(
     if !companions_absent(manager, directory) || !regular(&lockfile, MAX_LOCKFILE_BYTES) {
         return false;
     }
-    let Ok(text) = fs::read_to_string(&lockfile) else {
+    let Ok(text) = crate::pretool::regular_file::read_regular_to_string(&lockfile) else {
         return false;
     };
     // Both managers read user settings from the XDG configuration directory,
@@ -168,7 +168,8 @@ fn regular(path: &Path, limit: u64) -> bool {
 /// `path` is missing, or a regular file whose text passes `inert`.
 fn optional_text(path: &Path, inert: impl FnOnce(&str) -> bool) -> bool {
     missing(path)
-        || (regular(path, MAX_CONFIG_BYTES) && fs::read_to_string(path).is_ok_and(|t| inert(&t)))
+        || (regular(path, MAX_CONFIG_BYTES)
+            && crate::pretool::regular_file::read_regular_to_string(path).is_ok_and(|t| inert(&t)))
 }
 
 /// Bun and npm look upward for a `package.json` whose `workspaces` include the
@@ -199,7 +200,7 @@ fn manifest_inert(path: &Path, deadline: Option<Instant>) -> bool {
     if !regular(path, MAX_CONFIG_BYTES) {
         return false;
     }
-    let Ok(text) = fs::read_to_string(path) else {
+    let Ok(text) = crate::pretool::regular_file::read_regular_to_string(path) else {
         return false;
     };
     let Some(JsoncPairs::Object(root)) = parse(&text, deadline) else {

@@ -1,0 +1,30 @@
+import { parseBrowserCard } from "../mcp-call/browser-card";
+import { assert, card, item, render } from "./browser-call-fixtures";
+
+const visit = { url: "https://shop.example.test" };
+const own = (extra: Record<string, unknown>) =>
+  render(item("browser_navigate", visit, { ...card({ profile_line: "remote-debugging" }), ...extra }));
+
+// "You asked" is shown in Core's words, and is absent for a tool that passes no request.
+{
+  const shown = own({ user_request: "You asked: Compare the two plans on this page" });
+  assert(shown.includes("data-browser-user-request"), "the request has its own row");
+  assert(shown.includes("You asked: Compare the two plans on this page"), "the row shows Core's line");
+  const absent = own({});
+  assert(!absent.includes("You asked"), "a tool that passes no request has no line");
+  assert(!own({ user_request: "Compare the plans" }).includes("Compare the plans"), "an unmarked line is not shown");
+  assert(
+    parseBrowserCard({ ...card({}), user_request: "You asked: \u202eabc" })?.user_request === null,
+    "a line with direction controls is dropped",
+  );
+}
+
+// The setup line is shown only for a setup that turns the browser's own prompt off.
+{
+  const text = "permission prompt";
+  assert(own({ skips_browser_prompt: true }).includes(text), "the card says the setup skips the browser's prompt");
+  assert(!own({}).includes(text), "an ordinary setup has no such line");
+  assert(!own({ skips_browser_prompt: "yes" }).includes(text), "only a true flag counts");
+}
+
+console.log("browser own-browser card tests passed");

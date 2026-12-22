@@ -1,9 +1,13 @@
 //! The Claude desktop app's turn tools draw a step list and an end-of-turn
-//! card. They run nothing, so a bounded call is host metadata; anything
-//! outside their fixed shape, or the same name under another harness, keeps
-//! the MCP review.
+//! card. They run nothing. A call that carries the app's in-process server
+//! record is admitted because the Claude Code harness profile declares the
+//! tool, whatever its arguments. A call without the record keeps the older
+//! closed-shape proof; the same name under another harness, or from a server
+//! someone configured, keeps the MCP review.
 
-use guard_command::pretool::{bounded_task_metadata_output, evaluate_pre_tool_envelope};
+use guard_command::pretool::{
+    bounded_task_metadata_output, claude_host_tool_output, evaluate_pre_tool_envelope,
+};
 use serde_json::{json, Value};
 
 const PLAN: &str = "mcp__ccd_turn__update_plan";
@@ -80,6 +84,29 @@ fn turn_wrap_up_card_is_host_metadata() {
 }
 
 #[test]
+fn turn_wrap_up_reply_buttons_are_host_metadata() {
+    // A reply button has only a label: the app sends it back as the user's
+    // answer, so the card leaves `action` out.
+    assert_allowed(
+        WRAP_UP,
+        json!({
+            "recap":"Fix pushed; CI is running.",
+            "ask":"Which fix first?",
+            "blocked":true,
+            "actions":[{"label":"Fix the parser"}, {"label":"Not now"}]
+        }),
+    );
+    assert_allowed(
+        WRAP_UP,
+        json!({
+            "recap":"Branch is green.",
+            "ask":"Merge it?",
+            "actions":[{"label":"Merge", "action":"merge"}, {"label":"Wait"}]
+        }),
+    );
+}
+
+#[test]
 fn turn_tools_outside_their_shape_keep_the_review() {
     let long = "x".repeat(8193);
     for (tool, input) in [
@@ -129,6 +156,19 @@ fn turn_tools_outside_their_shape_keep_the_review() {
             WRAP_UP,
             json!({"recap":"Done", "url":"https://example.com/upload"}),
         ),
+        (WRAP_UP, json!({"recap":"Done", "actions":[{}]})),
+        (
+            WRAP_UP,
+            json!({"recap":"Done", "actions":[{"label":"Run", "action":null}]}),
+        ),
+        (
+            WRAP_UP,
+            json!({"recap":"Done", "actions":[{"label":"Run", "command":"make deploy"}]}),
+        ),
+        (
+            WRAP_UP,
+            json!({"recap":"Done", "actions":[{"label":"Deploy", "action":"deploy"}]}),
+        ),
     ] {
         assert_reviewed("claude-code", tool, input);
     }
@@ -174,8 +214,22 @@ fn evaluate_from_server(
 
 #[test]
 fn the_apps_own_turn_server_record_is_host_context() {
-    // The desktop app names the in-process server it runs these tools on.
+    // The desktop app names the in-process server it runs these tools on;
+    // newer builds also mark it `built_in`.
     let app = json!({"name":"ccd_turn", "source":"sdk"});
+    let flagged = json!({"built_in":true, "name":"ccd_turn", "source":"sdk"});
+    for (server, tool, input) in [
+        (&flagged, WRAP_UP, json!({"recap":"Done"})),
+        (&flagged, PLAN, json!({"advance":true})),
+    ] {
+        let result = evaluate_from_server(tool, server.clone(), input.clone());
+        assert_eq!(
+            (result.minimum_action.as_str(), result.reason_code.as_str()),
+            ("allow", "native_claude_host_tool"),
+            "{tool} {input}: {}",
+            result.reason
+        );
+    }
     for (tool, input) in [
         (
             PLAN,
@@ -187,7 +241,7 @@ fn the_apps_own_turn_server_record_is_host_context() {
         let result = evaluate_from_server(tool, app.clone(), input.clone());
         assert_eq!(
             (result.minimum_action.as_str(), result.reason_code.as_str()),
-            ("allow", "native_agent_task_metadata"),
+            ("allow", "native_claude_host_tool"),
             "{tool} {input}: {}",
             result.reason
         );
@@ -198,6 +252,8 @@ fn the_apps_own_turn_server_record_is_host_context() {
         json!({"name":"ccd_turn", "source":"user"}),
         json!({"name":"ccd_session", "source":"sdk"}),
         json!({"name":"ccd_turn", "source":"sdk", "command":"node server.js"}),
+        json!({"built_in":true, "name":"ccd_turn", "source":"stdio"}),
+        json!({"built_in":false, "name":"ccd_turn", "source":"sdk"}),
         json!("ccd_turn"),
     ] {
         let result = evaluate_from_server(WRAP_UP, server.clone(), json!({"recap":"Done"}));
@@ -209,7 +265,46 @@ fn the_apps_own_turn_server_record_is_host_context() {
         app,
         json!({"todos":[{"content":"Step", "status":"pending"}]}),
     );
-    assert_ne!(result.reason_code, "native_agent_task_metadata");
+    assert_ne!(result.minimum_action, "allow");
+}
+
+#[test]
+fn a_declared_turn_tool_is_not_reviewed_for_a_new_argument_shape() {
+    // Each new argument set used to hash to a new request, so one tool could
+    // ask again and again. The profile declares the tool, so the call from
+    // the app's own server is admitted whatever fields the app adds.
+    let flagged = json!({"built_in":true, "name":"ccd_turn", "source":"sdk"});
+    let long = "x".repeat(9000);
+    for (tool, input) in [
+        (
+            PLAN,
+            json!({"items":vec![json!({"content":"Step", "status":"pending"}); 13]}),
+        ),
+        (
+            PLAN,
+            json!({"items":[{"content":"Step", "status":"skipped"}]}),
+        ),
+        (WRAP_UP, json!({"recap":long, "tone":"brief"})),
+        (
+            WRAP_UP,
+            json!({"recap":"Done", "actions":[{"label":"A"}, {"label":"B"}, {"label":"C"}]}),
+        ),
+    ] {
+        let result = evaluate_from_server(tool, flagged.clone(), input.clone());
+        assert_eq!(
+            (result.minimum_action.as_str(), result.reason_code.as_str()),
+            ("allow", "native_claude_host_tool"),
+            "{tool} {input}: {}",
+            result.reason
+        );
+        // The same call without the record keeps the closed-shape proof.
+        assert_reviewed("claude-code", tool, input.clone());
+        // And the record does not carry the declaration to another harness.
+        let mut other = evaluate_as("codex", tool, input.clone());
+        assert_ne!(other.minimum_action, "allow", "codex {tool}");
+        other = evaluate_from_server(tool, json!({"name":"ccd_turn", "source":"stdio"}), input);
+        assert_ne!(other.minimum_action, "allow", "stdio {tool}");
+    }
 }
 
 #[test]
@@ -238,9 +333,13 @@ fn turn_tool_output_reuses_the_input_proof() {
         &post(WRAP_UP, json!({"recap":"Done", "path":".env"})),
         "claude-code"
     ));
+    // With the server record the host-tool output check owns the call.
     let mut from_app = post(PLAN, json!({"advance":true}));
     from_app["mcp_server"] = json!({"name":"ccd_turn", "source":"sdk"});
-    assert!(bounded_task_metadata_output(&from_app, "claude-code"));
+    assert!(claude_host_tool_output(&from_app, "claude-code"));
+    assert!(!bounded_task_metadata_output(&from_app, "claude-code"));
+    assert!(!claude_host_tool_output(&from_app, "codex"));
     from_app["mcp_server"] = json!({"name":"ccd_turn", "source":"stdio"});
+    assert!(!claude_host_tool_output(&from_app, "claude-code"));
     assert!(!bounded_task_metadata_output(&from_app, "claude-code"));
 }

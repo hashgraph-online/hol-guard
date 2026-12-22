@@ -96,10 +96,18 @@ fn run_one(
     if fresh {
         return Ok("provider_answer_fresh");
     }
-    let facts = BTreeMap::from([(
+    let mut facts = BTreeMap::from([(
         ProviderShareableFactV1::TargetOrigin,
         Value::String(queued.origin.clone()),
     )]);
+    // A script-set request (BP-T086) sends the set its subject was taken over. The lookup still
+    // sends only the facts the manifest declares, and `page.script_hashes` only when opted in.
+    if !queued.script_hashes.is_empty() {
+        facts.insert(
+            ProviderShareableFactV1::PageScriptHashes,
+            Value::from(queued.script_hashes.clone()),
+        );
+    }
     let job = LookupJob {
         manifest: provider,
         manifest_digest: &provider.manifest_digest,

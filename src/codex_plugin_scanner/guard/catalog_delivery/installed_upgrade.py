@@ -11,7 +11,7 @@ from typing import cast
 from ..runtime.extension_control_authority import AuthorityPhase, layers_to_json
 from ..runtime.extension_control_proof import ExtensionControlMutation
 from ..runtime.generated_command_catalog import GeneratedCommandCatalog
-from . import activation_store, active_security, lifecycle
+from . import activation_store, active_security, lifecycle, lifecycle_store
 from .cache_io import Lease
 
 # Who hears the migration's own steps. Only the daemon's worker host sets it,
@@ -41,6 +41,61 @@ def report_migration_step(step: str) -> None:
         report(step)
 
 
+# The release refusals the protected floor answers with, as `plan` tolerates them.
+FLOOR_REFUSALS = (
+    "pack_lifecycle_epoch_rollback",
+    "pack_lifecycle_version_rollback",
+    "pack_lifecycle_version_reused",
+)
+
+
+def release_replaces_active(store, previous, installed) -> bool:
+    """Whether ``installed`` should replace the packs ``previous`` activated.
+
+    Another compiler engine always does. On the same engine, packs prepared
+    from the floor's last installed release still carry that release's
+    extension data, so a release that changed only the data must replace them
+    too. Packs prepared from a remote publication stay, as does a release the
+    protected floor refuses: an older or reused version would only fail every
+    startup. A runtime that cannot answer raises, so startup retries.
+    """
+    if previous.engine != installed.engine:
+        return True
+    record = previous.record()
+    if record.get("authority_profile", "remote") == "remote" or previous.source_sha == installed.source_sha:
+        return False
+    from ..native_command_control_authority_store import _key
+
+    captured, floor = lifecycle_store.inspect(store)
+    released = floor.get("installed")
+    # A committed subset keeps the root it was cut from, so the root, not the
+    # profile, shows whether the packs came from that installed release or
+    # from a remote publication of the same source.
+    if (
+        not isinstance(released, dict)
+        or released.get("source") != previous.source_sha
+        or released.get("root") != record.get("root_digest")
+    ):
+        return False
+    try:
+        lifecycle.invoke(
+            "transition",
+            key=_key(store).hex(),
+            floor=captured,
+            candidate=lifecycle.installed_identity(installed),
+            ancestry=None,
+        )
+    except ValueError as error:
+        # Only a floor refusal is an answer. The runtime reports one as its code
+        # on stderr with a failing exit, which reaches here as an unavailable
+        # runtime. A timeout, crash or unreadable release is not an answer, so
+        # startup reports it and retries.
+        if any(code in str(error) for code in FLOOR_REFUSALS):
+            return False
+        raise
+    return True
+
+
 @lifecycle.one_runtime
 def migrate_active(store, installed):
     with store._extension_control_authority_lock(shared=True):
@@ -50,7 +105,9 @@ def migrate_active(store, installed):
         key = store._authority_key(required=True)
         anchor = store._read_anchor(key=key)
         current = (
-            previous.engine == installed.engine and anchor is not None and anchor.phase is AuthorityPhase.COMMITTED
+            anchor is not None
+            and anchor.phase is AuthorityPhase.COMMITTED
+            and not release_replaces_active(store, previous, installed)
         )
     if current:
         report_migration_step("authority_current")
@@ -79,7 +136,7 @@ def migrate_active(store, installed):
     previous = activation_store.read(store)
     if previous is None:
         raise ValueError("installed command pack activation missing after recovery")
-    if previous.engine == installed.engine:
+    if not release_replaces_active(store, previous, installed):
         active_security.reconcile(store)
         report_migration_step("pack_security_reconciled")
         return
@@ -98,8 +155,15 @@ def migrate_active(store, installed):
     )
     from ..extension_controls.extension_control_prepared import prepare_candidate
 
+    # The resident refuses an upgrade that drops an active pack, so carry the
+    # active selection forward instead of rebuilding it from the new defaults.
     candidate = prepare_candidate(
-        store, registry, mutation, effective.layers, managed_revision=effective.managed_revision
+        store,
+        registry,
+        mutation,
+        effective.layers,
+        managed_revision=effective.managed_revision,
+        keep=previous.selected,
     )
     if candidate is None:
         raise ValueError("installed command pack upgrade candidate missing")

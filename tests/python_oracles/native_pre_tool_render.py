@@ -1,0 +1,11 @@
+"""Exercise the Rust verdict-rendering protocol directly in contract tests."""
+
+from collections.abc import Mapping
+
+from codex_plugin_scanner.guard.native_hook_render import _render
+
+
+def render_pre_tool(harness: str, verdict: Mapping[str, object]) -> dict[str, object]:
+    response = _render({"kind": "pre_tool", "harness": harness, "verdict": dict(verdict)}, None, None)
+    assert response is not None, "Rust did not render the PreToolUse verdict"
+    return response

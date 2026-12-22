@@ -50,9 +50,9 @@ The normal contribution contains
 
 ```text
 contributions/secret-providers/provider.<slug>.json
-contracts/extensions/trust/provider.<slug>.v1.json      generated
-tests/fixtures/secret-provider-<slug>.v1.json
-docs/guard/secret-providers/<slug>.md
+contracts/secret-providers/provider.<slug>.trust.v1.json      generated
+tests/fixtures/secret-providers/provider.<slug>.v1.json
+docs/guard/secret-providers/provider.<slug>.md
 ```
 
 Typed adapter code belongs in the reviewed Rust crate selected by the implementation owner. Do not place
@@ -149,10 +149,22 @@ Run the generated contribution flow rather than hand-editing generated artifacts
 
 ```text
 hol-guard --version
-hol-guard extensions generate --secret-provider
-hol-guard extensions validate --secret-provider
+hol-guard extensions generate --secret-provider --from secret-provider \
+  --slug example --publisher example-org --publisher-name "Example Org" \
+  --name "Example Secrets" --output contributions/secret-providers/provider.example.json
+hol-guard extensions validate --secret-provider contributions/secret-providers/provider.example.json
 hol-guard command explain '<synthetic-sensitive-case>'
 ```
+
+Pass `--artifact-dir <folder>` as the sole output option when preparing a complete contribution root.
+The generator writes the manifest, trust binding, synthetic provider fixture, documentation skeleton and
+conformance-test template under the same folder. Output paths must stay within that folder.
+Every generated artifact uses synthetic identifiers and remains disabled by default.
+
+The manifest-only form writes a synthetic, default-off manifest with HTTPS-only transport, bounded requests and
+responses, closed capabilities, environment and stdin delivery, and a value-free privacy declaration. Replace
+the synthetic endpoint and response pointers with the provider's reviewed public contract, then run
+`hol-guard integrations secret-conformance <manifest>` before submitting the adapter and fixtures.
 
 Use the repository's pinned Rust and Python commands for focused tests. Add the exact crate and test path to
 the pull request. Run `git diff --check`, schema checks, generated projection checks, fixture replay and

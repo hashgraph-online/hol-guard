@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from .discovery_native import check_request, native_discover
 from .errors import BuilderError
 from .io import parse_json, read_bytes, sha256
-from .models import Discovery, Metadata, load_discovery, make_discovery, validate_metadata
+from .models import Discovery, Metadata, load_discovery, make_discovery
 from .source_cli import cli_surface, help_surface
 from .source_click import click_surface
 from .source_mcp import mcp_surface
@@ -20,15 +21,23 @@ def discover(
     *,
     topic_separator: str | None = None,
 ) -> Discovery:
+    answer = native_discover(adapter, source, metadata, topic_separator=topic_separator)
+    if answer is not None:
+        return answer
+    return _discover_python(adapter, source, metadata, topic_separator=topic_separator)
+
+
+def _discover_python(
+    adapter: str,
+    source: Path,
+    metadata: Metadata | None = None,
+    *,
+    topic_separator: str | None = None,
+) -> Discovery:
+    check_request(adapter, metadata, topic_separator)
     if adapter == "snapshot":
-        if metadata is not None or topic_separator is not None:
-            raise BuilderError("snapshot_override", "Snapshot replay does not accept identity or adapter overrides.")
         return load_discovery(parse_json(read_bytes(source)))
-    if metadata is None:
-        raise BuilderError("missing_metadata", "Source discovery requires explicit publisher and target metadata.")
-    validate_metadata(metadata)
-    if topic_separator is not None and adapter != "oclif":
-        raise BuilderError("adapter_option", "A topic separator applies only to oclif manifest input.")
+    assert metadata is not None
     content = read_bytes(source)
     if adapter == "help":
         operations, limitations = help_surface(content)

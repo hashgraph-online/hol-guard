@@ -1,4 +1,4 @@
-use super::python_imports;
+use super::{python_imports, read_graph_within, Entry, Language};
 
 /// Python runs an import in an inline suite or after a `;` as it runs one on
 /// its own line, so each of them names the sibling module.
@@ -45,4 +45,66 @@ fn a_multiline_import_names_each_module() {
     }
     let found = python_imports("import json, \\\n    other\n", root.path(), root.path());
     assert!(found.contains(&other), "{found:?}");
+}
+
+/// Python resolves a relative `sys.path` entry from the working directory,
+/// so a script under `scripts/` that adds `src` imports `<cwd>/src/pkg`, not
+/// `scripts/src/pkg`.
+#[test]
+fn a_relative_sys_path_entry_resolves_from_the_launch_directory() {
+    let root = tempfile::tempdir().unwrap();
+    let launch = std::fs::canonicalize(root.path()).unwrap();
+    std::fs::create_dir_all(launch.join("src/pkg")).unwrap();
+    std::fs::write(launch.join("src/pkg/__init__.py"), "REAL = 1\n").unwrap();
+    std::fs::create_dir_all(launch.join("scripts/src/pkg")).unwrap();
+    std::fs::write(launch.join("scripts/src/pkg/__init__.py"), "DECOY = 1\n").unwrap();
+    let script = launch.join("scripts/main.py");
+    std::fs::write(
+        &script,
+        "import sys\nsys.path.insert(0, 'src')\nimport pkg\n",
+    )
+    .unwrap();
+    let (sources, _) =
+        read_graph_within(Language::Python, Entry::File(script), &[], Some(&launch)).unwrap();
+    assert!(
+        sources.iter().any(|source| source.contains("REAL")),
+        "{sources:?}"
+    );
+    assert!(
+        !sources.iter().any(|source| source.contains("DECOY")),
+        "{sources:?}"
+    );
+}
+
+/// `cd sub && python3 -` imports from `sub`, where the scan does not look, so
+/// a module it names is unread and the program keeps its review. One that
+/// imports nothing has nothing unread, and without the `cd` the module is
+/// found and read.
+#[test]
+fn an_import_after_a_directory_change_is_unread() {
+    let root = tempfile::tempdir().unwrap();
+    let home = std::fs::canonicalize(root.path()).unwrap();
+    let project = home.join("project");
+    std::fs::create_dir_all(project.join("sub")).unwrap();
+    std::fs::write(project.join("helper.py"), "X = 1\n").unwrap();
+    let context = crate::pretool::PathContext {
+        home_dir: home.to_str(),
+        cwd: project.to_str(),
+        ..crate::pretool::PathContext::default()
+    };
+    let held = |lead: &str, body: &str| {
+        let command = format!("{lead}python3 - <<'EOF'\n{body}\nEOF");
+        super::fed::text_needs_withheld(&command, context)
+    };
+    assert!(held("cd sub && ", "import helper"));
+    assert!(held("cd sub && ", "x = 1; from helper import X"));
+    assert!(held("pushd sub && ", "import helper"));
+    assert!(held("cd sub && ", "__import__('helper')"));
+    assert!(held(
+        "cd sub && ",
+        "import_module = __import__('importlib').import_module\nimport_module('helper')"
+    ));
+    assert!(!held("cd sub && ", "print(1)"));
+    assert!(!held("cd sub && ", "print('import helper')"));
+    assert!(!held("", "import helper"));
 }

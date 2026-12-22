@@ -284,10 +284,12 @@ fn executable_hash_inner(
 ) -> (Option<String>, &'static str, Option<String>, &'static str) {
     // Python: os.open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW). Rust File::open
     // would follow a symlink hop; O_NOFOLLOW makes the final-component symlink
-    // fail with "open_failed" exactly like the source.
+    // fail with "open_failed" exactly like the source. O_NONBLOCK keeps a
+    // named pipe swapped in after the stat from holding the review; the
+    // regular-file check below then rejects it.
     let file = match std::fs::OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW)
+        .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)
     {
         Ok(f) => f,

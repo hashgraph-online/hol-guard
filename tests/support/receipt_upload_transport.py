@@ -22,6 +22,8 @@ import urllib.error
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
+from tests.support.native_cloud_read_shims import list_receipts_for_command_detail_backfill
+
 _LOGGER = logging.getLogger(__name__)
 
 RECEIPT_SYNC_BATCH_SIZE = 50
@@ -121,7 +123,8 @@ def receipt_sync_rows_with_command_detail_backfill(
     before_rowid = _backfill_before_rowid(marker, redaction_level=redaction_level)
     if isinstance(marker, dict) and marker.get("level") == redaction_level and marker.get("complete") is True:
         return receipts, None
-    backfill_rows = store.list_receipts_for_command_detail_backfill(
+    backfill_rows = list_receipts_for_command_detail_backfill(
+        store,
         limit=RECEIPT_COMMAND_DETAIL_BACKFILL_LIMIT,
         days=RECEIPT_COMMAND_DETAIL_BACKFILL_DAYS,
         before_rowid=before_rowid,

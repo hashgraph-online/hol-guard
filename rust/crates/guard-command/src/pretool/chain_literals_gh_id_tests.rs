@@ -42,8 +42,10 @@ fn an_id_lookup_fills_the_first_operand_of_a_gh_verb() {
 #[test]
 fn an_id_lookup_anywhere_else_stays_opaque() {
     for command in [
-        // An option value, not the verb's first operand.
-        "gh run view --job $(gh run list --json databaseId --jq '.[0].databaseId')",
+        // An option value of a command that does not read, or inside quotes.
+        "gh run rerun --job $(gh run list --json databaseId --jq '.[0].databaseId')",
+        "gh run view \"x --job $(gh run list --json databaseId --jq '.[0].databaseId')\"",
+        "gh run view --web $(gh run list --json databaseId --jq '.[0].databaseId')",
         // An option where the verb stands takes a value, not the id.
         "gh run --repo $(gh run list --json databaseId --jq '.[0].databaseId') view",
         "gh pr -R $(gh pr list --json number --jq '.[0].number') view",
@@ -79,12 +81,8 @@ fn only_a_lookup_that_prints_one_id_takes_the_stand_in() {
     for body in [
         // A field that is not the item's numeric id, or two of them.
         "gh run list --json name --jq '.[0].name'",
-        "gh run list --json databaseId,name --jq '.[0].databaseId'",
         "gh pr list --json number --jq '.[0].title'",
-        "gh pr list --json databaseId --jq '.[0].databaseId'",
-        "gh run list --json number --jq '.[0].number'",
         // An expression that keeps more than one field of one item.
-        "gh run list --json databaseId --jq '.[].databaseId'",
         "gh run list --json databaseId --jq '.[0]'",
         "gh run list --json databaseId --jq '.[0].databaseId, .[1].databaseId'",
         "gh run list --json databaseId --jq '.[x].databaseId'",
@@ -95,23 +93,74 @@ fn only_a_lookup_that_prints_one_id_takes_the_stand_in() {
         "gh run list --json databaseId",
         "gh run list --json databaseId --json databaseId --jq '.[0].databaseId'",
         "gh run list --json databaseId --jq '.[0].databaseId' -q '.[0].databaseId'",
-        "gh run list --json databaseId --jq='.[0].databaseId'",
         // Another output form or an option this lookup does not read.
         "gh run list --json databaseId --jq '.[0].databaseId' --template x",
         "gh pr list --web --json number --jq '.[0].number'",
         "gh pr list -w --json number --jq '.[0].number'",
-        "gh pr list --search is:open --json number --jq '.[0].number'",
         // A filter value that expands, quotes or reads as an option.
         "gh run list -b $BRANCH --json databaseId --jq '.[0].databaseId'",
-        "gh run list -b 'main' --json databaseId --jq '.[0].databaseId'",
         "gh run list -b --json --json databaseId --jq '.[0].databaseId'",
         "gh run list -b ma* --json databaseId --jq '.[0].databaseId'",
         "gh run list -b",
         // Not a list lookup.
-        "gh run view --json databaseId --jq '.[0].databaseId'",
-        "gh api repos/example-org/widgets/actions/runs --jq '.[0].databaseId'",
+        "gh api repos/example-org/widgets/contents/ids.json --jq '.[0].databaseId'",
         "gh release list --json number --jq '.[0].number'",
     ] {
         assert_eq!(stand_in(body), None, "{body}");
+    }
+}
+
+#[test]
+fn a_job_or_a_commit_of_a_run_read_takes_an_id() {
+    let lookup = "$(gh api repos/example-org/widgets/pulls/5 --jq .head.sha)";
+    for command in [
+        "gh run view --job {v} --log | tail -20",
+        "gh run view --repo example-org/widgets --job \"{v}\" --log-failed",
+        "gh run list --commit {v} --limit 5",
+        "gh run list --repo example-org/widgets -c \"{v}\"",
+    ] {
+        assert_eq!(
+            projected(&command.replace("{v}", lookup)),
+            Some(command.replace("{v}", ID_VALUE)),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_loop_hands_each_id_to_gh() {
+    let lookup = "$(gh run list --limit 3 --json databaseId --jq '.[].databaseId')";
+    for command in [
+        "for id in {v}; do gh run view $id --json conclusion; done",
+        "for id in {v}; do echo \"== $id\"; gh api repos/example-org/widgets/actions/runs/${id}/jobs | head -5; done",
+        "for id in {v}\ndo\n  printf '%s\\n' \"$id\"\n  gh run view \"$id\" > /tmp/run.txt\ndone",
+    ] {
+        assert_eq!(
+            projected(&command.replace("{v}", lookup)),
+            Some(command.replace("{v}", ID_VALUE)),
+            "{command}"
+        );
+    }
+    for command in [
+        // A path or a script named by the id is not the one the stand-in names.
+        "for id in {v}; do cat $id; done",
+        "for id in {v}; do gh run view $id; bash \"$id\"; done",
+        "for id in {v}; do gh run view $id | xargs -I{} rm $id; done",
+        "for id in {v}; do gh run view 5 > $id; done",
+        "for id in {v}; do gh run view 5 >\"out/$id\"; done",
+        "for id in {v}; do eval \"gh run view $id\"; done",
+        "for id in {v}; do X=$id gh run view 5; done",
+        "for id in {v}; do echo $(cat $id); done",
+        "for id in {v}; do gh run view 5 # '\ncat $id\n# '\ndone",
+        "for id in {v}; do gh run view 5; done; rm -f \"$id\"",
+        // Quoted, every id is one word.
+        "for id in \"{v}\"; do gh run view $id; done",
+        "for id in 5 {v}; do gh run view $id; done",
+    ] {
+        assert_eq!(
+            projected(&command.replace("{v}", lookup)),
+            None,
+            "{command}"
+        );
     }
 }

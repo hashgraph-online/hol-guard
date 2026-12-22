@@ -19,6 +19,7 @@ winapi = { workspace = true, features = [
     "fileapi",
     "handleapi",
     "ioapiset",
+    "jobapi",
     "jobapi2",
     "knownfolders",
     "namedpipeapi",
@@ -38,6 +39,7 @@ winapi = { workspace = true, features = [
     "wincrypt",
     "winnt",
     "winreg",
+    "wow64apiset",
 ] }
 windows-permissions.workspace = true
 getrandom.workspace = true

@@ -11,7 +11,7 @@
 
 use guard_contracts::{
     BrowserActionV2, BrowserCdpCommandV1, BrowserDriverKindV1, BrowserDriverV2, BrowserElementV1,
-    BrowserInputKindV1, BrowserInputV1, BrowserIntentV1, BrowserProfileModeV1,
+    BrowserInputKindV1, BrowserInputV1, BrowserIntentV1, BrowserProfileModeV1, BrowserSecretKindV1,
     BrowserSensitiveSurfaceV1, BrowserSessionV2, BrowserVerbV1, BROWSER_ACTION_OPERATION_MAX_BYTES,
     BROWSER_ACTION_V2_VERSION,
 };
@@ -21,6 +21,7 @@ use crate::browser_action_target::{
     browser_target, digest, element_preview, empty_target, input_preview_class,
     name_looks_like_password, name_looks_like_payment, url_runs_script,
 };
+use crate::browser_cdp_methods::cdp_method_verb;
 use crate::browser_driver_compile::{
     browser_verb_intent, CompiledBrowserOperationV1, CompiledBrowserToolV1,
 };
@@ -114,15 +115,25 @@ pub fn project_browser_action(
                 None,
             )
         }
-        CompiledBrowserToolV1::CdpPassthrough { method, .. } => (
+        CompiledBrowserToolV1::CdpPassthrough { method, params } => (
             matched.tool_name.to_owned(),
             None,
-            Some(cdp_command(first_string(arguments, method))),
+            Some(cdp_command(
+                first_string(arguments, method),
+                cdp_params(arguments, params),
+            )),
         ),
     };
-    let (verb, intent) = match compiled {
-        Some(operation) => (operation.verb, operation.intent),
-        None => (
+    let (verb, intent) = match (compiled, &cdp) {
+        (Some(operation), _) => crate::browser_new_tab::verb_with_arguments(
+            operation.verb,
+            operation.intent,
+            matched.tool_name,
+            arguments.get("action"),
+            first_string(arguments, &operation.pointers.url),
+        ),
+        (None, Some(cdp)) => (cdp.verb, browser_verb_intent(cdp.verb)),
+        (None, None) => (
             BrowserVerbV1::Other,
             browser_verb_intent(BrowserVerbV1::Other),
         ),
@@ -134,11 +145,14 @@ pub fn project_browser_action(
         }
     };
     verb_surfaces(verb).iter().copied().for_each(&mut flag);
-    if cdp.is_some() {
+    if cdp.as_ref().is_some_and(CdpCall::keeps_cdp_flag) {
         flag(BrowserSensitiveSurfaceV1::Cdp);
     }
 
-    let url = compiled.and_then(|operation| first_string(arguments, &operation.pointers.url));
+    let url = match &cdp {
+        Some(cdp) => cdp.url,
+        None => compiled.and_then(|operation| first_string(arguments, &operation.pointers.url)),
+    };
     let target = url.map_or_else(empty_target, |url| {
         browser_target(url, context.guard_origins)
     });
@@ -162,6 +176,33 @@ pub fn project_browser_action(
         .copied()
         .for_each(&mut flag);
 
+    // BPN-T042: a relayed protocol call names no element, so only a driver tool takes a step.
+    let step_kind = cdp.is_none().then(|| {
+        crate::browser_step_kind::browser_step_kind(
+            intent,
+            &operation,
+            |key| arguments.get(key),
+            url,
+        )
+    });
+    let secret_kind = match &cdp {
+        Some(cdp) => crate::browser_secret_kind::protocol_secret_kind(
+            &format!("{}.{}", cdp.command.domain, cdp.command.method),
+            cdp.url,
+        ),
+        None => crate::browser_secret_kind::browser_secret_kind(
+            intent,
+            &operation,
+            |key| arguments.get(key),
+            url,
+        ),
+    };
+    if matches!(
+        secret_kind,
+        Some(BrowserSecretKindV1::Password | BrowserSecretKindV1::OneTimeCode)
+    ) {
+        flag(BrowserSensitiveSurfaceV1::PasswordField);
+    }
     let intent = if surfaces.is_empty() {
         intent
     } else {
@@ -181,9 +222,14 @@ pub fn project_browser_action(
         session: BrowserSessionV2 {
             harness: context.harness.to_owned(),
             session_ref_digest: context.session_ref_digest.map(str::to_owned),
-            profile_mode: context
-                .profile_mode
-                .unwrap_or(matched.driver.profile_mode_default),
+            profile_mode: matched.driver.launched_profile(
+                context
+                    .profile_mode
+                    .unwrap_or(BrowserProfileModeV1::Unknown),
+            ),
+            place: None,
+            read_sites: Vec::new(),
+            act_sites: Vec::new(),
         },
         intent,
         operation,
@@ -192,7 +238,7 @@ pub fn project_browser_action(
         element,
         input,
         sensitive_surface_flags: surfaces,
-        cdp,
+        cdp: cdp.map(|cdp| cdp.command),
         volatile_fields_dropped: matched
             .driver
             .volatile_fields
@@ -200,6 +246,8 @@ pub fn project_browser_action(
             .filter(|field| arguments.contains_key(field.as_str()))
             .cloned()
             .collect(),
+        step_kind: step_kind.flatten(),
+        secret_kind,
     }))
 }
 
@@ -258,14 +306,77 @@ fn first_string<'a>(arguments: &'a Map<String, Value>, pointers: &[String]) -> O
         .find_map(|pointer| arguments.get(pointer).and_then(Value::as_str))
 }
 
-fn cdp_command(method: Option<&str>) -> BrowserCdpCommandV1 {
+/// One forwarded protocol command, resolved through the CDP verb table (`browser_cdp_methods.rs`).
+struct CdpCall<'a> {
+    command: BrowserCdpCommandV1,
+    verb: BrowserVerbV1,
+    /// The destination of a navigation command, read from its `url` parameter.
+    url: Option<&'a str>,
+}
+
+impl CdpCall<'_> {
+    /// A routine verb drops the protocol flag. A navigation without a readable destination, an
+    /// unclassified method and every privileged verb keep it.
+    fn keeps_cdp_flag(&self) -> bool {
+        if !self.command.classified {
+            return true;
+        }
+        match browser_verb_intent(self.verb) {
+            BrowserIntentV1::Privileged => true,
+            BrowserIntentV1::Navigation => self.url.is_none(),
+            _ => false,
+        }
+    }
+}
+
+fn cdp_params<'a>(
+    arguments: &'a Map<String, Value>,
+    pointers: &[String],
+) -> Option<&'a Map<String, Value>> {
+    pointers
+        .iter()
+        .find_map(|pointer| arguments.get(pointer).and_then(Value::as_object))
+}
+
+/// Whether a `Page.navigate` to a named address carries the HTTP method of a submitted form. No
+/// driver sends one: the protocol has no such parameter. Guard's page gate adds it to the load it
+/// asks about.
+pub(crate) fn sends_form(method: &str, params: Option<&Map<String, Value>>) -> bool {
+    method == "Page.navigate"
+        && params.is_some_and(|params| {
+            params.get("url").is_some_and(Value::is_string)
+                && params
+                    .get("method")
+                    .is_some_and(|http| http.as_str() != Some("GET"))
+        })
+}
+
+fn cdp_command<'a>(method: Option<&str>, params: Option<&'a Map<String, Value>>) -> CdpCall<'a> {
     let method = method.unwrap_or("");
     let (domain, name) = method.split_once('.').unwrap_or(("", method));
     let bounded = |text: &str| text.chars().take(64).collect::<String>();
-    BrowserCdpCommandV1 {
-        domain: bounded(domain),
-        method: bounded(name),
-        classified: false,
+    let resolved = cdp_method_verb(method);
+    // Only these commands take a destination. `Page.reload` and
+    // `Page.navigateToHistoryEntry` take none, so a `url` field on them names no page the browser
+    // loads, and they stay privileged.
+    let url = match method {
+        "Page.navigate" | "Target.createTarget" => params
+            .and_then(|params| params.get("url"))
+            .and_then(Value::as_str),
+        _ => None,
+    };
+    CdpCall {
+        command: BrowserCdpCommandV1 {
+            domain: bounded(domain),
+            method: bounded(name),
+            classified: resolved.classified,
+        },
+        verb: if sends_form(method, params) {
+            BrowserVerbV1::Click
+        } else {
+            resolved.verb
+        },
+        url,
     }
 }
 
@@ -300,7 +411,13 @@ fn input(
 ) -> Option<BrowserInputV1> {
     let pointers = &operation.pointers;
     let (kind, text) = if let Some(script) = first_string(arguments, &pointers.script) {
-        (BrowserInputKindV1::Script, script)
+        // A delegated tool's script field is the instruction it hands to its own agent.
+        let kind = if matches!(verb, BrowserVerbV1::Delegate | BrowserVerbV1::DelegateRead) {
+            BrowserInputKindV1::Instruction
+        } else {
+            BrowserInputKindV1::Script
+        };
+        (kind, script)
     } else if let Some(file) = first_string(arguments, &pointers.file) {
         (BrowserInputKindV1::File, file)
     } else if let Some(text) = first_string(arguments, &pointers.text) {

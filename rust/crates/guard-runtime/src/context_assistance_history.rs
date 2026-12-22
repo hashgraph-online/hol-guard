@@ -135,6 +135,18 @@ impl History {
         worker_fingerprint: &str,
         dependencies: &BTreeSet<String>,
     ) {
+        #[cfg(feature = "agent_network_mls")]
+        if dependencies
+            .iter()
+            .any(|source| source.starts_with("network:"))
+            || brief.citations.iter().any(|citation| {
+                citation["source"]
+                    .as_str()
+                    .is_some_and(|source| source.starts_with("network:"))
+            })
+        {
+            return;
+        }
         self.next = self.next.saturating_add(1);
         let at = SystemTime::now()
             .duration_since(UNIX_EPOCH)

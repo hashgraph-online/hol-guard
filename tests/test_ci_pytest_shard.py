@@ -57,7 +57,7 @@ def test_ci_workflow_cancels_stale_runs_and_uses_precomputed_affinity_shards() -
     plan_steps = plan_action["runs"]["steps"]
     collector = next(step["run"] for step in plan_steps if "build_pytest_shard_plan.py" in step.get("run", ""))
     # Main queues its runs; PRs still cancel stale in-flight runs.
-    assert "cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}" in workflow
+    assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in workflow
     assert "CI_UV_CACHE_DEPENDENCY_GLOB" in workflow
     assert "actions: read" in workflow
     assert "**/pyproject.toml" not in workflow
@@ -299,7 +299,7 @@ def test_native_contract_preflight_is_required_without_delaying_artifact_fanout(
     # Native contracts still block the required result, but do not withhold
     # already-verified compiler/runtime artifacts from the coverage fan-out.
     gates = document["jobs"]["native-gates"]
-    assert gates["needs"] == "native-command-evaluators"
+    assert set(gates["needs"]) == {"plan", "native-command-evaluators"}
     checks = [
         step for step in gates["steps"] if step.get("name") == "Check native contract groups after artifact fan-out"
     ]

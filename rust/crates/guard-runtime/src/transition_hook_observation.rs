@@ -79,6 +79,19 @@ pub(crate) fn observe(payload: &Value, receipt: &Value) -> Option<Value> {
     }))
 }
 
+/// Carry a checked probe observation on the final harness response.
+pub(crate) fn attach(reply: &mut Value, transition: Option<&Value>) {
+    let observation = transition
+        .and_then(|transition| transition.get("observation"))
+        .filter(|observation| observation.is_object());
+    if let (Some(reply), Some(observation)) = (reply.as_object_mut(), observation) {
+        reply.insert(
+            "guard_transition_observation".to_owned(),
+            observation.clone(),
+        );
+    }
+}
+
 #[cfg(test)]
 #[path = "transition_hook_observation_tests.rs"]
 mod tests;

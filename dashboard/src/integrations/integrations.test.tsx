@@ -76,13 +76,17 @@ assert.equal(safeHttpsUrl("http://publisher.example"), null);
 assert.equal(safeHttpsUrl("https://user:pw@publisher.example"), null);
 
 const list = renderToStaticMarkup(createElement(ProviderListView, { providers: normalizeProviderList({ providers: [summary] }) }));
-assert.match(list, /<h1[^>]*>Integrations<\/h1>/);
+assert.doesNotMatch(list, /<h1/, "the list is a section of Settings > Browser, not a page");
 assert.match(list, /href="\/extensions\/provider\.exampleshield"/);
 assert.match(list, /Site reputation/);
 assert.match(list, /Not connected/);
 assert.match(renderToStaticMarkup(createElement(ProviderListView, { providers: [] })), /No provider integrations ship/);
 
 const page = renderToStaticMarkup(createElement(ProviderDetailView, { detail, onConnect: () => undefined }));
+// The provider page uses the full-width, left-aligned container the other Extensions pages use.
+const pageRootClass = /^<div class="([^"]*)"/.exec(page)?.[1] ?? "";
+assert.match(pageRootClass, /\bw-full\b/);
+assert.doesNotMatch(pageRootClass, /max-w-|mx-auto/);
 assert.match(page, /What it checks/);
 assert.match(page, /known for phishing, malware or scams/);
 assert.match(page, /What leaves this device/);

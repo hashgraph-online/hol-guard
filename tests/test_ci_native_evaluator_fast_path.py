@@ -55,11 +55,11 @@ def test_native_evaluator_produces_verified_artifacts_before_python_gates() -> N
 def test_native_replay_shards_are_complete_and_required() -> None:
     jobs = _jobs()
     job = jobs["native-gates"]
-    assert job["needs"] == "native-command-evaluators"
+    assert set(job["needs"]) == {"plan", "native-command-evaluators"}
     assert job["strategy"]["fail-fast"] is False
     shards = job["strategy"]["matrix"]["shard-index"]
-    assert shards == list(range(24))
-    assert job["timeout-minutes"] == 10
+    assert shards == list(range(30))
+    assert job["timeout-minutes"] == 15
     steps = job["steps"]
     assert any(step.get("uses") == "./.github/actions/setup-ci-python" for step in steps)
 

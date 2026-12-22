@@ -5,15 +5,21 @@
 //! caller asks only for the shells that do.
 
 /// The word `$'…'` spells and the position of its closing quote, read from
-/// its `$`. A shell that keeps an unquoted backslash literal spells no such
-/// word — there `\$'x\'` is a literal `$` and then a plain single-quoted
-/// word — so that shell is refused rather than read a second way.
+/// its `$`.
+///
+/// On Windows the reader keeps an unquoted backslash literal, so a path such
+/// as `src\main.rs` reads as written, while Git Bash, the shell that runs the
+/// command, reads it as an escape. The two agree on every quote until such a
+/// backslash appears, so a word before one is the word the shell reads. After
+/// one they can disagree: the shell reads `\$'x\'` as a literal `$` and then
+/// a plain single-quoted word. `literal_backslash_before` says the reader has
+/// passed one, and the command is then refused rather than read a second way.
 pub(super) fn word(
     chars: &[char],
     dollar: usize,
-    preserve_backslash: bool,
+    literal_backslash_before: bool,
 ) -> Result<(String, usize), &'static str> {
-    if preserve_backslash {
+    if literal_backslash_before {
         return Err("non_posix_quoting_not_yet_supported");
     }
     ansi_c_literal(chars, dollar + 2).ok_or("non_posix_quoting_not_yet_supported")

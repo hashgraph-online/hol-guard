@@ -1,11 +1,9 @@
-//! Codex hook event naming and response shaping for the native Codex hook
-//! bridge: ports of `runtime_hook_event_name`,
-//! `hook_event_is_permission_request`, `_fail_closed` and
-//! `codex_hook_response`. Nothing here decides a verdict; it only keeps the
-//! daemon's answer inside Codex's strict hook output schemas.
+//! Keep daemon answers inside the hook output schema. Event identity and
+//! permission aliases are shared with the resident and standalone renderer.
 
 use crate::claude_hook_bridge_render::py_strip;
 use crate::hook_env_stamp::{json_string, set_member};
+pub(crate) use crate::hook_payload_facts_op::is_permission_request;
 use crate::pyjson::PyVal;
 
 pub(crate) const PRE_TOOL_USE: &str = "PreToolUse";
@@ -14,90 +12,29 @@ pub(crate) const FAIL_CLOSED_REASON: &str = "HOL Guard could not authenticate th
 Run `hol-guard daemon repair` from a terminal, then retry.";
 
 pub(crate) const UNAVAILABLE_REASON: &str = "HOL Guard could not authenticate the local daemon \
-(daemon_unavailable). Run `hol-guard daemon repair` from a terminal, then retry. \
-`hol-guard doctor`, `hol-guard daemon status` and `hol-guard daemon repair` stay runnable \
-while the daemon recovers; every other action stays blocked until it answers.";
+(daemon_unavailable). Guard may still be recovering: retry the same action once. If it fails \
+again, ask the user to run `hol-guard daemon repair`.";
 
-const EVENT_KEYS: [&str; 6] = [
-    "event",
-    "eventName",
-    "hook_event_name",
-    "hookEventName",
-    "hook_name",
-    "hookName",
-];
-const PRE_TOOL_NAMES: [&str; 7] = [
-    "pretool",
-    "pretooluse",
-    "pretoolcall",
-    "beforeshellexecution",
-    "beforereadfile",
-    "beforewritefile",
-    "beforemcpexecution",
-];
-const POST_TOOL_NAMES: [&str; 7] = [
-    "posttool",
-    "posttooluse",
-    "posttoolcall",
-    "aftershellexecution",
-    "afterreadfile",
-    "afterwritefile",
-    "aftermcpexecution",
-];
-const PERMISSION_NAMES: [&str; 2] = ["permissionrequest", "permissionrequestv2"];
-const PROMPT_NAMES: [&str; 3] = ["prompt", "userpromptsubmit", "userpromptsubmitted"];
 const UNIVERSAL_KEYS: [&str; 4] = ["continue", "stopReason", "suppressOutput", "systemMessage"];
 const POST_TOOL_OUTPUT_KEYS: [&str; 3] =
     ["hookEventName", "additionalContext", "updatedMCPToolOutput"];
 
-/// `raw.lower().replace("_", "").replace("-", "")`.
-fn compact(raw: &str) -> String {
-    raw.to_lowercase()
-        .chars()
-        .filter(|character| *character != '_' && *character != '-')
-        .collect()
-}
-
-/// `runtime_hook_event_name(payload)` for a parsed hook object.
 pub(crate) fn runtime_hook_event_name(payload: &[(String, PyVal)]) -> String {
-    for key in EVENT_KEYS {
-        let Some((_, PyVal::Str(value))) = payload.iter().find(|(name, _)| name == key) else {
-            continue;
-        };
-        let raw = py_strip(value);
-        if raw.is_empty() {
-            continue;
+    crate::hook_payload_facts_op::event_from_fields(|key| {
+        match payload.iter().find(|(name, _)| name == key) {
+            Some((_, PyVal::Str(value))) => Some(value.as_str()),
+            _ => None,
         }
-        let compact = compact(raw);
-        let compact = compact.as_str();
-        return if PRE_TOOL_NAMES.contains(&compact) {
-            PRE_TOOL_USE.to_owned()
-        } else if POST_TOOL_NAMES.contains(&compact) {
-            POST_TOOL_USE.to_owned()
-        } else if PERMISSION_NAMES.contains(&compact) {
-            "PermissionRequest".to_owned()
-        } else if PROMPT_NAMES.contains(&compact) {
-            "UserPromptSubmit".to_owned()
-        } else {
-            raw.to_owned()
-        };
-    }
-    PRE_TOOL_USE.to_owned()
-}
-
-/// `hook_event_is_permission_request(event_name)`.
-pub(crate) fn is_permission_request(event_name: &str) -> bool {
-    matches!(
-        compact(py_strip(event_name)).as_str(),
-        "permissionrequest" | "permissionrequestv2" | "copilotpermissionrequest"
-    )
+    })
 }
 
 /// The answer for a tool call the daemon gave no verdict on, naming the
 /// state and the way out. It keeps the sentence Codex users already know and
-/// adds the typed state `daemon_unavailable`, the recovery command, and the
-/// commands that stay runnable while the daemon recovers. Events other than a
-/// tool or permission call carry no tool to block and keep `fail_closed`.
+/// adds the typed state `daemon_unavailable`. The hook schedules a restart,
+/// so a retry usually succeeds; the agent is told to retry and to leave the
+/// repair command to the user, since an agent shell may not have it on
+/// PATH. Events other than a tool or permission call carry no tool to block
+/// and keep `fail_closed`.
 pub(crate) fn unavailable(event_name: &str) -> String {
     if event_name == PRE_TOOL_USE || is_permission_request(event_name) {
         fail_closed_with(event_name, UNAVAILABLE_REASON)

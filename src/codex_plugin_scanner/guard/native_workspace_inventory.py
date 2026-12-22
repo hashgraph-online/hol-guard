@@ -19,9 +19,11 @@ from typing import Any
 
 from .native_context import _resolve_digest_home
 from .native_package_approval_hash import _transport
+from .native_runtime import native_runtime_status
 from .runtime.package_intent_common import PackageIntentTarget
 
 _INVENTORY_FEATURE = "workspace-inventory-v1"
+_AUDIT_TARGET_CHUNK_FEATURE = "workspace-inventory-audit-chunk-v2"
 _PAYLOAD_KEYS = frozenset(
     {
         "manifest_paths",
@@ -88,6 +90,16 @@ def check_audit_deadline() -> None:
         raise AuditDeadlineError("Workspace audit passed its stage deadline")
 
 
+@contextmanager
+def audit_transport_deadline() -> Iterator[float | None]:
+    """Bind one resident request to the stage and classify any elapsed deadline."""
+    check_audit_deadline()
+    try:
+        yield _AUDIT_DEADLINE.get()
+    finally:
+        check_audit_deadline()
+
+
 @dataclass(frozen=True)
 class WorkspaceInventory:
     manifest_paths: tuple[str, ...]
@@ -99,6 +111,7 @@ class WorkspaceInventory:
     scan_targets: tuple[PackageIntentTarget, ...]
     package_target: PackageIntentTarget | None
     inventory_digest: str
+    audit_target_chunks: tuple[tuple[PackageIntentTarget, ...], ...] | None = None
 
 
 def _invalid() -> NativeWorkspaceInventoryError:
@@ -172,6 +185,7 @@ def native_workspace_inventory(
     files_only: bool = False,
     include_lockfile_warnings: bool = False,
     targets_only: bool = False,
+    audit_chunked: bool = False,
     package_spec: tuple[str, str] | None = None,
 ) -> WorkspaceInventory:
     """Return the resident-derived inventory of ``workspace_dir``."""
@@ -190,6 +204,16 @@ def native_workspace_inventory(
     if before_workspace_dir is not None:
         request["before_workspace_dir"] = str(Path(before_workspace_dir).expanduser().absolute())
     guard_home = _resolve_digest_home(Path(store.guard_home) if getattr(store, "guard_home", None) else None)
+    if audit_chunked:
+        if not targets_only or files_only or package_spec is not None:
+            raise _invalid()
+        check_audit_deadline()
+        status = native_runtime_status(deadline_monotonic=_AUDIT_DEADLINE.get())
+        if status.available and status.compatible and status.identity is not None and status.capabilities is not None:
+            features = status.capabilities.features
+            if _INVENTORY_FEATURE in features and _AUDIT_TARGET_CHUNK_FEATURE not in features:
+                audit_chunked = False  # An identified previous runtime only.
+    chunks: list[tuple[PackageIntentTarget, ...]] = []
     first: dict[str, Any] | None = None
     items: list[object] = []
     target_items: list[object] = []
@@ -200,14 +224,19 @@ def native_workspace_inventory(
         page_request = {**request, "inventory_offset": offset}
         if digest is not None:
             page_request["inventory_digest"] = digest
-        payload = _transport(
-            page_request,
-            guard_home,
-            operation="workspace_inventory",
-            feature=_INVENTORY_FEATURE,
-            error=NativeWorkspaceInventoryError,
-        )
-        if set(payload) != _PAYLOAD_KEYS:
+        with audit_transport_deadline() as deadline:
+            payload = _transport(
+                page_request,
+                guard_home,
+                operation="workspace_audit_target_chunk" if audit_chunked else "workspace_inventory",
+                feature=_AUDIT_TARGET_CHUNK_FEATURE if audit_chunked else _INVENTORY_FEATURE,
+                error=NativeWorkspaceInventoryError,
+                deadline_monotonic=deadline,
+            )
+        if audit_chunked and set(payload) == {"target_bound_exceeded"} and payload["target_bound_exceeded"] is True:
+            raise NativeWorkspaceInventoryError("Native workspace_inventory target exceeds the request bound")
+        expected_keys = _PAYLOAD_KEYS | {"audit_chunk_ends"} if audit_chunked else _PAYLOAD_KEYS
+        if set(payload) != expected_keys:
             raise _invalid()
         page = payload["inventory"]
         page_targets = payload["scan_targets"]
@@ -225,7 +254,31 @@ def native_workspace_inventory(
         elif page_digest != digest:
             raise _invalid()
         items.extend(page)
-        target_items.extend(page_targets)
+        if audit_chunked:
+            if (
+                (next_offset is not None and not page_targets)
+                or (
+                    next_offset is not None
+                    and (type(next_offset) is not int or next_offset != offset + len(page_targets))
+                )
+                or (offset and not page_targets)
+            ):
+                raise _invalid()
+            ends = payload["audit_chunk_ends"]
+            if not isinstance(ends, list):
+                raise _invalid()
+            start = 0
+            for end in ends:
+                if type(end) is not int or not start < end <= len(page_targets):
+                    raise _invalid()
+                chunks.append(tuple(_target(item) for item in page_targets[start:end]))
+                start = end
+            if start != len(page_targets):
+                raise _invalid()
+            if not page_targets:
+                chunks.append(())
+        else:
+            target_items.extend(page_targets)
         if next_offset is None:
             break
         if not isinstance(next_offset, int) or isinstance(next_offset, bool) or next_offset <= offset:
@@ -247,7 +300,12 @@ def native_workspace_inventory(
         inventory=tuple(_item(item) for item in items),
         diff=_diff(first["diff"]),
         lockfile_warnings=tuple(_warning(item) for item in warnings),
-        scan_targets=tuple(_target(item) for item in target_items),
+        scan_targets=(
+            tuple(target for chunk in chunks for target in chunk)
+            if audit_chunked
+            else tuple(_target(item) for item in target_items)
+        ),
         package_target=None if package_spec is None else _target(first["package_target"]),
         inventory_digest=str(digest),
+        audit_target_chunks=tuple(chunks) if audit_chunked else None,
     )

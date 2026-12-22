@@ -17,6 +17,7 @@
 //! `token={session.token}`. The braces hold a variable, never a literal, so
 //! CIGAR refused to read ordinary form components.
 
+use crate::line_view::LineView;
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -68,21 +69,21 @@ const CREDENTIAL_FIELDS: [&str; 6] = [
 /// `API_KEY = process.env.API_KEY || "literal"`. A following field or a
 /// trailing comment does not continue it.
 pub(crate) fn is_field_copy(matched: &str, rest_of_line: &str) -> bool {
+    copies(matched, rest_of_line, |rest| rest.find([',', ';']))
+}
+
+/// [`is_field_copy`] for a match a scan found, which finds the next `,` or
+/// `;` on the line from facts kept for the whole line.
+pub(crate) fn is_field_copy_on(matched: &str, line: &LineView<'_>) -> bool {
+    copies(matched, line.rest_of_line(), |rest| line.separator_in(rest))
+}
+
+fn copies(matched: &str, rest_of_line: &str, separator: impl Fn(&str) -> Option<usize>) -> bool {
     if let Some((name, variable)) = jsx_prop(matched, rest_of_line) {
         let copy = format!("{name}={variable}");
         return is_field_copy(&copy, "") || crate::self_named_value::is_self_named(&copy, "");
     }
-    let rest_of_line = skip_fallbacks(rest_of_line);
-    let end = rest_of_line.find([',', ';']).unwrap_or(rest_of_line.len());
-    if !ends_value(&rest_of_line[..end]) {
-        return false;
-    }
-    if rest_of_line[end..].starts_with(',') {
-        let next = rest_of_line[end + 1..].trim_start();
-        if !(ends_value(next) || NEXT_FIELD.is_match(next)) {
-            return false;
-        }
-    }
+    // The match alone settles most cases, so read it before the line.
     let Some(index) = matched.find([':', '=']) else {
         return false;
     };
@@ -99,7 +100,21 @@ pub(crate) fn is_field_copy(matched: &str, rest_of_line: &str) -> bool {
         .filter(|character| !matches!(character, '_' | '-'))
         .collect::<String>()
         .to_ascii_lowercase();
-    CREDENTIAL_FIELDS.iter().any(|name| field.ends_with(name))
+    if !CREDENTIAL_FIELDS.iter().any(|name| field.ends_with(name)) {
+        return false;
+    }
+    let rest_of_line = skip_fallbacks(rest_of_line);
+    let end = separator(rest_of_line).unwrap_or(rest_of_line.len());
+    if !ends_value(&rest_of_line[..end]) {
+        return false;
+    }
+    if rest_of_line[end..].starts_with(',') {
+        let next = rest_of_line[end + 1..].trim_start();
+        if !(ends_value(next) || NEXT_FIELD.is_match(next)) {
+            return false;
+        }
+    }
+    true
 }
 
 /// `rest_of_line` after any fallbacks to other unquoted names. An operand

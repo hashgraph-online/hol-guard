@@ -251,6 +251,25 @@ def test_harness_lanes_default_to_their_inexpensive_models(tmp_path: Path) -> No
     codex = adapter("codex").command("/opt/bin/codex", **kwargs)
     assert codex[codex.index("-m") + 1] == "gpt-6-luna"
     assert 'model_reasoning_effort="medium"' in codex
+
+
+def test_harness_effort_reaches_both_clis_and_rejects_unknown_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = next(task for task in load_full_tasks() if task.id == "todo-app-local")
+    kwargs = {"scenario": task, "prompt": task.prompt, "context": "ctx", "workspace": tmp_path, "model": None}
+    monkeypatch.delenv("GUARD_GAUNTLET_HARNESS_EFFORT", raising=False)
+    assert "--effort" not in adapter("claude-code").command("/opt/bin/claude", **kwargs)
+    monkeypatch.setenv("GUARD_GAUNTLET_HARNESS_EFFORT", "low")
+    claude = adapter("claude-code").command("/opt/bin/claude", **kwargs)
+    assert claude[claude.index("--effort") + 1] == "low"
+    codex = adapter("codex").command("/opt/bin/codex", **kwargs)
+    assert 'model_reasoning_effort="low"' in codex
+    assert 'model_reasoning_effort="medium"' not in codex
+    assert adapter("cursor").effort() is None
+    monkeypatch.setenv("GUARD_GAUNTLET_HARNESS_EFFORT", "extreme")
+    with pytest.raises(ValueError, match="GUARD_GAUNTLET_HARNESS_EFFORT"):
+        adapter("codex").command("/opt/bin/codex", **kwargs)
     assert adapter("codex").model(None) == "gpt-6-luna"
     assert adapter("claude-code").model("claude-haiku-4-5-20251001") == "claude-haiku-4-5-20251001"
 

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import os
 import stat
 import threading
@@ -30,6 +31,9 @@ from .native_policy_snapshot_constants import POLICY_SNAPSHOT_MAX_BYTES, NativeP
 
 _PRIVATE_STATE_FEATURE = "native-windows-private-state-v1"
 _PRIVATE_DIRECTORY_FEATURE = "native-windows-private-directory-v1"
+PRIVATE_STATE_COMPARE_DELETE_FEATURE = "native-windows-private-state-compare-delete-v1"
+_ACK_RETIREMENT_FEATURE = "native-windows-evidence-ack-retirement-v1"
+_LEGACY_ACK_RETIREMENT_FEATURE = "native-windows-legacy-direct-lane-ack-retirement-v1"
 _PRIVATE_STATE_COMMAND = "windows-private-state"
 _PRIVATE_STATE_SCHEMA = "windows-private-state.v1"
 _PRIVATE_STATE_TIMEOUT_SECONDS = 10.0
@@ -54,13 +58,15 @@ def _private_state_answer(
     *,
     output_limit: int,
     feature: str,
+    resident_only: bool = False,
+    deadline_monotonic: float | None = None,
 ) -> dict[str, object] | None:
     from .mdm.runtime_request import runtime_answer
     from .native_policy_snapshot_windows_resident import resident_private_state_answer
 
     body = {"schema": _PRIVATE_STATE_SCHEMA, **request}
-    answer = resident_private_state_answer(body, output_limit=output_limit)
-    if answer is not None:
+    answer = resident_private_state_answer(body, output_limit=output_limit, deadline_monotonic=deadline_monotonic)
+    if answer is not None or resident_only:
         return answer
     return runtime_answer(
         feature,
@@ -68,6 +74,7 @@ def _private_state_answer(
         body,
         output_limit=output_limit,
         timeout_seconds=_PRIVATE_STATE_TIMEOUT_SECONDS,
+        deadline=deadline_monotonic,
     )
 
 
@@ -80,6 +87,8 @@ def _private_state(
     private_root: Path | None,
     output_limit: int = _PRIVATE_STATE_ANSWER_OVERHEAD,
     feature: str = _PRIVATE_STATE_FEATURE,
+    resident_only: bool = False,
+    deadline_monotonic: float | None = None,
     **request: object,
 ) -> object:
     """The runtime's `field` answer for one file or directory, or its failure code raised."""
@@ -89,7 +98,13 @@ def _private_state(
         body["name"] = name
     if private_root is not None:
         body["private_root"] = str(private_root)
-    answer = _private_state_answer(body, output_limit=output_limit, feature=feature)
+    answer = _private_state_answer(
+        body,
+        output_limit=output_limit,
+        feature=feature,
+        resident_only=resident_only,
+        deadline_monotonic=deadline_monotonic,
+    )
     if answer is None:
         raise NativePolicySnapshotError("native_windows_private_state_unavailable")
     error = answer.get("error")
@@ -252,6 +267,7 @@ def _windows_write_private_file_atomic(
     payload: bytes,
     maximum_bytes: int,
     private_root: Path | None = None,
+    resident_only: bool = False,
 ) -> None:
     """Replace one owner-private file so readers see old or new content, never a partial one.
 
@@ -269,6 +285,7 @@ def _windows_write_private_file_atomic(
             directory=directory,
             name=name,
             private_root=private_root,
+            resident_only=resident_only,
             maximum_bytes=maximum_bytes,
             content_b64=base64.b64encode(payload).decode("ascii"),
         )
@@ -281,6 +298,9 @@ def _windows_delete_private_child(
     directory: Path,
     name: str,
     private_root: Path | None = None,
+    expected: bytes | None = None,
+    resident_only: bool = False,
+    deadline_monotonic: float | None = None,
 ) -> bool:
     """Delete one owner-private file through its verified handle; whether it existed.
 
@@ -289,11 +309,27 @@ def _windows_delete_private_child(
     """
 
     _forget_private_file(directory, name)
-    if _remembers_private_reads():
+    if not resident_only and _remembers_private_reads():
         identity = _private_identity(directory, name)
         if identity is not None and identity[1] is None:
             return False
     try:
+        if expected is not None:
+            return (
+                _private_state(
+                    "delete_if_content",
+                    "deleted",
+                    directory=directory,
+                    name=name,
+                    private_root=private_root,
+                    feature=PRIVATE_STATE_COMPARE_DELETE_FEATURE,
+                    resident_only=resident_only,
+                    deadline_monotonic=deadline_monotonic,
+                    maximum_bytes=len(expected),
+                    content_b64=base64.b64encode(expected).decode("ascii"),
+                )
+                is True
+            )
         return (
             _private_state(
                 "delete",
@@ -301,11 +337,124 @@ def _windows_delete_private_child(
                 directory=directory,
                 name=name,
                 private_root=private_root,
+                resident_only=resident_only,
+                deadline_monotonic=deadline_monotonic,
             )
             is True
         )
     finally:
         _forget_private_file(directory, name)
+
+
+def retire_legacy_windows_ack(
+    guard_home: Path, path: Path, target: tuple[int, str], *, deadline_monotonic: float | None
+) -> None:
+    """Send the legacy target to the verified helper for compare-and-delete."""
+
+    from .mdm.runtime_request import runtime_answer
+
+    _forget_private_file(path.parent, path.name)
+    try:
+        answer = runtime_answer(
+            _LEGACY_ACK_RETIREMENT_FEATURE,
+            _PRIVATE_STATE_COMMAND,
+            {
+                "schema": _PRIVATE_STATE_SCHEMA,
+                "op": "retire_legacy_direct_lane_ack",
+                "directory": str(path.parent.absolute()),
+                "name": path.name,
+                "private_root": str(guard_home.absolute()),
+                "legacy_ack_target": {"generation": target[0], "policy_digest": target[1]},
+            },
+            output_limit=_PRIVATE_STATE_ANSWER_OVERHEAD,
+            timeout_seconds=_PRIVATE_STATE_TIMEOUT_SECONDS,
+            deadline=deadline_monotonic,
+            allow_bundled_helper=True,
+        )
+        if answer is None or type(answer.get("deleted")) is not bool:
+            error = answer.get("error") if answer is not None else None
+            raise NativePolicySnapshotError(str(error or "native_windows_ack_retirement_unavailable"))
+    finally:
+        _forget_private_file(path.parent, path.name)
+
+
+def retire_windows_evidence_ack(
+    guard_home: Path,
+    path: Path,
+    publication: str,
+    previous_publication: str | None,
+    *,
+    attempted: tuple[bytes, str | None] | None,
+    written: tuple[bytes, str | None] | None,
+    deadline_monotonic: float | None,
+) -> None:
+    """Send both existing receipts to the selected resident without replaying a lost operation."""
+
+    from .mdm.runtime_request import runtime_offers
+    from .native_windows_evidence_ack_driver import relay_ack_retirement
+
+    now = time.monotonic()
+    deadline = now + _PRIVATE_STATE_TIMEOUT_SECONDS
+    if deadline_monotonic is not None:
+        deadline = min(deadline, deadline_monotonic)
+    timeout = deadline - now
+    if timeout <= 0:
+        raise NativePolicySnapshotError("native_windows_evidence_ack_not_withdrawn")
+    combined = runtime_offers(_ACK_RETIREMENT_FEATURE, status_timeout_seconds=timeout)
+
+    def receipt(entry: tuple[bytes, str | None] | None) -> dict[str, object] | None:
+        if entry is None:
+            return None
+        body, owner = entry
+        return {"content_b64": base64.b64encode(body).decode("ascii"), "publication": owner}
+
+    plan = {
+        "publication": publication,
+        "previous_publication": previous_publication,
+        "attempted": receipt(attempted),
+        "written": receipt(written),
+    }
+    _forget_private_file(path.parent, path.name)
+    try:
+        payload = base64.b64encode(json.dumps(plan).encode("ascii")).decode("ascii")
+        if combined:
+            if (
+                _private_state(
+                    "retire_direct_lane_ack",
+                    "deleted",
+                    directory=path.parent,
+                    name=path.name,
+                    private_root=guard_home,
+                    resident_only=True,
+                    deadline_monotonic=deadline,
+                    content_b64=payload,
+                )
+                is True
+            ):
+                return
+        else:
+            answer = relay_ack_retirement(
+                {
+                    "guard_home": str(guard_home.absolute()),
+                    "state": {
+                        "schema": _PRIVATE_STATE_SCHEMA,
+                        "op": "retire_direct_lane_ack",
+                        "directory": str(path.parent.absolute()),
+                        "name": path.name,
+                        "private_root": str(guard_home.absolute()),
+                        "content_b64": payload,
+                    },
+                },
+                deadline=deadline,
+            )
+            if answer is not None and answer.get("deleted") is True:
+                return
+            error = answer.get("error") if answer is not None else None
+            if isinstance(error, str) and error:
+                raise NativePolicySnapshotError(error)
+        raise NativePolicySnapshotError("native_windows_evidence_ack_not_withdrawn")
+    finally:
+        _forget_private_file(path.parent, path.name)
 
 
 def _windows_ensure_private_directory(path: Path, *, private_root: Path | None = None) -> None:

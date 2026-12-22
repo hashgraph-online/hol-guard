@@ -22,12 +22,12 @@ const SHORTLOG_FLAGS: [&str; 10] = [
 
 /// `shortlog` options whose value names a grouping or a commit range.
 ///
-/// `--format` and `--pretty` are not here. A pretty format expands `%G`,
-/// which verifies signatures through the configured program, so a shortlog
-/// that carries one keeps its review the way every other history read with
-/// one does. `--group` reaches the same expansion through
-/// `--group=format:<format>`, so [`shortlog_value`] admits only the groupings
-/// that name a field of the commit itself.
+/// `--format` and `--pretty` are read only inline, through
+/// [`super::git_format_value::commit_format`]: a `%G` placeholder there is
+/// marked by the configuration probe, which clears the signature program the
+/// way it does for `git log`. `--group=format:<format>` is not, so
+/// [`shortlog_value`] admits only the groupings that name a field of the
+/// commit itself.
 ///
 /// The four date bounds narrow the same history the command already counts.
 /// Git reads their value with its own date parser, which resolves a date or
@@ -121,6 +121,11 @@ pub(super) fn read_form(rest: &[String]) -> bool {
             }
         }
         if let Some((name, value)) = argument.split_once('=') {
+            if matches!(name, "--format" | "--pretty")
+                && super::git_format_value::commit_format(value)
+            {
+                continue;
+            }
             if SHORTLOG_VALUES.contains(&name) && shortlog_value(name, value) {
                 continue;
             }

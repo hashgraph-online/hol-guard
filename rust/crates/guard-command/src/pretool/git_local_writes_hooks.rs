@@ -7,7 +7,27 @@ use super::forms::{
 use super::{merge, rebase, start};
 use crate::CommandSegmentV1;
 
+#[path = "git_local_writes_bisect.rs"]
+pub(super) mod bisect;
+
 const INDEX_HOOKS: &[&str] = &["post-index-change"];
+
+pub(super) fn inert(
+    probe: &super::Probe,
+    writes: &[(usize, &[&str])],
+    result: &mut guard_contracts::PreToolResultV1,
+) -> bool {
+    if probe.hooks_inert(writes.iter().flat_map(|(_, hooks)| hooks.iter().copied())) {
+        return true;
+    }
+    if matches!(writes, [(_, hooks)] if *hooks == COMMIT_HOOKS)
+        && result.reason_code == "native_command_review_required"
+    {
+        result.reason = super::super::GIT_COMMIT_HOOKS.into();
+    }
+    false
+}
+
 pub(super) const COMMIT_HOOKS: &[&str] = &[
     "pre-commit",
     "prepare-commit-msg",
@@ -34,7 +54,7 @@ pub(super) const CHECKOUT_HOOKS: &[&str] = &[
 pub(super) fn write_hooks(
     original: &CommandSegmentV1,
 ) -> Option<(&'static [&'static str], Option<start::Target>)> {
-    let stripped = super::super::segment_proof::without_stderr_merge(original);
+    let stripped = super::super::segment_proof::without_quiet_stderr(original);
     let segment = stripped.as_ref().unwrap_or(original);
     if segment.executable.as_deref() != Some("git")
         || segment.pipeline_index != 0
@@ -60,6 +80,7 @@ pub(super) fn write_hooks(
         ("merge", rest) => merge::merge(rest).then_some(merge::HOOKS),
         ("cherry-pick", rest) => merge::cherry_pick(rest).then_some(merge::HOOKS),
         ("rebase", rest) => (rebase::resume(rest) || rebase::start(rest)).then_some(rebase::HOOKS),
+        ("bisect", rest) => return bisect::step(rest),
         ("stash", [action, rest @ ..]) if *action == "list" => {
             stash_list(rest).then_some(LIST_HOOKS)
         }

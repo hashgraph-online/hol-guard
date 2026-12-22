@@ -160,3 +160,65 @@ def test_a_missing_runtime_binary_is_a_mining_error(tmp_path: Path) -> None:
     classify = miner.native_classifier(tmp_path / "missing-runtime")
     with pytest.raises(miner.MiningError):
         classify(tmp_path, "r-01")
+
+
+def _stats_store(tmp_path: Path) -> Path:
+    store = _store(tmp_path)
+    connection = sqlite3.connect(store)
+    connection.execute(
+        "create table browser_prompt_stats (site_digest text not null, driver_digest text not null, "
+        "intent text not null, raised integer not null default 0, allowed integer not null default 0, "
+        "denied integer not null default 0, primary key (site_digest, driver_digest, intent))"
+    )
+    site_a, site_b, driver = "a" * 64, "b" * 64, "c" * 64
+    connection.executemany(
+        "insert into browser_prompt_stats values (?, ?, ?, ?, ?, ?)",
+        [
+            (site_a, driver, "browser.navigate", 3, 3, 0),
+            (site_b, driver, "browser.navigate", 2, 2, 0),
+            (site_a, driver, "browser.submit", 4, 1, 2),
+            ("none", "none", "browser.read", 1, 0, 0),
+            (site_a, driver, "https://visited-host.example.invalid/", 9, 9, 0),
+        ],
+    )
+    connection.commit()
+    connection.close()
+    return store
+
+
+def test_prompt_counts_join_sums_each_intent_and_flags_never_denied_ones(tmp_path: Path) -> None:
+    counts = miner.prompt_counts(_stats_store(tmp_path))
+
+    by_intent = {item.intent: item for item in counts}
+    assert set(by_intent) == {"browser.navigate", "browser.submit", "browser.read"}
+    navigate = by_intent["browser.navigate"]
+    assert (navigate.sites, navigate.drivers, navigate.raised, navigate.allowed, navigate.denied) == (2, 1, 5, 5, 0)
+    assert navigate.candidate and counts[0] is navigate
+    assert not by_intent["browser.submit"].candidate
+    read = by_intent["browser.read"]
+    assert (read.sites, read.drivers, read.candidate) == (0, 0, False)
+
+
+def test_prompt_counts_print_no_digest_or_address(tmp_path: Path) -> None:
+    counts = miner.prompt_counts(_stats_store(tmp_path))
+    text = miner.render_counts(counts) + json.dumps([item.as_dict() for item in counts])
+    for leaked in ("a" * 64, "b" * 64, "c" * 64, "visited-host", "https://"):
+        assert leaked not in text
+
+
+def test_a_store_without_prompt_stats_prints_no_counts(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    assert miner.prompt_counts(store) == []
+    assert miner.render_counts([]) == "No browser prompt counts in this store copy."
+
+
+def test_json_output_carries_classes_and_prompt_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store = _stats_store(tmp_path)
+    monkeypatch.setattr(miner, "native_classifier", lambda runtime: _classify([]))
+    monkeypatch.setattr(miner, "live_store_paths", lambda environ=None: [])
+    assert miner.main([str(store), "--runtime", str(tmp_path / "runtime"), "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert {item["verb"] for item in payload["classes"]} >= {"navigate", "submit"}
+    assert payload["prompt_counts"][0]["intent"] == "browser.navigate"

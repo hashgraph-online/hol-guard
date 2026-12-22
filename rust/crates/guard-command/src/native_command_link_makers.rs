@@ -80,6 +80,52 @@ pub(super) fn creates_links(literal: &str) -> bool {
     })
 }
 
+/// Whether `text` can leave a link a later write could follow (see
+/// `creates_links`). A loop that both writes through a redirect and can make a
+/// link is written out once per pass, so that a later pass's write is read
+/// after the link an earlier pass left.
+pub(crate) fn may_leave_a_link(text: &str) -> bool {
+    creates_links(&super::unquoted_literal(text).replace(['<', '>'], " "))
+}
+
+/// Whether a program that can leave a link (see `creates_links`) may run
+/// before a redirect writes, so that the redirect could follow the link
+/// instead of naming its literal file.
+///
+/// In a plain sequence, a link made after the last write redirect cannot
+/// redirect a write that already happened. `git diff > p.patch && git checkout
+/// src/a.py` saves a patch and only then restores the file, yet the checkout
+/// made the whole text an evaluation failure that blocked outright, with no
+/// approval left to give it, while `git status` in the same place reached
+/// review. A pipeline or a background job runs its parts at the same time and
+/// a loop or a function can run its text again, so any of those keeps reading
+/// the whole text. So does a word that runs text later than where it is
+/// written (`trap`, `eval`, `source`, `.`, `coproc`): a `trap` handler written
+/// before `git checkout` writes after it. Every `>` counts as a write here,
+/// quoted or not, so the part read can only grow.
+pub(super) fn link_precedes_a_write(text: &str, literal: &str) -> bool {
+    if !creates_links(literal) {
+        return false;
+    }
+    // Read from the words with quotes removed: the shell strips them before
+    // it looks a builtin up, so `'trap'` and `tr""ap` still run `trap`.
+    let named = super::named_words(text);
+    let repeats_or_overlaps = super::bare_ampersand(text)
+        || text.replace("||", "").contains('|')
+        || text.contains("()")
+        || [
+            "for", "while", "until", "select", "function", "do", "trap", "eval", "source", ".",
+            "coproc",
+        ]
+        .iter()
+        .any(|name| named.contains(*name));
+    let Some(last_write) = text.rfind('>') else {
+        return true;
+    };
+    repeats_or_overlaps
+        || creates_links(&super::unquoted_literal(&text[..last_write]).replace(['<', '>'], " "))
+}
+
 /// Whether a Git subcommand group lays down a working tree. `worktree` and
 /// `stash` each name several operations, and only some of them write files:
 /// `git worktree add` and `git stash pop` do, while `git worktree list` and

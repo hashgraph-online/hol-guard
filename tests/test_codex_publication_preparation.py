@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import codex_harness_client as adapter
-from codex_plugin_scanner.guard import codex_hook_manifest as manifests
 from codex_plugin_scanner.guard import native_transition_files as transition_files
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from codex_plugin_scanner.guard.harness_context import HarnessContext
@@ -61,7 +60,7 @@ def test_enrolled_pair_preparation_preserves_files_and_authority(tmp_path, monke
     context = _context(tmp_path, monkeypatch)
     harness_support.install("codex", context)
     spec = adapter._hook_manifest_spec(context)
-    baseline = manifests.load_hook_manifest_baseline(spec)
+    baseline = publication_helpers.load_hook_manifest_baseline(spec)
     before = _tree(tmp_path)
     rendered = spec.config_path.read_text() + "\n# candidate revision\n"
     prepared = publication_helpers.prepare_authenticated_hook_publication(
@@ -79,7 +78,7 @@ def test_preparation_does_not_repair_unsafe_authority_directory(tmp_path, monkey
     context = _context(tmp_path, monkeypatch)
     harness_support.install("codex", context)
     spec = adapter._hook_manifest_spec(context)
-    baseline = manifests.load_hook_manifest_baseline(spec)
+    baseline = publication_helpers.load_hook_manifest_baseline(spec)
     hook_secret_path(context.guard_home).parent.chmod(0o755)
     before = _tree(tmp_path)
     with pytest.raises(CodexHookIntegrityError):
@@ -91,7 +90,7 @@ def test_foreign_config_during_identity_capture_is_preserved(tmp_path, monkeypat
     context = _context(tmp_path, monkeypatch)
     harness_support.install("codex", context)
     spec = adapter._hook_manifest_spec(context)
-    baseline = manifests.load_hook_manifest_baseline(spec)
+    baseline = publication_helpers.load_hook_manifest_baseline(spec)
     real_publication = transition_files.publication
 
     def intervening_write(op, *args, **kwargs):
@@ -104,7 +103,7 @@ def test_foreign_config_during_identity_capture_is_preserved(tmp_path, monkeypat
     with pytest.raises(TransitionError, match="generation_changed"):
         publication_helpers.prepare_authenticated_hook_publication(spec, rendered_config="", previous_manifest=baseline)
     assert spec.config_path.read_text() == "# foreign generation\n"
-    assert manifests.load_hook_manifest_baseline(spec) == baseline
+    assert publication_helpers.load_hook_manifest_baseline(spec) == baseline
 
 
 def test_missing_manifest_rebind_cannot_enroll_with_existing_key(tmp_path, monkeypatch):
@@ -124,7 +123,7 @@ def test_foreign_key_during_identity_capture_is_preserved(tmp_path, monkeypatch)
     context = _context(tmp_path, monkeypatch)
     harness_support.install("codex", context)
     spec = adapter._hook_manifest_spec(context)
-    baseline = manifests.load_hook_manifest_baseline(spec)
+    baseline = publication_helpers.load_hook_manifest_baseline(spec)
     config_before = spec.config_path.read_bytes()
     key_path = hook_secret_path(context.guard_home)
     real_publication = transition_files.publication

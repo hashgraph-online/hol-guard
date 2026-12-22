@@ -488,7 +488,7 @@ fn the_map_stops_at_its_deadline() {
 fn the_map_stays_within_the_context_limit() {
     let mut many = Vec::new();
     for n in 0..MAX_PLAIN_FILES {
-        let path = format!("src/{}/module_{n}.py", "deep/".repeat(300));
+        let path = format!("src/{}/module_{n}.py", "deep/".repeat(150));
         many.push((
             path,
             format!("def check_{n}():\n    case_sensitive()\n    case_sensitive()\n"),

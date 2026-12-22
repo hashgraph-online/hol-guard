@@ -26,6 +26,34 @@ fn decision(command: &str) -> (String, String, String) {
 }
 
 #[test]
+fn discovery_offers_a_path_lookup_without_authorizing_execution() {
+    for command in [
+        "which samplectl && samplectl --version",
+        "which samplectl; samplectl --version",
+        "which samplectl&&samplectl -V",
+        "command -v samplectl && samplectl --help",
+        "type samplectl",
+    ] {
+        let (action, code, reason) = decision(command);
+        assert_eq!(action, "review", "{command}");
+        assert_eq!(code, "native_command_review_required");
+        assert!(reason.contains("type -p NAME"), "{reason}");
+        assert!(!reason.contains("samplectl"));
+    }
+    assert_eq!(decision("type -p samplectl").0, "allow");
+    for command in [
+        "which samplectl && otherctl --version",
+        "which samplectl && samplectl publish",
+        "which samplectl && samplectl --help > output",
+        "which ./samplectl",
+    ] {
+        let (action, _, reason) = decision(command);
+        assert_ne!(action, "allow", "{command}");
+        assert!(!reason.contains("type -p NAME"), "{reason}");
+    }
+}
+
+#[test]
 fn a_proven_compound_names_only_its_unproven_step() {
     let (action, code, reason) = decision("git status --short && git push origin feature");
     assert_eq!(action, "review");

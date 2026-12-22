@@ -43,6 +43,8 @@ VERIFY_PATHS = frozenset({VERIFY_PATH, SENTINEL_VERIFY_PATH})
 DECLARED_SHARES = frozenset({"origin"})
 # Longer than the fixture manifest's 1200 ms provider deadline.
 TIMEOUT_DELAY_MS = 3000
+# The fixture manifest's minimum answer TTL. The lapsing case waits past it before its second call.
+LAPSING_TTL_SECONDS = 60
 
 # The stub script for each provider script name. Verdict words are the fixture manifest's own:
 # ``clean``, ``suspicious`` and ``malicious`` map to ``ok``, ``caution`` and ``danger``; any other
@@ -55,6 +57,9 @@ SCRIPTS: dict[str, dict[str, Any]] = {
     "caution": {"default": {"verdict": "suspicious", "reasons": ["new_domain"]}},
     # Both providers flag every origin. The stub answers the sentinel from the same entry.
     "two-providers-caution": {"default": {"verdict": "suspicious", "reasons": ["new_domain"]}},
+    "danger": {"default": {"verdict": "malicious", "reasons": ["phishing"]}},
+    # The same answer with the shortest TTL the fixture manifest allows, so it lapses mid-case.
+    "danger-lapsing": {"default": {"verdict": "malicious", "reasons": ["phishing"], "ttl": LAPSING_TTL_SECONDS}},
 }
 
 # The fixture providers each script connects. ``caution`` is the same answer as
@@ -67,6 +72,8 @@ SCRIPT_PROVIDERS: dict[str, tuple[str, ...]] = {
     "unverified-caution": (PROVIDER_FIXTURE_ID,),
     "caution": (VERIFIED_FIXTURE_ID,),
     "two-providers-caution": (PROVIDER_FIXTURE_ID, VERIFIED_FIXTURE_ID),
+    "danger": (PROVIDER_FIXTURE_ID,),
+    "danger-lapsing": (PROVIDER_FIXTURE_ID,),
 }
 
 # The lookup path each fixture provider asks on, so a judge can tell which providers were consulted.
@@ -80,7 +87,21 @@ PRESET_SCRIPTS: dict[str, str] = {
     "provider-caution": "unverified-caution",
     "provider-caution-verified": "caution",
     "two-providers": "two-providers-caution",
+    "provider-danger": "danger",
+    "provider-danger-enforced": "danger",
+    "provider-danger-lapsing": "danger-lapsing",
 }
+
+# Presets whose operator raises the provider's origin reputation to ``enforce`` once it connects.
+ENFORCED_PRESETS = frozenset({"provider-danger-enforced"})
+ENFORCED_SETTINGS = [
+    {
+        "capability": "browser.origin-reputation",
+        "effect": "enforce",
+        "require_fresh_check": False,
+        "quieted_reason_codes": [],
+    }
+]
 
 ROUTES = "/v1/integrations/providers"
 
@@ -106,6 +127,7 @@ class CaseProvider:
 
     stub: ProviderStub
     script: str
+    enforce: bool = False
 
     def environment(self) -> dict[str, str]:
         return self.stub.environment()
@@ -137,7 +159,10 @@ class CaseProvider:
         state = summary.get("state") if isinstance(summary, dict) else None
         if state != "connected":
             raise RuntimeError(f"the fixture provider {provider_id} did not connect (state {state!r})")
-        return {"provider_id": provider_id, "script": self.script, "shares": shares, "state": state}
+        row = {"provider_id": provider_id, "script": self.script, "shares": shares, "state": state}
+        if self.enforce:
+            row["effect"] = _enforce(base, token)
+        return row
 
     def stop(self) -> None:
         self.stub.stop()
@@ -151,7 +176,18 @@ def start_case_provider(scenario: Scenario, output: Path) -> CaseProvider | None
             raise ValueError("a provider script needs a provider-* state preset")
         return None
     script = provider_script(scenario)
-    return CaseProvider(stub=start_provider_stub(output / "provider", SCRIPTS[script]), script=script)
+    stub = start_provider_stub(output / "provider", SCRIPTS[script])
+    return CaseProvider(stub=stub, script=script, enforce=preset in ENFORCED_PRESETS)
+
+
+def _enforce(base: str, token: str) -> str:
+    """Set the provider's origin reputation to ``enforce`` the way the settings page does: preview, then apply."""
+    change = {"settings": ENFORCED_SETTINGS, "enabled_opt_in_facts": []}
+    preview = _post(f"{base}/settings/preview", token, change)
+    applied = _post(f"{base}/settings", token, {**change, "proof": str(preview.get("challenge") or "")})
+    if applied.get("applied") is not True:
+        raise RuntimeError("the fixture provider's enforce setting did not apply")
+    return "enforce"
 
 
 def _post(url: str, token: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -161,7 +197,7 @@ def _post(url: str, token: str, body: dict[str, Any]) -> dict[str, Any]:
         method="POST",
         headers={"X-Guard-Token": token, "content-type": "application/json"},
     )
-    with urllib.request.urlopen(request, timeout=15) as response:  # noqa: S310 - loopback daemon
+    with urllib.request.urlopen(request, timeout=15) as response:
         document = json.loads(response.read().decode("utf-8"))
     if not isinstance(document, dict):
         raise RuntimeError("the provider route answered with something other than an object")

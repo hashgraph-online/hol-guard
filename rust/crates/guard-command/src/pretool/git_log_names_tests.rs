@@ -33,31 +33,13 @@ fn pathspec_start_points_after_the_separator() {
     assert_eq!(pathspec_start(&unseparated, PathContext::default()), None);
 }
 
+/// A wildcard pathspec only narrows a tracked read (see the glob pathspec
+/// tests), so these keep their review for the option or the missing `--`.
 #[test]
-fn content_options_keep_glob_pathspecs_reviewed() {
+fn file_options_and_unseparated_globs_keep_review() {
     for text in [
-        "log -p -- src/*",
-        "log -U3 -- src/*",
-        "log --word-diff -- src/*",
-        "log -L1,5:src/app.ts -- src/*",
-        "log --show-signature -- src/*",
-        "log --format=%G? -- src/*",
-        "log --pretty=format:%GS -- src/*",
-        "log --pretty=audit -- src/*",
-        "log --format=audit -- src/*",
         "log --output=out.txt -- src/*",
         "log --ext-diff -- src/*",
-    ] {
-        assert!(!proven(text), "{text}");
-    }
-}
-
-#[test]
-fn other_reads_keep_glob_pathspecs_reviewed() {
-    for text in [
-        "diff -- src/*",
-        "show HEAD -- src/*",
-        "status -- src/*",
         "log src/*",
     ] {
         assert!(!proven(text), "{text}");

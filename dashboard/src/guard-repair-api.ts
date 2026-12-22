@@ -30,6 +30,7 @@ export type GuardRepairReport = {
 export type GuardHookRemovalHarness = {
   harness: string;
   hook_count?: number;
+  scan_unavailable?: boolean;
   files_with_hooks?: string[];
   adapter_uninstall?: string;
   swept_hook_count?: number;
@@ -41,6 +42,8 @@ export type GuardHookRemovalReport = {
   harnesses: GuardHookRemovalHarness[];
   removed_hook_count: number;
   backup_dir?: string | null;
+  possible_backup_dir?: string | null;
+  outcome_unconfirmed?: boolean;
   reinstall_command: string;
   post_state?: { clean: boolean; remaining_harnesses: GuardHookRemovalHarness[] };
 };
@@ -94,6 +97,7 @@ function normalizeHarnessRows(value: unknown): GuardHookRemovalHarness[] {
     return [
       {
         harness: item.harness,
+        scan_unavailable: Array.isArray(item.reasons) && item.reasons.includes("hook_scan_unavailable"),
         hook_count: typeof item.hook_count === "number" ? item.hook_count : undefined,
         files_with_hooks: Array.isArray(item.files_with_hooks)
           ? item.files_with_hooks.filter((entry): entry is string => typeof entry === "string")
@@ -111,7 +115,10 @@ export function normalizeHookRemovalReport(payload: unknown): GuardHookRemovalRe
   }
   const postState = isRecord(payload.post_state)
     ? {
-        clean: payload.post_state.clean === true,
+        clean:
+          payload.post_state.clean === true &&
+          Array.isArray(payload.post_state.remaining_harnesses) &&
+          payload.post_state.remaining_harnesses.length === 0,
         remaining_harnesses: normalizeHarnessRows(payload.post_state.remaining_harnesses),
       }
     : undefined;
@@ -121,6 +128,8 @@ export function normalizeHookRemovalReport(payload: unknown): GuardHookRemovalRe
     harnesses: normalizeHarnessRows(payload.harnesses),
     removed_hook_count: typeof payload.removed_hook_count === "number" ? payload.removed_hook_count : 0,
     backup_dir: typeof payload.backup_dir === "string" ? payload.backup_dir : null,
+    possible_backup_dir: typeof payload.possible_backup_dir === "string" ? payload.possible_backup_dir : null,
+    outcome_unconfirmed: payload.outcome_unconfirmed === true,
     reinstall_command:
       typeof payload.reinstall_command === "string" ? payload.reinstall_command : "hol-guard install --all",
     post_state: postState,

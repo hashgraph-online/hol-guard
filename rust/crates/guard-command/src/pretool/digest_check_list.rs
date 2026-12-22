@@ -36,7 +36,7 @@ pub(super) fn listed_files(operand: &str, context: super::PathContext<'_>) -> Op
     {
         return None;
     }
-    let bytes = std::fs::read(&path).ok()?;
+    let bytes = crate::pretool::regular_file::read_regular(&path).ok()?;
     if bytes.len() as u64 > MAX_LIST_BYTES || bytes.contains(&0) {
         return None;
     }
@@ -56,7 +56,7 @@ pub(super) fn listed_files(operand: &str, context: super::PathContext<'_>) -> Op
 }
 
 /// A list named by a plain path: the shell would expand anything else first.
-fn resolve(operand: &str, context: super::PathContext<'_>) -> Option<PathBuf> {
+pub(super) fn resolve(operand: &str, context: super::PathContext<'_>) -> Option<PathBuf> {
     if !plain_name(operand) {
         return None;
     }
@@ -120,6 +120,12 @@ fn plain_name(name: &str) -> bool {
         })
 }
 
+pub(super) fn closed_input(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|metadata| {
+        metadata.is_file() && steady(path, &metadata) && written_path_closed(path)
+    })
+}
+
 /// The user owns the list and nobody else can write it, and every directory
 /// above it belongs to the user or root and is closed to others or sticky, so
 /// the list cannot be rewritten or swapped between the screen and the program.
@@ -160,12 +166,68 @@ fn closed(directory: &std::fs::Metadata, me: u32) -> bool {
         && (directory.mode() & 0o022 == 0 || directory.mode() & 0o1000 != 0)
 }
 
-#[cfg(not(unix))]
+/// The Windows counterpart: the list is a regular file with one name that
+/// the user owns and only the user, LocalSystem and the Administrators group
+/// may change, and every directory from the user's profile down to the list
+/// is owned and closed the same way. Every directory above the profile, such
+/// as `C:\Users` and the drive root, must be owned by a trusted account and
+/// closed to other accounts' deletes and renames, so a relocated profile
+/// under a shared folder keeps its review. A list outside the profile keeps
+/// its review too.
+#[cfg(windows)]
+fn steady(path: &Path, metadata: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    let trusted = |object: &Path| {
+        guard_runtime_windows_process::owned_by_current_user(object)
+            && guard_runtime_windows_process::writable_only_by_trusted(object)
+    };
+    let Some(profile) = guard_runtime_windows_process::user_profile_directory()
+        .and_then(|profile| std::fs::canonicalize(profile).ok())
+    else {
+        return false;
+    };
+    let Some(relative) = path
+        .parent()
+        .and_then(|parent| parent.strip_prefix(&profile).ok())
+    else {
+        return false;
+    };
+    let mut directory = profile.clone();
+    metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
+        && trusted(path)
+        && guard_runtime_windows_process::is_single_link_file(path).unwrap_or(false)
+        && profile
+            .ancestors()
+            .skip(1)
+            .all(guard_runtime_windows_process::closed_to_replacement)
+        && trusted(&directory)
+        && relative.components().all(|part| {
+            directory.push(part);
+            trusted(&directory)
+        })
+}
+
+/// No step of the path as written is a link or junction, so the program
+/// walks the same directories the screen judged.
+#[cfg(windows)]
+fn written_path_closed(written: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    written.ancestors().skip(1).all(|step| {
+        step.as_os_str().is_empty()
+            || std::fs::symlink_metadata(step)
+                .is_ok_and(|step| step.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0)
+    })
+}
+
+#[cfg(windows)]
+const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+
+#[cfg(not(any(unix, windows)))]
 fn steady(_path: &Path, _metadata: &std::fs::Metadata) -> bool {
     false
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn written_path_closed(_written: &Path) -> bool {
     false
 }

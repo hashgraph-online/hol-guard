@@ -278,7 +278,7 @@ class TestPiInstall:
         )
         assert '    if (response.decision === "allow") return undefined;\n' in text
         assert "const GUARD_CLI_WRAPPER_COMMAND =" in text
-        assert "const GUARD_CLI_WRAPPER_ARGS =" in text
+        assert "const GUARD_CLI_WRAPPER_ARGS =" not in text
         assert "const GUARD_HOME =" in text
         assert "daemon-state.json" in text
         assert "daemon-auth-token" in text
@@ -414,7 +414,8 @@ class TestPiInstall:
         assert "serializedPayload.length > GUARD_MAX_SERIALIZED_PAYLOAD_CHARS" in text
         assert "async function daemonGuardResponse(" in text
         assert "await fetch(`http://127.0.0.1:${connection.port}/v1/hooks/pi?" in text
-        assert "serializedPayload, cwd, GUARD_DAEMON_TIMEOUT_MS, deadlineAt" in text
+        assert "serializedPayload, cwd, daemonTimeoutMs, deadlineAt" in text
+        assert "const daemonTimeoutMs = options?.daemonTimeoutMs ?? GUARD_DAEMON_TIMEOUT_MS;" in text
         assert "parsedPayload.guard_remaining_ms" in text
         assert "body: daemonPayload" in text
         assert 'recoveryKind: "authenticated-control-plane-failure",\n      };' in text
@@ -481,7 +482,7 @@ class TestPiInstall:
         assert "[deep object omitted by HOL Guard]" in text
         assert "const preprocessBudget = createTraversalBudget(hookDeadlineAt);" in text
         assert "const digest = digestOutputText(event.content, hookDeadlineAt, preprocessBudget);" in text
-        assert "const boundedContent = boundValue(event.content, 0, new WeakSet(), preprocessBudget);" in text
+        assert "const boundedContent = boundValue(event.content, 0, new WeakSet(), preprocessBudget, true);" in text
         assert "const boundedStdout = boundedOutputText(event.content, hookDeadlineAt, preprocessBudget);" in text
         assert (
             "const reviewedContent = outputTruncated ? [{ type: 'text', text: toolOutput }] : boundedContent.value;"

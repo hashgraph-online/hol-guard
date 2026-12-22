@@ -65,6 +65,25 @@ impl Boundary {
     }
 }
 
+/// Where POSIX semaphores and shared memory live: Python's
+/// `multiprocessing` locks and queues create their semaphore here.
+const SHARED_MEMORY: &str = "/dev/shm";
+
+/// Whether `shared_memory` is a plain directory of the namespace's own `/dev`
+/// (`dev`), the fresh tmpfs bubblewrap's `--dev` mounts for the run. Writes
+/// there stay in the run's mount and IPC namespaces and vanish with them. The
+/// host's `/dev/shm` is a mount of its own, on another device than `/dev`, so
+/// a launch that somehow saw the host's directory grants nothing.
+fn namespace_shared_memory(dev: &Path, shared_memory: &Path) -> bool {
+    let (Ok(dev), Ok(shared)) = (
+        std::fs::symlink_metadata(dev),
+        std::fs::symlink_metadata(shared_memory),
+    ) else {
+        return false;
+    };
+    dev.is_dir() && shared.is_dir() && dev.dev() == shared.dev()
+}
+
 pub(super) fn enforce(plan: &Plan) -> Result<()> {
     if !matches!(std::env::consts::ARCH, "x86_64" | "aarch64") {
         return Err("Unsupported Linux syscall architecture; execution was not started.");
@@ -119,6 +138,15 @@ pub(super) fn enforce(plan: &Plan) -> Result<()> {
             true,
         )?;
     }
+    if namespace_shared_memory(Path::new("/dev"), Path::new(SHARED_MEMORY)) {
+        boundary.grant(
+            Path::new(SHARED_MEMORY),
+            WRITE_DIRECTORY | READ_FILE | READ_DIR,
+            Some(true),
+            None,
+            false,
+        )?;
+    }
     let status = boundary
         .ruleset
         .take()
@@ -129,4 +157,31 @@ pub(super) fn enforce(plan: &Plan) -> Result<()> {
         return Err("Could not enforce the Linux access boundary.");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::namespace_shared_memory;
+
+    #[test]
+    fn only_a_directory_of_the_namespace_dev_is_shared_memory() {
+        let root = tempfile::tempdir().expect("temp root");
+        let dev = root.path();
+        let shared = dev.join("shm");
+        assert!(
+            !namespace_shared_memory(dev, &shared),
+            "a missing directory"
+        );
+        std::fs::create_dir(&shared).expect("shm directory");
+        assert!(namespace_shared_memory(dev, &shared));
+        let file = dev.join("file");
+        std::fs::write(&file, b"").expect("file");
+        assert!(!namespace_shared_memory(dev, &file), "a file");
+        let link = dev.join("link");
+        std::os::unix::fs::symlink(&shared, &link).expect("link");
+        assert!(!namespace_shared_memory(dev, &link), "a symlink");
+        // `/proc` is a mount of its own, so it can never pass for `/dev`'s
+        // own directory, as the host's `/dev/shm` cannot.
+        assert!(!namespace_shared_memory(dev, std::path::Path::new("/proc")));
+    }
 }

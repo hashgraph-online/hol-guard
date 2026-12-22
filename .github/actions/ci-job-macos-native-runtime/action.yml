@@ -43,7 +43,7 @@ runs:
       # crate started over without the cache. A timeout of 0 keeps it running.
       shell: bash
       env:
-        SCCACHE_MODE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}
+        SCCACHE_MODE: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}
       run: |
         {
           echo "RUSTC_WRAPPER=sccache"
@@ -58,7 +58,7 @@ runs:
       shell: bash
       run: cargo build --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --bin hol-guard-runtime --timings
     - name: Save the macOS native runtime cache
-      if: steps.runtime-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      if: steps.runtime-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
         path: rust/target/release/hol-guard-runtime

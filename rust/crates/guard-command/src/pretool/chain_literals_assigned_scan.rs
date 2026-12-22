@@ -3,6 +3,9 @@
 
 use super::super::ShellCommandSubstitution;
 
+#[path = "chain_literals_assigned_globs.rs"]
+mod globs;
+
 /// Words that open a group, a loop or a conditional, or negate a status.
 const COMPOUND_WORDS: &str = "! [[ case coproc do done elif else esac fi for foreach function if \
     repeat select then time until while";
@@ -37,18 +40,21 @@ pub(super) fn expands(body: &str) -> bool {
     single || double || escaped
 }
 
-/// Whether `body` is one pipeline: no unquoted list operator, grouping or
-/// comment. Written in place of its assignment it then runs as one command
-/// of the chain, as it did inside the substitution, and a `cd` it makes
-/// cannot reach the commands after it. An unquoted pattern character is
-/// refused too: the shell may expand `awk ?f` to `awk -f`, a word the body
-/// does not show.
+/// Whether `body` is one pipeline: no unquoted list operator, grouping, comment
+/// or pattern that is not a path to read. In place of its assignment it runs as
+/// one command, and a `cd` it makes cannot reach the commands after it.
 pub(super) fn one_pipeline(body: &str) -> bool {
     let (mut single, mut double, mut escaped) = (false, false, false);
-    let mut previous = ' ';
-    for character in body.chars() {
+    let (mut previous, mut path) = (' ', false);
+    let mut characters = body.chars().peekable();
+    while let Some(character) = characters.next() {
+        let ends = matches!(character, ' ' | '\t' | '|' | '<' | '>');
+        path = (path && (!ends || single || double || escaped)) || character == '/';
         if escaped {
+            // An escaped `>` does not make a following `&` a stream copy.
             escaped = false;
+            previous = '\0';
+            continue;
         } else if single {
             single = character != '\'';
         } else {
@@ -56,9 +62,13 @@ pub(super) fn one_pipeline(body: &str) -> bool {
                 '\\' => escaped = true,
                 '\'' if !double => single = true,
                 '"' => double = !double,
-                ';' | '&' | '(' | ')' | '{' | '}' | '#' | '*' | '?' | '[' if !double => {
-                    return false
-                }
+                // `2>&1` copies one stream onto another: it opens nothing and
+                // runs nothing in the background.
+                '&' if !double
+                    && previous == '>'
+                    && characters.peek().is_some_and(char::is_ascii_digit) => {}
+                '*' | '?' | '[' if !(double || path && globs::only_files(body)) => return false,
+                ';' | '&' | '(' | ')' | '{' | '}' | '#' if !double => return false,
                 '|' if !double && previous == '|' => return false,
                 _ => {}
             }
@@ -292,8 +302,9 @@ pub(super) fn single_quoted(masked: &[char], spans: &[ShellCommandSubstitution])
     quoted
 }
 
-/// Whether the expansion at `start` is an argument of `echo`, ahead of any
-/// redirection in that command. It prints the value the judged command
+/// Whether the expansion at `start` is an argument of `echo`, or of a
+/// `printf` after a literal format whose conversions only print text, ahead
+/// of any redirection in that command. It prints the value the judged command
 /// printed, so it is read as the printed stand-in.
 pub(super) fn echoed(
     masked: &[char],
@@ -312,7 +323,19 @@ pub(super) fn echoed(
             break;
         }
     }
-    words.first().is_some_and(|program| program == "echo")
+    let printed = match words {
+        [program, ..] if program == "echo" => true,
+        // The value is never the format, which comes first and names no
+        // option (`-v` would make the next word a variable name).
+        [program, format, ..] if program == "printf" => {
+            super::own_word(masked, begin, start)
+                && !format.starts_with('-')
+                && !format.contains(['$', '`'])
+                && super::display::plain_format(format)
+        }
+        _ => false,
+    };
+    printed
         && !masked[begin..start].iter().any(|c| matches!(c, '<' | '>'))
         && !piped(masked, spans, begin)
 }

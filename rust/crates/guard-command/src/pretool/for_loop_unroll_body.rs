@@ -6,6 +6,10 @@ use super::{CONTROL_WORDS, MAX_BODY_BYTES};
 
 #[path = "for_loop_unroll_binding.rs"]
 mod binding;
+#[path = "for_loop_unroll_capture.rs"]
+pub(super) mod capture;
+#[path = "for_loop_unroll_substitution.rs"]
+mod substitution;
 
 /// A parsed command list: its items with the separator that follows each, the
 /// keyword that closed the list, and the text after that keyword.
@@ -26,7 +30,29 @@ pub(crate) fn body_items<'a>(
     name: &str,
     terminators: &[&'static str],
 ) -> Option<CommandList<'a>> {
-    body_items_at(text, name, terminators, 0, false)
+    body_items_at(text, name, terminators, 0, Mode::Substitute)
+}
+
+/// How a reader treats the references and substitutions in a list.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// The caller puts a word of its own where the loop variable stood.
+    Substitute,
+    /// The caller writes the loop variable back as a `$NAME` expansion.
+    Rewrite,
+    /// A list that binds no name keeps each plain `$( … )` as written.
+    KeepSubstitutions,
+}
+
+/// [`body_items`] for a list that binds no name and keeps a plain `$( … )`
+/// (plain words, nothing expanded inside) as written. A poll binds the value
+/// it reads with one: `t=$(date +%s)`. Other readers leave substitutions out
+/// of their grammar.
+pub(crate) fn body_items_keeping_substitutions<'a>(
+    text: &'a str,
+    terminators: &[&'static str],
+) -> Option<CommandList<'a>> {
+    body_items_at(text, "", terminators, 0, Mode::KeepSubstitutions)
 }
 
 /// [`body_items`] for a caller that writes the marker back as a `$NAME`
@@ -40,7 +66,7 @@ pub(crate) fn body_items_rewriting_references<'a>(
     name: &str,
     terminators: &[&'static str],
 ) -> Option<CommandList<'a>> {
-    body_items_at(text, name, terminators, 0, true)
+    body_items_at(text, name, terminators, 0, Mode::Rewrite)
 }
 
 /// How deep a subshell group may nest inside a command list. A group holds a
@@ -56,7 +82,7 @@ fn body_items_at<'a>(
     name: &str,
     terminators: &[&'static str],
     depth: usize,
-    rewrites_references: bool,
+    mode: Mode,
 ) -> Option<CommandList<'a>> {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let mut items: Vec<(String, &'static str)> = Vec::new();
@@ -71,6 +97,8 @@ fn body_items_at<'a>(
     // stay in the list as written; the reader of the list decides whether it
     // follows them.
     let mut open_loops = 0usize;
+    // Names an earlier item keeps a command's output in; see [`capture`].
+    let mut captured: Vec<String> = Vec::new();
     let mut i = 0;
     if chars.last().map_or(0, |(index, _)| *index) > MAX_BODY_BYTES {
         return None;
@@ -80,6 +108,11 @@ fn body_items_at<'a>(
         let rest = &text[byte..];
         match c {
             ' ' | '\t' => {
+                // `then` and `else` open a list, so the word after them is a
+                // command: `then (cd "$d" && ls)` opens a subshell there.
+                if matches!(item.trim_start(), "then" | "else") {
+                    command_position = true;
+                }
                 item.push(c);
                 at_word_start = true;
                 i += 1;
@@ -181,13 +214,8 @@ fn body_items_at<'a>(
                 && depth < MAX_GROUP_DEPTH
                 && rest[1..].starts_with([' ', '\t', '\n']) =>
             {
-                let (inner, _, after) = body_items_at(
-                    &text[byte + 1..],
-                    name,
-                    &["}"],
-                    depth + 1,
-                    rewrites_references,
-                )?;
+                let (inner, _, after) =
+                    body_items_at(&text[byte + 1..], name, &["}"], depth + 1, mode)?;
                 if inner.is_empty()
                     || !inner
                         .iter()
@@ -219,13 +247,8 @@ fn body_items_at<'a>(
             // subshell, and arithmetic assigns without an `=` sign. It is not
             // a command list, so it keeps its review.
             '(' if command_position && depth < MAX_GROUP_DEPTH && !rest.starts_with("((") => {
-                let (inner, _, after) = body_items_at(
-                    &text[byte + 1..],
-                    name,
-                    &[")"],
-                    depth + 1,
-                    rewrites_references,
-                )?;
+                let (inner, _, after) =
+                    body_items_at(&text[byte + 1..], name, &[")"], depth + 1, mode)?;
                 if inner.is_empty()
                     || !inner
                         .iter()
@@ -293,8 +316,9 @@ fn body_items_at<'a>(
                 redirect_target = false;
             }
             '"' => {
-                let argument = !command_position && !redirect_target;
+                let position = Position::of(command_position, redirect_target, at_word_start);
                 item.push('"');
+                let opened = item.len();
                 i += 1;
                 loop {
                     let q = chars.get(i)?.1;
@@ -311,13 +335,16 @@ fn body_items_at<'a>(
                             item.push('\\');
                             item.push(escaped);
                         }
-                        '$' => item.push_str(&reference(
-                            &chars,
-                            &mut i,
-                            name,
-                            argument,
-                            rewrites_references,
-                        )?),
+                        '$' => {
+                            // Only a reference that starts the quoted word
+                            // starts the redirection target.
+                            let position = match position {
+                                Position::RedirectTarget if item.len() != opened => Position::Other,
+                                other => other,
+                            };
+                            let kept = capture::readable(&item, &captured);
+                            item.push_str(&reference(&chars, &mut i, name, position, mode, kept)?);
+                        }
                         other => item.push(other),
                     }
                 }
@@ -326,15 +353,18 @@ fn body_items_at<'a>(
                 redirect_target = false;
             }
             '$' => {
-                let argument = !command_position && !redirect_target;
+                let position = Position::of(command_position, redirect_target, at_word_start);
                 i += 1;
-                item.push_str(&reference(
+                if !capture::assignment(
                     &chars,
                     &mut i,
-                    name,
-                    argument,
-                    rewrites_references,
-                )?);
+                    &mut item,
+                    (name, mode, depth),
+                    &mut captured,
+                )? {
+                    let kept = capture::readable(&item, &captured);
+                    item.push_str(&reference(&chars, &mut i, name, position, mode, kept)?);
+                }
                 at_word_start = false;
                 command_position = false;
                 redirect_target = false;
@@ -474,6 +504,29 @@ fn starts_with_keyword(text: &str, keyword: &str) -> bool {
     })
 }
 
+/// Where a `$` stands in the word being read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Position {
+    /// An argument word, or the rest of any word past its first character.
+    Argument,
+    /// The first character of the word a `<` or `>` redirects to.
+    RedirectTarget,
+    /// The command word, or a redirection target past its start.
+    Other,
+}
+
+impl Position {
+    fn of(command_position: bool, redirect_target: bool, at_word_start: bool) -> Self {
+        if redirect_target && at_word_start {
+            Self::RedirectTarget
+        } else if command_position || redirect_target {
+            Self::Other
+        } else {
+            Self::Argument
+        }
+    }
+}
+
 /// Consume a `$NAME` or `${NAME}` reference (the `$` is already consumed) and
 /// return a placeholder. A reference in command or redirect position, a
 /// different variable, or any other expansion rejects the loop. A plain
@@ -482,14 +535,25 @@ fn reference(
     chars: &[(usize, char)],
     i: &mut usize,
     name: &str,
-    argument: bool,
-    rewrites_references: bool,
+    position: Position,
+    mode: Mode,
+    captured: &[String],
 ) -> Option<String> {
-    if !argument {
-        return None;
+    match position {
+        Position::Argument => {}
+        // A redirection target the loop variable starts is the file the
+        // redirection opens, and the caller writes its own word there, so the
+        // written-out text opens the file the loop opened. Only a reference
+        // to the loop variable itself is read: a substitution there, or a
+        // reader that writes `$NAME` back, keeps its review.
+        Position::RedirectTarget
+            if mode == Mode::Substitute
+                && !name.is_empty()
+                && chars.get(*i).is_some_and(|(_, c)| *c != '(') => {}
+        _ => return None,
     }
     if chars.get(*i).is_some_and(|(_, c)| *c == '(') {
-        return plain_substitution(chars, i, name, rewrites_references);
+        return plain_substitution(chars, i, name, mode);
     }
     let braced = chars.get(*i).is_some_and(|(_, c)| *c == '{');
     if braced {
@@ -524,7 +588,7 @@ fn reference(
         });
     }
     if ident != name {
-        return None;
+        return capture::read(&ident, braced, position == Position::Argument, captured);
     }
     // Once the braces come off, `${name}` glued to a word character spells a
     // different name: a caller that writes the reference back as `$name`
@@ -534,7 +598,7 @@ fn reference(
     // and fails the name comparison -- so only it is checked. A caller that
     // substitutes a word of its own keeps the gluing it was given, so the
     // check is its caller's to ask for.
-    if rewrites_references
+    if mode == Mode::Rewrite
         && braced
         && chars
             .get(*i)
@@ -545,71 +609,21 @@ fn reference(
     Some(MARKER.to_string())
 }
 
-/// Consume a plain `$( … )` command substitution (the `$` is already consumed
-/// and `chars[*i]` is its `(`) whose words may read the loop variable, and
-/// return it with each reference turned into the placeholder.
-///
-/// The loop writes its word where the reference stood, and the unrolled text
-/// is judged in full, so the substitution has to read as the same command
-/// once the word is in place. Only plain words are taken: no quote, escape,
-/// pattern, operator, nested expansion, arithmetic or other name, and the
-/// reference never names the command. Anything else keeps the loop reviewed.
+/// Consume a `$( … )` command substitution whose words may read the loop
+/// variable; [`substitution::plain_substitution`] holds the grammar. A caller
+/// that writes the reference back as `$NAME` keeps every substitution out, and
+/// a list that binds no name keeps one only for a caller that reads with
+/// [`Mode::KeepSubstitutions`].
 fn plain_substitution(
     chars: &[(usize, char)],
     i: &mut usize,
     name: &str,
-    rewrites_references: bool,
+    mode: Mode,
 ) -> Option<String> {
-    if name.is_empty() || rewrites_references {
+    if mode == Mode::Rewrite || (name.is_empty() && mode != Mode::KeepSubstitutions) {
         return None;
     }
-    *i += 1;
-    if chars.get(*i).is_some_and(|(_, c)| *c == '(') {
-        return None;
-    }
-    let mut inner = String::new();
-    loop {
-        let c = chars.get(*i)?.1;
-        *i += 1;
-        match c {
-            ')' => break,
-            '$' => {
-                let braced = chars.get(*i).is_some_and(|(_, c)| *c == '{');
-                if braced {
-                    *i += 1;
-                }
-                let mut ident = String::new();
-                while let Some(&(_, c)) = chars.get(*i) {
-                    if c.is_ascii_alphanumeric() || c == '_' {
-                        ident.push(c);
-                        *i += 1;
-                    } else {
-                        break;
-                    }
-                }
-                if ident != name {
-                    return None;
-                }
-                if braced {
-                    if chars.get(*i)?.1 != '}' {
-                        return None;
-                    }
-                    *i += 1;
-                }
-                inner.push(MARKER);
-            }
-            c if c.is_ascii_alphanumeric() || " -_./:=,+%@".contains(c) => inner.push(c),
-            _ => return None,
-        }
-    }
-    // The reference may be an argument but never any part of the command word.
-    // A leading `NAME=value` is an assignment that hands command position to
-    // the next word, so a first word holding `=` is refused outright.
-    let command = inner.split(' ').find(|word| !word.is_empty())?;
-    if command.contains(MARKER) || command.contains('=') {
-        return None;
-    }
-    Some(format!("$({inner})"))
+    substitution::plain_substitution(chars, i, name)
 }
 
 /// Whether a substitution in the item reads the loop variable, which only
@@ -644,9 +658,26 @@ pub(crate) fn reads_the_variable_in_a_substitution(item: &str) -> bool {
     false
 }
 
+/// Whether the item opens a file named by the loop variable: a placeholder
+/// that starts the target of a `<` or `>` redirection, quoted or not.
+pub(crate) fn reads_the_variable_in_a_redirect(item: &str) -> bool {
+    let chars: Vec<char> = item.chars().collect();
+    chars.iter().enumerate().any(|(at, &current)| {
+        if current != MARKER {
+            return false;
+        }
+        let mut before = chars[..at].iter().rev().peekable();
+        before.next_if_eq(&&'"');
+        matches!(
+            before.find(|c| !matches!(c, ' ' | '\t')),
+            Some('<' | '>' | '&')
+        )
+    })
+}
+
 /// Where the loop variable stood in the body, kept out of the shell's own
 /// character set so no written word can collide with it.
-const MARKER: char = '\u{1}';
+pub(super) const MARKER: char = '\u{1}';
 
 /// Whether every reference to the loop variable is a whole unquoted word.
 ///
@@ -928,8 +959,11 @@ pub(crate) fn reads_the_variable(item: &str) -> bool {
 }
 
 pub(crate) fn substitute(item: &str, word: &str) -> Option<String> {
-    if !stages_are_plain(item) {
+    if !(stages_are_plain(item) || capture::standalone(item)) {
         return None;
+    }
+    if word.contains('\'') {
+        return super::apostrophe::spell(item, word);
     }
     Some(item.replace(MARKER, word))
 }

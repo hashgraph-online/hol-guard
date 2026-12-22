@@ -48,6 +48,38 @@ impl HeldDirectory {
             })
             .collect()
     }
+
+    /// Check that a borrowed lease still holds this directory's lock file.
+    pub(crate) fn holds(directory: &Path, held: &[Self]) -> Result<bool, Failure> {
+        Self::holds_identity(&configuration_identity(directory), held)
+    }
+
+    pub(crate) fn require(
+        directory: &Path,
+        held: &[Self],
+        deadline: Instant,
+    ) -> Result<(), Failure> {
+        if !Self::holds(directory, held)? {
+            return Err(Failure::Runtime(LOCK_INVALID.to_owned()));
+        }
+        if Instant::now() >= deadline {
+            return Err(Failure::Timeout(LIFECYCLE_DEADLINE));
+        }
+        Ok(())
+    }
+
+    fn holds_identity(identity: &str, held: &[Self]) -> Result<bool, Failure> {
+        let Some(known) = held.iter().find(|held| held.identity == identity) else {
+            return Ok(false);
+        };
+        if !lifecycle_lock_path(identity)
+            .ok()
+            .is_some_and(|path| lease::held_at(&known.lease, &path))
+        {
+            return Err(Failure::Runtime(LOCK_INVALID.to_owned()));
+        }
+        Ok(true)
+    }
 }
 
 /// Run `work` as `owner`, holding the lifecycle lock of each of `directories`:
@@ -60,7 +92,20 @@ pub(crate) fn within<T>(
     wait: Duration,
     work: impl FnOnce(&mut Owner) -> Result<T, Failure>,
 ) -> Result<T, Failure> {
-    let deadline = Instant::now() + wait;
+    with_lifecycle_locks(owner, directories, held, Instant::now() + wait, |owner| {
+        recover(owner, budget)?;
+        work(owner)
+    })
+}
+
+/// Admit work under lifecycle locks without recovering Codex's publication.
+pub(crate) fn with_lifecycle_locks<T>(
+    owner: &mut Owner,
+    directories: &[&Path],
+    held: &[HeldDirectory],
+    deadline: Instant,
+    work: impl FnOnce(&mut Owner) -> Result<T, Failure>,
+) -> Result<T, Failure> {
     let mut locks = Vec::new();
     let mut seen: Vec<String> = Vec::new();
     for directory in directories {
@@ -72,34 +117,21 @@ pub(crate) fn within<T>(
             seen.push(identity);
             continue;
         }
-        match held.iter().find(|held| held.identity == identity) {
-            Some(known) => {
-                // The lease must hold this directory's lock file, not another one's.
-                let expected = lifecycle_lock_path(&identity).ok();
-                if !expected.is_some_and(|path| lease::held_at(&known.lease, &path)) {
-                    return Err(Failure::Runtime(LOCK_INVALID.to_owned()));
-                }
-                if Instant::now() >= deadline {
-                    return Err(Failure::Timeout(LIFECYCLE_DEADLINE));
-                }
-            }
-            None => {
-                locks.push(lock_directory(
-                    directory,
-                    Limit::Until(deadline),
-                    Some(deadline),
-                )?);
-                // A lock that woke just after the shared deadline is not used.
-                if Instant::now() >= deadline {
-                    return Err(Failure::Timeout(LIFECYCLE_DEADLINE));
-                }
-            }
+        if !HeldDirectory::holds_identity(&identity, held)? {
+            locks.push(lock_directory(
+                directory,
+                Limit::Until(deadline),
+                Some(deadline),
+            )?);
+        }
+        // A lock that woke just after the shared deadline is not used.
+        if Instant::now() >= deadline {
+            return Err(Failure::Timeout(LIFECYCLE_DEADLINE));
         }
         seen.push(identity);
     }
     if pending(owner.guard_home()) {
         return Err(Failure::Transition("pending_transition"));
     }
-    recover(owner, budget)?;
     work(owner)
 }

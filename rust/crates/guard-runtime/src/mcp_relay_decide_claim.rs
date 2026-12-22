@@ -51,6 +51,7 @@
 //!   defers. The decision lookup never selects one, since the relay gives it
 //!   no bundle identities, so this only guards the claim itself.
 
+use super::live;
 use super::store::{self, STORE_NEWER, STORE_UNREADABLE};
 use super::{
     admit, ask, encode, package, package_spend, queue, resolve, settle, Answer, ClaimContext,
@@ -91,6 +92,7 @@ pub(crate) fn claim(
     request: &McpRelayClaimRequestV1,
     policy_store: &PolicySnapshotStore,
 ) -> Result<Vec<u8>, String> {
+    let _producer = policy_store.direct_evidence().track_producer();
     let started = Instant::now();
     let answer = policy_store
         .mcp_relay_claims()
@@ -138,6 +140,7 @@ fn spend(
     let now = store::utc_now().ok_or(CLAIM_STORE)?;
     let decisions = [Value::Object(pending.clone())];
     let mut refused = None;
+    let mut held_session = None;
     let claimed = claim_approval_reuse_decisions_then(
         &connection,
         &decisions,
@@ -145,24 +148,54 @@ fn spend(
         &evidence,
         &|connection, members| evidence_is_bound(connection, members, &evidence, Some(&binding)),
         false,
-        &mut |connection| match after_claim(connection, context, policy_store, started) {
-            Ok(answer) => Ok(Some(answer)),
-            Err(reason) => {
-                refused = Some(reason);
-                Ok(None)
+        &mut |connection| {
+            // Read under the claim's write lock, so a stop given while the claim was held, or
+            // right up to its commit, leaves the saved approval unspent.
+            let answer = match live::claim_refusal(&context.request, connection) {
+                Ok(None) => after_claim(connection, context, policy_store, started),
+                Ok(refusal) => {
+                    held_session = refusal;
+                    return Ok(None);
+                }
+                Err(reason) => Err(reason),
+            };
+            match answer {
+                Ok(answer) => Ok(Some(answer)),
+                Err(reason) => {
+                    refused = Some(reason);
+                    Ok(None)
+                }
             }
         },
     );
+    if let Some(refusal) = held_session {
+        return Ok(live::answer(&context.request, refusal));
+    }
     match claimed {
         Ok(Some(Spent::Answer(answer))) => Ok(answer),
         Ok(Some(Spent::Ask(requeue))) => {
             let Requeue {
-                fresh,
+                mut fresh,
                 prepared,
                 append,
             } = *requeue;
+            // BPN-T069: an ask past the cap pauses the session, and its card is never written.
+            // The ask's place is given back when the card cannot be written.
+            let place = match live::over_cap(&context.request, &fresh) {
+                Ok(place) => place,
+                Err(refusal) => {
+                    return live::refuse(&context.request, &mut fresh, refusal, policy_store)
+                }
+            };
             let routed = prepared.write(&context.request)?;
-            settle(&context.request, &fresh, routed, Some(append), policy_store)
+            let answer = settle(&context.request, &fresh, routed, Some(append), policy_store);
+            if let (Ok(_), Some(live)) = (&answer, fresh.live.as_ref()) {
+                live.asked();
+                if let Some(place) = place {
+                    place.keep();
+                }
+            }
+            answer
         }
         Ok(None) => Err(refused.unwrap_or(CLAIM_DECLINED)),
         Err(_) => Err(CLAIM_STORE),

@@ -59,6 +59,7 @@ fn denied(observations: &[McpToolPolicyObservationV1], origin: Option<&str>) -> 
         catalog: None,
         provider_store: None,
         page_url: None,
+        page_script_hashes: &[],
     };
     site_denied(&ctx, Phase::Initial, "codex", Some(&intent(origin)))
 }
@@ -201,6 +202,7 @@ fn the_deny_lookup_asks_for_the_site_first_and_skips_calls_without_an_origin() {
         catalog: None,
         provider_store: None,
         page_url: None,
+        page_script_hashes: &[],
     };
     assert!(
         matches!(site_denied(&ctx, Phase::Initial, "codex", None), Ok(false)),
@@ -327,6 +329,7 @@ fn a_saved_deny_blocks_a_target_url_a_browser_loads_without_slashes() {
         catalog: None,
         provider_store: None,
         page_url: None,
+        page_script_hashes: &[],
     };
     // The intent's own split finds no origin in these; a browser loads each
     // one from https://docs.example.test.

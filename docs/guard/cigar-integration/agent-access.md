@@ -4,13 +4,13 @@ Context assistance is optional and off by default. It runs on CIGAR's built-in e
 
 ## Connect an app
 
-1. In Protection, enable **Context for AI apps**, save preferences and start the verified runtime.
-2. Under Workspace context access, choose the app as the **Context consumer**, choose the workspace and explicitly selected files, and approve the source grant. A dashboard grant cannot authorize an agent.
-3. Configure the app to run the existing Guard MCP command, `hol-guard mcp serve --stdio`. Use `--guard-home` if selecting a separate Guard installation. This is a standard MCP stdio route; native app launch/extension qualification is reported separately.
-4. Ask the app to call `get_context_status`. Match its public connection code in **AI app context connections**, select the workspace/app grant and approve the connection using Guard's existing proof flow.
-5. Call `get_context_status` again to refresh discovery. The server advertises tool-list change notifications. The paired connection can use `get_guard_context` and `explain_guard_context` for its granted sources.
+1. In CIGAR, enable **Context for AI apps**, allow project file access and start the verified runtime. Open **Projects & AI apps** and add a project. Select only the files you want to share.
+2. In the app’s MCP settings, add a local stdio server. Set the command to `hol-guard` and the arguments to `mcp serve --stdio`. If you use a separate Guard installation, include `--guard-home` and its path.
+3. Ask the app to call `get_context_status`. Leave that session open. In **Connect another app**, choose **Check for apps**. A configured server can still be inactive, for example when the app does not trust the current project. Check the app’s server status if no code appears.
+4. Match the code, choose the app and project, and expand the file count to review the paths. Check the shared note permissions and any saved access before choosing **Connect**. If you see an unexpected request, choose **Turn down**.
+5. Call `get_context_status` again in the same session to refresh discovery. A paired connection can use `get_guard_context` and `explain_guard_context` for its granted sources. Choose **Disconnect** to stop access.
 
-The current UI offers Codex, Claude Code and Cursor as permission targets. Pairing authenticates the MCP process that owns the private credential. The app label is the user's permission choice, not a claim that Guard has attested that app's executable or qualified every harness route. Current native status reports `identity_binding: human_paired_mcp_process` and `harness_route_qualification: not_established`. The actual generic MCP stdio protocol is tested; installed app routes remain required qualification work.
+Pairing authenticates the MCP process holding the private credential. You choose the app label. Guard cannot verify which app launched the process. A terminal tool and a desktop app need independent connections, even if they share a provider account. Native status reports `identity_binding: human_paired_mcp_process` and `harness_route_qualification: not_established`.
 
 ## Authority and privacy
 

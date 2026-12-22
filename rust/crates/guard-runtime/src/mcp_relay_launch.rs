@@ -111,7 +111,16 @@ pub(crate) fn prepare(
     );
     let executable = resolved_runtime_launch_executable(&identity)
         .filter(|executable| !executable.is_empty())
-        .ok_or_else(|| UNVERIFIED.to_owned())?;
+        .ok_or_else(|| {
+            // The reason code (never the path) says why, so a stalled relay lane is diagnosable.
+            let executable = &identity["executable"];
+            let code = |key: &str| executable[key].as_str().unwrap_or("none").to_owned();
+            let (status, reason) = (code("status"), code("reason"));
+            crate::runtime_output::stderr_line(format_args!(
+                "hol-guard mcp-relay: executable_unverified status={status} reason={reason}"
+            ));
+            UNVERIFIED.to_owned()
+        })?;
     let mut argv = vec![executable];
     argv.extend(args.args.iter().cloned());
     Ok(Launch {
@@ -144,8 +153,11 @@ pub(crate) fn spawn(args: &RelayArgs, launch: &Launch) -> Result<LiveChild, Stri
         .get("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from);
+    // Recheck eligibility immediately before launch. The only admitted argv
+    // is the original guarded server; an eligible box route is refused.
+    let argv = crate::mcp_relay_box::argv(args, launch)?;
     let (session, process) = LiveMcpSession::spawn(
-        &launch.argv,
+        &argv,
         Some(&launch.child_env),
         home.as_deref(),
         Some(&launch.cwd),

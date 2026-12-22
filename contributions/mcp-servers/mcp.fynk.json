@@ -1,9 +1,9 @@
 {
   "schemaVersion": "guard.mcp-server-contribution.v1",
   "id": "mcp.fynk",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "fynk MCP Server",
-  "description": "Reviews fynk contract tools that invite outside signatories, cancel or skip signing, change who signs, delete account data, or change templates and team access on the official hosted server. Reads, searches, drafting and ordinary document edits keep Guard's usual handling.",
+  "description": "Reviews fynk contract tools that invite outside signatories, cancel or skip signing, change who signs or which parties a contract has, share contracts or invite users, delete account data, or change templates and team access on the official hosted server. Reads, searches, drafting and ordinary document edits keep Guard's usual handling.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -34,6 +34,11 @@
     { "name": "create-document-signatory", "state": "review" },
     { "name": "update-document-signatory", "state": "review" },
     { "name": "delete-document-signatory", "state": "review" },
+    { "name": "delete-document-signature-block", "state": "review" },
+    { "name": "delete-document-party", "state": "review" },
+    { "name": "create-document-user", "state": "review" },
+    { "name": "update-document-user", "state": "review" },
+    { "name": "delete-document-user", "state": "review" },
     { "name": "delete-account-document-type", "state": "review" },
     { "name": "delete-account-metadata", "state": "review" },
     { "name": "delete-account-tag", "state": "review" },
@@ -45,6 +50,7 @@
     { "name": "set-template-published-state", "state": "review" },
     { "name": "attach-account-users-to-team", "state": "review" },
     { "name": "detach-account-users-from-team", "state": "review" },
+    { "name": "invite-account-users", "state": "review" },
     { "name": "archive-document", "state": "inherit" },
     { "name": "restore-document", "state": "inherit" },
     { "name": "other", "state": "inherit" }

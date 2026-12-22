@@ -27,17 +27,17 @@
 //! own `recovery_command` once, the same start a hook bridge runs when its
 //! daemon is unreachable, and prints the context when it exits zero. That
 //! command only schedules the start; the first tool hook's bridge waits for
-//! the daemon as it always does. A daemon restarted on another port is
-//! drift at the next session start, which hands off and rewrites the URL.
+//! the daemon as it always does. A same-build source install can also refresh
+//! drift against an authenticated live daemon under installation ownership.
 //!
-//! Any other failure, including a parse error, a pid that still runs but
+//! A pre-publication miss, including a parse error, a running pid that
 //! does not answer, or a start that fails, hands off to the installer's
 //! Python SessionStart command (same argv, same environment, and the event
 //! this lane read from stdin written to its stdin), so the Python transaction
 //! runs exactly as before inside the same hook timeout. It runs as a child
 //! that this lane exits with; with no event read, Unix replaces this process
-//! and Windows runs the child on the same stdio. This lane never writes settings, never reads or
-//! writes the installation journal, and never mints the auth token.
+//! and Windows runs the child on the same stdio. SessionStart never mints the
+//! auth token.
 //!
 //! The config pins the runtime build (`PACKAGE_VERSION+BUILD_SHA`) that
 //! described the hook entries. After a Guard upgrade the bundled runtime
@@ -66,6 +66,9 @@ use crate::claude_session_start_contract::{contract, settings_current, DaemonHoo
 use crate::claude_session_start_live::{stopped_daemon_url, verified_daemon_url};
 use crate::hook_bridge_daemon_start::{start_daemon, TRANSPORT_FAILURE};
 use crate::hook_bridge_fallback::{self, Fallback};
+
+#[path = "claude_session_start_refresh.rs"]
+mod refresh;
 use crate::hook_env_stamp::json_string;
 
 /// argv mode and marker that select this lane, after `claude-hook-bridge`.
@@ -82,6 +85,7 @@ const CHECK_BUDGET: Duration = Duration::from_secs(2);
 const START_BUDGET: Duration = Duration::from_secs(6);
 const MAX_SETTINGS_BYTES: u64 = 4 * 1024 * 1024;
 const INVALID_CONFIG: &str = "claude session start configuration is invalid";
+const SETTINGS_DRIFT: &str = "managed hook entries differ from the contract";
 /// The resident's state base under the Guard home, as the Python client
 /// derives it (`native_resident_client._client_pool_for`).
 const RESIDENT_STATE_DIRECTORY: &str = "native-runtime";
@@ -250,7 +254,10 @@ pub(crate) fn session_output(
             Err(error) => (stopped_daemon_url(state_path).map_err(|_| error)?, true),
         };
     if !settings_current(&contract, &settings, &config.daemon_hook, &daemon_url) {
-        return Err("managed hook entries differ from the contract".to_owned());
+        if stopped {
+            return Err("stopped daemon has outdated managed hook entries".to_owned());
+        }
+        return Err(SETTINGS_DRIFT.to_owned());
     }
     if stopped {
         let command = recovery_command(&config.daemon_hook.bridge_config).ok_or(INVALID_CONFIG)?;
@@ -453,23 +460,36 @@ pub(crate) fn run(config_text: &str) -> i32 {
             home.as_deref(),
         )
     };
-    match session_output(config_text, &SessionEnvironment::current(), deadline, start) {
-        Ok(output) => {
-            let mut stdout = io::stdout().lock();
-            match stdout
-                .write_all(output.as_bytes())
-                .and_then(|()| stdout.flush())
-            {
-                Ok(()) => 0,
-                Err(_) => 1,
+    let environment = SessionEnvironment::current();
+    match session_output(config_text, &environment, deadline, start) {
+        Ok(output) => write_output(&output),
+        Err(reason) => {
+            if reason == SETTINGS_DRIFT {
+                match refresh::run(config_text, &environment, deadline) {
+                    Some(Ok(output)) => return write_output(&output),
+                    Some(Err(())) => {
+                        let _ = writeln!(io::stderr(), "claude managed hook refresh failed");
+                        return 2;
+                    }
+                    None => {}
+                }
             }
-        }
-        Err(_) => {
             if let Some(home) = &home {
                 hook_bridge_fallback::note(home, "claude-code", Fallback::ContractDrift);
             }
             hand_off(&fallback, &event, late)
         }
+    }
+}
+
+fn write_output(output: &str) -> i32 {
+    let mut stdout = io::stdout().lock();
+    match stdout
+        .write_all(output.as_bytes())
+        .and_then(|()| stdout.flush())
+    {
+        Ok(()) => 0,
+        Err(_) => 1,
     }
 }
 

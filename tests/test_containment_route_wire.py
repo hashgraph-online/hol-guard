@@ -308,8 +308,10 @@ def test_a_host_without_a_sink_keeps_the_receipt_and_says_so(
 ) -> None:
     home = native_approval_reuse_runtime
     package = _receipt("native_package_test_readonly_containment_required", "package-test-readonly-v1")
-    for host, receipt in (("windows", _WORKSPACE), ("windows", package), ("other", _PYTEST), ("other", _WORKSPACE)):
+    for host, receipt in (("windows", _WORKSPACE), ("other", _PYTEST), ("other", _WORKSPACE)):
         assert _sink(home, monkeypatch, host, receipt) == (None, "platform_has_no_sink"), (host, receipt)
+    # A package test re-plans as the runner its script spells, on Windows too.
+    assert _sink(home, monkeypatch, "windows", package) == ("package-test-readonly-v1", None)
 
 
 def test_the_resident_sink_matches_the_retired_python_gate(

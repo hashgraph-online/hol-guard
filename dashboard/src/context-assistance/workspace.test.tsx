@@ -32,7 +32,7 @@ assert.equal(homeCopy(off).headline, "CIGAR is off");
 assert.equal(homeCopy(saved).headline, "CIGAR is not running", "a saved preference is not proof that CIGAR is on");
 assert.equal(homeCopy({ ...saved, last_check: ready.runtime }).headline, "CIGAR is not running",
   "a cached compilation check must not complete activation");
-const promise = /Every prompt you send in Claude Code, Codex, Pi or Oh My Pi gets the few project files that match it\./;
+const promise = /Every prompt you send in Claude Code, Codex, Devin, Pi, Oh My Pi and other supported apps gets the few project files that match it\./;
 const noFiles = /Prompts get no project files yet, because reading project files is off\./;
 const withFiles = (agentContext: boolean, documents: boolean) => parseContextAssistanceStatus({ ...ready, effective_preferences: { ...ready.effective_preferences,
   features: { ...ready.effective_preferences.features, agent_context: agentContext },
@@ -107,7 +107,8 @@ assert.match(render(), /class="cigar-demo"/, "the hero shows one worked prompt")
 assert.match(render(), /never read/, "the worked prompt shows a secret file being skipped");
 assert.doesNotMatch(render(), /Which app can use it/, "no app to choose: projects count for every app");
 assert.match(render(), /CIGAR is off/);
-assert.match(render(), /Turn it on and every prompt you send in Claude Code, Codex, Pi or Oh My Pi gets the few project files that match it\./);
+assert.match(render(), /Turn it on and every prompt you send in Claude Code, Codex, Devin, Pi, Oh My Pi and other supported apps gets the few project files that match it\./);
+assert.match(render(), /Devin/, "Devin appears in the supported prompt-context apps list");
 assert.match(render(), /Never reads secrets, keys, hidden files or anything your \.gitignore leaves out\./);
 assert.match(render(), /When nothing matches, nothing is added\./);
 assert.doesNotMatch(render(), /only the folders you pick|reads only/i, "copy must match how prompts are matched to the project");
