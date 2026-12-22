@@ -8,7 +8,7 @@ use std::path::Path;
 #[path = "workspace_contained_entry_reach_options.rs"]
 mod options;
 
-const SHELLS: [&str; 5] = ["ash", "bash", "dash", "sh", "zsh"];
+const SHELLS: [&str; 6] = ["ash", "bash", "dash", "ksh", "sh", "zsh"];
 /// Programs that lose work on names the command does not spell.
 const DESTROYERS: [&str; 6] = ["dd", "mv", "rm", "shred", "srm", "truncate"];
 /// How deep one launched command may launch another.
@@ -65,6 +65,14 @@ impl Walk<'_> {
                     return None;
                 }
                 self.script(&text, folder, depth)
+            }
+            // `fish` text is not shell text, so it cannot be followed.
+            "fish"
+                if rest
+                    .iter()
+                    .any(|word| word.starts_with("-c") || word.starts_with("--command")) =>
+            {
+                None
             }
             shell if SHELLS.contains(&shell) => match options::shell_text(rest)? {
                 Some(text) => self.script(text, folder, depth),
@@ -148,34 +156,10 @@ impl Walk<'_> {
     /// workspace. The others may name a folder beside it, which the screens
     /// then judge, but not one of the user's own.
     fn folder_option(&mut self, program: &str, rest: &[&str], folder: &Path) -> Option<()> {
-        let git = program == "git";
         let mut at_folder = folder.to_path_buf();
-        let mut words = rest.iter();
-        while let Some(word) = words.next() {
-            if git && !word.starts_with('-') {
-                break;
-            }
-            let target = match *word {
-                "-C" => words.next().copied(),
-                "--directory" if !git => words.next().copied(),
-                "-c" if git => {
-                    words.next();
-                    None
-                }
-                "--git-dir" | "--work-tree" if git => words.next().copied(),
-                _ if git => word
-                    .strip_prefix("--git-dir=")
-                    .or_else(|| word.strip_prefix("--work-tree=")),
-                _ if !git => word
-                    .strip_prefix("--directory=")
-                    .or_else(|| word.strip_prefix("-C")),
-                _ => None,
-            };
-            let Some(target) = target else {
-                continue;
-            };
+        for target in options::folders(program, rest)? {
             let next = self.spelled(&at_folder, target)?;
-            if !self.inside(&next)? && (git || self.private(&next)) {
+            if !self.inside(&next)? && (program == "git" || self.private(&next)) {
                 return None;
             }
             at_folder = next;
@@ -196,11 +180,7 @@ impl Walk<'_> {
         if actions.is_empty() {
             return Some(());
         }
-        for start in rest
-            .iter()
-            .skip_while(|word| matches!(**word, "-H" | "-L" | "-P"))
-            .take_while(|word| !word.starts_with(['-', '!', '(', '\\']))
-        {
+        for start in options::find_starts(rest)? {
             self.resolve(folder, start)?;
         }
         for at in actions {
@@ -270,13 +250,13 @@ fn exec_of_fd<'a>(rest: &[&'a str]) -> Option<(Option<&'a str>, usize)> {
 
 /// `words` without the launcher's own redirections, which the launched
 /// command never sees.
-fn without_redirections<'a>(words: &[&'a str]) -> Vec<&'a str> {
+pub(super) fn without_redirections<'a>(words: &[&'a str]) -> Vec<&'a str> {
     let mut kept = Vec::with_capacity(words.len());
     let mut words = words.iter();
     while let Some(word) = words.next() {
         if !redirection(word) {
             kept.push(*word);
-        } else if word.ends_with(['<', '>']) {
+        } else if word.trim_end_matches(['&', '|']).ends_with(['<', '>']) {
             words.next();
         }
     }

@@ -10,13 +10,14 @@
 //! ordinary decision: the box could not work there either. The answer does
 //! not depend on whether a folder exists.
 
-use crate::parser_segments::{shell_tokens, split_execution_segments};
-use crate::shell_structure::{extract_heredocs, mask_heredoc_bodies};
 use crate::CanonicalCommandV1;
 use std::path::{Component, Path, PathBuf};
 
 #[path = "workspace_contained_entry_reach_groups.rs"]
 mod groups;
+#[path = "workspace_contained_entry_reach_parts.rs"]
+mod parts;
+use parts::{lead, parts, readable};
 #[path = "workspace_contained_entry_reach_launch.rs"]
 mod launch;
 
@@ -74,118 +75,6 @@ pub(super) fn follow(
     };
     walk.run(model, workspace, 0)?;
     Some(walk.reach)
-}
-
-struct Part {
-    words: Vec<String>,
-    start: usize,
-    end: usize,
-}
-
-/// The simple commands of `model`. A command the parser did not model, such as
-/// one with `xargs` or `find -exec`, is split here the way the parser splits.
-/// `None` when it cannot be split.
-fn parts(model: &CanonicalCommandV1) -> Option<Vec<Part>> {
-    if !model.segments.is_empty() {
-        let part = |segment: &crate::CommandSegmentV1| Part {
-            words: segment.tokens.clone(),
-            start: segment.span.start,
-            end: segment.span.end,
-        };
-        return Some(model.segments.iter().map(part).collect());
-    }
-    let read = unredirected(&readable(&model.normalized_text));
-    let chars: Vec<char> = read.chars().collect();
-    split_execution_segments(&read, false)
-        .ok()?
-        .into_iter()
-        .map(|raw| {
-            let text: String = chars.get(raw.start..raw.end)?.iter().collect();
-            Some(Part {
-                words: shell_tokens(&text, false).ok()?,
-                start: raw.start,
-                end: raw.end,
-            })
-        })
-        .collect()
-}
-
-/// `text` without what the shell does not run: comments and data heredocs.
-fn readable(text: &str) -> String {
-    crate::shell_comment_lines::mask_comments(&without_data_heredocs(text))
-}
-
-/// The characters of `part` ahead of the command that runs in it: everything
-/// up to its last `(` that only opens subshells or substitutions.
-fn lead(text: &[char], part: &Part) -> usize {
-    let own = text.get(part.start..part.end).unwrap_or_default();
-    let mut lead = 0;
-    for word in &part.words {
-        if matches!(
-            word.trim_start_matches(['(', '\\']),
-            "cd" | "pushd" | "popd"
-        ) {
-            let spelled: Vec<char> = word.trim_start_matches('(').chars().collect();
-            let found = own.windows(spelled.len()).position(|seen| seen == spelled);
-            lead = found.unwrap_or_default();
-            break;
-        }
-    }
-    lead
-}
-
-/// `text` with the body of each heredoc blanked, unless a shell reads it: the
-/// body of any other is data, not commands. The length is unchanged.
-fn without_data_heredocs(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let mut data = extract_heredocs(text);
-    data.retain(|heredoc| {
-        let line: String = chars[..heredoc.declaration_end.min(chars.len())]
-            .iter()
-            .collect();
-        let line = line.rsplit('\n').next().unwrap_or_default();
-        !line
-            .split(|c: char| c.is_whitespace() || "|&;()<>".contains(c))
-            .map(crate::executable_basename)
-            .any(|word| {
-                matches!(
-                    word,
-                    "ash" | "bash" | "dash" | "sh" | "zsh" | "source" | "."
-                )
-            })
-    });
-    mask_heredoc_bodies(text, &data)
-}
-
-/// `text` with each unquoted redirection sign blanked, so the splitter reads
-/// the target as one more operand. The length is unchanged.
-fn unredirected(text: &str) -> String {
-    let mut chars: Vec<char> = text.chars().collect();
-    let (mut quote, mut escaped) = (None, false);
-    for at in 0..chars.len() {
-        let c = chars[at];
-        if escaped {
-            escaped = false;
-        } else if c == '\\' && quote != Some('\'') {
-            escaped = true;
-        } else if let Some(open) = quote {
-            if c == open {
-                quote = None;
-            }
-        } else if c == '\'' || c == '"' {
-            quote = Some(c);
-        } else if c == '<' || c == '>' {
-            chars[at] = ' ';
-            // The `&` of `>&`, `<&` and `&>`.
-            if at > 0 && chars[at - 1] == '&' && (at < 2 || chars[at - 2] != '&') {
-                chars[at - 1] = ' ';
-            }
-            if chars.get(at + 1) == Some(&'&') || chars.get(at + 1) == Some(&'|') {
-                chars[at + 1] = ' ';
-            }
-        }
-    }
-    chars.into_iter().collect()
 }
 
 fn merge(into: &mut Vec<PathBuf>, more: &[PathBuf]) {
@@ -299,7 +188,15 @@ impl Walk<'_> {
         }) {
             at += 1;
         }
-        let words = &words[at..];
+        let words = &launch::without_redirections(&words[at..])[..];
+        // A coprocess moves only itself, so what follows it cannot be told.
+        if words.first() == Some(&"coproc")
+            && words
+                .iter()
+                .any(|word| matches!(*word, "cd" | "pushd" | "popd"))
+        {
+            return None;
+        }
         for folder in from {
             self.note(folder);
         }
@@ -325,12 +222,7 @@ impl Walk<'_> {
 
     /// The folders `cd`, `pushd` or `popd` may reach.
     fn moved(&mut self, verb: &str, rest: &[&str], from: &[PathBuf]) -> Option<Vec<PathBuf>> {
-        let target = rest
-            .iter()
-            .map(|word| word.trim_end_matches(')'))
-            .find(|word| {
-                !matches!(*word, "--" | "-L" | "-P" | "-e" | "-@" | "") && !redirection(word)
-            });
+        let target = operand(rest)?;
         let back = verb == "popd"
             || target == Some("-")
             || target.is_some_and(|word| {
@@ -426,6 +318,31 @@ impl Walk<'_> {
     }
 }
 
+/// The one folder a `cd`, `pushd` or `popd` is given. `None` when an option
+/// is not known or there is more than one operand: the folder cannot be told.
+fn operand<'a>(rest: &[&'a str]) -> Option<Option<&'a str>> {
+    let mut operands = Vec::new();
+    let mut options = true;
+    for word in rest.iter().map(|word| word.trim_end_matches(')')) {
+        let stacked = |digits: &str| digits.chars().all(|c| c.is_ascii_digit());
+        match word.strip_prefix('-') {
+            _ if word.is_empty() => continue,
+            Some("-") if options => {
+                options = false;
+                continue;
+            }
+            Some(letters) if options && !stacked(letters) => {
+                if letters.chars().all(|c| "LPe@".contains(c)) {
+                    continue;
+                }
+                return None;
+            }
+            _ => operands.push(word),
+        }
+    }
+    (operands.len() <= 1).then(|| operands.first().copied())
+}
+
 /// Where `words` names a `cd`, `pushd` or `popd` that moves this shell, also
 /// behind `builtin`, `command` or `time`.
 fn shell_move(words: &[&str]) -> Option<usize> {
@@ -452,7 +369,10 @@ fn assignment(word: &str) -> bool {
     })
 }
 
+/// Whether `word` is a redirection, and not a quoted script that starts with one.
 fn redirection(word: &str) -> bool {
     word.trim_start_matches(|c: char| c.is_ascii_digit() || c == '&')
         .starts_with(['<', '>'])
+        && !word.contains([' ', '\t', '\n', ';'])
+        && !word.contains("&&")
 }

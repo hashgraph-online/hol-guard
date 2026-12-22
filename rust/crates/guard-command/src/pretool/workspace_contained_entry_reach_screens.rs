@@ -18,6 +18,22 @@ thread_local! {
     static JUDGING_LAUNCHED: Cell<bool> = const { Cell::new(false) };
 }
 
+/// Marks this thread as judging a launched command until dropped, also when
+/// the screens panic.
+struct Judging(bool);
+
+impl Judging {
+    fn enter() -> Self {
+        Self(JUDGING_LAUNCHED.replace(true))
+    }
+}
+
+impl Drop for Judging {
+    fn drop(&mut self) {
+        JUDGING_LAUNCHED.set(self.0);
+    }
+}
+
 /// The screens that read only the text and the workspace.
 pub(super) fn text_keeps_review(
     model: &CanonicalCommandV1,
@@ -47,9 +63,9 @@ pub(super) fn text_keeps_review(
         .any(|folder| judged(model, text, folder))
         || reach.launched.iter().any(|launched| {
             parsed(&launched.text).is_none_or(|inner| {
-                JUDGING_LAUNCHED.set(true);
+                let judging = Judging::enter();
                 let keeps = super::text_keeps_review(&inner, Some(&launched.text), workspace, home);
-                JUDGING_LAUNCHED.set(false);
+                drop(judging);
                 keeps || judged(&inner, &launched.text, &launched.folder)
             })
         })

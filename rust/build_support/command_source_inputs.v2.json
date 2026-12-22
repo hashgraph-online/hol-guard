@@ -1128,6 +1128,7 @@
       "src/pretool/workspace_contained_entry_reach_groups.rs",
       "src/pretool/workspace_contained_entry_reach_launch.rs",
       "src/pretool/workspace_contained_entry_reach_options.rs",
+      "src/pretool/workspace_contained_entry_reach_parts.rs",
       "src/pretool/workspace_contained_entry_reach_screens.rs",
       "src/pretool/workspace_contained_entry_search_args.rs",
       "src/pretool/workspace_contained_cwd_tests.rs",

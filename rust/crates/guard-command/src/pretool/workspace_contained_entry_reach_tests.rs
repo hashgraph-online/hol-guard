@@ -134,6 +134,46 @@ fn a_launcher_is_read_with_its_own_options() {
 }
 
 #[test]
+fn a_panic_while_judging_a_launch_does_not_leave_the_check_off() {
+    let caught = std::panic::catch_unwind(|| {
+        let _judging = super::Judging::enter();
+        panic!("screen failed");
+    });
+    assert!(caught.is_err());
+    assert!(!super::JUDGING_LAUNCHED.get());
+}
+
+#[test]
+fn an_option_or_redirection_is_not_read_as_the_folder() {
+    assert_kept(
+        "reach-operands",
+        &[
+            "cd -LP /Users/nobody/x && ls",
+            "cd -Pe /Users/nobody/x && ls",
+            "cd -q /Users/nobody/x && ls",
+            "pushd -n /Users/nobody/x && ls",
+            "cd a /Users/nobody/x && ls",
+            "cd > log /Users/nobody/x && find . -exec grep x {} +",
+            "git --namespace x -C /Users/nobody/x status",
+            "tar -xzC /Users/nobody/.ssh -f a.tgz",
+            "tar xzfC a.tgz /Users/nobody/.ssh",
+            "tar -xzf a.tgz -C /Users/nobody/.ssh",
+            "make -kC /Users/nobody/.ssh",
+            "find -O3 /Users/nobody/x -exec grep a {} +",
+            "find -D tree /Users/nobody/x -exec grep a {} +",
+            "find -x /Users/nobody/x -exec grep a {} +",
+            "find -E /Users/nobody/x -exec grep a {} +",
+            "find -X /Users/nobody/x -exec grep a {} +",
+            "find -s /Users/nobody/x -exec grep a {} +",
+            "find -d /Users/nobody/x -exec grep a {} +",
+            "find -f /Users/nobody/x -exec grep a {} +",
+            "coproc cd /Users/nobody/x; ls",
+            "bash -c '> log; cd /Users/nobody/x && ls'",
+        ],
+    );
+}
+
+#[test]
 fn work_that_stays_in_the_workspace_still_runs_in_the_box() {
     if !(cfg!(unix) && host()) {
         return;
@@ -150,6 +190,14 @@ fn work_that_stays_in_the_workspace_still_runs_in_the_box() {
         "bash -c 'cd src && cd .. && npm test'",
         "(cd sub && ls) && (cd src && ls)",
         "cd sub && ls && cd .. && ls",
+        "cd -P sub && ls",
+        "cd -- sub && ls",
+        "cd sub > log && ls",
+        "cd sub 2>/dev/null && find . -exec grep x {} +",
+        "tar -xzf a.tgz -C sub",
+        "make -kC sub",
+        "find -L src -exec grep x {} +",
+        "find -name '*.rs' -exec wc -l {} +",
         "git ls-files | xargs -0 -n 50 -P 4 grep -l needle",
         "timeout 60 env -u A ls",
         "make -C ../lib",
