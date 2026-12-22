@@ -18,15 +18,12 @@
 //! An import is not the only way to run a file of the folder. What a program
 //! loads through `runpy` or a source loader, hands to a test runner or starts
 //! as another process is text neither reading opened, so a program that names
-//! one of those keeps its review after a `cd`. So does one that holds `exec`
-//! or its like under another name, where no check sees the call.
+//! one of those keeps its review after a `cd` ([`unread_code`]).
 
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 use std::time::Instant;
 
 use guard_contracts::{GuardExecutionEnvironmentV1, PreToolResultV1};
-use regex::Regex;
 use serde_json::Value;
 
 use super::super::command_rewrite::payload_with_command;
@@ -35,48 +32,6 @@ use super::{cd, readers};
 use crate::native_command_controls::CompiledNativeCommandControls;
 use crate::pretool::script_content::fed;
 use crate::pretool::{workspace_contained, PathContext};
-
-/// What runs a file no import names: a source loader, a test runner, a
-/// profiler or debugger given code to run, or another process.
-static RUNS_AN_UNREAD_FILE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(concat!(
-        r"\b(?:runpy|imp|pkgutil|zipimport|run_path|run_module|\w*Loader|load_module",
-        r"|exec_module|load_source|source_to_code|spec_from_file_location",
-        r"|spec_from_loader|__loader__|__spec__|runsource|runcode|importfile",
-        r"|InteractiveConsole|InteractiveInterpreter",
-        r"|\w*subprocess\w*|multiprocessing|pty|\w*[Pp]open\w*)\b",
-        r"|\b(?:system|startfile|\w*spawn\w*|exec(?:l|le|lp|lpe|v|ve|vp|vpe|file))\s*\(",
-        // The same function under another name (`run = os.system`).
-        r"|\.\s*(?:system|startfile|\w*spawn\w*|exec(?:l|le|lp|lpe|v|ve|vp|vpe|file))\b",
-        r"|\b(?:pytest|unittest|timeit|doctest|pydoc|pdb|cProfile)\s*\.\s*\w+\s*\(",
-        r"|\bfrom\s+(?:pytest|timeit|doctest|pydoc|pdb|cProfile)\s+import\b",
-        r"|\bfrom\s+unittest\s+import\b.*\bmain\b",
-    ))
-    .unwrap()
-});
-
-/// The same functions reached without calling them by name, where no check
-/// sees the call: `run = exec`, `getattr(os, "system")`, a lookup in a
-/// module's `__dict__`. Also what runs code out of a data, path or settings
-/// file, or loads a compiled library.
-static RUNS_CODE_UNDER_ANOTHER_NAME: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(concat!(
-        // `exec` or `eval` as a value: assigned, passed on, listed, returned.
-        r"(?:[=(,\[{:\\]|\b(?:return|yield|else|or|and|in|lambda))\s*(?:exec|eval)[ \t]*",
-        r"(?:[,)\]};:.#\\\r\n]|$|(?:if|for|or|and|else|as|is|in)\b)",
-        r"|\b(?:exec|eval)\s*\.\s*__call__|\b(?:__builtins__|builtins)\b",
-        r"|\b(?:system|startfile|\w*spawn\w*|exec\w+)\s+as\b",
-        r"|\b(?:getattr|attrgetter|methodcaller)\s*\([^)]*",
-        r#"['"](?:exec\w*|eval|system|startfile|\w*spawn\w*)['"]"#,
-        r"|(?:\b__dict__|\b(?:vars|globals|locals)\s*\([^)]*\))",
-        r"\s*(?:\[|\.\s*(?:get|items|values)\b)",
-        r"|\b(?:shelve|marshal|dill|cloudpickle|joblib|Unpickler|ctypes)\b",
-        r"|\bpickle\s*\.\s*load\b|\bpickle\s*\.\s*loads\s*\([^\n]*\b(?:open|read\w*)\b",
-        r"|\b(?:addsitedir|addpackage|execsitecustomize|fileConfig|run_setup)\b",
-        r"|\b(?:profile|bdb|trace)\s*\.\s*(?:run\w*|Trace|Bdb|Profile)\s*\(",
-    ))
-    .unwrap()
-});
 
 /// The workspace sandbox verdict for `command`, from the folder the hook
 /// reports ([`super::contained_here`]) or from the one its `cd` enters.
@@ -119,8 +74,7 @@ pub(in crate::pretool) fn contained(
     let launch = cd::split_cd(&projected)?.1;
     if cd::verified_target(&projected, context)? != folder
         || fed::imports_only_from(program, launch, &root, &folder)
-        || RUNS_AN_UNREAD_FILE.is_match(program)
-        || RUNS_CODE_UNDER_ANOTHER_NAME.is_match(program)
+        || unread_code::may_run(program)
     {
         return None;
     }
@@ -216,6 +170,9 @@ fn folder_below(word: &str, workspace: &Path) -> Option<PathBuf> {
     let taken = folder.starts_with(&root) && (folder != root || path.is_absolute());
     (taken && folder.is_dir()).then_some(folder)
 }
+
+#[path = "workspace_redirects_unread_code.rs"]
+mod unread_code;
 
 #[cfg(test)]
 #[path = "workspace_redirects_subfolder_tests.rs"]

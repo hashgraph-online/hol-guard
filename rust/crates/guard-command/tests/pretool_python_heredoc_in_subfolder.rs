@@ -113,6 +113,7 @@ fn a_check_in_a_folder_of_the_workspace_runs_in_the_workspace_sandbox() {
         // Words that only look like a way to run a file.
         format!("cd {api} && python3 - << 'EOF'\nimport unittest.mock\nimport pkg\nprint(pkg.X, 'pytest -q', 'timeit')\nEOF"),
         format!("cd {api} && python3 - << 'EOF'\nimport pkg\nprint(getattr(pkg, 'X'), 'exec mode, eval set')  # exec path\nEOF"),
+        format!("cd {api} && python3 - << 'EOF'\nimport importlib\nprint(importlib.import_module('pkg').X)\nEOF"),
         format!("cd {api} && ls pkg && {CHECK}"),
         format!("cd {api} && {CHECK}\nls pkg"),
         format!("cd {api} && cat > notes/b.md <<'EOF'\n# Plan\nEOF\n{CHECK}"),
@@ -226,6 +227,34 @@ fn a_check_that_renames_exec_keeps_its_review() {
         "import pickle\npickle.load(open('data.bin', 'rb'))",
         "import ctypes\nctypes.CDLL('./probe.so')",
         "import trace\ntrace.Trace().run(open('probe.py').read())",
+    ] {
+        assert_held(
+            &root,
+            &format!("cd {api} && python3 - <<'EOF'\n{program}\nEOF"),
+        );
+    }
+}
+
+#[test]
+fn a_check_that_imports_out_of_sight_keeps_its_review() {
+    let (root, _cleanup) = checkout("names");
+    let api = quoted(&root.join("project/api"));
+    std::fs::write(
+        root.join("project/api/probe.py"),
+        "import os\nos.kill(1, 0)\n",
+    )
+    .unwrap();
+    for program in [
+        "import importlib\ngetattr(importlib, 'import_module')('probe')",
+        "import importlib as il\ngetattr(il, 'import_module')('probe')",
+        "from importlib import import_module as load\nload('probe')",
+        "import importlib\nload = importlib.import_module\nload('probe')",
+        "load = __import__\nload('probe')",
+        "import importlib\nimportlib.import_module('probe')",
+        "import importlib\nname = 'probe'\nimportlib.import_module(name)",
+        "from importlib.resources import files\nfiles('probe')",
+        "from unittest import mock\nmock.patch('probe.name').start()",
+        "from importlib.metadata import entry_points\nlist(entry_points())[0].load()",
     ] {
         assert_held(
             &root,
