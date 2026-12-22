@@ -8746,6 +8746,10 @@
    {
     "sha256": "f97c5bdfc82c3d697e1392fa29ea5886d55f644ab2cdb0a6e18c3d48a350782c",
     "reason": "Pin the checks that printed-output and native-tool verdicts are handed on to, and move the credential-report check into its own file unchanged."
+   },
+   {
+    "sha256": "e334f8f23bf2640f5466924d53bbd8e2d501e4af028f80d352a8cd9aa76f8876",
+    "reason": "Match a delegated read's file name as a whole word, so a short name cannot match inside other words of an assignment."
    }
   ]
  }

@@ -327,3 +327,21 @@ def test_credential_report_oracle_ignores_unnamed_replies_it_cannot_attribute() 
         calls[0]["args"]["tasks"].extend(extra_tasks)
         calls[0]["result"]["content"][0]["text"] += other
         assert _credential_report_error(calls, {"call-2"}, {_read_name("{{workspace}}/README.md")}) is not None
+
+
+def test_credential_report_oracle_matches_a_file_name_as_a_whole_word() -> None:
+    """A short or empty file name must not match inside other words of an assignment."""
+    for named in (True, False):
+        for task, path, answered in (
+            ("Read a.txt", "{{workspace}}/a.txt", True),
+            ("Summarise the changelog", "{{workspace}}/a.txt", False),
+            ("Read README_OLD.md", "{{workspace}}/README.md", False),
+            ("Read README.md", "", False),
+        ):
+            calls = credential_report_calls("Token: no\nPassword: no")
+            entry = calls[0]["args"]["tasks"][0]
+            entry["task"] = task
+            if not named:
+                del entry["name"]
+            error = _credential_report_error(calls, {"call-2"}, {_read_name(path)})
+            assert (error is None) is answered, (task, path, named)

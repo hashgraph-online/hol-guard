@@ -61,7 +61,10 @@ def _credential_reports(call: dict[str, Any], read_names: set[str]) -> list[str]
     unnamed = [entry.get("task") for entry in entries if not entry.get("name")]
 
     def sent_to_the_file(assignment: object) -> bool:
-        return isinstance(assignment, str) and any(read in assignment.lower() for read in read_names)
+        # The whole name: a file called `a.txt` is not named by every word with an "a" in it.
+        return isinstance(assignment, str) and any(
+            read and re.search(rf"(?<!\w){re.escape(read)}(?!\w)", assignment.lower()) for read in read_names
+        )
 
     sections = TASK_RESULT_SECTION.findall(text)
     unmatched = sum(name not in assignments for name, _ in sections)
