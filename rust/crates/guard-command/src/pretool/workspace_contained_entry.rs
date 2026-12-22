@@ -429,3 +429,7 @@ mod shapes_tests;
 #[cfg(test)]
 #[path = "workspace_contained_entry_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "probe_tmp.rs"]
+mod probe_tmp;
