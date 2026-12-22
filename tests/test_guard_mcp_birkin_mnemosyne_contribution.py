@@ -6,7 +6,6 @@ from typing import Final
 
 import pytest
 
-from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_artifact
 from codex_plugin_scanner.guard.models import GuardAction, GuardArtifact
 from codex_plugin_scanner.guard.runtime.extension_control_contract import ControlLayerKind, ControlState
 from codex_plugin_scanner.guard.runtime.generated_command_catalog import GeneratedCommandCatalog
@@ -15,6 +14,7 @@ from codex_plugin_scanner.guard.runtime.local_cli_commands import LocalCliComman
 from codex_plugin_scanner.guard.runtime.mcp_protection import McpServerIdentity, build_mcp_server_identity
 from codex_plugin_scanner.guard.store import GuardStore
 from scripts.native_directory_inventory import catalog_rows
+from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_artifact
 
 from . import mcp_policy_catalog_fixture
 from .local_cli_native_fixture import native_local_cli_grant_resident  # noqa: F401

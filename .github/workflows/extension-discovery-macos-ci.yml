@@ -14,6 +14,10 @@ on:
       - 'rust/crates/guard-runtime-pyjson/**'
       - 'rust/crates/guard-runtime/src/lib.rs'
       - 'rust/crates/guard-runtime/src/resident_protocol.rs'
+      - 'rust/crates/guard-runtime/src/mcp_relay*.rs'
+      - 'src/codex_plugin_scanner/guard/cli/commands_mcp_relay_launch.py'
+      - 'tests/test_installed_mcp_retirement.py'
+      - 'tests/benign_fp_gate_mcp.py'
       - 'rust/crates/guard-runtime/src/hook_launch_cli.rs'
       - 'rust/crates/guard-runtime/src/hook_process_spawn.rs'
       - 'scripts/ci/verify_extension_builder_install.py'
@@ -52,8 +56,8 @@ concurrency:
 
 jobs:
   macos-installed-discovery:
-    runs-on: macos-latest
-    timeout-minutes: 32
+    runs-on: macos-15
+    timeout-minutes: 38
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -118,3 +122,25 @@ jobs:
           "$installed" -I scripts/ci/verify_extension_builder_install.py \
             --python "$installed" --wheel "${wheels[0]}" --discovery-only \
             --output "$RUNNER_TEMP/hol-guard-extension-discovery-install.json"
+      - name: Prove installed macOS current and prior stable MCP relays
+        shell: bash
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          work="$RUNNER_TEMP/hol-guard-discovery-wheel"
+          wheels=("$work"/dist/hol_guard-*.whl)
+          test "${#wheels[@]}" = 1
+          test -f "${wheels[0]}"
+          installed="$work/venv/bin/python"
+          uv pip install --python "$installed" pytest==9.0.3
+          uv venv --python 3.12 "$work/previous"
+          prior="$work/previous/bin/python"
+          uv pip install --python "$prior" 'https://files.pythonhosted.org/packages/8f/b7/859b633e3fc5740f774ce79366145d99afac2e2fc7dce48516e649765db9/hol_guard-3.62.0-py3-none-macosx_11_0_arm64.whl#sha256=debba61510b99af904d7ee4aaf96184ca39931320d00e27be9153a483487da1d'
+          current_runtime=$("$installed" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
+          previous_runtime=$("$prior" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest and s.manifest.source_sha == "6da3cd22aa1d7bc0b2e8f20adedcea2c3c3355ce"; print(s.identity.path)')
+          export HOL_GUARD_MCP_INSTALLED_WHEEL="${wheels[0]}"
+          HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
+          HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short

@@ -197,12 +197,12 @@ pub(super) fn top_level_pieces(text: &str) -> Vec<String> {
 }
 
 /// The first logical line of a text, as byte offsets into it.
-struct LogicalLine {
+pub(super) struct LogicalLine {
     /// Just past the line break that ends it: one outside quotes and not
     /// escaped by a backslash, or the one that ends a comment.
-    end: usize,
+    pub(super) end: usize,
     /// Where a comment on it starts, or `end` when it has none.
-    code_end: usize,
+    pub(super) code_end: usize,
     /// Where it opens a heredoc: the first `<<` outside quotes and comments
     /// that is not a here-string's `<<<`.
     heredoc_at: Option<usize>,
@@ -215,7 +215,7 @@ struct LogicalLine {
 /// The first logical line of `text`, or `None` when a quote is still open at
 /// the end of the text. A `#` starts a comment only where it starts a word,
 /// so `x\ #` keeps it inside the word an escaped space joined.
-fn logical_line(text: &str) -> Option<LogicalLine> {
+pub(super) fn logical_line(text: &str) -> Option<LogicalLine> {
     let (mut single, mut double, mut escaped) = (false, false, false);
     let mut heredoc_at = None;
     // Whether the next character starts a word.

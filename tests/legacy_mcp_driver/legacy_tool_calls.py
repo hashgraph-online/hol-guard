@@ -7,25 +7,26 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .approval_gate import ApprovalGateGrant
-from .collections_support import dedupe_preserving_order
-from .config import GuardConfig
-from .mcp_tool_call_evidence import receipt_evidence_for_mcp_tool_call
-from .models import GuardAction, GuardArtifact, GuardReceipt, PolicyDecision
-from .native_approval_proof import (
+from codex_plugin_scanner.guard.approval_gate import ApprovalGateGrant
+from codex_plugin_scanner.guard.collections_support import dedupe_preserving_order
+from codex_plugin_scanner.guard.config import GuardConfig
+from codex_plugin_scanner.guard.models import GuardAction, GuardArtifact, GuardReceipt, PolicyDecision
+from codex_plugin_scanner.guard.native_approval_proof import (
     ApprovalReuseClaimDisposition,
 )
-from .native_mcp_tool_call_identity import NativeToolCallIdentity, native_tool_call_identity, server_identity_dto
-from .receipts import build_receipt
-from .runtime.approval_context import (
+from codex_plugin_scanner.guard.receipts import build_receipt
+from codex_plugin_scanner.guard.runtime.approval_context import (
     current_extension_control_binding_digest,
 )
-from .runtime.approval_reuse import ApprovalReuseStatus
-from .runtime.composio_contract import composio_requires_action_review
-from .runtime.mcp_protection import (
+from codex_plugin_scanner.guard.runtime.approval_reuse import ApprovalReuseStatus
+from codex_plugin_scanner.guard.runtime.composio_contract import composio_requires_action_review
+from codex_plugin_scanner.guard.runtime.mcp_protection import (
     McpServerIdentity,
 )
-from .store import GuardStore
+from codex_plugin_scanner.guard.store import GuardStore
+
+from .legacy_evidence import receipt_evidence_for_mcp_tool_call
+from .legacy_identity import NativeToolCallIdentity, native_tool_call_identity, server_identity_dto
 
 _NON_EXECUTED_TOOL_CALL_TAXONOMY: Mapping[GuardAction, tuple[str, str]] = {
     "review": ("runtime_tool_call_review_required", "runtime tool call awaiting review"),
@@ -195,7 +196,7 @@ def build_tool_call_identity(
     )
 
 
-def build_tool_call_artifact(**facts: Any) -> GuardArtifact:
+def legacy_build_tool_call_artifact(**facts: Any) -> GuardArtifact:
     """Build the artifact only (native); see :func:`build_tool_call_identity`."""
     unset: dict[str, Any] = dict.fromkeys(
         (
@@ -254,7 +255,7 @@ def _normalized_tool_call_workspace(workspace: Path | str) -> str:
         return str(candidate.absolute())
 
 
-def evaluate_tool_call(
+def legacy_evaluate_tool_call(
     *,
     store: GuardStore,
     config: GuardConfig,
@@ -266,7 +267,7 @@ def evaluate_tool_call(
     proxy_input: Mapping[str, object] | None = None,
     proxy_out: MutableMapping[str, Any] | None = None,
 ) -> ToolCallDecision:
-    from .mcp_tool_call_evaluation import evaluate_tool_call as evaluate
+    from .legacy_evaluation import evaluate_tool_call as evaluate
 
     return evaluate(
         store=store,
@@ -442,3 +443,8 @@ def block_tool_call(
 
 
 _dedupe = dedupe_preserving_order
+
+
+# Historical test-driver names; no production import uses these aliases.
+build_tool_call_artifact = legacy_build_tool_call_artifact
+evaluate_tool_call = legacy_evaluate_tool_call

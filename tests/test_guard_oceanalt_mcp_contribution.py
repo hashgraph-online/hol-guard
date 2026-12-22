@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
-from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_artifact
 from codex_plugin_scanner.guard.runtime.extension_control_contract import ControlLayerKind, ControlState
 from codex_plugin_scanner.guard.runtime.mcp_protection import build_mcp_server_identity
+from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_artifact
 
 from . import mcp_policy_catalog_fixture
 from .mcp_extension_driver import apply_contributed_mcp_decision

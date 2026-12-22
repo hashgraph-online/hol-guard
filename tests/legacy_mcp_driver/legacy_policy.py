@@ -22,23 +22,26 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from .native_context import (
+from codex_plugin_scanner.guard.native_context import (
     _canonical_request_sha256,
     _resolve_digest_home,
     bind_context_digest_home,
     ensure_resident_prerequisite,
     reset_context_digest_home,
 )
-from .native_execution import _resident_request
-from .native_mcp_tool_evidence import _arguments_dto
-from .native_runtime import native_runtime_status
-from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
-from .runtime.json_safe_copy import json_safe_copy
+from codex_plugin_scanner.guard.native_execution import _resident_request
+from codex_plugin_scanner.guard.native_mcp_tool_evidence import _arguments_dto
+from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+from codex_plugin_scanner.guard.native_runtime_resilience import (
+    native_record_resident_failure,
+    native_record_resident_success,
+)
+from codex_plugin_scanner.guard.runtime.json_safe_copy import json_safe_copy
 
 if TYPE_CHECKING:
-    from .config import GuardConfig
-    from .models import GuardArtifact
-    from .store import GuardStore
+    from codex_plugin_scanner.guard.config import GuardConfig
+    from codex_plugin_scanner.guard.models import GuardArtifact
+    from codex_plugin_scanner.guard.store import GuardStore
 
 NATIVE_MCP_TOOL_POLICY_FEATURE = "mcp-tool-policy-decide-v1"
 _REQUEST_SCHEMA = "guard-mcp-tool-policy-decide-request.v1"
@@ -157,8 +160,8 @@ def _subject(
     artifact_hash: str,
     arguments: object,
 ) -> dict[str, object]:
-    from .mcp_tool_calls import _tool_call_configuration
-    from .native_mcp_extension_input import build_extension_input
+    from .legacy_extension_input import build_extension_input
+    from .legacy_tool_calls import _tool_call_configuration
 
     return {
         "config": json_safe_copy(_tool_call_configuration(config)),
@@ -400,7 +403,7 @@ def _lookup_input(store: GuardStore, subject: Mapping[str, object]) -> dict[str,
         return None
 
 
-def native_evaluate_tool_call(
+def legacy_native_evaluate_tool_call(
     *,
     store: GuardStore,
     config: GuardConfig,
@@ -478,7 +481,7 @@ def _fresh_authority(
     provider: FreshAuthorityProvider | None,
 ) -> FreshAuthority | None:
     """The refreshed authority, or ``None`` when it cannot be produced."""
-    from .mcp_tool_calls import build_tool_call_hash
+    from .legacy_tool_calls import build_tool_call_hash
 
     config, artifact, _artifact_hash, arguments = initial
     if provider is None:
@@ -505,3 +508,7 @@ __all__ = [
     "NativeToolPolicyResult",
     "native_evaluate_tool_call",
 ]
+
+
+# Historical test-driver names; no production import uses these aliases.
+native_evaluate_tool_call = legacy_native_evaluate_tool_call

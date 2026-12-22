@@ -941,6 +941,46 @@ fn a_box_induced_failure_names_the_network_client_that_bypassed_the_proxy() {
 }
 
 #[test]
+fn a_receipt_asked_inside_a_contained_run_is_not_a_reissue() {
+    let c = store();
+    let activity = |id: &str, at: &str| {
+        c.execute(
+            "insert into command_activity (activity_id, occurred_at, execution_status,
+                policy_action, approval_reuse_status, harness, hook_phase)
+             values (?1, ?2, 'prevented', 'sandbox-required', 'not-applicable', 'harness-a', 'pre')",
+            params![id, at],
+        )
+        .expect("activity");
+    };
+    // A run that took 4 s and ended at 10:00:10: the sink asked the resident for its own
+    // receipts while it prepared and launched, and those are logged as prevented calls.
+    c.execute(
+        "insert into guard_events (event_name, payload_json, occurred_at)
+         values ('contained_run_finished', '{\"harness\":\"harness-a\",\"duration_ms\":4000}',
+                 '2026-01-05T10:00:10.000000+00:00')",
+        [],
+    )
+    .expect("run");
+    activity("in1", "2026-01-05T10:00:06.500000+00:00");
+    activity("in2", "2026-01-05T10:00:09.900000+00:00");
+    // A receipt a minute later is the agent being handed a deny it has to work around.
+    activity("out1", "2026-01-05T10:01:10.000000+00:00");
+
+    let counts = collect_from(&c, &test_window()).expect("counts");
+    let value = report(&counts, &test_window(), &[]);
+    let row = value["inWindow"]["harnesses"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .find(|row| row["harness"] == "harness-a")
+        .expect("row")
+        .clone();
+
+    assert_eq!(row["containmentReceipts"], 1);
+    assert_eq!(row["reissueRoundTrips"], 1);
+}
+
+#[test]
 fn every_ask_is_classed_and_the_protected_object_rate_is_reported() {
     let counts = collect_from(&seeded(), &test_window()).expect("counts");
     let classes: Vec<(&str, u64)> = counts.classes.clone();

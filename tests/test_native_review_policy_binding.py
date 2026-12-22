@@ -9,10 +9,8 @@ from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard.native_hook_review_binding import (
-    native_review_policy_binding,
-)
 from tests.native_pretool_edge_fixtures import native_receipt_is_valid
+from tests.native_review_evidence_support import native_review_policy_binding
 from tests.test_native_command_observations import _edge, _observations, _receipt, _rehash
 
 
@@ -29,33 +27,11 @@ def _binding(result: dict[str, Any], receipt: dict[str, Any], guard_home: Path) 
     return bound
 
 
-def test_production_binding_delegates_to_the_resident(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import codex_plugin_scanner.guard.native_hook_review_binding as binding_module
-
-    result, receipt = _fixture()
-    expected = {
-        "schema": "guard.native-review-policy-binding.v2",
-        "rule_digest": receipt["rule_digest"],
-        "runtime_identity": receipt["runtime_identity"],
-        "command_extensions": receipt["command_extensions"],
-    }
-    calls: list[dict[str, object]] = []
-
-    def resident(**kwargs: object) -> dict[str, object]:
-        calls.append(kwargs)
-        return expected
-
-    monkeypatch.setattr(binding_module, "native_hook_review_policy_binding", resident)
-    assert (
-        binding_module.native_review_policy_binding(
-            harness="claude-code",
-            native_result=result,
-            verified_receipt=receipt,
-            guard_home=tmp_path,
-        )
-        == expected
+def test_unbound_policy_needs_no_synthetic_receipt(native_approval_reuse_runtime: Path) -> None:
+    binding = native_review_policy_binding(
+        harness="claude-code", native_result={}, verified_receipt=None, guard_home=native_approval_reuse_runtime
     )
-    assert calls[0]["guard_home"] == tmp_path
+    assert binding is None
 
 
 def _resign_identity(receipt: dict[str, Any]) -> None:

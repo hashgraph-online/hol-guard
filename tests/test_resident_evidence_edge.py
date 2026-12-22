@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -18,6 +19,50 @@ from tests.test_resident_evidence_client import _answer, _install, _Status
 from tests.test_resident_evidence_client import writer as writer
 
 # pyright: reportAny=false, reportPrivateUsage=false
+
+
+@pytest.mark.parametrize(
+    ("receipt_recorded", "activity_recorded", "discovered", "expected"),
+    [
+        (False, False, False, ["receipt", "activity"]),
+        (False, False, True, ["receipt"]),
+        (True, False, True, []),
+        (True, False, False, ["activity"]),
+        (False, True, False, ["receipt"]),
+        (True, True, False, []),
+    ],
+)
+def test_split_writer_follows_native_post_routes(receipt_recorded, activity_recorded, discovered, expected):
+    from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
+
+    calls: list[str] = []
+    writer = SimpleNamespace(submit_hook_edge_evidence=lambda **kw: calls.append("receipt"))
+    host = Mock(activity_writer=writer, _record_post_tool_activity=lambda **kw: calls.append("activity"))
+    evidence.submit_post_tool_edge(
+        host,
+        harness="codex",
+        payload={"tool_name": "Bash"},
+        receipt={"decision_id": "decision-1"},
+        receipt_recorded=receipt_recorded,
+        activity_recorded=activity_recorded,
+        discovery_recorded=discovered,
+    )
+    assert calls == expected
+
+
+@pytest.mark.parametrize("settled", [False, True])
+def test_completed_pre_edge_never_reaches_writer(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch, settled: bool
+) -> None:
+    queued = Mock()
+    monkeypatch.setattr(writer, "_queued", queued)
+    assert not writer.submit_hook_edge_evidence(
+        receipt={"decision_id": "already-recorded"},
+        receipt_recorded=True,
+        activity={"harness": "codex", "payload": {}, "response": {}, "settled": settled},
+        activity_recorded=True,
+    )
+    queued.assert_not_called()
 
 
 @pytest.mark.parametrize("lost", [False, True])
