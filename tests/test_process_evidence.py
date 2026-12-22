@@ -368,6 +368,29 @@ spawnSync('python3', ['-I', '-S', '-c', code, path]);
 """
 
 
+@pytest.mark.parametrize(
+    ("expression", "recognized"),
+    [
+        ("name.lower().endswith(('.mp4', '.webm'))", True),
+        ("name.endswith('.txt')", True),
+        ("name.lower().endswith(sys.argv[2])", False),
+        ("name.endswith(('.txt', sys.argv[2]))", False),
+        ("name.endswith('.txt', 0)", False),
+        ("name.endswith(*('.txt',))", False),
+        ("name.endswith(())", False),
+        ("name.endswith(suffix='.txt')", False),
+        ("name.lower(1).endswith('.txt')", False),
+        ("name.split('/')[0].endswith('.txt')", False),
+        ("name.split('/').endswith('.txt')", False),
+        ("name.lower().endswith(('.txt',)) or eval(name)", False),
+    ],
+)
+def test_static_file_suffix_limits(expression, recognized):
+    pytest.importorskip("tree_sitter_javascript")
+    script = FILE_CHECK.replace("fd = os.open", f"name = sys.argv[1]\nlimit = 20 if {expression} else 5\nfd = os.open")
+    assert process_evidence(script, ".mjs").lines == ({1, 9} if recognized else set())
+
+
 def test_static_file_script_requires_inert_initialization():
     pytest.importorskip("tree_sitter_javascript")
     assert process_evidence(FILE_CHECK, ".mjs").lines == {1, 7}
