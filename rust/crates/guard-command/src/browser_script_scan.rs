@@ -95,8 +95,10 @@ fn decoded(script: &str) -> String {
 
 fn escape(after: &str) -> Option<(char, usize)> {
     let (digits, used) = if let Some(braced) = after.strip_prefix("u{") {
-        let end = braced.find('}')?;
-        (braced.get(..end)?, end + 3)
+        // Stop at the first character that is no digit, so unclosed escapes stay cheap.
+        let end = braced.bytes().take_while(u8::is_ascii_hexdigit).count();
+        braced[end..].starts_with('}').then_some(())?;
+        (&braced[..end], end + 3)
     } else if let Some(rest) = after.strip_prefix('u') {
         (rest.get(..4)?, 5)
     } else {
@@ -140,6 +142,14 @@ mod tests {
         ] {
             assert_eq!(script_touches(script), touches, "{script}");
         }
+    }
+
+    #[test]
+    fn unclosed_escapes_do_not_hide_a_later_name_or_slow_the_scan() {
+        // Every `\u{` here once searched the rest of the script for its closing brace.
+        let script = format!("{} document.cookie", r"\u{".repeat(MAX_SCAN_BYTES / 4));
+        assert_eq!(script_touches(&script), vec![Cookies]);
+        assert_eq!(script_touches(r"\u{6 \u{63}ookie"), vec![Cookies]);
     }
 
     #[test]

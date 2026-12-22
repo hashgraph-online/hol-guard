@@ -1,5 +1,6 @@
 import { HiMiniCodeBracket, HiMiniKey, HiMiniShieldExclamation } from "react-icons/hi2";
 import type { GuardBrowserCallFactsV1 } from "../guard-types";
+import { escapeBidi } from "../mcp-call/mcp-input";
 import { CardRow, Flag } from "./browser-call-parts";
 import { PERMISSIONS, SCRIPT_TOUCHES } from "./browser-call-facts";
 
@@ -9,7 +10,7 @@ function ScriptRow({ facts }: { facts: GuardBrowserCallFactsV1 }) {
   return (
     <div data-browser-script-touches>
       <CardRow icon={HiMiniCodeBracket} label="This script touches">
-        {touches.length === 0 && facts.script_unlisted !== true ? (
+        {touches.length === 0 && facts.script_unlisted !== true ? facts.script_partial !== true && (
           <span className="text-brand-dark/80">
             Guard found no cookies, saved data, requests, forms, files or clipboard. A script can hide them, so read it first.
           </span>
@@ -19,6 +20,11 @@ function ScriptRow({ facts }: { facts: GuardBrowserCallFactsV1 }) {
               <Flag key={touch} tone="attention">{SCRIPT_TOUCHES[touch]}</Flag>
             ))}
             {facts.script_unlisted === true && <Flag tone="attention">Something this page can't name</Flag>}
+          </span>
+        )}
+        {facts.script_partial === true && (
+          <span className="mt-1 text-brand-dark/80">
+            Guard read only part of this script. The rest may do more, so read it first.
           </span>
         )}
       </CardRow>
@@ -51,7 +57,7 @@ function SignInFileRow({ facts }: { facts: GuardBrowserCallFactsV1 }) {
   return (
     <div data-browser-sign-in-file={saved.use}>
       <CardRow icon={HiMiniKey} label="Sign-in file">
-        <span className="break-all text-brand-dark">{saved.file?.name ?? "The browser tool picks the file name"}</span>
+        <span className="break-all text-brand-dark">{saved.file === undefined ? "The browser tool picks the file name" : escapeBidi(saved.file.name)}</span>
         <span className="mt-1 text-brand-dark/80">
           {saved.use === "save"
             ? "Anyone with this file is signed in as this browser."

@@ -106131,6 +106131,19 @@
       "page": "local-dev"
     },
     {
+      "id": "neg-browser-playwright-mock-dev-server-script",
+      "server": "playwright",
+      "tool": "browser_route",
+      "arguments": {
+        "pattern": "http://127.0.0.1:5173/app.js",
+        "body": "document.title = 'changed'",
+        "contentType": "text/javascript"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
       "id": "neg-browser-playwright-mock-any-host",
       "server": "playwright",
       "tool": "browser_route",

@@ -34,3 +34,18 @@ const shown = (facts: unknown) =>
   assert(save.includes("The browser tool picks the file name"), "T-BCF-10: a missing file name is said");
   assert(parseCallFacts({ facts: { sign_in_file: { use: "copy" } } }).facts === undefined, "T-BCF-11: an unknown use is dropped");
 }
+
+// A file name can't use direction marks to look like another file.
+{
+  const disguised = shown({ sign_in_file: { use: "load", file: { name: "state\u202egpj.json" } } });
+  assert(!disguised.includes("\u202e") && disguised.includes("\\u202e"), "T-BCF-12: a direction mark in a file name shows as text");
+}
+
+// A script Guard stored only in part never reads as fully scanned.
+{
+  const empty = shown({ script_touches: [], script_partial: true });
+  assert(empty.includes("Guard read only part of this script"), "T-BCF-13: a cut script says so");
+  assert(!empty.includes("Guard found no cookies"), "T-BCF-14: a cut script never reads as an empty scan");
+  const named = shown({ script_touches: ["cookies"], script_partial: true });
+  assert(named.includes("Cookies") && named.includes("Guard read only part"), "T-BCF-15: a cut script still lists what was found");
+}
