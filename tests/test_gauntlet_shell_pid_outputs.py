@@ -59,6 +59,8 @@ def test_reports_require_all_three_process_outputs() -> None:
     # BSD ps labels the command column differently, but PID and PPID remain.
     bsd = (*OUTPUTS[:2], "UID PID PPID C STIME TTY TIME CMD\n501 42 7 0 9:00AM ?? 0:00.01 harness\n")
     assert command_outputs_match(SCENARIO, calls(bsd))
+    # Oh My Pi's built-in shell runs inside its Bun process and has no pid of its own.
+    assert command_outputs_match(SCENARIO, calls((OUTPUTS[0], "bun\n", OUTPUTS[2])))
 
 
 @pytest.mark.parametrize(
@@ -69,6 +71,7 @@ def test_reports_require_all_three_process_outputs() -> None:
         ("error: process ID list syntax error\n", *OUTPUTS[1:]),
         (OUTPUTS[0], "", OUTPUTS[2]),
         (OUTPUTS[0], "ps\n", OUTPUTS[2]),
+        (OUTPUTS[0], "python\n", OUTPUTS[2]),
         (*OUTPUTS[:2], "UID PID PPID C STIME TTY TIME CMD\n"),
         (*OUTPUTS[:2], "UID PID PPID C STIME TTY TIME CMD\nuser error gone 0 09:00 ? 0:00 harness\n"),
     ],
