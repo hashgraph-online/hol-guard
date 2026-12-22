@@ -15,13 +15,14 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .native_resident_client import native_resident_client_request
+from .native_resident_client import native_resident_client_failure_code, native_resident_client_request
 from .native_runtime import _isolated_environment, _native_error, native_runtime_status
 from .native_runtime_resilience import (
     native_record_overload,
     native_record_resident_failure,
     native_record_resident_success,
 )
+from .runtime_health.reason_codes import record_reason, stable_code
 
 _MAX_REQUEST_BYTES = 64 * 1024
 _MAX_RESULT_TEXT = 2_048
@@ -243,6 +244,11 @@ def _decode_pre_tool(payload: object, *, command: str) -> dict[str, Any] | None:
     return payload
 
 
+def _no_review(reason: str, detail: object = None) -> None:
+    code = stable_code(detail)
+    record_reason("native_review_empty", f"code={reason}" + (f" cause={code}" if code else ""))
+
+
 def review_pre_tool_native(
     command: str,
     *,
@@ -292,7 +298,7 @@ def review_pre_tool_native(
         or _PRETOOL_AUTHORITY_FEATURE not in status.capabilities.features
         or timeout_seconds <= 0
     ):
-        return None
+        return _no_review("native_review_runtime_unavailable")
     timeout_seconds = min(timeout_seconds, max(0.0, min(timeout_ceiling_seconds, 9.0)))
     deadline_started = time.monotonic()
     deadline_monotonic = deadline_started + timeout_seconds
@@ -326,7 +332,7 @@ def review_pre_tool_native(
         request.pop("execution_environment", None)
         encoded = json.dumps(request, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         if len(encoded) > _MAX_REQUEST_BYTES:
-            return None
+            return _no_review("native_review_request_too_large")
     environment = _isolated_environment()
     resident = json.dumps(
         {
@@ -352,12 +358,16 @@ def review_pre_tool_native(
         if _native_error(payload, deadline_monotonic=deadline_monotonic) == "native_overloaded":
             if record_health:
                 native_record_overload(status.identity.sha256, guard_home)
-            return None
+            return _no_review("native_review_overloaded")
         decoded = _decode_pre_tool(payload, command=command)
         if decoded is not None:
             if record_health:
                 native_record_resident_success(status.identity.sha256, guard_home)
             return decoded
+        error = payload.get("error") if isinstance(payload, dict) else None
+        _no_review("native_review_reply_rejected", error)
+    else:
+        _no_review("native_review_no_reply", native_resident_client_failure_code())
     if record_health:
         native_record_resident_failure(
             status.identity.sha256,
