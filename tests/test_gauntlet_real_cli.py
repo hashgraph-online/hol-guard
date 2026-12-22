@@ -11,6 +11,8 @@ import yaml
 from ci.gauntlet import real_cli
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.harness_case import failure_name
+from ci.gauntlet.provider import InferenceRelay
+from ci.gauntlet.scripted_model import scripted_provider
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -74,3 +76,36 @@ def test_a_case_failure_names_its_reason_code_and_nothing_else() -> None:
     assert failure_name(error) == "RuntimeError:codex_hook_interpreter_permissions_unsafe"
     error.reason = "not a code: /some/place"
     assert failure_name(error) == "RuntimeError"
+
+
+# The two recorded shapes: omp's relay evidence, and the Codex case record.
+_RECORDED = {
+    "omp": lambda identity: {"inference": {"identity": identity, "live_rounds": [], "canary_export_violations": 0}},
+    "codex": lambda identity: {"inference_identity": identity},
+}
+
+
+@pytest.mark.parametrize("harness", real_cli.HARNESSES)
+@pytest.mark.parametrize(("identity", "passes"), [("scripted-model", True), ("another-model", False), (None, False)])
+def test_each_harness_record_must_name_the_loopback_model(
+    tmp_path: Path, harness: str, identity: str | None, passes: bool
+) -> None:
+    _write(tmp_path, "pass", True)
+    record = {"sandbox_in_effect": True, **(_RECORDED[harness](identity) if identity else {})}
+    (tmp_path / "cases" / "one.json").write_text(json.dumps(record))
+    expected = [] if passes else ["one: did not run on the loopback model"]
+    assert real_cli.problems(tmp_path, ("one",)) == expected
+
+
+def test_two_recorded_identities_must_agree(tmp_path: Path) -> None:
+    _write(tmp_path, "pass", True)
+    record = {"sandbox_in_effect": True, "inference_identity": "scripted-model", "inference": {"identity": "other"}}
+    (tmp_path / "cases" / "one.json").write_text(json.dumps(record))
+    assert real_cli.problems(tmp_path, ("one",)) == ["one: did not run on the loopback model"]
+
+
+def test_the_omp_relay_records_the_identity_where_the_check_reads_it() -> None:
+    settings = {**scripted_provider(1, 1.0), "base_url": "http://127.0.0.1:1/v1"}
+    settings.pop("scripted")
+    recorded = InferenceRelay(canary="", **settings).evidence()
+    assert real_cli._identities({"inference": recorded}) == ["scripted-model"]

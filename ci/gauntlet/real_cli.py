@@ -35,6 +35,17 @@ def cases(catalog: tuple[Scenario, ...]) -> tuple[str, ...]:
     )
 
 
+def _identities(record: dict[str, Any]) -> list[Any]:
+    """Every model identity a case record states.
+
+    The omp lane records it from its inference relay (`inference.identity`), the Codex lane as
+    `inference_identity`. Both are read, so neither can contradict the other unnoticed.
+    """
+    inference = record.get("inference")
+    relayed = inference.get("identity") if isinstance(inference, dict) else None
+    return [value for value in (record.get("inference_identity"), relayed) if value is not None]
+
+
 def problems(output: Path, expected: tuple[str, ...]) -> list[str]:
     """Why a finished run does not show every case passing in the box. Empty when it does."""
     summary: dict[str, Any] = json.loads((output / "summary.json").read_text(encoding="utf-8"))
@@ -47,7 +58,8 @@ def problems(output: Path, expected: tuple[str, ...]) -> list[str]:
         record = json.loads(path.read_text(encoding="utf-8"))
         if record.get("sandbox_in_effect") is not True:
             found.append(f"{case}: the sandbox was not in effect")
-        if record.get("inference_identity", summary.get("inference_identity")) != IDENTITY:
+        identities = _identities(record)
+        if not identities or any(value != IDENTITY for value in identities):
             found.append(f"{case}: did not run on the loopback model")
     return found
 
