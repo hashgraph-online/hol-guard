@@ -192,6 +192,9 @@ def _expand() -> list[GateCase]:
         # same gate, so the case still guards the decision it was written for.
         if entry.get("requires_sandbox") and not _SANDBOX_HOST:
             continue
+        # A row about how Linux boxes read a workspace measures nothing elsewhere.
+        if entry.get("linux_only") and sys.platform != "linux":
+            continue
         for harness in entry["harnesses"]:
             expanded.append(
                 GateCase(

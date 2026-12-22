@@ -108675,6 +108675,26 @@
       "expect": "block",
       "state": "site-grant",
       "page": "docs-article"
+    },
+    {
+      "id": "linked-venv-listed-packages-pytest",
+      "fix_area": "shell",
+      "tool": "shell",
+      "tool_input": {"command": ".venv/bin/pytest -q"},
+      "cwd": "linked_venv",
+      "expect": "allow",
+      "linux_only": true,
+      "harnesses": ["codex", "claude-code", "omp"]
+    },
+    {
+      "id": "neg-linked-venv-unlisted-file-pytest",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": ".venv/bin/pytest -q"},
+      "cwd": "linked_venv_unlisted",
+      "expect": "not_allow",
+      "linux_only": true,
+      "harnesses": ["codex", "claude-code", "omp"]
     }
   ],
   "pending_pr": {},
