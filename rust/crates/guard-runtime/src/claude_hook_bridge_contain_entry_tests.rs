@@ -18,6 +18,22 @@ fn only_a_settings_file_that_turns_the_sandbox_on_counts() {
     )));
 }
 
+#[cfg(unix)]
+#[test]
+fn settings_that_cannot_be_looked_at_keep_the_review() {
+    let folder = tempfile::tempdir().unwrap();
+    let on = |file: std::path::PathBuf| sandbox_on(std::iter::once(file));
+    // A link that leads to itself cannot be followed, whoever asks.
+    let looped = folder.path().join("settings.json");
+    std::os::unix::fs::symlink(&looped, &looped).unwrap();
+    assert!(on(looped));
+    assert!(on(folder.path().join("x".repeat(300))));
+    // Below a plain file there is no settings file to miss.
+    let plain = folder.path().join("plain");
+    std::fs::write(&plain, "").unwrap();
+    assert!(!on(plain.join("settings.json")));
+}
+
 #[test]
 fn a_project_that_turns_claude_codes_sandbox_on_keeps_the_review() {
     let guard_home = tempfile::tempdir().unwrap();
