@@ -65,6 +65,11 @@ pub(super) fn stricter(
 /// Only commands made of whole Git subcommands that stop in Git's setup, and
 /// of plain `echo` and `printf`, are answered for: no step can create the
 /// repository a later one would find.
+///
+/// Like the fetch proof for a repository that exists, this reads the disk
+/// before the command runs. Another process that could add a repository in
+/// between could as well rewrite the configuration that proof has just read,
+/// so this answer trusts nothing the ordinary one does not.
 pub(super) fn only_fails_in_session(
     command: &str,
     context: PathContext<'_>,
@@ -98,7 +103,9 @@ pub(super) fn only_fails_in_session(
                         .arguments
                         .first()
                         .is_some_and(|verb| NEEDS_REPOSITORY.contains(&verb.as_str())),
-                    Some("echo" | "printf") => true,
+                    Some("echo") => true,
+                    // `printf -v PATH` would change which `git` runs next.
+                    Some("printf") => !crate::pretool::printf_words::printf_sets_variable(segment),
                     _ => false,
                 }
         })
@@ -123,9 +130,21 @@ mod tests {
             .join(format!("guard-omp-session-run-{}", std::process::id()));
         let session = home.join("org");
         std::fs::create_dir_all(&session).unwrap();
-        let context =
-            crate::pretool::PathContext::for_session(home.to_str(), session.to_str(), None);
-        let fails = |command: &str| only_fails_in_session(command, context, None);
+        // A fixed environment: test runners export loader and Git variables
+        // that the launch check refuses.
+        let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+            path: std::env::var("PATH").unwrap(),
+            environment_names: vec!["HOME".to_owned(), "PATH".to_owned()],
+            environment_digest: "0".repeat(64),
+            home: home.to_str().map(str::to_owned),
+            ..Default::default()
+        };
+        let context = crate::pretool::PathContext::for_session(
+            home.to_str(),
+            session.to_str(),
+            Some(&environment),
+        );
+        let fails = |command: &str| only_fails_in_session(command, context, Some(&environment));
         for command in [
             "git fetch origin main",
             "git fetch origin main && git log -3 --oneline; printf 'exit=%s\\n' \"$?\"",
@@ -142,6 +161,8 @@ mod tests {
             "git fetch origin main && rm -rf build",
             "git fetch origin main > notes.txt",
             "git log -1 && echo $(rm -rf build)",
+            "printf -v PATH %s tools; git status",
+            "printf '%s%n' tools PATH; git status",
             "cd app && git fetch origin main",
             "",
         ] {

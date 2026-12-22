@@ -28,6 +28,7 @@
         "cwd": "${ORG}/app-portal"
       },
       "cwd": "org",
+      "mirror_pi": false,
       "expect": "allow"
     },
     {
