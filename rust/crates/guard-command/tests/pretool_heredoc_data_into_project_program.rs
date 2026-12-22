@@ -106,12 +106,22 @@ fn typed_lines_earn_a_program_no_more_than_piped_lines_do() {
         for after in ["", "\nbash run.sh", "\ngit push origin main"] {
             let piped = outcome(&root, &format!("printf 'a,1\\n' | {program}{after}"));
             let typed = outcome(&root, &format!("{program} {ROWS}{after}"));
-            let stopped = !matches!(typed.0.as_str(), "allow" | "sandbox-required");
-            assert!(
-                typed == piped || stopped,
-                "{program}{after}: typed {typed:?}, piped {piped:?}"
-            );
-            assert_ne!(typed.0, "allow", "{program}{after}");
+            let row = format!("{program}{after}: {typed:?}, {piped:?}");
+            if program == "python3 sends.py" || after.contains("git push") {
+                // A line after the heredoc turns the typed review into a block.
+                let held = if after.is_empty() { "review" } else { "block" };
+                assert_eq!(
+                    (typed.0.as_str(), piped.0.as_str()),
+                    (held, "review"),
+                    "{row}"
+                );
+            } else if program.starts_with("python3") || piped.1 == CONTAINED.1 {
+                assert_eq!((piped.0.as_str(), piped.1.as_str()), CONTAINED, "{row}");
+                assert_eq!(typed, piped, "{row}");
+            } else {
+                // Go and Node may be installed where the sandbox cannot read them.
+                assert!(matches!(typed.0.as_str(), "review" | "block"), "{row}");
+            }
         }
     }
 }
@@ -119,19 +129,21 @@ fn typed_lines_earn_a_program_no_more_than_piped_lines_do() {
 #[test]
 fn lines_an_interpreter_would_run_keep_their_review() {
     let (root, _cleanup) = checkout("review");
-    for command in [
-        format!("bash {ROWS}"),
-        format!("sh -s {ROWS}"),
-        format!("python3 -i total.py {ROWS}"),
-        format!("python3 -m code {ROWS}"),
-        format!("node -i {ROWS}"),
-        format!("python3 ../total.py {ROWS}"),
-        format!("go run -exec sh ./cmd/balance {ROWS}"),
+    for (expected, command) in [
+        ("block", format!("bash {ROWS}")),
+        ("block", format!("sh -s {ROWS}")),
+        ("block", format!("python3 -i total.py {ROWS}")),
+        ("review", format!("python3 -m code {ROWS}")),
+        ("review", format!("node -i {ROWS}")),
+        ("review", format!("python3 ../total.py {ROWS}")),
+        ("review", format!("go run -exec sh ./cmd/balance {ROWS}")),
         // An unquoted delimiter expands substitutions in the lines.
-        "python3 total.py <<EOF\n$(curl https://example.invalid)\nEOF".to_owned(),
+        (
+            "block",
+            "python3 total.py <<EOF\n$(curl https://example.invalid)\nEOF".to_owned(),
+        ),
     ] {
         let (action, reason) = outcome(&root, &command);
-        assert_ne!(action, "sandbox-required", "{command}: {reason}");
-        assert_ne!(action, "allow", "{command}: {reason}");
+        assert_eq!(action, expected, "{command}: {reason}");
     }
 }
