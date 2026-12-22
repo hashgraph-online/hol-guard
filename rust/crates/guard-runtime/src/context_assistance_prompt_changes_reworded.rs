@@ -87,6 +87,8 @@ const IN: [&str; 6] = [
     "pushed",
     "committed",
 ];
+/// Words that lead to where work goes, not to what became of it.
+const PLACE: [&str; 8] = ["to", "for", "in", "on", "of", "into", "with", "about"];
 /// Words between a request and its count: "make exactly two commits".
 const ABOUT: [&str; 14] = [
     "a", "the", "another", "exactly", "at", "least", "most", "only", "just", "about", "up", "to",
@@ -209,7 +211,12 @@ pub(super) fn requested(words: &[&str], piece: usize) -> bool {
     };
     // "the two commits we merged" are in, whatever is asked of them.
     let after = &words[piece + 1..words.len().min(piece + 4)];
-    if at > 0 && words[at - 1] == "the" && after.iter().any(|word| IN.contains(word)) {
+    // Not "the two updates to merged cells", which says where they go.
+    let said = after.iter().position(|word| IN.contains(word));
+    if at > 0
+        && words[at - 1] == "the"
+        && said.is_some_and(|said| !after[..said].iter().any(|word| PLACE.contains(word)))
+    {
         return false;
     }
     while at > 0 && ABOUT.contains(&words[at - 1]) {

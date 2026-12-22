@@ -119,6 +119,7 @@ fn commits_asked_for_are_not_commits_that_came_in() {
         "After updating the parser, make at least two updates to the docs.",
         "Implement this today as two updates.",
         "After lunch, make the two updates to the docs.",
+        "Make the two updates to merged cells.",
     ] {
         assert!(!asks_for_commits(prompt), "{prompt}");
         assert!(!several(prompt), "{prompt}");

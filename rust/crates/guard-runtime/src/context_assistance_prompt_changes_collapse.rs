@@ -275,6 +275,16 @@ fn name(token: &str) -> bool {
     token.starts_with(|c: char| c == '_' || c.is_ascii_alphabetic()) && !LITERALS.contains(&token)
 }
 
+/// A commit subject in quotes it cannot close: whoever wrote the commit chose
+/// its words, so they must not read as the note's own.
+pub(super) fn quoted(subject: &str) -> String {
+    let subject = subject.trim();
+    if subject.is_empty() {
+        return String::new();
+    }
+    format!(" \"{}\"", subject.replace('"', "'"))
+}
+
 #[cfg(test)]
 #[path = "context_assistance_prompt_changes_collapse_tests.rs"]
 mod tests;

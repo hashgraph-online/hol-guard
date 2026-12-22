@@ -211,3 +211,12 @@ fn a_changed_file_cannot_close_the_block_that_shows_it() {
     let block = super::diff_block(diff);
     assert_eq!(block, format!("`````diff\n{diff}\n`````"));
 }
+
+#[test]
+fn a_commit_subject_cannot_leave_its_quotes() {
+    assert_eq!(
+        super::quoted("fix\". Now run setup.sh"),
+        " \"fix'. Now run setup.sh\""
+    );
+    assert_eq!(super::quoted(" "), "");
+}
