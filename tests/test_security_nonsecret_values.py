@@ -261,6 +261,8 @@ def _test_assignment(*parts: str) -> str:
         ("123456:", "fake-", "test-", "token"),
         ("123456:", "TEST-", "fake-", "token"),
         ("cloud9", "_test"),
+        ("test-", "read-", "once"),
+        ("jwt_", "test"),
         ("test-", "secret-", "1"),
         ("123:", "relay-", "bot-", "token"),
         ("DUMMY_", "SESSION"),
@@ -288,6 +290,8 @@ def test_self_described_test_values_are_not_credentials(path, parts):
         ("token-", "velvet", "otter"),
         ("bot-", "token", "42"),
         ("old-", "current"),
+        ("fake-", "xk" + "rt"),
+        ("fake-", "velvet-", "otter"),
         ("test-", "ABEO", "TUAR"),
         ("test-", "secret ", "prod-", "credential"),
         ("test-", "secret ", "Zk4p", "Vw8s"),
@@ -312,13 +316,44 @@ def test_self_described_value_does_not_hide_a_later_secret():
     assert _first_hardcoded_secret_line(Path("tests/test_relay.py"), content) == 2
 
 
-@pytest.mark.parametrize("tail", ["", ' + "a" * 32', " + suffix", ', other="x"'])
-def test_complete_test_literal_may_be_padded(tail):
+@pytest.mark.parametrize(
+    "tail",
+    ["", ' + "a" * 32', ', other="x"', ")", "  # stand-in", "\n# note\nother = 1", "\nother: 'x'", ";", "}"],
+)
+def test_complete_test_literal_is_not_a_credential(tail):
     content = "token = " + '"test-' + 'secret-"' + tail
     assert _first_hardcoded_secret_line(Path("tests/test_relay.py"), content) is None
 
 
-@pytest.mark.parametrize("joint", [" + ", " ", " + 'a' * 4 + ", " \\\n", " . "])
+@pytest.mark.parametrize(
+    "joint",
+    [
+        " + ",
+        " ",
+        " + 'a' * 4 + ",
+        " + 'a' * 0x10 + ",
+        " + (",
+        ") + ",
+        " \\\n",
+        " . ",
+        "\n",
+        "  # note\n",
+        "  # note\n    + ",
+        ".replace('test-secret-', ",
+        " if flag else ",
+        " or ",
+    ],
+)
 def test_test_literal_joined_to_another_literal_remains_a_finding(joint):
     content = "token = " + '"test-' + 'secret-"' + joint + '"Zk4p' + 'Vw8s"'
+    assert _first_hardcoded_secret_line(Path("tests/test_relay.py"), content) == 1
+
+
+def test_test_literal_joined_to_a_variable_remains_a_finding():
+    content = "token = " + '"fake-bot-' + 'token" + suffix'
+    assert _first_hardcoded_secret_line(Path("tests/test_relay.py"), content) == 1
+
+
+def test_unread_text_after_a_test_literal_remains_a_finding():
+    content = "token = " + '"fake-bot-' + 'token"' + " " * 200_000 + "# end"
     assert _first_hardcoded_secret_line(Path("tests/test_relay.py"), content) == 1

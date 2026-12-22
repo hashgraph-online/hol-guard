@@ -22,11 +22,17 @@ _STATE_WORDS = frozenset(
     | {"legacy"}
 )
 _LIVE_WORDS = frozenset({"prod", "production", "live", "real", "staging", "admin", "root", "master"})
+_KNOWN_WORDS = _STAND_IN_WORDS | _ROLE_WORDS | _STATE_WORDS
 _PART_RE = re.compile(r"(?P<word>[a-z]{1,12}|[A-Z]{1,12})(?P<suffix>[0-9]{0,3})|[0-9]{1,6}")
-_UNREADABLE_RE = re.compile(r"[bcdfghjklmnpqrstvwxz]{5}|[aeiou]{4}|q(?!u)")
-
-_REPEATED_CHARACTER_RE = re.compile(r"\s*\+\s*([\"'])[A-Za-z0-9]\1\s*\*\s*[0-9]+")
-_JOINED_LITERAL_RE = re.compile(r"\s*[+.\\]?\s*[A-Za-z]{0,2}[\"'`]")
+_READABLE_WORD_RE = re.compile(
+    r"[a-z]{1,3}|(?=[a-z]*[aeiouy])(?!.*[bcdfghjklmnpqrstvwxz]{4})(?!.*[aeiou]{4})(?!.*q(?!u))[a-z]{4,}"
+)
+_MAX_UNLISTED_LETTERS = 8
+_PADDING_RE = re.compile(r"[ \t]*\+[ \t]*([\"'])[A-Za-z0-9]\1[ \t]*\*[ \t]*[0-9]+")
+_VALUE_END_RE = re.compile(r"[ \t]*(?:\)[ \t]*)*(?P<end>[,;\]}]|#|//|\r?\n|\Z)")
+_BLANKS_AND_COMMENTS_RE = re.compile(r"(?:\s|#[^\n]*|//[^\n]*)*")
+_CONTINUATION_RE = re.compile(r"[A-Za-z]{0,2}[\"'`]|[+.%*&|?\\]")
+_LOOKAHEAD = 2048
 
 
 def is_test_surface(relative_path: Path) -> bool:
@@ -37,44 +43,55 @@ def is_test_surface(relative_path: Path) -> bool:
 
 
 def is_complete_literal(content: str, start: int, end: int) -> bool:
-    """Return whether a span is a whole quoted literal with no other literal joined to it.
+    """Return whether a span is a whole quoted literal that nothing else is added to.
 
-    Padding such as ``+ "a" * 32`` repeats one character, so it adds no secret.
+    The value must reach a recognized end, so an unfamiliar expression keeps its
+    finding. Padding such as ``+ "a" * 32`` repeats one character and adds no secret.
     """
     if start < 1 or content[start - 1] not in "\"'" or content[end : end + 1] != content[start - 1]:
         return False
-    end += 1
-    while padding := _REPEATED_CHARACTER_RE.match(content, end):
-        end = padding.end()
-    return _JOINED_LITERAL_RE.match(content, end) is None
+    following = content[end + 1 : end + 1 + _LOOKAHEAD]
+    padding = _PADDING_RE.match(following)
+    value_end = _VALUE_END_RE.match(following, padding.end() if padding else 0)
+    if value_end is None:
+        return False
+    if value_end["end"] and value_end["end"] in ",;]}":
+        return True
+    blanks = _BLANKS_AND_COMMENTS_RE.match(following, value_end.start("end"))
+    position = blanks.end() if blanks else 0
+    if position == len(following):
+        return end + 1 + position == len(content)
+    return _CONTINUATION_RE.match(following, position) is None
 
 
 def is_self_described_test_value(value: str) -> bool:
     """Recognize short readable values that say they are a stand-in, such as ``fake-bot-token``.
 
-    Every part must read as a word or a short number, so a random value keeps
-    its finding even when a label such as ``test`` is attached to it. Without a
-    stand-in word, every word must be a plain role or state such as ``bot``,
-    ``token`` or ``old``; ``token`` next to any other word proves nothing. An
-    uppercase part must be a listed word, because random keys are often uppercase.
+    Without a stand-in word, every word must be a plain role or state such as
+    ``bot``, ``token`` or ``old``; ``token`` next to any other word proves
+    nothing. With one, a few readable letters may be unlisted, too few to hold a
+    secret, so a random value labelled ``test`` keeps its finding.
     """
     parts = [part for part in re.split(r"[-_.:]", value) if part]
     if len(value) > 48 or not 2 <= len(parts) <= 6:
         return False
-    known = _STAND_IN_WORDS | _ROLE_WORDS | _STATE_WORDS
     words = set()
+    unlisted = []
     suffixed = False
     for part in parts:
         match = _PART_RE.fullmatch(part)
         if match is None:
             return False
         if match["word"]:
-            if match["word"].isupper() and match["word"].lower() not in known:
-                return False
-            words.add(match["word"].lower())
+            word = match["word"].lower()
+            words.add(word)
             suffixed = suffixed or bool(match["suffix"])
-    if words & _LIVE_WORDS or any(_UNREADABLE_RE.search(word) for word in words):
+            if word not in _KNOWN_WORDS:
+                unlisted.append(match["word"])
+    if words & _LIVE_WORDS:
         return False
     if words & _STAND_IN_WORDS:
-        return True
-    return len(words) >= 2 and bool(words & _ROLE_WORDS) and words <= _ROLE_WORDS | _STATE_WORDS and not suffixed
+        return len("".join(unlisted)) <= _MAX_UNLISTED_LETTERS and all(
+            _READABLE_WORD_RE.fullmatch(word) for word in unlisted
+        )
+    return not unlisted and not suffixed and len(words) >= 2 and bool(words & _ROLE_WORDS)

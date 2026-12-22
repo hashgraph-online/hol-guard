@@ -88,6 +88,7 @@ def test_curl_uploads_execution_and_indirect_inputs_remain_findings(tmp_path: Pa
         "curl --head https://example.com/status | grep -iE '^(etag|content-length):'",
         "curl -I 'https://example.com/<file>'",
         "curl -I https://example.com/status | grep -i '[a-z]*tag'",
+        "curl -I --url https://example.com/status | grep -i etag",
         "# show the latest revision:\n"
         "curl -sIL \"https://example.com/<owner>/<repo>/resolve/main/<file>\" | grep -i 'x-repo-commit:'\n"
         "# then inspect the commit:\n"
@@ -111,6 +112,7 @@ def test_response_header_lookup_is_not_a_transfer(tmp_path: Path, command: str):
         "curl -I https://example.com/status | grep -f patterns.txt",
         "curl -I https://example.com/status | grep version notes.txt",
         "curl -I https://example.com/status | grep -v .e*",
+        "curl -I --url https://example.com/status https://example.org/other | grep -i etag",
         "curl -I https://example.com/status | grep -i [a-z]tag",
         "curl -I https://example.com/status -T report.csv | grep version",
         "curl -I https://example.com/status -o headers.txt",

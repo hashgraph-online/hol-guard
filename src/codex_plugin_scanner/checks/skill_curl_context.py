@@ -120,17 +120,20 @@ def _is_header_lookup(line: str) -> bool:
         return False
     urls = []
     heads = False
-    for token in stages[0][1:]:
+    arguments = iter(stages[0][1:])
+    for token in arguments:
         if token in _READ_ONLY_CURL_FLAGS or re.fullmatch(r"-[fsSLI]+", token):
             heads = heads or token == "--head" or (not token.startswith("--") and "I" in token)
+        elif token == "--url":
+            urls.append(next(arguments, ""))
         else:
             urls.append(token)
     if not heads or len(urls) != 1 or not _literal_retrieval_url(_fill_path_placeholders(urls[0])):
         return False
     if len(stages) == 1:
         return True
-    name, *arguments = stages[1] or [""]
-    patterns = [argument for argument in arguments if re.fullmatch(r"-[iEFovwn]+", argument) is None]
+    name, *options = stages[1] or [""]
+    patterns = [option for option in options if re.fullmatch(r"-[iEFovwn]+", option) is None]
     return name == "grep" and len(patterns) == 1 and not patterns[0].startswith("-")
 
 
