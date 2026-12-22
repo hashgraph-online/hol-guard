@@ -32,6 +32,11 @@ pub(crate) fn is_number_token(matched: &str, preceding: &str, rest: &str) -> boo
     let Some((name, value)) = matched.split_once('=') else {
         return false;
     };
+    // The rule reads a value from the next line too; that one is no parameter
+    // of this report.
+    if matched.contains(['\r', '\n']) {
+        return false;
+    }
     let value = value.trim();
     let quoted = ['\'', '"']
         .into_iter()
@@ -57,12 +62,24 @@ fn names_failing_test(preceding: &str) -> bool {
         return false;
     };
     let reported = REPORTS.iter().any(|mark| {
-        report.strip_suffix(mark).is_some_and(|hit| {
-            hit.is_empty() || (hit.ends_with([':', '-']) && !hit.contains(['=', '\'', '"', '`']))
-        })
+        (report.strip_suffix(mark)).is_some_and(|hit| hit.is_empty() || is_search_hit(hit))
     });
     let name = test.split(['[', '(']).next().unwrap_or_default();
     reported && name.to_ascii_lowercase().contains("test")
+}
+
+/// Whether `hit` is a search hit's `<line>:` or `<path>:<line>:`, or the same
+/// with `-`, which `grep` prints for a line of context.
+fn is_search_hit(hit: &str) -> bool {
+    [':', '-'].into_iter().any(|mark| {
+        let Some(hit) = hit.strip_suffix(mark) else {
+            return false;
+        };
+        let (path, line) = hit.rsplit_once(mark).unwrap_or(("", hit));
+        !line.is_empty()
+            && line.bytes().all(|byte| byte.is_ascii_digit())
+            && !path.contains(['=', '\'', '"', '`'])
+    })
 }
 
 fn is_float(value: &str) -> bool {
@@ -108,6 +125,7 @@ mod tests {
         for (before, value, after) in [
             (REPORT, "'inf'", ")"),
             (REPORT, "'1.5'", ", strict=True)"),
+            ("logs/a.log-12-ERROR: test_float ", "'1.5'", ")"),
             ("12:ERROR: test_float (tests.TestMisc) ", "'1.5'", ")"),
             ("logs/a.log:12:FAIL: test_float ", "'+0.25'", ")"),
             (
@@ -128,6 +146,8 @@ mod tests {
         // A report on an earlier line says nothing about this one.
         let call = format!("call({})\n", assigned("token", "'inf'"));
         assert!(flagged(&format!("{REPORT}\n{call}")));
+        let split = assigned("token", "\n'inf'");
+        assert!(flagged(&format!("{REPORT}({split})\n")));
     }
 
     #[test]
@@ -140,6 +160,8 @@ mod tests {
             "ERROR: ",
             "x='ERROR: test_float (",
             "echo ERROR: test_float (",
+            "not-a-report-ERROR: test_float (",
+            "x=a:12:ERROR: test_float (",
         ] {
             let text = format!("{before}{})\n", assigned("token", "'1.5'"));
             assert!(flagged(&text), "{text}");
