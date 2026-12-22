@@ -68,21 +68,47 @@ fn without_data_heredocs(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut data = extract_heredocs(text);
     data.retain(|heredoc| {
-        let line: String = chars[..heredoc.declaration_end.min(chars.len())]
+        // The whole line: a pipe after the delimiter can hand the body to a shell.
+        let end = heredoc.declaration_end.min(chars.len());
+        let start = chars[..end]
             .iter()
-            .collect();
-        let line = line.rsplit('\n').next().unwrap_or_default();
-        !line
-            .split(|c: char| c.is_whitespace() || "|&;()<>".contains(c))
-            .map(crate::executable_basename)
-            .any(|word| {
-                matches!(
-                    word,
-                    "ash" | "bash" | "dash" | "sh" | "zsh" | "source" | "."
-                )
-            })
+            .rposition(|c| *c == '\n')
+            .map_or(0, |at| at + 1);
+        let line: String = chars[start..].iter().take_while(|c| **c != '\n').collect();
+        !runs_its_input(&line)
     });
     mask_heredoc_bodies(text, &data)
+}
+
+/// Whether a command on `line` may run what it reads: a shell by name, or a
+/// program named only by a variable.
+fn runs_its_input(line: &str) -> bool {
+    line.split(['|', '&', ';', '(', ')']).any(|command| {
+        let mut words = command.split_whitespace();
+        let variable = words
+            .clone()
+            .next()
+            .is_some_and(|word| word.trim_start_matches(['"', '\'']).starts_with('$'));
+        variable
+            || words.any(|word| {
+                let word = word.split(['<', '>']).next().unwrap_or_default();
+                matches!(
+                    crate::executable_basename(word),
+                    "ash"
+                        | "bash"
+                        | "csh"
+                        | "dash"
+                        | "fish"
+                        | "ksh"
+                        | "mksh"
+                        | "sh"
+                        | "tcsh"
+                        | "zsh"
+                        | "source"
+                        | "."
+                )
+            })
+    })
 }
 
 /// `text` with each unquoted redirection blanked with its target, so neither
@@ -163,4 +189,27 @@ fn blank_redirection(chars: &mut [char], at: usize) -> usize {
     }
     chars[from..to].fill(' ');
     to
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_data_heredocs;
+
+    #[test]
+    fn a_heredoc_a_shell_reads_keeps_its_body() {
+        for line in [
+            "cat <<'E' | bash",
+            "cat <<'E' | ksh",
+            "cat <<'E' | mksh",
+            "cat <<'E' | tcsh",
+            "cat <<'E' | $SHELL",
+            "$SHELL <<E",
+            "bash<<E",
+        ] {
+            let text = format!("{line}\nrm kept\nE");
+            assert!(without_data_heredocs(&text).contains("rm kept"), "{line}");
+        }
+        let data = "cat <<'E' > notes.txt\nrm kept\nE";
+        assert!(!without_data_heredocs(data).contains("rm kept"));
+    }
 }
