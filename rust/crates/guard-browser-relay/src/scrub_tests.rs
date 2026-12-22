@@ -153,3 +153,19 @@ fn a_base64_value_is_removed_when_an_address_escapes_it() {
     let message = json!({"result": escaped}).to_string();
     assert_ne!(cleaned(value, &message), None);
 }
+
+#[test]
+fn a_url_safe_base64_value_is_removed_at_every_alignment() {
+    use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
+    use base64::Engine;
+    let value = "demo?~word>>42??";
+    for lead in ["", "a", "ab"] {
+        let text = format!("{lead}{value}");
+        for encoded in [URL_SAFE.encode(&text), URL_SAFE_NO_PAD.encode(&text)] {
+            assert!(encoded.contains(['-', '_']), "{encoded}");
+            let message = json!({"result": encoded}).to_string();
+            let done = cleaned(value, &message).expect("the value is removed");
+            assert!(!done.to_string().contains(&encoded), "{encoded}");
+        }
+    }
+}

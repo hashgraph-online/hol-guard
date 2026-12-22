@@ -28,7 +28,7 @@ use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallI
 use guard_command::browser_first_party_drivers::{
     first_party_browser_drivers, first_party_profile_digest,
 };
-use guard_command::mcp_arguments::mcp_safe_arguments;
+use guard_command::mcp_arguments::mcp_safe_intent;
 use guard_contracts::{BrowserAutomationIntentV1, McpToolArgumentsV1, McpToolPolicySubjectV1};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
@@ -409,21 +409,27 @@ pub(crate) fn site_grant_selectors<S: AsRef<str>>(scoped: &Value, risks: &[S]) -
     let Some(category) = text(fields, "intent").and_then(category_for) else {
         return Vec::new();
     };
-    let (Some(tier), Some(scope)) = (grant_tier(category, risks), site_scope(scoped)) else {
+    let Some(tier) = grant_tier(category, risks) else {
         return Vec::new();
     };
+    let scope = site_scope(scoped);
     let clean = surface_clean(fields);
-    site_targets(&scope)
-        .into_iter()
-        .filter(|target| tier.allows(target, clean))
-        .flat_map(|target| covering_selectors(&scope, target, category))
-        .collect()
+    let sites = scope
+        .map(|scope| {
+            site_targets(&scope)
+                .into_iter()
+                .filter(|target| tier.allows(target, clean))
+                .flat_map(|target| covering_selectors(&scope, target, category))
+                .collect()
+        })
+        .unwrap_or_default();
+    crate::browser_own_gate::gated(fields, tier, clean, sites)
 }
 
 /// The filed form of a normalized intent: the masked projection the relay
 /// stores on a queued call.
 pub(crate) fn filed_intent(intent: &BrowserAutomationIntentV1) -> Option<Value> {
-    mcp_safe_arguments(&serde_json::to_value(intent).ok()?).ok()
+    mcp_safe_intent(&serde_json::to_value(intent).ok()?).ok()
 }
 
 /// Every grant selector the policy flow tries for a held call, in PRD 5.5
