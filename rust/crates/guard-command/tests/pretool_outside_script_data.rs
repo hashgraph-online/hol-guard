@@ -129,6 +129,25 @@ fn a_scratch_script_reads_the_data_files_it_is_handed() {
 }
 
 #[test]
+fn a_data_file_of_any_size_is_still_read() {
+    let fixture = Fixture::new();
+    let python = fixture.write("check.py", "print(1)\n");
+    let data = fixture.write("big.json", "{}\n");
+    // Sparse, so the size costs no disk.
+    std::fs::File::options()
+        .write(true)
+        .open(&data)
+        .unwrap()
+        .set_len(3 << 30)
+        .unwrap();
+    let command = format!("python3 {} {}", python.display(), data.display());
+    let result = fixture.classify("omp", &command);
+    if cfg!(target_os = "macos") {
+        assert_eq!(result.reason_code, CONTAINED, "{command}");
+    }
+}
+
+#[test]
 fn data_operands_the_screen_refuses_keep_the_review() {
     let fixture = Fixture::new();
     let python = fixture.write("check.py", "print(1)\n");

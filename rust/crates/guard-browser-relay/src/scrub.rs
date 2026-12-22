@@ -29,7 +29,7 @@ pub(crate) struct Scrub {
     texts: Vec<Zeroizing<String>>,
     /// Whether the value has a space, which a submitted form may write as `+`.
     spaced: bool,
-    /// The value's core inside base64 text, one per alignment and alphabet.
+    /// The value's core inside base64 text, one per alignment.
     encoded: Vec<Zeroizing<String>>,
     /// A run of letters and digits every text form holds; `None` when the value has none.
     probe: Option<Zeroizing<String>>,
@@ -261,8 +261,7 @@ fn html(value: &str) -> Zeroizing<String> {
 }
 
 /// The part of the value's base64 text that does not depend on the bytes around it, for each of
-/// the three places the value can start in a group of three bytes. A core with a `+` or a `/` is
-/// listed again as the URL-safe alphabet writes it.
+/// the three places the value can start in a group of three bytes.
 fn base64_cores(value: &[u8]) -> Vec<Zeroizing<String>> {
     (0..3)
         .filter_map(|lead| {
@@ -274,11 +273,6 @@ fn base64_cores(value: &[u8]) -> Vec<Zeroizing<String>> {
             let end = bytes.len() * 8 / 6;
             let core = whole.get(start..end)?;
             (core.len() >= MIN_SECRET_CHARS).then(|| Zeroizing::new(core.to_owned()))
-        })
-        .flat_map(|core| {
-            let url_safe = Zeroizing::new(core.replace('+', "-").replace('/', "_"));
-            let other = (*url_safe != *core).then_some(url_safe);
-            std::iter::once(core).chain(other)
         })
         .collect()
 }

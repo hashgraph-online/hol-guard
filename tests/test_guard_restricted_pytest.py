@@ -6,6 +6,7 @@ import json
 import os
 import shlex
 import socket
+import subprocess
 import sys
 import tempfile
 from dataclasses import replace
@@ -33,6 +34,7 @@ from codex_plugin_scanner.guard.runtime.secret_file_requests import (
     build_tool_action_request_artifact,
     extract_sensitive_tool_action_request,
 )
+from tests.restricted_native_clients import git_links_reply
 from tests.runtime_artifact_policy_support import _runtime_artifact_policy_action
 
 
@@ -268,6 +270,9 @@ def test_linux_profile_unshares_network_and_does_not_mount_shell_toolchain() -> 
     assert "--bind" in argv
     assert str(workspace) in argv
     assert "/bin" not in argv
+    # Host Git would run what a test left in this workspace's own Git data.
+    git = str(workspace / ".git")
+    assert argv[argv.index(git) - 1 : argv.index(git) + 2] == ["--ro-bind", git, git]
     private_dir_index = argv.index("--dir")
     assert argv[private_dir_index : private_dir_index + 5] == [
         "--dir",
@@ -294,6 +299,10 @@ def test_macos_profile_grants_only_root_metadata_and_bounded_runtime_reads(tmp_p
     assert '(allow file-read-metadata (literal "/")' in profile
     assert "(allow file-read-metadata)" not in profile
     assert "(allow file-read*)" not in profile
+    assert f'(deny file-write* (literal "{workspace}"))' in profile
+    assert any(
+        line.startswith("(deny file-write* (regex ") and "[hH][oO][oO][kK][sS]" in line for line in profile.splitlines()
+    )
     assert f'(subpath "{Path.home()}")' not in profile
     process_exec_rule = next(line for line in profile.splitlines() if line.startswith("(allow process-exec "))
     assert "(subpath " not in process_exec_rule
@@ -552,3 +561,117 @@ def test_repository_code_is_contained():
             assert not outside_write.exists()
     finally:
         listener.close()
+
+
+_GIT_TESTS = """
+import os
+import tempfile
+from pathlib import Path
+
+import pytest
+
+
+def repository(at):
+    (at / ".git/hooks").mkdir(parents=True)
+    (at / ".git/HEAD").write_text("ref: refs/heads/main\\n")
+    (at / ".git/hooks/pre-commit").write_text("#!/bin/sh\\n")
+
+
+def test_quiet():
+    Path("ordinary").mkdir()
+    Path("ordinary").rename("renamed")
+    repository(Path(tempfile.mkdtemp()))
+
+
+def test_hook():
+    Path(".git/hooks/pre-commit").write_text("#!/bin/sh\\n")
+
+
+def test_config():
+    Path(".git/config").write_text("[core]\\n")
+
+
+def test_move_in():
+    made = Path(tempfile.mkdtemp())
+    repository(made)
+    try:
+        made.rename("vendor")
+    except OSError:
+        # Linux mounts the two apart, and lets a test make one here.
+        repository(Path("vendor"))
+"""
+
+
+@pytest.mark.usefixtures("native_context_digest")
+@pytest.mark.skipif(sys.platform != "darwin", reason="requires the macOS Seatbelt backend")
+@pytest.mark.parametrize("name", ("quiet", "hook", "config", "move_in"))
+def test_real_restricted_pytest_keeps_what_host_git_runs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capfd: pytest.CaptureFixture[str], name: str
+) -> None:
+    guard_home = tmp_path / "guard-home"
+    guard_home.mkdir()
+    monkeypatch.setattr("codex_plugin_scanner.guard.config.resolve_guard_home", lambda: guard_home)
+    workspace = Path.cwd().resolve()
+    with tempfile.TemporaryDirectory(prefix=".guard-git-", dir=workspace) as project_text:
+        project = Path(project_text)
+        subprocess.run(["git", "init", "-q", "--template=", str(project)], check=True)
+        (project / ".git/hooks").mkdir()
+        config = (project / ".git/config").read_bytes()
+        (project / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+        (project / "test_git.py").write_text(_GIT_TESTS, encoding="utf-8")
+        code = run_restricted_pytest(
+            [sys.executable, "-m", "pytest", "-q", "-c", "pytest.ini", f"test_git.py::test_{name}"],
+            workspace=workspace,
+            cwd=project,
+            timeout_seconds=60,
+        )
+        said = capfd.readouterr().err
+        assert (code == 0) is (name in ("quiet", "move_in")), said
+        assert (restricted_pytest_module._GIT_WRITE_NOTE in said) is (name in ("hook", "config"))
+        assert not list((project / ".git/hooks").iterdir())
+        assert (project / ".git/config").read_bytes() == config
+        assert not (project / "vendor/.git").exists()
+        kept = list(guard_home.glob("quarantined-git-links/*/*/hooks/pre-commit"))
+        assert len(kept) == (name == "move_in"), said
+
+
+@pytest.mark.parametrize(
+    ("line", "explained"),
+    [
+        (b"E  PermissionError: [Errno 1] Operation not permitted: '.git/hooks/pre-commit'", True),
+        (b"error: could not lock config file .git/config: Read-only file system", True),
+        (b"E  PermissionError: [Errno 1] Operation not permitted: '.gitignore'", False),
+        (b"E  PermissionError: [Errno 1] Operation not permitted: 'notes.txt'", False),
+        (b"E  AssertionError: .git/config", False),
+    ],
+)
+def test_only_a_refused_git_write_gets_the_reason(line: bytes, explained: bool) -> None:
+    note = restricted_pytest_module._git_write_note([b"collected 1 item\n" + line + b"\n"])
+    assert (note is not None) is explained
+
+
+@pytest.mark.parametrize("moved", (False, True))
+def test_a_run_without_a_guard_home_keeps_what_was_moved_out(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, moved: bool
+) -> None:
+    from codex_plugin_scanner.guard.runtime import restricted_workspace_git_links as git_links
+
+    homes: list[Path] = []
+
+    def check(operation: str, fields: dict[str, object], expected: type) -> object:
+        home = fields["guard_home"]
+        assert isinstance(home, Path)
+        if operation == "git_data_links_begin":
+            assert fields["new_repositories"] is True
+            homes.append(home)
+        elif moved:
+            (home / "quarantined-git-links").mkdir()
+        return git_links_reply(operation, fields, expected)
+
+    monkeypatch.setattr(git_links, "restricted_native", check)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    with git_links.watched_git_data(
+        git_links.GitDataWatch(), {"linked_git": None}, workspace=tmp_path, guard_home=None, new_repositories=True
+    ):
+        pass
+    assert homes[0].exists() is moved

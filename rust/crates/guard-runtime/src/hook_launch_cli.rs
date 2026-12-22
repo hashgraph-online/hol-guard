@@ -95,9 +95,6 @@ enum Request {
     HookEnvironment {
         source: BTreeMap<String, String>,
     },
-    DesktopBootstrapProjection {
-        payload: String,
-    },
     PrivateRuntimeCwd {
         manifest_path: String,
     },
@@ -275,10 +272,6 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
         }),
         Request::HookEnvironment { source } => {
             json!({ "environment": isolated_hook_environment(&source) })
-        }
-        Request::DesktopBootstrapProjection { payload } => {
-            crate::desktop_bootstrap_projection::project(payload.as_bytes())
-                .unwrap_or_else(|error| json!({ "error": error }))
         }
         Request::PrivateRuntimeCwd { manifest_path } => {
             match private_hook_runtime_cwd(Path::new(&manifest_path)) {

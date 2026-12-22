@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
-from contextvars import Context, ContextVar
+from contextvars import ContextVar
 from functools import wraps
 from pathlib import Path
 from typing import Protocol, TypeVar
@@ -96,19 +96,6 @@ def native_status_request_scope() -> Iterator[dict[_RequestKey, NativeRuntimeSta
     finally:
         _REQUEST_CANDIDATES.reset(candidates_token)
         _REQUEST_STATUS.reset(token)
-
-
-def isolated_native_status_request_context() -> Context:
-    """Snapshot just the verified native status scope for a background read.
-
-    Context copying alone shares the mutable cache dictionaries. A timed-out
-    display worker must not publish late status or candidate discoveries into
-    the caller's live request. The values are immutable identities/statuses.
-    """
-    context = Context()
-    context.run(_REQUEST_STATUS.set, dict(_REQUEST_STATUS.get() or {}))
-    context.run(_REQUEST_CANDIDATES.set, dict(_REQUEST_CANDIDATES.get() or {}))
-    return context
 
 
 def _resolved_candidate_path(candidate: Path) -> Path | None:

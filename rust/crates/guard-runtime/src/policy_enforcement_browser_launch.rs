@@ -33,9 +33,17 @@ use serde_json::{Map, Value};
 mod files;
 use files::{bounded_text, json_object};
 
-#[path = "policy_enforcement_browser_launch_env.rs"]
-mod env;
-pub(super) use env::names as env_names;
+/// Environment names that point a browser server at an existing browser or profile.
+/// `CONFIG` names a driver configuration file, which can set any of the others.
+const ATTACH_ENV_PARTS: [&str; 7] = [
+    "CDP",
+    "ENDPOINT",
+    "DEBUGGING",
+    "USER_DATA",
+    "PROFILE",
+    "EXTENSION",
+    "CONFIG",
+];
 
 #[cfg(test)]
 thread_local! {
@@ -121,7 +129,7 @@ pub(super) fn server_relayed(
 
 /// Every entry that declares the server, or `None` when the lookup cannot read them all or finds
 /// none.
-pub(super) fn declared_entries(
+fn declared_entries(
     harness: &str,
     lookup: LaunchLookup<'_>,
     cwd: Option<&str>,
@@ -202,11 +210,36 @@ fn local_launch(entry: &Map<String, Value>) -> Option<ServerLaunch> {
         Relayed::Launch(relay) => (relay.command, relay.args, relay.server_env_keys),
         Relayed::Unreadable => return None,
     };
-    if command.contains('$') || args.iter().any(|arg| arg.contains('$') || config_arg(arg)) {
+    if command.contains('$') || relayed_env.iter().any(|name| attach_env(name)) {
         return None;
     }
-    if !env::keeps_profile(entry, &relayed_env, &args) {
+    if args.iter().any(|arg| arg.contains('$') || config_arg(arg)) {
         return None;
+    }
+    match entry.get("env") {
+        None => {}
+        Some(Value::Object(env)) => {
+            let unreadable = env.iter().any(|(name, value)| {
+                attach_env(name) || value.as_str().is_none_or(|text| text.contains('$'))
+            });
+            if unreadable {
+                return None;
+            }
+        }
+        Some(_) => return None,
+    }
+    // Codex passes the variables `env_vars` names through from its own environment.
+    match entry.get("env_vars") {
+        None => {}
+        Some(Value::Array(names)) => {
+            if names
+                .iter()
+                .any(|name| name.as_str().is_none_or(attach_env))
+            {
+                return None;
+            }
+        }
+        Some(_) => return None,
     }
     server_launch(&command, &args)
 }
@@ -251,6 +284,11 @@ fn own_executable(command: &str) -> bool {
 /// A `--config` argument, alone or as `--config=<path>`.
 fn config_arg(arg: &str) -> bool {
     arg == "--config" || arg.starts_with("--config=")
+}
+
+fn attach_env(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    ATTACH_ENV_PARTS.iter().any(|part| upper.contains(part))
 }
 
 /// Every Claude Code entry that declares `server`: each `.mcp.json` from the session directory
