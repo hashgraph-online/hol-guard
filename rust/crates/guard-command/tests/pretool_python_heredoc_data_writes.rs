@@ -1,0 +1,89 @@
+//! A Python program fed on standard input after the same command wrote a
+//! data file.
+//!
+//! Agents write a document and check it in one step: `cat > notes/a.md
+//! <<'EOF' … EOF`, `python3 - <<'PY' … PY`, `cat notes/a.md`. The program runs
+//! in the workspace sandbox alone and next to plain readers, but the write
+//! kept the whole command on review as soon as the program imported a module.
+//! A file Python cannot import does not change what the program loads, so the
+//! command now runs in the sandbox. A write that could be a module, or that
+//! this rule cannot read, keeps the review.
+
+use crate::git_helper_fixture as fixture;
+use fixture::FixtureCleanup;
+use serde_json::json;
+use std::path::{Path, PathBuf};
+
+const CONTAINED: (&str, &str) = ("sandbox-required", "native_workspace_containment_required");
+
+const CHECK: &str = "python3 - <<'PY'\nimport pkg\nfrom pathlib import Path\nprint(pkg.X, len(Path('notes/a.md').read_text()))\nPY";
+
+fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
+    let root = std::env::temp_dir().join(format!(
+        "guard-python-heredoc-data-{label}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    let project = root.join("project");
+    std::fs::create_dir_all(project.join("pkg")).unwrap();
+    std::fs::create_dir_all(project.join("notes")).unwrap();
+    std::fs::write(project.join("pkg/__init__.py"), "X = 1\n").unwrap();
+    std::fs::write(project.join("pkg/remote.py"), "import requests\n").unwrap();
+    fixture::git(&root, &project, &["init", "--quiet", "-b", "main"]);
+    let root = fixture::canonical_spelling(&root);
+    (root.clone(), FixtureCleanup(root))
+}
+
+fn outcome(root: &Path, command: &str) -> (String, String) {
+    let result = fixture::evaluate_pre_tool_envelope_with_context(
+        "claude-code",
+        "PreToolUse",
+        &json!({"tool_name":"Bash","tool_input":{"command":command}}),
+        Some(&fixture::local_admin_controls(Vec::new())),
+        None,
+        root.to_str(),
+        root.join("project").to_str(),
+    );
+    (result.minimum_action, result.reason_code)
+}
+
+#[test]
+fn a_check_after_a_data_write_runs_in_the_workspace_sandbox() {
+    let (root, _cleanup) = checkout("taken");
+    for command in [
+        format!("cat > notes/a.md <<'EOF'\n# Plan\nEOF\n{CHECK}"),
+        format!("cat > notes/a.md <<'EOF'\n# Plan — “soon”\nEOF\n{CHECK}\ncat notes/a.md"),
+        format!("mkdir -p notes && cat > notes/a.md <<'EOF'\n- one\nEOF\n{CHECK}\ncat notes/a.md"),
+        format!("cat > notes/a.md <<'EOF'\nhi\nEOF\ncat > notes/b.csv <<'EOF'\na,b\nEOF\n{CHECK}"),
+    ] {
+        let (action, reason) = outcome(&root, &command);
+        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+    }
+}
+
+#[test]
+fn a_check_after_any_other_write_keeps_its_review() {
+    let (root, _cleanup) = checkout("held");
+    for command in [
+        // The write replaces the module the program imports.
+        format!("cat > pkg/__init__.py <<'EOF'\nX = 2\nEOF\n{CHECK}"),
+        format!(
+            "cat > notes/a.md <<'EOF'\nhi\nEOF\ncat > pkg/__init__.py <<'EOF'\nX = 2\nEOF\n{CHECK}"
+        ),
+        format!("cat > json.py <<'EOF'\nX = 2\nEOF\n{CHECK}\ncat notes/a.md"),
+        format!("cat > .git/a.txt <<'EOF'\nhi\nEOF\n{CHECK}"),
+        format!("cat > ../a.md <<'EOF'\nhi\nEOF\n{CHECK}"),
+        // A data write does not admit what the program would not earn alone.
+        "cat > notes/a.md <<'EOF'\nhi\nEOF\npython3 - <<'PY'\nimport pkg.remote\nPY".to_string(),
+        "cat > notes/a.txt <<'EOF'\nprint(1)\nEOF\npython3 - <<'PY'\nimport pkg\nexec(open('notes/a.txt').read())\nPY".to_string(),
+        // Nor what follows the program.
+        format!("cat > notes/a.md <<'EOF'\nhi\nEOF\n{CHECK}\ngit config core.pager ./run"),
+        format!("cat > notes/a.md <<'EOF'\nhi\nEOF\n{CHECK}\ncat notes/a.md > pkg/__init__.py"),
+    ] {
+        let (action, _) = outcome(&root, &command);
+        assert!(
+            action != "allow" && action != "sandbox-required",
+            "{command}: {action}"
+        );
+    }
+}

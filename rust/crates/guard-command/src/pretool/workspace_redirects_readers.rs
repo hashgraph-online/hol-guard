@@ -46,6 +46,9 @@
 
 use serde_json::Value;
 
+#[path = "workspace_redirects_data_writes.rs"]
+mod data_writes;
+
 const READERS: &[&str] = &["ls", "cat", "head", "tail", "wc", "grep", "rg", "pwd"];
 
 const GIT_READS: &[&str] = &[
@@ -68,10 +71,15 @@ const GIT_STARTS_OR_WRITES: &[&str] = &["--output", "--ext-diff"];
 const RG_STARTS: &[&str] = &["--pre", "--search-zip", "--hostname-bin"];
 
 /// Whether the program in `projected` is Python alone after a `cd` into the
-/// hook's directory or after plain readers, the two chains the projection
-/// hands to the workspace route.
+/// hook's directory, after plain readers or after writes of data files, the
+/// chains the projection hands to the workspace route.
 pub(super) fn python_after_lead(projected: &str, workspace: Option<&std::path::Path>) -> bool {
-    super::cd::python_after_cd(projected, workspace) || python_beside_readers(projected)
+    super::cd::python_after_cd(projected, workspace)
+        || python_beside_readers(projected)
+        || data_writes::after_projected(projected).is_some_and(|rest| {
+            crate::pretool::script_content::fed::python_alone(rest, workspace)
+                || python_beside_readers(rest)
+        })
 }
 
 /// Whether the lead of `projected` leaves the program where the checks on
@@ -84,6 +92,14 @@ pub(super) fn lead_admitted(
     command: &str,
     context: crate::pretool::PathContext<'_>,
 ) -> bool {
+    let root = context.cwd.map(std::path::Path::new);
+    let written = root.and_then(|root| data_writes::after(command, projected, root));
+    if let Some((_, rest)) = written {
+        if crate::pretool::script_content::fed::python_alone(rest, root) {
+            return true;
+        }
+    }
+    let (command, projected) = written.unwrap_or((command, projected));
     match readers_text(projected) {
         Some(readers) => {
             readers.spelled_in(command)
@@ -98,6 +114,13 @@ pub(super) fn lead_admitted(
 /// `workspace` itself. The sandbox confines whatever the readers start, so the
 /// ripgrep configuration the decision checked needs no second look here.
 pub(super) fn lead_runs_in(projected: &str, command: &str, workspace: &std::path::Path) -> bool {
+    let written = data_writes::after(command, projected, workspace);
+    if written.is_some_and(|(_, rest)| {
+        crate::pretool::script_content::fed::python_alone(rest, Some(workspace))
+    }) {
+        return true;
+    }
+    let (command, projected) = written.unwrap_or((command, projected));
     match readers_text(projected) {
         Some(readers) => readers.spelled_in(command),
         None => super::cd::enters_workspace(projected, workspace),

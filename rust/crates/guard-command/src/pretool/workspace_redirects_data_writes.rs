@@ -1,0 +1,139 @@
+//! Data files written before a Python heredoc.
+//!
+//! Agents often write a document and check it in one command: `cat >
+//! notes/actions.md <<'EOF' … EOF`, then `python3 - <<'PY' … PY`, then `cat
+//! notes/actions.md`. The program meets the script-file bar alone and beside
+//! plain readers (the parent module), but the write in front of it kept the
+//! whole command on review, because a write could change a module the checks
+//! on the program's imports already read.
+//!
+//! A write that cannot be such a module leaves those checks true. Only a
+//! `cat` fed by a quoted heredoc is taken, and only when it writes a relative,
+//! visible, plainly spelled file with a data extension: Python never imports
+//! `.md`, `.txt`, `.csv`, `.tsv` or `.json`. The file may not be reached
+//! through a link, symbolic or hard, since that could be a module under
+//! another name. One `mkdir -p` of a plain directory may stand before each
+//! write. What follows the writes has to be admitted as it would be without
+//! them. The program could write the same file itself, and the whole command
+//! still runs in the workspace sandbox.
+
+use std::path::Path;
+
+/// Extensions Python's import system never loads.
+const DATA: &[&str] = &["md", "txt", "csv", "tsv", "json"];
+
+/// What `projected` runs after its leading `cat` heredocs, each with an
+/// optional `mkdir -p`. `None` without one. The projection has lost the
+/// targets, so [`after`] has to confirm them in the raw text.
+pub(super) fn after_projected(projected: &str) -> Option<&str> {
+    let mut rest = projected;
+    while let Some(next) = without_mkdir(rest).0.strip_prefix("cat\n") {
+        rest = next;
+    }
+    (rest.len() < projected.len()).then_some(rest)
+}
+
+/// The raw and projected text after the leading data writes of `command`, when
+/// every write [`after_projected`] skips is one, seen from `root`.
+pub(super) fn after<'a>(
+    command: &'a str,
+    projected: &'a str,
+    root: &Path,
+) -> Option<(&'a str, &'a str)> {
+    let end = after_projected(projected)?;
+    let (mut raw, mut shown) = (command.trim_start(), projected);
+    while shown.len() > end.len() {
+        let (written, directory) = without_mkdir(raw);
+        let (projected_write, projected_directory) = without_mkdir(shown);
+        if directory != projected_directory || !directory.is_none_or(|name| unlinked(root, name)) {
+            return None;
+        }
+        let (target, rest) = data_write(written)?;
+        if !unlinked(root, target) {
+            return None;
+        }
+        raw = rest;
+        shown = projected_write.strip_prefix("cat\n")?;
+    }
+    Some((raw, shown))
+}
+
+/// `text` without a leading `mkdir -p DIR &&`, and that directory.
+fn without_mkdir(text: &str) -> (&str, Option<&str>) {
+    text.strip_prefix("mkdir -p ")
+        .and_then(|rest| rest.split_once(" && "))
+        .filter(|(directory, _)| plain_path(directory))
+        .map_or((text, None), |(directory, rest)| (rest, Some(directory)))
+}
+
+/// The target of the `cat > FILE <<'EOF'` that starts `text`, in either order
+/// of the two redirects, and the text after its delimiter line.
+fn data_write(text: &str) -> Option<(&str, &str)> {
+    let (line, body) = text.split_once('\n')?;
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let (target, heredoc) = match words.as_slice() {
+        ["cat", ">", target, heredoc] | ["cat", heredoc, ">", target] => (*target, *heredoc),
+        _ => return None,
+    };
+    let quoted = heredoc.strip_prefix("<<")?;
+    let delimiter = ['\'', '"']
+        .iter()
+        .find_map(|quote| quoted.strip_prefix(*quote)?.strip_suffix(*quote))?;
+    let named = !delimiter.is_empty()
+        && delimiter
+            .chars()
+            .all(|value| value.is_ascii_alphanumeric() || value == '_');
+    let extension = Path::new(target).extension()?.to_str()?;
+    if !named || !plain_path(target) || !DATA.contains(&extension) {
+        return None;
+    }
+    let mut offset = 0;
+    for row in body.split_inclusive('\n') {
+        offset += row.len();
+        if row.strip_suffix('\n') == Some(delimiter) {
+            return Some((target, &body[offset..]));
+        }
+    }
+    None
+}
+
+/// A relative path the shell takes as written, with no hidden or parent part.
+fn plain_path(path: &str) -> bool {
+    path.split('/').all(|part| {
+        !part.is_empty()
+            && !part.starts_with(['.', '-'])
+            && part
+                .chars()
+                .all(|value| value.is_ascii_alphanumeric() || "._-".contains(value))
+    })
+}
+
+/// Whether nothing on the way from `root` to `path` is a link, and `path` is
+/// new, a directory or a file with a single name.
+fn unlinked(root: &Path, path: &str) -> bool {
+    let mut current = root.to_path_buf();
+    for part in path.split('/') {
+        current.push(part);
+        match std::fs::symlink_metadata(&current) {
+            Ok(found) if found.is_dir() || (found.is_file() && one_name(&found)) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return true,
+            _ => return false,
+        }
+    }
+    true
+}
+
+#[cfg(unix)]
+fn one_name(found: &std::fs::Metadata) -> bool {
+    std::os::unix::fs::MetadataExt::nlink(found) == 1
+}
+
+/// The link count is not readable here, so only a new file is taken.
+#[cfg(not(unix))]
+fn one_name(_found: &std::fs::Metadata) -> bool {
+    false
+}
+
+#[cfg(test)]
+#[path = "workspace_redirects_data_writes_tests.rs"]
+mod tests;
