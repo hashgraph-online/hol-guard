@@ -184,6 +184,14 @@ fn listed_reader(segment: &CommandSegmentV1, program: &str) -> bool {
             .arguments
             .iter()
             .any(|argument| argument.starts_with("--comp") || short_option(argument, 'C')),
+        // Each of these starts another program.
+        "rg" => {
+            !has(&["--pre", "--hostname-bin", "--search-zip"])
+                && !segment
+                    .arguments
+                    .iter()
+                    .any(|argument| short_option(argument, 'z'))
+        }
         "uniq" => {
             segment
                 .arguments

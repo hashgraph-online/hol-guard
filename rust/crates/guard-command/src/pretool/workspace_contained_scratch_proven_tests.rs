@@ -155,6 +155,12 @@ fn a_shell_script_is_proven_only_when_every_command_reads() {
         "PATH=.\ncat rows.txt\n",
         "uniq - out\n",
         "file -C -m magic\n",
+        "rg --pre ./helper x .\n",
+        "rg --pre=./helper x\n",
+        "rg --pre-glob=*.z x\n",
+        "rg --hostname-bin=./helper x\n",
+        "rg --search-zip x\n",
+        "rg -z x\n",
         "sort rows.txt \\\ncat -o out\n",
     ] {
         assert!(!shell_reads_only(script), "{script}");

@@ -596,6 +596,12 @@ fn launch_failed(detail: &str) -> i32 {
 
 #[path = "contained_workspace_sink_box_start.rs"]
 mod box_start;
+
+/// The failure of a box that ended without reaching its own check.
+#[cfg(target_os = "linux")]
+pub(super) fn never_ran() -> Failure {
+    box_start::failure()
+}
 #[path = "contained_workspace_sink_limits.rs"]
 mod limits;
 #[path = "restricted_backend_unix.rs"]

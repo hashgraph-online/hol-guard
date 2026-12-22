@@ -62,7 +62,9 @@ pub(crate) fn entered(
     // A redirect leaves the command unread as written, with no `cd` in it to
     // follow. It is read again without its output redirects, whose targets
     // are checked on the text below.
-    let reread = (model.confidence != "exact")
+    // A target that runs something is not blanked: what it runs would be lost.
+    let runs = text.contains('`') || text.contains("$(") || text.contains(">(");
+    let reread = (model.confidence != "exact" && !runs)
         .then(|| parsed(&crate::native_command_controls::without_output_redirections(text)))
         .flatten()
         .filter(|reread| reread.confidence == "exact");

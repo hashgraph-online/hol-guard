@@ -107,6 +107,9 @@ struct Input {
     /// command, so a path swapped after the plan runs nothing.
     #[serde(default)]
     pinned: Vec<pins::Pin>,
+    /// How the box checks them; required when there are pins.
+    #[serde(default)]
+    pin_check: Option<pins::Check>,
 }
 
 /// Whether `root` is one of the folders the user allowed.
@@ -268,6 +271,7 @@ mod masks;
 mod pins;
 use super::profiles::workspace_profile::links::linked_protected_aliases;
 use masks::{credential_masks, Unreadable};
+pub use pins::PIN_CHECK_VERB;
 
 /// Whether the launch can list and hide every credential path under `root`.
 pub(super) fn masks_fit(root: &Path) -> bool {
@@ -454,7 +458,6 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     if let Some(broker) = &input.broker {
         argv.extend(broker_argv(broker, &input.private_root)?);
     }
-    argv.extend(["--chdir".to_owned(), workspace, "--".to_owned()]);
     let mut command = Vec::new();
     if let Some(broker) = &input.broker {
         command.extend([
@@ -466,7 +469,16 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         ]);
     }
     command.extend(input.command.iter().cloned());
-    argv.extend(pins::guarded(&input.pinned, command));
+    let (check, command) = pins::guarded(
+        &input.pinned,
+        input.pin_check.as_ref(),
+        &input.private_root,
+        command,
+    )
+    .ok_or_else(invalid)?;
+    argv.extend(check);
+    argv.extend(["--chdir".to_owned(), workspace, "--".to_owned()]);
+    argv.extend(command);
     if !holds_no_host_network(&argv) {
         return Err(invalid());
     }

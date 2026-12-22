@@ -1,43 +1,50 @@
-use std::os::unix::fs::{symlink, MetadataExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use super::{guarded, Pin};
+use super::{guarded, Check, Pin, CHECK_IN_BOX, PIN_CHECK_VERB};
 
-fn pin(path: &Path) -> Pin {
-    let seen = std::fs::symlink_metadata(path).expect("metadata");
-    let names = if seen.is_file() { seen.nlink() } else { 0 };
+fn pin(path: &str) -> Pin {
     Pin {
-        path: path.to_path_buf(),
-        identity: [seen.dev(), seen.ino(), 0, names],
+        path: PathBuf::from(path),
+        identity: [1, 2, 3, 4],
     }
 }
 
-fn run(pins: &[Pin], path: &Path) -> (bool, String) {
-    let argv = guarded(pins, vec!["/bin/cat".into(), path.display().to_string()]);
-    let out = std::process::Command::new(&argv[0])
-        .args(&argv[1..])
-        .output()
-        .expect("run");
-    let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    (out.status.success(), text)
+fn check(runtime: &Path, private_root: &Path) -> Check {
+    Check {
+        runtime: runtime.to_path_buf(),
+        socket: private_root.join("pins.sock"),
+    }
 }
 
 #[test]
-fn the_command_runs_only_while_each_granted_path_is_the_pinned_one() {
+fn a_pinned_command_runs_only_behind_the_check() {
     let root = tempfile::tempdir().expect("temporary folder");
-    let (read, other) = (root.path().join("r.txt"), root.path().join("o.txt"));
-    let folder = root.path().join("folder");
-    std::fs::write(&read, "pinned").expect("read");
-    std::fs::write(&other, "outside").expect("other");
-    std::fs::create_dir(&folder).expect("folder");
-    let pins = [pin(&read), pin(&folder)];
-    assert_eq!(run(&pins, &read), (true, "pinned".to_owned()));
-    std::fs::write(&read, "grown").expect("same file");
-    assert_eq!(run(&pins, &read), (true, "grown".to_owned()));
-    std::fs::remove_file(&read).expect("remove");
-    symlink(&other, &read).expect("swap");
-    assert_eq!(run(&pins, &read), (false, String::new()));
-    std::fs::remove_file(&read).expect("remove");
-    std::fs::hard_link(&other, &read).expect("second name");
-    assert_eq!(run(&pins, &read), (false, String::new()));
+    let private = root.path().canonicalize().expect("canonical");
+    let runtime = private.join("runtime");
+    std::fs::write(&runtime, "").expect("runtime");
+    let command = vec!["/bin/true".to_owned()];
+    let good = check(&runtime, &private);
+    let (mounts, argv) =
+        guarded(&[pin("/a b")], Some(&good), &private, command.clone()).expect("guarded");
+    assert_eq!(mounts[0], "--ro-bind");
+    assert_eq!(mounts[2], CHECK_IN_BOX);
+    assert_eq!(argv[..2], [CHECK_IN_BOX, PIN_CHECK_VERB]);
+    assert_eq!(argv[3..], ["/a b", "1", "2", "3", "4", "--", "/bin/true"]);
+    let (mounts, argv) = guarded(&[], None, &private, command.clone()).expect("no pins");
+    assert!(mounts.is_empty());
+    assert_eq!(argv, command);
+}
+
+#[test]
+fn pins_that_cannot_be_checked_refuse_the_launch() {
+    let root = tempfile::tempdir().expect("temporary folder");
+    let private = root.path().canonicalize().expect("canonical");
+    let runtime = private.join("runtime");
+    std::fs::write(&runtime, "").expect("runtime");
+    let command = || vec!["/bin/true".to_owned()];
+    assert!(guarded(&[pin("/a")], None, &private, command()).is_none());
+    let elsewhere = check(&runtime, &private.join("inner"));
+    assert!(guarded(&[pin("/a")], Some(&elsewhere), &private, command()).is_none());
+    let missing = check(&private.join("absent"), &private);
+    assert!(guarded(&[pin("/a")], Some(&missing), &private, command()).is_none());
 }

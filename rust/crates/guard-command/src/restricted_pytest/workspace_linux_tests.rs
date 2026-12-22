@@ -33,6 +33,7 @@ fn input(root: &Path, command: &[&str]) -> Input {
         scratch_root: None,
         derive_roots: false,
         pinned: Vec::new(),
+        pin_check: None,
     }
 }
 

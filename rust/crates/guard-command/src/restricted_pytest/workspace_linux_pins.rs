@@ -1,47 +1,70 @@
 //! Bubblewrap resolves a bind source by name when the box starts, so a path
 //! swapped after it was checked would bring another object in. A mount cannot
-//! change once made, so the box compares each granted path with what was
-//! checked before it runs anything, and runs nothing on a difference.
+//! change once made, so the box runs this runtime first: it compares each
+//! granted path with what was checked, reports the answer to the sink on a
+//! socket, and only then becomes the command.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
+/// The runtime mode that does the comparison inside the box.
+pub const PIN_CHECK_VERB: &str = "pin-check";
+/// Where the box sees that runtime, bound read-only over an empty name.
+const CHECK_IN_BOX: &str = "/run/guard-pins/check";
+
 /// One granted path and what stood there when the plan was checked: device,
-/// inode, file type and, for a file, its link count.
+/// inode, file type and, for a file, its link count (zero for a folder, which
+/// gains names as ordinary work goes on).
 #[derive(Deserialize)]
 pub(super) struct Pin {
     path: PathBuf,
     identity: [u64; 4],
 }
 
-const CHECK: &str = "while [ \"$1\" != -- ]; do \
-[ \"$(/usr/bin/stat -c \"$2\" -- \"$1\" 2>/dev/null)\" = \"$3\" ] || \
-{ echo 'A file the sandbox was to read changed before it started.' >&2; exit 1; }; \
-shift 3; done; shift; exec \"$@\"";
+/// The runtime executable and the socket in the private directory on which
+/// the sink hears the answer.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Check {
+    runtime: PathBuf,
+    socket: PathBuf,
+}
 
-/// `command`, run only once every pin matches what the box shows.
-pub(super) fn guarded(pins: &[Pin], command: Vec<String>) -> Vec<String> {
+/// The mounts the check needs and `command`, run only once every pin matches
+/// what the box shows. `None` when there are pins and no sound way to check
+/// them, or a pin cannot be written into the command line.
+pub(super) fn guarded(
+    pins: &[Pin],
+    check: Option<&Check>,
+    private_root: &Path,
+    command: Vec<String>,
+) -> Option<(Vec<String>, Vec<String>)> {
     if pins.is_empty() {
-        return command;
+        return Some((Vec::new(), command));
     }
-    let mut guarded = ["/bin/sh", "-c", CHECK, "sh"].map(str::to_owned).to_vec();
+    let check = check?;
+    let runtime = &check.runtime;
+    if check.socket.parent() != Some(private_root)
+        || !runtime.is_absolute()
+        || !std::fs::symlink_metadata(runtime).is_ok_and(|meta| meta.file_type().is_file())
+        || runtime.canonicalize().ok().as_deref() != Some(runtime.as_path())
+    {
+        return None;
+    }
+    let mounts = ["--ro-bind", runtime.to_str()?, CHECK_IN_BOX]
+        .map(str::to_owned)
+        .to_vec();
+    let mut guarded = [CHECK_IN_BOX, PIN_CHECK_VERB, check.socket.to_str()?]
+        .map(str::to_owned)
+        .to_vec();
     for pin in pins {
-        let [device, inode, _, names] = pin.identity;
-        // A folder gains names as ordinary work goes on, so it pins none.
-        let (format, seen) = match names {
-            0 => ("%d:%i", format!("{device}:{inode}")),
-            _ => ("%d:%i:%h", format!("{device}:{inode}:{names}")),
-        };
-        guarded.extend([
-            pin.path.to_string_lossy().into_owned(),
-            format.to_owned(),
-            seen,
-        ]);
+        guarded.push(pin.path.to_str()?.to_owned());
+        guarded.extend(pin.identity.map(|part| part.to_string()));
     }
     guarded.push("--".to_owned());
     guarded.extend(command);
-    guarded
+    Some((mounts, guarded))
 }
 
 #[cfg(all(test, target_os = "linux"))]
