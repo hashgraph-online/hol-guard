@@ -107,3 +107,25 @@ fn the_text_around_a_launch_keeps_everything_but_the_launch() {
     assert_eq!(split.outer, "cd app && A=1 timeout 9 true 2> e.txt; echo b");
     assert_eq!(split.scripts, ["ls; pwd"]);
 }
+
+#[test]
+fn a_forced_delete_behind_a_launcher_stays_blocked() {
+    let on = controls(github("enabled", None), false);
+    for command in [
+        "timeout 30 sh -c 'rm -rf data/old'",
+        "nice -n 5 sh -c 'rm -rf data/old'",
+        "env sh -c 'rm -fr data/old'",
+        "timeout 30 sh -c 'cd app && rm -r --force data/old'",
+        "for i in 1 2; do timeout 30 sh -c 'rm -rf data/old'; done",
+    ] {
+        let (action, reason) = decide(&on, command);
+        assert_eq!(
+            (action.as_str(), reason.as_str()),
+            ("block", FAILED),
+            "{command}"
+        );
+    }
+    // Build output is routine to clear, behind a launcher or not.
+    let (action, reason) = decide(&on, "timeout 30 sh -c 'rm -rf dist && ls app'");
+    assert_eq!(action, "review", "{reason}");
+}

@@ -75,9 +75,18 @@ impl CompiledNativeCommandControls {
             transport: command.transport.clone(),
             extraction_provenance: command.extraction_provenance.clone(),
         };
-        // A script Guard stops outright when it stands alone keeps its block.
+        // A script Guard stops outright when it stands alone keeps its block,
+        // and so does one that force-deletes a tree: a launcher in front of
+        // `sh -c 'rm -rf data'` hides the delete from the floors that name it.
+        let cwd = inside.cwd.map(std::path::Path::new);
         if split.scripts.iter().any(|script| {
-            crate::pretool::is_stopped_outright(&request(script), inside, deadline, environment)
+            crate::critical_floor_context::meets_a_destructive_floor(script, cwd)
+                || crate::pretool::is_stopped_outright(
+                    &request(script),
+                    inside,
+                    deadline,
+                    environment,
+                )
         }) {
             return None;
         }
