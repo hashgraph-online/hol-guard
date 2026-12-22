@@ -892,6 +892,14 @@
   },
   {
    "verdict": "windows-unsupported",
+   "note": "Off Unix only the process home is consulted, not the account database home. When the two differ, a skill helper under the account home is not recognised and keeps its review. Fails closed.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_script_home.rs",
+   "item": "fn account_home() -> Option<PathBuf>",
+   "cfg": "not(unix)",
+   "body": "6a82b36d94d6"
+  },
+  {
+   "verdict": "windows-unsupported",
    "note": "Treats every file as hard-linked, so the workspace walk fails and a keyword-only script keeps its review. Unreachable in practice: both callers return before the walk on Windows. Fails closed.",
    "file": "rust/crates/guard-command/src/pretool/workspace_contained_sensitive.rs",
    "item": "fn hard_linked(_path: &Path) -> bool",
