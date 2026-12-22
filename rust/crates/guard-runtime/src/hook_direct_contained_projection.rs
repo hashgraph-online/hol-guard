@@ -114,9 +114,10 @@ pub(crate) fn only_the_runtime_sink_launches(
     workspace: &str,
     home: &str,
 ) -> bool {
+    use crate::contained_workspace_sink::{WORKSPACE_PROFILE, WORKSPACE_REASON};
     let text = |name: &str| response.get(name).and_then(Value::as_str);
-    if text("reason_code") != Some(super::WORKSPACE_REASON)
-        || text("required_execution_profile") != Some(super::WORKSPACE_PROFILE)
+    if text("reason_code") != Some(WORKSPACE_REASON)
+        || text("required_execution_profile") != Some(WORKSPACE_PROFILE)
         || original.contains_key("cwd")
     {
         return false;
