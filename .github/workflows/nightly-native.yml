@@ -1684,6 +1684,35 @@ jobs:
           path: ${{ runner.temp }}/scripted/summary.json
           if-no-files-found: warn
 
+  macos-box-overhead:
+    # Differences each contained command from its host twin across the eight macOS shards. The
+    # nightly lane only reports until a Darwin baseline is recorded in box_overhead_baseline.json.
+    name: macOS box entry overhead
+    needs: macos-scripted-gauntlet
+    if: ${{ !cancelled() && needs.macos-scripted-gauntlet.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: scripted-gauntlet-macos-*
+          path: ${{ runner.temp }}/shards
+      - name: Report added box-entry overhead
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE" python3 -m ci.gauntlet.box_overhead --platform darwin \
+            --report "$RUNNER_TEMP/box-overhead.json" --markdown "$GITHUB_STEP_SUMMARY" \
+            "$RUNNER_TEMP"/shards/scripted-gauntlet-macos-*/summary.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: box-overhead-macos
+          path: ${{ runner.temp }}/box-overhead.json
+          if-no-files-found: warn
+
   native-windows-evaluators:
     runs-on: windows-latest
     # The whole job, with a cold Windows release build of both binaries, takes 15-25 minutes.

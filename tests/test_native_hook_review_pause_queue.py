@@ -38,7 +38,8 @@ def test_queue_pause_effect_uses_the_bridge_method(monkeypatch: pytest.MonkeyPat
     assert method == "hook_review_pause_effect"
     assert args["action"] == "queue"
     assert args["method"] == "queue_native_review"
-    assert args["args"]["return_row"] is True  # type: ignore[index]
+    queue_args = args["args"]
+    assert isinstance(queue_args, dict) and queue_args["return_row"] is True
 
 
 class _QueueBridgeUnavailableFacade(_Facade):
@@ -111,7 +112,6 @@ def test_hook_queue_prefers_the_pause_effect_store_method(monkeypatch: pytest.Mo
         guard_home=tmp_path,
         exact_token=None,
         review_binding=None,
-        policy_binding_verified=True,
     )
 
     assert queued == {"request_id": "queued", "row": {"request_id": "queued"}}
@@ -133,7 +133,6 @@ def test_hook_queue_falls_back_to_an_older_store(monkeypatch: pytest.MonkeyPatch
         guard_home=tmp_path,
         exact_token=None,
         review_binding=None,
-        policy_binding_verified=True,
     )
 
     assert queued == {"request_id": "queued", "row": {"request_id": "queued"}}

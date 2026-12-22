@@ -63,21 +63,69 @@ Rust raw envelope
 | Native command, policy, rules, runtime, scanner | Rust semantic | Complete supported hook authority |
 | Native hook core and secure filesystem | Rust I/O | Complete decision-critical I/O |
 
+### Native MCP relay and retired Python bridge
+
+The native relay owns the MCP tool-call session, authority, decisions and
+receipts. The earlier Python relay implementations and their six supporting
+modules are absent from the installed package; their historical operation
+drivers live only in the test checkout. The installed CLI proxy commands
+remain as launchers for a verified no-Python-handoff relay. The installer
+writes a direct native launcher only for the new no-handoff capability;
+otherwise it retains the CLI argv. The preceding stable 3.62.0 wheel already
+had the native-only relay. A differing prior runtime is eligible for selection
+only through the existing `HOL_GUARD_NATIVE=force` and
+`HOL_GUARD_NATIVE_BINARY` override, and only if its verified release manifest,
+runtime identity, capabilities, and built-in command-program, catalog and trust
+digests agree with the current installed program. A prior stable runtime may
+carry a different compiled catalog; it cannot authenticate this installation’s
+current command-control publication. The CLI refuses before starting the server
+and directs the user to remove the stale override, run repair, and restart with
+the current runtime. It does not downgrade the current policy to the previous
+catalog. The installed gate exercises real calls with a matching prior program,
+or the actual refusal and restored current allow/review/setup path when the
+prior program differs. Auto
+mode normally selects the current installation's own bundled runtime; it does
+not discover a prior wheel as an automatic fallback. The current CLI refuses
+to launch an unverified older v1-only relay with the repair instructions.
+
+An already saved direct launch pointing at a different, older Guard
+installation is outside the current CLI's launch gate. Updating the Python
+package cannot revoke an external historical executable or a retained
+older frozen Core. Before restarting a harness with such a saved launch,
+rebind the managed install to the current runtime by running
+`hol-guard install "<harness>" --home "<existing-user-home>" --guard-home "<existing-guard-home>" --workspace "<existing-workspace>"`
+from the current installation, naming the actual existing locations and
+completing its normal approval if requested. The explicit locations ensure
+this command uses the managed installation transaction rather than the
+healthy-hook reconciliation shortcut. A routine repair can refresh managed artifacts it identifies
+as stale, but a healthy hook check alone is not proof every saved MCP
+launcher was rebound. Confirm the saved command is the newly selected
+native runtime or the current CLI. The installed regression exercises that
+location-explicit installed CLI transaction on an already active install,
+preserving unrelated configuration, and
+launches the rebound command for a real allowed call and a held call.
+It also tests an older saved direct launch whose historical relay hands off
+to the current installed Python CLI: the CLI refuses before the synthetic
+server starts. This does not claim that an arbitrary retained older
+installation refuses its own historical entrypoints.
+
 ### Scoped extension-control reads (temporary exception)
 
-The native store owns the extension-control snapshot, head, recovery and
+The native store owns extension-control snapshot, head, recovery and
 committed reads (`extension_control_snapshot_layers`,
 `extension_control_snapshot_head`, `extension_control_recovery_transition`,
-`extension_control_transition_committed`). One caller still runs the same SQL
-in Python: an operation that already holds the store's shared connection
-scope, which today is the MCP tool-call decision. Its resident budget allows
-one store call, so a second round trip for these reads would exceed it.
+`extension_control_transition_committed`). The scoped copies in
+`native_extension_control_snapshot.py` and
+`native_extension_control_head.py` remain for callers holding a shared
+store connection during authority publication or recovery. The publisher
+also serializes the already-verified control layers into the supported
+relay-view schema; that projection does not read authority a second time.
 
-`native_extension_control_snapshot.py` and `native_extension_control_head.py`
-keep those scoped copies. They answer exactly as the native reads do: a cell
-of the wrong type reads as null and a missing table has no head and no
-transitions. Tests cover both paths. The copies go away once the MCP decision
-fetches this state inside its existing native round trip.
+The retired Python MCP decision driver is no longer a production caller.
+The native relay decides under its authenticated admitted snapshot and
+mutation lease. Scoped authority/recovery reads must not be removed until
+their live callers can compose the same read under a bounded native
+transaction.
 
 ## NHD-061–070 decision-critical I/O contract
 

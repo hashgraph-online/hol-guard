@@ -10,7 +10,7 @@ use tempfile::TempDir;
 use super::files::render;
 use super::proxy_launch::{entry, python_launch, relay_launch, RELAY_FEATURE};
 use super::Ctx;
-use crate::mcp_relay::{RELAY_COMMAND, RELAY_FEATURE as NATIVE_RELAY_FEATURE};
+use crate::mcp_relay::{NO_PYTHON_HANDOFF_FEATURE as NATIVE_RELAY_FEATURE, RELAY_COMMAND};
 use crate::pyjson::PyVal;
 
 const RUNTIME: &str = "/opt/guard/hol-guard-runtime";

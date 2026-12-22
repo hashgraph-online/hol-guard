@@ -128,6 +128,7 @@ pub(super) fn run_with(
         }
     }
     let occurred_at = Timestamp::now_utc().isoformat();
+    name_the_site(&mut seen.diagnosis, &failure);
     seen.failure_id = new_failure_id();
     seen.diagnosis.message_digest = Some(message_digest(failure.digest_text()));
     let state_base = arguments.guard_home.join(STATE_DIRECTORY);
@@ -208,11 +209,28 @@ fn save(arguments: &Arguments, seen: &Seen, failure: &Failure, occurred_at: Stri
     )
 }
 
+/// Put the refusal site on the diagnosis's cause, ahead of the authority ask's own code when it
+/// has one, so the recorded event says which of the shared-code refusals fired.
+pub(super) fn name_the_site(diagnosis: &mut Diagnosis, failure: &Failure) {
+    if let Some(site) = failure.site {
+        diagnosis.cause = Some(match diagnosis.cause.take() {
+            Some(cause) => format!("{site}:{cause}"),
+            None => site.to_owned(),
+        });
+    }
+}
+
 /// Print `failure` and the note on its record; `None` when there was
 /// nowhere to record it.
 pub(super) fn print(failure: &Failure, note: Option<&str>) -> i32 {
     let mut stderr = std::io::stderr().lock();
     let _ = writeln!(stderr, "{}: {}", failure.reason, failure.message);
+    if let Some(site) = failure.site {
+        let _ = writeln!(stderr, "Cause: {site}");
+        if let Some(sentence) = super::causes::sentence(site) {
+            let _ = writeln!(stderr, "{sentence}");
+        }
+    }
     if let Some(note) = note {
         let _ = writeln!(stderr, "{note}");
     }
@@ -255,16 +273,17 @@ pub(super) fn request(arguments: &Arguments, seen: &Seen, failure: &Failure) -> 
 }
 
 impl Failure {
-    /// A failure whose message is `site: detail`, where only `site` is fixed.
-    pub(super) fn at_site(reason: &str, site: String, detail: impl std::fmt::Display) -> Self {
-        let mut failure = Self::new(reason, format!("{site}: {detail}"));
-        failure.site = Some(site);
+    /// A failure whose message is `fixed: detail`, where only `fixed` never
+    /// changes.
+    pub(super) fn at_site(reason: &str, fixed: String, detail: impl std::fmt::Display) -> Self {
+        let mut failure = Self::new(reason, format!("{fixed}: {detail}"));
+        failure.fixed_part = Some(fixed);
         failure
     }
 
-    /// The text a diagnosis digests: the fixed site when there is one.
+    /// The text a diagnosis digests: the fixed part when there is one.
     fn digest_text(&self) -> &str {
-        self.site.as_deref().unwrap_or(&self.message)
+        self.fixed_part.as_deref().unwrap_or(&self.message)
     }
 }
 
