@@ -5458,6 +5458,10 @@
      }
     ]
    },
+   "python-heredoc-check-in-a-subfolder": {
+    "expectation": "allow",
+    "sha256": "d58573bf6a2388f1d3653694a44d4835530b589cb8d29b9958ec65a80bf7edfb"
+   },
    "python-heredoc-behind-timeout-unbuffered": {
     "expectation": "allow",
     "sha256": "d075c1bc6bdb00b992e91c674537c47336bec89c804f01d0c20fcd2514551c3f",
@@ -6875,6 +6879,10 @@
     "sha256": "b6b16348828f55b03645f703ed17437289534558bf4231a60142f5f9c4666947",
     "original": true
    },
+   "python-heredoc-comment-quotes-a-path-after-a-triple-quoted-table": {
+    "expectation": "allow",
+    "sha256": "0a8a93972296bf910beaa0de0c273f3b151d72daf77a024f660607bb6c457fe5"
+   },
    "python-heredoc-rest-docstring-beside-a-comment-naming-doc": {
     "expectation": "allow",
     "sha256": "201f94a088fd3e8f902b592a5d8319d4417d698112e4f841d291ac86a37325a9",
@@ -8255,6 +8263,14 @@
    }
   },
   "approval_retry.json": {
+   "approved-retry-loop-with-a-tool-named-by-a-setting": {
+    "expectation": "allow",
+    "sha256": "7e4716e3593e4df93e5ebee2917da65e1c9633c055df62fc70e798cbe183331d"
+   },
+   "approved-retry-inline-shell-behind-a-launcher": {
+    "expectation": "allow",
+    "sha256": "5b3ae3816920354fb329ef0bb0672afd83de1637728ebb4889b633ecfb23c3dc"
+   },
    "approved-retry-python-heredoc-with-an-operand-in-a-loop": {
     "expectation": "allow",
     "sha256": "c3f3a81865eacc8196c6938bf953d5d32a3ad40e0660b8cab66967087ceb9642"

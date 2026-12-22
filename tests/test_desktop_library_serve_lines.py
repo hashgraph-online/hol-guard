@@ -184,6 +184,44 @@ def test_edge_facts_require_negotiation_and_are_scoped_to_the_call(monkeypatch, 
     assert not host.mock_calls
 
 
+def test_oversized_evidence_does_not_release_the_settled_verdict(monkeypatch, tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard import library_calls
+    from codex_plugin_scanner.guard.resident_evidence_dispatch import (
+        HOOK_EVIDENCE_EFFECTS,
+    )
+
+    def run(_home, _request):
+        context = HOOK_EVIDENCE_EFFECTS.get()
+        assert context is not None
+        context[0].extend(
+            [
+                {
+                    "method": "submit_hook_edge_evidence",
+                    "fields": {"receipt": {"decision_id": "small"}},
+                },
+                {
+                    "method": "submit_hook_edge_evidence",
+                    "fields": {"receipt": {"decision_id": "x" * 2048}},
+                },
+            ]
+        )
+        return {"ok": {"policy_action": "allow"}}
+
+    monkeypatch.setattr(library_calls, "run_library_call", run)
+    monkeypatch.setattr(desktop_library_call, "_EVIDENCE_REQUEST_LIMIT_BYTES", 1024)
+    request = _line(4).replace(b"test.call", b"hook.review").replace(b'"call"', b'"accept_hook_evidence":true,"call"')
+    frame, answer = desktop_library_call.answer_line(tmp_path, request).splitlines()
+    assert json.loads(frame)["hook_evidence"]["fields"]["receipt"]["decision_id"] == "small"
+    assert json.loads(answer) == {
+        "id": 4,
+        "error": {
+            "type": "LibraryWorkerError",
+            "message": "evidence_not_admitted",
+            "kind": "library_worker",
+        },
+    }
+
+
 def test_failed_single_reply_still_delivers_pending_work(monkeypatch, tmp_path: Path) -> None:
     import io
     from types import SimpleNamespace

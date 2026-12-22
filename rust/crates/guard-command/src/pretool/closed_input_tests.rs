@@ -92,6 +92,8 @@ fn closed_input_decides_as_the_null_device_does() {
             "ssh web-1 uptime <&- > ~/.zshrc",
             "ssh web-1 uptime <&-; rm -rf ~/work",
             "eval \"$X\" <&-",
+            // The program is a setting fixed above the loop.
+            "T=/usr/bin/ssh; for h in web-1 web-2; do $T $h uptime <&-; done",
         ]) {
             let fed = command
                 .replace("0<&-", "</dev/null")
