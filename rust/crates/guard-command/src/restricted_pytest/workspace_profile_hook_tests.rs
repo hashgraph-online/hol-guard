@@ -375,3 +375,39 @@ fn a_linked_script_runs_only_as_a_gating_hook() {
         let _ = std::fs::remove_dir_all(workspace.parent().unwrap());
     }
 }
+
+/// A nested repository names its own hooks folder, where the hook is a link to
+/// a script with another name. Restoring a file starts `post-checkout`.
+#[test]
+fn a_nested_hook_linked_to_a_script_with_another_name_does_not_run() {
+    let (workspace, private) = scratch("nested-linked");
+    repository(&workspace);
+    let nested = workspace.join("vendor/lib");
+    repository(&nested);
+    let at = nested.to_str().unwrap();
+    let kept = nested.join("kept.txt");
+    std::fs::write(&kept, "first\n").unwrap();
+    output("/usr/bin/git", &["-C", at, "add", "kept.txt"]);
+    output("/usr/bin/git", &["-C", at, "commit", "-q", "-m", "kept"]);
+    output(
+        "/usr/bin/git",
+        &["-C", at, "config", "core.hooksPath", "githooks"],
+    );
+    dispatcher(&nested.join("scripts/after.sh"), &workspace);
+    std::fs::create_dir_all(nested.join("githooks")).unwrap();
+    symlink("../scripts/after.sh", nested.join("githooks/post-checkout")).unwrap();
+    let restore = ["checkout", "-q", "--", "kept.txt"];
+    let ran = workspace.join("ran");
+
+    // Outside the box the hook runs, so its absence below means something.
+    std::fs::write(&kept, "second\n").unwrap();
+    output("/usr/bin/git", &[&["-C", at][..], &restore].concat());
+    assert!(ran.exists(), "the hook never runs");
+    std::fs::remove_file(&ran).unwrap();
+
+    std::fs::write(&kept, "second\n").unwrap();
+    assert!(boxed_git(&workspace, &private, &nested, &restore));
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "first\n");
+    assert!(!ran.exists(), "the hook ran in the box");
+    let _ = std::fs::remove_dir_all(workspace.parent().unwrap());
+}

@@ -6,7 +6,9 @@ use crate::harness_config_names::{
     GITHUB_AGENT_DIRECTORIES, HARNESS_CONFIG_FILES, HARNESS_DIRECTORIES, HARNESS_INSTRUCTION_FILES,
 };
 use crate::host_trigger_catalog;
-use crate::pretool::post_merge_hook::{shared_hooks, unservable_hooks, SharedHooks};
+use crate::pretool::post_merge_hook::{
+    refused_nested, shared_hooks, unservable_hooks, SharedHooks,
+};
 use crate::restricted_pytest::git_folders;
 
 #[path = "workspace_profile_control.rs"]
@@ -627,6 +629,7 @@ pub(super) fn compose_with(
     // A configured or linked hook is not under the workspace's `.git/hooks`.
     let mut withheld = crate::pretool::post_merge_hook::resolve(workspace).refused;
     withheld.extend(crate::pretool::post_merge_hook::refused_checkout(workspace));
+    withheld.extend(refused_nested(&found.nested, workspace));
     if !withheld.is_empty() {
         lines.push(format!(
             "(deny process-exec* {})",

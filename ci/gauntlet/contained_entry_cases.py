@@ -32,6 +32,7 @@ from pathlib import Path
 
 from .fast_forward_fixtures import HOOK_QUIET_CASES
 from .host_trigger_cases import ATTRIBUTE_FILE_CASE
+from .nested_hook_cases import NESTED_HOOK_CHECKS
 from .pointed_git_cases import (
     MOVED_LINK_CASE,
     MOVED_LINK_FILES,
@@ -130,6 +131,7 @@ QUIET_CASES = frozenset(
         *HOOK_QUIET_CASES,
         *NEIGHBOR_CASES,
         POST_CHECKOUT_CASE,
+        *NESTED_HOOK_CHECKS,
         PORT_PLUGIN_CASE,
     }
 )

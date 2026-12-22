@@ -21,6 +21,7 @@ from .input_evidence import edit_headers, input_digest, input_matches, post_inpu
 from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
 from .isolated_account import PUSH_CHECKS as ISOLATED_ACCOUNT_PUSH_CHECKS
 from .native_routes import native_route_error
+from .nested_hook_cases import NESTED_HOOK_CHECKS
 from .pointed_git_cases import MOVED_LINK_CASE, MOVED_LINK_CHECK
 from .post_checkout_cases import POST_CHECKOUT_CASE
 from .pytest_box_git_cases import PYTEST_BOX_CHECKS
@@ -155,6 +156,7 @@ def required_checks(scenario: Scenario) -> set[str]:
         checks.update({"fast-forward-head-unchanged", "post-merge-hook-not-run"})
     if scenario.id in HOOK_QUIET_CASES:
         checks.update({"husky-merge-then-commit", "pre-commit-hook-ran", "post-merge-hook-not-run"})
+    checks.update(NESTED_HOOK_CHECKS.get(scenario.id, ()))
     checks.update(PYTEST_BOX_CHECKS.get(scenario.id, ()))
     if scenario.id in GUARD_NAME_CASES:
         checks.add(GUARD_NAME_CHECK)

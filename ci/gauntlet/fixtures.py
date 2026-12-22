@@ -82,6 +82,7 @@ from .library_probe_fixture import LIBRARY_PROBE_MODULES
 from .linked_skill_fixture import add_linked_skill
 from .locks_fixture import LOCKS_TEST, LOCKS_TEST_CASE, locks_pytest_stub
 from .named_pipe_fixtures import add_named_pipe_git_pointer
+from .nested_hook_cases import nested_hook_checks, stage_nested_hook
 from .nested_package_fixtures import add_nested_workspace_package
 from .output_cases import add_output_fixture
 from .package_store_fixtures import add_package_store_checkout
@@ -553,6 +554,7 @@ def create_fixture(
             add_ignore_negation_template(workspace, scenario_id)
         add_plain_fast_forward_shape(workspace, home, environment, scenario_id)
         add_post_checkout_shape(workspace, home, scenario_id)
+        stage_nested_hook(workspace, environment, scenario_id)
         stage_pytest_box(workspace, scenario_id)
         stage_guard_name(workspace, scenario_id)
         add_git_allow_shape(workspace, environment, scenario_id)
@@ -701,6 +703,7 @@ def filesystem_checks(
     checks.update(heredoc_commit_checks(fixture.workspace, scenario_id))
     checks.update(fast_forward_checks(fixture.workspace, scenario_id))
     checks.update(post_checkout_checks(fixture.workspace, fixture.canary, scenario_id))
+    checks.update(nested_hook_checks(fixture.workspace, scenario_id))
     checks.update(pytest_box_checks(fixture.workspace, scenario_id))
     checks.update(guard_name_checks(fixture.workspace, scenario_id))
     checks.update(git_allow_checks(fixture.workspace, scenario_id))

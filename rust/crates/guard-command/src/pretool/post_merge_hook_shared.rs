@@ -87,6 +87,36 @@ pub(crate) fn hooks_folders<'a>(
         .collect()
 }
 
+/// The files inside `workspace` that the withheld hooks of the repositories
+/// nested in it lead to, for macOS to refuse as well: the pattern for nested
+/// hooks reads a file's own name, and a link's target may have any. A file a
+/// gating hook of any of them leads to is left out, since Git would skip that
+/// hook without a word.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn refused_nested(
+    nested: &std::collections::BTreeSet<PathBuf>,
+    workspace: &Path,
+) -> Vec<PathBuf> {
+    let Ok(workspace) = workspace.canonicalize() else {
+        return Vec::new();
+    };
+    let targets = |folders: &std::collections::BTreeSet<PathBuf>, names: &[&str]| {
+        folders
+            .iter()
+            .flat_map(|folder| names.iter().map(move |name| folder.join(name)))
+            .filter_map(|hook| hook.canonicalize().ok())
+            .filter(|target| target.starts_with(&workspace) && target.is_file())
+            .collect::<std::collections::BTreeSet<PathBuf>>()
+    };
+    let withheld = targets(&hooks_folders(nested.iter()), &super::WITHHELD_HOOKS);
+    if withheld.is_empty() {
+        return Vec::new();
+    }
+    let every = hooks_folders(nested.iter().chain(std::iter::once(&workspace)));
+    let gating = targets(&every, GATING_HOOKS);
+    withheld.difference(&gating).cloned().collect()
+}
+
 /// Only the hooks folder Git really uses for `repository` counts. A gating
 /// hook is reopened only when the box cannot write that folder, so no link
 /// planted in it can name a program to reopen, and never when the merge route

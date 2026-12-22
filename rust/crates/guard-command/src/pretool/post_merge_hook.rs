@@ -22,6 +22,8 @@ mod shared;
 pub(crate) use linux_box::WITHHELD_HOOKS;
 pub(crate) use linux_box::{box_config, box_hooks, BoxHooks, GATING_HOOKS};
 #[cfg(unix)]
+pub(crate) use shared::refused_nested;
+#[cfg(unix)]
 pub(crate) use shared::unservable_hooks;
 pub(crate) use shared::{box_serves_hooks, hooks_folders, shared_hooks, SharedHooks};
 #[path = "post_merge_hook_commit.rs"]
