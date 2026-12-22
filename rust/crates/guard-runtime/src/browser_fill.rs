@@ -25,7 +25,7 @@ use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 use guard_contracts::BrowserVerbV1;
 use serde_json::{Map, Value};
 
-use crate::browser_secrets::{entries, mentions_placeholder, named_by};
+use crate::browser_secrets::{entries, mentions_placeholder, named_by, Entry};
 
 /// A decision reason and the plain line the agent reads.
 pub(crate) type Refusal = (&'static str, &'static str);
@@ -55,6 +55,10 @@ const OTHER_SITE: Refusal = (
     "This secret is saved for a different site than the page the browser is on. Nothing was typed.",
 );
 
+/// Arguments whose text a typing tool types, alone or inside a form's field list. A placeholder
+/// anywhere else, such as in the name of the field, is plain text: nothing is typed for it.
+const TYPED_KEYS: [&str; 3] = ["text", "value", "values"];
+
 /// The secrets one call's arguments name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Named {
@@ -69,54 +73,38 @@ pub(crate) struct Named {
 /// What `arguments` ask Guard to type, if anything.
 pub(crate) fn named(arguments: &Map<String, Value>) -> Option<Named> {
     let mut named = Named::default();
-    let mut fields = Vec::new();
-    collect(arguments, &mut named, &mut fields);
+    collect(arguments, &mut named);
     if named.uses.is_empty() && !named.broken {
         return None;
     }
-    named.more = submits(arguments) || types_other(arguments, &fields);
+    named.more |= submits(arguments);
     Some(named)
 }
 
-fn collect<'a>(object: &'a Map<String, Value>, named: &mut Named, fields: &mut Vec<&'a str>) {
+fn collect(object: &Map<String, Value>, named: &mut Named) {
     for (key, value) in object {
-        visit(key, value, named, fields);
+        visit(TYPED_KEYS.contains(&key.as_str()), value, named);
     }
 }
 
-fn visit<'a>(key: &'a str, value: &'a Value, named: &mut Named, fields: &mut Vec<&'a str>) {
+/// Reads one argument; `typed` says the tool types its text.
+fn visit(typed: bool, value: &Value, named: &mut Named) {
     match value {
-        Value::String(text) => match named_by(text) {
-            Some(name) => {
-                *named.uses.entry(name.to_owned()).or_default() += 1;
-                fields.push(key);
-            }
-            None => named.broken |= mentions_placeholder(text),
-        },
         Value::Array(items) => {
             for item in items {
-                visit(key, item, named, fields);
+                visit(typed, item, named);
             }
         }
-        Value::Object(object) => collect(object, named, fields),
-        _ => {}
-    }
-}
-
-/// Whether an argument under one of the `fields` that hold a placeholder holds something else.
-fn types_other(object: &Map<String, Value>, fields: &[&str]) -> bool {
-    object
-        .iter()
-        .any(|(key, value)| other_value(key, value, fields))
-}
-
-fn other_value(key: &str, value: &Value, fields: &[&str]) -> bool {
-    match value {
-        Value::Object(object) => types_other(object, fields),
-        Value::Array(items) => items.iter().any(|item| other_value(key, item, fields)),
-        Value::Null => false,
-        Value::String(text) => fields.contains(&key) && named_by(text).is_none(),
-        _ => fields.contains(&key),
+        Value::Object(object) => collect(object, named),
+        Value::String(text) if typed => match named_by(text) {
+            Some(name) => *named.uses.entry(name.to_owned()).or_default() += 1,
+            None => {
+                named.broken |= mentions_placeholder(text);
+                named.more = true;
+            }
+        },
+        Value::Null => {}
+        _ => named.more |= typed,
     }
 }
 
@@ -161,10 +149,9 @@ pub(crate) struct Page<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Fill {
     Refused(Refusal),
-    /// A named secret waits for its first approval. `site` is the page's origin.
+    /// These named secrets, all saved for the page's site, wait for their first approval.
     First {
-        names: Vec<String>,
-        site: String,
+        secrets: Vec<Entry>,
     },
     /// Every named secret was approved on this site. `quiet` when the call types nothing else.
     Bound {
@@ -196,9 +183,9 @@ impl Fill {
     /// A person let the first use through, so the next one on this site is quiet. A list that
     /// cannot be written only means Guard asks again.
     pub(crate) fn approved(&self, guard_home: &Path) {
-        if let Self::First { names, site } = self {
-            for name in names {
-                let _ = crate::browser_secrets::mark_approved(guard_home, name, site);
+        if let Self::First { secrets } = self {
+            for secret in secrets {
+                let _ = crate::browser_secrets::mark_approved(guard_home, secret);
             }
         }
     }
@@ -237,15 +224,15 @@ pub(crate) fn standing(
     if wanted.iter().any(|entry| entry.site != site) {
         return Fill::Refused(OTHER_SITE);
     }
-    let names: Vec<String> = wanted
-        .iter()
+    let secrets: Vec<Entry> = wanted
+        .into_iter()
         .filter(|entry| !entry.approved)
-        .map(|entry| entry.name.clone())
+        .cloned()
         .collect();
-    if names.is_empty() {
+    if secrets.is_empty() {
         Fill::Bound { quiet: !named.more }
     } else {
-        Fill::First { names, site }
+        Fill::First { secrets }
     }
 }
 

@@ -1,4 +1,4 @@
-use super::leaves_quote_open;
+use super::{ends_on_operator, leaves_quote_open};
 
 #[test]
 fn a_stray_quote_after_the_last_argument_is_open() {
@@ -34,5 +34,32 @@ fn balanced_or_unclear_quoting_is_not_claimed_open() {
         "cat <<EOF\ndon't\nEOF",
     ] {
         assert!(!leaves_quote_open(command), "{command}");
+    }
+}
+
+#[test]
+fn a_trailing_operator_is_named() {
+    for (command, operator) in [
+        ("cargo test &&", "&&"),
+        ("rg -n 'a|b' src && git diff ||\n", "||"),
+        ("cat notes.md |  ", "|"),
+    ] {
+        assert_eq!(ends_on_operator(command), Some(operator), "{command}");
+    }
+}
+
+#[test]
+fn finished_or_unclear_endings_are_not_claimed_unfinished() {
+    for command in [
+        "cargo test && git diff",
+        "sleep 1 &",
+        "echo 'a &&'",
+        "echo 'a &&",
+        "echo a \\&&",
+        "echo a # then &&",
+        "cat <<EOF\na &&",
+        "echo $(true) &&",
+    ] {
+        assert_eq!(ends_on_operator(command), None, "{command}");
     }
 }

@@ -11,7 +11,12 @@ from __future__ import annotations
 from pathlib import Path
 
 LINKED_SKILL_CASE = "omp-native-search-linked-home-skill-folder"
-LINKED_SKILL_CASES = (LINKED_SKILL_CASE, "omp-native-shell-enters-skill-folder-then-reads")
+HOME_SKILL_HELPERS_CASE = "omp-native-runs-home-skill-helpers"
+LINKED_SKILL_CASES = (
+    LINKED_SKILL_CASE,
+    "omp-native-shell-enters-skill-folder-then-reads",
+    HOME_SKILL_HELPERS_CASE,
+)
 LINKED_SKILL_ROOT = ".review-cli/skills/review-loop"
 
 

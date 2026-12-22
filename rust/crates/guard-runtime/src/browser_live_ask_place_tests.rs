@@ -77,6 +77,23 @@ fn an_ask_whose_card_was_never_written_gives_its_place_back() {
 }
 
 #[test]
+fn a_shown_card_keeps_its_count_when_the_same_call_fails_elsewhere() {
+    let (home, _store) = home();
+    let first = click(&home, &site(0), "playwright");
+    let failing = first.over_cap(CAP).expect("the first of two");
+    let shown = click(&home, &site(0), "playwright");
+    let place = shown.over_cap(CAP).expect("the same ask");
+    shown.asked();
+    place.keep();
+    drop(failing);
+    for number in 1..5 {
+        let call = click(&home, &site(number), "playwright");
+        call.over_cap(CAP).expect("within the cap").keep();
+    }
+    assert!(click(&home, &site(5), "playwright").over_cap(CAP).is_err());
+}
+
+#[test]
 fn a_pause_or_a_stop_that_landed_first_refuses_the_ask() {
     let (home, store) = home();
     let pause = Change::Pause {

@@ -222,6 +222,9 @@ fn project(
         .filter(|_| context.shell_home_matches && !git_floor)
         .and_then(|home| home::project(base, home));
     let base = homed.as_deref().unwrap_or(base);
+    // `$$` and `$PPID` after the `-p` of `ps` each select one process.
+    let pid = inert::shell_pid::project(base);
+    let base = pid.as_deref().unwrap_or(base);
     // A substitution that reads `$PWD` or `$HOME` (`t=$(head -1 "$PWD/a")`)
     // opens once those name the literal directory they expand to.
     let reopened = (opened.is_none() && base != command)
@@ -235,7 +238,13 @@ fn project(
     if budget.exhausted() {
         return raw;
     }
-    let Some(substituted) = substituted.or(reopened).or(homed).or(directory).or(opened) else {
+    let Some(substituted) = substituted
+        .or(reopened)
+        .or(pid)
+        .or(homed)
+        .or(directory)
+        .or(opened)
+    else {
         return raw;
     };
     let projected_payload = super::payload_with_command(payload, &command, &substituted);

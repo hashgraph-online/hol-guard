@@ -38573,7 +38573,7 @@ function BrowserCallFactsRows({ facts }) {
 function BrowserSecretRow({ secret }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniKey, label: "Secret", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-secret": secret.kind, className: "break-words text-brand-dark", children: browserSecretSummary(secret) }),
-    secret.saved.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 text-xs text-muted-foreground", children: "Guard types it from this device. The agent sees only the name." })
+    secret.saved.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 text-xs text-muted-foreground", children: "Guard types it from this device, in a browser Guard started. The agent sees only the name." })
   ] });
 }
 function asciiHost(host) {

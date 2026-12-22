@@ -10,6 +10,7 @@ from ci.gauntlet.threat_tags import (
     COLUMNS,
     SCHEMA,
     TAGS,
+    TAGS_FILE,
     Entry,
     ThreatTagError,
     catalog_entries,
@@ -17,6 +18,7 @@ from ci.gauntlet.threat_tags import (
     coverage_failures,
     coverage_report,
     load_tags,
+    outdated_rows,
     render_markdown,
 )
 
@@ -59,9 +61,32 @@ def test_protection_tags_match_the_adr_table() -> None:
 
 
 def test_the_generated_coverage_map_is_current() -> None:
-    table = render_markdown(coverage_report())
+    text = COVERAGE_DOC.read_text(encoding="utf-8")
+    ordinary = json.loads(TAGS_FILE.read_text(encoding="utf-8"))["defaults"]["scenarios"]
 
-    assert COVERAGE_DOC.read_text(encoding="utf-8").endswith(table)
+    assert outdated_rows(text[text.index("| Tag |") :], coverage_report(), ordinary) == []
+
+
+def test_only_an_ordinary_count_may_trail_the_catalog() -> None:
+    report = coverage_report()
+    table = render_markdown(report)
+
+    def with_count(tag: str, change: int) -> str:
+        count = report["counts"]["catalog"][tag]
+        return table.replace(f"| {tag} | {count} |", f"| {tag} | {count + change} |")
+
+    def outdated(text: str) -> list[str]:
+        return outdated_rows(text, report, ["D1", "D2", "D6"])
+
+    assert outdated(table) == []
+    assert outdated(with_count("D1", -3)) == []
+    assert outdated(with_count("D1", 1)) == ["D1"]
+    assert outdated(with_count("C1", -1)) == ["C1"]
+    assert outdated(with_count("C1", 1)) == ["C1"]
+    assert outdated(table.replace("(GSB-T203)", "(GSB-T999)", 1)) == ["C1"]
+    assert outdated(table.replace("| D6 |", "| D7 |")) == ["D6", "D7"]
+    stale_row = with_count("C1", -1).splitlines()[2]
+    assert outdated(table.replace("| C1 |", f"{stale_row}\n| C1 |", 1)) == ["C1"]
 
 
 def test_a_protection_entry_without_its_own_tags_is_rejected(tmp_path: Path) -> None:

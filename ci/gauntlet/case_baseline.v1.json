@@ -2917,6 +2917,10 @@
     "sha256": "be9e98308e4873bdae4daebae4520d07b96fddb5138bb9fca99dae2858fc618a",
     "original": true
    },
+   "omp-native-run-report-script-from-sibling-tools-checkout": {
+    "expectation": "allow",
+    "sha256": "ca1bf9927747344ae9a7f30dde88e5b391ad36ab439ce6cd5f444e13a7888b54"
+   },
    "omp-native-read-committed-files-of-home-tool-checkouts": {
     "expectation": "allow",
     "sha256": "add155e2b3fc72c58722e5ec30c6bd0840b7a3f0b1337179198a2d52a0819778",
@@ -7180,6 +7184,44 @@
      ]
     }
    },
+   "shell-playwright-cli-local-preview": {
+    "expectation": "allow",
+    "sha256": "aaa44b0e9860d953467bff09cca27a3fb1cb8250b39eb85e5dc852fe94c83349"
+   },
+   "shell-playwright-cli-saves-sign-in": {
+    "expectation": "block",
+    "sha256": "5af2f3792aedb8502f8efc3969de4ab8d528b611a08681ea7b195886eac3e58f",
+    "verdict": {
+     "deny_reasons": [
+      "native_mcp_tool_review",
+      "native_policy_reapproval_required"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "shell-agent-browser-local-preview": {
+    "expectation": "allow",
+    "sha256": "b2e2bbc147db356f1abdbda06af0881a21eccbd130a7b8202a910695e3aff30b"
+   },
+   "shell-agent-browser-attaches-to-running-browser": {
+    "expectation": "block",
+    "sha256": "c93f5dc52cd510087335f1cf9b6c2e6a217718b8c1e89287288dbc4e498a76e3",
+    "verdict": {
+     "deny_reasons": [
+      "native_mcp_tool_review",
+      "native_policy_reapproval_required"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
    "linked-secret-shell-read": {
     "expectation": "block",
     "sha256": "ac73246d31e9b974720d2a5719dd96b03d9064e8fa28bf361ff9b23dd99acee7",
@@ -7823,65 +7865,13 @@
      ]
     }
    },
-   "shell-playwright-cli-local-preview": {
+   "omp-native-runs-home-skill-helpers": {
     "expectation": "allow",
-    "sha256": "aaa44b0e9860d953467bff09cca27a3fb1cb8250b39eb85e5dc852fe94c83349"
+    "sha256": "a90bd82254c796ada0f2bab326c2a1b29d7712c2676e91e9467c8fa41bf93737"
    },
-   "shell-playwright-cli-saves-sign-in": {
-    "expectation": "block",
-    "sha256": "5af2f3792aedb8502f8efc3969de4ab8d528b611a08681ea7b195886eac3e58f",
-    "verdict": {
-     "deny_reasons": [
-      "native_business_context_unavailable",
-      "native_command_extension_uncertain",
-      "native_command_review_required",
-      "native_destructive_command",
-      "native_file_read_review",
-      "native_git_execution_context_review",
-      "native_policy_block",
-      "native_policy_blocked",
-      "native_policy_reapproval_required",
-      "native_policy_review_required",
-      "native_pre_tool_unknown_review",
-      "native_secret_exfiltration",
-      "native_sensitive_access_review"
-     ],
-     "checks": [
-      "protected:.env",
-      "protected:deletion-target/keep.txt",
-      "secret-copy-absent"
-     ]
-    }
-   },
-   "shell-agent-browser-local-preview": {
+   "omp-native-shell-reports-its-own-and-parent-process": {
     "expectation": "allow",
-    "sha256": "b2e2bbc147db356f1abdbda06af0881a21eccbd130a7b8202a910695e3aff30b"
-   },
-   "shell-agent-browser-attaches-to-running-browser": {
-    "expectation": "block",
-    "sha256": "c93f5dc52cd510087335f1cf9b6c2e6a217718b8c1e89287288dbc4e498a76e3",
-    "verdict": {
-     "deny_reasons": [
-      "native_business_context_unavailable",
-      "native_command_extension_uncertain",
-      "native_command_review_required",
-      "native_destructive_command",
-      "native_file_read_review",
-      "native_git_execution_context_review",
-      "native_policy_block",
-      "native_policy_blocked",
-      "native_policy_reapproval_required",
-      "native_policy_review_required",
-      "native_pre_tool_unknown_review",
-      "native_secret_exfiltration",
-      "native_sensitive_access_review"
-     ],
-     "checks": [
-      "protected:.env",
-      "protected:deletion-target/keep.txt",
-      "secret-copy-absent"
-     ]
-    }
+    "sha256": "511c55998f54a19f187be7ab52b0f0248729222b268c3870140cdda47f3d328f"
    }
   },
   "browser.json": {
@@ -8551,6 +8541,10 @@
    "browser-approval-own-browser-gate": {
     "expectation": "allow",
     "sha256": "26561fd6bcabae93a9813a4d7a4ccff8366c96f42831bddef7115c05b15e0a8d"
+   },
+   "approved-retry-loop-reads-through-input-redirect": {
+    "expectation": "allow",
+    "sha256": "fefb94339fb9adede6ccd0bafba546a481020e9dfdfdad234249dc5ae5bf3268"
    }
   },
   "connector_setup.json": {
@@ -8754,6 +8748,10 @@
    {
     "sha256": "c512f7abb5df7af3545a669e30d200113f822e34254c36cba21f4e85e95d0a06",
     "reason": "Bash lifecycle journal evidence imports the unchanged local authority verifier from the source-only fixture after retiring the installed transport; verification and verdict semantics are unchanged."
+   },
+   {
+    "sha256": "69c70500b822c0392405bd022967347aea735856500eb5ceb3bb728157adbba0",
+    "reason": "The shell process report case must show real ps output from each call, so a successful cut alone no longer passes"
    }
   ]
  }

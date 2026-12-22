@@ -343,6 +343,7 @@ mod codex_vectors_tests;
 mod command_capability_issue_op;
 mod command_capability_op;
 mod command_effect;
+mod command_effect_pack_security;
 mod command_envelope_op;
 mod command_expression_validate_op;
 mod command_job_plan_op;

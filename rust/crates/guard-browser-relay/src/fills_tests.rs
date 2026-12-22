@@ -13,7 +13,8 @@ use crate::fills::{FillOrder, Fills, Step};
 const NAME: &str = "{{guard:demo}}";
 const VALUE: &str = "Synthetic pass+word/42";
 const SITE: &str = "https://app.example.com";
-const MASKED: &str = r#"["https://app.example.com",true]"#;
+/// What the page says after it typed the value.
+const TYPED: &str = "typed";
 
 fn order(uses: usize) -> FillOrder {
     FillOrder {
@@ -57,6 +58,19 @@ fn sent(step: &Step) -> Value {
     serde_json::from_str(text).unwrap()
 }
 
+fn answered(step: &Step) -> Value {
+    let Step::Answer(text) = step else {
+        panic!("the driver got no answer: {step:?}");
+    };
+    serde_json::from_str(text).unwrap()
+}
+
+/// Checks that the value was typed and the driver was told so.
+fn typed(step: &Step) {
+    let answer = answered(step);
+    assert_eq!(answer["result"], json!({}), "{answer}");
+}
+
 fn refused(step: &Step) -> String {
     let Step::Answer(text) = step else {
         panic!("not refused: {step:?}");
@@ -69,16 +83,24 @@ fn refused(step: &Step) -> String {
 #[test]
 fn a_whole_placeholder_becomes_the_value_on_its_own_site() {
     let fills = open(1);
-    let asked = RefCell::new(None);
-    let step = fills.step(&insert(NAME), Some(SITE), &|session, _| {
-        *asked.borrow_mut() = session.map(str::to_owned);
-        Some(MASKED.to_owned())
+    let asked = RefCell::new(Vec::new());
+    let step = fills.step(&insert(NAME), Some(SITE), &|session, script| {
+        asked
+            .borrow_mut()
+            .push((session.map(str::to_owned), script.to_owned()));
+        Some(TYPED.to_owned())
     });
-    assert_eq!(
-        sent(&step),
-        json!({"id": 7, "method": "Input.insertText", "sessionId": "S", "params": {"text": VALUE}})
-    );
-    assert_eq!(asked.into_inner().as_deref(), Some("S"));
+    // The driver gets an ordinary answer; the browser gets no typing command of its own.
+    assert_eq!(answered(&step)["result"], json!({}));
+    // One script holds the site, the field check and the value, so the page cannot move between.
+    let asked = asked.into_inner();
+    assert_eq!(asked.len(), 1);
+    let (session, script) = &asked[0];
+    assert_eq!(session.as_deref(), Some("S"));
+    assert!(script.ends_with(&format!("({},{})", json!(SITE), json!(VALUE))));
+    for part in ["location.origin!==site", "'password'", "execCommand"] {
+        assert!(script.contains(part), "{part}");
+    }
     let filled = fills.close("call");
     assert_eq!((filled[0].placeholder.as_str(), filled[0].times), (NAME, 1));
 }
@@ -88,15 +110,13 @@ fn a_placeholder_typed_key_by_key_reaches_the_page_only_as_the_value() {
     let fills = open(1);
     let last = NAME.chars().count() - 1;
     for (index, character) in NAME.chars().enumerate() {
-        let down = step(&fills, &key("keyDown", character), SITE, Some(MASKED));
-        if index == last {
-            assert_eq!(sent(&down)["params"], json!({"text": VALUE}));
-        } else {
-            assert_eq!(
-                down,
-                Step::Answer(json!({"id": 8, "result": {}}).to_string())
-            );
-        }
+        let asks = RefCell::new(0);
+        let down = fills.step(&key("keyDown", character), Some(SITE), &|_, _| {
+            *asks.borrow_mut() += 1;
+            Some(TYPED.to_owned())
+        });
+        typed(&down);
+        assert_eq!(asks.into_inner(), usize::from(index == last));
         let up = step(&fills, &key("keyUp", character), SITE, None);
         assert_eq!(up, Step::Answer(json!({"id": 8, "result": {}}).to_string()));
     }
@@ -108,43 +128,58 @@ fn a_placeholder_typed_key_by_key_reaches_the_page_only_as_the_value() {
 #[test]
 fn nothing_is_typed_off_the_bound_site_or_outside_a_password_field() {
     let other = "https://other.example.com";
-    for (site, answer, says) in [
-        (other, Some(MASKED), "another site"),
+    for (site, answer, says, spent) in [
+        (other, Some(TYPED), "another site", 0),
         (
-            SITE,
-            Some(r#"["https://other.example.com",true]"#),
+            "https://app.example.com:8443",
+            Some(TYPED),
             "another site",
+            0,
         ),
-        ("https://app.example.com:8443", Some(MASKED), "another site"),
-        (
-            SITE,
-            Some(r#"["https://app.example.com",false]"#),
-            "password field",
-        ),
-        (SITE, Some("nonsense"), "nothing was typed"),
-        (SITE, None, "nothing was typed"),
+        (SITE, Some("site"), "another site", 0),
+        (SITE, Some("field"), "password field", 0),
+        (SITE, Some("not typed"), "did not confirm", 0),
+        // The value may be in the page, so the use counts.
+        (SITE, Some("nonsense"), "did not confirm", 1),
+        (SITE, None, "did not confirm", 1),
     ] {
         let fills = open(1);
         let message = refused(&step(&fills, &insert(NAME), site, answer));
         assert!(message.contains(says), "{site} {answer:?}: {message}");
-        assert_eq!(fills.close("call")[0].times, 0);
+        assert_eq!(fills.close("call")[0].times, spent, "{site} {answer:?}");
     }
     let fills = open(1);
-    refused(&fills.step(&insert(NAME), None, &|_, _| Some(MASKED.to_owned())));
+    refused(&fills.step(&insert(NAME), None, &|_, _| Some(TYPED.to_owned())));
+}
+
+#[test]
+fn a_fill_the_page_refused_can_be_tried_again() {
+    let fills = open(1);
+    refused(&step(&fills, &insert(NAME), SITE, Some("field")));
+    typed(&step(&fills, &insert(NAME), SITE, Some(TYPED)));
+    assert_eq!(fills.close("call")[0].times, 1);
+}
+
+#[test]
+fn a_fill_with_no_answer_keeps_its_use() {
+    let fills = open(1);
+    refused(&step(&fills, &insert(NAME), SITE, None));
+    assert_eq!(step(&fills, &insert(NAME), SITE, Some(TYPED)), Step::Pass);
+    assert_eq!(fills.close("call")[0].times, 1);
 }
 
 #[test]
 fn an_order_ends_with_its_uses_and_with_its_call() {
     let fills = open(2);
     for _ in 0..2 {
-        sent(&step(&fills, &insert(NAME), SITE, Some(MASKED)));
+        typed(&step(&fills, &insert(NAME), SITE, Some(TYPED)));
     }
-    assert_eq!(step(&fills, &insert(NAME), SITE, Some(MASKED)), Step::Pass);
+    assert_eq!(step(&fills, &insert(NAME), SITE, Some(TYPED)), Step::Pass);
     fills.open("next", vec![order(1)]);
     assert_eq!(fills.close("next")[0].times, 0);
     assert!(fills.close("next").is_empty());
     assert_eq!(fills.close("call")[0].times, 2);
-    assert_eq!(step(&fills, &insert(NAME), SITE, Some(MASKED)), Step::Pass);
+    assert_eq!(step(&fills, &insert(NAME), SITE, Some(TYPED)), Step::Pass);
 }
 
 #[test]
@@ -175,11 +210,13 @@ fn the_value_is_removed_from_messages_in_every_form_it_takes() {
         fills.clean_message(&json!({"id": 1, "result": VALUE}).to_string()),
         None
     );
-    sent(&step(&fills, &insert(NAME), SITE, Some(MASKED)));
+    typed(&step(&fills, &insert(NAME), SITE, Some(TYPED)));
     for form in [
         VALUE.to_owned(),
         "Synthetic%20pass%2Bword%2F42".to_owned(),
         "Synthetic+pass%2Bword%2F42".to_owned(),
+        "Synthetic%20pass%2bword%2f42".to_owned(),
+        "Synthetic+pass%2bword%2f42".to_owned(),
         STANDARD.encode(format!("user:{VALUE}")),
         STANDARD.encode(format!("ab:{VALUE}\n")),
         STANDARD.encode(VALUE),
@@ -217,7 +254,7 @@ fn a_value_with_quotes_and_lines_is_removed_from_json_inside_json() {
             ..order(1)
         }],
     );
-    sent(&step(&fills, &insert(NAME), SITE, Some(MASKED)));
+    typed(&step(&fills, &insert(NAME), SITE, Some(TYPED)));
     let inner = json!({"password": value}).to_string();
     let cleaned = fills
         .clean_message(&json!({"postData": inner}).to_string())
@@ -236,9 +273,41 @@ fn a_picture_of_a_page_showing_the_value_is_held() {
     let fills = open(1);
     // Nothing has been typed yet, so the page is not asked.
     assert_eq!(step(&fills, &shot, SITE, None), Step::Pass);
-    sent(&step(&fills, &insert(NAME), SITE, Some(MASKED)));
-    assert_eq!(step(&fills, &shot, SITE, Some("Welcome back")), Step::Pass);
+    typed(&step(&fills, &insert(NAME), SITE, Some(TYPED)));
+    let page = |draws: Option<&'static str>| {
+        fills.step(&shot, Some(SITE), &|_, asked| {
+            if asked.contains("'canvas'") {
+                draws.map(str::to_owned)
+            } else {
+                Some("Welcome back".to_owned())
+            }
+        })
+    };
+    assert_eq!(page(Some("no")), Step::Pass);
+    assert!(refused(&page(Some("yes"))).contains("cannot read what it shows"));
+    assert!(refused(&page(None)).contains("could not check"));
     let shown = format!("Your password is {VALUE}");
     assert!(refused(&step(&fills, &shot, SITE, Some(&shown))).contains("cannot be captured"));
     assert!(refused(&step(&fills, &shot, SITE, None)).contains("could not check"));
+}
+
+#[test]
+fn a_picture_set_by_a_style_sheet_counts_as_drawn() {
+    let shot = made(json!({"id": 3, "method": "Page.captureScreenshot"}));
+    let fills = open(1);
+    typed(&step(&fills, &insert(NAME), SITE, Some(TYPED)));
+    let asked = std::cell::RefCell::new(String::new());
+    fills.step(&shot, Some(SITE), &|_, script| {
+        asked.replace(script.to_owned());
+        Some("no".to_owned())
+    });
+    let script = asked.into_inner();
+    for part in [
+        "backgroundImage",
+        "'::before'",
+        "blob:",
+        r"data:(?!image\/svg)",
+    ] {
+        assert!(script.contains(part), "{part}");
+    }
 }

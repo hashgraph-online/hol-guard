@@ -149,7 +149,7 @@ impl Call {
         let now = super::now_unix();
         if let Some(store) = super::open(&self.guard_home) {
             let _ = self.seen(&store.connection, now);
-            let _ = self.asked_in(&store.connection, now);
+            let _ = self.carded_in(&store.connection, now);
         }
     }
 
@@ -164,20 +164,33 @@ impl Call {
         self.asked();
     }
 
+    /// Counts the ask of a card that is shown, in a row no call still waiting for its own card can
+    /// give back.
+    fn carded_in(&self, connection: &Connection, now_unix: i64) -> rusqlite::Result<()> {
+        let write = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
+        if !self.asked_in(&write, now_unix)? {
+            ledger::carded(&write, &self.ask(), now_unix)?;
+        }
+        write.commit()
+    }
+
     pub(crate) fn asked_in(
         &self,
         connection: &Connection,
         now_unix: i64,
     ) -> rusqlite::Result<bool> {
-        let ask = Ask {
+        ledger::record_in(connection, &self.ask(), now_unix)
+    }
+
+    fn ask(&self) -> Ask<'_> {
+        Ask {
             session_key: &self.key,
             harness: &self.harness,
             route: self.route,
             site: self.site.as_deref(),
             verb: self.verb,
             call_digest: &self.digest,
-        };
-        ledger::record_in(connection, &ask, now_unix)
+        }
     }
 
     /// Records the step in the session's last actions, once the call is let through. The answer
