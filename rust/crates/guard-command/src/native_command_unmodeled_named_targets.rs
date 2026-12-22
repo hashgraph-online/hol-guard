@@ -142,8 +142,12 @@ fn hidden_stem(word: &str) -> bool {
 /// What an expansion falls back to is read as well, and each text once more
 /// without its quotes, since `.""zshrc` is one word. When letters follow a
 /// variable in the target `path`, a hidden name may stand in two parts, and a
-/// variable that is empty leaves the name after it.
+/// variable that is empty leaves the name after it. A backslash at the end of
+/// a line joins the next one to it, so the text is read joined as well.
 fn names_a_guarded_file(command: &str, leads: bool, path: &str) -> bool {
+    if command.contains("\\\n") && names_a_guarded_file(&command.replace("\\\n", ""), leads, path) {
+        return true;
+    }
     let finishes = finishes_a_name(path);
     static GUARDED: OnceLock<Regex> = OnceLock::new();
     let guarded = GUARDED.get_or_init(|| {

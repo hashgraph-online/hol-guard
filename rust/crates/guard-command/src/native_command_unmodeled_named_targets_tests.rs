@@ -114,6 +114,9 @@ fn a_guarded_name_elsewhere_keeps_the_target_as_written() {
         "if a; then :; elif b; then if c; then f=a; else f=b; fi; else f=c; fi; ./rig > \"$f\"",
         // Quotes inside a word leave one word.
         "f=.\"\"zshrc; ./rig >> \"$f\"",
+        "f=\".zsh\\\nrc\"; ./rig > \"$f\"",
+        "f=.zsh\\\nrc; ./rig > \"$f\"",
+        "f=a; for i in 1 2; do ./rig > \"$f\"; echo do; read f; done",
         "f=''.zsh'rc'; ./rig >> \"$f\"",
         "f=.zs\\hrc; ./rig >> \"$f\"",
         "f=${g:-.\"\"zshrc}; ./rig >> \"$f\"",

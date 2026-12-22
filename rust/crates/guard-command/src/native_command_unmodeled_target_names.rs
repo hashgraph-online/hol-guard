@@ -72,18 +72,27 @@ pub(super) fn sets_before_use(command: &str, name: &str, shown_only: bool) -> bo
 }
 
 /// Whether a loop open at `used` still runs at `filled`, so that the use
-/// comes round again after it.
+/// comes round again after it. A `do` counts only where a statement starts,
+/// since `echo do` opens no loop. A missed one makes the answer yes more often.
 fn repeats(shown: &[char], used: usize, filled: usize) -> bool {
     let mut open = 0usize;
     for (at, word) in words_of(shown, used..shown.len()) {
         match word.as_str() {
-            "do" => open += 1,
+            "do" if starts_a_statement(shown, at) => open += 1,
             "done" if open > 0 => open -= 1,
             "done" => return at >= filled || repeats(shown, at + word.len(), filled),
             _ => {}
         }
     }
     false
+}
+
+/// Whether only blanks stand between `at` and the `;` or line end before it.
+fn starts_a_statement(shown: &[char], at: usize) -> bool {
+    shown[..at]
+        .iter()
+        .rfind(|c| !matches!(c, ' ' | '\t'))
+        .is_some_and(|c| matches!(c, ';' | '\n'))
 }
 
 /// Whether the statement `words` hands a name to a builtin that fills it.
