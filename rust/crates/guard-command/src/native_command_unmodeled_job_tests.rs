@@ -84,7 +84,7 @@ fn a_job_number_is_read_as_the_shell_reads_it() {
         ("pid=$!; kill ${pid}", None),
         ("pid=$!; while true; do ls; done", None),
     ] {
-        assert_eq!(super::without_job_pid(text).as_deref(), rest, "{text}");
+        assert_eq!(super::foreground_text(text).as_deref(), rest, "{text}");
     }
 }
 
@@ -102,6 +102,33 @@ fn a_quiet_background_job_is_not_refused() {
         "npm run dev & pid=$!; sleep 2; kill $pid",
         "npm run dev & echo $!",
         "ls . & pid=$!; trap 'kill \"$pid\"' EXIT; ls .",
+    ] {
+        assert_ne!(answer(command).0, "block", "{command}");
+    }
+}
+
+#[test]
+fn a_comment_or_a_heredoc_does_not_make_a_job() {
+    let refused = "PGSSLMODE=disable; ls .";
+    let plain = answer(refused);
+    for form in [
+        format!("{refused} & # note"),
+        format!("{refused} & # note\nwait"),
+        format!("cat <<'EOF' &\ntext\nEOF\n{refused}"),
+    ] {
+        assert_eq!(answer(&form), plain, "{form}");
+    }
+    // Text after the heredoc mark leaves the line unread, with or without `&`.
+    assert_eq!(
+        answer(&format!("cat <<'EOF' & {refused}\ntext\nEOF")),
+        answer(&format!("cat <<'EOF'; {refused}\ntext\nEOF")),
+    );
+    for command in [
+        "npm run dev & # note",
+        "npm run dev & # note\nwait",
+        "cat <<'EOF' &\ntext\nEOF",
+        "cat <<'E&'\ntext\nE&",
+        "npm run dev & pid=$!; curl -s http://localhost:5173/ | head -5; kill $pid",
     ] {
         assert_ne!(answer(command).0, "block", "{command}");
     }

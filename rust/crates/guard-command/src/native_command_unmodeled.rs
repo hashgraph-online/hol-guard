@@ -72,7 +72,7 @@ mod home;
 mod inner;
 #[path = "native_command_unmodeled_job.rs"]
 mod job;
-pub(crate) use job::refused_in_foreground;
+pub(crate) use job::foreground_text;
 #[path = "native_command_unmodeled_kubernetes.rs"]
 mod kubernetes;
 #[path = "native_command_link_makers.rs"]

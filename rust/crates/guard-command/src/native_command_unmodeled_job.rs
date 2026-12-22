@@ -1,33 +1,14 @@
-//! Whether a background job is one the foreground reading refuses.
+//! The foreground text of a background job.
 //!
 //! Backgrounding changes why the parser stops, and the background reading asks
 //! less of a command than the foreground one. A job is asked the foreground
 //! question on its own, so a `&` cannot turn a refusal into a review.
 
-use crate::pretool::PathContext;
-
-/// True when `text`, run in the foreground, gets no floor: an evaluation
-/// failure on it stays a block.
-///
-/// The pid of an earlier job (`$!`) means nothing in the foreground, so it is
-/// read as a number, and the statements that save it and use it are left out.
-/// The rest of the job is still asked.
-pub(crate) fn refused_in_foreground(text: &str, context: PathContext<'_>) -> bool {
-    let Some(text) = without_job_pid(text) else {
-        return false;
-    };
-    crate::parse_command(&crate::CommandModelRequestV1 {
-        command: text,
-        dialect: "posix".to_owned(),
-        transport: "shell_string".to_owned(),
-        extraction_provenance: "pre-tool-generic".to_owned(),
-    })
-    .is_ok_and(|command| !super::reviewable_structure(&command, context))
-}
-
-/// `text` with no `$!` the shell would expand. `None` when leaving a statement
-/// out would break a loop or a condition, or leaves nothing to ask about.
-fn without_job_pid(text: &str) -> Option<String> {
+/// `text` as the foreground could run it. The pid of an earlier job (`$!`)
+/// means nothing there, so it is read as a number, and the statements that
+/// save it and use it are left out. `None` when leaving a statement out would
+/// break a loop or a condition, or leaves nothing to ask about.
+pub(crate) fn foreground_text(text: &str) -> Option<String> {
     let (numbered, statements) = read(text);
     let saved: Vec<&str> = statements
         .iter()
