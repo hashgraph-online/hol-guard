@@ -405,6 +405,14 @@ fn a_call_its_hook_cannot_route_into_the_sink_keeps_its_review() {
 #[test]
 fn a_kept_discard_names_only_commands_that_run_without_review() {
     let ws = workspace("entry-redirect", true);
+    // `git stash list` runs quietly only once Git can answer for the
+    // repository, and the shared fixture's `.git` holds a config and no HEAD.
+    let init = std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(&ws)
+        .status()
+        .unwrap();
+    assert!(init.success());
     let off = guard_home("redirect-off", &[]);
     let on = guard_home("redirect-on", &["omp"]);
     std::fs::create_dir_all(ws.join("drafts")).unwrap();
