@@ -83,6 +83,8 @@ mod nested;
 mod nested_tests;
 #[path = "native_command_unmodeled_operands.rs"]
 mod operands;
+#[path = "native_command_unmodeled_own.rs"]
+mod own;
 #[path = "native_command_unmodeled_parameter_input.rs"]
 mod parameter_input;
 #[path = "native_command_unmodeled_pieces.rs"]

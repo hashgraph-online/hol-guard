@@ -518,6 +518,15 @@ impl CompiledNativeCommandControls {
         {
             return false;
         }
+        let Some((observations, permission_observations)) = self.own_matches(
+            command,
+            observations,
+            permission_observations,
+            context,
+            environment,
+        ) else {
+            return false;
+        };
         let benign: BTreeSet<_> = crate::pretool::benign_command_segments(command, context)
             .into_iter()
             .collect();
@@ -533,7 +542,7 @@ impl CompiledNativeCommandControls {
         // Steps a permission the user enabled covers, as opposed to a proof
         // Guard made itself about the directory the command started in.
         let mut permitted = BTreeSet::new();
-        for observation in observations {
+        for observation in &observations {
             if observation.effective_segment_indexes.is_empty() {
                 continue;
             }
@@ -558,7 +567,7 @@ impl CompiledNativeCommandControls {
         }
         // GitHub permission-only owners run last so they never hide an
         // ungranted rule.
-        let granted = self.github_granted_segments(permission_observations);
+        let granted = self.github_granted_segments(&permission_observations);
         // Grants that read the starting directory (its origin, a relative
         // body file) do not carry past a `cd` later in the list, so the
         // mid-list walk below counts only rules and whole-extension Allow.

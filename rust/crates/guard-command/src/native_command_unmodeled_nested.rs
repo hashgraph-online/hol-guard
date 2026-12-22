@@ -7,11 +7,12 @@
 //! each run a remote command, yet named no rule, so a disabled permission for
 //! the remote login did not block them.
 //!
-//! What is read here only adds rule matches to a text that is already held by
-//! its floor. No allow proof reads it, so a command this misses leaves the
-//! decision as it was, and one it finds can only tighten it.
+//! What is read here only adds rule matches, so a command this misses leaves
+//! the decision as it was, and one it finds can only tighten it. A match
+//! counts segments of the command inside, not of the text around it, so a
+//! permission the user enabled covers no segment through one (see `own`).
 
-use super::xargs::xargs_command;
+use super::xargs::{command_index, xargs_command};
 
 /// Words a command follows in the same statement.
 pub(super) const LEADING_WORDS: &[&str] = &[
@@ -40,12 +41,11 @@ pub(super) fn nested_commands(text: &str) -> Vec<String> {
                 .into_iter()
                 .filter(|stage| opens_a_compound(stage) || xargs_command(stage).is_some()),
         );
-    } else if let Some(inside) = xargs_command(text)
-        .or_else(|| behind_an_opener(text))
-        .or_else(|| trap_action(text))
-        .or_else(|| find_action(text))
-    {
+    } else if let Some(inside) = xargs_command(text).or_else(|| behind_an_opener(text)) {
         found.push(inside.to_owned());
+    } else {
+        found.extend(trap_action(text));
+        found.extend(find_actions(text));
     }
     found.retain(|inside| !inside.trim().is_empty() && inside.len() < text.len());
     found
@@ -71,9 +71,13 @@ fn without_quoted_body(text: &str) -> Option<String> {
 /// Whether a text the parser models exactly may still hold a command it reads
 /// as an operand.
 pub(super) fn may_hold_a_command(text: &str) -> bool {
-    ["<(", ">(", "trap ", "-exec", "-ok"]
+    ["<(", ">(", "-exec", "-ok"]
         .iter()
         .any(|mark| text.contains(mark))
+        || text.match_indices("trap").any(|(at, word)| {
+            text[at + word.len()..]
+                .starts_with(|next: char| next.is_whitespace() || matches!(next, '"' | '\'' | '\\'))
+        })
 }
 
 /// The bodies of each `<(...)` and `>(...)` outside quotes.
@@ -103,35 +107,54 @@ fn process_substitutions(text: &str) -> Vec<String> {
     bodies
 }
 
-/// The command `trap 'command' EXIT` runs later.
-fn trap_action(text: &str) -> Option<&str> {
-    let action = text.trim_start().strip_prefix("trap ")?.trim_start();
-    let action = action.strip_prefix("-- ").unwrap_or(action).trim_start();
-    let quote = action.chars().next().filter(|c| matches!(c, '"' | '\''))?;
-    let action = &action[1..];
-    Some(&action[..action.find(quote)?])
-}
-
-/// The command a `find` action runs for each file, up to the `;` or `+` that
-/// ends it.
-fn find_action(text: &str) -> Option<&str> {
-    let program = text.split_whitespace().next()?;
-    if program.rsplit('/').next() != Some("find") {
+/// The command `trap 'command' EXIT` runs later. The words are split as the
+/// shell splits them, so a tab or another way to quote the action changes
+/// nothing.
+fn trap_action(text: &str) -> Option<String> {
+    if !text.contains("trap") {
         return None;
     }
-    let after = super::EXEC_ACTIONS
+    let words = crate::codex_output_py::shlex_split(text)?;
+    let spelled: Vec<&str> = words.iter().map(String::as_str).collect();
+    let mut operands = words.iter().skip(command_index(&spelled)?);
+    if operands.next()? != "trap" {
+        return None;
+    }
+    // `-l` and `-p` list signals and handlers, and `-` clears one.
+    operands
+        .find(|word| *word != "--")
+        .filter(|action| !action.starts_with('-'))
+        .cloned()
+}
+
+/// The commands the actions of a `find` run for each file, each up to the `;`
+/// or `+` that ends it.
+fn find_actions(text: &str) -> Vec<String> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let runs_find = command_index(&words)
+        .and_then(|index| words[index].rsplit('/').next())
+        .is_some_and(|program| program == "find");
+    if !runs_find {
+        return Vec::new();
+    }
+    let offset = |word: &str| word.as_ptr() as usize - text.as_ptr() as usize;
+    let mut actions = Vec::new();
+    let mut rest = words.as_slice();
+    while let Some(at) = rest
         .iter()
-        .filter_map(|action| {
-            text.find(&format!(" {action} "))
-                .map(|at| at + action.len() + 2)
-        })
-        .min()?;
-    let action = &text[after..];
-    [" \\;", " ';'", " \";\"", " +"]
-        .iter()
-        .filter_map(|end| action.find(end))
-        .min()
-        .map(|end| &action[..end])
+        .position(|word| super::EXEC_ACTIONS.contains(word))
+    {
+        rest = &rest[at + 1..];
+        let end = rest
+            .iter()
+            .position(|word| matches!(*word, "\\;" | "';'" | "\";\"" | "+"))
+            .unwrap_or(rest.len());
+        if let (Some(first), Some(last)) = (rest.first(), rest[..end].last()) {
+            actions.push(text[offset(first)..offset(last) + last.len()].to_owned());
+        }
+        rest = &rest[end..];
+    }
+    actions
 }
 
 fn opens_a_compound(stage: &str) -> bool {

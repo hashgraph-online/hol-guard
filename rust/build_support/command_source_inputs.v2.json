@@ -346,6 +346,7 @@
       "src/native_command_unmodeled_literal_redirects.rs",
       "src/native_command_unmodeled_loadable.rs",
       "src/native_command_unmodeled_nested.rs",
+      "src/native_command_unmodeled_own.rs",
       "src/native_command_unmodeled_operands.rs",
       "src/native_command_unmodeled_parameter_input.rs",
       "src/native_command_unmodeled_parameter_scope.rs",

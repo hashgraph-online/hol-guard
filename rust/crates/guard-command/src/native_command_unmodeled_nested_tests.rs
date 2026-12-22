@@ -42,6 +42,9 @@ const INSIDE: &[&str] = &[
     "diff <(ssh web-1 cat a) <(ssh web-2 cat a)",
     "coproc ssh web-1 uptime",
     "trap 'ssh web-1 rm x' EXIT; echo hi",
+    "trap\t'ssh web-1 uptime' EXIT",
+    "trap -- \"ssh web-1 uptime\" EXIT",
+    "find .\t-name a -exec\tssh web-1 uptime \\;",
     "cat > a.ps1 <<'END'\nls\nEND\ntimeout 60 ssh web-1 'powershell -Command -' < a.ps1",
 ];
 
@@ -179,4 +182,37 @@ fn a_long_run_of_spaces_is_read_quickly() {
     let written = super::bound::with_bound_programs(&text).unwrap();
     assert!(written.ends_with(" b"));
     assert!(started.elapsed() < std::time::Duration::from_secs(1));
+}
+
+/// A permission for the login covers the login, not the work written beside
+/// it inside the same `trap`, `find` or substitution.
+#[test]
+fn an_allowed_login_inside_another_command_approves_nothing_else() {
+    let controls = controls(
+        serde_json::json!([{
+            "target_kind": "permission",
+            "target_id": "command.remote.ssh.permission.execution",
+            "state": "enabled"
+        }]),
+        false,
+    );
+    assert_eq!(decide(&controls, "ssh web-1 uptime").0, "allow");
+    for command in [
+        "trap 'ssh web-1 uptime; touch /srv/unapproved' EXIT",
+        "trap 'ssh web-1 uptime; rm -rf /srv/app' EXIT",
+        "ssh web-1 uptime; trap 'ssh web-1 uptime; touch /srv/unapproved' EXIT",
+        "find . -exec ssh web-1 uptime \\; -exec rm -rf {} \\;",
+        "find . -exec ssh web-1 uptime \\; -delete",
+        "diff <(ssh web-1 uptime; rm -rf /srv/app) a.txt",
+    ] {
+        assert_ne!(decide(&controls, command).0, "allow", "{command}");
+    }
+}
+
+#[test]
+fn every_action_of_a_find_is_read() {
+    assert_eq!(
+        nested_commands("find . -exec grep x {} \\; -exec ssh web-1 uptime +"),
+        ["grep x {}", "ssh web-1 uptime"]
+    );
 }
