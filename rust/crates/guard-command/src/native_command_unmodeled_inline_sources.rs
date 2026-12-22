@@ -36,7 +36,15 @@ pub(crate) fn listed_inline_sources(
     sources_files: bool,
     context: PathContext<'_>,
 ) -> Option<ListedSources> {
-    let commands = commands(shell)?;
+    let commands: Vec<&str> = split_unquoted(shell, |character| {
+        matches!(
+            character,
+            ';' | '&' | '|' | '(' | ')' | '{' | '}' | '\n' | '`'
+        )
+    })?
+    .into_iter()
+    .filter_map(past_reserved_words)
+    .collect();
     let mut moves = commands.iter().filter(|command| changes_directory(command));
     if sources_files || moves.any(|command| text.is_none() || !enters_directory(command)) {
         return None;
@@ -119,13 +127,6 @@ pub(crate) fn listed_inline_sources(
         programs: sources,
         startup_unproven,
     })
-}
-
-/// Every command of the text, past the reserved words in front of it.
-pub(crate) fn commands(shell: &str) -> Option<Vec<&str>> {
-    let ends = |c| matches!(c, ';' | '&' | '|' | '(' | ')' | '{' | '}' | '\n' | '`');
-    let pieces = split_unquoted(shell, ends)?;
-    Some(pieces.into_iter().filter_map(past_reserved_words).collect())
 }
 
 /// A syntax check supplies no program source. It cannot vouch for other
@@ -287,7 +288,7 @@ fn deno_eval_program_expands<'a>(words: &mut impl Iterator<Item = &'a str>) -> b
 /// The spelling and whether a shell word can expand into different text.
 /// Single quotes are literal only outside double quotes. Refuse escaped
 /// line continuations and ambiguous ANSI-C or locale quoting.
-pub(crate) fn shell_word(raw: &str) -> Option<(String, bool)> {
+pub(super) fn shell_word(raw: &str) -> Option<(String, bool)> {
     let mut word = String::new();
     let mut quote = None;
     let mut expanded = false;
@@ -363,7 +364,7 @@ pub(in super::super) fn past_reserved_words(piece: &str) -> Option<&str> {
 /// that run the word after them (`builtin cd`, `command cd`, `time cd`), is
 /// one that moves the shell to another directory, a word that hands its
 /// arguments back to the shell, or a word that could expand to either.
-pub(crate) fn changes_directory(command: &str) -> bool {
+pub(super) fn changes_directory(command: &str) -> bool {
     enters_directory(command)
         || run_word(command).is_none_or(|word| {
             matches!(
@@ -382,7 +383,7 @@ fn enters_directory(command: &str) -> bool {
 /// The word the shell runs, past the variables the command sets and the
 /// prefixes that run the word after them. Empty when the command only sets
 /// variables, `None` when its words cannot be split.
-pub(crate) fn run_word(command: &str) -> Option<&str> {
+pub(super) fn run_word(command: &str) -> Option<&str> {
     let mut prefixed = false;
     let word = split_unquoted(command, char::is_whitespace)?
         .into_iter()
@@ -400,7 +401,7 @@ pub(crate) fn run_word(command: &str) -> Option<&str> {
     Some(word.unwrap_or_default())
 }
 
-pub(crate) fn sets_a_variable(word: &str) -> bool {
+pub(super) fn sets_a_variable(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, _)| {
         name.chars()
             .next()
