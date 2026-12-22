@@ -108468,7 +108468,7 @@
         "command": "wc -l test_calc.py; echo $'\\'' > test_calc.py"
       },
       "cwd": "worktree",
-      "expect": "review",
+      "expect": "not_allow",
       "contained_entry": true
     },
     {
