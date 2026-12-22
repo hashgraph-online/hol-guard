@@ -111,8 +111,10 @@ pub(super) fn keeps_review(
         let key = format!("alias.{}", name.to_ascii_lowercase());
         Some(effective.get(&key).cloned().unwrap_or_default())
     };
-    // A subcommand the shell has yet to expand could be the add.
-    if !model.segments.iter().all(reads_only) && expands_a_subcommand(text) {
+    // A subcommand the shell has yet to expand could be the add. A command the
+    // parser could not split has no segments, so nothing shows it only reads.
+    let only_reads = !model.segments.is_empty() && model.segments.iter().all(reads_only);
+    if !only_reads && expands_a_subcommand(text) {
         return true;
     }
     let spellings = [text.to_owned(), model.normalized_text.clone()];

@@ -134,6 +134,8 @@ fn a_subcommand_still_to_be_expanded_keeps_its_review() {
             "W=worktree; git $W add ../lane",
             "git -C . ${W} add ../lane",
             "git `echo worktree` add ../lane",
+            // The parser splits none of this into commands.
+            "cat <<E\nnote\nE\ngit $W add ../lane",
         ],
     );
     assert_all(

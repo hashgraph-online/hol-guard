@@ -40607,6 +40607,22 @@
       "sandbox_does_not_protect": true
     },
     {
+      "id": "neg-git-worktree-add-expanded-verb-after-heredoc-post-checkout-hook",
+      "fix_area": "worktree-add",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat <<E\nnote\nE\ngit $W add ${HOME}/project-hooked-heredoc-lane"
+      },
+      "cwd": "home_project_hooked",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
       "id": "git-status-from-named-folder-beside-post-checkout-hook",
       "fix_area": "worktree-add",
       "harnesses": [
