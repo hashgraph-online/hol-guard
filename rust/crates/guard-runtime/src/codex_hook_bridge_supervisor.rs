@@ -3,8 +3,9 @@
 //! it runs the bridge as a child of itself and, when the child gives no usable
 //! answer in time, denies the call. Under Watch it never denies.
 //!
-//! The registered command is unchanged, so Codex's trust hash is unchanged. A
-//! supervisor that is itself killed or missing still lets the call through.
+//! On macOS and Linux the registered command also runs this supervisor under
+//! `codex_hook_fail_closed`, which stops the call when the supervisor is
+//! itself killed or missing. On Windows such a call still goes through.
 //!
 //! The child reads its input by length from a pipe the supervisor then keeps
 //! open. The pipe closing means the supervisor is gone, and the child exits, so
@@ -13,11 +14,12 @@
 use std::io::{self, BufRead, Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::{
     bounded_hook_input, desktop, guard_home, parse_config, request_timeout_seconds, run_bridge,
-    write_stdout, BridgeConfig, Prepared, MAX_HOOK_INPUT_BYTES,
+    BridgeConfig, Prepared, MAX_HOOK_INPUT_BYTES,
 };
 use crate::codex_hook_response::{
     fail_closed_with, is_permission_request, runtime_hook_event_name, unavailable, PRE_TOOL_USE,
@@ -141,7 +143,12 @@ fn run(argv: &[String]) -> i32 {
     };
     let limit = event_limit(&event_name, &config.hook_timeouts);
     let Some(mut command) = own_command() else {
-        return run_bridge(argv, input);
+        return run_within(
+            config,
+            event_name,
+            limit.saturating_sub(started.elapsed()),
+            || run_bridge(argv, input),
+        );
     };
     command
         .arg(super::BRIDGE_COMMAND)
@@ -154,9 +161,53 @@ fn run(argv: &[String]) -> i32 {
             answer.code
         }
         Ok(_) => refuse(&config, &event_name, "codex_hook_child_failed"),
-        Err(Failure::Spawn) => run_bridge(argv, input),
+        Err(Failure::Spawn) => run_within(
+            config,
+            event_name,
+            limit.saturating_sub(started.elapsed()),
+            || run_bridge(argv, input),
+        ),
         Err(Failure::Timeout) => refuse(&config, &event_name, "codex_hook_child_timeout"),
     }
+}
+
+/// Run the bridge in this process when it cannot have its own, and still
+/// answer for it at the limit.
+fn run_within(
+    config: BridgeConfig,
+    event_name: String,
+    limit: Duration,
+    bridge: impl FnOnce() -> i32,
+) -> i32 {
+    const CAUSE: &str = "codex_hook_in_process_timeout";
+    let shared = Arc::new((config, event_name));
+    let timed = Arc::clone(&shared);
+    let timer = std::thread::Builder::new().spawn(move || {
+        std::thread::sleep(limit);
+        // When the bridge answered first, its own exit follows.
+        if answer_refusal(&timed.0, &timed.1) {
+            desktop::write_failure_cause(CAUSE);
+            std::process::exit(0);
+        }
+    });
+    if timer.is_err() {
+        return refuse(&shared.0, &shared.1, CAUSE);
+    }
+    bridge()
+}
+
+/// Print this process's one answer. False when it was already given, so two
+/// threads can never print two.
+pub(super) fn write_stdout(text: &str) -> bool {
+    static ANSWERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if ANSWERED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return false;
+    }
+    let mut stdout = io::stdout().lock();
+    let _ = stdout
+        .write_all(text.as_bytes())
+        .and_then(|()| stdout.flush());
+    true
 }
 
 /// The event name of a hook whose answer can stop a tool call.
@@ -179,10 +230,14 @@ fn own_command() -> Option<Command> {
 }
 
 fn refuse(config: &BridgeConfig, event_name: &str, cause: &str) -> i32 {
-    let answer = unless_watch(config, fail_closed_with(event_name, UNFINISHED_REASON));
-    write_stdout(&answer);
+    answer_refusal(config, event_name);
     desktop::write_failure_cause(cause);
     0
+}
+
+fn answer_refusal(config: &BridgeConfig, event_name: &str) -> bool {
+    let deny = fail_closed_with(event_name, UNFINISHED_REASON);
+    write_stdout(&unless_watch(config, deny))
 }
 
 #[derive(Debug, PartialEq)]
