@@ -18,6 +18,7 @@ pub(super) fn rights(
     identity: Option<(u64, u64)>,
     device: bool,
     evidence: &Evidence,
+    verified: bool,
 ) -> Result<u64> {
     if !path.is_absolute() {
         return Err("Linux access plans require absolute paths.");
@@ -34,7 +35,15 @@ pub(super) fn rights(
             return Err("Unexpected namespace device.");
         }
     }
-    if identity.is_some_and(|v| v != (evidence.device, evidence.inode) || evidence.links != 1) {
+    // Inside the namespace root reads as an unmapped user, so ownership was
+    // checked by discovery. This keeps the mode and place it relied on.
+    if identity.is_some_and(|v| {
+        v != (evidence.device, evidence.inode)
+            // `verified`: discovery matched this file against its `RECORD`.
+            || (evidence.links != 1
+                && !verified
+                && !super::system_links::published(path, evidence.mode))
+    }) {
         return Err("Linux read target changed after discovery.");
     }
     let is_directory = kind == 0o040000;
@@ -45,4 +54,43 @@ pub(super) fn rights(
         access &= 1 | (1 << 1) | (1 << 2) | (1 << 14);
     }
     Ok(access)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(path: &str, mode: u32, identity: (u64, u64), verified: bool) -> Result<u64> {
+        let evidence = Evidence {
+            mode,
+            device: 1,
+            inode: 2,
+            links: 2,
+            major: 0,
+            minor: 0,
+        };
+        rights(
+            Path::new(path),
+            4,
+            Some(false),
+            Some(identity),
+            false,
+            &evidence,
+            verified,
+        )
+    }
+
+    #[test]
+    fn only_a_sealed_system_file_is_read_under_a_second_name() {
+        let library = "/usr/lib/synthetic-arch/libsynthetic.so.1";
+        assert_eq!(read(library, 0o100644, (1, 2), false), Ok(4));
+        assert!(read(library, 0o100664, (1, 2), false).is_err());
+        assert!(read(library, 0o100640, (1, 2), false).is_err());
+        assert!(read(library, 0o100644, (1, 3), false).is_err());
+        assert!(read("/workspace/source", 0o100644, (1, 2), false).is_err());
+        let package = "/workspace/.venv/lib/python3.12/site-packages/sample/core.py";
+        assert!(read(package, 0o100644, (1, 2), false).is_err());
+        assert_eq!(read(package, 0o100644, (1, 2), true), Ok(4));
+        assert!(read(package, 0o100644, (1, 3), true).is_err());
+    }
 }

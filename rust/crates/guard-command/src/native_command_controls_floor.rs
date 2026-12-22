@@ -71,7 +71,7 @@ pub(super) fn evaluation_error_reason(deadline_expired: bool) -> &'static str {
     }
 }
 
-pub(super) fn strengthen(result: &mut PreToolResultV1, action: &str, reason: &str) {
+pub(crate) fn strengthen(result: &mut PreToolResultV1, action: &str, reason: &str) {
     if rank(action) > rank(&result.minimum_action) {
         result.minimum_action = action.to_owned();
         result.policy_action = action.to_owned();
@@ -103,7 +103,7 @@ pub(super) fn strengthen(result: &mut PreToolResultV1, action: &str, reason: &st
 /// wait and run the same command again rather than rewrite it. The timeout
 /// explanation therefore wins a tie at review, and a stronger floor, such as
 /// an administrator disable, is never reached here.
-pub(super) fn explain_timed_out_review(result: &mut PreToolResultV1, timed_out: bool) {
+pub(crate) fn explain_timed_out_review(result: &mut PreToolResultV1, timed_out: bool) {
     if timed_out && result.minimum_action == "review" {
         result.reason_code = "native_command_extension_evaluation_timed_out".to_owned();
         result.reason = TIMED_OUT_REVIEW_REASON.to_owned();
