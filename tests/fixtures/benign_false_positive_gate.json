@@ -106432,6 +106432,43 @@
       "requires_sandbox": true
     },
     {
+      "id": "outside-script-tallying-a-handed-data-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ${PRIVATE_TMP}/data-check/tally.py ${PRIVATE_TMP}/data-check/report.json"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-outside-script-sending-a-handed-data-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ${PRIVATE_TMP}/data-check/upload.py ${PRIVATE_TMP}/data-check/report.json"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "home-skill-python-helper-output-is-trimmed",
       "fix_area": "shell",
       "harnesses": [
