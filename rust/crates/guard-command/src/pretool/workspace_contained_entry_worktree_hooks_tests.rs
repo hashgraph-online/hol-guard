@@ -122,6 +122,28 @@ fn every_spelling_of_an_add_keeps_its_review_beside_a_hook() {
 }
 
 #[test]
+fn a_subcommand_still_to_be_expanded_keeps_its_review() {
+    let fixture = Fixture::new("expanded");
+    assert_all(
+        &fixture,
+        true,
+        &[
+            "git $W add ../lane",
+            "git ${W} add ../lane",
+            "git \"$W\" add ../lane",
+            "W=worktree; git $W add ../lane",
+            "git -C . ${W} add ../lane",
+            "git `echo worktree` add ../lane",
+        ],
+    );
+    assert_all(
+        &fixture,
+        false,
+        &["git -C \"$PWD\" status --short", "echo \"git $W\""],
+    );
+}
+
+#[test]
 fn a_plain_add_with_no_hook_goes_to_the_sandbox() {
     let fixture = Fixture::new("quiet");
     assert_all(

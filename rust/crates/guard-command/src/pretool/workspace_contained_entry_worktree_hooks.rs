@@ -111,6 +111,10 @@ pub(super) fn keeps_review(
         let key = format!("alias.{}", name.to_ascii_lowercase());
         Some(effective.get(&key).cloned().unwrap_or_default())
     };
+    // A subcommand the shell has yet to expand could be the add.
+    if !model.segments.iter().all(reads_only) && expands_a_subcommand(text) {
+        return true;
+    }
     let spellings = [text.to_owned(), model.normalized_text.clone()];
     let mentions = spellings
         .iter()
@@ -182,6 +186,33 @@ fn reaches_add(words: &[String], alias: &dyn Fn(&str) -> Option<Vec<String>>, de
             reaches_add(&expansion, alias, depth - 1)
         })
     })
+}
+
+/// Whether the word Git takes as its subcommand is written with an expansion.
+/// Read from the issued text: the parsed words may have lost the `$`.
+fn expands_a_subcommand(text: &str) -> bool {
+    let mut words = text
+        .split(|c: char| c.is_whitespace() || ";&|()\"'".contains(c))
+        .filter(|word| !word.is_empty());
+    while let Some(word) = words.next() {
+        if word.rsplit('/').next() != Some("git") {
+            continue;
+        }
+        while let Some(next) = words.next() {
+            if matches!(
+                next,
+                "-C" | "-c" | "--git-dir" | "--work-tree" | "--config-env"
+            ) {
+                words.next();
+            } else if !next.starts_with('-') {
+                if next.contains(['$', '`']) {
+                    return true;
+                }
+                break;
+            }
+        }
+    }
+    false
 }
 
 /// The program named bare, with no assignment, wrapper or changed search path.
