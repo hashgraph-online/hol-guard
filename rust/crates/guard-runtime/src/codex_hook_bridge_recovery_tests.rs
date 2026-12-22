@@ -36,10 +36,17 @@ fn allowed(route: &Route) -> bool {
             .is_none()
 }
 
+/// `config` for a home whose install this thread sees.
+fn installed(home: &GuardHome) -> BridgeConfig {
+    let mut bridge = config(home);
+    bridge.start_command = recovery::fake_install(&home.scratch("install"), "exit 1");
+    bridge
+}
+
 fn down_home(label: &str) -> (GuardHome, BridgeConfig) {
     let home = GuardHome::new(label);
     let mut bridge = config(&home);
-    bridge.start_command = shell("exit 1");
+    bridge.start_command = recovery::fake_install(&home.scratch("install"), "exit 1");
     (home, bridge)
 }
 
@@ -264,7 +271,7 @@ fn a_daemon_that_cannot_finish_a_review_does_not_stop_its_own_repair() {
             vec![Exchange::Hook(200, answer.clone())],
         );
         let (route, _) = route_hook(
-            &config(&home),
+            &installed(&home),
             &pre_tool("hol-guard doctor"),
             Instant::now(),
         );
@@ -321,7 +328,7 @@ fn a_hook_that_cannot_reach_the_daemon_answers_inside_its_deadline() {
     let home = GuardHome::new("codex-recovery-bounded");
     let mut bridge = config(&home);
     // A start that would outlive the hook by far.
-    bridge.start_command = shell("sleep 30");
+    bridge.start_command = recovery::fake_install(&home.scratch("install"), "exec sleep 30");
     bridge.hook_timeouts = timeouts(&[("PreToolUse", 6)]);
     let started = Instant::now();
     let (route, _) = route_hook(&bridge, &pre_tool("rm -rf ~/projects"), started);
@@ -338,5 +345,55 @@ fn a_hook_that_cannot_reach_the_daemon_answers_inside_its_deadline() {
         "{:?}",
         started.elapsed()
     );
+    assert!(allowed(&route), "{route:?}");
+}
+
+#[test]
+fn a_down_daemon_trusts_no_workspace_path_or_link() {
+    let (home, bridge) = down_home("codex-recovery-workspace");
+    let workspace = home.scratch("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let workspace = workspace.display().to_string();
+    let inspect = format!("\"{workspace}/bin/cat\" README.md");
+    for (tool, input) in [
+        ("Bash", json!({"command": "cat README.md"})),
+        ("Bash", json!({"command": inspect})),
+        ("Read", json!({"file_path": "link/ordinary.txt"})),
+    ] {
+        for event in ["PreToolUse", "PermissionRequest"] {
+            let payload = json!({"hook_event_name": event, "tool_name": tool,
+                                 "tool_input": input, "cwd": workspace});
+            let (route, _) = route_hook(&bridge, &payload.to_string(), Instant::now());
+            let Route::Respond(text) = route else {
+                panic!("{event} {tool} {input}: {route:?}");
+            };
+            let output: Value = serde_json::from_str(&text).unwrap();
+            let output = &output["hookSpecificOutput"];
+            let decision = if event == "PermissionRequest" {
+                &output["decision"]["behavior"]
+            } else {
+                &output["permissionDecision"]
+            };
+            assert_eq!(decision, "deny", "{event} {tool} {input}: {text}");
+            assert!(!text.contains(&workspace), "{text}");
+        }
+    }
+}
+
+#[test]
+fn a_down_daemon_refuses_a_planted_program_and_names_the_installed_one() {
+    let (home, bridge) = down_home("codex-recovery-planted");
+    let project = home.scratch("project");
+    std::fs::create_dir_all(project.join("bin")).unwrap();
+    std::fs::write(project.join("bin/hol-guard"), "#!/bin/sh\n").unwrap();
+    let launcher = home.scratch("install").join("bin/hol-guard");
+    for command in ["hol-guard doctor", "PATH=bin hol-guard doctor"] {
+        let payload = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                             "tool_input": {"command": command}, "cwd": project});
+        let (route, _) = route_hook(&bridge, &payload.to_string(), Instant::now());
+        assert!(denied(&route), "{command}: {route:?}");
+    }
+    let spelled = format!("{} doctor", launcher.display());
+    let (route, _) = route_hook(&bridge, &pre_tool(&spelled), Instant::now());
     assert!(allowed(&route), "{route:?}");
 }
