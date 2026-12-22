@@ -379,6 +379,13 @@ fn a_scheme_the_shell_fills_in_is_refused() {
         "read A <<< hol-guard-desktop; B=$A://x; open \"$B\"".to_owned(),
         "sh -c 'open \"$1://x\"' _ hol-guard-desktop".to_owned(),
         "read A <<< hol-guard-desktop; echo x | xargs open \"$A://x\"".to_owned(),
+        "printf -v A %s: hol-guard-desktop; open \"$A//x\"".to_owned(),
+        "printf -v A %s-desktop:// hol-guard; open \"$A//x\"".to_owned(),
+        "B=\"$(echo hol-guard-desktop)://x\"; open \"$B\"".to_owned(),
+        "echo \"$(echo hol-guard-desktop)://x\" | xargs open".to_owned(),
+        "open `echo hol-guard-desktop`://x".to_owned(),
+        "sh -c \"open $(echo hol-guard-desktop)://x\"".to_owned(),
+        "eval \"open $(echo hol-guard-desktop)://x\"".to_owned(),
     ] {
         assert!(super::opens_guard_surface(&command), "{command}");
     }
@@ -391,6 +398,10 @@ fn a_variable_that_is_not_a_scheme_stays_quiet_beside_the_desktop_name() {
         "cd hol-guard-desktop; open \"${OUT:-dist}/report.html\"",
         "cd hol-guard-desktop; open \"$(ls -t dist | head -1)\"",
         "cd hol-guard-desktop; open \"https://e.test/$PAGE\"",
+        "cd hol-guard-desktop; open \"$DIR//index.html\"",
+        "cd hol-guard-desktop; open \"${OUT:-dist}//index.html\"; echo https://e.test",
+        "cd hol-guard-desktop; open ./index.html; echo \"$(printf https)://docs.example.test\"",
+        "cd hol-guard-desktop; open ./index.html; echo \"`printf https`://docs.example.test\"",
         "cd hol-guard-desktop; curl -s \"$PROTO://e.test/x\"",
         "for S in http https; do open \"$S://e.test\"; done",
     ] {

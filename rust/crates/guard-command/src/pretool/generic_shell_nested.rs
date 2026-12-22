@@ -246,6 +246,12 @@ pub(super) fn launches_opener(words: &[String]) -> bool {
         && names.any(|name| OPENERS.contains(&name.as_str()) && !FETCHERS.contains(&name.as_str()))
 }
 
+/// Whether `words`, which open a link, are given text they do not spell out: by a launcher, a
+/// variable or a substitution. `open ./index.html` opens only what it says.
+pub(super) fn takes_text(words: &[String]) -> bool {
+    launches_opener(words) || words.iter().any(|word| word.contains('$'))
+}
+
 /// Shell words that stand before a program without being one.
 const KEYWORDS: &[&str] = &[
     "!", "{", "if", "then", "elif", "else", "while", "until", "do", "coproc",

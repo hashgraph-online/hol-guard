@@ -22,7 +22,7 @@ mod heredoc;
 mod nested;
 
 use assignments::{scheme_from_shell, with_assignments_expanded, TooLarge};
-use nested::{launches_opener, runs_interpreter, with_nested};
+use nested::{launches_opener, runs_interpreter, takes_text, with_nested};
 
 /// The scheme HOL Guard Desktop registers for its request links.
 pub(crate) const DESKTOP_LINK_SCHEME: &str = "hol-guard-desktop";
@@ -116,6 +116,8 @@ struct Named {
     scheme: bool,
     /// The words of the scheme, wherever they stand (`A=hol-guard; A+=-desktop`).
     words: bool,
+    /// A colon a variable could hold, beyond those of web addresses and `${A:-b}`.
+    colon: bool,
     /// Any of the surfaces.
     surface: bool,
 }
@@ -127,6 +129,10 @@ impl Named {
         Self {
             scheme,
             words: plain.contains("hol-guard") && plain.contains("desktop"),
+            colon: ["https://", "http://", ":-"]
+                .iter()
+                .fold(plain.clone(), |text, known| text.replace(known, ""))
+                .contains(':'),
             surface: scheme || names_surface(text, homes),
         }
     }
@@ -161,7 +167,8 @@ fn opens_with(named: Named, commands: &[Vec<String>], homes: &[PathBuf]) -> bool
             // check cannot follow, so naming its words is enough.
             || (named.words
                 && opens_a_link(words)
-                && (rest_of_a_link || words.iter().any(|word| scheme_from_shell(word))))
+                && ((rest_of_a_link && takes_text(words))
+                    || words.iter().any(|word| scheme_from_shell(word, named.colon))))
             || opener(words).is_some_and(|program| {
                 // A fetcher's request to the approval center is the approval-forgery case the
                 // other checks already decide; this check covers what a fetcher could only open.
@@ -271,7 +278,8 @@ fn segments(command: &str) -> Vec<Vec<String>> {
 
 /// Splits `command` into simple commands and words: at newlines and
 /// operators outside quotes and at a substitution inside double quotes, then at blanks outside
-/// quotes, with the quotes removed. An unclosed quote runs to the end.
+/// quotes, with the quotes removed. A `$` stays in the word a substitution was part of. An
+/// unclosed quote runs to the end.
 fn quote_aware_segments(command: &str) -> Vec<Vec<String>> {
     let mut segments = Vec::new();
     let mut words = Vec::new();
@@ -279,6 +287,7 @@ fn quote_aware_segments(command: &str) -> Vec<Vec<String>> {
     let mut quote: Option<char> = None;
     // The quotes to return to when a substitution opened inside one ends.
     let mut resume: Vec<char> = Vec::new();
+    let mut in_backticks = false;
     let mut chars = command.chars();
     while let Some(c) = chars.next() {
         match (quote, c) {
@@ -291,10 +300,11 @@ fn quote_aware_segments(command: &str) -> Vec<Vec<String>> {
             {
                 if c == '$' {
                     chars.next();
+                } else {
+                    in_backticks = true;
                 }
-                if !word.is_empty() {
-                    words.push(std::mem::take(&mut word));
-                }
+                word.push('$');
+                words.push(std::mem::take(&mut word));
                 segments.push(std::mem::take(&mut words));
                 resume.push('"');
                 quote = None;
@@ -309,6 +319,12 @@ fn quote_aware_segments(command: &str) -> Vec<Vec<String>> {
                 }
             }
             (None, c) if c.is_whitespace() || "\n;|&()`".contains(c) => {
+                if c == '`' {
+                    in_backticks = !in_backticks;
+                    if in_backticks {
+                        word.push('$');
+                    }
+                }
                 if !word.is_empty() {
                     words.push(std::mem::take(&mut word));
                 }

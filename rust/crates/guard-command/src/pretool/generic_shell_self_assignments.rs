@@ -275,8 +275,11 @@ impl<'a> Expansion<'a> {
 
 /// Whether the scheme of the address in `word` comes from a variable or a substitution, as in
 /// `$A://x`, `${A:-b}:x` or `$A$(printf :)//x`. A path under one, such as `$HOME/x`, does not.
-pub(super) fn scheme_from_shell(word: &str) -> bool {
+/// `$A//x` is an address only when `A` holds a colon, so `colon` tells whether the command has
+/// one to give it.
+pub(super) fn scheme_from_shell(word: &str, colon: bool) -> bool {
     let mut filled = false;
+    let mut substituted = false;
     let mut depth = 0_usize;
     let mut quoted = false;
     let mut chars = word.chars().peekable();
@@ -285,10 +288,12 @@ pub(super) fn scheme_from_shell(word: &str) -> bool {
             '`' => {
                 quoted = !quoted;
                 filled = true;
+                substituted = true;
             }
             _ if quoted => {}
             '$' => {
                 filled = true;
+                substituted |= depth == 0 && chars.peek() == Some(&'(');
                 if chars.next_if(|c| matches!(c, '{' | '(')).is_some() {
                     depth += 1;
                 }
@@ -297,7 +302,7 @@ pub(super) fn scheme_from_shell(word: &str) -> bool {
             '}' | ')' if depth > 0 => depth -= 1,
             _ if depth > 0 => {}
             ':' => return filled,
-            '/' => return filled && chars.peek() == Some(&'/'),
+            '/' => return filled && (substituted || colon) && chars.peek() == Some(&'/'),
             _ => {}
         }
     }
