@@ -8674,6 +8674,10 @@
    {
     "sha256": "65f66d533211a3f986acec9550abc00bace71af65df665f2024511fa4a13649b",
     "reason": "fixture staging for new cases in broker_cases and contained_entry_cases, and scripted-lane helper changes, moved pinned function bodies; no verdict logic changed"
+   },
+   {
+    "sha256": "c512f7abb5df7af3545a669e30d200113f822e34254c36cba21f4e85e95d0a06",
+    "reason": "Bash lifecycle journal evidence imports the unchanged local authority verifier from the source-only fixture after retiring the installed transport; verification and verdict semantics are unchanged."
    }
   ]
  }

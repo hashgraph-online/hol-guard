@@ -1500,6 +1500,14 @@ jobs:
         run: >-
           "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_advisory_reads.py"
           "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
+      - name: Verify installed local authority transport retirement
+        working-directory: ${{ runner.temp }}
+        env:
+          HOL_GUARD_NATIVE: auto
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+        run: >-
+          "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_local_authority_retirement.py"
+          "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
       - run: cd dashboard && bun install --frozen-lockfile
       - name: Check installed Codebases report
         working-directory: ${{ runner.temp }}
