@@ -6,7 +6,9 @@ use super::linux_box::git_directories;
 #[cfg(target_os = "macos")]
 use super::linux_box::WITHHELD_HOOKS;
 use super::*;
+#[cfg(unix)]
 use crate::restricted_command::RestrictedPytestError;
+#[cfg(unix)]
 use crate::restricted_pytest::PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE;
 
 /// What a macOS box does about one repository's gating hooks.
@@ -20,6 +22,7 @@ pub(crate) enum SharedHooks {
 }
 
 /// The error for a box that would skip a gating hook.
+#[cfg(unix)]
 pub(crate) fn unservable_hooks() -> RestrictedPytestError {
     RestrictedPytestError::new(
         PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,

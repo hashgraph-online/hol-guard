@@ -1,7 +1,7 @@
 //! The Node half of the proven-read screen: the same rule, for the forms
 //! Node binds and reaches its file functions by.
 
-use super::{braced, mark, name, Token};
+use super::{arguments, braced, mark, name, Token};
 
 const NODE_MODULES: &[&str] = &["assert", "crypto", "fs", "os", "path", "url", "util"];
 const NODE_FS: &[&str] = &[
@@ -107,6 +107,8 @@ const NODE_REFUSED: &[&str] = &[
     "module",
     "this",
     "__proto__",
+    // The second of a module's own arguments is `require`.
+    "arguments",
     "prototype",
     "Proxy",
 ];
@@ -254,6 +256,38 @@ fn node_bindings(tokens: &[Token]) -> Option<(Vec<&str>, Vec<&str>)> {
     Some((modules, functions))
 }
 
+/// Whether the `readFileSync` at `tokens[at]` cannot be given a `flag`, which
+/// may empty the file first: it is called with a literal encoding or none, or
+/// is only named where `require('fs')` is taken apart.
+fn plain_read(tokens: &[Token], at: usize) -> bool {
+    if mark(tokens.get(at + 1), '(') {
+        let Some(given) = arguments(tokens, at + 1) else {
+            return false;
+        };
+        return !given.iter().any(|one| mark(one.first(), '.'))
+            && match given.as_slice() {
+                [] | [_] => true,
+                [_, how] => match how {
+                    [Token::Text(_)] => true,
+                    [Token::Mark('{'), Token::Name(key), Token::Mark(':'), Token::Text(_), Token::Mark('}')] => {
+                        key == "encoding"
+                    }
+                    _ => false,
+                },
+                _ => false,
+            };
+    }
+    let Some(end) = tokens[at..]
+        .iter()
+        .position(|token| !matches!(token, Token::Name(_) | Token::Mark(',')))
+    else {
+        return false;
+    };
+    mark(tokens.get(at + end), '}')
+        && mark(tokens.get(at + end + 1), '=')
+        && name(tokens.get(at + end + 2)) == Some("require")
+}
+
 pub(super) fn reads(tokens: &[Token]) -> bool {
     let Some((modules, functions)) = node_bindings(tokens) else {
         return false;
@@ -262,6 +296,9 @@ pub(super) fn reads(tokens: &[Token]) -> bool {
         let previous = at.checked_sub(1).and_then(|before| tokens.get(before));
         let owner = at.checked_sub(2).and_then(|index| name(tokens.get(index)));
         let next = tokens.get(at + 1);
+        if name(Some(token)) == Some("readFileSync") && !plain_read(tokens, at) {
+            return false;
+        }
         match token {
             Token::Mark('(') => !(mark(previous, ')') || mark(previous, ']')),
             // A member named by anything but a plain number is not judged.

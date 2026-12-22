@@ -189,3 +189,48 @@ fn a_neighbour_with_a_standard_module_name_stands_in_for_it() {
     assert!(super::shadowed(&script, text));
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+#[test]
+fn a_node_read_that_could_empty_its_file_is_refused() {
+    for script in [
+        "const fs = require('fs');\nfs.readFileSync('kept', { flag: 'w+' });\n",
+        "const fs = require('fs');\nfs.readFileSync('kept', JSON.parse('{\"flag\":\"w+\"}'));\n",
+        "require('fs').readFileSync(...['kept', how]);\n",
+        "const { readFileSync } = require('fs');\nreadFileSync('kept', how);\n",
+        "const { readFileSync } = require('fs');\n['kept', how].reduce(readFileSync);\n",
+        "const { readFileSync } = require('fs');\nconst read = readFileSync;\n",
+        "const list = [arguments[1]];\n",
+    ] {
+        assert!(!reads_only(Language::Node, script), "{script}");
+    }
+    for script in [
+        "const fs = require('fs');\nconsole.log(fs.readFileSync('a', { encoding: 'utf8' }));\n",
+        "const fs = require('fs');\nconsole.log(JSON.parse(fs.readFileSync(process.argv[2])));\n",
+        "const { existsSync, readFileSync } = require('fs');\nconsole.log(readFileSync('a', 'utf8'));\n",
+        "const { readFileSync, existsSync } = require('fs');\nconsole.log(existsSync('a'));\n",
+    ] {
+        assert!(reads_only(Language::Node, script), "{script}");
+    }
+}
+
+#[test]
+fn a_python_path_moved_or_copied_like_text_is_refused() {
+    for script in [
+        "from pathlib import Path\nPath.replace(Path('a'), 'b')\n",
+        "import pathlib\npathlib.Path.replace('a', 'b')\n",
+        "from pathlib import Path\nkind = Path\nkind.replace('a', 'b')\n",
+        "from pathlib import Path\nkinds = {name: Path}\nkinds.get(0).replace('a', 'b')\n",
+        "from pathlib import Path\nPath('a').replace(*['b'], *[])\n",
+        "from pathlib import Path\nPath('a').copy('b')\n",
+        "from pathlib import Path\nkeep = Path('a').copy\nmap(keep, rows)\n",
+    ] {
+        assert!(!reads_only(Language::Python, script), "{script}");
+    }
+    for script in [
+        "from pathlib import Path\nprint(Path('a').read_text().replace('x', 'y'))\n",
+        "from pathlib import Path\ndef show(at: Path) -> Path:\n    print(at.name.replace('x', 'y'))\nshow(Path('a'))\n",
+        "rows = [1]\nprint(rows.copy())\n",
+    ] {
+        assert!(reads_only(Language::Python, script), "{script}");
+    }
+}
