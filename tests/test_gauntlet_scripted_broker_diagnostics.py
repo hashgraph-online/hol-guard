@@ -24,11 +24,11 @@ UNRELATED = "synthetic-private-sample https://example.invalid/item /tmp/private-
     ("sample", "stage"),
     [
         (OUTPUTS[API_READ_CASE], "expected_answer"),
-        ("notice\r\nanswered 200\r\n", "expected_answer"),
+        ("notice\r\nthe API host answered\r\n", "expected_answer"),
         ("answered 204\n", "other_answer"),
         ("refused 403\n", "http_refusal"),
-        ("answered 200\nrefused 403\n", "ambiguous"),
-        (f"not a status: answered 200 {UNRELATED}\n", "unexpected"),
+        ("the API host answered\nrefused 403\n", "ambiguous"),
+        (f"not a status: the API host answered {UNRELATED}\n", "unexpected"),
         ("\t\n", "empty"),
         ("x" * 16_385, "oversized"),
         ({"text": UNRELATED}, "unobserved"),
@@ -77,7 +77,7 @@ def test_route_counts_only_as_observed_and_unambiguous_tool_result() -> None:
     case = {
         "scripted": [{"broker_output_stage": "expected_answer"}],
         "transcript": {
-            "calls": [{"tool": "bash", "result": "refused 503"}, {"tool": "bash", "result": "answered 200"}]
+            "calls": [{"tool": "bash", "result": "refused 503"}, {"tool": "bash", "result": "the API host answered"}]
         },
     }
     actual = case_evidence(case, driver="scripted", route_check=False)
