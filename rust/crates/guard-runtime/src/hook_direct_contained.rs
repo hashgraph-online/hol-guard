@@ -262,7 +262,7 @@ fn native_shape(
                 .iter()
                 .chain([&SHORT_DIRECTORY_FLAG])
                 .any(|flag| movers.contains(flag))
-                || package_directory(&movers, workspace, home)
+                || package_directory(command, workspace, home)
         }
 }
 

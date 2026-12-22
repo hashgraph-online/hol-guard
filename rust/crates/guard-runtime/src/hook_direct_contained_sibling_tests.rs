@@ -183,6 +183,7 @@ fn no_admitted_form_reaches_a_launcher_that_refuses_it() {
         format!("git -C {scratch} status"),
         format!("grep -C 3 needle notes && make -C {scratch}"),
         format!("env -C {scratch} grep -C 1 needle notes"),
+        "npm --prefix sub test && grep -C 3 needle notes".to_owned(),
     ] {
         let input = json!({ "command": command }).as_object().unwrap().clone();
         assert!(!native_shape(&denial, &input, workspace, home), "{command}");
