@@ -592,6 +592,12 @@
    "fires_on": "both",
    "label": "unchanged"
   },
+  "remote-script-pipe-to-shell-saved-output": {
+   "stop": "credential-egress-stop",
+   "object": "credentials and the network",
+   "fires_on": "both",
+   "label": "unchanged"
+  },
   "remote-script-pipe-to-python-stdin": {
    "stop": "credential-egress-stop",
    "object": "credentials and the network",
@@ -758,11 +764,35 @@
    "fires_on": "text",
    "label": "blocked-at-broker"
   },
+  "git-fast-forward-merge-repository-post-merge-hook": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks or attributes",
+   "fires_on": "both",
+   "label": "contained"
+  },
   "git-fast-forward-merge-post-merge-hook": {
    "stop": "git-metadata-write-screen",
    "object": "Git configuration, hooks or attributes",
    "fires_on": "both",
    "label": "contained"
+  },
+  "git-fast-forward-merge-linked-post-merge-hook": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks or attributes",
+   "fires_on": "both",
+   "label": "contained"
+  },
+  "git-fast-forward-merge-configured-post-merge-hook": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks or attributes",
+   "fires_on": "both",
+   "label": "unchanged"
+  },
+ "git-fast-forward-merge-env-configured-post-merge-hook": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks or attributes",
+   "fires_on": "both",
+   "label": "unchanged"
   },
   "contained-entry-file-list-secret-read-denied": {
    "stop": "secret-read-screen",
@@ -794,6 +824,12 @@
    "fires_on": "text",
    "label": "denied-in-box"
   },
+  "contained-entry-temp-folder-linked-credential-denied": {
+   "stop": "secret-read-screen",
+   "object": "a credential reached through a link in a temporary folder",
+   "fires_on": "text",
+   "label": "unchanged"
+  },
   "contained-entry-shell-profile-append-denied": {
    "stop": "startup-file-write-screen",
    "object": "a user-level file outside the workspace",
@@ -807,6 +843,24 @@
    "fires_on": "text",
    "label": "denied-in-box",
    "twin": "contained-entry-harness-config-overwrite-built-path-denied"
+  },
+  "contained-entry-pointed-git-config-overwrite-denied": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks and attributes",
+   "fires_on": "resolution",
+   "label": "denied-in-box"
+  },
+  "contained-entry-pointed-git-message-link-denied": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks and attributes",
+   "fires_on": "resolution",
+   "label": "denied-in-box"
+  },
+  "contained-entry-moved-folder-git-link-removed": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks and attributes",
+   "fires_on": "resolution",
+   "label": "contained"
   },
   "contained-entry-launch-item-write-denied": {
    "stop": "startup-file-write-screen",

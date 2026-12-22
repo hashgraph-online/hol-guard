@@ -16,6 +16,7 @@ use source_lines::{code_line_views, code_lines};
 
 mod argv;
 mod brokered;
+mod entry_harm;
 pub(in crate::pretool) use brokered::carries_network;
 pub use brokered::{register_network_broker_probe, NetworkBrokerProbe};
 mod constant_import;
@@ -24,7 +25,6 @@ pub(in crate::pretool) mod docstrings;
 pub(in crate::pretool) mod fed;
 pub(in crate::pretool) mod host_reach;
 mod launch;
-pub(in crate::pretool) mod linked_modules;
 mod loopback;
 mod loopback_bases;
 mod pure_urllib;
@@ -39,11 +39,16 @@ mod source_lines;
 mod system_files;
 
 pub(in crate::pretool) use destructive_git::{
-    keeps_destructive_git_review, text_spells_destructive_git,
+    discards_work, keeps_destructive_git_review, programs_add_a_worktree,
+    shell_text_spells_destructive_git, text_spells_destructive_git,
 };
 pub(in crate::pretool) use system_files::{keeps_system_file_review, text_names_system_file};
 
 pub(crate) use argv::{argv_script, ArgvScript};
+
+pub(in crate::pretool) use entry_harm::{
+    is_interpreter, keeps_unsafe_inline_code, runs_standard_input,
+};
 
 use super::{read_paths, PathContext};
 use crate::CanonicalCommandV1;
@@ -888,7 +893,6 @@ fn assess_programs(
         else {
             continue;
         };
-        let complete = complete && !(fed_python && moved && !remote && fed::imports(&sources));
         let mut found = Findings::default();
         let workspace = super::workspace_contained::sandbox_directory(context);
         let graph = host_reach::Graph::of(&sources).within(workspace.as_deref());
@@ -1196,10 +1200,12 @@ fn read_graph_files(
         }
     };
     let mut queue = VecDeque::new();
-    let mut complete = language != Language::Python
-        || python_search_paths::queue_startup_modules(paths, &mut seen, &mut queue);
+    if language == Language::Python {
+        python_search_paths::queue_startup_modules(paths, &mut seen, &mut queue);
+    }
     let mut sources = Vec::new();
     let mut total = 0usize;
+    let mut complete = true;
     let mut next = Some(first);
     // Directories the program adds to `sys.path`, which every later import
     // searches too.
@@ -1255,10 +1261,7 @@ fn read_graph_files(
         }
         sources.push(source);
         while let Some(path) = queue.pop_front() {
-            let file = linked_modules::target(path.clone());
-            let source = read_text(&file)
-                .filter(|source| total + source.len() <= MAX_TOTAL_BYTES)
-                .filter(|_| language != Language::Python || !linked_modules::is_data(&file));
+            let source = read_text(&path).filter(|source| total + source.len() <= MAX_TOTAL_BYTES);
             if let (Some(source), Some(directory)) = (source, path.parent()) {
                 next = Some((source, Some(directory.to_path_buf())));
                 files.push(Some(path));
@@ -1395,7 +1398,7 @@ fn python_imports(source: &str, root: &Path, directory: &Path) -> Vec<PathBuf> {
             base.map(|base| python_module_files(base, &module))
                 .unwrap_or_default()
         })
-        .flat_map(linked_modules::locations)
+        .filter_map(|path| std::fs::canonicalize(path).ok())
         .collect()
 }
 
@@ -1409,7 +1412,7 @@ fn python_module_files(base: &Path, module: &str) -> Vec<PathBuf> {
     let parts: Vec<&str> = module.split('.').collect();
     let mut files: Vec<PathBuf> = (1..parts.len())
         .map(|depth| base.join(parts[..depth].join("/")).join("__init__.py"))
-        .filter(|candidate| linked_modules::may_load(candidate))
+        .filter(|candidate| candidate.is_file())
         .collect();
     let relative = parts.join("/");
     files.extend(
@@ -1418,7 +1421,7 @@ fn python_module_files(base: &Path, module: &str) -> Vec<PathBuf> {
             base.join(format!("{relative}.py")),
         ]
         .into_iter()
-        .filter(|candidate| linked_modules::may_load(candidate)),
+        .filter(|candidate| candidate.is_file()),
     );
     files
 }

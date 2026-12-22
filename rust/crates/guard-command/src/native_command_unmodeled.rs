@@ -70,6 +70,9 @@ mod heredoc_lead;
 mod home;
 #[path = "native_command_unmodeled_inner.rs"]
 mod inner;
+#[path = "native_command_unmodeled_job.rs"]
+mod job;
+pub(crate) use job::refused_in_foreground;
 #[path = "native_command_unmodeled_kubernetes.rs"]
 mod kubernetes;
 #[path = "native_command_link_makers.rs"]
@@ -122,6 +125,7 @@ pub(crate) use prefix::{
     behind_launcher_prefix, launcher_body, prefix_reads_a_program_file, Handover,
 };
 use quoted_angles::plain_after_heredocs;
+pub(crate) use redirections::without_output_redirections;
 use redirections::without_redirections;
 pub(crate) use shapes::python_is_builtin_only;
 use shapes::{data_heredocs, without_lookups, without_plain_awk};

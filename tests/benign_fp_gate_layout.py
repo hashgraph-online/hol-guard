@@ -37,6 +37,7 @@ never exercises:
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 from dataclasses import dataclass
@@ -49,8 +50,25 @@ from tests.benign_fp_gate_feature_app import feature_app_path
 from tests.benign_fp_gate_home_tree import untracked_filter_app_path, uv_venv_checkout_path
 from tests.benign_fp_gate_hooked_clone import hooked_cwds
 from tests.benign_fp_gate_linked_sources import linked_sources_path
+from tests.benign_fp_gate_linked_venv import linked_venv_path, unlisted_venv_path
 from tests.benign_fp_gate_service_names import service_checkout_paths, service_tokens
 from tests.benign_fp_gate_stale_lockfile import stale_lockfile_app_path
+
+
+def account_home() -> Path:
+    """The home the password database names, or the process home without one."""
+    try:
+        import pwd
+    except ImportError:
+        return Path.home()
+    return Path(os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir))
+
+
+def _below_account_home(path: Path) -> str:
+    """``path`` relative to the home the password database names."""
+    if os.name == "nt":
+        return str(path)
+    return os.path.relpath(path, account_home())
 
 
 @dataclass(frozen=True)
@@ -81,6 +99,7 @@ class BenignFixture:
         if sys.platform == "darwin":
             shutil.rmtree(self.worktree.parent, ignore_errors=True)
         shutil.rmtree(self.postgres_run, ignore_errors=True)
+        shutil.rmtree(f"{self.private_tmp}-named", ignore_errors=True)
         shutil.rmtree(self.contained_requests, ignore_errors=True)
         shutil.rmtree(self.tmp_worktree.parent, ignore_errors=True)
         shutil.rmtree(self.user_tmp_worktree.parent, ignore_errors=True)
@@ -130,6 +149,9 @@ class BenignFixture:
     def tokens(self) -> dict[str, str]:
         return {
             "${HOME}": str(self.home),
+            # The fixture home as ``~/`` reaches it: below the account home on
+            # macOS, the only host that runs the sandbox rows that use it.
+            "${ACCOUNT_RELATIVE}": _below_account_home(self.home),
             "${PARENT}": str(self.parent),
             "${WORKTREE}": str(self.worktree),
             "${NESTED}": str(self.nested),
@@ -179,6 +201,7 @@ class BenignFixture:
             "edge_clone": self.home / "edge-clone",
             "ci_checkout": self.home / "ci-checkout",
             "home_project": self.home / "project",
+            "home_project_hooked": self.home / "project-hooked",
             "home_sibling": self.home / "other-project",
             # A folder that only holds checkouts: no project marker of its own.
             "code_folder": self.home / "Code",
@@ -209,6 +232,8 @@ class BenignFixture:
             "credential_named_sources": self.home / "Code" / "scanner-kit",
             # A checkout whose code sits in folders named for a vault feature.
             "program_folders": self.home / "Code" / "vault-tools",
+            # A checkout that commits a program under Guard's own command name.
+            "guard_named_program": self.home / "Code" / "release-desk",
             # A checkout that commits its notes and fuzz build in hidden folders of its own.
             "hidden_folders": self.home / "Code" / "parser-kit",
             # A checkout that commits gzip test data named for lexer tokens.
@@ -230,6 +255,9 @@ class BenignFixture:
             "linked_worktree": self.linked_worktree,
             "linked_sources": linked_sources_path(self.home),
             "uv_venv_app": uv_venv_checkout_path(self.home),  # `.venv/bin/python` links into uv's tree
+            # `.venv` package files hard linked from a store, all listed or not.
+            "linked_venv": linked_venv_path(self.home),
+            "linked_venv_unlisted": unlisted_venv_path(self.home),
             "untracked_filter_app": untracked_filter_app_path(self.home),
         }[name]
 
