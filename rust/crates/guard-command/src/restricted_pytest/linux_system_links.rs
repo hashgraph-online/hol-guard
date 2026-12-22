@@ -1,0 +1,135 @@
+//! The system's own links inside the Linux pytest box.
+//!
+//! The box mounts resolved paths, so a name that is a link is missing there:
+//! `/usr/bin/python3`, or `/lib64`, where a program's loader is looked up.
+//! Nothing starts without them. A link adds no file to the box: it is made
+//! only when it ends at something already mounted.
+
+use super::*;
+use std::path::Component;
+
+/// As many links as the kernel follows for one name.
+const MAX_LINKS: usize = 40;
+
+/// The system folders every program reads. On many systems `/lib` and `/lib64`
+/// are links; `/bin` is made when a granted program is named through it.
+pub(super) const ROOTS: &[&str] = &[
+    "/lib",
+    "/lib64",
+    "/usr/lib",
+    "/usr/lib64",
+    "/usr/share",
+    "/usr/local/lib",
+];
+
+pub(super) const FILES: &[&str] = &[
+    "/etc/hosts",
+    "/etc/ld.so.cache",
+    "/etc/nsswitch.conf",
+    "/etc/protocols",
+    "/etc/resolv.conf",
+    "/etc/services",
+];
+
+/// The `--symlink` arguments for every link that `names` lead through.
+/// `mounts` are the resolved read-only mounts, and `own` the folders the run
+/// may write, whose links are there already.
+pub(super) fn arguments(names: &[PathBuf], mounts: &[PathBuf], own: &[&Path]) -> Vec<String> {
+    arguments_with(names, mounts, own, &|link| system_owned(link))
+}
+
+fn arguments_with(
+    names: &[PathBuf],
+    mounts: &[PathBuf],
+    own: &[&Path],
+    trusted: &dyn Fn(&Path) -> bool,
+) -> Vec<String> {
+    let mut made: Vec<(PathBuf, String)> = Vec::new();
+    for name in names {
+        for link in chain(name, mounts, own, trusted).unwrap_or_default() {
+            if !made.contains(&link) {
+                made.push(link);
+            }
+        }
+    }
+    made.into_iter()
+        .flat_map(|(link, text)| {
+            [
+                "--symlink".to_owned(),
+                text,
+                link.to_string_lossy().into_owned(),
+            ]
+        })
+        .collect()
+}
+
+/// Every link on the way from `name` to a mounted path that the box lacks, or
+/// `None` when one of them may not be made or the way ends elsewhere.
+fn chain(
+    name: &Path,
+    mounts: &[PathBuf],
+    own: &[&Path],
+    trusted: &dyn Fn(&Path) -> bool,
+) -> Option<Vec<(PathBuf, String)>> {
+    let mounted = |path: &Path| mounts.iter().any(|mount| path_is_within(path, mount));
+    let mut links = Vec::new();
+    let mut followed = 0;
+    let mut here = PathBuf::from("/");
+    let mut rest = parts(name)?;
+    while let Some(part) = rest.pop() {
+        if part == ".." {
+            here.pop();
+            continue;
+        }
+        let next = here.join(&part);
+        if !next.symlink_metadata().ok()?.is_symlink() {
+            here = next;
+            continue;
+        }
+        followed += 1;
+        if followed > MAX_LINKS {
+            return None;
+        }
+        let target = std::fs::read_link(&next).ok()?;
+        if !mounted(&next) && !own.iter().any(|folder| path_is_within(&next, folder)) {
+            if !trusted(&next) {
+                return None;
+            }
+            links.push((next, target.to_str()?.to_owned()));
+        }
+        if target.is_absolute() {
+            here = PathBuf::from("/");
+        }
+        rest.extend(parts(&target)?);
+    }
+    (mounted(&here) && name.canonicalize().is_ok_and(|end| end == here)).then_some(links)
+}
+
+/// The names in `path`, last one first.
+fn parts(path: &Path) -> Option<Vec<String>> {
+    path.components()
+        .rev()
+        .filter(|part| !matches!(part, Component::RootDir | Component::CurDir))
+        .map(|part| part.as_os_str().to_str().map(str::to_owned))
+        .collect()
+}
+
+/// Whether only root can change this link: root owns it and every folder above
+/// it, and nobody else may write those folders. The box has its own `/proc`
+/// and `/dev`.
+fn system_owned(link: &Path) -> bool {
+    !link.starts_with("/proc")
+        && !link.starts_with("/dev")
+        && link
+            .symlink_metadata()
+            .is_ok_and(|metadata| metadata.uid() == 0)
+        && link.ancestors().skip(1).all(|folder| {
+            folder
+                .symlink_metadata()
+                .is_ok_and(|metadata| metadata.uid() == 0 && metadata.mode() & 0o022 == 0)
+        })
+}
+
+#[cfg(test)]
+#[path = "linux_system_links_tests.rs"]
+mod tests;
