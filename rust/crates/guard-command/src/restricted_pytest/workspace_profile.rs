@@ -686,13 +686,14 @@ pub(super) fn compose_with(
             filter(&aliases.closed, "literal")
         ));
     }
-    if !aliases.unwritable.is_empty() {
+    let unwritable = [&aliases.unwritable[..], &aliases.indexes].concat();
+    if !unwritable.is_empty() {
         lines.push(format!(
             "(deny file-write* {})",
-            filter(&aliases.unwritable, "literal")
+            filter(&unwritable, "literal")
         ));
     }
-    let withheld_names = [&aliases.closed[..], &aliases.unwritable].concat();
+    let withheld_names = [&aliases.closed[..], &unwritable].concat();
     if !withheld_names.is_empty() {
         let pinned = links::alias_ancestors(&link_roots, &withheld_names);
         if !pinned.is_empty() {
