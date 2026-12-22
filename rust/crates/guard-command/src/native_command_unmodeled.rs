@@ -76,6 +76,8 @@ mod link_makers;
 mod literal_redirects;
 #[path = "native_command_unmodeled_operands.rs"]
 mod operands;
+#[path = "native_command_unmodeled_parameter_input.rs"]
+mod parameter_input;
 #[path = "native_command_unmodeled_pieces.rs"]
 mod pieces;
 #[path = "native_command_unmodeled_quoted_angles.rs"]
@@ -887,6 +889,12 @@ fn reviewable_structure(
 ) -> bool {
     if command.path_overridden || command.confidence != "uncertain" {
         return false;
+    }
+    // A file read from a name the text binds starts nothing (`parameter_input`).
+    if let Some(text) = parameter_input::without_bound_parameter_input(&command.normalized_text) {
+        let mut read = command.clone();
+        read.normalized_text = text;
+        return reviewable_structure(&read, context);
     }
     // The parser's scan stops at the first construct it cannot model, so which
     // reason a command carries depends on where that construct sits in the
@@ -2076,6 +2084,9 @@ mod quoted_angle_tests;
 #[path = "native_command_unmodeled_substitution_tests.rs"]
 mod substitution_tests;
 
+#[cfg(test)]
+#[path = "native_command_unmodeled_parameter_input_tests.rs"]
+mod parameter_input_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_substitution_loop_tests.rs"]
 mod substitution_loop_tests;

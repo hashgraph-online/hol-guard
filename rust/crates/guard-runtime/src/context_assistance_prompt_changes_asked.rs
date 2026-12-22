@@ -19,6 +19,8 @@ pub(super) fn about_changes(prompt: &str) -> bool {
             && !denied(&words, at)
     }) || (words.windows(2)).any(|pair| pair == ["this", "session"])
         || last_push(&words)
+        || batch(prompt, &words)
+        || (super::reworded::came_in(&words) && about_others(prompt))
 }
 
 /// Whether `prompt` is about someone else's change or a failure.
@@ -28,6 +30,13 @@ pub(super) fn about_others(prompt: &str) -> bool {
     (words.iter()).any(|word| {
         OTHERS.contains(word) || word.starts_with("fail") || word.starts_with("regress")
     }) || last_push(&words)
+        || super::reworded::about(&words)
+        || batch(prompt, &words)
+}
+
+/// Whether `prompt` says several commits are in: "after two merges".
+fn batch(prompt: &str, words: &[&str]) -> bool {
+    super::reworded::arrived(words) && super::newest::several(prompt)
 }
 
 /// Words that lead into a last-push phrase, so a "not" before them still
@@ -49,13 +58,13 @@ fn last_push(words: &[&str]) -> bool {
 
 /// Whether a word just before `at` says there is none to look at: "no code
 /// changes", "don't change anything".
-fn denied(words: &[&str], at: usize) -> bool {
+pub(super) fn denied(words: &[&str], at: usize) -> bool {
     words[at.saturating_sub(2)..at]
         .iter()
         .any(|word| NOT.contains(word))
 }
 
-fn words(lower: &str) -> Vec<&str> {
+pub(super) fn words(lower: &str) -> Vec<&str> {
     (lower.split(|c: char| !c.is_alphanumeric()))
         .filter(|word| !word.is_empty())
         .collect()
