@@ -10,7 +10,12 @@ use super::binding::word_starts;
 /// The end of the body of the unquoted `for` whose variable starts at
 /// `start`, when that loop walks numbers and nothing else. `None` when the
 /// name is no such variable or no `done` closes the loop.
-pub(super) fn number_loop_body(chars: &[char], start: usize, end: usize) -> Option<usize> {
+pub(super) fn number_loop_body(
+    chars: &[char],
+    arithmetic: &[(usize, usize)],
+    start: usize,
+    end: usize,
+) -> Option<usize> {
     let mut before = start;
     while before > 0 && matches!(chars[before - 1], ' ' | '\t') {
         before -= 1;
@@ -19,7 +24,7 @@ pub(super) fn number_loop_body(chars: &[char], start: usize, end: usize) -> Opti
     if before == start
         || chars[keyword..before] != ['f', 'o', 'r']
         || !in_command_position(chars, keyword)
-        || quoted_at(chars, keyword)
+        || !read_as_command(chars, keyword)
     {
         return None;
     }
@@ -31,7 +36,7 @@ pub(super) fn number_loop_body(chars: &[char], start: usize, end: usize) -> Opti
         return None;
     }
     let list_end = chars.len() - list[close..].chars().count();
-    body_end(chars, list_end)
+    body_end(chars, arithmetic, list_end)
 }
 
 fn walks_numbers(words: &str) -> bool {
@@ -64,23 +69,24 @@ fn digits(word: &str) -> bool {
 /// only where a command starts, and any unquoted word `done` closes one unless
 /// [`printed`] says a plain `echo` prints it, so a misread ends the body early
 /// and keeps the refusal. A comment, a here-document, an array or a `case` can
-/// hold a loose keyword, so a body with one of them is not read.
-fn body_end(chars: &[char], from: usize) -> Option<usize> {
+/// hold a loose keyword, so a body with one of them is not read, and neither is
+/// one whose quotes [`Quotes`] is unsure of. Arithmetic opens no loop.
+fn body_end(chars: &[char], arithmetic: &[(usize, usize)], from: usize) -> Option<usize> {
     let mut depth = 1usize;
     let mut quotes = Quotes::default();
     for at in from..chars.len() {
-        if quotes.step(chars[at]) {
+        let quoted = quotes.step(chars, at);
+        if quotes.unsure {
+            return None;
+        }
+        if quoted {
             continue;
         }
-        let next = chars.get(at + 1).copied();
-        if matches!((chars[at], next), ('<', Some('<')) | ('=', Some('('))) {
+        if holds_loose_words(chars, at) {
             return None;
         }
         if !word_starts(chars, at) {
             continue;
-        }
-        if chars[at] == '#' {
-            return None;
         }
         let word: String = chars[at..]
             .iter()
@@ -94,7 +100,15 @@ fn body_end(chars: &[char], from: usize) -> Option<usize> {
                 }
             }
             "case" => return None,
-            "for" | "while" | "until" | "select" if in_command_position(chars, at) => {
+            // `for_=0` and `for=0` are assignments, and `$((1 | for ))`
+            // reads a name.
+            "for" | "while" | "until" | "select"
+                if matches!(chars.get(at + word.len()), Some(' ' | '\t' | '\n'))
+                    && !arithmetic
+                        .iter()
+                        .any(|&(open, close)| (open..=close).contains(&at))
+                    && in_command_position(chars, at) =>
+            {
                 // `[[ a || for ]]` compares the word.
                 if in_test(chars, at) {
                     return None;
@@ -105,6 +119,31 @@ fn body_end(chars: &[char], from: usize) -> Option<usize> {
         }
     }
     None
+}
+
+/// Whether what starts at the unquoted `at` holds words that are not commands:
+/// a comment, a here-document, an array or a `+(a|b)` pattern.
+fn holds_loose_words(chars: &[char], at: usize) -> bool {
+    let next = chars.get(at + 1);
+    match chars[at] {
+        '#' => word_starts(chars, at),
+        '<' => next == Some(&'<'),
+        '=' | '?' | '*' | '+' | '@' | '!' => next == Some(&'('),
+        _ => false,
+    }
+}
+
+/// Whether the text before `at` leaves it outside every quote, comment,
+/// here-document and array, so a keyword there is one the shell reads.
+fn read_as_command(chars: &[char], at: usize) -> bool {
+    let mut quotes = Quotes::default();
+    for index in 0..at {
+        let quoted = quotes.step(chars, index);
+        if quotes.unsure || (!quoted && holds_loose_words(chars, index)) {
+            return false;
+        }
+    }
+    !quotes.open()
 }
 
 /// Whether the word at `at` is an operand of a plain `echo` or `printf`, as in
@@ -252,39 +291,80 @@ fn statement_writes_unnamed(raw: &str, strict: bool) -> bool {
     })
 }
 
-fn quoted_at(chars: &[char], at: usize) -> bool {
-    let mut quotes = Quotes::default();
-    for &character in &chars[..at] {
-        quotes.step(character);
-    }
-    quotes.open()
+/// What a quoted stretch is inside of.
+#[derive(Clone, Copy)]
+enum Frame {
+    /// `"…"`.
+    Double,
+    /// `$(…)` inside double quotes, or a `(…)` inside that.
+    Substitution,
+    /// `${…}`.
+    Parameter,
 }
 
+/// Which characters are quoted. A `$(…)` inside double quotes has quotes of its
+/// own, so `"$(a "b")"` is one word. `unsure` is set at a form whose end this
+/// does not read, and stays set.
 #[derive(Default)]
 struct Quotes {
+    frames: Vec<Frame>,
     single: bool,
-    double: bool,
     escaped: bool,
+    /// The character before was a `$` that opens an expansion.
+    dollar: bool,
+    unsure: bool,
 }
 
 impl Quotes {
     fn open(&self) -> bool {
-        self.single || self.double || self.escaped
+        self.single || self.escaped || !self.frames.is_empty()
     }
 
-    /// Reads one character and says whether it was quoted or a quote itself.
-    fn step(&mut self, character: char) -> bool {
+    /// Reads the character at `at` and says whether it was quoted, part of a
+    /// `${…}` or a quote itself.
+    fn step(&mut self, chars: &[char], at: usize) -> bool {
+        let dollar = std::mem::take(&mut self.dollar);
+        let was_open = self.open();
+        let character = chars[at];
         if self.escaped {
             self.escaped = false;
             return true;
         }
-        match character {
-            '\'' if !self.double => self.single = !self.single,
-            _ if self.single => {}
-            '\\' => self.escaped = true,
-            '"' => self.double = !self.double,
-            _ => return self.double,
+        if self.single {
+            self.single = character != '\'';
+            return true;
         }
-        true
+        let frame = self.frames.last().copied();
+        match (character, frame) {
+            ('\\', _) => self.escaped = true,
+            ('$', _) => self.dollar = !dollar,
+            ('{', _) if dollar => self.frames.push(Frame::Parameter),
+            ('(', Some(_)) if dollar => self.frames.push(Frame::Substitution),
+            ('(', Some(Frame::Substitution)) => self.frames.push(Frame::Substitution),
+            (')', Some(Frame::Substitution))
+            | ('}', Some(Frame::Parameter))
+            | ('"', Some(Frame::Double)) => {
+                self.frames.pop();
+            }
+            // Backquotes unescape their text first, `$[…]` has quotes of its
+            // own, and a `${…}` reads quotes by where it stands.
+            ('`', _) | ('\'' | '"', Some(Frame::Parameter)) => self.unsure = true,
+            ('[', Some(_)) if dollar => self.unsure = true,
+            ('"', _) => self.frames.push(Frame::Double),
+            // `$'…'` holds escaped quotes.
+            ('\'', None | Some(Frame::Substitution)) if dollar => self.unsure = true,
+            ('\'', None | Some(Frame::Substitution)) => self.single = true,
+            // A comment, a here-document or a `case` pattern can hold a
+            // bracket or a quote that closes nothing.
+            ('#', Some(Frame::Substitution)) if !dollar => self.unsure = true,
+            ('<', Some(Frame::Substitution)) if chars.get(at + 1) == Some(&'<') => {
+                self.unsure = true;
+            }
+            ('e', Some(Frame::Substitution)) if chars[..at].ends_with(&['c', 'a', 's']) => {
+                self.unsure = true;
+            }
+            _ => {}
+        }
+        was_open || self.open()
     }
 }
