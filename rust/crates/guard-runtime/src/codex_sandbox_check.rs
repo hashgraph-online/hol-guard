@@ -131,7 +131,7 @@ fn shared_tmp_denied(
 }
 
 /// The home directory from both the account database and `$HOME`, resolved.
-fn home_paths() -> Vec<std::path::PathBuf> {
+pub(crate) fn home_paths() -> Vec<std::path::PathBuf> {
     let named = [
         seatbelt::account_home(),
         std::env::var_os("HOME").map(Into::into),
