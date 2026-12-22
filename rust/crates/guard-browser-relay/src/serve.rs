@@ -2,7 +2,7 @@
 //! discovery documents and relays one driver connection at a time.
 
 use std::io;
-use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -15,6 +15,7 @@ use crate::handshake::{
     check_upgrade_response, client_request, new_client_key, parse_request, upgrade_response,
     HandshakeError, Request,
 };
+use crate::hang_up::hang_up;
 use crate::http;
 use crate::page_gate::{Gated, PageGate};
 use crate::peer;
@@ -351,7 +352,7 @@ fn run_gated(pump: Pump, gate: PageGate, decider: &DeciderFactory) -> io::Result
                 gate.run(decider().as_mut());
             })?;
         let ran = pump.run(&mut Gated(decider()));
-        let _ = gate_socket.shutdown(Shutdown::Both);
+        hang_up(&gate_socket);
         let _ = watching.join();
         ran
     })
@@ -363,7 +364,7 @@ struct CutOnEnd([TcpStream; 2]);
 impl Drop for CutOnEnd {
     fn drop(&mut self) {
         for socket in &self.0 {
-            let _ = socket.shutdown(Shutdown::Both);
+            hang_up(socket);
         }
     }
 }

@@ -1,10 +1,12 @@
 //! Closes a driver's connection once the user stops its browser session (BPN-T070).
 
 use std::io;
-use std::net::{Shutdown, TcpStream};
+use std::net::TcpStream;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::Duration;
+
+use crate::hang_up::hang_up;
 
 /// Whether the user stopped the session. It is asked on the watch's own thread.
 pub type StopCheck = dyn Fn() -> bool + Send + Sync;
@@ -28,7 +30,7 @@ impl StopWatch {
                 while ended.recv_timeout(EVERY) == Err(RecvTimeoutError::Timeout) {
                     if stopped() {
                         for socket in &sockets {
-                            let _ = socket.shutdown(Shutdown::Both);
+                            hang_up(socket);
                         }
                         return;
                     }

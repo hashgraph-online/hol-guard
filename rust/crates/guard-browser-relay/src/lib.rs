@@ -16,6 +16,7 @@ pub mod downloads;
 pub mod file_kind;
 pub mod frame;
 pub mod handshake;
+mod hang_up;
 mod http;
 pub mod message;
 pub mod page_gate;
