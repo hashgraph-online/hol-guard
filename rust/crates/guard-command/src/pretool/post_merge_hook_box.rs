@@ -89,6 +89,10 @@ pub(crate) fn box_config(path: &Path) -> Result<Option<Vec<u8>>, ()> {
 /// A section header with no closing bracket. Git refuses such a file and every
 /// command in that repository with it, so no hook of it runs at all.
 pub(super) fn git_rejects(text: &str) -> bool {
+    crate::pretool::config_memo::parsed("git_rejects", text, holds_an_open_header)
+}
+
+fn holds_an_open_header(text: &str) -> bool {
     let mut continued = false;
     text.lines().any(|line| {
         let header = !continued && line.trim_start().starts_with('[') && !line.contains(']');

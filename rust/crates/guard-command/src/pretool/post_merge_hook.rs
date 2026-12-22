@@ -88,14 +88,14 @@ fn hooks_folder(root: &Path) -> Option<HooksFolder> {
 fn hooks_folder_in(root: &Path, git: PathBuf, configs: Vec<String>) -> Option<HooksFolder> {
     let mut configured = None;
     for text in configs {
-        for (section, key, value) in entries(&text)? {
+        for (section, key, value) in entries(&text)?.iter() {
             // An include can name the hooks folder; a `hook.` section can
             // name a hook command without any file.
             if (section.starts_with("include") && key == "path") || section.starts_with("hook") {
                 return None;
             }
             if section == "core" && key == "hookspath" {
-                configured = Some(value);
+                configured = Some(value.clone());
             }
         }
     }

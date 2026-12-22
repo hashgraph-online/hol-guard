@@ -8,6 +8,33 @@
 //! review when either reading does. A second reading can only add a review.
 
 use crate::shell_structure::{extract_heredocs, ShellHeredoc};
+use crate::CanonicalCommandV1;
+
+/// Whether `judge` keeps the review of `text` once its `$'…'` and `$"…"` words
+/// are spelled plainly. Quoting that cannot be spelled is left to the harm
+/// rule, which keeps every such command.
+pub(in crate::pretool::workspace_contained::entry) fn another_reading(
+    text: &str,
+    judge: impl Fn(&CanonicalCommandV1, &str) -> bool,
+) -> bool {
+    respelled(text)
+        .is_some_and(|plain| super::parsed(&plain).is_none_or(|model| judge(&model, &plain)))
+}
+
+/// `text` spelled plainly, when it holds a `$'…'` or `$"…"` word.
+pub(in crate::pretool::workspace_contained::entry) fn respelled(text: &str) -> Option<String> {
+    if !text.contains("$'") && !text.contains("$\"") {
+        return None;
+    }
+    // A quote mark in a body would be paired with one outside it.
+    let masked = without_heredoc_bodies(text);
+    let quotes = |text: &str| text.matches(['\'', '"', '\\']).count();
+    plainly(if quotes(&masked) == quotes(text) {
+        text
+    } else {
+        &masked
+    })
+}
 
 /// The texts to judge for `text`: itself, then its plain spelling when that
 /// differs. `None` when it holds such quoting and cannot be spelled plainly.

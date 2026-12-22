@@ -99,7 +99,7 @@ pub(crate) fn with_memo<T>(evaluate: impl FnOnce() -> T) -> T {
         MEMO.with(|memo| memo.replace(Some(Vec::new()))),
         QUERIES.with(|queries| queries.replace(Some(Vec::new()))),
     );
-    evaluate()
+    super::config_memo::scoped(evaluate)
 }
 
 /// Whether a proof earlier in this evaluation already settled `key` as safe.

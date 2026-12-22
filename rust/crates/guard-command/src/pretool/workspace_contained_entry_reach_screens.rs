@@ -1,6 +1,7 @@
 //! The entry screens, run again for each folder a command reaches and each
 //! command it launches.
 
+use super::harm::quotes::{another_reading, respelled};
 use super::{brace_edit, made_links, protected, Call};
 use crate::pretool::PathContext;
 use crate::CanonicalCommandV1;
@@ -46,6 +47,21 @@ pub(super) fn text_keeps_review(
     if JUDGING_LAUNCHED.get() {
         return false;
     }
+    let as_written = |model: &CanonicalCommandV1, text: &str| {
+        written_text_keeps_review(model, text, workspace, home)
+    };
+    as_written(model, text)
+        || another_reading(text, |model, text| {
+            as_written(model, text) || super::unread_text_keeps_review(model, text, workspace, home)
+        })
+}
+
+fn written_text_keeps_review(
+    model: &CanonicalCommandV1,
+    text: &str,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> bool {
     let Some(reach) = reach::follow(model, workspace, home) else {
         return !judged_by_its_parts(model, text);
     };
@@ -62,6 +78,10 @@ pub(super) fn text_keeps_review(
         .iter()
         .any(|folder| judged(model, text, folder))
         || reach.launched.iter().any(|launched| {
+            // Its folders were followed by the quoting it does not have.
+            if respelled(&launched.text).is_some() {
+                return true;
+            }
             parsed(&launched.text).is_none_or(|inner| {
                 let judging = Judging::enter();
                 let keeps = super::text_keeps_review(&inner, Some(&launched.text), workspace, home);
@@ -73,6 +93,23 @@ pub(super) fn text_keeps_review(
 
 /// The screens that also read the decision and the session's facts.
 pub(super) fn keeps_review(
+    result: &PreToolResultV1,
+    call: &Call<'_>,
+    model: &CanonicalCommandV1,
+    workspace: &Path,
+) -> bool {
+    let text = call.command_text.unwrap_or(&model.normalized_text);
+    written_keeps_review(result, call, model, workspace)
+        || another_reading(text, |model, text| {
+            let call = Call {
+                command_text: Some(text),
+                ..*call
+            };
+            written_keeps_review(result, &call, model, workspace)
+        })
+}
+
+fn written_keeps_review(
     result: &PreToolResultV1,
     call: &Call<'_>,
     model: &CanonicalCommandV1,
