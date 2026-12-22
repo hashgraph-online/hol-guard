@@ -326,8 +326,15 @@ impl Quotes {
         let dollar = std::mem::take(&mut self.dollar);
         let was_open = self.open();
         let character = chars[at];
+        let inside = matches!(self.frames.last(), Some(Frame::Substitution));
         if self.escaped {
             self.escaped = false;
+            // Bash joins the lines first, so `ca\` and `se` make one word.
+            self.unsure |= inside
+                && character == '\n'
+                && at >= 2
+                && !ends_word(chars.get(at - 2))
+                && !ends_word(chars.get(at + 1));
             return true;
         }
         if self.single {
@@ -356,15 +363,33 @@ impl Quotes {
             ('\'', None | Some(Frame::Substitution)) => self.single = true,
             // A comment, a here-document or a `case` pattern can hold a
             // bracket or a quote that closes nothing.
-            ('#', Some(Frame::Substitution)) if !dollar => self.unsure = true,
+            ('#', Some(Frame::Substitution)) if ends_word(chars[..at].last()) => {
+                self.unsure = true;
+            }
             ('<', Some(Frame::Substitution)) if chars.get(at + 1) == Some(&'<') => {
                 self.unsure = true;
             }
-            ('e', Some(Frame::Substitution)) if chars[..at].ends_with(&['c', 'a', 's']) => {
-                self.unsure = true;
-            }
+            ('e', Some(Frame::Substitution)) if case_ends(chars, at) => self.unsure = true,
             _ => {}
         }
         was_open || self.open()
     }
+}
+
+/// Whether a word cannot run through this character. The ends of the text count.
+fn ends_word(character: Option<&char>) -> bool {
+    character.is_none_or(|character| {
+        character.is_whitespace()
+            || matches!(character, ';' | '&' | '|' | '(' | ')' | '<' | '>' | '`')
+    })
+}
+
+/// Whether the `e` at `at` ends a word `case`, and not `showcase` or
+/// `case-study`. Any other character after it leaves the question open.
+fn case_ends(chars: &[char], at: usize) -> bool {
+    chars[..at].ends_with(&['c', 'a', 's'])
+        && ends_word(chars[..at - 3].last())
+        && !chars.get(at + 1).is_some_and(|next| {
+            next.is_ascii_alphanumeric() || matches!(next, '-' | '_' | '.' | '/' | ':' | '=')
+        })
 }

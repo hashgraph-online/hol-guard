@@ -97,6 +97,9 @@ fn a_counter_stepped_inside_a_loop_reaches_review() {
         "n=0; for f in a b; do read -r x < a.txt; n=$((n+1)); done; echo $n",
         "for i in 1 2; do for j in 3 4; do echo a; done; echo $((i)); done",
         "for i in 1 2; do s=$(gh pr view \"$i\"); echo \"$(printf \"%s\" \"$s\")\"; echo $((i)); done",
+        "for i in 1 2; do s=$(gh pr view \"$i\"); echo \"$(printf showcase)\"; echo $((i)); done",
+        "for i in 1 2; do s=$(gh pr view \"$i\"); echo \"$(printf case-study)\"; echo $((i)); done",
+        "for i in 1 2; do s=$(gh pr view \"$i\"); echo \"$(printf tag#id)\"; echo $((i)); done",
         "x=$(cat id); for i in 1 2; do printf '%s\\n' \"$i\"; echo $((i*2)); done",
     ]);
 }
@@ -134,6 +137,12 @@ fn a_counter_over_unread_text_keeps_its_block() {
         // Quotes inside a quoted substitution are their own.
         "if false; then for i in 1; do : \"$(true \"; for \")\"; done; fi; echo $((i)); true done",
         "if false; then for i in 1; do : $'\\'; for '; done; fi; echo $((i)); true done",
+        // Inside one, a `case` pattern or a comment can hold a closing bracket.
+        "if false; then for i in 1; do : \"$(case a in b) ;; esac; for )\"; done; fi; echo $((i)); true done",
+        "if false; then for i in 1; do : \"$(ca\\\nse a in b) ;; esac; for )\"; done; fi; echo $((i)); true done",
+        "if false; then for i in 1; do : \"$(true;case a in b) ;; esac; for )\"; done; fi; echo $((i)); true done",
+        "if false; then for i in 1; do : \"$(true # )\n for )\"; done; fi; echo $((i)); true done",
+        "if false; then for i in 1; do : \"$(true;# )\n for )\"; done; fi; echo $((i)); true done",
         "if false; then for i in 1; do : \"${x:-\"; for \"}\"; done; fi; echo $((i)); true done",
         // A later binding does not cover the read inside the loop.
         "for i in 1 2; do eval \"$(cat x)\"; echo $((i)); done; i=0",
