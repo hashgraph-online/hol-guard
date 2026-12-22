@@ -278,6 +278,7 @@ SINK_CAUSE = re.compile(rb"^[a-z0-9_]{1,80}: [^\n]{0,160}\(([a-z][a-z0-9_]{1,60}
 SINK_SENTENCE = re.compile(rb"^[a-z0-9_]{1,80}: ([A-Za-z][A-Za-z ,.'-]{1,119})$", re.MULTILINE)
 # The sink's own line naming which refusal site raised a shared reason code.
 SINK_SITE = re.compile(rb"^Cause: ([a-z][a-z0-9_:]{1,100})$", re.MULTILINE)
+BOUNDARY_REFUSED = b"HOL Guard could not enforce the validated Linux execution boundary. Execution was not started."
 BOUNDARY_STEP = re.compile(rb"^Boundary check failed: ([^\n]{1,160})$", re.MULTILINE)
 
 
@@ -311,7 +312,10 @@ def sink_reason(route: str, status: int, output: bytes) -> str | None:
         return f"{reason}: {sentence.group(1).decode('ascii')}" if sentence else reason
     # The Linux launch helper's own fixed sentence naming the step that was refused.
     step = BOUNDARY_STEP.search(output)
-    return "launch: " + step.group(1).decode("ascii", "replace") if step else None
+    if step:
+        return "launch: " + step.group(1).decode("ascii", "replace")
+    # A step too long to keep still names the failure.
+    return "linux_box_boundary_unavailable" if BOUNDARY_REFUSED in output.splitlines() else None
 
 
 def _append_record(path: str | None, row: dict[str, Any]) -> None:

@@ -3,12 +3,11 @@
 //! standard input.
 
 use super::{
-    code_lines, constant_import, python_imports, python_network, python_search_paths, Language,
-    CREDENTIAL_STORE, NODE_NETWORK, PYTHON_IMPORT,
+    code_lines, constant_import, python_network, Language, CREDENTIAL_STORE, NODE_NETWORK,
+    PYTHON_IMPORT,
 };
 use regex::Regex;
-use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::LazyLock;
 
 /// Whether `source` needs neither the network nor a credential store, the
@@ -31,52 +30,6 @@ pub(super) fn imports(sources: &[String]) -> bool {
         let code = code_lines(Language::Python, source);
         PYTHON_IMPORT.is_match(&code) || constant_import::names(&code).next().is_some()
     })
-}
-
-/// Whether the Python text in `command` imports a module that `root` has and
-/// a run in `folder` does not find there. Such a program gets that module from
-/// a place neither folder shows, such as an installed copy. The shell text
-/// around the program is read too, which can only find more imports.
-///
-/// The run finds a module below `folder` or, when `launch` is that one program
-/// alone, below a folder its own `PYTHONPATH` names. In a chain the setting
-/// belongs to one link and not to the others, so it adds nothing there.
-pub(in crate::pretool) fn imports_only_from(
-    command: &str,
-    launch: &str,
-    root: &Path,
-    folder: &Path,
-) -> bool {
-    let mut places = vec![folder.to_path_buf()];
-    if python_alone(launch, Some(folder)) {
-        places.extend(python_search_paths::search_paths(launch.trim(), folder).directories);
-    }
-    [command, &code_lines(Language::Python, command)]
-        .into_iter()
-        .any(|text| {
-            let found: BTreeSet<PathBuf> = places
-                .iter()
-                .flat_map(|place| {
-                    python_imports(text, place, place)
-                        .into_iter()
-                        .filter_map(|file| module_below(&file, place))
-                })
-                .collect();
-            python_imports(text, root, root)
-                .iter()
-                .any(|file| module_below(file, root).is_none_or(|module| !found.contains(&module)))
-        })
-}
-
-/// The module `file` holds as a path below `place`: `pkg/sub` for both
-/// `pkg/sub.py` and `pkg/sub/__init__.py`. Nothing for a file elsewhere.
-fn module_below(file: &Path, place: &Path) -> Option<PathBuf> {
-    let name = file.strip_prefix(place).ok()?;
-    if name.ends_with("__init__.py") {
-        name.parent().map(Path::to_path_buf)
-    } else {
-        Some(name.with_extension(""))
-    }
 }
 
 /// Whether the projected command is only the Python interpreter, or that
@@ -106,12 +59,7 @@ pub(in crate::pretool) fn python_alone(
 /// Whether a program the POSIX shell text `command` launches names a network
 /// client or a credential store, counting the local modules it imports, or is
 /// Python fed on standard input that reaches past the workspace
-/// (`host_reach`), itself or by what a local module it imports does. What such
-/// a module's text only says (`re.compile`, a mention of `builtins`) is left
-/// out: `python -c` with the same program already runs in the same sandbox,
-/// so holding the fed spelling alone bought no protection. The program's own
-/// text beside such a module is held to the computed name alone, as that
-/// spelling's is. The sandbox withholds
+/// (`host_reach`), itself or through a local module. The sandbox withholds
 /// the first two and does not take the third away, so a program that does
 /// any of them keeps the review of the text as sent. Only a client the
 /// program names counts (`names_network`), as for inline source
@@ -122,7 +70,7 @@ pub(in crate::pretool) fn text_needs_withheld(
     context: crate::pretool::PathContext<'_>,
 ) -> bool {
     assessed(command, context, |found| {
-        found.names_network || found.credential_store || found.host_reach_kept
+        found.names_network || found.credential_store || found.host_reach
     })
 }
 
@@ -136,21 +84,21 @@ pub(in crate::pretool) fn text_needs_withheld_past_loopback(
     assessed(command, context, |found| {
         (found.names_network && found.loopback.is_none())
             || found.credential_store
-            || found.host_reach_kept
+            || found.host_reach
     })
 }
 
 /// Whether `command` is Python fed on standard input whose only reach past
 /// the workspace is code loaded under a computed name, or what the text of a
-/// local module it imports says (code run from a string, a string that is
-/// only a symbol, such as `"~"`), with every local module read. The program's
-/// own text is held to the computed name alone.
+/// local module it imports says (code run from a string, a string that names
+/// a path), with every local module read. The program's own text is held to
+/// the computed name alone.
 pub(in crate::pretool) fn text_reaches_host_only_by_computed_import_or_library_text(
     command: &str,
     context: crate::pretool::PathContext<'_>,
 ) -> bool {
     assessed(command, context, |found| {
-        found.host_reach && !found.host_reach_beyond_library_symbols
+        found.host_reach && !found.host_reach_beyond_library_text
     })
 }
 
@@ -260,38 +208,3 @@ const UNSCREENED_INTERPRETERS: &[&str] = &[
     "jshell",
     "groovy",
 ];
-
-impl super::Findings {
-    /// Adds what one screened source does past the workspace: the program's
-    /// `own` text in full, or a local module it imports.
-    pub(super) fn add_host_reach(&mut self, own: bool, screened: &super::screen_cache::Screened) {
-        let (beyond, past_symbols) = if own {
-            let beyond = screened.host_reach_beyond_dynamic_code;
-            (beyond, beyond)
-        } else {
-            (
-                screened.host_reach_beyond_library_text,
-                screened.host_reach_beyond_library_symbols,
-            )
-        };
-        self.host_reach |= screened.host_reach;
-        self.host_reach_beyond_dynamic_code |= screened.host_reach_beyond_dynamic_code;
-        self.host_reach_beyond_library_symbols |= past_symbols;
-        if own {
-            self.own_reach_beyond_dynamic_code = beyond;
-        }
-        // `beyond` alone is stricter in places (`re.compile` in any text), so
-        // it only narrows what `host_reach` found, never adds to it.
-        self.host_reach_kept |=
-            screened.host_reach && (own || beyond || self.own_reach_beyond_dynamic_code);
-    }
-
-    /// Counts a local module nobody read as one that reaches the host.
-    pub(super) fn mark_unread(&mut self) {
-        self.host_reach = true;
-        self.host_reach_beyond_dynamic_code = true;
-        self.host_reach_beyond_library_symbols = true;
-        self.host_reach_kept = true;
-        self.own_reach_beyond_dynamic_code = true;
-    }
-}

@@ -22,10 +22,27 @@ fn run_on(home: &std::path::Path, items: &[&str], sandbox: bool) -> (i32, String
     (code, String::from_utf8(out).unwrap())
 }
 
+/// What `status` lists once `on` was turned on and `off` turned off: those
+/// choices over what is on by default on this platform.
+fn listed(on: &[&str], off: &[&str]) -> serde_json::Value {
+    contained_entry::HARNESSES
+        .iter()
+        .copied()
+        .filter(|harness| {
+            on.contains(harness)
+                || (contained_entry::on_by_default(harness) && !off.contains(harness))
+        })
+        .collect()
+}
+
+/// What `status` lists when no one has chosen.
+fn defaults() -> serde_json::Value {
+    listed(&[], &[])
+}
+
 #[test]
 fn turning_entry_on_and_off_edits_only_the_named_harnesses() {
     let home = tempfile::tempdir().unwrap();
-    assert!(!contained_entry::enabled(Some(home.path()), "codex"));
     let (code, _) = run_in(
         home.path(),
         &["entry", "on", "--harness", "codex", "--harness", "omp"],
@@ -38,7 +55,7 @@ fn turning_entry_on_and_off_edits_only_the_named_harnesses() {
     let (code, out) = run_in(home.path(), &["entry", "off", "--harness", "omp", "--json"]);
     assert_eq!(code, 0);
     let report: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(report["harnesses"], serde_json::json!(["codex"]));
+    assert_eq!(report["harnesses"], listed(&["codex"], &["omp"]));
     assert!(!contained_entry::enabled(Some(home.path()), "omp"));
 
     let (code, out) = run_in(home.path(), &["entry", "off"]);
@@ -67,7 +84,7 @@ fn off_records_a_decline_and_on_clears_it() {
     );
     assert_eq!(code, 0);
     let report: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(report["harnesses"], serde_json::json!(["codex"]));
+    assert_eq!(report["harnesses"], listed(&["codex"], &[]));
     let gate = contained_entry::read(home.path()).unwrap();
     assert!(gate.declined.is_empty());
     run_in(home.path(), &["entry", "off", "--harness", "codex"]);
@@ -81,29 +98,36 @@ fn status_reads_without_writing() {
     let (code, out) = run_in(home.path(), &["entry", "status", "--json"]);
     assert_eq!(code, 0);
     let report: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(report["harnesses"], serde_json::json!([]));
+    assert_eq!(report["harnesses"], defaults());
     assert!(!contained_entry::gate_path(home.path()).exists());
-    let lock = home.path().join(".contained-entry-v1.json.lock");
+    let lock = home.path().join(".contained-entry-v1.lock");
     assert!(!lock.exists(), "status takes no lock");
 }
 
 #[test]
-fn status_and_off_succeed_for_a_guard_home_that_is_not_there() {
+fn status_creates_nothing_and_off_records_itself_before_the_guard_home_exists() {
     let parent = tempfile::tempdir().unwrap();
     let home = parent.path().join("absent");
-    for action in [
-        &["entry", "status", "--json"][..],
-        &["entry", "off", "--json"],
-        &["entry", "off", "--harness", "codex", "--json"],
-    ] {
-        let (code, out) = run_in(&home, action);
-        assert_eq!(code, 0, "{action:?}");
-        let report: serde_json::Value = serde_json::from_str(&out).unwrap();
-        assert_eq!(report["harnesses"], serde_json::json!([]), "{action:?}");
-    }
-    assert!(!home.exists(), "nothing was created");
+    let (code, out) = run_in(&home, &["entry", "status", "--json"]);
+    assert_eq!(code, 0);
+    let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(report["harnesses"], defaults());
+    assert!(!home.exists(), "status creates nothing");
+
+    let (code, _) = run_in(&home, &["entry", "off", "--harness", "codex", "--json"]);
+    assert_eq!(code, 0);
+    assert!(contained_entry::read(&home)
+        .unwrap()
+        .declined
+        .contains("codex"));
+}
+
+#[test]
+fn on_still_needs_a_guard_home_to_write_to() {
+    let parent = tempfile::tempdir().unwrap();
+    let home = parent.path().join("absent");
     let (code, _) = run_in(&home, &["entry", "on", "--harness", "codex"]);
-    assert_eq!(code, 1, "on still needs a Guard home to write to");
+    assert_eq!(code, 1);
 }
 
 #[test]
@@ -138,10 +162,10 @@ fn status_names_whether_the_setting_takes_effect_on_this_host() {
     let report: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(report["platform"], "linux");
     assert_eq!(report["sandbox_available"], true);
-    assert_eq!(report["effective"], serde_json::json!(["codex"]));
+    assert_eq!(report["effective"], listed(&["codex"], &[]));
     let (_, out) = run_on(home.path(), &["entry", "status", "--json"], false);
     let report: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(report["harnesses"], serde_json::json!(["codex"]));
+    assert_eq!(report["harnesses"], listed(&["codex"], &[]));
     assert_eq!(report["sandbox_available"], false);
     assert_eq!(report["effective"], serde_json::json!([]));
     let (_, out) = run_on(home.path(), &["entry", "status"], false);

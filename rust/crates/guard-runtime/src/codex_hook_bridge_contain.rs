@@ -25,9 +25,13 @@ use super::{BridgeConfig, Prepared, Route, STATE_FILE};
 use crate::codex_hook_bridge_direct::unquote_plus;
 use crate::codex_hook_response::{codex_hook_response, fail_closed, PRE_TOOL_USE};
 use crate::hook_decision_containment_route::{host_platform, host_runs};
-use crate::hook_direct::contained::{unprojected_sink_command, NativeSink};
+use crate::hook_direct::contained::{session_view, unprojected_sink_command, NativeSink};
 use crate::hook_env_stamp::dumps;
 use crate::pyjson::{self, PyVal};
+
+#[path = "codex_hook_bridge_contain_entry.rs"]
+mod entry;
+pub(super) use entry::mark_unreachable_entry;
 
 pub(crate) const UPDATE_HINT: &str =
     "Update Codex to 0.131 or later so HOL Guard can run this command inside its contained runner.";
@@ -378,6 +382,8 @@ fn routed(response: &PyVal, payload: &PyVal, mapped: bool, target: &Target<'_>) 
                 "required_execution_profile": text(response, "required_execution_profile"),
                 "reason": text(response, "reason"),
             });
+            let session = first(payload, &["session_id", "sessionId"]).and_then(PyVal::as_str);
+            let _view = session_view(target.guard_home, "codex", session, &workspace, target.home);
             unprojected_sink_command(&answer, original, &workspace, target.home, target.native)
         });
     let request = write_snapshot(serialized.as_bytes())?;
