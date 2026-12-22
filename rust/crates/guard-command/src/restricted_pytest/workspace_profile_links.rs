@@ -65,8 +65,8 @@ use regex::RegexSet;
 use super::{invalid, protected_patterns};
 use crate::contained_stage_clock::{self as clock, Stage};
 use crate::restricted_command::RestrictedPytestError;
-use crate::restricted_pytest::workspace_fit::Bounds;
 use crate::restricted_pytest::git_folders::Found;
+use crate::restricted_pytest::workspace_fit::Bounds;
 use hook_scripts::HookScripts;
 use names::credential_named;
 use walker::{gone, nested_repository, unfound, walk, Stat};
@@ -124,7 +124,6 @@ pub(in crate::restricted_pytest) fn linked_protected_aliases_within(
     let names = protected_names_within(roots, bounds, &mut Found::default())?;
     Ok([names.closed, names.unwritable].concat())
 }
-
 
 /// The names a box withholds.
 #[derive(Default)]

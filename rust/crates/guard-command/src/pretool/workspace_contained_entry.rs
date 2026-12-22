@@ -291,94 +291,6 @@ fn box_root(call: &Call<'_>, workspace: &Path) -> std::path::PathBuf {
     }
 }
 
-/// Whether the review stands only because the check against the command
-/// rules did not finish, and the part that ran found nothing. A rule the
-/// partial check already matched keeps the review: the sandbox receipt
-/// carries no finding from a check that did not finish.
-fn unfinished(result: &PreToolResultV1) -> bool {
-    result.reason_code == TIMED_OUT_REVIEW
-        && result
-            .command_extensions
-            .as_ref()
-            .is_some_and(|extensions| {
-                extensions.evaluation_error.is_some()
-                    && extensions.observations.is_empty()
-                    && extensions.permission_observations.is_empty()
-                    // The error is the only uncertainty the producer counts
-                    // when both observation lists are empty.
-                    && extensions.binding.uncertainty_count == 1
-            })
-}
-
-/// Programs whose removal, overwrite or in-place edit the screens below find
-/// only through the check's own findings. A check that did not finish found
-/// none, so a command that names one keeps its review.
-const MUTATING_PROGRAMS: [&str; 25] = [
-    "cp", "dd", "ed", "ex", "find", "git", "install", "ln", "mv", "nvim", "patch", "perl", "rm",
-    "rmdir", "rsync", "sed", "shred", "srm", "tee", "truncate", "unlink", "vi", "vim", "wipe",
-    "xargs",
-];
-/// Programs that only write a file when given an output option, so their
-/// ordinary use stays admitted and only `-o`/`--output` keeps the review.
-const OUTPUT_OPTION_PROGRAMS: [&str; 2] = ["shuf", "sort"];
-/// Guard's own commands.
-const GUARD_PROGRAMS: [&str; 5] = [
-    "hol-guard",
-    "hol_guard",
-    "plugin-ecosystem-scanner",
-    "plugin-guard",
-    "plugin-scanner",
-];
-/// Redirections that write nothing a user could lose.
-const DISCARDING_REDIRECTIONS: [&str; 6] = [
-    ">/dev/null",
-    "2>/dev/null",
-    "&>/dev/null",
-    "2>&1",
-    "1>&2",
-    ">&2",
-];
-
-/// Whether the command names a mutating program, or redirects output into a
-/// file, anywhere a check that did not finish could have missed it.
-fn visibly_mutates(model: &CanonicalCommandV1) -> bool {
-    let mutating =
-        |word: &String| MUTATING_PROGRAMS.contains(&super::super::executable_basename(word));
-    model.wrapper_chain.iter().any(mutating)
-        || model.segments.iter().any(|segment| {
-            segment
-                .executable
-                .iter()
-                .chain(&segment.wrapper_chain)
-                .chain(segment.tokens.first())
-                .any(mutating)
-                || segment.tokens.iter().any(|token| {
-                    token.contains('>') && !DISCARDING_REDIRECTIONS.contains(&token.as_str())
-                })
-                || writes_through_output_option(segment)
-        })
-        || model.normalized_text.contains(">>")
-}
-
-/// Whether a `sort` or `shuf` segment names an output file. A short-option
-/// cluster holding `o` counts, so `-ro FILE` and `-oFILE` are caught; a
-/// cluster that only looks like one keeps a review it may not need.
-fn writes_through_output_option(segment: &crate::CommandSegmentV1) -> bool {
-    let program = segment
-        .executable
-        .as_deref()
-        .or(segment.tokens.first().map(String::as_str))
-        .map(super::super::executable_basename);
-    if !program.is_some_and(|name| OUTPUT_OPTION_PROGRAMS.contains(&name)) {
-        return false;
-    }
-    segment.arguments.iter().any(|token| {
-        token == "--output"
-            || token.starts_with("--output=")
-            || (token.starts_with('-') && !token.starts_with("--") && token.contains('o'))
-    })
-}
-
 /// The deadline the entry screens run under. A review that stands because
 /// its check ran out of time arrives with the budget spent, and a screen
 /// with no time left keeps the review, so the screens get a short budget of
@@ -540,6 +452,12 @@ mod worktree_hooks;
 #[path = "workspace_contained_entry_protected.rs"]
 mod protected;
 
+#[path = "workspace_contained_entry_mutation.rs"]
+mod mutation;
+use mutation::{
+    unfinished, visibly_mutates, DISCARDING_REDIRECTIONS, GUARD_PROGRAMS, MUTATING_PROGRAMS,
+    OUTPUT_OPTION_PROGRAMS,
+};
 #[path = "workspace_contained_entry_redirect.rs"]
 mod redirect;
 #[path = "workspace_contained_entry_remote.rs"]

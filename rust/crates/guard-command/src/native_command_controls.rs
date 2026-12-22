@@ -772,8 +772,8 @@ fn inner_failure(batch: &mut NativeCommandObservationBatchV1) -> bool {
     expired
 }
 
-use floor::{add_authority_repair_hint, evaluation_error_reason, rank, rule_floor};
 pub(crate) use floor::strengthen;
+use floor::{add_authority_repair_hint, evaluation_error_reason, rank, rule_floor};
 pub(crate) use floor::{explain_expired_proof, TIMED_OUT_REVIEW_REASON};
 pub(crate) use precedence::settle_with_explicit_allow;
 pub(crate) use unmodeled::without_output_redirections;

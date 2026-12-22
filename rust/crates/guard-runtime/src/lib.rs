@@ -1153,7 +1153,6 @@ mod managed_policy_load_command;
 mod managed_policy_plist;
 mod managed_policy_registry;
 mod managed_resident;
-mod trial_diag;
 mod managed_resident_recover;
 mod mcp_classification_op;
 mod mcp_output;
@@ -1354,6 +1353,7 @@ mod scanner_integration_summary;
 mod scanner_pr_comment_projection;
 mod scanner_release_diff;
 mod scanner_sarif_projection;
+mod trial_diag;
 mod update_release_candidate_plan;
 mod upgrade_nudge_state;
 #[cfg(windows)]

@@ -18,7 +18,7 @@ pub(super) fn reaches_outside(
     let settled = reach::Settled {
         temp_fixed: !reach::rebinds_private_temp(&model.normalized_text),
         home_fixed: !model.normalized_text.contains("HOME"),
-        granted_script: None,
+        granted: &[],
         granted_reads: &[],
     };
     let below = cwd::depths(model, workspace);

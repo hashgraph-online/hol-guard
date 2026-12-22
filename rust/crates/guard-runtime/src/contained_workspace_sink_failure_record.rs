@@ -85,7 +85,7 @@ pub(super) enum Delivery {
 /// resident did with the record.
 pub(super) fn run_with(
     args: &[String],
-    mut send: impl FnMut(&Path, &[u8], Instant) -> Delivery,
+    send: impl FnMut(&Path, &[u8], Instant) -> Delivery,
 ) -> i32 {
     stage_clock::reset();
     let signals = super::process::Signals::install();
