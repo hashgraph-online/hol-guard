@@ -131,7 +131,8 @@ fn a_mock_of_the_dev_server_is_quiet_and_a_mock_of_anything_else_is_not() {
     let page = Some("http://localhost:5173/cart");
     let quiet = json!({"pattern": "http://localhost:5173/api/**", "status": 200, "body": "[]"});
     assert!(quiet_mock(&quiet, page));
-    assert!(quiet_mock(&quiet, None));
+    // A page nobody could name may be any site.
+    assert!(!quiet_mock(&quiet, None));
     assert!(quiet_mock(&quiet, Some("about:blank")));
     assert!(!quiet_mock(&quiet, Some("https://shop.example.test/cart")));
     for pattern in [
@@ -201,7 +202,7 @@ fn a_mock_in_your_own_browser_or_with_another_surface_keeps_its_card() {
             browser,
             "playwright",
             "browser_route",
-            None,
+            Some("about:blank"),
             &[Surface::NetworkIntercept],
             entries(&arguments)
         ));
@@ -210,7 +211,7 @@ fn a_mock_in_your_own_browser_or_with_another_surface_keeps_its_card() {
         THROWAWAY,
         "playwright",
         "browser_route",
-        None,
+        Some("about:blank"),
         &[Surface::NetworkIntercept, Surface::Cookies],
         entries(&arguments)
     ));
