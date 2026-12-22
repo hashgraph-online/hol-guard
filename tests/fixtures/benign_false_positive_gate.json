@@ -108107,6 +108107,16 @@
       "id": "neg-entry-on-ksh-script-cd",
       "fix_area": "negative",
       "tool": "shell",
+      "tool_input": {"command": "ksh -c 'cd ../.. && ls'"},
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-ksh-script-cd-into-home-folder",
+      "fix_area": "negative",
+      "tool": "shell",
       "tool_input": {"command": "ksh -c 'cd ~/.synthetic-state && make'"},
       "cwd": "worktree",
       "expect": "review",

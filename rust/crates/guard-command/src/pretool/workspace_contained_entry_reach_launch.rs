@@ -5,10 +5,10 @@ use super::{assignment, redirection, Launched, Walk};
 use options::{EnvStep, Options};
 use std::path::Path;
 
-#[path = "workspace_contained_entry_reach_options.rs"]
-mod options;
 #[path = "workspace_contained_entry_reach_folders.rs"]
 mod folders;
+#[path = "workspace_contained_entry_reach_options.rs"]
+mod options;
 
 const SHELLS: [&str; 6] = ["ash", "bash", "dash", "ksh", "sh", "zsh"];
 /// Programs that lose work on names the command does not spell.
