@@ -240,10 +240,10 @@ fn card_round_trips_and_checks_invariant() {
             input_kind: Some(BrowserInputKindV1::Text),
             input_length: Some(16),
             input_masked: true,
-
             files: Vec::new(),
             more_files: 0,
             more_strict_files: 0,
+            facts: Default::default(),
         },
         risk_chips: vec![BrowserSensitiveSurfaceV1::PasswordField],
         provider_findings: vec![],

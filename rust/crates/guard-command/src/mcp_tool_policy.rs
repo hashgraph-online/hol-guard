@@ -184,6 +184,16 @@ pub(crate) fn loopback_dev_quiet_artifact(
     let Some(facts) = crate::browser_mcp_intent::browser_risk_facts(artifact, arguments) else {
         return false;
     };
+    if facts.mocks_dev_server {
+        // PRD C12: the mock itself is what makes the call privileged, and the only address it
+        // names is the development server. Any other risk asks.
+        return categories.iter().all(|category| {
+            matches!(
+                category.as_str(),
+                "browser_privileged" | "browser_sensitive_surface" | "outbound_network"
+            )
+        });
+    }
     loopback_dev_quiet(&LoopbackQuietFacts {
         categories,
         target: facts.destination.as_deref(),

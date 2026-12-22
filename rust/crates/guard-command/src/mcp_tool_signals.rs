@@ -148,6 +148,13 @@ fn signal_for(category: &str, browser: Option<&BrowserSignalContext>) -> Option<
             "browser step on {target} changes the browser itself: its extensions, profile, \
              passkeys, certificates, proxy, download folder, page security rules or request headers"
         ),
+        "browser_sign_in_state" => {
+            "browser step saves or loads a file that holds the browser's sign-ins".to_owned()
+        }
+        "browser_device_permission" => format!(
+            "browser step on {target} gives pages the camera, microphone, screen, a connected \
+             device, or a permission Guard cannot name"
+        ),
         "browser_high_stakes_step" => format!(
             "browser step on {target} is high stakes: {}",
             browser

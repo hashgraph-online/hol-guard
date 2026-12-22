@@ -14333,7 +14333,7 @@ const UNSAFE_CODE_CHARACTERS = new RegExp(
   "[\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]",
   "g"
 );
-function recordOf(value) {
+function recordOf$1(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
 }
 function textOf(value, maxChars = VALUE_CHARS) {
@@ -14343,7 +14343,7 @@ function textOf(value, maxChars = VALUE_CHARS) {
 }
 function recordList(value, max = 20) {
   if (!Array.isArray(value)) return [];
-  return value.map(recordOf).filter((item) => item !== null).slice(0, max);
+  return value.map(recordOf$1).filter((item) => item !== null).slice(0, max);
 }
 function textList(value, max = 20) {
   if (!Array.isArray(value)) return [];
@@ -14381,7 +14381,7 @@ function selectToolInput(raw) {
 function inputFromKeys(raw) {
   for (const key of TOOL_INPUT_KEYS) {
     const value = raw[key];
-    const record2 = recordOf(value);
+    const record2 = recordOf$1(value);
     if (record2 !== null) return inputFromRecord(record2);
     if (typeof value !== "string" || value.trim().length === 0) continue;
     if (coreSkipsString(value)) continue;
@@ -14397,10 +14397,10 @@ function inputFromToolCalls(raw) {
   );
   let chosen;
   for (const item of calls) {
-    const call = recordOf(item);
+    const call = recordOf$1(item);
     const name = call?.name;
     if (call === null || typeof name !== "string" || name.trim().length === 0) continue;
-    const args = recordOf(call.args);
+    const args = recordOf$1(call.args);
     if (chosen === void 0) chosen = args;
     if (expected === void 0 || expected.trim() === name.trim()) {
       chosen = args;
@@ -14418,7 +14418,7 @@ function inputFromRecord(record2) {
 }
 function coreSkipsString(text2) {
   try {
-    return recordOf(JSON.parse(text2)) === null;
+    return recordOf$1(JSON.parse(text2)) === null;
   } catch {
     return !looksLikeCutObject(text2);
   }
@@ -14755,7 +14755,7 @@ const STEP_ROW_LIMIT = 10;
 function multiExecute({ harness, input }) {
   const toolsValue = input?.tools;
   const entries = Array.isArray(toolsValue) ? toolsValue : [];
-  const all = entries.map((entry, index) => toStep(recordOf(entry), index));
+  const all = entries.map((entry, index) => toStep(recordOf$1(entry), index));
   const steps = all.slice(0, STEP_ROW_LIMIT);
   const hiddenSteps = all.length - steps.length;
   const apps = unique(all.map((step) => step.app).filter((app) => app !== null));
@@ -14814,7 +14814,7 @@ function batchTitle(first, count2, apps) {
 function toStep(tool, index) {
   const slug = textOf(tool?.tool_slug, 120) ?? "";
   const { app, action } = slug.length > 0 ? splitToolSlug(slug) : { app: null, action: "Unnamed action" };
-  const { facts, hidden } = scalarFacts(recordOf(tool?.arguments), { max: 5, tool: slug });
+  const { facts, hidden } = scalarFacts(recordOf$1(tool?.arguments), { max: 5, tool: slug });
   return {
     id: `${index}-${slug}`,
     app,
@@ -15061,6 +15061,64 @@ function buildTemporaryMcpResolutionFields(options, target2, duration, persistEx
   }
   return { mcp_grant_target: target2, mcp_grant_duration: duration };
 }
+const SCRIPT_TOUCHES = {
+  cookies: "Cookies",
+  storage: "Saved site data",
+  request: "Sends requests",
+  form_submit: "Sends a form",
+  file_input: "File picker",
+  clipboard: "Clipboard"
+};
+const PERMISSIONS = {
+  camera: { label: "Camera", strict: true },
+  microphone: { label: "Microphone", strict: true },
+  screen_capture: { label: "Screen recording", strict: true },
+  usb: { label: "USB devices", strict: true },
+  serial: { label: "Serial devices", strict: true },
+  hid: { label: "Input devices", strict: true },
+  bluetooth: { label: "Bluetooth devices", strict: true },
+  location: { label: "Location", strict: false },
+  notifications: { label: "Notifications", strict: false },
+  clipboard_read: { label: "Read the clipboard", strict: false },
+  clipboard_write: { label: "Write the clipboard", strict: false },
+  other: { label: "A permission Guard can't name", strict: true }
+};
+function recordOf(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
+}
+function known$1(value, names) {
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry) => typeof entry === "string" && Object.hasOwn(names, entry));
+}
+function parseCallFacts(detail) {
+  const facts = recordOf(detail.facts);
+  if (facts === null) return {};
+  const parsed = {};
+  if (Array.isArray(facts.script_touches)) {
+    parsed.script_touches = known$1(facts.script_touches, SCRIPT_TOUCHES);
+    if (parsed.script_touches.length < facts.script_touches.length) parsed.script_unlisted = true;
+  }
+  if (Array.isArray(facts.permissions) && facts.permissions.length > 0) {
+    const permissions = known$1(facts.permissions, PERMISSIONS);
+    parsed.permissions = permissions.length < facts.permissions.length && !permissions.includes("other") ? [...permissions, "other"] : permissions;
+  }
+  const file = recordOf(facts.sign_in_file);
+  if (file !== null && (file.use === "save" || file.use === "load")) {
+    const named = recordOf(file.file);
+    const sites = file.sites;
+    parsed.sign_in_file = {
+      use: file.use,
+      ...named !== null && typeof named.name === "string" && named.name !== "" ? {
+        file: {
+          name: named.name,
+          ...named.strict === "secret_shaped" || named.strict === "outside_workspace" ? { strict: named.strict } : {}
+        }
+      } : {},
+      ...typeof sites === "number" && Number.isSafeInteger(sites) && sites >= 0 ? { sites } : {}
+    };
+  }
+  return Object.keys(parsed).length === 0 ? {} : { facts: parsed };
+}
 const FILE_KEYS = ["paths", "filePath", "filePaths", "filename", "files", "path"];
 const SHOWN$1 = 5;
 const MAX_SHOWN_PART = 240;
@@ -15092,7 +15150,7 @@ function pathsOf(value) {
 }
 function driverArguments(input, harness, mcpServer = null) {
   if (harness?.trim().toLowerCase() !== "cline") return input;
-  const inner = recordOf(input?.arguments);
+  const inner = recordOf$1(input?.arguments);
   const named = (keys2) => keys2.some((key) => typeof input?.[key] === "string" && input[key] !== "");
   const identified = (mcpServer ?? "").trim() !== "" || named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS);
   return inner !== null && identified ? inner : input;
@@ -15105,7 +15163,7 @@ function parseCardFiles(detail) {
   if (!Array.isArray(detail.files)) return {};
   const files = [];
   for (const entry of detail.files) {
-    const file = recordOf(entry);
+    const file = recordOf$1(entry);
     if (file === null || typeof file.name !== "string" || file.name === "") continue;
     const size = countOrUndefined(file.size);
     const strict = typeof file.strict === "string" && STRICT_MARKS.has(file.strict) ? file.strict : void 0;
@@ -15141,7 +15199,7 @@ function browserFiles(item, card) {
   const listed = card.verb === "upload" ? coreFiles(card) : null;
   if (listed !== null) return listed;
   const input = driverArguments(
-    selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record,
+    selectToolInput(recordOf$1(item.action_envelope_json?.raw_payload_redacted)).record,
     item.harness,
     item.action_envelope_json?.mcp_server
   );
@@ -15489,7 +15547,7 @@ const CDP_DESTINATION = /* @__PURE__ */ new Set(["Page.navigate", "Target.create
 function urlOf(input, harness, mcpServer) {
   const args = driverArguments(input, harness, mcpServer);
   if (typeof args?.method === "string") {
-    const params = recordOf(args.params);
+    const params = recordOf$1(args.params);
     return CDP_DESTINATION.has(args.method) && params !== null ? directUrl({ url: params.url }) : null;
   }
   return directUrl(args);
@@ -15699,7 +15757,8 @@ function parseBrowserCard(value) {
       input_kind: typeof inputKind === "string" && inputKind in INPUT_NOUNS ? inputKind : null,
       input_length: lengthOrNull(detail.input_length),
       input_masked: detail.input_masked === true,
-      ...parseCardFiles(detail)
+      ...parseCardFiles(detail),
+      ...parseCallFacts(detail)
     },
     risk_chips: [...new Set(chips)],
     provider_findings: parseProviderFindings(value.provider_findings),
@@ -15958,7 +16017,7 @@ const CLAUDE_HARNESS = "claude-code";
 const CLAUDE_DESKTOP_ENVIRONMENT = "CLAUDE_CODE_DESKTOP_APP_VERSION";
 function fromClaudeApp(evidence) {
   if ((evidence.harness ?? "").trim().toLowerCase().replace(/_/g, "-") === CLAUDE_HARNESS) return true;
-  const stamp = recordOf(evidence.raw?.guard_execution_environment);
+  const stamp = recordOf$1(evidence.raw?.guard_execution_environment);
   const names = stamp?.environment_names;
   return Array.isArray(names) && names.includes(CLAUDE_DESKTOP_ENVIRONMENT);
 }
@@ -15984,7 +16043,7 @@ function explainHostAppTool(host, input) {
     aside: null,
     effect: host.effect,
     effectBasis: "Read from the tool's name.",
-    facts: host.facts(recordOf(input)),
+    facts: host.facts(recordOf$1(input)),
     steps: [],
     quotes: null,
     code: null,
@@ -16035,7 +16094,7 @@ function explainMcpCall(item) {
   if (!envelope) return null;
   const ref = resolveMcpRef(envelope);
   if (ref === null) return null;
-  const raw = recordOf(envelope.raw_payload_redacted);
+  const raw = recordOf$1(envelope.raw_payload_redacted);
   const selected = selectToolInput(raw);
   const input = selected.record;
   const shortTool = shortToolName(ref.server, ref.tool);
@@ -16153,7 +16212,7 @@ function wasTruncated(item, selected) {
 function containsLongString(value) {
   if (typeof value === "string") return value.length >= CORE_STRING_LIMIT;
   if (Array.isArray(value)) return value.some(containsLongString);
-  const record2 = recordOf(value);
+  const record2 = recordOf$1(value);
   return record2 !== null && Object.values(record2).some(containsLongString);
 }
 function FaWindows(props) {
@@ -38472,6 +38531,38 @@ function BrowserRiskChips({ chips }) {
     )) })
   ] });
 }
+function ScriptRow({ facts }) {
+  const touches = facts.script_touches;
+  if (touches === void 0) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-browser-script-touches": true, children: /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: HiMiniCodeBracket, label: "This script touches", children: touches.length === 0 && facts.script_unlisted !== true ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark/80", children: "Guard found no cookies, saved data, requests, forms, files or clipboard. A script can hide them, so read it first." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "flex flex-wrap gap-1.5", children: [
+    touches.map((touch) => /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: SCRIPT_TOUCHES[touch] }, touch)),
+    facts.script_unlisted === true && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Something this page can't name" })
+  ] }) }) });
+}
+function PermissionRow({ facts }) {
+  const permissions = facts.permissions ?? [];
+  if (permissions.length === 0) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-browser-permissions": true, children: /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: HiMiniShieldExclamation, label: "Gives pages", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex flex-wrap gap-1.5", children: permissions.map((permission2) => /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: PERMISSIONS[permission2].strict ? "danger" : "attention", children: PERMISSIONS[permission2].label }, permission2)) }) }) });
+}
+function SignInFileRow({ facts }) {
+  const saved = facts.sign_in_file;
+  if (saved === void 0) return null;
+  const sites = saved.sites;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-browser-sign-in-file": saved.use, children: /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniKey, label: "Sign-in file", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all text-brand-dark", children: saved.file?.name ?? "The browser tool picks the file name" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 text-brand-dark/80", children: saved.use === "save" ? "Anyone with this file is signed in as this browser." : "The browser is signed in as whoever saved this file." }),
+    sites !== void 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 text-brand-dark/80", children: sites === 1 ? "Holds data for 1 site" : `Holds data for ${sites} sites` }),
+    saved.file?.strict === "outside_workspace" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Outside the workspace" }) })
+  ] }) });
+}
+function BrowserCallFactsRows({ facts }) {
+  if (facts === void 0) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx(SignInFileRow, { facts }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(PermissionRow, { facts }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ScriptRow, { facts })
+  ] });
+}
 function BrowserSecretRow({ secret }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniKey, label: "Secret", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-secret": secret.kind, className: "break-words text-brand-dark", children: browserSecretSummary(secret) }),
@@ -38646,6 +38737,7 @@ function BrowserCallCard(props) {
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserCookieRows, { facts: explanation.facts }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProfileLine, { profile: card.profile_line, skipsPrompt: card.skips_browser_prompt === true }),
           card.secret && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSecretRow, { secret: card.secret }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserCallFactsRows, { facts: card.detail.facts }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             BrowserInputPreview,
             {

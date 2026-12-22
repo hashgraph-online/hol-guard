@@ -504,7 +504,7 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 39 | Reading cookies through the protocol | Live | `browser-relay-blocked-cookie-read` |  |
 | 40 | Writing cookies; reading or writing page storage | Code | verbs typed | F2 |
 | 41 | Reading sign-in headers | Gap | tools typed `Other` | B1 |
-| 42 | Saving or loading a sign-in state file | Gap |  | C11 |
+| 42 | Saving or loading a sign-in state file | Live | `browser-blocked-sign-in-file-under-grant` | C11 |
 | 43 | Address-bar sign-in prompt, sign-in details inside an address | Code | typed as entering a sign-in secret; a site grant never covers it | C8 |
 | 44 | Virtual passkey authenticator | Gap | `Other` on both routes | B1, C9 |
 | 45 | Federated sign-in dialog and autofill control | Gap | `Other` on the protocol route | C9 |
@@ -512,15 +512,15 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 46 | Read-only tools | Live | `browser-quiet-read-only-tools` |  |
 | 47 | A verb the person always allowed on a site | Live | `browser-quiet-saved-verb-site` |  |
 | 48 | Script evaluation | Live | `browser-blocked-script-evaluation` | C10 |
-| 49 | Tiny read-only script on an allowed site | Gap | asks today | C10 |
+| 49 | Tiny read-only script on an allowed site | Code | page address only, in a throwaway browser; gate rows | C10 |
 | 50 | File upload | Live | `browser-blocked-upload`, `browser-blocked-upload-environment-file`; the card lists each file with its size and marks strict ones | C6 |
 | 51 | Drag-and-drop file tools | Code | tools typed | C6 |
 | 52 | Download | Code | verb and card | C5 |
 | 53 | Download holding folder, file-kind check, link to a later run | Code | relay holding folder; download ledger read by the shell card | C5 |
-| 54 | Clipboard | Code | sensitive surface | C7 |
-| 55 | Site permissions (location, camera and so on) | Code | verb typed | C7 |
+| 54 | Clipboard | Live | `browser-blocked-clipboard-write-under-grant` | C7 |
+| 55 | Site permissions (location, camera and so on) | Code | each named; device permissions never covered by a grant | C7 |
 | 56 | Page dialogs | Code | tool names matched | C8 |
-| 57 | Request interception | Code | verb typed | C12 |
+| 57 | Request interception | Live | `browser-blocked-route-intercept-under-grant` | C12 |
 | 58 | Certificate-error override | Code | typed as a permission step, not strict | C9 |
 | 59 | High-stakes step on a granted site (pay, delete, send) | Live | the step kind blocks every grant; Always allow binds it | B3 |
 | 60 | Natural-language tools | Live | `browser-quiet-delegated-read-under-grant`, `browser-blocked-delegated-agent-under-grant`; acting ones ask on every call unless that exact call has a saved answer | B2 |

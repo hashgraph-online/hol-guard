@@ -155,19 +155,28 @@ pub(crate) fn reach_category(
 }
 
 /// The categories the browser facts name outright: a change to the browser itself (PRD C9), a
-/// typed secret (PRD B4), then a local or metadata address (BPN-T066).
+/// sign-in file (PRD C11), a strict permission (PRD C7), a typed secret (PRD B4), then a local or
+/// metadata address (BPN-T066).
 pub(crate) fn named_categories(
     facts: &crate::browser_mcp_intent::BrowserRiskFacts,
 ) -> Vec<&'static str> {
     let change = facts
         .browser_change
         .then_some(crate::browser_change::BROWSER_CHANGE_CATEGORY);
+    let sign_in = facts
+        .sign_in_state
+        .then_some(crate::browser_sign_in_state::SIGN_IN_STATE_CATEGORY);
+    let device = facts
+        .device_permission
+        .then_some(crate::browser_permission::DEVICE_PERMISSION_CATEGORY);
     let secret = facts
         .secret_kind
         .is_some_and(crate::browser_secret_kind::is_typed)
         .then_some(crate::browser_secret_kind::TYPED_SECRET_CATEGORY);
     change
         .into_iter()
+        .chain(sign_in)
+        .chain(device)
         .chain(secret)
         .chain(facts.local_reach)
         .collect()

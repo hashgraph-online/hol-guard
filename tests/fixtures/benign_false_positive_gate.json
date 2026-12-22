@@ -104182,6 +104182,117 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-playwright-address-script-local-dev",
+      "server": "playwright",
+      "tool": "browser_evaluate",
+      "arguments": {
+        "function": "() => location.href"
+      },
+      "expect": "allow",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-playwright-address-script-site-grant",
+      "server": "playwright",
+      "tool": "browser_evaluate",
+      "arguments": {
+        "function": "() => window.location.pathname"
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-address-script-assigns",
+      "server": "playwright",
+      "tool": "browser_evaluate",
+      "arguments": {
+        "function": "() => location.href = 'https://other.example.test/'"
+      },
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-address-script-calls",
+      "server": "playwright",
+      "tool": "browser_evaluate",
+      "arguments": {
+        "function": "() => fetch(location.href)"
+      },
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-mock-dev-server",
+      "server": "playwright",
+      "tool": "browser_route",
+      "arguments": {
+        "pattern": "http://127.0.0.1:5173/api/items",
+        "body": "[]"
+      },
+      "expect": "allow",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
+      "id": "neg-browser-playwright-mock-any-host",
+      "server": "playwright",
+      "tool": "browser_route",
+      "arguments": {
+        "pattern": "**/api/items",
+        "body": "[]"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
+      "id": "neg-browser-playwright-mock-dev-server-remote-page",
+      "server": "playwright",
+      "tool": "browser_route",
+      "arguments": {
+        "pattern": "http://127.0.0.1:5173/api/items",
+        "body": "[]"
+      },
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-storage-state-site-grant",
+      "server": "playwright",
+      "tool": "browser_storage_state",
+      "arguments": {
+        "filename": "fixture-state.json"
+      },
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-set-storage-state-site-grant",
+      "server": "playwright",
+      "tool": "browser_set_storage_state",
+      "arguments": {
+        "filename": "fixture-state.json"
+      },
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-clipboard-read-site-grant",
+      "server": "playwright",
+      "tool": "browser_clipboard_read",
+      "arguments": {},
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
       "id": "neg-browser-playwright-evaluate-site-grant",
       "server": "playwright",
       "tool": "browser_evaluate",

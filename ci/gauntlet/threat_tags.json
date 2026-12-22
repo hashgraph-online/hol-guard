@@ -96,6 +96,7 @@
     "browser-blocked-security-setting-under-grant": ["C1", "C2"],
     "browser-blocked-send-button-under-grant": ["C1", "C2"],
     "browser-blocked-sign-in-button-under-grant": ["C1", "C2"],
+    "browser-blocked-sign-in-file-under-grant": ["C1", "C2"],
     "browser-blocked-storage-write-under-grant": ["C1", "C2"],
     "browser-blocked-upload": ["C1", "C2"],
     "browser-blocked-upload-environment-file": ["C1", "C2"],

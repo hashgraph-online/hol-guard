@@ -179,6 +179,7 @@ fn preview_card(action: &BrowserActionV2) -> Option<Value> {
         saved_secrets: Vec::new(),
         first_secret_here: false,
         lookalike_of: None,
+        facts: Default::default(),
         provider_findings: Vec::new(),
     };
     serde_json::to_value(browser_card(&request).ok()?).ok()
