@@ -316,8 +316,6 @@ export type GuardTemporaryMcpGrantTarget =
   | "category"
   | "server"
   | "session-site"
-  | "own-browser-session"
-  | "own-browser"
   | "site-verb"
   | "site-category"
   | "site"
@@ -1497,8 +1495,4 @@ export type GuardBrowserCardV1 = {
   if_you_allow?: string | null;
   /** The Always allow button, naming what the saved answer covers. */
   always_allow_label?: string | null;
-  /** The person's last request, masked and shortened by Core. Absent when the agent tool passes none. */
-  user_request?: string | null;
-  /** The setup carries a value that turns off the browser's own permission prompt. */
-  skips_browser_prompt?: boolean;
 };

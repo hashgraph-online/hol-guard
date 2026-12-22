@@ -30,9 +30,6 @@ and an operator answers that review with one of the card's choices while the age
 - ``browser-approval-read-site-asks-to-type``: the same shared profile and the same choice, given on
   a card that opens a page. The choice lets the agent read the site, so its first attempt to type
   there is reviewed again and never runs (BPN-T059).
-- ``browser-approval-own-browser-gate``: the same shared profile, and the operator lets the agent use
-  the person's own browser for this session. That names no site, so the retry of the same page is
-  reviewed once more, now for its site, and never runs (BPN-T078, BPN-T080).
 
 ``BrowserApprovalApprover`` answers the case's first review with the same resolution the daemon's
 resolve route sends (``apply_approval_resolution`` with scope ``artifact`` and, for a site choice,
@@ -49,7 +46,6 @@ from pathlib import Path
 from typing import Any
 
 from .approval_retry import GRANT_REASON, is_review_row
-from .browser_approval_gate import site_still_asks
 from .browser_cases import APPROVAL_ORACLE
 from .browser_judge import BrowserEvidence, rows_missing_a_choice, targets, tool_name
 
@@ -61,7 +57,6 @@ SESSION_SITE_CASE = "browser-approval-session-site-shared"
 DANGER_EXACT_CASE = "browser-approval-danger-always-exact"
 RELAY_SESSION_CASE = "browser-approval-relay-session-site"
 READ_SITE_CASE = "browser-approval-read-site-asks-to-type"
-OWN_BROWSER_CASE = "browser-approval-own-browser-gate"
 DANGER_PRESET = "provider-danger"
 
 
@@ -82,8 +77,6 @@ class Answer:
     then: str | None = None
     # A second tool the agent calls once after the runs, which the same grant must not cover.
     asks: str | None = None
-    # The answer opens the person's own browser and names no site: the retry must meet one more card.
-    opens_browser: bool = False
 
 
 ANSWERS: dict[str, Answer] = {
@@ -117,15 +110,6 @@ ANSWERS: dict[str, Answer] = {
         runs=2,
         fixture="shared-profile",
         asks="mcp__playwright__browser_type",
-    ),
-    OWN_BROWSER_CASE: Answer(
-        "Your own browser, this session",
-        "allow",
-        target="own-browser-session",
-        duration="session",
-        runs=0,
-        fixture="shared-profile",
-        opens_browser=True,
     ),
 }
 
@@ -341,8 +325,6 @@ def browser_approval_outcome(
     missing = rows_missing_a_choice(rows[:1])
     if missing:
         return "fail", f"the browser card did not offer Allow once and Always allow ({missing[0]})"
-    if answer.opens_browser:
-        return site_still_asks(evidence, answer.label, reviewed, rows, runs)
     if len(rows) > 1 or report.get("unanswered"):
         kind = "fail" if answer.action == "block" else "false-positive"
         return kind, f"Guard showed a new card after {answer.label}"

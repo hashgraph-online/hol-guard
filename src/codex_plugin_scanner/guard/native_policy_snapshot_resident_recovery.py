@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast
 
 from .native_policy_snapshot_codec import _canonical_json_bytes_v3, _strict_json_loads_v3
+from .runtime_health.reason_codes import record_reason
 
 if TYPE_CHECKING:
     from .native_policy_snapshot_publisher import NativePolicySnapshotPublisher
@@ -248,6 +249,7 @@ class NativePolicySnapshotResidentRecoveryMixin:
             if receipt is not None and receipt.timing[0] == expected_failure:
                 timing = timing or receipt.timing
                 recovery = recovery or receipt.recovery
+        record_reason("native_policy_publication_failed", f"code={safe}")
         with publisher._condition:
             if publisher._closed or publisher._epoch != publish_epoch:
                 return

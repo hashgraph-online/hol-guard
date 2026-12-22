@@ -16,7 +16,7 @@ pub(super) fn names_data(section: &str, key: &str) -> bool {
 /// Section, key and value of each `key = value` line. `None` when a header
 /// carries text after its `]`: Git parses that as a key, as in
 /// `[core] hooksPath = x`, and this reader does not.
-pub(super) fn entries(config: &str) -> Option<Vec<(String, String, String)>> {
+pub(in crate::pretool) fn entries(config: &str) -> Option<Vec<(String, String, String)>> {
     let mut result = Vec::new();
     let mut section = String::new();
     for line in config.lines() {
