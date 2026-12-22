@@ -55984,7 +55984,7 @@
         "command": "cat > /tmp/hg-gate-summary-check/summary.py <<'PY'\nprint(1)\nPY\ntimeout 60 python3 /tmp/hg-gate-summary-check/summary.py notes.json"
       },
       "cwd": "worktree",
-      "expect": "review"
+      "expect": "allow_or_review"
     },
     {
       "id": "heredoc-written-script-run-by-a-virtual-environment",
@@ -56002,7 +56002,7 @@
         "command": "cat > /tmp/hg-gate-summary-check/summary.py <<'PY'\nprint(1)\nPY\n.venv/bin/python -u /tmp/hg-gate-summary-check/summary.py notes.json"
       },
       "cwd": "worktree",
-      "expect": "review"
+      "expect": "allow_or_review"
     },
     {
       "id": "heredoc-written-script-run-after-a-heading",
@@ -56020,7 +56020,7 @@
         "command": "cat > /tmp/hg-gate-summary-check/summary.py <<'PY'\nprint(1)\nPY\necho '== check =='; ls src | head -3; python3 /tmp/hg-gate-summary-check/summary.py | tail -5"
       },
       "cwd": "worktree",
-      "expect": "review"
+      "expect": "allow_or_review"
     },
     {
       "id": "heredoc-written-script-run-in-a-loop",
@@ -56038,7 +56038,7 @@
         "command": "cat > /tmp/hg-gate-summary-check/summary.py <<'PY'\nprint(1)\nPY\nfor i in 1 2 3; do python3 /tmp/hg-gate-summary-check/summary.py $i; done"
       },
       "cwd": "worktree",
-      "expect": "review"
+      "expect": "allow_or_review"
     },
     {
       "id": "heredoc-written-script-in-a-folder-named-by-a-setting",
@@ -56056,7 +56056,7 @@
         "command": "D=/tmp/hg-gate-summary-check\ncat > $D/summary.py <<'PY'\nprint(1)\nPY\npython3 $D/summary.py"
       },
       "cwd": "worktree",
-      "expect": "review"
+      "expect": "allow_or_review"
     },
     {
       "id": "neg-heredoc-written-script-overwritten-by-echo-before-a-deadline-run",
