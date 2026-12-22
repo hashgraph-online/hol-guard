@@ -467,6 +467,7 @@ mod redirect;
 mod remote;
 pub(in crate::pretool) use protected::searches_a_linked_secret;
 use remote::{acts_on_a_remote_service, hint_program};
+pub(in crate::pretool) use worktree_hooks::program_keeps_review as program_adds_hooked_worktree;
 
 #[cfg(test)]
 #[path = "workspace_contained_entry_fit_tests.rs"]

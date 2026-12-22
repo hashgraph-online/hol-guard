@@ -138,6 +138,18 @@ pub(super) fn keeps_review(
     !(settled && (!model.segments.iter().any(plain_add) || probe().is_some_and(hooks_inert)))
 }
 
+/// The same for an add an inline program spells, which no segment shows.
+pub(in crate::pretool) fn program_keeps_review(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> bool {
+    crate::pretool::script_content::programs_add_a_worktree(model, context)
+        && !Probe::new("git", &[], context, None, execution_environment)
+            .as_ref()
+            .is_some_and(hooks_inert)
+}
+
 fn words_of(arguments: &[String]) -> Vec<String> {
     spelled(arguments).map(str::to_owned).collect()
 }

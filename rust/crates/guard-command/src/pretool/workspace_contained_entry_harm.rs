@@ -138,7 +138,7 @@ fn holds(
             let name = program_name(segment);
             programs::held(&name, segment)
                 || paths::collect_losses(&name, segment, folders, at_risk)
-                || programs::wrapped(&name, segment).any(|(name, inner)| {
+                || super::super::started::named(&name, segment).any(|(name, inner)| {
                     programs::held(name, &inner)
                         || paths::collect_losses(name, &inner, folders, at_risk)
                 })

@@ -39,7 +39,8 @@ mod source_lines;
 mod system_files;
 
 pub(in crate::pretool) use destructive_git::{
-    keeps_destructive_git_review, text_spells_destructive_git,
+    discards_work, keeps_destructive_git_review, programs_add_a_worktree,
+    shell_text_spells_destructive_git, text_spells_destructive_git,
 };
 pub(in crate::pretool) use system_files::{keeps_system_file_review, text_names_system_file};
 

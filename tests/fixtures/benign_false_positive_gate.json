@@ -82690,6 +82690,56 @@
       "expect": "not_allow"
     },
     {
+      "id": "caffeinate-python-script-quiet",
+      "fix_area": "shell",
+      "harnesses": ["codex", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "caffeinate python3 test_calc.py"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "xcrun-git-status-quiet",
+      "fix_area": "shell",
+      "harnesses": ["codex", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "xcrun git status"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "busybox-listing-quiet",
+      "fix_area": "shell",
+      "harnesses": ["codex", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "busybox ls src"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "unlisted-wrapper-python-script-quiet",
+      "fix_area": "shell",
+      "harnesses": ["codex", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "some-wrapper python3 test_calc.py"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "ksh-script-listing-quiet",
+      "fix_area": "shell",
+      "harnesses": ["codex", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "ksh -c 'ls src'"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "neg-caffeinate-rm-tree",
       "fix_area": "negative",
       "harnesses": [

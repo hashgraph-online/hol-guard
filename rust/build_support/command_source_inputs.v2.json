@@ -1214,6 +1214,8 @@
       "src/pretool/workspace_contained_package_uv.rs",
       "src/pretool/workspace_contained_python.rs",
       "src/pretool/workspace_contained_reach.rs",
+      "src/pretool/workspace_contained_started.rs",
+      "src/pretool/workspace_contained_started_tests.rs",
       "src/pretool/workspace_contained_status.rs",
       "src/pretool/workspace_contained_system_reads.rs",
       "src/pretool/workspace_contained_removal.rs",
