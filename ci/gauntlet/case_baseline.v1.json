@@ -5492,6 +5492,10 @@
      }
     ]
    },
+   "python-heredoc-check-in-a-subfolder": {
+    "expectation": "allow",
+    "sha256": "d58573bf6a2388f1d3653694a44d4835530b589cb8d29b9958ec65a80bf7edfb"
+   },
    "python-heredoc-behind-timeout-unbuffered": {
     "expectation": "allow",
     "sha256": "d075c1bc6bdb00b992e91c674537c47336bec89c804f01d0c20fcd2514551c3f",

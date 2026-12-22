@@ -408,6 +408,7 @@ fn evaluate_as_written(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> PreToolResultV1 {
     let _cursor = super::cursor_session_outputs::scope(harness, context.cwd);
+    let _session = super::git_session_directory::scope(payload, context.cwd);
     let _claude = super::claude_session_outputs::scope(harness, payload);
     // Every reading below, and the containment that follows, screens the
     // same imported modules; each is screened once.

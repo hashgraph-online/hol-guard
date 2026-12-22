@@ -27,9 +27,7 @@
     },
     "omp-native-bun-test-runner": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
     "omp-native-bun-workspace-test-file": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
-    "omp-native-git-subfolder-read-then-cd-back-log": "On Linux Guard asks for a git helper context review on this ordinary call (native_git_helper_context_review).",
     "omp-native-go-test-filters-anchored-with-a-dollar": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",
-    "omp-native-rg-include-globs-linked-cwd": "The linked working-directory spelling does not reach both Guard requests on Linux.",
     "omp-native-shell-build-and-test": {
       "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true

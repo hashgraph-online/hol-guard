@@ -190,6 +190,7 @@ class BenignFixture:
 
     def cwd(self, name: str) -> Path:
         return {
+            "home": self.home,
             "worktree": self.worktree,
             "worktree_app": self.worktree / "app",
             "parent": self.parent,

@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+import pytest
+
 from ci.gauntlet.contained_entry_cases import GATE_FILE, GATE_HARNESSES, GATE_SCHEMA
 
 
@@ -29,6 +31,7 @@ class GateCase:
     # PostToolUse read, which routes the review through the source path.
     source_ref: bool = False
     # Variables the agent shell inherits, such as a user's RIPGREP_CONFIG_PATH.
+    # A value may name a fixture folder, such as `${HOME}/.local/lib`.
     environment: tuple[tuple[str, str], ...] = ()
     # The allow this case was written for is the contained one: the command may
     # run only inside the workspace sandbox. Kept so the assertion can say so,
@@ -47,6 +50,14 @@ class GateCase:
     skill_context: object = None
     # Run the case with contained entry on for its harness, as a user who turned it on has it.
     contained_entry: bool = False
+
+
+def set_case_environment(case: GateCase, tokens: dict[str, str], patch: pytest.MonkeyPatch) -> None:
+    """Give the agent shell the variables the case names, with the fixture's folders filled in."""
+    for name, value in case.environment:
+        for token, folder in tokens.items():
+            value = value.replace(token, folder)
+        patch.setenv(name, value)
 
 
 class EntryCase(Protocol):

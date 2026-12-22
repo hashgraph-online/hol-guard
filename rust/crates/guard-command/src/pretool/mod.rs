@@ -242,6 +242,7 @@ mod git_read_after_allow;
 mod git_remote_config;
 mod git_remote_ops;
 mod git_routes;
+pub mod git_session_directory;
 mod git_session_probe;
 pub(crate) mod git_shortlog_reads;
 mod git_step_preserves;
