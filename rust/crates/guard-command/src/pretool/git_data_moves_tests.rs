@@ -111,3 +111,77 @@ fn a_work_tree_beside_a_bare_repository_is_no_git_data() {
     assert!(keeps("mv notes ../refs/", &tree));
     let _ = fs::remove_dir_all(root.parent().unwrap());
 }
+
+/// A workspace whose hooks run from `tools/checks`.
+fn hooked(name: &str) -> PathBuf {
+    let root = workspace(name);
+    for folder in ["tools/checks", "tools/other", "chart"] {
+        fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    fs::write(root.join("tools/checks/pre-commit"), "exit 1\n").unwrap();
+    fs::write(
+        root.join(".git/config"),
+        "[core]\n\tbare = false\n\thooksPath = tools/checks\n",
+    )
+    .unwrap();
+    symlink("tools", root.join("kit")).unwrap();
+    root
+}
+
+#[test]
+fn a_move_that_takes_the_hooks_away_keeps_its_review() {
+    let root = hooked("taken");
+    let from_root = root.join("tools/checks");
+    let absolute = format!("mv {} spare", from_root.display());
+    for command in [
+        "mv tools/checks spare",
+        "mv ./tools/checks/ spare",
+        "mv tools spare",
+        "mv -t notes tools",
+        "mv notes tools chart",
+        "mv kit/checks spare",
+        "mv tools/checks/pre-commit spare",
+        "mv tools/c* spare",
+        "mv t?ols spare",
+        "mv * ../elsewhere",
+        "mv {tools,notes} chart",
+        "cd tools && mv checks spare",
+        "caffeinate mv tools/checks spare",
+        "caffeinate -i mv tools spare",
+        "nice -n 5 mv tools spare",
+        "sh -c 'mv tools/checks spare'",
+        "caffeinate sh -c 'cd tools && mv checks spare'",
+        "find tools -name 'check*' -exec mv {} spare \\;",
+        "F=tools/checks; mv $F spare",
+        "git mv tools/checks spare",
+        "git -C tools mv checks spare",
+        "caffeinate git mv tools spare",
+        "mv .git spare",
+        &absolute,
+    ] {
+        assert!(keeps(command, &root), "{command}");
+    }
+    let _ = fs::remove_dir_all(root.parent().unwrap());
+}
+
+#[test]
+fn a_move_beside_the_hooks_changes_nothing() {
+    let root = hooked("beside-hooks");
+    for command in [
+        "mv tools/other spare",
+        "mv chart spare",
+        "mv ch* spare",
+        "mv tools/o* spare",
+        "mv absent spare",
+        "caffeinate mv notes spare",
+        "find notes -name part -exec mv {} records \\;",
+        "F=notes; mv $F spare",
+        "git mv notes spare",
+        "git -C tools mv other spare",
+        "cp -R tools/checks spare",
+        "ls tools/checks",
+    ] {
+        assert!(!keeps(command, &root), "{command}");
+    }
+    let _ = fs::remove_dir_all(root.parent().unwrap());
+}

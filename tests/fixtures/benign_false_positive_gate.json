@@ -108414,6 +108414,101 @@
       "contained_entry": true,
       "requires_sandbox": true,
       "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-move-aside-then-write-over-it",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mv test_calc.py spare.py && echo x > spare.py"
+      },
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true
+    },
+    {
+      "id": "entry-on-move-aside-then-read-quiet",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mv test_calc.py spare.py && cat spare.py"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-move-git-hooks-folder-away",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mv .husky/_ spare"
+      },
+      "cwd": "portal_web",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-move-parent-of-git-hooks-folder",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mv .husky spare"
+      },
+      "cwd": "portal_web",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-move-git-hooks-folder-behind-wrapper",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "caffeinate mv .husky/_ spare"
+      },
+      "cwd": "portal_web",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "move-folder-beside-git-hooks-quiet",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mv src lib"
+      },
+      "cwd": "portal_web",
+      "expect": "allow",
+      "requires_sandbox": true
     }
   ],
   "mcp_cases": [

@@ -51,7 +51,7 @@ pub(super) const TAKES_NO_COMMAND: &[&str] = &[
     "which",
 ];
 /// Programs known to run the command their arguments spell.
-const WRAPPERS: &[&str] = &[
+pub(in crate::pretool) const WRAPPERS: &[&str] = &[
     "busybox",
     "caffeinate",
     "chronic",

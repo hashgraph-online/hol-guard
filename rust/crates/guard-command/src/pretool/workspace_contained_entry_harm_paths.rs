@@ -49,21 +49,33 @@ pub(super) fn reaches_outside(
         || climbs_out(model)
 }
 
+/// The same for the files a command writes that its model does not name.
+pub(super) fn written_outside(
+    targets: &[String],
+    workspace: &Path,
+    folders: &[PathBuf],
+    scratch: Option<&Path>,
+) -> bool {
+    targets.iter().any(|word| climbs(word))
+        || any_link_leaves(targets.iter(), workspace, folders, scratch)
+}
+
 /// Whether a name under the private folder or the devices walks back out.
 fn climbs_out(model: &CanonicalCommandV1) -> bool {
     let targets = overwritten(&model.normalized_text);
-    model
+    let words = model
         .segments
         .iter()
-        .flat_map(|segment| segment.arguments.iter())
-        .chain(targets.iter())
-        .map(|word| unquoted(word))
-        .any(|word| {
-            ["$TMPDIR", "${TMPDIR}", "/dev/"]
-                .iter()
-                .any(|root| word.starts_with(root))
-                && word.split('/').any(|part| unquoted(part) == "..")
-        })
+        .flat_map(|segment| segment.arguments.iter());
+    words.chain(targets.iter()).any(|word| climbs(word))
+}
+
+fn climbs(word: &str) -> bool {
+    let word = unquoted(word);
+    ["$TMPDIR", "${TMPDIR}", "/dev/"]
+        .iter()
+        .any(|root| word.starts_with(root))
+        && word.split('/').any(|part| unquoted(part) == "..")
 }
 
 /// Whether a relative name, read from a folder a segment may run in, is a
@@ -74,15 +86,24 @@ fn leaves_by_link(
     folders: &[PathBuf],
     scratch: Option<&Path>,
 ) -> bool {
+    let targets = overwritten(&model.normalized_text);
+    let words = model
+        .segments
+        .iter()
+        .flat_map(|segment| segment.arguments.iter());
+    any_link_leaves(words.chain(targets.iter()), workspace, folders, scratch)
+}
+
+fn any_link_leaves<'a>(
+    words: impl Iterator<Item = &'a String>,
+    workspace: &Path,
+    folders: &[PathBuf],
+    scratch: Option<&Path>,
+) -> bool {
     let Ok(root) = workspace.canonicalize() else {
         return true;
     };
-    let targets = overwritten(&model.normalized_text);
-    model
-        .segments
-        .iter()
-        .flat_map(|segment| segment.arguments.iter())
-        .chain(targets.iter())
+    words
         .map(|word| unquoted(word))
         .filter(|word| !word.is_empty() && !word.starts_with(['-', '/', '~']))
         .any(|word| {
@@ -203,7 +224,7 @@ pub(super) fn collect_losses(
     collect(lost, folders, losses)
 }
 
-fn collect(lost: Vec<String>, folders: &[PathBuf], losses: &mut Losses) -> bool {
+pub(super) fn collect(lost: Vec<String>, folders: &[PathBuf], losses: &mut Losses) -> bool {
     for operand in lost {
         let operand = unescaped(unquoted(&operand));
         let operand = operand.as_str();

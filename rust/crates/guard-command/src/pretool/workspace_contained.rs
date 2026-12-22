@@ -129,6 +129,7 @@ mod settings;
 pub(super) mod sibling;
 #[path = "workspace_contained_started.rs"]
 mod started;
+pub(super) use started::WRAPPERS;
 #[path = "workspace_contained_status.rs"]
 mod status;
 #[path = "workspace_contained_vendored.rs"]
