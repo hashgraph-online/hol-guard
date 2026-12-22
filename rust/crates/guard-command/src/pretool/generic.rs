@@ -6,6 +6,8 @@ use evaluate::evaluate_signals;
 mod blank_command;
 #[path = "chain_literals.rs"]
 pub(crate) mod chain_literals;
+#[path = "closed_input.rs"]
+pub(in crate::pretool) mod closed_input;
 #[path = "generic_command_rewrite.rs"]
 mod command_rewrite;
 #[path = "contained_publish.rs"]
@@ -20,6 +22,9 @@ mod env_prefix_projection;
 mod heredoc_inline_route;
 #[path = "inert_unquoted_heredocs.rs"]
 pub(in crate::pretool) mod inert_unquoted_heredocs;
+#[cfg(test)]
+#[path = "remote_login_tests.rs"]
+mod remote_login_tests;
 #[path = "windows_host_steps.rs"]
 mod windows_host_steps;
 #[cfg(unix)]
@@ -453,12 +458,14 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
             let settle = |payload: &Value| {
                 substituted_input::rejudge(judge(payload), payload, context, judge)
             };
-            let judge = |payload: &Value| {
+            let quoted = |payload: &Value| {
                 inert_unquoted_heredocs::rejudge(settle(payload), payload, context, settle)
             };
             // A setting fixed above a loop, a heredoc or a substitution is
             // read as the text it holds, by the same judges.
-            chain_literals::fixed::rejudge(judge(payload), payload, judge)
+            let fixed =
+                |payload: &Value| chain_literals::fixed::rejudge(quoted(payload), payload, quoted);
+            closed_input::rejudge(fixed(payload), payload, context, fixed)
         })
     });
     // Name what kept the extension controls from evaluating the command, a
