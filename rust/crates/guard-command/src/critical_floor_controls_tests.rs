@@ -6,6 +6,7 @@ fn a_printed_shell_example_is_not_a_launch() {
     for text in [
         "echo bash -c 'hol-guard uninstall'",
         "printf '%s' sh -c 'hol-guard uninstall'",
+        r"printf '%s\n' bash -c 'hol-guard uninstall'",
         "date; echo bash -c 'hol-guard uninstall' && date",
         "echo xargs hol-guard uninstall",
     ] {

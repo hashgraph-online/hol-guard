@@ -57,7 +57,7 @@ impl CompiledNativeCommandControls {
         }
         // A script can put a program's name together from pieces, so while the
         // user has any extension turned off its block stands.
-        if (0..self.active_extensions.len()).any(|index| self.disabled_by_the_user(index)) {
+        if (0..self.program.extensions.len()).any(|index| self.disabled_by_the_user(index)) {
             return None;
         }
         let split = split_launches(&command.normalized_text)?;

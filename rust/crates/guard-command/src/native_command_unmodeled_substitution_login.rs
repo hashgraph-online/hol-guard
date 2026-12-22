@@ -48,7 +48,8 @@ fn prints_a_stored_login(inner: &str) -> bool {
         .split_whitespace()
         .filter(|word| !matches!(*word, "2>/dev/null" | "2>&1"))
         .collect();
-    // `gh auth status --show-token` prints the same logins among other lines.
+    // `gh auth status --show-token` prints the same logins among other
+    // lines, for every host unless it names one.
     let (options, status) = match words.as_slice() {
         ["gh", "auth", "token", options @ ..] => (options, false),
         ["gh", "auth", "status", options @ ..] => (options, true),
@@ -78,7 +79,7 @@ fn prints_a_stored_login(inner: &str) -> bool {
             return false;
         }
     }
-    true
+    !status || host
 }
 
 fn account_name(account: &str) -> bool {

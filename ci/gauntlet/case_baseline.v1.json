@@ -8247,7 +8247,7 @@
   "approval_retry.json": {
    "approved-retry-inline-shell-behind-a-launcher": {
     "expectation": "allow",
-    "sha256": "b33239873487cae3c9cc0a219d458d220ee7ec2140533a6b39ba3cce10ee4602"
+    "sha256": "12a88d8bc21825922a032881881da1391a46320f82c3c7f6335d2f06704204e7"
    },
    "approved-retry-loop-from-the-directory-it-enters": {
     "expectation": "allow",

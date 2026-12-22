@@ -23542,7 +23542,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "GH_TOKEN=$(gh auth status --show-token 2>&1) gh pr view 12"
+        "command": "GH_TOKEN=$(gh auth status --hostname github.com --show-token 2>&1) gh pr view 12"
       },
       "cwd": "worktree",
       "expect": "review",

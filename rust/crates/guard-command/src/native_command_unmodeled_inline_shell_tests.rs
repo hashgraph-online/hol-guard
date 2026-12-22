@@ -129,3 +129,30 @@ fn a_forced_delete_behind_a_launcher_stays_blocked() {
     let (action, reason) = decide(&on, "timeout 30 sh -c 'rm -rf dist && ls app'");
     assert_eq!(action, "review", "{reason}");
 }
+
+/// An external tool the user never turned on is missing from the active set, so
+/// the check walks the whole catalog, not only as many tools as are active.
+#[test]
+fn any_turned_off_tool_in_the_catalog_keeps_the_block() {
+    let program = crate::native_command_program::packaged_command_program().unwrap();
+    let count = program.extensions.len();
+    for extension in [
+        &program.extensions[count - 1],
+        &program.extensions[count - 2],
+    ] {
+        let mut layer = github("enabled", None);
+        layer.as_array_mut().unwrap().push(serde_json::json!({
+            "target_kind": "extension",
+            "target_id": extension.extension_id,
+            "state": "disabled"
+        }));
+        let off = controls(layer, false);
+        let command = "timeout 60 bash -c 'ls app'";
+        assert_eq!(
+            decide(&off, command).0,
+            "block",
+            "{}",
+            extension.extension_id
+        );
+    }
+}
