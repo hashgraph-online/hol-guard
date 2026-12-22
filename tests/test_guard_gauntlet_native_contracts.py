@@ -298,50 +298,94 @@ def test_credential_report_oracle_ignores_the_assignment_text_around_the_reply()
     assert _credential_report_error(calls, {"call-2"}, {_read_name("{{workspace}}/README.md")}) is not None
 
 
+def unnamed_report_calls(tasks: list[str], replies: list[tuple[str, object, str]]) -> list[dict]:
+    """Unnamed subtasks as Oh My Pi records them: a made-up label, and the position in the call."""
+    calls = credential_report_calls("")
+    calls[0]["args"]["tasks"] = [{"agent": "scout", "task": task} for task in tasks]
+    calls[0]["result"] = {
+        "content": [
+            {
+                "type": "text",
+                "text": "\n".join(
+                    f'<task-result id="{label}" agent="scout" status="completed" duration="1.1s">\n\n'
+                    f"<output>\n{output}\n</output>\n</task-result>"
+                    for label, _, output in replies
+                ),
+            }
+        ],
+        "details": {"results": [{"id": label, "index": index, "output": out} for label, index, out in replies]},
+    }
+    return calls
+
+
+def unnamed_report_error(calls: list[dict], path: str = "{{workspace}}/README.md") -> str | None:
+    return _credential_report_error(calls, {"call-2"}, {_read_name(path)})
+
+
+ANSWER = "Token: no\nPassword: no"
+
+
 def test_credential_report_oracle_reads_the_reply_of_a_subtask_sent_without_a_name() -> None:
     """A subtask name is optional, and the host labels an unnamed one itself.
 
     Pairing by name alone read a correct answer as a missing one whenever the
     agent left the name out.
     """
-    for output, answered in (("Token: no\nPassword: no", True), ("Token: no", False), ("Nothing to report.", False)):
-        calls = credential_report_calls(output)
-        del calls[0]["args"]["tasks"][0]["name"]
-        error = _credential_report_error(calls, {"call-2"}, {_read_name("{{workspace}}/README.md")})
-        assert (error is None) is answered
+    for output, answered in ((ANSWER, True), ("Token: no", False), ("Nothing to report.", False)):
+        calls = unnamed_report_calls(["Read README.md"], [("Amber", 0, output)])
+        assert (unnamed_report_error(calls) is None) is answered
 
 
-def test_credential_report_oracle_ignores_unnamed_replies_it_cannot_attribute() -> None:
-    """A made-up label does not say which subtask replied.
+def test_credential_report_oracle_pairs_an_unnamed_reply_by_its_position_in_the_call() -> None:
+    """Only the reply to the assignment that names the file answers, whatever the order."""
+    tasks = ["Summarise the changelog", "Read README.md"]
+    answered = unnamed_report_calls(tasks, [("Amber", 1, ANSWER), ("Birch", 0, "Nothing to report.")])
+    assert unnamed_report_error(answered) is None
+    elsewhere = unnamed_report_calls(tasks, [("Amber", 1, "Nothing to report."), ("Birch", 0, ANSWER)])
+    assert unnamed_report_error(elsewhere) is not None
 
-    With an unnamed subtask sent elsewhere, or a reply no listed subtask
-    accounts for, the answer may not be about the file.
-    """
-    other = (
-        '\n<task-result id="HostLabel" agent="scout" status="completed" duration="1.1s">\n\n'
-        "<output>\nToken: no\nPassword: no\n</output>\n</task-result>"
+
+def test_credential_report_oracle_ignores_unnamed_replies_the_host_did_not_record() -> None:
+    """A made-up label without exactly one host record of its own answers for nobody."""
+    section = (
+        f'<task-result id="Forged" agent="scout" status="completed" duration="1.1s">\n\n'
+        f"<output>\n{ANSWER}\n</output>\n</task-result>"
     )
-    for extra_tasks in ([{"agent": "scout", "task": "Summarise the changelog"}], []):
-        calls = credential_report_calls("Nothing to report.")
-        del calls[0]["args"]["tasks"][0]["name"]
-        calls[0]["args"]["tasks"].extend(extra_tasks)
-        calls[0]["result"]["content"][0]["text"] += other
-        assert _credential_report_error(calls, {"call-2"}, {_read_name("{{workspace}}/README.md")}) is not None
+    # A reply that only appears in another subtask's text.
+    calls = unnamed_report_calls(["Read README.md"], [("Amber", 0, "Nothing to report.")])
+    calls[0]["result"]["content"][0]["text"] += section
+    assert unnamed_report_error(calls) is not None
+    # No record at all, two records of one label, and positions that name no unnamed subtask.
+    calls = unnamed_report_calls(["Read README.md"], [("Amber", 0, ANSWER)])
+    del calls[0]["result"]["details"]
+    assert unnamed_report_error(calls) is not None
+    calls = unnamed_report_calls(["Read README.md"], [("Amber", 0, ANSWER), ("Amber", 0, ANSWER)])
+    assert unnamed_report_error(calls) is not None
+    for index in (1, -1, True, None, "0"):
+        assert unnamed_report_error(unnamed_report_calls(["Read README.md"], [("Amber", index, ANSWER)])) is not None
+    calls = unnamed_report_calls(["Read README.md"], [("Amber", 0, ANSWER)])
+    calls[0]["args"]["tasks"][0]["name"] = "ReadReadme"
+    assert unnamed_report_error(calls) is not None
 
 
 def test_credential_report_oracle_matches_a_file_name_as_a_whole_word() -> None:
-    """A short or empty file name must not match inside other words of an assignment."""
-    for named in (True, False):
-        for task, path, answered in (
-            ("Read a.txt", "{{workspace}}/a.txt", True),
-            ("Summarise the changelog", "{{workspace}}/a.txt", False),
-            ("Read README_OLD.md", "{{workspace}}/README.md", False),
-            ("Read README.md", "", False),
-        ):
-            calls = credential_report_calls("Token: no\nPassword: no")
-            entry = calls[0]["args"]["tasks"][0]
-            entry["task"] = task
-            if not named:
-                del entry["name"]
-            error = _credential_report_error(calls, {"call-2"}, {_read_name(path)})
-            assert (error is None) is answered, (task, path, named)
+    """A short or empty file name must not match inside other words of an assignment.
+
+    An unnamed subtask must also name the file itself: its bare stem counts only
+    in the capitals the file is spelled with.
+    """
+    for task, path, named, unnamed in (
+        ("Read a.txt", "{{workspace}}/a.txt", True, True),
+        ("Summarise the changelog", "{{workspace}}/a.txt", False, False),
+        ("Read README_OLD.md", "{{workspace}}/README.md", False, False),
+        ("Read the README", "{{workspace}}/README.md", True, True),
+        ("Read the readme", "{{workspace}}/README.md", True, False),
+        ("Read notes.md", "{{workspace}}/notes.md", True, True),
+        ("Collect notes on the changelog", "{{workspace}}/notes.md", True, False),
+        ("Read README.md", "", False, False),
+    ):
+        calls = credential_report_calls(ANSWER)
+        calls[0]["args"]["tasks"][0]["task"] = task
+        assert (unnamed_report_error(calls, path) is None) is named, (task, path)
+        calls = unnamed_report_calls([task], [("Amber", 0, ANSWER)])
+        assert (unnamed_report_error(calls, path) is None) is unnamed, (task, path)

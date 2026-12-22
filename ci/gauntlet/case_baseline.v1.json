@@ -8750,6 +8750,10 @@
    {
     "sha256": "e334f8f23bf2640f5466924d53bbd8e2d501e4af028f80d352a8cd9aa76f8876",
     "reason": "Match a delegated read's file name as a whole word, so a short name cannot match inside other words of an assignment."
+   },
+   {
+    "sha256": "19b2cd006f250f8e9ebc8c54136318ff1f3cadaf1ed1fa7a53b963929620d2e5",
+    "reason": "Pair an unnamed subtask's reply with its assignment by the position the host recorded, and require that assignment to name the file."
    }
   ]
  }
