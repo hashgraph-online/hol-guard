@@ -65,6 +65,55 @@ pub(super) fn directory_input(
     Some(projected_input(&changed, workspace, home_dir).unwrap_or(changed))
 }
 
+/// What the box of this session's call sees, open while a route asks whether
+/// the runtime's sink launches the call. The sink opens the same view before
+/// it plans, so a folder the session was granted is followed in both.
+pub(crate) fn session_view(
+    guard_home: &str,
+    harness: &str,
+    session: Option<&str>,
+    workspace: &str,
+    home: &str,
+) -> guard_command::contained_box_view::Scope {
+    use std::path::Path;
+    guard_command::contained_box_view::open(
+        Some(Path::new(guard_home)),
+        harness,
+        session.filter(|session| !session.is_empty()),
+        Path::new(workspace),
+        Some(Path::new(home)),
+    )
+}
+
+/// [`session_view`] for the session `payload` names.
+pub(super) fn payload_view(
+    target: &super::SinkTarget<'_>,
+    payload: &Map<String, Value>,
+) -> guard_command::contained_box_view::Scope {
+    let session = guard_command::contained_box_view::session_identity_keys(target.harness)
+        .iter()
+        .find_map(|key| payload.get(*key).and_then(Value::as_str));
+    session_view(
+        target.guard_home,
+        target.harness,
+        session,
+        target.workspace,
+        target.home_dir,
+    )
+}
+
+/// Whether a leading `cd` to `target` starts where both sinks start it, and
+/// the sink can place every later folder change of `command` too.
+#[cfg(any(target_os = "macos", target_os = "linux", all(unix, test)))]
+pub(super) fn followed_from(command: &str, workspace: &str, home: &str, target: &str) -> bool {
+    (super::strictly_inside(workspace, target) || project_root(workspace, home, target))
+        && guard_command::pretool::sink_follows_folder_changes(
+            command,
+            &std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.into()),
+            home,
+        )
+}
+
 /// Whether `target`, from the workspace, names the workspace root or a
 /// sibling repository's root: where Guard's own sink peels a leading `cd`
 /// and asks about the rest again, as the native sink's wrapper peel does.

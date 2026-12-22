@@ -50,6 +50,36 @@ pub(crate) fn entered(
     workspace: &Path,
     home: Option<&Path>,
 ) -> Result<Option<PathBuf>, Unseen> {
+    let (walk, places, reread) = walked(model, text, workspace, home)?;
+    let model = reread.as_ref().unwrap_or(model);
+    let Some(root) = walk.scratch else {
+        return Ok(None);
+    };
+    // The script a later segment names cannot be told from the folder.
+    if walk.lost {
+        return Err(Unseen);
+    }
+    let bounded = model.confidence == "exact"
+        && !text.contains(['$', '`', '~'])
+        && !text.contains("<<")
+        && !reads::redirects_elsewhere(text, workspace)
+        && !super::credential_names::names_credential_path(model, &root)
+        && model
+            .segments
+            .iter()
+            .zip(&places)
+            .all(|(segment, cwd)| reads::only(segment, cwd, &root, workspace));
+    bounded.then_some(Some(root)).ok_or(Unseen)
+}
+
+/// The walk over the folder changes in `text`, the folder each segment runs
+/// in, and the command as read again when its redirects left it unread.
+fn walked<'a>(
+    model: &CanonicalCommandV1,
+    text: &'a str,
+    workspace: &'a Path,
+    home: Option<&'a Path>,
+) -> Result<(Walk<'a>, Vec<PathBuf>, Option<CanonicalCommandV1>), Unseen> {
     let mut walk = Walk {
         workspace,
         home,
@@ -79,24 +109,7 @@ pub(crate) fn entered(
         walk.step(segment, index, 0)?;
         places.push(walk.cwd.clone());
     }
-    let Some(root) = walk.scratch else {
-        return Ok(None);
-    };
-    // The script a later segment names cannot be told from the folder.
-    if walk.lost {
-        return Err(Unseen);
-    }
-    let bounded = model.confidence == "exact"
-        && !text.contains(['$', '`', '~'])
-        && !text.contains("<<")
-        && !reads::redirects_elsewhere(text, workspace)
-        && !super::credential_names::names_credential_path(model, &root)
-        && model
-            .segments
-            .iter()
-            .zip(&places)
-            .all(|(segment, cwd)| reads::only(segment, cwd, &root, workspace));
-    bounded.then_some(Some(root)).ok_or(Unseen)
+    Ok((walk, places, reread))
 }
 
 /// Whether the folder the command moves into holds Guard's own state.
@@ -110,6 +123,15 @@ pub(super) fn over_guard_home(
         .ok()
         .flatten()
         .is_some_and(|root| !clear_of(&root, context.guard_home.map(Path::new)))
+}
+
+/// Whether the box's plan can follow every folder change in `text`. This
+/// judges the folders alone: what runs in one is still decided at the launch.
+pub(crate) fn followable(text: &str, workspace: &Path, home: &Path) -> bool {
+    parsed(text).is_some_and(|model| {
+        walked(&model, text, workspace, Some(home))
+            .is_ok_and(|(walk, ..)| walk.scratch.is_none() || !walk.lost)
+    })
 }
 
 /// [`entered`] for a command not yet parsed.

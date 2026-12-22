@@ -1019,6 +1019,14 @@
    "body": "dc4926acda7e"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "The standard library does not expose the link count on Windows, so an existing data file keeps the review and only a new file is taken. The Windows arm is the stricter one.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_redirects_data_writes.rs",
+   "item": "fn one_name(_found: &std::fs::Metadata) -> bool",
+   "cfg": "not(unix)",
+   "body": "5249c691e7a1"
+  },
+  {
    "file": "rust/crates/guard-command/src/pretool/worktree_add_destination.rs",
    "item": "pub(super) fn fixed_symlinks(path: &Path, _home: &Path) -> bool",
    "verdict": "windows-permissive",

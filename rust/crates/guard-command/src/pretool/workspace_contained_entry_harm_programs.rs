@@ -2,6 +2,7 @@
 //! process control (D4) and Git history or settings (D6). These are deny
 //! lists: a program on none of them runs in the sandbox.
 
+use super::super::super::started::{scripts, SHELLS, TAKES_NO_COMMAND};
 use super::super::remote::{acts_on_a_remote_service, hint_program};
 use crate::CommandSegmentV1;
 
@@ -65,57 +66,8 @@ const CONTROL_PROGRAMS: &[&str] = &[
     "xdg-open",
 ];
 
-/// Destructive programs a wrapper on no list may be handed by name.
-const WRAPPED: &[&str] = &[
-    "crontab",
-    "dd",
-    "git",
-    "kill",
-    "killall",
-    "launchctl",
-    "pkill",
-    "reboot",
-    "rm",
-    "rmdir",
-    "shred",
-    "shutdown",
-    "systemctl",
-    "truncate",
-    "unlink",
-];
-/// Programs whose arguments are text or names, never a command they run.
-const TAKES_NO_COMMAND: &[&str] = &[
-    "[", "ag", "cat", "diff", "echo", "egrep", "fgrep", "file", "git", "grep", "head", "ls", "man",
-    "mkdir", "printf", "rg", "rm", "stat", "tail", "test", "touch", "type", "wc", "whereis",
-    "which",
-];
-
-/// Each destructive command named in the arguments of `segment`, as the call
-/// a wrapper such as `caffeinate` or `busybox` would make. A program that is
-/// merely unknown names none and is not held for it.
-pub(super) fn wrapped<'a>(
-    name: &str,
-    segment: &'a CommandSegmentV1,
-) -> impl Iterator<Item = (&'a str, CommandSegmentV1)> {
-    let arguments: &[String] = if TAKES_NO_COMMAND.contains(&name) {
-        &[]
-    } else {
-        &segment.arguments
-    };
-    arguments
-        .iter()
-        .enumerate()
-        .filter_map(move |(index, word)| {
-            let program = super::super::super::super::executable_basename(word);
-            WRAPPED.contains(&program).then(|| {
-                let mut inner = segment.clone();
-                inner.executable = Some(program.to_owned());
-                inner.arguments = arguments[index + 1..].to_vec();
-                inner.tokens = arguments[index..].to_vec();
-                (program, inner)
-            })
-        })
-}
+/// Shells whose `-c` text the parser does not read as a command.
+const UNREAD_SHELLS: &[&str] = &["csh", "fish", "ksh", "mksh", "tcsh"];
 
 pub(super) fn held(name: &str, segment: &CommandSegmentV1) -> bool {
     let arguments: Vec<&str> = segment.arguments.iter().map(String::as_str).collect();
@@ -125,7 +77,8 @@ pub(super) fn held(name: &str, segment: &CommandSegmentV1) -> bool {
         || acts_on_a_remote_service(segment)
         || runs_unread_code(name, &arguments)
         || searches_hidden_files(name, &arguments)
-        || hands_over_a_shell(name, &arguments)
+        || hands_over_a_shell(name, segment)
+        || (UNREAD_SHELLS.contains(&name) && !scripts(name, segment).is_empty())
         || changes_a_database(name, &arguments)
         || reads_piped_code(name, &arguments, segment.pipeline_index)
         || (name == "brew" && arguments.first() == Some(&"services"))
@@ -208,17 +161,9 @@ fn searches_hidden_files(name: &str, arguments: &[&str]) -> bool {
 }
 
 /// Whether an unlisted program is handed a shell and a command for it, as
-/// `caffeinate sh -c` is.
-fn hands_over_a_shell(name: &str, arguments: &[&str]) -> bool {
-    const SHELLS: &[&str] = &["ash", "bash", "dash", "fish", "ksh", "sh", "zsh"];
-    !TAKES_NO_COMMAND.contains(&name)
-        && arguments.iter().enumerate().any(|(at, word)| {
-            SHELLS.contains(&super::super::super::super::executable_basename(word))
-                && arguments[at + 1..]
-                    .iter()
-                    .take_while(|flag| flag.starts_with('-'))
-                    .any(|flag| !flag.starts_with("--") && flag.contains('c'))
-        })
+/// `caffeinate sh -c` is, whatever options stand before the command.
+fn hands_over_a_shell(name: &str, segment: &CommandSegmentV1) -> bool {
+    !SHELLS.contains(&name) && !scripts(name, segment).is_empty()
 }
 
 /// A local database told to change what it holds, or given its statements
@@ -420,7 +365,15 @@ fn git_changes_records(arguments: &[&str]) -> bool {
         }
         "remote" => first.is_some_and(|word| !matches!(word, "show" | "get-url")),
         "worktree" => first.is_some_and(|word| word != "list"),
-        "stash" => !matches!(first, Some("list" | "show")),
+        // Without a verb, or with an option in its place, it saves. The first
+        // word alone is the verb, so a message is never read as one.
+        "stash" => rest.first().is_some_and(|word| {
+            !word.starts_with('-')
+                && !matches!(
+                    *word,
+                    "apply" | "create" | "list" | "push" | "save" | "show"
+                )
+        }),
         "reflog" => matches!(first, Some("expire" | "delete")),
         "notes" => first.is_some_and(|word| !matches!(word, "list" | "show")),
         "interpret-trailers" => has(&["--in-place"]),

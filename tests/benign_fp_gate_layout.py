@@ -202,6 +202,8 @@ class BenignFixture:
             "ci_checkout": self.home / "ci-checkout",
             "home_project": self.home / "project",
             "home_project_hooked": self.home / "project-hooked",
+            # Its `core.hooksPath` names a folder inside the checkout.
+            "portal_web": self.org / "portal-web",
             "home_sibling": self.home / "other-project",
             # A folder that only holds checkouts: no project marker of its own.
             "code_folder": self.home / "Code",
@@ -232,6 +234,8 @@ class BenignFixture:
             "credential_named_sources": self.home / "Code" / "scanner-kit",
             # A checkout whose code sits in folders named for a vault feature.
             "program_folders": self.home / "Code" / "vault-tools",
+            # A checkout that commits a program under Guard's own command name.
+            "guard_named_program": self.home / "Code" / "release-desk",
             # A checkout that commits its notes and fuzz build in hidden folders of its own.
             "hidden_folders": self.home / "Code" / "parser-kit",
             # A checkout that commits gzip test data named for lexer tokens.

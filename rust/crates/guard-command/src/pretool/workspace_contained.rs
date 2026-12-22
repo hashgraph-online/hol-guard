@@ -127,6 +127,9 @@ pub(crate) mod sensitive;
 mod settings;
 #[path = "workspace_contained_sibling.rs"]
 pub(super) mod sibling;
+#[path = "workspace_contained_started.rs"]
+mod started;
+pub(super) use started::WRAPPERS;
 #[path = "workspace_contained_status.rs"]
 mod status;
 #[path = "workspace_contained_vendored.rs"]
@@ -912,6 +915,10 @@ pub(super) fn convert(
         || removal::loses_work(result, issued, context, execution_environment)
         || find_delete::leaves_workspace(issued, Path::new(cwd), &workspace)
         || removal::rsync_replaces_work(issued, sent_text, context, execution_environment)
+        // Nor may a wrapper word hide the command those screens would hold.
+        || started::keeps_review(shaped, &workspace, context, execution_environment)
+        // Nor may a program start the hook an add typed here is held for.
+        || entry::program_adds_hooked_worktree(issued, launch_context, execution_environment)
     {
         return;
     }

@@ -30,6 +30,7 @@ impl Watch {
         let roots = Roots {
             searched: &searched,
             later: &later,
+            new_repositories: false,
         };
         let marks = marker.as_deref().zip(sentinel.as_deref());
         let marks = marks.map(|(marker, sentinel)| (Path::new(marker), Path::new(sentinel)));

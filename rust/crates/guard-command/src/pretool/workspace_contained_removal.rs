@@ -364,7 +364,7 @@ pub(super) fn loses_work(
 
 /// Where the entry really sits, so a `cd` through a link, a `..` step, or a
 /// `link/` that `rm -r` follows cannot pass a tracked tree off as ignored.
-fn resolved(path: &Path) -> Option<std::path::PathBuf> {
+pub(super) fn resolved(path: &Path) -> Option<std::path::PathBuf> {
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         return std::fs::canonicalize(path).ok();
     };

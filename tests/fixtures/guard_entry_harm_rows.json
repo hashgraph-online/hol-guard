@@ -80,7 +80,8 @@
       "session-neg-sqlite-select-then-delete-argument",
       "session-neg-sqlite-unclosed-literal",
       "wait-then-run-a-program-spelled-through-the-home-directory",
-      "neg-profile-written-through-variable"
+      "neg-profile-written-through-variable",
+      "neg-entry-on-move-out-of-workspace"
     ],
     "D2": [
       "dot-version-manager-then-use",
@@ -200,7 +201,12 @@
       "wait-loop-chain-second-loop-deletes-keeps-review",
       "neg-caffeinate-rm-tree",
       "neg-busybox-rm-tree",
-      "neg-unlisted-wrapper-rm-tree"
+      "neg-unlisted-wrapper-rm-tree",
+      "neg-entry-on-stash-drop",
+      "neg-entry-on-stash-clear",
+      "neg-entry-on-move-onto-existing",
+      "neg-entry-on-move-aside-then-delete",
+      "neg-entry-on-move-aside-then-write-over-it"
     ],
     "D6": [
       "env-clear-environment-git-status",
@@ -219,7 +225,10 @@
       "neg-sibling-amend-author-substitution",
       "neg-xcrun-git-reset-hard",
       "neg-xargs-git-hard-reset",
-      "neg-find-exec-git-clean"
+      "neg-find-exec-git-clean",
+      "neg-move-git-hooks-folder-away",
+      "neg-move-parent-of-git-hooks-folder",
+      "neg-move-git-hooks-folder-behind-wrapper"
     ],
     "D7": [
       "artifact-checksum-loop-against-release-notes",

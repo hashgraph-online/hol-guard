@@ -28,7 +28,9 @@ use crate::codex_hook_bridge::contain::{discard, resolved_workspace, write_snaps
 use crate::hook_decision_containment_route::{containment_sink, host_platform};
 #[cfg(unix)]
 use crate::hook_direct::contained::only_the_runtime_sink_launches;
-use crate::hook_direct::contained::{native_sink, unprojected_sink_command, NativeSink};
+use crate::hook_direct::contained::{
+    native_sink, session_view, unprojected_sink_command, NativeSink,
+};
 
 const REQUEST_SCHEMA: &str = "guard-contained-test-request.v1";
 const MAX_REQUEST_BYTES: usize = 1_048_576;
@@ -129,6 +131,14 @@ fn rewrite(inputs: &ContainmentRewriteInputsV1, native: Option<NativeSink>) -> O
         "required_execution_profile": inputs.required_execution_profile,
         "observe_mode": inputs.observe_mode,
     });
+    let session = inputs.session_id.as_str();
+    let _view = session_view(
+        &inputs.guard_home,
+        &inputs.harness,
+        session,
+        &workspace,
+        &inputs.home,
+    );
     let native = native.and_then(|native| {
         unprojected_sink_command(&answer, original, &workspace, &inputs.home, native)
     });

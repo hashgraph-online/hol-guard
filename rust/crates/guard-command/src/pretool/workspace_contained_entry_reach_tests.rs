@@ -176,6 +176,25 @@ fn an_option_or_redirection_is_not_read_as_the_folder() {
 }
 
 #[test]
+fn a_folder_named_another_way_is_still_read() {
+    assert_kept(
+        "reach-named",
+        &[
+            "git --git-dir sub/.git --work-tree ../.. add -A",
+            "git --git-dir sub/.git --work-tree ../.. commit -m x",
+            "tar -LC /Users/nobody/.ssh -xf a.tar",
+            "tar -HC /Users/nobody/.ssh -xf a.tar",
+            "tar --cd /Users/nobody/.ssh -xf a.tar",
+            "tar --cd=/Users/nobody/.ssh -xf a.tar",
+            "tar --direc=/Users/nobody/.ssh -xf a.tar",
+            "make --direc=/Users/nobody/.ssh",
+            "make --dir /Users/nobody/.ssh",
+            "find . -files0-from list -exec wc -l {} +",
+        ],
+    );
+}
+
+#[test]
 fn work_that_stays_in_the_workspace_still_runs_in_the_box() {
     if !(cfg!(unix) && host()) {
         return;
@@ -197,6 +216,9 @@ fn work_that_stays_in_the_workspace_still_runs_in_the_box() {
         "cd sub > log && ls",
         "cd sub 2>/dev/null && find . -exec grep x {} +",
         "tar -xzf a.tgz -C sub",
+        "tar -LC src -xf a.tar",
+        "git --git-dir .git --work-tree . add -A",
+        "cat <<'E' > notes.txt\ncd ../.. && rm -rf build\nE",
         "make -kC sub",
         "find -L src -exec grep x {} +",
         "find -name '*.rs' -exec wc -l {} +",

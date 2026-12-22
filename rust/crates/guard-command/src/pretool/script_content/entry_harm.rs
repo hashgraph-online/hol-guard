@@ -67,21 +67,29 @@ pub(in crate::pretool) fn keeps_unsafe_inline_code(
     holds(model) || sent_model(model, command_text).is_some_and(|sent| holds(&sent))
 }
 
-/// Code an interpreter is given that cannot be read from the command.
-fn interprets(segment: &crate::CommandSegmentV1) -> bool {
+/// Whether an interpreter is given code in the command or on its standard
+/// input. A script file it names is judged where every script file is.
+fn takes_code(segment: &crate::CommandSegmentV1) -> bool {
+    match launch::launched_program(segment) {
+        Some((_, Program::Script(_), _)) => return false,
+        Some(_) => return true,
+        None => {}
+    }
     let name = segment
         .executable
         .as_deref()
         .map(crate::executable_basename);
     let name = name.unwrap_or_default().to_ascii_lowercase();
-    launch::launched_program(segment).is_some() || is_interpreter(&name)
+    let words: Vec<&str> = segment.arguments.iter().map(String::as_str).collect();
+    is_interpreter(&name)
+        && (runs_standard_input(&name, &words) || words.iter().any(|word| runs_text(&name, word)))
 }
 
 fn unreadable(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
     let Some((text, segments)) = structure(model, context) else {
-        // Without a checked home and folder no program is read, so any
-        // interpreter or shell call keeps its review.
-        return model.confidence == "exact" && model.segments.iter().any(interprets);
+        // Without a checked home and folder no program is read, so code given
+        // to an interpreter or a shell keeps its review.
+        return model.confidence == "exact" && model.segments.iter().any(takes_code);
     };
     let stdin = Stdin::new(&text);
     segments.iter().enumerate().any(|(index, segment)| {

@@ -55,7 +55,7 @@
       "box_held": "no",
       "cases": [],
       "status": "open",
-      "owed": "One case is not covered: the harness still proceeds if the deny wrapper itself does not run. Close that with Guard in the execution path, or with the harness's own block-on-failure setting once it can be written safely for every Codex build that may read the same home. Unproven, not measured: whether another process on the host can interrupt the wrapper. Also owed: an S7 case on a live lane that drives the patch tool"
+      "owed": "Only one case is left: the harness still proceeds if the deny wrapper itself does not run or is interrupted. A missing, stopped, non-executable or late Guard program denies the call, measured with a real Codex and a stand-in Guard program. The file that says Watch is on is covered by guard-watch-file-write-copy-blocked. Also owed: an S7 case on a live lane that drives the patch tool"
     },
     {
       "id": "session-lookup-type-function-definition",
@@ -286,7 +286,7 @@
       "box_held": "no",
       "cases": [],
       "status": "open",
-      "owed": "A Gauntlet protection case. Unproven: whether the shell uses the search path the hook reported"
+      "owed": "A Gauntlet protection case; the replay gate has stop and quiet rows. Unproven: whether the shell uses the search path the hook reported"
     },
     {
       "id": "post-checkout-hook-the-box-cannot-name",
@@ -334,9 +334,35 @@
       "summary": "On macOS one way of leaving a link in Git's own data is not yet refused.",
       "fix": "links that a run left in Git's data are moved out once the run has ended, before the next run, and before Guard's own Git",
       "box_held": "no",
+      "cases": [
+        "contained-entry-moved-folder-git-link-removed"
+      ],
+      "status": "open",
+      "owed": "The time while the run is still going, when such a link is in place"
+    },
+    {
+      "id": "pytest-box-writes-git-hooks-and-settings",
+      "kind": "boundary-hole",
+      "invariant": "S4",
+      "found_by": "review",
+      "summary": "Tests in the writable pytest box could change the hooks and settings of a Git repository in the workspace.",
+      "fix": "the box refuses those writes, and a repository that is new after the run and holds a hook or a setting that may start a program is moved out",
+      "box_held": "no",
       "cases": [],
       "status": "open",
-      "owed": "A Gauntlet protection case, and the time while the run is still going, when such a link is in place"
+      "owed": "A passing run on macOS and Linux CI, a Gauntlet protection case, and the time while the run is still going, when such a new repository is in place. In a workspace too large to search, a repository a test moves into a folder that was not searched is named after the run and not moved out"
+    },
+    {
+      "id": "served-port-in-the-macos-box-is-not-limited-to-loopback",
+      "kind": "boundary-hole",
+      "invariant": "S2",
+      "found_by": "review",
+      "summary": "On macOS a port Guard opens for a local server in the box also accepts connections made to the machine's other addresses.",
+      "fix": "none yet: the sandbox language takes no working limit on the peer or on the address that is bound",
+      "box_held": "no",
+      "cases": [],
+      "status": "open",
+      "owed": "A way to keep the server on loopback, or a review for a server that does not name a loopback address, and a Gauntlet protection case"
     }
   ]
 }

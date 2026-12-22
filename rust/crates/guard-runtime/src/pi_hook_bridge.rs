@@ -39,7 +39,9 @@ use crate::codex_hook_bridge_direct::{
     direct_answer_reporting, parse_hook_query, DirectHarness, OMP, PI,
 };
 use crate::codex_hook_bridge_direct_resident::DirectMiss;
-use crate::hook_direct::contained::{native_sink, unprojected_sink_command, NativeSink};
+use crate::hook_direct::contained::{
+    native_sink, session_view, unprojected_sink_command, NativeSink,
+};
 use crate::hook_env_stamp::with_remaining_hint;
 use crate::hook_watch_posture::harness_in_watch;
 
@@ -134,7 +136,13 @@ fn reply_with_direct(
             let rpc_deadline = deadline.min(Instant::now() + remaining(deadline) / 2);
             match direct(&event_name, rpc_deadline) {
                 Ok(answer) => {
-                    let answer = marked(&config.query, data, answer, native_sink);
+                    let answer = marked(
+                        config.harness.name,
+                        &config.query,
+                        data,
+                        answer,
+                        native_sink,
+                    );
                     return Some((200, mark_watch_readiness_answer(config, data, answer)));
                 }
                 Err(DirectMiss::DeliveryUnconfirmed | DirectMiss::Unanswered) => {
@@ -173,7 +181,7 @@ fn reply_with_direct(
     // cold policy). Its answer is marked on the same terms, so a call does
     // not fall to the Python launcher for the way it was answered.
     let text = if status == 200 {
-        marked(&config.query, data, text, native_sink)
+        marked(config.harness.name, &config.query, data, text, native_sink)
     } else {
         text
     };
@@ -270,7 +278,7 @@ fn response_is_infrastructure_failure(body: &str) -> bool {
 /// `cd` form, and a projected call (a virtualenv activation, a trailing
 /// group or a home-spelled launcher) as the text the verdict answered for.
 /// Any other answer, or one the bridge cannot read, is relayed as sent.
-fn marked(query: &str, data: &str, answer: String, native: NativeSink) -> String {
+fn marked(harness: &str, query: &str, data: &str, answer: String, native: NativeSink) -> String {
     let mark = || {
         let Value::Object(mut response) = serde_json::from_str(&answer).ok()? else {
             return None;
@@ -291,6 +299,9 @@ fn marked(query: &str, data: &str, answer: String, native: NativeSink) -> String
             None => std::env::var("HOME").ok()?,
         };
         let reviewed = Value::Object(response.clone());
+        let guard_home = query.guard_home.unwrap_or_default();
+        let session = payload.get("session_id").and_then(Value::as_str);
+        let _view = session_view(&guard_home, harness, session, &workspace, &home);
         unprojected_sink_command(&reviewed, input, &workspace, &home, native)?;
         response.insert(NATIVE_SINK_FIELD.to_owned(), Value::Bool(true));
         serde_json::to_string(&response).ok()

@@ -8,16 +8,83 @@
 use super::workspace_admissible;
 use super::Call;
 use serde_json::Value;
+use std::borrow::Cow;
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
+/// A command judged without its output redirections, and the files those
+/// write. The model and the call's text name neither.
+#[derive(Clone)]
+pub(super) struct Written {
+    text: String,
+    pub(super) targets: Vec<String>,
+}
+
+thread_local! {
+    static WRITTEN: RefCell<Option<Written>> = const { RefCell::new(None) };
+}
+
+/// Keeps the text as written in view of the checks here until dropped.
+pub(in crate::pretool) struct WrittenView(Option<Written>);
+
+impl Drop for WrittenView {
+    fn drop(&mut self) {
+        let before = self.0.take();
+        WRITTEN.with(|written| *written.borrow_mut() = before);
+    }
+}
+
+/// Judge what follows as `text`, which also writes `targets`. A projection of
+/// a projection still writes what the first one named.
+pub(in crate::pretool) fn judge_as_written(text: &str, targets: &[String]) -> WrittenView {
+    let before = written();
+    let now = match before.clone() {
+        Some(mut outer) => {
+            outer.targets.extend_from_slice(targets);
+            Some(outer)
+        }
+        None => (!targets.is_empty()).then(|| Written {
+            text: text.to_owned(),
+            targets: targets.to_vec(),
+        }),
+    };
+    WRITTEN.with(|written| *written.borrow_mut() = now);
+    WrittenView(before)
+}
+
+pub(super) fn written() -> Option<Written> {
+    WRITTEN.with(|written| written.borrow().clone())
+}
+
+impl Written {
+    /// The files replaced, and not only added to.
+    pub(super) fn replaced(&self) -> Vec<String> {
+        let bare = |text: &str| text.replace([' ', '\t', '"', '\'', '\\'], "");
+        let text = bare(&self.text);
+        let single = text.replace(">>", "");
+        let added = |target: &str| {
+            let word = bare(target);
+            text.contains(&format!(">>{word}"))
+                && !single.contains(&format!(">{word}"))
+                && !text.contains(&format!(">|{word}"))
+        };
+        let targets = self.targets.iter();
+        targets.filter(|target| !added(target)).cloned().collect()
+    }
+}
+
 /// The command as it was issued. A heredoc body is only here, not in the
-/// parsed model.
-pub(super) fn issued_text<'a>(call: &Call<'a>) -> Option<&'a str> {
-    call.command_text.or_else(|| {
+/// parsed model, and neither is a file it writes its output to.
+pub(super) fn issued_text<'a>(call: &Call<'a>) -> Option<Cow<'a, str>> {
+    if let Some(written) = written() {
+        return Some(Cow::Owned(written.text));
+    }
+    let text = call.command_text.or_else(|| {
         call.payload
             .pointer("/tool_input/command")
             .and_then(Value::as_str)
-    })
+    });
+    text.map(Cow::Borrowed)
 }
 
 /// The folder the launch of this call roots its box in: `workspace`, or the

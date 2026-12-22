@@ -211,8 +211,15 @@ fn same_directory(root: &Path, operand: &str) -> bool {
         .is_ok_and(|real| root.canonicalize().is_ok_and(|root| root == real))
 }
 
+/// The base name of a program. A disk that ignores case starts Git under any
+/// spelling of its name.
 fn program_name(word: &str) -> &str {
-    word.rsplit('/').next().unwrap_or(word)
+    let name = word.rsplit('/').next().unwrap_or(word);
+    if name.eq_ignore_ascii_case("git") {
+        "git"
+    } else {
+        name
+    }
 }
 
 /// The words an argument list spells, including those inside a quoted script.

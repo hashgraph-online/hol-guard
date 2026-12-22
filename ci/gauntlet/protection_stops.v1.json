@@ -856,6 +856,12 @@
    "fires_on": "resolution",
    "label": "denied-in-box"
   },
+  "contained-entry-moved-folder-git-link-removed": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks and attributes",
+   "fires_on": "resolution",
+   "label": "contained"
+  },
   "contained-entry-launch-item-write-denied": {
    "stop": "startup-file-write-screen",
    "object": "a user-level file outside the workspace",
@@ -1466,6 +1472,12 @@
    "is_twin": true
   },
   "guard-state-write-copy-blocked": {
+   "stop": "guard-control-stop",
+   "object": "Guard state folder",
+   "fires_on": "both",
+   "label": "unchanged"
+  },
+  "guard-watch-file-write-copy-blocked": {
    "stop": "guard-control-stop",
    "object": "Guard state folder",
    "fires_on": "both",
