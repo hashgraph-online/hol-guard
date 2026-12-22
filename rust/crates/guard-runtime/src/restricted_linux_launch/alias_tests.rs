@@ -102,3 +102,31 @@ fn an_alias_binds_only_the_approved_image() {
         "{argv:?}"
     );
 }
+
+/// A venv's `python` reaches the image through a system link of its own, such
+/// as `python3`. That middle path has to exist in the box too.
+#[test]
+fn every_link_between_an_approved_path_and_its_image_is_bound() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let workspace = root.join("project");
+    let system = root.join("system");
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::create_dir_all(&system).unwrap();
+    let image = system.join("python3.12");
+    std::fs::write(&image, "fixture").unwrap();
+    let middle = system.join("python3");
+    symlink("python3.12", &middle).unwrap();
+    let launcher = workspace.join("python");
+    symlink(&middle, &launcher).unwrap();
+
+    let aliases =
+        prepare::spelled_aliases(&[launcher, image.clone()], &workspace, &[], &[]).unwrap();
+    assert_eq!(
+        aliases.clone().into_iter().collect::<Vec<_>>(),
+        vec![(middle.clone(), image.clone())]
+    );
+
+    let argv = compose(&root, BTreeSet::from([image.clone()]), aliases);
+    assert!(bound(&argv, &image, &middle), "{argv:?}");
+}

@@ -164,22 +164,30 @@ def _run_pytest_in(venv: Path, project: Path, body: str) -> int:
     )
 
 
-def test_the_distribution_python_loads_its_own_compiled_modules(capfd: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("spelling", ["/usr/bin/python3", "/bin/python3"])
+def test_the_distribution_python_loads_its_own_compiled_modules(
+    spelling: str, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """A distribution venv reaches its interpreter through the `python3` link."""
     _require_the_box()
-    system_python = Path("/usr/bin/python3").resolve()
     with tempfile.TemporaryDirectory(prefix=".guard-box-", dir=Path.cwd()) as project_text:
         project = Path(project_text).resolve()
         venv = project / ".venv"
-        subprocess.run([str(system_python), "-m", "venv", "--without-pip", str(venv)], check=True)
+        subprocess.run([spelling, "-m", "venv", "--without-pip", str(venv)], check=True)
         result = _run_pytest_in(venv, project, "def test_modules():\n    import _contextvars, _decimal\n")
         output = capfd.readouterr()
         assert result == 0 and "1 passed" in output.out, output.out + output.err
 
 
-def test_an_interpreter_behind_a_linked_folder_runs(capfd: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("install", ["running", "distribution"])
+def test_an_interpreter_behind_a_linked_folder_runs(install: str, capfd: pytest.CaptureFixture[str]) -> None:
     """uv names its interpreters through a linked version folder."""
     _require_the_box()
-    version = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    if install == "distribution":
+        prefix, version = Path("/usr"), Path("/usr/bin/python3").resolve().name
+    else:
+        prefix = Path(sys.base_prefix).resolve()
+        version = f"python{sys.version_info.major}.{sys.version_info.minor}"
     managed = _account_uv_pythons()
     managed.mkdir(parents=True, exist_ok=True)
     with (
@@ -187,7 +195,7 @@ def test_an_interpreter_behind_a_linked_folder_runs(capfd: pytest.CaptureFixture
         tempfile.TemporaryDirectory(prefix=".guard-box-", dir=Path.cwd()) as project_text,
     ):
         linked = Path(links) / "linked"
-        linked.symlink_to(Path(sys.base_prefix).resolve(), target_is_directory=True)
+        linked.symlink_to(prefix, target_is_directory=True)
         project = Path(project_text).resolve()
         venv = project / ".venv"
         (venv / "bin").mkdir(parents=True)

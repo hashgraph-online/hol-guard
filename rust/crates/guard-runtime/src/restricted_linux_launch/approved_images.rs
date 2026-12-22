@@ -2,7 +2,38 @@
 
 use super::plan::Result;
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+
+/// The kernel gives up on a chain this long, so a longer one never starts.
+const LINK_LIMIT: usize = 40;
+
+/// Every path a launch passes through to reach `path`'s program: the path
+/// itself, then each link's target. A distribution venv goes through
+/// `/usr/bin/python3` on its way to `/usr/bin/python3.12`.
+pub(super) fn hops(path: &Path) -> Vec<PathBuf> {
+    let mut hops = vec![path.to_path_buf()];
+    while hops.len() <= LINK_LIMIT {
+        let current = &hops[hops.len() - 1];
+        let Ok(target) = std::fs::read_link(current) else {
+            break;
+        };
+        let mut next = current.parent().map(Path::to_path_buf).unwrap_or_default();
+        for part in target.components() {
+            match part {
+                Component::ParentDir => {
+                    next.pop();
+                }
+                Component::CurDir => {}
+                part => next.push(part),
+            }
+        }
+        if hops.contains(&next) {
+            break;
+        }
+        hops.push(next);
+    }
+    hops
+}
 
 /// Resolves every approved path. A link moved since approval resolves to a
 /// program nothing judged, so the result has to be on the approved list too.

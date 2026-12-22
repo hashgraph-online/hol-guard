@@ -403,7 +403,7 @@ pub(super) fn argv_with_system(
 /// sandbox. The sandbox binds an approved program at its resolved path, so a
 /// test that starts `/bin/sh` would otherwise find no such file even though
 /// the plan approved it. The spelled path gets the same sealed image; no new
-/// program becomes reachable.
+/// program becomes reachable. Links between the two are covered the same way.
 pub(super) fn spelled_aliases(
     allowed: &[PathBuf],
     workspace: &Path,
@@ -412,7 +412,7 @@ pub(super) fn spelled_aliases(
 ) -> Result<BTreeMap<PathBuf, PathBuf>> {
     use std::path::Component;
     let mut spelled = BTreeMap::new();
-    for path in allowed {
+    for path in allowed.iter().flat_map(|p| super::approved_images::hops(p)) {
         let plain = path.is_absolute()
             && path
                 .components()
@@ -424,9 +424,12 @@ pub(super) fn spelled_aliases(
         {
             continue;
         }
-        let image = canonical(path)?;
-        if image != *path {
-            spelled.insert(path.clone(), image);
+        // `..` behind a linked folder can name nothing; that hop needs no bind.
+        let Ok(image) = canonical(&path) else {
+            continue;
+        };
+        if image != path {
+            spelled.insert(path, image);
         }
     }
     Ok(spelled)
