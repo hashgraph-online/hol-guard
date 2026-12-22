@@ -30,7 +30,7 @@ from .native_resident_prerequisite_reason import prerequisite_unavailable_code
 REQUEST_CONTEXT_FEATURE = "request-context-v1"
 _REQUEST_SCHEMA = "guard-request-context-request.v1"
 _RESULT_SCHEMA = "guard-request-context-result.v1"
-_RESIDENT_CODE = re.compile(r"^native_(?:request_context|sensitive_request)_[a-z_]{1,64}$")
+_RESIDENT_CODE = re.compile(r"^native_(?:request_context|sensitive_request|budget_spent)_[a-z_]{1,64}$")
 _UNAVAILABLE = "native_request_context_unavailable"
 _DEFAULT_BUDGET_MS = 9_000
 _TIMEOUT_SECONDS = 10.0

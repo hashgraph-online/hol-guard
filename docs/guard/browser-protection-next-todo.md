@@ -303,14 +303,10 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 21: Your own browser
 
-- [x] **BPN-T078** Read the browser's own remote-debugging consent flow and extension bridges as "your own browser"; one gate per browser session with a stated end. Evidence: gate tests per attach style.
-  Landed: `browser_own_gate.rs`. A driver that attaches by debugging port, by the browser's own remote-debugging prompt or by an extension reads as the person's own browser, and the first card asks whether the agent may use it. The answer lasts for the agent session, at most 8 hours, or until removed. Guard cannot see a browser it did not start being closed, so the end is stated in time. Tests per attach style in `browser_own_gate_tests.rs` and `policy_enforcement_browser_launch_env_tests.rs`; case `browser-approval-own-browser-gate`.
-- [x] **BPN-T079** Flag a setup that carries a token to skip the browser's own prompt, from environment names only, never values. Evidence: tests that no value is read or stored.
-  Landed: `policy_enforcement_browser_launch_env.rs` looks at setting names only, and the card says "This setup skips the browser's own permission prompt". Tests check that no value is read or stored.
-- [x] **BPN-T080** In your own browser a site list is required: each site asks once per session with Always allow; routine steps on listed sites are quiet; high-stakes and secret steps always ask. Evidence: cases.
-  Landed: once the browser is open to the agent, each site asks once, and "Always allow" for a routine verb keeps it quiet there. High-stakes, secret and script steps keep their own card. A durable site allow stops covering calls when the browser choice ends. Cases: `browser-approval-own-browser-gate`, `browser-approval-session-site-shared`, `browser-approval-read-site-asks-to-type`.
-- [x] **BPN-T081** "You asked" line where the agent tool provides the request (per BPN-T010). Evidence: shown for those tools, absent for the rest.
-  Landed: `browser_user_request.rs` keeps one shortened line of the last request with secrets hidden, for tools whose prompt hook passes it, and the card shows it after "You asked:". The line stays on the device and stops showing after seven days. The other tools, and calls only the relay sees, show nothing. Tests in `browser_user_request_tests.rs`. Live prompt payloads for every tool are still open in BPN-T010.
+- [ ] **BPN-T078** Read the browser's own remote-debugging consent flow and extension bridges as "your own browser"; one gate per browser session with a stated end. Evidence: gate tests per attach style.
+- [ ] **BPN-T079** Flag a setup that carries a token to skip the browser's own prompt, from environment names only, never values. Evidence: tests that no value is read or stored.
+- [ ] **BPN-T080** In your own browser a site list is required: each site asks once per session with Always allow; routine steps on listed sites are quiet; high-stakes and secret steps always ask. Evidence: cases.
+- [ ] **BPN-T081** "You asked" line where the agent tool provides the request (per BPN-T010). Evidence: shown for those tools, absent for the rest.
 
 ### Desktop 2: Notification parity and presence check
 
