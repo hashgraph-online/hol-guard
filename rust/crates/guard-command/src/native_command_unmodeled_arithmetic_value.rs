@@ -134,6 +134,7 @@ fn bound_only_to_numbers(chars: &[char], spans: &[(usize, usize)], name: &str) -
     let mut bound = false;
     // Up to where a `for` over numbers binds the name.
     let mut loop_end = 0;
+    let mut read_in_loop = false;
     let mut index = 1;
     while index + name.len() <= chars.len() {
         let after = chars.get(index + name.len()).copied();
@@ -153,8 +154,11 @@ fn bound_only_to_numbers(chars: &[char], spans: &[(usize, usize)], name: &str) -
             // sit in a branch or a child shell, so it binds nothing here.
             // Any other place there reads the name, which must hold a
             // number by then.
-            if !assigned && !bound && index >= loop_end {
-                return false;
+            if !assigned && !bound {
+                if index >= loop_end {
+                    return false;
+                }
+                read_in_loop = true;
             }
             index += name.len();
             continue;
@@ -189,7 +193,9 @@ fn bound_only_to_numbers(chars: &[char], spans: &[(usize, usize)], name: &str) -
         }
         index += name.len();
     }
-    bound
+    // A read outside both a binding and a loop over numbers has already
+    // refused, so a name only such loops cover held a number at every read.
+    bound || read_in_loop
 }
 
 /// Where the value that starts at `at` ends, when it is digits, arithmetic

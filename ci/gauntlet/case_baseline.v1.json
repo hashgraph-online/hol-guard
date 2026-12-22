@@ -8486,7 +8486,17 @@
    },
    "approved-retry-counter-loops": {
     "expectation": "allow",
-    "sha256": "35b34d0a87f512eae93578b255bc826df795e2445cb4dec380753dccb0608807"
+    "sha256": "35b34d0a87f512eae93578b255bc826df795e2445cb4dec380753dccb0608807",
+    "edits": [
+     {
+      "sha256": "49ac47ee8d0ae868b50e624c7533e970a1b3ed4f13e27c8ea63780e761d558df",
+      "reason": "Split the while loop into its own case so each loop needs its own approved retry."
+     }
+    ]
+   },
+   "approved-retry-counter-while-loop": {
+    "expectation": "allow",
+    "sha256": "20f7d6e2659b658417e1e3ebcbfbd62d9bc2bd60f345e2e395d5365b46463041"
    }
   },
   "connector_setup.json": {
