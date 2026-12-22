@@ -7,7 +7,7 @@ use crate::harness_config_names::{
 };
 use crate::host_trigger_catalog;
 use crate::pretool::post_merge_hook::{
-    refused_nested, shared_hooks, unservable_hooks, SharedHooks,
+    refused_by_name, refused_nested, shared_hooks, unservable_hooks, SharedHooks,
 };
 use crate::restricted_pytest::git_folders;
 
@@ -177,9 +177,9 @@ fn reopened_hooks(
     nested: &std::collections::BTreeSet<PathBuf>,
 ) -> Result<Vec<PathBuf>, RestrictedPytestError> {
     let mut reopened = std::collections::BTreeSet::new();
-    let merge_refused = crate::pretool::post_merge_hook::resolve(workspace).refused;
+    let refused = refused_by_name(workspace);
     for repository in std::iter::once(workspace).chain(nested.iter().map(PathBuf::as_path)) {
-        match shared_hooks(repository, workspace, &merge_refused) {
+        match shared_hooks(repository, workspace, &refused) {
             SharedHooks::Reopen(hooks) => reopened.extend(hooks),
             SharedHooks::Unservable => return Err(unservable_hooks()),
         }
@@ -627,8 +627,7 @@ pub(super) fn compose_with(
         lines.extend(git_seal::rules(&linked.common)?);
     }
     // A configured or linked hook is not under the workspace's `.git/hooks`.
-    let mut withheld = crate::pretool::post_merge_hook::resolve(workspace).refused;
-    withheld.extend(crate::pretool::post_merge_hook::refused_checkout(workspace));
+    let mut withheld = refused_by_name(workspace);
     withheld.extend(refused_nested(&found.nested, workspace));
     if !withheld.is_empty() {
         lines.push(format!(

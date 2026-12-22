@@ -22,10 +22,10 @@ mod shared;
 pub(crate) use linux_box::WITHHELD_HOOKS;
 pub(crate) use linux_box::{box_config, box_hooks, BoxHooks, GATING_HOOKS};
 #[cfg(unix)]
-pub(crate) use shared::refused_nested;
-#[cfg(unix)]
 pub(crate) use shared::unservable_hooks;
 pub(crate) use shared::{box_serves_hooks, hooks_folders, shared_hooks, SharedHooks};
+#[cfg(unix)]
+pub(crate) use shared::{refused_by_name, refused_nested};
 #[path = "post_merge_hook_commit.rs"]
 mod commit;
 pub(crate) use commit::{sets_an_alias, shared_commit_keeps_review, takes_a_value};

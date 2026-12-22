@@ -30,6 +30,16 @@ pub(crate) fn unservable_hooks() -> RestrictedPytestError {
     )
 }
 
+/// The files a macOS box for `workspace` refuses as the workspace's own
+/// `post-merge` and `post-checkout` hooks. The launch and the check ahead of
+/// it both ask here, so they agree on what a gating hook may not share.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn refused_by_name(workspace: &Path) -> Vec<PathBuf> {
+    let mut refused = resolve(workspace).refused;
+    refused.extend(refused_checkout(workspace));
+    refused
+}
+
 /// Whether a box for `workspace` can keep its gating hooks. Linux runs them
 /// from a stand-in folder, so only unknown hooks stop it there.
 pub(crate) fn box_serves_hooks(workspace: &Path) -> bool {
@@ -40,7 +50,7 @@ pub(crate) fn box_serves_hooks(workspace: &Path) -> bool {
 pub(crate) fn box_serves_repository(repository: &Path, workspace: &Path) -> bool {
     #[cfg(target_os = "macos")]
     {
-        shared_hooks(repository, workspace, &resolve(workspace).refused) != SharedHooks::Unservable
+        shared_hooks(repository, workspace, &refused_by_name(workspace)) != SharedHooks::Unservable
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -119,13 +129,13 @@ pub(crate) fn refused_nested(
 
 /// Only the hooks folder Git really uses for `repository` counts. A gating
 /// hook is reopened only when the box cannot write that folder, so no link
-/// planted in it can name a program to reopen, and never when the merge route
-/// refused the file it leads to.
+/// planted in it can name a program to reopen, and never when the box refuses
+/// the file it leads to as a hook of the workspace itself.
 #[cfg(target_os = "macos")]
 pub(crate) fn shared_hooks(
     repository: &Path,
     workspace: &Path,
-    merge_refused: &[PathBuf],
+    refused_files: &[PathBuf],
 ) -> SharedHooks {
     let none = SharedHooks::Reopen(Vec::new());
     let found = hooks_folder(repository).or_else(|| nested_hooks_folder(repository));
@@ -159,7 +169,7 @@ pub(crate) fn shared_hooks(
                     .iter()
                     .any(|hook| file.eq_ignore_ascii_case(hook))
             });
-        let refused = merge_refused.contains(&target);
+        let refused = refused_files.contains(&target);
         if refused || (!unwritable && (patterned || withheld.contains(&target))) {
             return SharedHooks::Unservable;
         }
@@ -174,7 +184,7 @@ pub(crate) fn shared_hooks(
 pub(crate) fn shared_hooks(
     _repository: &Path,
     _workspace: &Path,
-    _merge_refused: &[PathBuf],
+    _refused_files: &[PathBuf],
 ) -> SharedHooks {
     SharedHooks::Reopen(Vec::new())
 }

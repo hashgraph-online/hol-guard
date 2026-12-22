@@ -304,7 +304,7 @@
         "contained-entry-script-runs-nested-program-quiet"
       ],
       "status": "open",
-      "owed": "A macOS CI run of both cases. Two forms remain, for Git started by a script: a hook that is a link to an installed program outside the workspace, and a hook that shares one compiled program with a gating hook. The box still bounds what either does. Unmeasured"
+      "owed": "A macOS CI run of both cases. Two forms remain, for Git started by a script: a hook that is a link to an installed program outside the workspace, and a hook that shares one compiled program with a gating hook. The box still bounds what either does. In a boxed run that does not go through contained entry, a nested repository whose hooks Guard cannot read, or whose gating hook the box would skip, refuses the run at launch instead of keeping the review. Unmeasured"
     },
     {
       "id": "git-folder-not-named-dot-git-writable-in-the-box",
