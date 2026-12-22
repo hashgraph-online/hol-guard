@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -53,3 +54,33 @@ def test_no_pythonpath_sends_no_inherited_value(monkeypatch: pytest.MonkeyPatch,
     asked = _asked(monkeypatch, {"LANG": "C"}, tmp_path)
 
     assert "inherited_pythonpath" not in asked
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the workspace sandbox starts scripts this way on macOS and Linux")
+def test_the_launcher_never_passes_on_a_loader_variable(native_context_digest: Path, tmp_path: Path) -> None:
+    """A script stays in the sandbox under a loader search path only because it starts without it."""
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    loader = {
+        name: str(tmp_path / "lib")
+        for name in (
+            "DYLD_LIBRARY_PATH",
+            "LD_LIBRARY_PATH",
+            "DYLD_INSERT_LIBRARIES",
+            "LD_PRELOAD",
+            "LD_AUDIT",
+            "BASH_ENV",
+        )
+    }
+
+    environment = sandbox._restricted_environment(
+        {**loader, "LC_SINK_FIXTURE": "kept"},
+        workspace=workspace,
+        cwd=workspace,
+        private_home=tmp_path / "home",
+        private_tmp=tmp_path / "tmp",
+        allowed_executables=(),
+    )
+
+    assert environment["LC_SINK_FIXTURE"] == "kept"
+    assert not loader.keys() & environment.keys()

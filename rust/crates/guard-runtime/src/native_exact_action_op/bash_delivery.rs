@@ -99,6 +99,9 @@ pub(crate) fn require_owner(
     {
         return unavailable(result, "bash_host_delivery_unavailable");
     }
+    if keeps_the_workspace_sandbox(envelope, &result) {
+        return result;
+    }
     let (Some(snapshot), Some(environment), Some(cwd)) = (
         snapshot,
         envelope.source.execution_environment.as_ref(),
@@ -149,10 +152,36 @@ pub(crate) fn require_owner(
     result
 }
 
+/// Whether a script the native check already placed in the workspace sandbox
+/// stays there. The owner starts Bash with the host's environment, so it can
+/// never take a call from a shell that sets a loader search path such as
+/// `DYLD_LIBRARY_PATH`. The sandbox starts the script with a fixed list of
+/// variables that holds no loader or startup variable, and `sh` runs the same
+/// script there. This picks the route before any proof is tried. A variable
+/// that loads code at process start keeps the call on the owner's refusal.
+#[cfg(target_os = "macos")]
+fn keeps_the_workspace_sandbox(envelope: &GuardHookEnvelopeV2, result: &PreToolResultV1) -> bool {
+    result.minimum_action == "sandbox-required"
+        && result.reason_code == "native_workspace_containment_required"
+        && envelope
+            .source
+            .execution_environment
+            .as_ref()
+            .is_some_and(|environment| {
+                let names = &environment.environment_names;
+                names
+                    .iter()
+                    .any(|name| name.starts_with("DYLD_") || name.starts_with("LD_"))
+                    && !names.iter().any(|name| startup_code_variable(name))
+            })
+}
+
 #[cfg(target_os = "macos")]
 fn unavailable(mut result: PreToolResultV1, reason: &str) -> PreToolResultV1 {
     // A failed closed-graph proof cannot fall back to a generic sandbox route:
     // that route would not execute the immutable version reviewed by this owner.
+    // `keeps_the_workspace_sandbox` is no such fallback: it decides before a
+    // proof is tried, and only for a call the native check already contained.
     result.decision = "deny".into();
     result.minimum_action = "block".into();
     result.policy_action = "block".into();
