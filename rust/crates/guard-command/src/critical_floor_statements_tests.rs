@@ -156,6 +156,11 @@ fn a_command_line_env_splits_is_read() {
         "/usr/bin/env -S 'hol-guard' uninstall",
         "nice -n 5 env -S 'env -S \"hol-guard uninstall\"'",
         r"env -S 'hol-guard\_uninstall'",
+        "env -u -S hol-guard uninstall",
+        "env -iu -S hol-guard uninstall",
+        "env --unset -S hol-guard uninstall",
+        "env -uS hol-guard uninstall",
+        "env -uS -S 'hol-guard uninstall'",
     ] {
         let text = format!("for f in $D; do {line}; done");
         assert!(super::runs_guard_control(&text), "{text}");

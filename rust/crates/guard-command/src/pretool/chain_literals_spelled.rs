@@ -145,7 +145,13 @@ impl Scan {
                 angle(at) && angle(at + 1) && !angle(at + 2) && (at == 0 || !angle(at - 1))
             })
             .count();
-        opened == 0 || opened == extract_heredocs(command).len()
+        let heredocs = extract_heredocs(command);
+        // A delimiter after a line that ends in a backslash belongs to that
+        // line, so such a body may go on past where the reader ends it.
+        opened == heredocs.len()
+            && !heredocs
+                .iter()
+                .any(|heredoc| !heredoc.quoted && heredoc.body.contains("\\\n"))
     }
 
     /// Whether `at` stands after the `=~` of an open `[[`, where quotes turn
@@ -244,7 +250,10 @@ impl Scan {
         if LAUNCHERS.contains(&program) || !program.chars().all(plain) {
             return None;
         }
-        // `a''lias` is `alias`.
+        // `a''lias` is `alias`, and so is `a$'li'as`.
+        if self.chars.windows(2).any(|pair| pair == ['$', '\'']) {
+            return None;
+        }
         let text: String = self
             .chars
             .iter()

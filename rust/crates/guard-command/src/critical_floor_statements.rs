@@ -22,7 +22,7 @@ const WRAPPERS: &[(&str, &str, &[&str])] = &[
     ("caffeinate", "tw", &[]),
     ("command", "", &[]),
     ("doas", "Cu", &[]),
-    ("env", "uC", &["--unset", "--chdir"]),
+    ("env", "uCP", &["--unset", "--chdir"]),
     ("exec", "a", &[]),
     ("ionice", "cn", &["--class", "--classdata"]),
     ("nice", "n", &["--adjustment"]),
@@ -400,6 +400,16 @@ fn is_guard_control(words: &[String]) -> bool {
         )
 }
 
+/// Whether the value of an `env` option such as `-u` is the next word.
+fn env_value(word: &str) -> Option<bool> {
+    let letters = word.strip_prefix('-')?;
+    if letters.starts_with('-') {
+        return matches!(letters, "-unset" | "-chdir").then_some(true);
+    }
+    let at = letters.find(['u', 'C', 'P', 'S'])?;
+    (!letters[at..].starts_with('S')).then(|| at + 1 == letters.len())
+}
+
 /// The words with each command line `env -S` splits put in place of the option.
 fn with_split_strings(words: &[&String]) -> Vec<String> {
     let mut left: Vec<String> = words.iter().rev().map(|word| (*word).clone()).collect();
@@ -408,12 +418,15 @@ fn with_split_strings(words: &[&String]) -> Vec<String> {
     while let Some(word) = left.pop() {
         let value = if !after_env {
             None
+        } else if let Some(next) = env_value(&word) {
+            kept.push(word);
+            kept.extend(next.then(|| left.pop()).flatten());
+            continue;
         } else if let Some(value) = word.strip_prefix("--split-string") {
             Some(value.strip_prefix('=').unwrap_or(value))
-        } else if word.starts_with("--") {
-            None
         } else {
             word.strip_prefix('-')
+                .filter(|letters| !letters.starts_with('-'))
                 .and_then(|letters| letters.split_once('S'))
                 .map(|(_, value)| value)
         };
@@ -422,11 +435,8 @@ fn with_split_strings(words: &[&String]) -> Vec<String> {
             kept.push(word);
             continue;
         };
-        let value = if value.is_empty() {
-            left.pop().unwrap_or_default()
-        } else {
-            value
-        };
+        let value = Some(value).filter(|value| !value.is_empty());
+        let value = value.or_else(|| left.pop()).unwrap_or_default();
         // `env` reads `\_` as a space.
         let split = shlex_split(&value.replace("\\_", " ")).unwrap_or_default();
         left.extend(split.into_iter().rev());

@@ -27,6 +27,11 @@ fn each_form_is_written_in_its_plain_spelling() {
             "for f in ${D}; do ls $f; done",
         ),
         ("N=$(command git status)", "N=$(git status)"),
+        // The text may define an alias of that name.
+        (
+            "a$'li'as git=ls; command git status",
+            "a'li'as git=ls; command git status",
+        ),
         (
             "if command git diff; then ls; fi",
             "if git diff; then ls; fi",
@@ -65,6 +70,7 @@ fn text_with_another_meaning_is_left() {
         "cat <<E$'OF'\nls | grep py$\nEOF\n",
         "cat <<\\EOF\nprintf $'a\\tb'\nEOF\n",
         "cat <<\\EOF\nls | grep py$\nEOF\n",
+        "cat <<EOF\nabc\\\nEOF\nls | grep py$\nEOF\n",
         // Quotes in a pattern of `[[` make it plain text.
         "[[ py =~ py$ ]]",
         "if [[ $x =~ ^a^{b}$ ]]; then ls; fi",
