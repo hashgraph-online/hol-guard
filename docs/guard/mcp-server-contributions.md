@@ -119,8 +119,7 @@ Evaluation order for a live `tools/call` is:
 1. A saved "Block on this site" choice for the call's browser origin or its site group, which blocks
    the call before any grant or default is read
 2. Temporary browser MCP grant, tried in the order of PRD 5.5:
-   1. `session-site`, and in the person's own browser a durable `site-verb` allow while an
-      `own-browser-session` or `own-browser` choice holds
+   1. `session-site`
    2. `site-category`
    3. `site`
    4. `site-group`

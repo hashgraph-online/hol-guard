@@ -1,6 +1,6 @@
 """Pin the attestation payload gate for both runtimes.
 
-``_validate_attestation_payload`` in the test client and
+``_validate_attestation_payload`` in ``runtime/trust_attestation.py`` and
 ``rust/crates/guard-command/src/attestation_payload.rs`` decide the shape a
 trust attestation has to have before a key signs it and before a verifier
 believes it. A builder on one route and a verifier on the other would sign and
@@ -16,7 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.trust_attestation_payload_support import _validate_attestation_payload
+from codex_plugin_scanner.guard.runtime.trust_attestation import (
+    _validate_attestation_payload,
+)
 
 FIXTURE = Path(__file__).parent / "fixtures" / "guard-attestation-payload.v1.json"
 

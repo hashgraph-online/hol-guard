@@ -225,6 +225,9 @@ def expand() -> list[ReplayCase]:
         # the host rather than Guard where there is none.
         if entry.get("requires_sandbox") and sys.platform != "darwin":
             continue
+        # A row about how Linux boxes read a workspace measures nothing elsewhere.
+        if entry.get("linux_only") and sys.platform != "linux":
+            continue
         # Pi's read tool takes files; an entry that reads a folder says so and is not mirrored.
         mirror_pi = "omp" in entry["harnesses"] and entry["tool"] in PI_TOOLS and entry.get("mirror_pi", True)
         harnesses = [h for h in entry["harnesses"] if h in REPLAYED] + (["pi"] if mirror_pi else [])

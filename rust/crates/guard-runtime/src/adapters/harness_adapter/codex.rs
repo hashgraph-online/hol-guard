@@ -331,11 +331,31 @@ fn hook_env(ctx: &Ctx) -> Step<Vec<(String, PyVal)>> {
     Ok(env)
 }
 
+/// The stopping hooks' argv under the shell guard, on macOS and Linux.
+fn guarded(ctx: &Ctx, argv: &[String]) -> Option<Vec<String>> {
+    let [_, command, config] = argv else {
+        return None;
+    };
+    if ctx.windows || command != NATIVE_HOOK_COMMAND {
+        return None;
+    }
+    let watch = crate::codex_hook_fail_closed::watch_file(config)?;
+    Some(crate::codex_hook_fail_closed::wrap(
+        argv,
+        &watch,
+        &config_path(ctx),
+    ))
+}
+
 /// `_managed_hook_groups` and `_manifest_event_bindings`, as ordered JSON.
 pub(super) fn groups(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
     let argv = strings(fields.get("argv"))?;
     let names = hook_render::names_for(fields, [&argv[..]], ctx.windows)?;
     let command = &hook_render::render(&argv, ctx.windows, &names)?;
+    let guarded = &match guarded(ctx, &argv) {
+        Some(wrapped) => hook_render::render(&wrapped, ctx.windows, &names)?,
+        None => command.clone(),
+    };
     let env = PyVal::Dict(hook_env(ctx)?);
     let long = fields
         .get("long_timeout")
@@ -352,7 +372,14 @@ pub(super) fn groups(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
         let mut handler = Doc::default();
         handler
             .set("type", files::text("command"))
-            .set("command", files::text(command))
+            .set(
+                "command",
+                files::text(if matches!(event, "PreToolUse" | "PermissionRequest") {
+                    guarded
+                } else {
+                    command
+                }),
+            )
             .set("timeout", int(timeout))
             .set("statusMessage", files::text(status))
             .set("env", env.clone());
