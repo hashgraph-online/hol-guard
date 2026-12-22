@@ -270,7 +270,11 @@ pub(crate) fn render_lean(state: &Value) -> String {
                 "Guard set Codex to sum up older turns once a session passes {} tokens.",
                 crate::context_usage_meter::grouped(limit)
             ),
-            if limit < SMALL_LIMIT { SMALL_NOTE } else { BILL_NOTE }.to_owned(),
+            if limit < SMALL_LIMIT {
+                format!("{BILL_NOTE} {SMALL_NOTE}")
+            } else {
+                BILL_NOTE.to_owned()
+            },
             "Remove it with: hol-guard context lean off".to_owned(),
         ],
         Some("yours") => vec![format!(

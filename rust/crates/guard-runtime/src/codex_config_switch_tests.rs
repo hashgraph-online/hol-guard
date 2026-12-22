@@ -153,7 +153,12 @@ fn lean_on_without_a_size_leaves_a_users_own_limit() {
 fn a_small_size_says_the_bill_may_not_drop() {
     let text = |limit: u64| render_lean(&json!({"state": "on", "limit": limit}));
     assert!(text(30_000).contains("the bill may not drop"));
-    assert!(text(45_000).contains("long chats cost less"));
+    assert!(!text(45_000).contains("the bill may not drop"));
+    for limit in [30_000, 45_000, 60_000] {
+        let shown = text(limit);
+        assert!(shown.contains("long chats cost less"), "{shown}");
+        assert!(shown.contains("only from that summary"), "{shown}");
+    }
 }
 
 #[test]
