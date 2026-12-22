@@ -104,6 +104,69 @@ pub(super) fn directory_input(
     None
 }
 
+/// Programs whose `-C` is context lines, copy detection or output format, and
+/// whose flags never move the working directory.
+#[cfg(any(target_os = "macos", target_os = "linux", all(unix, test)))]
+const READERS: [&str; 10] = [
+    "ack",
+    "ag",
+    "colordiff",
+    "diff",
+    "egrep",
+    "fgrep",
+    "grep",
+    "ls",
+    "rg",
+    "zgrep",
+];
+/// The Git subcommands that take `-C` themselves. Git's own directory flag
+/// comes before the subcommand.
+#[cfg(any(target_os = "macos", target_os = "linux", all(unix, test)))]
+const GIT_READERS: [&str; 5] = ["blame", "diff", "grep", "log", "show"];
+
+/// `command` without the simple commands that only read, so their flags are
+/// not taken for directory flags. Text the model does not read exactly, a
+/// substitution, and a wrapped reader (`env -C dir grep`) are all left in.
+#[cfg(any(target_os = "macos", target_os = "linux", all(unix, test)))]
+pub(super) fn without_readers(command: &str) -> std::borrow::Cow<'_, str> {
+    let whole = std::borrow::Cow::Borrowed(command);
+    if command.contains("$(") || command.contains("<(") || command.contains('`') {
+        return whole;
+    }
+    let Ok(model) = guard_command::parse_command(&guard_command::CommandModelRequestV1 {
+        command: command.to_owned(),
+        dialect: "posix".into(),
+        transport: "shell_string".into(),
+        extraction_provenance: "pre-tool-generic".into(),
+    }) else {
+        return whole;
+    };
+    let reads = |segment: &guard_command::CommandSegmentV1| {
+        let Some(program) = segment.executable.as_deref() else {
+            return false;
+        };
+        let program = program.rsplit('/').next().unwrap_or(program);
+        segment.wrapper_chain.is_empty()
+            && (READERS.contains(&program)
+                || program == "git"
+                    && segment
+                        .arguments
+                        .first()
+                        .is_some_and(|word| GIT_READERS.contains(&word.as_str())))
+    };
+    if model.confidence != "exact" || !model.segments.iter().any(reads) {
+        return whole;
+    }
+    let movers: Vec<&str> = model
+        .segments
+        .iter()
+        .filter(|segment| !reads(segment))
+        .flat_map(|segment| segment.executable.iter().chain(&segment.arguments))
+        .map(String::as_str)
+        .collect();
+    std::borrow::Cow::Owned(movers.join(" "))
+}
+
 /// Whether only the runtime's sink can launch this workspace sandbox call:
 /// contained entry admitted its whole text, and Guard's own sink prepares
 /// without contained entry, so it would end the call instead of running it.

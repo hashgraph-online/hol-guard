@@ -166,6 +166,27 @@ fn no_admitted_form_reaches_a_launcher_that_refuses_it() {
     ] {
         assert!(reaches_native(&command), "{command}");
     }
+    // A reader's `-C` is not a directory flag.
+    for command in [
+        "rg -C 2 needle",
+        "diff -C 1 notes other",
+        "git grep -C 3 needle",
+        "cat notes | grep -C 3 needle",
+        "ls --directory sub",
+    ] {
+        let input = json!({ "command": command }).as_object().unwrap().clone();
+        assert!(native_shape(&denial, &input, workspace, home), "{command}");
+    }
+    // A directory flag that leaves the workspace keeps the daemon's sink.
+    for command in [
+        format!("make -C {scratch}"),
+        format!("git -C {scratch} status"),
+        format!("grep -C 3 needle notes && make -C {scratch}"),
+        format!("env -C {scratch} grep -C 1 needle notes"),
+    ] {
+        let input = json!({ "command": command }).as_object().unwrap().clone();
+        assert!(!native_shape(&denial, &input, workspace, home), "{command}");
+    }
     // Guard's own sink prepares these, so their route does not move.
     for command in ["pytest -q", "cd sub && pytest", "pytest && git push"] {
         assert!(!runtime_only(command), "{command}");
