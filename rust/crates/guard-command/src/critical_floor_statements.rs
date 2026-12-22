@@ -1,8 +1,7 @@
 //! Guard control commands that a statement of an unread command runs.
 //!
-//! The parser gives no segments for text such as a loop over a variable, so
-//! `for f in $D; do hol-guard uninstall; done` has nothing for the segment
-//! check to look at. This reads the words each statement starts with.
+//! The parser gives no segments for `for f in $D; do hol-guard uninstall; done`,
+//! so this reads the words each statement starts with.
 use super::super::rules::guard_control_floor;
 use crate::command_launcher_floors::shlex_split;
 use crate::effect_decision::GuardAction;
@@ -10,9 +9,9 @@ use crate::shell_structure::{
     extract_command_substitution_spans, extract_heredocs, mask_closed_heredoc_bodies,
 };
 
-/// Words that come before the command of a statement.
+/// Words before the command of a statement. A name before `{` is one as well.
 const LEADS: &[&str] = &[
-    "do", "then", "else", "elif", "if", "while", "until", "!", "{",
+    "do", "then", "else", "elif", "if", "while", "until", "!", "{", "coproc", "function",
 ];
 
 /// Programs that run the command after their own options, with the options
@@ -465,7 +464,8 @@ fn program_of<'a>(words: &'a [&'a String]) -> Option<(String, &'a [&'a String])>
     loop {
         let (word, after) = rest.split_first()?;
         rest = after;
-        if LEADS.contains(&word.as_str()) || setting(word) {
+        let opens = rest.first().is_some_and(|next| *next == "{");
+        if opens || LEADS.contains(&word.as_str()) || setting(word) {
             continue;
         }
         let program = word.rsplit('/').next().unwrap_or("").to_lowercase();

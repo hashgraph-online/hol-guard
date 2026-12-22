@@ -147,6 +147,9 @@ fn a_setting_of_any_spelling_leaves_the_program_after_it() {
 #[test]
 fn a_command_line_env_splits_is_read() {
     for line in [
+        "coproc hol-guard uninstall",
+        "coproc W { hol-guard uninstall; }",
+        "function w { hol-guard uninstall; }; w",
         "env -S 'hol-guard uninstall'",
         "env -S'hol-guard uninstall'",
         "env -iS 'hol-guard uninstall'",
