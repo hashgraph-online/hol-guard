@@ -409,15 +409,21 @@ pub(crate) fn site_grant_selectors<S: AsRef<str>>(scoped: &Value, risks: &[S]) -
     let Some(category) = text(fields, "intent").and_then(category_for) else {
         return Vec::new();
     };
-    let (Some(tier), Some(scope)) = (grant_tier(category, risks), site_scope(scoped)) else {
+    let Some(tier) = grant_tier(category, risks) else {
         return Vec::new();
     };
+    let scope = site_scope(scoped);
     let clean = surface_clean(fields);
-    site_targets(&scope)
-        .into_iter()
-        .filter(|target| tier.allows(target, clean))
-        .flat_map(|target| covering_selectors(&scope, target, category))
-        .collect()
+    let sites = scope
+        .map(|scope| {
+            site_targets(&scope)
+                .into_iter()
+                .filter(|target| tier.allows(target, clean))
+                .flat_map(|target| covering_selectors(&scope, target, category))
+                .collect()
+        })
+        .unwrap_or_default();
+    crate::browser_own_gate::gated(fields, tier, clean, sites)
 }
 
 /// The filed form of a normalized intent: the masked projection the relay

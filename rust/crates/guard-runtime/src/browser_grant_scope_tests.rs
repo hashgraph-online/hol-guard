@@ -147,11 +147,15 @@ fn an_own_profile_call_also_tries_its_durable_verb_selector() {
     assert!(selectors[0].contains(":session:"));
     assert!(selectors[1].ends_with(":category:browser_interaction:verb:click:profile:isolated"));
     assert!(selectors[2].ends_with(":category:browser_interaction"));
+    // In the user's own browser the durable selector counts only behind the gate, and in a profile
+    // Guard cannot name there is none (`browser_own_gate_tests.rs`).
     scoped["profile_mode"] = json!("shared");
     let selectors = site_grant_selectors(&scoped, &ROUTINE);
-    assert!(selectors
-        .iter()
-        .all(|selector| !selector.contains(":verb:")));
+    let durable = |selector: &String| selector.contains(":verb:");
+    let gated = |selector: &&String| crate::browser_own_gate::needs_gate(selector);
+    assert_eq!(selectors.iter().filter(gated).count(), 1);
+    scoped["profile_mode"] = json!("unknown");
+    assert!(!site_grant_selectors(&scoped, &ROUTINE).iter().any(durable));
     let unknown = scoped_intent(
         &filed("example_unlisted_tool"),
         Some(&digest('a')),

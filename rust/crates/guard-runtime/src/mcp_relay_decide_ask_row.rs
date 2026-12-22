@@ -80,6 +80,13 @@ pub(super) fn project(
     if let (Some(page), Some(intent)) = (&request.browser_page, found.browser_intent.as_mut()) {
         page.mark_intent(intent);
     }
+    if let Some(intent) = found.browser_intent.as_mut() {
+        let names = artifact.metadata.get("env_keys").and_then(Value::as_array);
+        crate::browser_own_gate::file_skips_prompt(
+            intent,
+            names.into_iter().flatten().filter_map(Value::as_str),
+        );
+    }
     Ok(found)
 }
 
@@ -107,6 +114,7 @@ pub(crate) fn scope_intent(
             page_url,
         );
         crate::browser_grant_scope::with_session(&mut scoped, session);
+        crate::browser_own_gate::file_gate(home, harness, &mut scoped);
         scoped
     });
 }

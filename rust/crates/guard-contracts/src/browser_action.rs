@@ -543,6 +543,13 @@ pub struct BrowserCardV1 {
     /// The Always allow button, naming what the saved answer covers (PRD B8).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub always_allow_label: String,
+    /// "You asked: ..." with the person's last request, masked and shortened (PRD B7). Left out
+    /// when the agent tool passes Guard no request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_request: Option<String>,
+    /// The agent's setup turns off the browser's own permission prompt (PRD C14).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skips_browser_prompt: bool,
 }
 
 impl BrowserCardV1 {

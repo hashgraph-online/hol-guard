@@ -8,6 +8,7 @@ import {
   defaultTemporaryMcpDuration,
   defaultTemporaryMcpTarget,
   durableSiteGrantFields,
+  parseTemporaryMcpApproval,
   temporaryMcpAllowButtonLabel,
   temporaryMcpApprovalOptions,
   temporaryMcpDurationsFor,
@@ -120,6 +121,28 @@ assert(temporaryMcpTargetLabel("site-group", siteOptions).includes("related site
 assert(temporaryMcpTargetLabel("session-site", siteOptions).includes("browser session"), "session-site names the session");
 assert(temporaryMcpAllowButtonLabel("session") === "Allow for this session", "session CTA names the session");
 assert(temporaryMcpExpiryLabel("session", new Date("2026-07-21T12:00:00Z")) !== null, "session grant shows its upper bound");
+{
+  const gate = {
+    ...siteOptions,
+    allowed_targets: ["session-site", "own-browser-session", "own-browser"] as typeof siteOptions.allowed_targets,
+    allowed_durations: ["once", "15m", "1h", "5h", "session", "always"] as typeof siteOptions.allowed_durations,
+  };
+  const parsed = parseTemporaryMcpApproval({ eligible: true, ...gate });
+  assert(parsed?.allowed_targets.length === 3, "both gate targets are read");
+  assert(temporaryMcpDurationsFor(gate, "own-browser-session").join() === "session", "the session gate takes only the session");
+  assert(temporaryMcpDurationsFor(gate, "own-browser").join() === "always", "the standing gate takes only always");
+  assert(!temporaryMcpDurationsFor(gate, "session-site").includes("always"), "a site never takes the gate's always");
+  assert(
+    temporaryMcpSummary(gate, "own-browser-session", "session") === "Allow · playwright · Use your own browser · This session",
+    "the gate summary names your own browser and no site",
+  );
+  const now = new Date("2026-07-21T12:00:00Z");
+  assert(
+    temporaryMcpExpiryLabel("session", now, "own-browser-session") !== temporaryMcpExpiryLabel("session", now, "session-site"),
+    "the gate shows its own upper bound",
+  );
+  assert(durableSiteGrantFields(gate) === null, "the Always button never files the standing gate");
+}
 const siteFields = buildTemporaryMcpResolutionFields(siteOptions, "session-site", "session");
 assert(siteFields.mcp_grant_target === "session-site", "resolution binds a site target");
 assert(siteFields.mcp_grant_duration === "session", "resolution binds the session duration");

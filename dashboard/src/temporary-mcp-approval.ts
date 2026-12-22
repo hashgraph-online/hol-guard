@@ -12,13 +12,27 @@ const SITE_TARGETS = new Set<GuardTemporaryMcpGrantTarget>([
   "site",
   "site-group",
 ]);
-const TARGETS = new Set<GuardTemporaryMcpGrantTarget>(["exact", "category", "server", ...SITE_TARGETS]);
+/** The gate to the user's own browser: open it for this agent session, or for this agent tool. */
+const GATE_SESSION_TARGET: GuardTemporaryMcpGrantTarget = "own-browser-session";
+const GATE_ALWAYS_TARGET: GuardTemporaryMcpGrantTarget = "own-browser";
+const TARGETS = new Set<GuardTemporaryMcpGrantTarget>([
+  "exact",
+  "category",
+  "server",
+  GATE_SESSION_TARGET,
+  GATE_ALWAYS_TARGET,
+  ...SITE_TARGETS,
+]);
 const DURATIONS = new Set<GuardTemporaryMcpGrantDuration>(["once", "15m", "1h", "5h", "session", "always"]);
-/** The durable "Always allow <verb> on <site>" target and the only duration it takes. */
+/** The durable "Always allow <verb> on <site>" target. */
 const DURABLE_TARGET: GuardTemporaryMcpGrantTarget = "site-verb";
 const DURABLE_DURATION: GuardTemporaryMcpGrantDuration = "always";
-/** The native bound on a `session` grant until session-end expiry lands. */
+/** The targets that take only `always`, and the ones that take `session`. */
+const ALWAYS_TARGETS = new Set<GuardTemporaryMcpGrantTarget>([DURABLE_TARGET, GATE_ALWAYS_TARGET]);
+const SESSION_TARGETS = new Set<GuardTemporaryMcpGrantTarget>(["session-site", GATE_SESSION_TARGET]);
+/** The native bounds on a `session` grant: a site, and the gate to the user's own browser. */
 const SESSION_BOUND_MS = 5 * 60 * 60_000;
+const GATE_BOUND_MS = 8 * 60 * 60_000;
 
 export function isSiteGrantTarget(target: GuardTemporaryMcpGrantTarget): boolean {
   return SITE_TARGETS.has(target);
@@ -84,18 +98,20 @@ export function defaultTemporaryMcpTarget(options: TemporaryMcpApprovalOptions):
 }
 
 /**
- * The durations the runtime accepts with `target`: `session` pairs only with `session-site`, and
- * `always` pairs only with `site-verb`, which takes no other duration.
+ * The durations the runtime accepts with `target`: `session` pairs only with `session-site` and the
+ * session gate, which takes no other. `always` pairs only with `site-verb` and the standing gate,
+ * which take no other.
  */
 export function temporaryMcpDurationsFor(
   options: TemporaryMcpApprovalOptions,
   target: GuardTemporaryMcpGrantTarget,
 ): GuardTemporaryMcpGrantDuration[] {
   return options.allowed_durations.filter((duration) => {
-    if (target === DURABLE_TARGET || duration === DURABLE_DURATION) {
-      return target === DURABLE_TARGET && duration === DURABLE_DURATION;
+    if (ALWAYS_TARGETS.has(target) || duration === DURABLE_DURATION) {
+      return ALWAYS_TARGETS.has(target) && duration === DURABLE_DURATION;
     }
-    return duration !== "session" || target === "session-site";
+    if (target === GATE_SESSION_TARGET) return duration === "session";
+    return duration !== "session" || SESSION_TARGETS.has(target);
   });
 }
 
@@ -146,6 +162,8 @@ export function temporaryMcpTargetLabel(
   if (target === "site") return `Routine calls on ${site}`;
   if (target === "site-group") return `${site} and its related sites`;
   if (target === "session-site") return `${site} in this browser session`;
+  if (target === GATE_SESSION_TARGET) return "Your own browser, this session";
+  if (target === GATE_ALWAYS_TARGET) return "Your own browser, always";
   return `All routine calls from ${options.server_name}`;
 }
 
@@ -201,6 +219,7 @@ export function temporaryMcpAllowButtonLabel(duration: GuardTemporaryMcpGrantDur
 export function temporaryMcpExpiryLabel(
   duration: GuardTemporaryMcpGrantDuration,
   now: Date = new Date(),
+  target?: GuardTemporaryMcpGrantTarget,
 ): string | null {
   // A durable allow has no expiry: it lasts until the user removes it.
   if (duration === "once" || duration === DURABLE_DURATION) return null;
@@ -208,7 +227,7 @@ export function temporaryMcpExpiryLabel(
     "15m": 15 * 60_000,
     "1h": 60 * 60_000,
     "5h": 5 * 60 * 60_000,
-    session: SESSION_BOUND_MS,
+    session: target === GATE_SESSION_TARGET ? GATE_BOUND_MS : SESSION_BOUND_MS,
   }[duration];
   return new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
@@ -230,6 +249,9 @@ export function temporaryMcpSummary(
   target: GuardTemporaryMcpGrantTarget,
   duration: GuardTemporaryMcpGrantDuration,
 ): string {
+  if (target === GATE_SESSION_TARGET || target === GATE_ALWAYS_TARGET) {
+    return ["Allow", options.server_name, "Use your own browser", temporaryMcpDurationLabel(duration)].join(" · ");
+  }
   return ["Allow", options.server_name, summaryCoverage(options, target), options.target_label, temporaryMcpDurationLabel(duration)]
     .filter(nonEmpty)
     .join(" · ");

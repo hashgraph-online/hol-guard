@@ -242,6 +242,7 @@ pub(crate) fn approval_browser_card(
     if redacted {
         card.detail.input_length = None;
     }
+    card.skips_browser_prompt = flag(crate::browser_own_gate::SKIPS_PROMPT_FIELD);
     if let Some(uploads) = uploads {
         card.detail.files = uploads.files;
         card.detail.more_files = uploads.more;

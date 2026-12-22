@@ -21,7 +21,7 @@ type Props = {
 };
 
 const EXCLUSION_COPY =
-  "Privileged browser access, file transfer, secrets, command execution, destructive actions, and shared-profile access still require review.";
+  "Privileged browser access, file transfer, secrets, command execution, destructive actions, and new sites in your own browser still require review.";
 
 function targetDescription(target: GuardTemporaryMcpGrantTarget, category: string): string {
   const capability = browserCapabilityLabel(category);
@@ -36,6 +36,10 @@ function targetDescription(target: GuardTemporaryMcpGrantTarget, category: strin
       return "Routine calls on this site from this browser driver. High-risk calls stay blocked.";
     case "site-group":
       return "Routine calls on this site and the sites grouped with it, from this browser driver.";
+    case "own-browser-session":
+      return "This agent may use your own browser until its session ends, or for 8 hours. Each new site still asks once.";
+    case "own-browser":
+      return "This agent tool may use your own browser until you remove it. Each new site still asks once a session.";
     case "session-site":
       if (browserCategoryReadsOnly(category)) {
         return "Opening and reading this site in the current browser session only. Clicking and typing there ask first.";
@@ -58,7 +62,7 @@ function expiryNote(duration: GuardTemporaryMcpGrantDuration, expiry: string | n
 }
 
 export function TemporaryMcpApprovalControls(props: Props) {
-  const expiry = expiryNote(props.duration, temporaryMcpExpiryLabel(props.duration));
+  const expiry = expiryNote(props.duration, temporaryMcpExpiryLabel(props.duration, undefined, props.target));
   const durations = temporaryMcpDurationsFor(props.options, props.target);
   const durationColumns = durations.length > 4 ? "sm:grid-cols-5" : "sm:grid-cols-4";
   const descriptionId = "temporary-mcp-boundary";

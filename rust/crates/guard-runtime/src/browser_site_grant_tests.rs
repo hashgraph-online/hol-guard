@@ -64,7 +64,7 @@ fn a_durable_allow_needs_a_routine_verb_and_an_own_profile() {
         .expect("scope")
     };
     for verb in DURABLE_VERBS {
-        for profile in ["isolated", "dedicated"] {
+        for profile in ["isolated", "dedicated", "shared", "remote-debugging"] {
             assert_eq!(
                 with(verb, profile).durable,
                 Some((verb.to_owned(), profile.to_owned()))
@@ -82,9 +82,8 @@ fn a_durable_allow_needs_a_routine_verb_and_an_own_profile() {
         ("attach", "isolated"),
         ("other", "isolated"),
         ("Click", "isolated"),
-        ("click", "shared"),
-        ("click", "remote-debugging"),
         ("click", "unknown"),
+        ("upload", "shared"),
     ] {
         let scope = with(verb, profile);
         assert_eq!(scope.durable, None, "{verb} {profile}");

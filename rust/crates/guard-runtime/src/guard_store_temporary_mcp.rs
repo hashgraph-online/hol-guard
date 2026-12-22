@@ -155,7 +155,8 @@ fn covered_request_ids(
     owner: Option<&PolicySnapshotStore>,
 ) -> StoreResult<Vec<String>> {
     let target = args.str("grant_target")?;
-    if target == "exact" {
+    // The gate on the user's own browser answers no site's request: each keeps its own card.
+    if target == "exact" || crate::browser_own_gate::GATE_TARGETS.contains(&target) {
         return Ok(Vec::new());
     }
     let server = args.str("grant_server_identity_hash")?;

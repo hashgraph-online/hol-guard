@@ -169,7 +169,7 @@ pub(crate) fn build(query: &ReviewRequestQueryV1) -> Result<Built, Failure> {
                     workspace,
                     home_dir: query.envelope.home_dir.as_deref(),
                 };
-                browser::browser_intent(harness, &fields, &query.guard_home, launch)
+                browser::filed_intent(harness, &fields, &query.guard_home, launch)
             }),
         "risk_signals": browser::review_signals(harness, &fields, result),
         "guard_version": crate::PACKAGE_VERSION,

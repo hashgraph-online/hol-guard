@@ -14,7 +14,7 @@
 //! reads from the harness's own MCP configuration (`policy_enforcement_browser_launch.rs`), so a
 //! shared-profile or remote-debugging launch keeps its review as on the relay.
 
-use super::browser_launch::{server_launches, server_relayed};
+use super::browser_launch::{declared_entries, env_names, server_launches, server_relayed};
 use guard_command::hook_adapter_browser::{hook_browser_launch_args, hook_browser_routine};
 use guard_command::hook_adapter_envelope::EnvelopeRequest;
 use guard_command::hook_adapter_paths::PathEnv;
@@ -73,6 +73,28 @@ pub(crate) fn hook_launch_args(
         .flatten()
     })
     .flatten()
+}
+
+/// The names of the environment variables the harness's configuration gives a hook browser call's
+/// server, from every entry that declares it. Empty when the lookup cannot read them.
+pub(crate) fn hook_launch_env_names(
+    payload: &Value,
+    harness: &str,
+    event: &str,
+    session_cwd: Option<&str>,
+    home_dir: Option<&str>,
+) -> Vec<String> {
+    with_hook_request(payload, harness, event, session_cwd, |request, cwd| {
+        let mut names = Vec::new();
+        // The adapter names the server; only its environment names are wanted here.
+        let _ = hook_browser_launch_args(request, |server| {
+            let entries = declared_entries(harness, server, cwd, home_dir);
+            names.extend(entries.iter().flatten().flat_map(env_names));
+            None
+        });
+        names
+    })
+    .unwrap_or_default()
 }
 
 /// Whether a hook browser call's server reads as [`hook_launch_args`] reads it and every launch

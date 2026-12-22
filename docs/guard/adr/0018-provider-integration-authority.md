@@ -43,7 +43,9 @@ Authority rules:
 Decisions taken with this record:
 
 - **Shared-profile drivers** get only the narrow `session-site` grant, with the exclusions in section 5.5 of the
-  design. Without it the most common drivers stay one prompt per click.
+  design. Without it the most common drivers stay one prompt per click. Amended by Browser Protection
+  Next (C14): once the person lets the agent use their own browser, a routine verb on a site can also
+  be allowed for good there.
 - **"Always allow <verb> on <site>"** is an added durable choice. The exact-action Always allow is unchanged.
 - **Loopback development origins** in an isolated or dedicated profile are quiet with no grant, except Guard's own
   origin, local admin ports, recorded debugging ports, sensitive surfaces and shared or remote-debugging profiles.

@@ -25,7 +25,8 @@
 //!
 //! `site-verb` is the durable "Always allow <verb> on <site>" of BP-T063. It
 //! is saved with no expiry, so it is offered only for a verb in
-//! [`DURABLE_VERBS`] in an `isolated` or `dedicated` profile, and binds the
+//! [`DURABLE_VERBS`] in a known profile (in the user's own browser only behind
+//! the gate of `browser_own_gate.rs`), and binds the
 //! verb and the profile mode as well as the driver, site and category. It
 //! binds no argument hash: the same verb on the same site with new inputs is
 //! covered, which is what the choice says.
@@ -66,8 +67,9 @@ pub(crate) const DURABLE_VERBS: [&str; 9] = [
     "screenshot",
     "tab_control",
 ];
-/// The profile modes a durable allow may name.
-const DURABLE_PROFILES: [&str; 2] = ["isolated", "dedicated"];
+/// The profile modes a durable allow may name. In the user's own browser, the last two, it counts
+/// only while the gate is open (`browser_own_gate.rs`).
+const DURABLE_PROFILES: [&str; 4] = ["isolated", "dedicated", "shared", "remote-debugging"];
 /// `session` is offered for `session-site` only. Until session-end expiry
 /// lands, the grant is also bounded by the longest timed duration.
 pub(crate) const SESSION_DURATION: &str = "session";
