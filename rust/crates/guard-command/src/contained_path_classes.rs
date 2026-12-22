@@ -96,6 +96,9 @@ pub const TOOLCHAIN_READ: ToolchainRead = ToolchainRead {
         // `codex-path` and puts that directory at the front of the PATH its
         // shell commands get. Only that directory is granted.
         (".codex/packages/standalone/releases", false),
+        // The Codex app's background server keeps its own releases, laid out
+        // and put on PATH the same way.
+        (".codex/packages/app-server-daemon/releases", false),
     ],
     package_siblings: &["Cellar", "opt"],
 };
