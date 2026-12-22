@@ -302,7 +302,33 @@ const PROGRAM_PREFIXES: &[&str] = &[
     "exec", "nice", "ionice", "stdbuf",
 ];
 
+/// `workspace_script_reads` for the Python sink, which compares a plan's read
+/// grants with this answer. `null` is a command the sandbox cannot bound.
+fn script_reads(input: &Value) -> Value {
+    #[derive(serde::Deserialize)]
+    struct Request {
+        command_text: String,
+        workspace: PathBuf,
+        home: Option<PathBuf>,
+    }
+    match serde_json::from_value::<Request>(input.clone()) {
+        Ok(request) => json!({
+            "value": workspace_script_reads(
+                &request.command_text,
+                &request.workspace,
+                request.home.as_deref(),
+            )
+        }),
+        Err(_) => {
+            crate::restricted_command::error_reply(invalid("Invalid restricted execution request."))
+        }
+    }
+}
+
 pub(super) fn evaluate(operation: &str, input: &Value) -> Option<Value> {
+    if operation == "workspace_script_reads" {
+        return Some(script_reads(input));
+    }
     if operation != "prepare_workspace_contained" {
         return None;
     }
