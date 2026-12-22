@@ -302,14 +302,6 @@ if not universal and included("cli-reviewed"):
     reviewed_bridge = import_module("codex_plugin_scanner.guard.native_reviewed_invocation_bindings")
     source_module = import_module("codex_plugin_scanner.guard.extension_builder.native_source_compiler")
 
-    def stage(fn, phase):
-        def tracked(*args, **kwargs):
-            milestone(phase, "start")
-            result = fn(*args, **kwargs)
-            milestone(phase, "done")
-            return result
-        return tracked
-
     run_bounded = source_module._run_bounded
 
     def track_compiler(arguments, *args, **kwargs):
@@ -318,7 +310,7 @@ if not universal and included("cli-reviewed"):
             "compile": "reviewed-compiler-compile",
             "test": "reviewed-compiler-test",
         }.get(arguments[1] if len(arguments) > 1 else None, "reviewed-compiler-other")
-        return stage(run_bounded, phase)(arguments, *args, **kwargs)
+        return tracked_call(phase, run_bounded)(arguments, *args, **kwargs)
 
     expected_revision = "9a9c41fc624b175316c99b8e7b461e6e63e44730e423e50897a9fc249aa0bf8c"
     expected_source = "4f166da72447ae9153b21896c9d45f7318aae6bbb8d9cd17184b8d2bf5b1cdc0"
@@ -442,8 +434,8 @@ if not universal and included("cli-reviewed"):
         with (
             bound_context_digest_home(guard_home),
             patch.object(kit_module, "run_source_compiler", side_effect=track_projection),
-            patch.object(reviewed_bridge, "ensure_resident_prerequisite", stage(reviewed_bridge.ensure_resident_prerequisite, "reviewed-prerequisite")),
-            patch.object(reviewed_bridge, "_resident_request", stage(reviewed_bridge._resident_request, "reviewed-resident-request")),
+            patch.object(reviewed_bridge, "ensure_resident_prerequisite", tracked_call("reviewed-prerequisite", reviewed_bridge.ensure_resident_prerequisite)),
+            patch.object(reviewed_bridge, "_resident_request", tracked_call("reviewed-resident-request", reviewed_bridge._resident_request)),
             patch.object(source_module, "_run_bounded", track_compiler),
         ):
             before_count = len(projections)
