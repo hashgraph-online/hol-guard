@@ -2,7 +2,8 @@ use serde_json::{Map, Value};
 
 /// Settings only the native runtime acts on. Python passes them through to the
 /// settings response untouched under `native_settings`, without naming them.
-const NATIVE_ONLY_KEYS: [&str; 3] = [
+const NATIVE_ONLY_KEYS: [&str; 4] = [
+    "browser_ask_cap",
     "harness_cigar",
     "network_alpha_eligible",
     "experimental_agent_networks_enabled",

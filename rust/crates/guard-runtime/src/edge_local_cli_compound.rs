@@ -4,7 +4,7 @@
 //! stayed under review even when the user allowed the script and the command
 //! choices it uses, and the other step passes on its own. Each step is judged
 //! here as a command of its own, through the same verdict chain the hook runs
-//! (`evaluate_pre_tool_chain`). The chain is allowed only when every step
+//! (`judge_pre_tool`). The chain is allowed only when every step
 //! passes alone or is a script whose grant lifts its own review, and at least
 //! one step is such a script.
 //!

@@ -202,6 +202,9 @@ pub(crate) fn connection_decider(
 ) -> Box<dyn RelayDecider> {
     let mut decider =
         AuthorityDecider::new(ready_authority(args, launch), Vec::new()).covered(coverage);
+    decider = decider.held_by(crate::browser_live::relay::SessionHold::new(
+        args.guard_home.clone(),
+    ));
     if let (Coverage::Started(package), Some(driver)) = (coverage, driver) {
         decider = decider.recording_downloads(args.guard_home.clone());
         decider = decider.page_loads(PageLoads::new(
@@ -256,7 +259,9 @@ pub(crate) fn run(argv: &[String]) -> i32 {
         listen_port: options.listen_port,
         upstream_header: None,
     }) {
-        Ok(relay) => relay,
+        Ok(relay) => relay.stopped_when(crate::browser_live::relay::stop_check(
+            options.guard_home.clone(),
+        )),
         Err(error) => return fail(&format!("cannot listen: {error}"), 1),
     };
     // The endpoint carries the capability: printed once, here, and never logged.

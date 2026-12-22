@@ -475,3 +475,20 @@ fn an_untimed_watch_lasts_for_every_app_that_takes_cigar_context() {
     assert!(stamps.contains("cline = "), "{saved}");
     assert!(!stamps.contains("kimi = "), "{saved}");
 }
+
+#[test]
+fn the_browser_ask_limit_takes_one_to_one_hundred() {
+    let home = cigar_home("browser-ask-cap");
+    for refused in ["0", "101", "\"many\""] {
+        let response = run(
+            &home,
+            "settings",
+            &format!("{{\"browser_ask_cap\": {refused}}}"),
+        );
+        assert_ne!(response["ok"], json!(true), "{refused}: {response}");
+    }
+    let response = run(&home, "settings", r#"{"browser_ask_cap": 9}"#);
+    assert_eq!(response["ok"], json!(true), "{response}");
+    let saved = fs::read_to_string(home.join(HOME_CONFIG_FILENAME)).unwrap();
+    assert!(saved.contains("browser_ask_cap = 9"), "{saved}");
+}

@@ -391,6 +391,9 @@ fn evaluate_mode(
                     call.as_deref(),
                     reason_code.as_deref(),
                 );
+                if let Some(live) = &delegated.live {
+                    live.asked_by_daemon();
+                }
             }
             if let Some((request_id, name)) = delegated.connector_notice(&payload) {
                 crate::hook_direct_evidence::notice::raise_connector(
