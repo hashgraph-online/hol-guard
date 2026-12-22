@@ -43,6 +43,7 @@ const INSIDE: &[&str] = &[
     "coproc ssh web-1 uptime",
     "trap 'ssh web-1 rm x' EXIT; echo hi",
     "trap\t'ssh web-1 uptime' EXIT",
+    "trap 'ssh web-1 uptime' EXIT # the user's cleanup",
     "trap -- \"ssh web-1 uptime\" EXIT",
     "find .\t-name a -exec\tssh web-1 uptime \\;",
     "cat > a.ps1 <<'END'\nls\nEND\ntimeout 60 ssh web-1 'powershell -Command -' < a.ps1",
@@ -204,6 +205,18 @@ fn an_allowed_login_inside_another_command_approves_nothing_else() {
         "find . -exec ssh web-1 uptime \\; -exec rm -rf {} \\;",
         "find . -exec ssh web-1 uptime \\; -delete",
         "diff <(ssh web-1 uptime; rm -rf /srv/app) a.txt",
+        "diff <(ssh web-1 uptime; touch /srv/unapproved) a.txt",
+        "state=$(ssh web-1 uptime; touch /srv/unapproved)",
+        "echo `ssh web-1 uptime; touch /srv/unapproved`",
+        "echo \"$(ssh web-1 uptime; touch /srv/unapproved)\"",
+        "if ssh web-1 uptime; then touch /srv/unapproved; fi",
+        "(ssh web-1 uptime; touch /srv/unapproved)",
+        "{ ssh web-1 uptime; touch /srv/unapproved; }",
+        "up() { ssh web-1 uptime; touch /srv/unapproved; }; up",
+        "for h in a b; do ssh $h uptime; touch /srv/unapproved; done",
+        "coproc { ssh web-1 uptime; touch /srv/unapproved; }",
+        "ssh web-1 uptime | while read l; do touch /srv/unapproved; done",
+        "S=\"ssh web-1\"; $S uptime; touch /srv/unapproved",
     ] {
         assert_ne!(decide(&controls, command).0, "allow", "{command}");
     }
@@ -243,4 +256,41 @@ fn a_comment_or_a_quoted_word_runs_no_login() {
             "{command}: {rules:?}"
         );
     }
+}
+
+/// The second reading that tells a command's own matches apart stops at the
+/// request's deadline, and then nothing is covered.
+#[test]
+fn an_expired_deadline_covers_nothing() {
+    let controls = controls(
+        serde_json::json!([{
+            "target_kind": "permission",
+            "target_id": "command.remote.ssh.permission.execution",
+            "state": "enabled"
+        }]),
+        false,
+    );
+    let command = crate::parse_command(&crate::CommandModelRequestV1 {
+        command: "ssh web-1 uptime; trap 'ssh web-1 uptime' EXIT".to_owned(),
+        dialect: crate::default_dialect(),
+        transport: crate::default_transport(),
+        extraction_provenance: crate::default_provenance(),
+    })
+    .unwrap();
+    let context = crate::pretool::PathContext::default();
+    let (batch, _) = controls
+        .observe_command(&command, None, context, None)
+        .unwrap();
+    let own = |deadline| {
+        controls.own_matches(
+            &command,
+            &batch.observations,
+            &batch.permission_observations,
+            deadline,
+            context,
+            None,
+        )
+    };
+    assert!(own(None).is_some());
+    assert!(own(Some(std::time::Instant::now())).is_none());
 }

@@ -415,6 +415,7 @@ impl CompiledNativeCommandControls {
                 &result,
                 &batch,
                 command,
+                deadline,
                 context,
                 environment,
                 enabled_uncertainty,
@@ -508,6 +509,7 @@ impl CompiledNativeCommandControls {
         command: &CanonicalCommandV1,
         observations: &[NativeCommandObservationV1],
         permission_observations: &[NativeCommandPermissionObservationV1],
+        deadline: Option<Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> bool {
@@ -522,6 +524,7 @@ impl CompiledNativeCommandControls {
             command,
             observations,
             permission_observations,
+            deadline,
             context,
             environment,
         ) else {
@@ -666,6 +669,7 @@ impl CompiledNativeCommandControls {
         &self,
         command: &CanonicalCommandV1,
         observations: &NativeCommandObservationsV1,
+        deadline: Option<Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> bool {
@@ -681,6 +685,7 @@ impl CompiledNativeCommandControls {
                 command,
                 &observations.observations,
                 &observations.permission_observations,
+                deadline,
                 context,
                 environment,
             )
@@ -701,6 +706,7 @@ impl CompiledNativeCommandControls {
         &self,
         command: &CanonicalCommandV1,
         observations: &NativeCommandObservationsV1,
+        deadline: Option<Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> bool {
@@ -712,7 +718,13 @@ impl CompiledNativeCommandControls {
             || command.segments.iter().all(|segment| {
                 crate::command_compatibility::segment_settles_uncertainty(segment, context)
             }))
-            && self.explicit_allow_covers_command(command, observations, context, environment)
+            && self.explicit_allow_covers_command(
+                command,
+                observations,
+                deadline,
+                context,
+                environment,
+            )
     }
 
     /// Whether an enabled extension names `executable` among the programs it

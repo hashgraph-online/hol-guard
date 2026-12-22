@@ -114,7 +114,9 @@ fn trap_action(text: &str) -> Option<String> {
     if !text.contains("trap") {
         return None;
     }
-    let words = crate::codex_output_py::shlex_split(text)?;
+    // An apostrophe in a trailing comment opens no quote.
+    let code = super::functions::without_comments(text)?;
+    let words = crate::codex_output_py::shlex_split(&code)?;
     let spelled: Vec<&str> = words.iter().map(String::as_str).collect();
     let mut operands = words.iter().skip(command_index(&spelled)?);
     if operands.next()? != "trap" {
