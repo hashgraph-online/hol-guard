@@ -1115,16 +1115,24 @@ fn evaluate_envelope(
             signals.command.as_deref().unwrap_or_default(),
             &projection.command,
         );
-        let projected = evaluate_envelope(
-            harness,
-            event,
-            &projected_payload,
-            controls,
-            deadline,
-            context,
-            execution_environment,
-            false,
-        );
+        let projected = {
+            // The projection names no file it writes, so the checks that
+            // send a review into the sandbox are shown those as well.
+            let _written = super::workspace_contained::entry::judge_as_written(
+                signals.command.as_deref().unwrap_or_default(),
+                &projection.written,
+            );
+            evaluate_envelope(
+                harness,
+                event,
+                &projected_payload,
+                controls,
+                deadline,
+                context,
+                execution_environment,
+                false,
+            )
+        };
         // A chain that writes a workspace file beside local Git writes keeps
         // the review unless the Git proof and the written paths both hold.
         if projection.git_chain.as_deref().is_none_or(|targets| {

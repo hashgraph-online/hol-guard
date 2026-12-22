@@ -92,6 +92,15 @@ pub(super) fn keeps_review(call: &Call<'_>, model: &CanonicalCommandV1, workspac
     let mut losses = losses::Losses::default();
     // The box is given the temporary folder the command moves into to read.
     let scratch = reach.scratch.as_deref();
+    // The model may have been read without the files the command writes.
+    if let Some(written) = super::launch_folder::written() {
+        if paths::written_outside(&written.targets, workspace, &folders, scratch)
+            || paths::collect(written.replaced(), &folders, &mut losses)
+        {
+            return true;
+        }
+        losses.changes_more = true;
+    }
     if paths::reaches_outside(model, workspace, &folders, 0, scratch)
         || holds(model, &folders, &mut losses)
     {

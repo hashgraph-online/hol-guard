@@ -129,6 +129,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     };
     let issued = call;
     let text = launch_folder::issued_text(call);
+    let text = text.as_deref();
     // The launch may root the box in a neighbouring repository the command
     // enters. It is judged from that folder, as from a session started there.
     let Some(workspace) = launch_folder::launch_folder(call, text, workspace) else {
@@ -465,6 +466,7 @@ use mutation::{
 mod redirect;
 #[path = "workspace_contained_entry_remote.rs"]
 mod remote;
+pub(in crate::pretool) use launch_folder::judge_as_written;
 pub(in crate::pretool) use protected::searches_a_linked_secret;
 use remote::{acts_on_a_remote_service, hint_program};
 pub(in crate::pretool) use worktree_hooks::program_keeps_review as program_adds_hooked_worktree;

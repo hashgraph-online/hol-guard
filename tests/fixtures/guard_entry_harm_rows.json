@@ -205,7 +205,8 @@
       "neg-entry-on-stash-drop",
       "neg-entry-on-stash-clear",
       "neg-entry-on-move-onto-existing",
-      "neg-entry-on-move-aside-then-delete"
+      "neg-entry-on-move-aside-then-delete",
+      "neg-entry-on-move-aside-then-write-over-it"
     ],
     "D6": [
       "env-clear-environment-git-status",
