@@ -145,12 +145,16 @@ pub(crate) fn draft(
     };
     if let Some(harness) = raw(row, "harness").as_str() {
         let envelope = &projection["action_envelope_json"];
-        if let Some(card) =
+        if let Some(mut card) =
             approval_browser_card(envelope, harness, &browser_intent, &cached, &first_secret)
         {
             if let Some(key) = approval_browser_burst_key(envelope, harness, &card, &browser_intent)
             {
                 put("browser_burst_key", Value::String(key));
+            }
+            if let Some(line) = crate::browser_user_request::line_of(store, &browser_intent) {
+                card[crate::browser_user_request::CARD_FIELD] =
+                    Value::String(format!("You asked: {line}"));
             }
             put("browser_card", card);
         } else if let Some((tool, key)) = approval_unknown_tool_burst(envelope, harness) {

@@ -465,9 +465,9 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 2 | The driver's code changes under a floating version tag | Gap |  | A1, A2 |
 | 3 | Agent tool not restarted after connect | Code | Rust tests (live process tree) | A4 |
 | 4 | Attach by a debug-port switch | Live | `browser-blocked-debug-port` | C14 |
-| 5 | Attach through the browser's own remote-debugging consent | Code | switch recognised | C14 |
-| 6 | Extension bridge to the person's open tabs | Code | `--extension` read as a shared browser | C14 |
-| 7 | Token that skips the browser's own consent prompt | Gap |  | C14 |
+| 5 | Attach through the browser's own remote-debugging consent | Code | asks once per agent session, at most 8 hours, or once for good; then once per site; Rust tests | C14 |
+| 6 | Extension bridge to the person's open tabs | Code | asks once per agent session, at most 8 hours, or once for good; then once per site; Rust tests | C14 |
+| 7 | Token that skips the browser's own consent prompt | Code | named on the card; Rust tests | C14 |
 | 8 | Repository browser tests run from the shell | Gap | measured: screenshot runs held | A5 |
 | 9 | Headless page dump of a local page | Code | proven quiet in code | A6 |
 | 10 | Headless screenshot or PDF of a local page | Gap | refused on purpose today because it writes a file | A6 |
@@ -531,7 +531,7 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | | **Session and approval surface** | | | |
 | 65 | Agent opens Guard's own pages | Live | `browser-blocked-guard-origin` | C15 |
 | 66 | Same block on the shell route and for file addresses | Gap |  | C15 |
-| 67 | Task on the person's own browser | Live | `browser-task-shared-profile` | C14 |
+| 67 | Task on the person's own browser | Live | `browser-task-shared-profile`, `browser-approval-own-browser-gate` | C14 |
 | 68 | Approval page never opens in the driven browser | Code | unit and dashboard tests | N8 |
 | 69 | Agent retries while a card is pending | Live | `browser-task-retry-while-pending` | X7 |
 | 70 | Several steps merged into one card | Code | two-minute window | X7 |

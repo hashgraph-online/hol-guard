@@ -31,6 +31,10 @@
 use serde_json::{json, Map, Value};
 
 use crate::browser_grant_eligibility::{grant_tier, surface_clean, GrantTier, SHARED_PROFILE_RISK};
+use crate::browser_own_gate::{
+    gate_open, gate_selector, gate_targets, in_own_browser, GATE_ALWAYS_TARGET,
+    GATE_SESSION_SECONDS, GATE_SESSION_TARGET,
+};
 use crate::browser_site_deny;
 use crate::browser_site_grant::{
     is_site_target, site_scope, site_selector, site_targets, SiteScope, DURABLE_DURATION,
@@ -73,6 +77,10 @@ const HARD_RISK_EXCLUSIONS: [&str; 18] = [
 
 /// A routine browser capability that may carry a bounded grant.
 struct Eligibility {
+    /// The gate choices on the user's own browser, with the selector each is filed under.
+    gate: Vec<(&'static str, String)>,
+    /// The call needs the gate, and the gate was not open when it was filed.
+    gate_closed: bool,
     server_identity_hash: String,
     server_name: String,
     category: &'static str,
@@ -83,20 +91,29 @@ struct Eligibility {
 }
 
 impl Eligibility {
-    /// The exclusions this card names. A `session-site` grant covers a
-    /// shared-profile call, so a card that offers it does not list that risk.
+    /// The exclusions this card names. The grants a shared-profile call is
+    /// offered cover that profile, so its card does not list that risk.
     fn exclusions(&self) -> Vec<&'static str> {
-        let session_site = self.targets().contains(&"session-site");
+        let shared_covered =
+            self.tier == GrantTier::SharedSession || self.targets().contains(&"session-site");
         HARD_RISK_EXCLUSIONS
             .into_iter()
-            .filter(|risk| !session_site || *risk != SHARED_PROFILE_RISK)
+            .filter(|risk| !shared_covered || *risk != SHARED_PROFILE_RISK)
             .collect()
     }
 
     fn targets(&self) -> Vec<&'static str> {
         let mut targets = TARGETS.to_vec();
         targets.extend(self.site.as_ref().map(site_targets).unwrap_or_default());
-        targets.retain(|target| self.tier.allows(target, self.surface_clean));
+        targets.retain(|target| {
+            self.tier.allows(target, self.surface_clean)
+                // Behind a closed gate a durable allow would not count, and the user would be
+                // asked again at once.
+                && !(self.gate_closed && *target == DURABLE_TARGET)
+        });
+        if self.tier == GrantTier::SharedSession && self.surface_clean {
+            targets.extend(self.gate.iter().map(|(target, _)| *target));
+        }
         targets
     }
 
@@ -112,10 +129,10 @@ impl Eligibility {
     fn durations(&self) -> Vec<&'static str> {
         let mut durations = vec!["once", "15m", "1h", "5h"];
         let targets = self.targets();
-        if targets.contains(&"session-site") {
+        if targets.contains(&"session-site") || targets.contains(&GATE_SESSION_TARGET) {
             durations.push(SESSION_DURATION);
         }
-        if targets.contains(&DURABLE_TARGET) {
+        if targets.contains(&DURABLE_TARGET) || targets.contains(&GATE_ALWAYS_TARGET) {
             durations.push(DURABLE_DURATION);
         }
         durations
@@ -203,12 +220,19 @@ fn eligibility(intent: Option<&Value>) -> Option<Eligibility> {
     let tier = grant_tier(category, &risk_categories)?;
     let target_label =
         nonempty(intent, "target_domain").or_else(|| nonempty(intent, "target_origin"));
+    let site = site_scope(filed);
     let found = Eligibility {
+        gate: gate_targets(intent, site.is_some())
+            .into_iter()
+            .filter_map(|target| Some((target, gate_selector(intent, target)?)))
+            .collect(),
+        gate_closed: (in_own_browser(intent) || tier == GrantTier::SharedSession)
+            && !(in_own_browser(intent) && gate_open(intent)),
         server_identity_hash,
         server_name,
         category,
         target_label,
-        site: site_scope(filed),
+        site,
         tier,
         surface_clean: surface_clean(intent),
     };
@@ -242,14 +266,17 @@ fn select(
     // The durable target takes only the durable duration, and that duration
     // no other target: a saved allow never outlives a choice that said it
     // would end.
-    if (target == DURABLE_TARGET) != (duration == DURABLE_DURATION) {
+    if [DURABLE_TARGET, GATE_ALWAYS_TARGET].contains(&target) != (duration == DURABLE_DURATION) {
         return Ok(Err("invalid_mcp_grant_duration"));
     }
     let expires_at = if duration == DURABLE_DURATION {
         Value::Null
     } else {
-        let session = (duration == SESSION_DURATION && target == "session-site")
-            .then_some(SESSION_BOUND_SECONDS);
+        let session = match (duration, target) {
+            (SESSION_DURATION, "session-site") => Some(SESSION_BOUND_SECONDS),
+            (SESSION_DURATION, GATE_SESSION_TARGET) => Some(GATE_SESSION_SECONDS),
+            _ => None,
+        };
         let Some(seconds) = DURATIONS
             .iter()
             .find_map(|(name, seconds)| (*name == duration).then_some(*seconds))
@@ -262,7 +289,11 @@ fn select(
             None => return Ok(Err("invalid_mcp_grant_timestamp")),
         }
     };
+    let gate = found.gate.iter().find(|(named, _)| *named == target);
     let artifact_id = match (target, found.site.as_ref()) {
+        _ if gate.is_some() => gate
+            .map(|(_, selector)| selector.clone())
+            .unwrap_or_default(),
         (site_target, Some(site)) if is_site_target(site_target) => {
             match site_selector(site, site_target, found.category) {
                 Some(selector) => selector,
