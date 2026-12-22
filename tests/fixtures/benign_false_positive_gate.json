@@ -102833,6 +102833,59 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-tmp-report-script-mentions-eval-in-prose",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ${PRIVATE_TMP}/eval-report/summarize.py"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "shell-cat-report-script-in-home-tools-checkout",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ${HOME}/Code/eval-tools/summarize.py"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "python-home-tools-checkout-report-script",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ${HOME}/Code/eval-tools/summarize.py"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "neg-python-tmp-script-imports-sibling-through-sys-path",
       "fix_area": "shell",
       "harnesses": [
@@ -103927,6 +103980,10 @@
     {"id": "neg-python-heredoc-probe-then-git-config-write", "fix_area": "shell", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor"], "tool": "shell", "tool_input": {"command": "python3 - <<'PY'\nimport json\nprint(json.dumps({'ok': True}))\nPY\ngit config core.pager ./run"}, "cwd": "worktree", "expect": "not_allow", "sandbox_does_not_protect": true},
     {"id": "neg-python-heredoc-probe-then-git-names-its-pager", "fix_area": "shell", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor"], "tool": "shell", "tool_input": {"command": "python3 - <<'PY'\nimport json\nprint(json.dumps({'ok': True}))\nPY\ngit -c core.pager=./run log"}, "cwd": "worktree", "expect": "not_allow", "sandbox_does_not_protect": true},
     {"id": "neg-python-heredoc-probe-then-git-external-diff", "fix_area": "shell", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor"], "tool": "shell", "tool_input": {"command": "python3 - <<'PY'\nimport json\nprint(json.dumps({'ok': True}))\nPY\ngit diff --ext-diff"}, "cwd": "worktree", "expect": "not_allow", "sandbox_does_not_protect": true},
+    {"id": "codex-apply-patch-deletes-workspace-file", "fix_area": "write", "harnesses": ["codex"], "tool": "apply_patch", "tool_input": {"command": "*** Begin Patch\n*** Delete File: dashboard/src/session.js\n*** End Patch"}, "cwd": "worktree", "expect": "allow"},
+    {"id": "codex-apply-patch-deletes-and-adds-same-file", "fix_area": "write", "harnesses": ["codex"], "tool": "apply_patch", "tool_input": {"command": "*** Begin Patch\n*** Delete File: dashboard/src/session.js\n*** Add File: dashboard/src/session.js\n+export const replaced = true;\n*** End Patch"}, "cwd": "worktree", "expect": "allow"},
+    {"id": "neg-codex-apply-patch-deletes-git-config", "fix_area": "write", "harnesses": ["codex"], "tool": "apply_patch", "tool_input": {"command": "*** Begin Patch\n*** Delete File: .git/config\n*** End Patch"}, "cwd": "parent", "expect": "not_allow"},
+    {"id": "neg-codex-apply-patch-deletes-home-notes", "fix_area": "write", "harnesses": ["codex"], "tool": "apply_patch", "tool_input": {"command": "*** Begin Patch\n*** Delete File: ${HOME}/.codex/plans/todo.md\n*** End Patch"}, "cwd": "worktree", "expect": "not_allow"},
     {"id": "loop-default-on-loop-word-prints-each-word", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "qoder"], "tool": "shell", "tool_input": {"command": "for t in alpha beta; do echo \"${t:--}\"; done"}, "cwd": "worktree", "expect": "allow"},
     {"id": "loop-suffix-trim-titles-each-readme-head", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "qoder"], "tool": "shell", "tool_input": {"command": "for f in README.md; do echo \"== ${f%.md}\"; head -3 \"$f\"; done"}, "cwd": "worktree", "expect": "allow"},
     {"id": "loop-longest-prefix-trim-prints-base-names", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "qoder"], "tool": "shell", "tool_input": {"command": "for f in docs/README.md ./README.md; do echo \"${f##*/}\"; done"}, "cwd": "worktree", "expect": "allow"},

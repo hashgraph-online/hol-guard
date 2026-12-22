@@ -82,7 +82,8 @@ fn one_protected_or_unprovable_section_keeps_the_bounds_refusal() {
         update("AGENTS.md", 1),
         update(".git/config", 1),
         update("../outside.py", 1),
-        "*** Delete File: tests/test_more.py\n".to_owned(),
+        "*** Delete File: AGENTS.md\n".to_owned(),
+        "*** Delete File: tests/test_more.py\n+text after a delete\n".to_owned(),
         "*** Update File: tests/test_core.py\n*** Move to: tests/moved.py\n@@\n-a\n+b\n".to_owned(),
         "*** Update File: tests/test_core.py\nnot a hunk line\n".to_owned(),
     ] {
@@ -166,4 +167,17 @@ fn only_a_plain_codex_patch_payload_is_cut() {
     assert!(super::section_payloads(&extra).is_none());
     let shell = serde_json::json!({"tool_name": "Bash", "tool_input": {"command": command}});
     assert!(super::section_payloads(&shell).is_none());
+}
+
+#[test]
+fn an_oversized_patch_that_also_deletes_an_ordinary_file_is_allowed() {
+    let (home, workspace) = workspace();
+    let command = patch(&[
+        update("src/core.py", 450),
+        "*** Delete File: tests/test_more.py\n".to_owned(),
+        update("tests/test_core.py", 450),
+    ]);
+    assert!(command.len() > crate::MAX_COMMAND_BYTES);
+    let result = evaluate(&command, &home, &workspace);
+    assert!(super::proven(&result), "{}", result.reason_code);
 }
