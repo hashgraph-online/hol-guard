@@ -39,7 +39,18 @@ The hook cut the tool output the model saw (13% on Codex, 30% on Claude Code), b
 
 ## What `hol-guard context lean` does to the bill
 
-`hol-guard context lean` changes when Codex sums up the older turns of a long chat. It does not lower the bill and can raise it: after each summary Codex reads again, at full price, the files it had already read, and the summary itself is a paid model request. Use it when you want a shorter chat, not to save money. [Runtime controls](runtime-controls.md) describes the command.
+`hol-guard context lean on` makes Codex sum up the older turns of a long chat once it passes 60,000 tokens. Guard measured it on 2026-12-22 with Codex (gpt-6-luna, medium reasoning) in nine pairs of long chats, the same tasks in the same order with and without the limit. Each chat held 36 or 39 tasks. In five pairs Guard's hooks and context assistance were on; in four pairs Guard was off.
+
+| Chats | Paid, no limit | Paid, 60,000 limit | Change | Smallest and largest change in one chat |
+|---|---|---|---|---|
+| With Guard, 5 pairs | $1.05 | $0.59 | -44% | -19%, -54% |
+| Without Guard, 4 pairs | $1.06 | $0.55 | -48% | -33%, -62% |
+
+What it cost in quality: with the limit Codex passed 179 of 236 checked tasks, without it 192. A gap that size can come from chance, but it can also be real. Three of the chats with Guard also asked for facts stated once, early in the chat. Codex used 29 of those 30 facts with the limit and all 30 without it.
+
+Expect less on real work. These chats were long, and many of their tasks had nothing to do with each other. A chat that never reaches 60,000 tokens does not change at all. A smaller limit is not better: 45,000 saved 2 to 3 points more, and an earlier test at 30,000 barely changed the bill, because Codex summed up often and read files again at full price each time.
+
+[Runtime controls](runtime-controls.md) describes the command.
 
 ## Seeing what each app used
 
