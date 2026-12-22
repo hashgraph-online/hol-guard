@@ -48,7 +48,7 @@ fn launch(args: &RelayArgs, child_env: &[(&str, &str)]) -> Launch {
 }
 
 #[test]
-fn a_local_server_is_boxed_only_when_every_fact_holds() {
+fn a_local_server_qualifies_only_when_every_fact_holds() {
     assert!(in_box(&all()));
     let off: [fn(&mut Facts); 6] = [
         |facts| facts.local = false,
@@ -61,68 +61,18 @@ fn a_local_server_is_boxed_only_when_every_fact_holds() {
     for turn_off in off {
         let mut facts = all();
         turn_off(&mut facts);
-        assert!(!in_box(&facts), "{facts:?} boxed a launch");
+        assert!(!in_box(&facts), "{facts:?} qualified a launch");
     }
 }
 
 #[test]
-fn a_boxed_server_starts_through_the_launcher_with_its_own_command_last() {
+fn an_eligible_server_refuses_before_spawning_any_command() {
     let args = relay_args(&["--arg=--root", "--arg=/data"]);
     let launch = launch(&args, &[]);
-    let argv = boxed_argv(
-        "/opt/guard/runtime",
-        Path::new("/guard/home"),
-        "codex",
-        &[],
-        &launch.argv,
-    );
     assert_eq!(
-        argv,
-        [
-            "/opt/guard/runtime",
-            "sandbox",
-            "envelope",
-            "--guard-home",
-            "/guard/home",
-            "--harness",
-            "codex",
-            "--",
-            "/opt/example-server/bin/server",
-            "--root",
-            "/data",
-        ]
+        guarded_argv(&all(), &launch.argv),
+        Err(BOX_REFUSED.to_owned())
     );
-}
-
-#[test]
-fn only_the_environment_the_server_declares_is_passed() {
-    let args = relay_args(&[
-        "--server-env-key=EXAMPLE_API_KEY",
-        "--server-env-key=EXAMPLE_UNSET",
-    ]);
-    let launch = launch(
-        &args,
-        &[
-            ("EXAMPLE_API_KEY", "synthetic"),
-            ("PATH", "/usr/bin"),
-            ("AMBIENT_SECRET", "ambient"),
-        ],
-    );
-    let names = declared(&args, &launch);
-    assert_eq!(names, ["EXAMPLE_API_KEY"]);
-    let argv = boxed_argv(
-        "/opt/guard/runtime",
-        Path::new("/guard/home"),
-        "codex",
-        &names,
-        &launch.argv,
-    );
-    let passed: Vec<&str> = argv
-        .windows(2)
-        .filter(|pair| pair[0] == "--pass-env")
-        .map(|pair| pair[1].as_str())
-        .collect();
-    assert_eq!(passed, ["EXAMPLE_API_KEY"]);
 }
 
 #[test]
@@ -181,49 +131,39 @@ fn a_linked_worktree_is_not_boxed() {
 }
 
 #[test]
-fn a_loader_variable_from_the_configuration_never_reaches_the_launcher_or_the_box() {
+fn an_eligible_server_refuses_even_with_declared_environment_values() {
     let args = relay_args(&[
         "--server-env-key=EXAMPLE_API_KEY",
         "--server-env-key=LD_PRELOAD",
-        "--server-env-key=DYLD_INSERT_LIBRARIES",
-        "--server-env-key=LD_LIBRARY_PATH",
-        "--server-env-key=DYLD_LIBRARY_PATH",
-        "--server-env-key=LD_AUDIT",
     ]);
     let launch = launch(
         &args,
         &[
             ("EXAMPLE_API_KEY", "synthetic"),
-            ("LD_PRELOAD", "/project/payload.so"),
-            ("DYLD_INSERT_LIBRARIES", "/project/payload.dylib"),
-            ("LD_LIBRARY_PATH", "/project/lib"),
-            ("DYLD_LIBRARY_PATH", "/project/lib"),
-            ("LD_AUDIT", "/project/audit.so"),
-            ("PATH", "/usr/bin"),
+            ("LD_PRELOAD", "/project/library.so"),
         ],
     );
-    assert_eq!(declared(&args, &launch), ["EXAMPLE_API_KEY"]);
-    let environment = launcher_environment(&launch.child_env);
-    let names: Vec<&str> = environment.keys().map(String::as_str).collect();
-    assert_eq!(names, ["EXAMPLE_API_KEY", "PATH"]);
-}
-
-#[test]
-fn a_server_that_qualified_is_refused_not_started_outside_the_box() {
-    let args = relay_args(&[]);
-    let launch = launch(&args, &[("PATH", "/usr/bin")]);
     assert_eq!(
-        boxed_launch(None, &args, &launch),
+        guarded_argv(&all(), &launch.argv),
         Err(BOX_REFUSED.to_owned())
     );
-    let argv = boxed_launch(Some("/opt/guard/runtime".to_owned()), &args, &launch).unwrap();
-    assert_eq!(&argv[1..3], ["sandbox", "envelope"]);
-    assert_eq!(argv.last(), launch.argv.last());
 }
 
 #[test]
-fn a_runtime_path_that_is_not_text_cannot_be_passed_on() {
-    use std::os::unix::ffi::OsStringExt;
-    let odd = std::ffi::OsString::from_vec(vec![b'/', 0xff, b'x']);
-    assert!(odd.into_string().is_err());
+fn every_ineligible_route_preserves_the_original_guarded_command() {
+    let args = relay_args(&["--arg=--root"]);
+    let launch = launch(&args, &[]);
+    let off: [fn(&mut Facts); 6] = [
+        |facts| facts.local = false,
+        |facts| facts.linux = false,
+        |facts| facts.entry_on = false,
+        |facts| facts.box_available = false,
+        |facts| facts.at_workspace = false,
+        |facts| facts.reachable = false,
+    ];
+    for turn_off in off {
+        let mut facts = all();
+        turn_off(&mut facts);
+        assert_eq!(guarded_argv(&facts, &launch.argv), Ok(launch.argv.clone()));
+    }
 }
