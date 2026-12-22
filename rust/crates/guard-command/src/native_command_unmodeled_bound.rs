@@ -11,16 +11,40 @@ use std::collections::{HashMap, HashSet};
 
 use super::nested::LEADING_WORDS;
 
+/// Builtins that bind the names written after them.
+const DECLARATIONS: &[&str] = &["export", "declare", "typeset", "local", "readonly"];
+
+/// The most values of one name that are read. Each needs a reading of the
+/// whole text.
+const MAX_VALUES: usize = 8;
+
 /// `text` with each variable that stands where a program does replaced by the
-/// words bound to it earlier, or `None` when there is none.
-pub(super) fn with_bound_programs(text: &str) -> Option<String> {
-    if !text.contains('$') || !text.contains('=') {
-        return None;
+/// words bound to it earlier. There is one text for each value a name may
+/// have, newest first, and none when no program is a bound variable.
+pub(super) fn with_bound_programs(text: &str) -> Vec<String> {
+    let mut texts = Vec::new();
+    if text.contains('$') && text.contains('=') {
+        let mut most = 1;
+        while texts.len() < most {
+            let (written, values) = with_values(text, texts.len());
+            most = values.min(MAX_VALUES);
+            texts.extend(written.filter(|_| most > 0));
+        }
     }
-    let mut bound: HashMap<String, String> = HashMap::new();
+    texts
+}
+
+/// `text` with the value `nth` from the newest written out for each name, or
+/// its oldest when it has fewer, and the most values any of them had.
+fn with_values(text: &str, nth: usize) -> (Option<String>, usize) {
+    // An assignment behind `&&`, in a branch or in a subshell may not count
+    // for the commands after it, so an earlier value is kept beside it.
+    let mut bound: HashMap<&str, Vec<&str>> = HashMap::new();
     let mut out = String::with_capacity(text.len());
-    let mut replaced = false;
+    let mut most = 0;
     let mut open = Open::default();
+    let mut declares = false;
+    let mut assigned = None;
     let mut at = 0;
     while at < text.len() {
         open.leave_bodies(at);
@@ -29,34 +53,48 @@ pub(super) fn with_bound_programs(text: &str) -> Option<String> {
         // so a long run of spaces is not looked back over at every step.
         let opens =
             rest.starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '_' | '$' | '"'));
-        if opens && open.at_a_command(&text[..at]) {
-            if let Some((name, value, length)) = binding(rest) {
-                match value {
-                    Some(value) => bound.insert(name.to_owned(), value.to_owned()),
-                    None => bound.remove(name),
-                };
+        if opens {
+            // A program may follow the assignments made only for it.
+            let runs = open.at_a_command(&text[..at])
+                || assigned == Some(text[..at].trim_end_matches([' ', '\t']).len());
+            declares |= runs && DECLARATIONS.contains(&leading_name(rest));
+            let word = text[..at].ends_with([' ', '\t']);
+            if let Some((name, value, length)) =
+                binding(rest).filter(|_| runs || (declares && word && open.reads_code()))
+            {
+                if let Some(value) = value {
+                    let values = bound.entry(name).or_default();
+                    values.retain(|earlier| *earlier != value);
+                    values.push(value);
+                }
                 out.push_str(&rest[..length]);
                 at += length;
+                assigned = runs.then_some(at);
                 continue;
             }
-            if let Some((value, length)) = expansion(rest)
-                .and_then(|(name, length)| bound.get(name).map(|value| (value, length)))
-            {
-                // A repeated long value is not written out without end.
-                if out.len() + value.len() > crate::command_model::MAX_COMMAND_BYTES {
-                    return None;
-                }
+            let value = expansion(rest).filter(|_| runs).and_then(|expansion| {
+                let values = bound.get(expansion.name)?;
+                let value = values[values.len().saturating_sub(nth + 1)];
+                // A quoted scalar is one word, however many its value holds.
+                let one_word = !expansion.scalar_in_quotes || !value.contains([' ', '\t']);
+                one_word.then_some((value, expansion.length, values.len()))
+            });
+            // A repeated long value is not written out without end.
+            if let Some((value, length, values)) = value.filter(|(value, ..)| {
+                out.len() + value.len() <= crate::command_model::MAX_COMMAND_BYTES
+            }) {
                 out.push_str(value);
-                replaced = true;
+                most = most.max(values);
                 at += length;
                 continue;
             }
         }
         let length = open.step(rest, &text[..at]);
+        declares &= !matches!(&rest[..length], ";" | "&" | "|" | "\n");
         out.push_str(&rest[..length]);
         at += length;
     }
-    replaced.then_some(out)
+    ((most > 0).then_some(out), most)
 }
 
 /// What is open at one point of a text.
@@ -404,27 +442,40 @@ fn binding(text: &str) -> Option<(&str, Option<&str>, usize)> {
     Some((name, plain.then_some(inner), start + length))
 }
 
-/// A `$NAME`, `${NAME}` or `"${NAME[@]}"` that starts `text` and is a word of
-/// its own: the name and the length it takes.
-fn expansion(text: &str) -> Option<(&str, usize)> {
-    let (name, length) = if let Some(inside) = text.strip_prefix("\"${") {
-        let name = leading_name(inside);
-        inside[name.len()..].strip_prefix("[@]}\"")?;
-        (name, 3 + name.len() + 5)
-    } else if let Some(inside) = text.strip_prefix("${") {
-        let name = leading_name(inside);
-        inside[name.len()..].strip_prefix('}')?;
-        (name, name.len() + 3)
-    } else {
-        let inside = text.strip_prefix('$')?;
-        let name = leading_name(inside);
-        (name, name.len() + 1)
+/// A variable that stands as a word of its own.
+struct Expansion<'a> {
+    name: &'a str,
+    length: usize,
+    /// Written `"$NAME"` or `"${NAME}"`, so its value is one word.
+    scalar_in_quotes: bool,
+}
+
+/// The `$NAME`, `${NAME}`, `"$NAME"`, `"${NAME}"` or `"${NAME[@]}"` that
+/// starts `text`.
+fn expansion(text: &str) -> Option<Expansion<'_>> {
+    let quoted = text.starts_with('"');
+    let inside = text[usize::from(quoted)..].strip_prefix('$')?;
+    let braced = inside.strip_prefix('{');
+    let name = leading_name(braced.unwrap_or(inside));
+    let after = &braced.unwrap_or(inside)[name.len()..];
+    let array = braced.is_some() && quoted && after.starts_with("[@]");
+    let close = match (braced.is_some(), quoted) {
+        (true, true) if array => "[@]}\"",
+        (true, true) => "}\"",
+        (true, false) => "}",
+        (false, true) => "\"",
+        (false, false) => "",
     };
-    let alone = text[length..]
+    let rest = after.strip_prefix(close)?;
+    let alone = rest
         .chars()
         .next()
         .is_none_or(|c| c.is_whitespace() || matches!(c, ';' | '&' | '|' | ')'));
-    (is_name(name) && alone).then_some((name, length))
+    (is_name(name) && alone).then_some(Expansion {
+        name,
+        length: text.len() - rest.len(),
+        scalar_in_quotes: quoted && !array,
+    })
 }
 
 /// The letters, digits and underscores `text` starts with.

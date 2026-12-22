@@ -256,7 +256,7 @@ impl CompiledNativeCommandControls {
         // Each command of a script of several, and each one written inside
         // another, keeps the rules that own it too.
         let bound = bound::with_bound_programs(source);
-        if floor.is_some() || bound.is_some() || nested::may_hold_a_command(source) {
+        if floor.is_some() || !bound.is_empty() || nested::may_hold_a_command(source) {
             let (observed, piece_floor) =
                 self.piece_observations(command, bound, deadline, context, environment);
             pieces::merge(&mut batch, observed);

@@ -35,7 +35,7 @@ impl CompiledNativeCommandControls {
         Vec<NativeCommandPermissionObservationV1>,
     )> {
         let source = inner::without_leading_comments(&command.normalized_text);
-        if !nested::may_hold_a_command(source) && bound::with_bound_programs(source).is_none() {
+        if !nested::may_hold_a_command(source) && bound::with_bound_programs(source).is_empty() {
             return Some((observations.to_vec(), permissions.to_vec()));
         }
         // A command that cannot be read again before the deadline has no

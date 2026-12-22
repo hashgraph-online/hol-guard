@@ -180,7 +180,7 @@ fn a_plain_pipeline_stage_is_not_read_alone() {
 fn a_long_run_of_spaces_is_read_quickly() {
     let text = format!("A=b;{}$A", " ".repeat(30_000));
     let started = std::time::Instant::now();
-    let written = super::bound::with_bound_programs(&text).unwrap();
+    let written = super::bound::with_bound_programs(&text).remove(0);
     assert!(written.ends_with(" b"));
     assert!(started.elapsed() < std::time::Duration::from_secs(1));
 }
@@ -313,6 +313,17 @@ fn a_named_program_is_followed_through_quotes_and_comments() {
         "S='ssh web-1'; n=\"$($S uptime)\"",
         "S='ssh web-1'; n=`$S uptime`",
         "S='ssh web-1'; n=$((1 + (2))); $S uptime",
+        "S='ssh web-1'; false && S=echo; $S uptime",
+        "S='ssh web-1'; if false; then S=echo; fi; $S uptime",
+        "S='ssh web-1'; (S=echo; ls); $S uptime",
+        "S=ls; S='ssh web-1'; $S uptime",
+        "S='ssh web-1'; false && S=$(date); $S uptime",
+        "S=ssh; \"$S\" web-1 uptime",
+        "S=ssh; \"${S}\" web-1 uptime",
+        "export S='ssh web-1'; $S uptime",
+        "declare -r A=b S='ssh web-1'; $S uptime",
+        "S='ssh web-1'; A=b $S uptime",
+        "S='ssh web-1'; S=echo $S uptime",
         "S='ssh web-1'; n=$((1 << 2))\n$S uptime",
         "S='ssh web-1'; echo \"$(echo ok # \"\n$S uptime\n)\"",
         "S='ssh web-1'; cat <<END\nit's $(date; $S uptime)\nEND",
@@ -322,11 +333,14 @@ fn a_named_program_is_followed_through_quotes_and_comments() {
         "cat <<'END' | bash\nS='ssh web-1'\n$S uptime\nEND",
         "n=$(cat <<'END'\nit's (\nEND\n); S='ssh web-1'; $S uptime",
     ] {
-        let written = with_bound_programs(text).unwrap_or_default();
+        let written = with_bound_programs(text).join("\n");
         assert!(written.contains("ssh web-1 uptime"), "{text}: {written}");
     }
     for text in [
         "S='ssh web-1'; ls # ; $S uptime",
+        "S='ssh web-1'; \"$S\" uptime",
+        "export A; echo S='ssh web-1'; $S uptime",
+        "S='ssh web-1'; export $S",
         "S='ssh web-1'; echo 'a; $S uptime'",
         "S='ssh web-1'; echo \"a; $S uptime\"",
         "S='ssh web-1'; echo \"$(date); $S uptime\"",
@@ -335,7 +349,7 @@ fn a_named_program_is_followed_through_quotes_and_comments() {
         "S='ssh web-1'; cat <<END\n$S uptime\nEND",
         "cat <<END\nS='ssh web-1'\nEND\n$S uptime",
     ] {
-        assert_eq!(with_bound_programs(text), None, "{text}");
+        assert_eq!(with_bound_programs(text), Vec::<String>::new(), "{text}");
     }
     for text in [
         "echo ok # <(ssh web-1 uptime)",
@@ -345,7 +359,7 @@ fn a_named_program_is_followed_through_quotes_and_comments() {
     }
     // A line of a heredoc body binds nothing, so the earlier value stands.
     let written = with_bound_programs("S=ls; cat <<END\nS='ssh web-1'\nEND\n$S x");
-    assert!(written.is_some_and(|written| written.ends_with("\nls x")));
+    assert!(written.len() == 1 && written[0].ends_with("\nls x"));
     // What follows a handler does not hide it.
     assert!(
         nested_commands("trap 'ssh web-1 uptime' EXIT >\"$(echo case)\"")
@@ -405,6 +419,33 @@ fn any_text_is_read_quickly_and_without_failing() {
         assert!(
             took < std::time::Duration::from_secs(5),
             "{part:?}: {took:?}"
+        );
+    }
+}
+
+/// A disabled login stays blocked when a later assignment that never runs
+/// names another program, and when the variable is quoted.
+#[test]
+fn a_skipped_assignment_or_a_quoted_name_keeps_a_disabled_login_blocked() {
+    let controls = controls(
+        serde_json::json!([{
+            "target_kind": "permission",
+            "target_id": "command.remote.ssh.permission.execution",
+            "state": "disabled"
+        }]),
+        false,
+    );
+    for command in [
+        "R='ssh web-1'; false && R=echo; $R uptime",
+        "R=ssh; \"$R\" web-1 uptime",
+        "export R='ssh web-1'; $R uptime",
+        "R='ssh web-1'; A=b $R uptime",
+    ] {
+        let (action, reason, rules) = decide(&controls, command);
+        assert_eq!(action, "block", "{command}: {reason}");
+        assert!(
+            rules.iter().any(|rule| rule == LOGIN),
+            "{command}: {rules:?}"
         );
     }
 }

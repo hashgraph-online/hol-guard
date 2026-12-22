@@ -41,7 +41,7 @@ impl CompiledNativeCommandControls {
     pub(super) fn piece_observations(
         &self,
         command: &CanonicalCommandV1,
-        bound: Option<String>,
+        bound: Vec<String>,
         deadline: Option<std::time::Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
