@@ -13,63 +13,106 @@
 //! observations are added to the floor already in place. The floor is never
 //! lowered, and no allow proof reads a piece.
 
+use std::collections::{HashSet, VecDeque};
+
 use guard_contracts::NativeCommandObservationBatchV1;
 
 use super::CompiledNativeCommandControls;
-use crate::{parse_command, CanonicalCommandV1, CommandModelRequestV1};
+use crate::CanonicalCommandV1;
 
-/// Pieces read before the text is left to its floor alone.
-const MAX_PIECES: usize = 32;
+/// Commands read before the rest of the text is left to its floor alone. It
+/// matches the number of segments the parser itself accepts.
+const MAX_COMMANDS: usize = 128;
+
+/// How far commands written inside one another are followed.
+const MAX_DEPTH: usize = 8;
 
 impl CompiledNativeCommandControls {
-    /// The observations the extension rules record for each top-level command
-    /// of `command`, or none when the text holds a single command or cannot be
-    /// split plainly. A piece whose check fails is passed over, so a cleanup
-    /// line the evaluator cannot read does not hide the rule of the remote
-    /// login after it, and the read ends once the deadline passes. A piece's
-    /// failure is not recorded:
-    /// the floor of the whole text already holds the script, and a piece
-    /// check is only extra evidence, so it never turns a held script into a
-    /// check that could not run. The strictest floor a piece takes comes
-    /// back beside the matches.
+    /// The observations the extension rules record for each command of
+    /// `command`: every top-level one of a script of several, and every one
+    /// written inside a text the parser leaves unmodelled (see `nested`). A
+    /// command whose check fails is passed over, so a cleanup line the
+    /// evaluator cannot read does not hide the rule of the remote login after
+    /// it, and the read ends once the deadline passes. A failure is not
+    /// recorded: the floor of the whole text already holds the script, and
+    /// this check is only extra evidence, so it never turns a held script
+    /// into a check that could not run. The strictest floor a command takes
+    /// comes back beside the matches.
     pub(super) fn piece_observations(
         &self,
         command: &CanonicalCommandV1,
+        bound: Vec<String>,
         deadline: Option<std::time::Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> (NativeCommandObservationBatchV1, Option<&'static str>) {
         let mut batch = NativeCommandObservationBatchV1::default();
         let mut floor = None;
-        let pieces = top_level_pieces(&command.normalized_text);
-        if pieces.len() < 2 || pieces.len() > MAX_PIECES {
-            return (batch, floor);
-        }
-        for piece in pieces {
+        // The caller has read the whole text, so only what it holds is left.
+        // `bound` is that text with the programs its variables name written
+        // out (see `bound`), so it is a command to read as well.
+        let mut pending: VecDeque<(String, usize)> = commands_in(&command.normalized_text)
+            .into_iter()
+            .chain(bound.iter().flat_map(|text| commands_in(text)))
+            .map(|text| (text, 1))
+            .collect();
+        let mut seen = HashSet::new();
+        while let Some((text, depth)) = pending.pop_front() {
             if deadline.is_some_and(|deadline| std::time::Instant::now() >= deadline) {
                 break;
             }
-            let Ok(model) = parse_command(&CommandModelRequestV1 {
-                command: piece,
-                dialect: command.dialect.clone(),
-                transport: command.transport.clone(),
-                extraction_provenance: command.extraction_provenance.clone(),
-            }) else {
+            // A line a script repeats is read once.
+            if !seen.insert(text.clone()) {
+                continue;
+            }
+            if seen.len() > MAX_COMMANDS {
+                break;
+            }
+            let Some(model) = super::inner::model_of(command, &text) else {
                 continue;
             };
-            match self.observe_command(&model, deadline, context, environment) {
+            let unmodeled = match self.observe_whole(&model, deadline, context, environment) {
                 Ok((mut observed, piece_floor)) => {
                     observed.evaluation_error = None;
                     merge(&mut batch, observed);
                     floor = stronger(floor, piece_floor);
+                    piece_floor.is_some()
                 }
-                // A piece this evaluator does not model, and that no floor
-                // bounds, leaves the floor of the whole text to decide.
-                Err(error) if super::UNMODELED_ERRORS.contains(&error) => {}
-                Err(_) => {}
+                // No floor bounds this command by itself, so the floor of the
+                // whole text decides. The rules that own the program inside
+                // it still apply: `timeout 60 ssh web-1 'bash -s' < run.sh`
+                // matched them alone but not after a line that wrote a file.
+                Err(error) if super::UNMODELED_ERRORS.contains(&error) => {
+                    if let Ok(observed) =
+                        self.inner_program_observations(&model, deadline, context, environment)
+                    {
+                        merge(&mut batch, observed);
+                    }
+                    true
+                }
+                Err(_) => false,
+            };
+            let holds = unmodeled || super::nested::may_hold_a_command(&model.normalized_text);
+            if holds && depth < MAX_DEPTH {
+                pending.extend(
+                    commands_in(&model.normalized_text)
+                        .into_iter()
+                        .map(|inside| (inside, depth + 1)),
+                );
             }
         }
         (batch, floor)
+    }
+}
+
+/// The commands `text` holds: its top-level ones when it has several, or else
+/// the ones written inside it.
+fn commands_in(text: &str) -> Vec<String> {
+    let pieces = top_level_pieces(text);
+    if pieces.len() > 1 {
+        pieces
+    } else {
+        super::nested::nested_commands(text)
     }
 }
 

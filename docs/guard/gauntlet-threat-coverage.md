@@ -3,7 +3,9 @@
 Generated from `ci/gauntlet/threat_tags.json` by
 `python -m ci.gauntlet coverage --markdown coverage-table.md`. This writes the table only; use the
 output to replace the table below, not the surrounding documentation. Do not edit the table by hand:
-`tests/test_gauntlet_threat_tags.py` fails when it is out of date.
+`tests/test_gauntlet_threat_tags.py` fails when it is out of date. The D1, D2 and D6 rows are
+floors: a change that only adds entries tagged with some or all of D1, D2 and D6 does not need to update
+the table, and the test fails when coverage falls below them. Every other row must match exactly.
 
 Every Gauntlet catalog entry carries the catastrophe classes (C1 to C8) and the invariants (S1 to S9,
 D1 to D6) it tests, as defined in the [Silent Sandbox PRD](silent-sandbox-prd.md). A protection entry
@@ -44,5 +46,5 @@ shrinks.
 | D2 | 892 | 719 | 719 | 0 (GSB-T203) |
 | D3 | 12 | 1 | 1 | 0 (GSB-T203) |
 | D4 | 4 | 1 | 1 | 0 (GSB-T203) |
-| D5 | 59 | 2 | 2 | 0 (GSB-T203) |
+| D5 | 60 | 2 | 2 | 0 (GSB-T203) |
 | D6 | 892 | 719 | 719 | 0 (GSB-T203) |

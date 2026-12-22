@@ -128,6 +128,9 @@ pub(crate) fn resolve_trusted_git(
     home: &Path,
     groups: &[u32],
 ) -> Option<PathBuf> {
+    // A killed sandboxed run may have left a link that this Git would follow.
+    #[cfg(unix)]
+    crate::git_data_links::settle_before_host_git(cwd);
     let execution_cwd = fs::canonicalize(cwd).ok()?;
     let found = which_for_cwd("git", &execution_cwd, environment, home)?;
     let resolved = fs::canonicalize(found).ok()?;

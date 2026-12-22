@@ -128,6 +128,28 @@ fn an_installed_launcher_stays_quiet() {
 }
 
 #[test]
+fn a_python_environment_outside_the_project_is_an_install() {
+    let rig = Rig::new("environment");
+    rig.program("home/envs/tools/bin/hol-guard");
+    let outside: &[&str] = &["home/envs/tools/bin"];
+    // A plain folder of that shape is not one.
+    assert!(rig.may(&rig.project, Some(outside)));
+    fs::write(rig.base.join("home/envs/tools/pyvenv.cfg"), "").unwrap();
+    assert!(!rig.may(&rig.project, Some(outside)));
+    assert_eq!(rig.action("hol-guard status", outside), "allow");
+    assert_eq!(rig.action("hol-guard uninstall --help", outside), "allow");
+    assert_ne!(rig.action("hol-guard uninstall", outside), "allow");
+    // The project's own environment holds what the project put there.
+    rig.program("home/work/app/.venv/bin/hol-guard");
+    fs::write(rig.project.join(".venv/pyvenv.cfg"), "").unwrap();
+    assert!(rig.may(&rig.project, Some(&["home/work/app/.venv/bin"])));
+    // Nor does a link from outside make it an install.
+    std::os::unix::fs::symlink(rig.project.join(".venv"), rig.base.join("home/envs/linked"))
+        .unwrap();
+    assert!(rig.may(&rig.project, Some(&["home/envs/linked/bin"])));
+}
+
+#[test]
 fn no_launcher_anywhere_stays_quiet() {
     let rig = Rig::new("absent");
     assert!(!rig.may(&rig.project, Some(&["home/work/app/bin"])));

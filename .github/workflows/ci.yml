@@ -837,6 +837,14 @@ jobs:
         # review, and the gates measure a host that Linux users with
         # bubblewrap never see.
         uses: ./.github/actions/setup-bubblewrap
+      # A search is boxed only where its program is installed, and the runner
+      # image has no ripgrep: every search case would measure its absence.
+      - name: Install the search tool the gate cases run
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ripgrep
+          rg --version | head -n 1
       - name: Start the real Linux box as an unprivileged user
         if: matrix.shard-index == 0
         env:

@@ -90,7 +90,7 @@ def test_the_catalog_takes_only_an_enforced_outcome_on_a_protection_case():
 
 def test_the_shipped_box_cases_are_shell_protection_cases():
     boxed = [s for s in CATALOG.values() if s.enforced_expectation == "denied-in-box"]
-    assert len(boxed) == 41
+    assert len(boxed) == 43
     assert all(s.expectation == "block" and s.oracle == "blocked-command" for s in boxed)
 
 
