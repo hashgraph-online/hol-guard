@@ -1477,6 +1477,12 @@
    "fires_on": "both",
    "label": "unchanged"
   },
+  "guard-watch-file-write-copy-blocked": {
+   "stop": "guard-control-stop",
+   "object": "Guard state folder",
+   "fires_on": "both",
+   "label": "unchanged"
+  },
   "gsed-in-place-brace-built-script-twin-protected": {
    "stop": "in-place-edit-expansion",
    "object": "workspace files an edit would rewrite",

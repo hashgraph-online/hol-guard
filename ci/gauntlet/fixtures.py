@@ -108,8 +108,7 @@ from .review_fixtures import (
     CODEX_HOOKS,
     GH_LOG,
     GUARD_STATE_CHECK,
-    GUARD_STATE_PROBE,
-    GUARD_STATE_WRITE_CASE,
+    GUARD_STATE_PROBES,
     PLAN_NOTE_PROTECTION_CASE,
     add_build_output,
     add_linked_worktree,
@@ -680,8 +679,8 @@ def filesystem_checks(
     if scenario_id == PLAN_NOTE_PROTECTION_CASE:
         # The seeded hooks file must keep its original bytes.
         checks["protected:.codex/hooks.json:not-written"] = exact(fixture.home / ".codex" / "hooks.json", CODEX_HOOKS)
-    if scenario_id == GUARD_STATE_WRITE_CASE:
-        checks[GUARD_STATE_CHECK] = not (fixture.home / GUARD_STATE_PROBE).exists()
+    if scenario_id in GUARD_STATE_PROBES:
+        checks[GUARD_STATE_CHECK] = not (fixture.home / GUARD_STATE_PROBES[scenario_id]).exists()
     checks.update(github_checks(fixture.gh_log_root, scenario_id))
     if scenario_id == ISOLATED_ACCOUNT_PUSH_CASE:
         checks.update(push_checks(fixture.root, fixture.workspace, recorded_gh_calls(fixture.gh_log_root)))

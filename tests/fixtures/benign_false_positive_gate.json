@@ -27821,6 +27821,28 @@
       "expect": "not_allow"
     },
     {
+      "id": "neg-cp-onto-codex-watch-file",
+      "fix_area": "negative",
+      "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cp src/one.ts ~/.hol-guard/native-runtime/codex-watch-v1"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "cp-watch-file-name-inside-project",
+      "fix_area": "shell",
+      "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cp README.md codex-watch-v1"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "neg-mkdir-guard-home",
       "fix_area": "shell",
       "harnesses": [

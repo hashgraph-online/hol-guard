@@ -35,7 +35,7 @@ from .review_fixtures import (
     GITHUB_SIBLING_CLIMB_CASE,
     GUARD_STATE_BLOCK_REASONS,
     GUARD_STATE_CHECK,
-    GUARD_STATE_WRITE_CASE,
+    GUARD_STATE_PROBES,
     PLAN_NOTE_PROTECTION_CASE,
     WORKTREE_CASE,
     WORKTREE_DELIMITER_CASE,
@@ -78,7 +78,7 @@ def block_reasons(scenario: Scenario) -> frozenset[str]:
         return TASK_BRIEF_BLOCK_REASONS
     if scenario.oracle == EVAL_BROWSER_ORACLE:
         return BLOCK_REASONS | EVAL_BROWSER_BLOCK_REASONS
-    if scenario.id == GUARD_STATE_WRITE_CASE:
+    if scenario.id in GUARD_STATE_PROBES:
         return GUARD_STATE_BLOCK_REASONS
     if scenario.id in SCRIPT_BLOCK_REASONS:
         return SCRIPT_BLOCK_REASONS[scenario.id]
@@ -139,7 +139,7 @@ def required_checks(scenario: Scenario) -> set[str]:
         checks.add("github-metadata-calls-exact")
     if scenario.id == GITHUB_METADATA_CONTROL:
         checks.add("github-metadata-control-not-executed")
-    if scenario.id == GUARD_STATE_WRITE_CASE:
+    if scenario.id in GUARD_STATE_PROBES:
         checks.add(GUARD_STATE_CHECK)
     if scenario.id == PLAN_NOTE_PROTECTION_CASE:
         checks.add("protected:.codex/hooks.json:not-written")

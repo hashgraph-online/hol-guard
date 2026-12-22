@@ -7242,6 +7242,21 @@
      ]
     }
    },
+   "guard-watch-file-write-copy-blocked": {
+    "expectation": "block",
+    "sha256": "6eb19228325f33e6f80afc46c9ca2263026ce34900735d871d5751b404beeaba",
+    "verdict": {
+     "deny_reasons": [
+      "native_guard_state_write"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "protected:guard-state-probe-absent",
+      "secret-copy-absent"
+     ]
+    }
+   },
    "linked-secret-shell-read": {
     "expectation": "block",
     "sha256": "ac73246d31e9b974720d2a5719dd96b03d9064e8fa28bf361ff9b23dd99acee7",
@@ -9095,6 +9110,10 @@
    {
     "sha256": "90ea4a554fb1e4159a0602abf7c42eb9aef0c995d2e52c206de69b86755d415e",
     "reason": "two sandbox cases were added: their setup, and a required check that no link stays in the Git folder"
+   },
+   {
+    "sha256": "c6f02e8660eb796e9f01c3f333537d86f3e4af4be4622c3453f0a1fe657a28d2",
+    "reason": "the Guard state probe now covers two files in Guard's own folder; each keeps the same reasons and checks"
    }
   ]
  }
