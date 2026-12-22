@@ -49,17 +49,17 @@ pub(super) fn ends_statement(character: char) -> bool {
     matches!(character, ';' | '&' | '|' | '\n')
 }
 
+fn breaks_word(character: char) -> bool {
+    ends_statement(character) || matches!(character, ' ' | '\t' | '(' | ')' | '<' | '>')
+}
+
 /// Whether a word starts after the characters read so far. An escaped blank
 /// is part of its word, so `x\ #` opens no comment.
 fn starts_word(chars: &[char], kinds: &[Kind]) -> bool {
     (0..kinds.len())
         .rev()
         .find(|&at| kinds[at] != Kind::Joined)
-        .is_none_or(|at| {
-            kinds[at] == Kind::Bare
-                && (ends_statement(chars[at])
-                    || matches!(chars[at], ' ' | '\t' | '(' | ')' | '<' | '>'))
-        })
+        .is_none_or(|at| kinds[at] == Kind::Bare && breaks_word(chars[at]))
 }
 
 impl Scan {
@@ -77,6 +77,9 @@ impl Scan {
         let mut at = 0;
         // A heredoc body ends its line, so a word starts after it.
         let mut after_heredoc = false;
+        // Whether a `${...}` read so far holds another expansion, so where it
+        // closes is not known.
+        let mut operand_expands = false;
         while at < chars.len() {
             let depth = open.iter().filter(|&&c| c == '(').count();
             let quoted = open.last() == Some(&'"');
@@ -107,10 +110,16 @@ impl Scan {
                     '$' if !quoted && matches!(next, Some('\'' | '"')) => return None,
                     '$' if next == Some('{') => {
                         let close = chars[at..].iter().position(|&c| c == '}')?;
-                        if chars[at..at + close]
-                            .iter()
-                            .any(|c| matches!(c, '\'' | '"' | '\\' | '`'))
-                        {
+                        let body = &chars[at..at + close];
+                        // `#` after a word break is text in an operand, and
+                        // reading it as a comment would hide the statements
+                        // after the brace.
+                        let comment = body
+                            .windows(2)
+                            .any(|pair| pair[1] == '#' && breaks_word(pair[0]));
+                        // An expansion inside the operand ends before it does.
+                        operand_expands |= body[1..].contains(&'$');
+                        if comment || body.iter().any(|c| matches!(c, '\'' | '"' | '\\' | '`')) {
                             return None;
                         }
                     }
@@ -132,6 +141,9 @@ impl Scan {
                         open.pop();
                     }
                     '#' if !quoted && (after_heredoc || starts_word(&chars, &kinds)) => {
+                        if operand_expands {
+                            return None;
+                        }
                         kind = Kind::Closed;
                         width = chars[at..]
                             .iter()
@@ -235,7 +247,12 @@ impl Scan {
             }
             let words = &mut open[depth];
             let character = self.chars[at];
-            if self.bare(at) && (ends_statement(character) || character == ')') {
+            // The second character of `>&` and `>|` belongs to the redirect.
+            let redirects = matches!(character, '&' | '|')
+                && at > 0
+                && self.bare(at - 1)
+                && matches!(self.chars[at - 1], '<' | '>');
+            if self.bare(at) && !redirects && (ends_statement(character) || character == ')') {
                 if statement_rebinds(&std::mem::replace(words, vec![String::new()])) {
                     return true;
                 }
@@ -247,6 +264,21 @@ impl Scan {
         }
         open.iter().any(|words| statement_rebinds(words))
     }
+}
+
+/// For a word that starts with a redirect, whether its target is the next word.
+fn redirect(word: &str) -> Option<bool> {
+    let operator = word.trim_start_matches(|c: char| c.is_ascii_digit());
+    let named = operator
+        .strip_prefix('{')
+        .and_then(|rest| rest.split_once('}'))
+        .filter(|(name, _)| identifier(name))
+        .map_or(operator, |(_, rest)| rest);
+    let target = named.trim_start_matches(['<', '>', '|', '&']);
+    // `<<-` is an operator, while the `-` of `2>&-` closes a descriptor.
+    named
+        .starts_with(['<', '>'])
+        .then(|| target.is_empty() || named == "<<-")
 }
 
 fn statement_rebinds(words: &[String]) -> bool {
@@ -263,7 +295,17 @@ fn statement_rebinds(words: &[String]) -> bool {
         word.split_once('=')
             .is_some_and(|(name, _)| identifier(name.trim_end_matches('+')))
     };
+    // A redirect may stand before the command it belongs to, with its target
+    // in the same word or the next: `2>/dev/null . x.sh` still reads `x.sh`.
+    let mut target = false;
     let leads = words.iter().find(|(word, plain)| {
+        if std::mem::take(&mut target) {
+            return false;
+        }
+        if let Some(open) = redirect(word) {
+            target = open;
+            return false;
+        }
         !(assigns(word)
             || listed(KEYWORDS, plain)
             || matches!(plain.as_str(), "command" | "builtin" | "exec" | "time"))

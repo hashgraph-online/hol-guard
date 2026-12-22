@@ -82,6 +82,14 @@ fn a_fixed_setting_is_written_where_it_is_used() {
             "T=/opt/rig; for f in a; do /opt/rig $f; done; echo \\${T} $${T} \"\\${T}\"",
         ),
         (
+            "T=/opt/rig; echo ${X} ${X##*/} ${#X} # T=x\nfor f in a; do $T $f; done",
+            "T=/opt/rig; echo ${X} ${X##*/} ${#X} # T=x\nfor f in a; do /opt/rig $f; done",
+        ),
+        (
+            "T=/opt/rig; 2>/dev/null $T . x; for f in a; do $T $f; done",
+            "T=/opt/rig; 2>/dev/null /opt/rig . x; for f in a; do /opt/rig $f; done",
+        ),
+        (
             "D=~/x; T=$D/rig; for f in a; do $T/bin/go $f; done",
             "D=~/x; T=$HOME/x/rig; for f in a; do $HOME/x/rig/bin/go $f; done",
         ),
@@ -120,6 +128,20 @@ fn a_setting_something_else_could_change_is_left() {
         "T=ls; eval \"$X\"; $T a",
         "T=ls; source x.sh; $T a",
         "T=ls; . x.sh; $T a",
+        // A redirect may stand before the builtin.
+        "T=ls; 2>/dev/null . x.sh; $T a",
+        "T=ls; 2> /dev/null . x.sh; $T a",
+        "T=ls; <f . x.sh; $T a",
+        "T=ls; >out . x.sh; $T a",
+        "T=ls; >& out . x.sh; $T a",
+        "T=ls; >&2 . x.sh; $T a",
+        "T=ls; >|out . x.sh; $T a",
+        "T=ls; &>out . x.sh; $T a",
+        "T=ls; 2>&- . x.sh; $T a",
+        "T=ls; {fd}>out . x.sh; $T a",
+        // A `#` in an operand is text, so what follows the brace still runs.
+        "T=ls; echo ${X:- #}; T=rm\necho }\nfor i in 1; do $T a; done",
+        "T=ls; echo ${X:-${Y} #}; T=rm\necho }\nfor i in 1; do $T a; done",
         "T=ls; trap \"$X\" EXIT; $T a",
         "T=ls; `x`; $T a",
         "T=ls; IFS=l; $T a",
