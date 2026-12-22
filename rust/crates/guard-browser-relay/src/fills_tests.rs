@@ -237,7 +237,18 @@ fn a_picture_of_a_page_showing_the_value_is_held() {
     // Nothing has been typed yet, so the page is not asked.
     assert_eq!(step(&fills, &shot, SITE, None), Step::Pass);
     sent(&step(&fills, &insert(NAME), SITE, Some(MASKED)));
-    assert_eq!(step(&fills, &shot, SITE, Some("Welcome back")), Step::Pass);
+    let page = |draws: Option<&'static str>| {
+        fills.step(&shot, Some(SITE), &|_, asked| {
+            if asked.contains("'canvas'") {
+                draws.map(str::to_owned)
+            } else {
+                Some("Welcome back".to_owned())
+            }
+        })
+    };
+    assert_eq!(page(Some("no")), Step::Pass);
+    assert!(refused(&page(Some("yes"))).contains("cannot read what it shows"));
+    assert!(refused(&page(None)).contains("could not check"));
     let shown = format!("Your password is {VALUE}");
     assert!(refused(&step(&fills, &shot, SITE, Some(&shown))).contains("cannot be captured"));
     assert!(refused(&step(&fills, &shot, SITE, None)).contains("could not check"));

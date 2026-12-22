@@ -76,6 +76,19 @@ fn a_saved_secret_comes_back_with_its_site_and_leaves_no_value_on_disk() {
 }
 
 #[test]
+fn the_first_secret_of_a_new_folder_is_read_back_and_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    // The folder does not exist yet and is spelled another way than its real path.
+    let home = dir.path().join("new").join(".");
+    let keychain = FakeKeychain::default();
+    save(&home, &keychain, "demo").unwrap();
+    let real = std::fs::canonicalize(&home).unwrap();
+    assert!(read(&real, &keychain, "demo").unwrap().is_some());
+    assert!(remove(&real, &keychain, "demo").unwrap());
+    assert!(read(&real, &keychain, "demo").unwrap().is_none());
+}
+
+#[test]
 fn editing_the_list_cannot_send_a_secret_to_another_site() {
     let home = tempfile::tempdir().unwrap();
     let keychain = FakeKeychain::default();

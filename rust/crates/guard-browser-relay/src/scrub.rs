@@ -5,16 +5,22 @@
 //! takes in protocol messages and puts the placeholder in their place. A message that cannot hold
 //! the value is passed on without being parsed.
 
+use std::ops::Range;
+
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde_json::Value;
 use zeroize::Zeroizing;
+
+use crate::scrub_escape::{escaped_ranges, DEPTH};
 
 /// The shortest secret Guard fills. A shorter one would match ordinary text, and replacing that
 /// would break the messages a driver depends on.
 pub const MIN_SECRET_CHARS: usize = 8;
 /// The shortest run of letters and digits worth searching for before parsing a message.
 const MIN_PROBE: usize = 4;
+/// How JSON writes a letter, a digit or an ASCII sign it did not have to escape.
+const ESCAPED_ASCII: &str = "\\u00";
 
 /// One secret's forms and the placeholder that replaces them.
 pub(crate) struct Scrub {
@@ -25,6 +31,8 @@ pub(crate) struct Scrub {
     encoded: Vec<Zeroizing<String>>,
     /// A run of letters and digits every text form holds; `None` when the value has none.
     probe: Option<Zeroizing<String>>,
+    /// The value as a number, when it reads as one: a script may answer with `Number(value)`.
+    number: Option<Zeroizing<f64>>,
 }
 
 impl Scrub {
@@ -50,11 +58,13 @@ impl Scrub {
             texts,
             encoded: base64_cores(value.as_bytes()),
             probe: longest_run(value).map(|run| Zeroizing::new(run.to_owned())),
+            number: number(value).map(Zeroizing::new),
         }
     }
 
-    pub(crate) fn placeholder(&self) -> &str {
-        &self.placeholder
+    /// Whether this removes `value` and names it `placeholder`.
+    pub(crate) fn is_for(&self, placeholder: &str, value: &str) -> bool {
+        self.placeholder == placeholder && self.texts.iter().any(|form| **form == value)
     }
 
     /// Whether `text`, raw message text, may hold the value.
@@ -62,13 +72,41 @@ impl Scrub {
         let Some(probe) = &self.probe else {
             return true;
         };
-        text.contains(probe.as_str()) || self.encoded.iter().any(|core| text.contains(&**core))
+        // A number may be written another way, and an escape may hide the probe.
+        self.number.is_some()
+            || text.contains(probe.as_str())
+            || text.contains(ESCAPED_ASCII)
+            || self.encoded.iter().any(|core| text.contains(&**core))
     }
 
     /// Whether `text`, a decoded string, holds the value.
     pub(crate) fn holds(&self, text: &str) -> bool {
-        self.texts.iter().any(|form| text.contains(form.as_str()))
-            || self.encoded.iter().any(|core| text.contains(&**core))
+        self.clean(text).is_some()
+    }
+
+    /// Whether `text` is the value written as a number.
+    fn is_number(&self, text: &str) -> bool {
+        self.number
+            .as_ref()
+            .is_some_and(|own| number(text) == Some(**own))
+    }
+
+    /// Where `text` holds the value in one of its text forms, without overlaps.
+    fn found(&self, text: &str) -> Vec<Range<usize>> {
+        let mut found: Vec<Range<usize>> = Vec::new();
+        for form in &self.texts {
+            for (start, form) in text.match_indices(form.as_str()) {
+                let range = start..start + form.len();
+                if found
+                    .iter()
+                    .all(|known| range.end <= known.start || known.end <= range.start)
+                {
+                    found.push(range);
+                }
+            }
+        }
+        found.sort_by_key(|range| range.start);
+        found
     }
 
     /// `text` with the value replaced, or `None` when it does not hold it.
@@ -77,12 +115,35 @@ impl Scrub {
             // The neighbours of an encoded value share its characters, so the whole text goes.
             return Some(STANDARD.encode(&self.placeholder));
         }
+        if self.is_number(text) {
+            return Some(self.placeholder.clone());
+        }
         let mut cleaned: Option<String> = None;
         for form in &self.texts {
             let now = cleaned.as_deref().unwrap_or(text);
             if now.contains(form.as_str()) {
                 cleaned = Some(now.replace(form.as_str(), &self.placeholder));
             }
+        }
+        // An escaped `/` splits a base64 text too. Its neighbours go with it, as above.
+        let whole = |plain: &str| {
+            let held = self.encoded.iter().any(|core| plain.contains(&**core));
+            held.then_some(0..plain.len()).into_iter().collect()
+        };
+        // One pass clears one depth of JSON inside JSON.
+        for _ in 0..DEPTH {
+            let now = cleaned.as_deref().unwrap_or(text);
+            if escaped_ranges(now, &whole).is_some() {
+                return Some(STANDARD.encode(&self.placeholder));
+            }
+            let Some(ranges) = escaped_ranges(now, &|plain| self.found(plain)) else {
+                break;
+            };
+            let mut out = now.to_owned();
+            for range in ranges.into_iter().rev() {
+                out.replace_range(range, &self.placeholder);
+            }
+            cleaned = Some(out);
         }
         cleaned
     }
@@ -131,7 +192,15 @@ pub(crate) fn clean_value(scrubs: &[&Scrub], value: &mut Value) -> bool {
             }
             changed
         }
-        Value::Null | Value::Bool(_) | Value::Number(_) => false,
+        Value::Number(number) => {
+            let written = Zeroizing::new(number.to_string());
+            let Some(scrub) = scrubs.iter().find(|scrub| scrub.is_number(&written)) else {
+                return false;
+            };
+            *value = Value::from(scrub.placeholder.as_str());
+            true
+        }
+        Value::Null | Value::Bool(_) => false,
     }
 }
 
@@ -161,6 +230,16 @@ fn percent(value: &str, keep: &str, plus: bool) -> Zeroizing<String> {
         }
     }
     Zeroizing::new(out)
+}
+
+/// The number `text` reads as, for a text that is digits with at most a sign and a point, or a
+/// number as JSON writes it.
+fn number(text: &str) -> Option<f64> {
+    let text = text.trim();
+    if !text.bytes().any(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse::<f64>().ok().filter(|number| number.is_finite())
 }
 
 fn html(value: &str) -> Zeroizing<String> {

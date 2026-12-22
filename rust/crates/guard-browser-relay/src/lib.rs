@@ -25,6 +25,7 @@ pub mod page_gate;
 pub mod peer;
 mod pump;
 mod scrub;
+mod scrub_escape;
 pub mod serve;
 pub mod stop;
 pub mod targets;
@@ -83,6 +84,8 @@ mod page_gate_tests;
 mod peer_tests;
 #[cfg(test)]
 mod scripts_tests;
+#[cfg(test)]
+mod scrub_tests;
 #[cfg(test)]
 mod serve_started_tests;
 #[cfg(test)]

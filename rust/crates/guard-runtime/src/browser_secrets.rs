@@ -217,8 +217,9 @@ pub(crate) fn add(
     site: &str,
     value: &Zeroizing<String>,
 ) -> Result<Entry, String> {
-    let account = account(guard_home, name);
     update(guard_home, |secrets| {
+        // Named here, where the folder exists and has one spelling.
+        let account = account(guard_home, name);
         if secrets.iter().any(|entry| entry.name == name) {
             return Err("browser_secret_exists".to_owned());
         }
@@ -247,8 +248,9 @@ pub(crate) fn remove(
     keychain: &dyn Keychain,
     name: &str,
 ) -> Result<bool, String> {
-    let account = account(guard_home, name);
     update(guard_home, |secrets| {
+        // Named here, where the folder exists and has one spelling.
+        let account = account(guard_home, name);
         let listed = secrets.iter().any(|entry| entry.name == name);
         // An `add` that could not save the list may have left a record behind.
         if listed || keychain.read(&account)?.is_some() {

@@ -35,6 +35,8 @@ const OTHER_SITE: &str = "this saved secret belongs to another site, so it was n
 const NOT_MASKED: &str = "a saved secret is typed only into a password field of the page itself";
 const UNKNOWN_PAGE: &str = "the page did not say which field has the focus, so nothing was typed";
 const SHOWN: &str = "the page shows a saved secret, so it cannot be captured";
+const DRAWN: &str = "the page draws a picture next to a filled password field, and Guard cannot \
+read what it shows, so it cannot be captured";
 const UNCHECKED: &str = "Guard could not check the page for a saved secret";
 
 /// The page's own site and whether the focused element is an editable password field.
@@ -43,14 +45,30 @@ while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;\
 return JSON.stringify([location.origin,!!e&&e.localName==='input'&&e.type==='password'\
 &&!e.disabled&&!e.readOnly])})()";
 
-/// The text and unmasked field values the page shows, with those of the frames it can read.
+/// The text and unmasked field values the page shows, with those of the frames it can read. Text a
+/// style sheet puts before or after an element counts, also when it comes from an attribute.
 const SHOWN_TEXT: &str = "(()=>{const out=[];const walk=(root)=>{\
 for(const e of root.querySelectorAll('*')){\
 if((e.localName==='input'&&e.type!=='password')||e.localName==='textarea')out.push(e.value);\
+if(e.localName==='svg')out.push(e.textContent);\
+for(const side of ['::before','::after']){const text=getComputedStyle(e,side).content;\
+if(text&&text!=='none'&&text!=='normal'){out.push(text);\
+if(text.includes('attr('))for(const a of e.attributes)out.push(a.value)}}\
 if(e.shadowRoot){out.push(e.shadowRoot.textContent);walk(e.shadowRoot)}\
 if(e.localName==='iframe'||e.localName==='frame'){let d=null;\
 try{d=e.contentDocument}catch{}if(d&&d.body){out.push(d.body.innerText);walk(d)}}}};\
 if(document.body){out.push(document.body.innerText);walk(document)}return out.join('\\n')})()";
+
+/// Whether a filled password field shares the page with something only a picture shows: a canvas,
+/// a video, or an image a script made. `no` when it does not.
+const DRAWS: &str = "(()=>{let held=false,drawn=false;const walk=(root)=>{\
+for(const e of root.querySelectorAll('*')){const n=e.localName;\
+if(n==='input'&&e.type==='password'&&e.value)held=true;\
+if((n==='canvas'||n==='video'||(n==='img'&&e.currentSrc.startsWith('blob:')))\
+&&e.getClientRects().length)drawn=true;\
+if(e.shadowRoot)walk(e.shadowRoot);\
+if(n==='iframe'||n==='frame'){let d=null;try{d=e.contentDocument}catch{}if(d)walk(d)}}};\
+walk(document);return held&&drawn?'yes':'no'})()";
 
 /// One saved secret an allowed call may type.
 pub struct FillOrder {
@@ -191,12 +209,16 @@ impl Fills {
         }
         let mut state = self.lock();
         // Before the value leaves Guard, so no answer to it can pass unscrubbed.
-        state
+        // An earlier value of the same name stays known: the page may still hold it.
+        if !state
             .scrubs
-            .retain(|scrub| scrub.placeholder() != order.placeholder);
-        state
-            .scrubs
-            .push(Scrub::new(&order.placeholder, &order.value));
+            .iter()
+            .any(|scrub| scrub.is_for(&order.placeholder, &order.value))
+        {
+            state
+                .scrubs
+                .push(Scrub::new(&order.placeholder, &order.value));
+        }
         let left = state
             .open
             .iter_mut()
@@ -209,7 +231,7 @@ impl Fills {
         Step::Send(typing(command, &order.value))
     }
 
-    /// Holds a picture of a page that shows a typed secret.
+    /// Holds a picture of a page that shows a typed secret, or may show one where Guard cannot read.
     fn picture(&self, command: &Command, ask: &Ask<'_>) -> Step {
         if self.lock().scrubs.is_empty() {
             return Step::Pass;
@@ -220,7 +242,11 @@ impl Fills {
             Some(shown) if self.lock().scrubs.iter().any(|scrub| scrub.holds(&shown)) => {
                 hold(SHOWN)
             }
-            Some(_) => Step::Pass,
+            Some(_) => match ask(command.session_id.as_deref(), DRAWS).as_deref() {
+                None => hold(UNCHECKED),
+                Some("no") => Step::Pass,
+                Some(_) => hold(DRAWN),
+            },
         }
     }
 

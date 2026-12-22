@@ -1,0 +1,60 @@
+//! What the scrub finds beyond the value's plain spellings, with synthetic secrets.
+
+use serde_json::{json, Value};
+
+use crate::scrub::{clean_message, Scrub};
+
+const NAME: &str = "{{guard:demo}}";
+
+fn cleaned(value: &str, message: &str) -> Option<Value> {
+    clean_message(&[Scrub::new(NAME, value)], message)
+        .map(|message| serde_json::from_str(&message).unwrap())
+}
+
+#[test]
+fn json_inside_a_message_is_read_with_every_escape_a_writer_may_choose() {
+    let value = "demo/word+42";
+    for spelling in [
+        r"demo\/word+42",
+        r"demo\u002fword\u002B42",
+        r"\u0064\u0065\u006d\u006f\u002f\u0077\u006f\u0072\u0064+42",
+    ] {
+        let body = format!(r#"{{"field":"{spelling}","next":"a\/b"}}"#);
+        let want = format!(r#"{{"field":"{NAME}","next":"a\/b"}}"#);
+        assert_eq!(
+            cleaned(value, &json!({"result": {"body": body}}).to_string()),
+            Some(json!({"result": {"body": want}})),
+            "{spelling}"
+        );
+        let twice = Value::from(body).to_string();
+        let answer = cleaned(value, &json!({"result": twice}).to_string()).unwrap();
+        assert!(answer["result"].as_str().unwrap().contains(NAME));
+        assert!(!answer["result"].as_str().unwrap().contains("42"));
+    }
+    // One answer may hold it at two depths.
+    let inner = r#"{"field":"demo\/word+42"}"#;
+    let both = format!("{inner} {}", Value::from(inner));
+    let answer = cleaned(value, &json!({"result": both}).to_string()).unwrap();
+    assert_eq!(answer["result"].as_str().unwrap().matches(NAME).count(), 2);
+    // Text that only looks escaped is left alone.
+    for other in [r"C:\users\demo", r"\u12", r"\ud83d", r"a\/b \u0041"] {
+        let message = json!({"result": other}).to_string();
+        assert_eq!(cleaned(value, &message), None, "{other}");
+    }
+}
+
+#[test]
+fn a_value_of_digits_is_removed_when_a_script_returns_a_number() {
+    let answer = |value: Value| json!({"result": {"value": value}}).to_string();
+    let hidden = Some(json!({"result": {"value": NAME}}));
+    assert_eq!(cleaned("48151623", &answer(json!(48_151_623))), hidden);
+    assert_eq!(cleaned("48151623", &answer(json!(48_151_623.0))), hidden);
+    // A number loses the zeros in front, and its description does too.
+    assert_eq!(cleaned("00481516", &answer(json!(481_516))), hidden);
+    assert_eq!(cleaned("00481516", &answer(json!("481516"))), hidden);
+    assert_eq!(cleaned("4815.1623", &answer(json!(4_815.162_3))), hidden);
+    for other in [json!(48_151_624), json!(4_815), json!("room 481516")] {
+        assert_eq!(cleaned("00481516", &answer(other.clone())), None, "{other}");
+    }
+    assert_eq!(cleaned("demo-word-42", &answer(json!(42))), None);
+}
