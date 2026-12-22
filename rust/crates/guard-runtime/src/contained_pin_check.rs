@@ -7,12 +7,14 @@
 //! neither give an answer of its own nor take this one back.
 
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -26,6 +28,8 @@ const CHANGED: &[u8] = b"changed";
 const HEARD: &[u8] = b"heard";
 /// How long either end waits for the other.
 const PATIENCE: Duration = Duration::from_secs(30);
+/// How often the sink looks for the box's connection.
+const POLL: Duration = Duration::from_millis(5);
 /// Exit code when the command was not started, as `bwrap` reports it.
 const START_FAILED: i32 = 1;
 
@@ -149,9 +153,29 @@ fn address(directory: &Path) -> std::io::Result<(PathBuf, Option<File>)> {
     }
 }
 
+/// The first connection, or `None` once `ended` is set and none is waiting.
+///
+/// The listener is never left blocked in `accept`: ending it must not depend
+/// on the socket's name still being there to connect to.
+fn first(listener: &UnixListener, ended: &AtomicBool) -> Option<UnixStream> {
+    listener.set_nonblocking(true).ok()?;
+    loop {
+        // Read before looking, so a connection made before the end is taken.
+        let last = ended.load(Ordering::Acquire);
+        match listener.accept() {
+            Ok((stream, _)) => return stream.set_nonblocking(false).ok().map(|()| stream),
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) if error.kind() == ErrorKind::WouldBlock && !last => {
+                std::thread::park_timeout(POLL);
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
 /// Take one connection, stop listening, then release whoever sent it.
-fn hear(listener: UnixListener, address: &Path) -> Answer {
-    let Ok((stream, _)) = listener.accept() else {
+fn hear(listener: UnixListener, address: &Path, ended: &AtomicBool) -> Answer {
+    let Some(stream) = first(&listener, ended) else {
         return Answer::Silent;
     };
     let mut said = Vec::new();
@@ -173,10 +197,10 @@ fn hear(listener: UnixListener, address: &Path) -> Answer {
 /// The sink's end of the check.
 pub(crate) struct Listener {
     socket: PathBuf,
-    address: PathBuf,
-    /// Keeps the descriptor `address` names open.
+    /// Keeps the descriptor the bound address names open.
     _folder: Option<File>,
     heard: Option<JoinHandle<Answer>>,
+    ended: Arc<AtomicBool>,
 }
 
 impl Listener {
@@ -184,14 +208,16 @@ impl Listener {
         let (address, folder) = address(private_root)?;
         let listener = UnixListener::bind(&address)?;
         let heard_at = address.clone();
+        let ended = Arc::new(AtomicBool::new(false));
+        let ends = Arc::clone(&ended);
         let heard = std::thread::Builder::new()
             .name("pin-check".to_owned())
-            .spawn(move || hear(listener, &heard_at))?;
+            .spawn(move || hear(listener, &heard_at, &ends))?;
         Ok(Self {
             socket: private_root.join(SOCKET_NAME),
-            address,
             _folder: folder,
             heard: Some(heard),
+            ended,
         })
     }
 
@@ -209,15 +235,13 @@ impl Listener {
         self.close()
     }
 
-    /// Stop listening. A box that never connected is heard as an empty
-    /// connection from here, which says nothing.
+    /// Stop listening. A box that never connected says nothing.
     fn close(&mut self) -> Answer {
         let Some(heard) = self.heard.take() else {
             return Answer::Silent;
         };
-        if let Ok(own) = UnixStream::connect(&self.address) {
-            let _ = own.shutdown(Shutdown::Both);
-        }
+        self.ended.store(true, Ordering::Release);
+        heard.thread().unpark();
         heard.join().unwrap_or(Answer::Silent)
     }
 }

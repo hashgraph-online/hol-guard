@@ -365,25 +365,6 @@ pub(in crate::pretool) fn screen_deadline(
     }
 }
 
-/// Whether `text` asks the GitHub CLI or Git to print a login it holds.
-fn reads_a_stored_login(text: &str) -> bool {
-    let words: Vec<&str> = text
-        .split(|c: char| !(c.is_ascii_alphanumeric() || "_-".contains(c)))
-        .filter(|word| !word.is_empty())
-        .collect();
-    // `-t` may sit in a cluster, as in `-at`.
-    let shows_token = |word: &&str| {
-        *word == "--show-token"
-            || (word.starts_with('-') && !word.starts_with("--") && word.contains('t'))
-    };
-    words.windows(3).enumerate().any(|(at, three)| {
-        matches!(
-            three,
-            ["gh", "auth", "token" | "git-credential"] | ["git", "credential", "fill"]
-        ) || (three == ["gh", "auth", "status"] && words[at + 3..].iter().any(shows_token))
-    })
-}
-
 /// The checks that read only the command's text and the workspace. The sink
 /// runs them again on the exact bytes before launch, so a command that
 /// changed between the hook and the launch cannot use the admission.
@@ -400,7 +381,7 @@ pub(crate) fn text_keeps_review(
         // A `cd` the box cannot follow would fail inside it.
         || super::scratch::entered(model, text, workspace, home).is_err()
         // The box has no stored login to give, and reading one is a review.
-        || reads_a_stored_login(text)
+        || super::login::reads_a_stored_login(text)
         || super::super::literal_secrets::holds_literal_secret(&model.normalized_text)
         || super::super::literal_secrets::holds_literal_secret(text)
         || super::super::literal_ssn_echo::echoes_ssn(&model.normalized_text)

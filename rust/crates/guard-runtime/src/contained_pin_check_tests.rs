@@ -92,5 +92,27 @@ fn a_box_that_connects_and_dies_says_nothing() {
 }
 
 #[cfg(target_os = "linux")]
+/// Closing ends the wait even when the socket has no name left to connect to.
+#[test]
+fn a_listener_whose_socket_name_is_gone_still_closes() {
+    for dropped in [false, true] {
+        let private = tempfile::tempdir().unwrap();
+        let listener = Listener::open(private.path()).unwrap();
+        std::fs::remove_file(private.path().join(SOCKET_NAME)).unwrap();
+        let (done, waiting) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let answer = if dropped {
+                drop(listener);
+                Answer::Silent
+            } else {
+                listener.answer()
+            };
+            done.send(answer).unwrap();
+        });
+        let answer = waiting.recv_timeout(Duration::from_secs(2));
+        assert_eq!(answer, Ok(Answer::Silent), "dropped {dropped}");
+    }
+}
+
 #[path = "contained_pin_check_box_tests.rs"]
 mod boxed;

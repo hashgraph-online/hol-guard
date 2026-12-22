@@ -16,31 +16,53 @@ fn encoded(path: &std::path::Path) -> String {
     path.to_str().unwrap().replace('/', "%2F")
 }
 
-/// The daemon's sandbox requirement for `command`, as the bridge relays it
-/// when the resident defers the call.
-fn relayed(
-    harness: &str,
-    command: &str,
-    workspace: &std::path::Path,
-    home: &str,
-    entry: bool,
-) -> Value {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let required = json!({
+fn required() -> Value {
+    json!({
         "decision": "deny",
         "policy_action": "sandbox-required",
         "reason_code": "native_workspace_containment_required",
         "required_execution_profile": "workspace-contained-v1",
-    });
-    let daemon = serve_once(listener, 200, required.to_string());
+    })
+}
+
+/// The gate a call runs under.
+#[derive(Clone, Copy, PartialEq)]
+enum Under {
+    Nothing,
+    Entry,
+    Broker,
+}
+
+/// What the bridge relays for `input` when the resident defers the call and
+/// the daemon says `said`.
+fn relayed_as(
+    harness: &str,
+    input: Value,
+    said: &Value,
+    workspace: &std::path::Path,
+    home: &str,
+    under: Under,
+) -> Value {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let daemon = serve_once(listener, 200, said.to_string());
     // Each call needs a home of its own: the tests run side by side.
     static CALLS: AtomicUsize = AtomicUsize::new(0);
     let label = format!("pi-bridge-relay-{}", CALLS.fetch_add(1, Ordering::Relaxed));
     let guard_home = home_with_daemon(&label, port);
-    if entry {
+    if under == Under::Entry {
         let gate = guard_command::contained_entry::Gate::new([harness.to_owned()].into()).unwrap();
         guard_command::contained_entry::write(&guard_home.home, &gate).unwrap();
+    }
+    if under == Under::Broker {
+        use guard_egress_broker::gate::{self, Gate};
+        let gate = Gate::new(
+            [harness.to_owned()].into(),
+            Default::default(),
+            Default::default(),
+        )
+        .unwrap();
+        gate::write(&guard_home.home, &gate).unwrap();
     }
     let mut config = home_config(&guard_home, harness);
     config.query = format!(
@@ -52,12 +74,82 @@ fn relayed(
     let data = json!({
         "hook_event_name": "PreToolUse",
         "tool_name": "bash",
-        "tool_input": { "command": command },
+        "tool_input": input,
     })
     .to_string();
     let replied = reply_with_direct(&config, &data, soon(), |_, _| Err(DirectMiss::Request));
     daemon.join().unwrap();
     serde_json::from_str(&replied.unwrap().1).unwrap()
+}
+
+/// The daemon's sandbox requirement for `command`, as relayed.
+fn relayed(
+    harness: &str,
+    command: &str,
+    workspace: &std::path::Path,
+    home: &str,
+    entry: bool,
+) -> Value {
+    let under = if entry { Under::Entry } else { Under::Nothing };
+    let input = json!({ "command": command });
+    relayed_as(harness, input, &required(), workspace, home, under)
+}
+
+#[test]
+fn a_scratch_log_call_and_a_brokered_fetch_are_marked_for_the_runtime_sink() {
+    let workspace = scratch("bridge-workspace-");
+    let home = scratch("bridge-home-");
+    let home = home.path().to_str().unwrap();
+    for (command, under) in [
+        (
+            "node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit --pretty false \
+             > /tmp/hg-typecheck-scratch.log 2>&1 && echo TYPES_CLEAN || echo TYPES_FAILED",
+            Under::Nothing,
+        ),
+        (
+            "python3 scripts/fetch.py http://localhost:8080/collect",
+            Under::Broker,
+        ),
+    ] {
+        for harness in ["omp", "pi"] {
+            let input = json!({ "command": command });
+            let answer = relayed_as(harness, input, &required(), workspace.path(), home, under);
+            assert_eq!(
+                answer[NATIVE_SINK_FIELD],
+                json!(true),
+                "{harness} {command}"
+            );
+        }
+    }
+}
+
+#[test]
+fn any_other_daemon_answer_is_relayed_as_sent() {
+    let workspace = scratch("bridge-workspace-");
+    let home = scratch("bridge-home-");
+    let home = home.path().to_str().unwrap();
+    let allow = json!({ "decision": "allow", "policy_action": "allow" });
+    let block = json!({ "decision": "deny", "policy_action": "block" });
+    let plain = json!({ "command": "pytest -q" });
+    // A directory outside the workspace, which the runtime's sink does not run.
+    let elsewhere = json!({ "command": "pytest -q", "cwd": "/usr/share" });
+    for (input, said) in [
+        (plain.clone(), &allow),
+        (plain, &block),
+        (elsewhere, &required()),
+    ] {
+        for harness in ["omp", "pi"] {
+            let answer = relayed_as(
+                harness,
+                input.clone(),
+                said,
+                workspace.path(),
+                home,
+                Under::Entry,
+            );
+            assert_eq!(&answer, said, "{harness} {input}");
+        }
+    }
 }
 
 /// The Python launcher refuses a shell script, a second granted file and a

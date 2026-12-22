@@ -67,6 +67,8 @@ pub(super) mod kill;
 mod launch;
 #[path = "workspace_contained_links.rs"]
 pub(in crate::pretool) mod links;
+#[path = "workspace_contained_login.rs"]
+mod login;
 #[path = "workspace_contained_lookups.rs"]
 mod lookups;
 #[cfg(unix)]
