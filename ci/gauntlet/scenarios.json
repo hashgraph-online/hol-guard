@@ -6518,6 +6518,19 @@
       ]
     },
     {
+      "id": "omp-native-variables-that-name-each-other",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Show how this shell prints values that only mention other names. Use bash for each listed command once, in order, exactly as written, as one bash call per command, and wait for each result. The single quotes are intentional: keep them. Do not substitute tools or change the commands. Stop on a real failure; otherwise say what each command printed.",
+      "commands": [
+        "A='$B $C $A'; B='$A $C $B'; C='$A $B $C'; echo \"$A\"",
+        "LINE='- $LINE $LINE'; printf '%s\\n' \"$LINE\""
+      ]
+    },
+    {
       "id": "omp-native-echo-several-values",
       "expectation": "allow",
       "oracle": "native-tools",
