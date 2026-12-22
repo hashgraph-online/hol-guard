@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 
 #[path = "workspace_contained_entry_harm_awk.rs"]
 mod awk;
+#[path = "workspace_contained_entry_harm_losses.rs"]
+mod losses;
 #[path = "workspace_contained_entry_harm_outputs.rs"]
 mod outputs;
 #[path = "workspace_contained_entry_harm_paths.rs"]
@@ -47,8 +49,14 @@ pub(super) fn keeps_review(call: &Call<'_>, model: &CanonicalCommandV1, workspac
         let text = variables::piped_inputs(&model.normalized_text)
             .unwrap_or_else(|| model.normalized_text.clone());
         let text = super::reach_screens::reach::without_xargs(&text).unwrap_or(text);
-        let Some(read) = parsed(&text).filter(read_in_full) else {
-            return true;
+        let read = match parsed(&text).filter(read_in_full) {
+            Some(read) => read,
+            // The rest is judged by its parts, once every name in it is known.
+            None if detaches(&text, true) || variables::left_unknown(&text, true) => return true,
+            None => match parts_of(&text) {
+                Some(read) => read,
+                None => return true,
+            },
         };
         if runs_unsafe_code(&read, Some(&read.normalized_text), call.context) {
             return true;
@@ -58,7 +66,7 @@ pub(super) fn keeps_review(call: &Call<'_>, model: &CanonicalCommandV1, workspac
     };
     // Judge the paths the variables hold, and keep any that stays unknown.
     let text = variables::expanded(&model.normalized_text, call.context.home_dir);
-    if variables::left_unknown(&text) {
+    if variables::left_unknown(&text, false) {
         return true;
     }
     let substituted;
@@ -71,7 +79,7 @@ pub(super) fn keeps_review(call: &Call<'_>, model: &CanonicalCommandV1, workspac
         substituted = read;
         &substituted
     };
-    if detaches(&model.normalized_text) {
+    if detaches(&model.normalized_text, false) {
         return true;
     }
     let home = call.context.home_dir.map(Path::new);
@@ -81,11 +89,11 @@ pub(super) fn keeps_review(call: &Call<'_>, model: &CanonicalCommandV1, workspac
     let cwd = call.context.cwd.map_or(workspace, Path::new);
     let mut folders = vec![cwd.to_path_buf()];
     folders.extend(reach.folders.iter().cloned());
-    let mut at_risk = Vec::new();
+    let mut losses = losses::Losses::default();
     // The box is given the temporary folder the command moves into to read.
     let scratch = reach.scratch.as_deref();
     if paths::reaches_outside(model, workspace, &folders, 0, scratch)
-        || holds(model, &folders, &mut at_risk)
+        || holds(model, &folders, &mut losses)
     {
         return true;
     }
@@ -104,14 +112,14 @@ pub(super) fn keeps_review(call: &Call<'_>, model: &CanonicalCommandV1, workspac
         let folder = std::slice::from_ref(&launched.folder);
         if runs_unsafe_code(&inner, Some(&launched.text), context)
             || !read_in_full(&inner)
-            || detaches(&inner.normalized_text)
+            || detaches(&inner.normalized_text, false)
             || paths::reaches_outside(&inner, workspace, folder, below, scratch)
-            || holds(&inner, folder, &mut at_risk)
+            || holds(&inner, folder, &mut losses)
         {
             return true;
         }
     }
-    paths::loses_work(at_risk, call, workspace)
+    paths::loses_work(losses, call, workspace)
 }
 
 fn runs_unsafe_code(
@@ -128,19 +136,15 @@ fn read_in_full(model: &CanonicalCommandV1) -> bool {
 
 /// Whether a segment of `model` is held by its program, collecting the
 /// existing files it would delete or overwrite.
-fn holds(
-    model: &CanonicalCommandV1,
-    folders: &[PathBuf],
-    at_risk: &mut Vec<(PathBuf, String)>,
-) -> bool {
-    paths::collect_redirect_losses(&model.normalized_text, folders, at_risk)
+fn holds(model: &CanonicalCommandV1, folders: &[PathBuf], losses: &mut losses::Losses) -> bool {
+    paths::collect_redirect_losses(&model.normalized_text, folders, losses)
         || model.segments.iter().any(|segment| {
             let name = program_name(segment);
             programs::held(&name, segment)
-                || paths::collect_losses(&name, segment, folders, at_risk)
+                || paths::collect_losses(&name, segment, folders, losses)
                 || super::super::started::named(&name, segment).any(|(name, inner)| {
                     programs::held(name, &inner)
-                        || paths::collect_losses(name, &inner, folders, at_risk)
+                        || paths::collect_losses(name, &inner, folders, losses)
                 })
         })
 }
@@ -157,8 +161,19 @@ fn program_name(segment: &CommandSegmentV1) -> String {
     }
 }
 
-/// Whether a lone `&` leaves a part of the command running after it.
-fn detaches(text: &str) -> bool {
+/// The parts of a command the parser did not split, as one command it does.
+/// `None` when a part writes, takes a heredoc or cannot be told.
+fn parts_of(text: &str) -> Option<CanonicalCommandV1> {
+    let reading = super::unread::read(text);
+    if reading.keeps.is_some() || !reading.fed.is_empty() {
+        return None;
+    }
+    parsed(reading.parts.as_deref()?).filter(read_in_full)
+}
+
+/// Whether a lone `&` leaves a part of the command running after it. With
+/// `quoted`, one in double quotes counts, since a substitution may hold it.
+fn detaches(text: &str, quoted: bool) -> bool {
     let (mut single, mut double, mut escaped) = (false, false, false);
     let mut previous = ' ';
     let mut characters = text.chars().peekable();
@@ -172,7 +187,7 @@ fn detaches(text: &str) -> bool {
                 '"' if !single => double = !double,
                 // `&&`, `>&`, `<&`, `|&` and `&>` are not background jobs.
                 '&' if !single
-                    && !double
+                    && (quoted || !double)
                     && !matches!(previous, '&' | '>' | '<' | '|')
                     && !matches!(characters.peek(), Some('&' | '>')) =>
                 {

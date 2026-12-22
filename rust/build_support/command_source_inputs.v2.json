@@ -1157,6 +1157,7 @@
       "src/pretool/workspace_contained_entry_brace_edit.rs",
       "src/pretool/workspace_contained_entry_harm.rs",
       "src/pretool/workspace_contained_entry_harm_awk.rs",
+      "src/pretool/workspace_contained_entry_harm_losses.rs",
       "src/pretool/workspace_contained_entry_harm_outputs.rs",
       "src/pretool/workspace_contained_entry_harm_paths.rs",
       "src/pretool/workspace_contained_entry_harm_programs.rs",

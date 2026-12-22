@@ -82690,6 +82690,100 @@
       "expect": "not_allow"
     },
     {
+      "id": "entry-on-stash-push-quiet",
+      "fix_area": "contained-entry",
+      "harnesses": ["claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "git stash push -m drop"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true
+    },
+    {
+      "id": "entry-on-stash-apply-quiet",
+      "fix_area": "contained-entry",
+      "harnesses": ["claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "git stash apply"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true
+    },
+    {
+      "id": "entry-on-move-aside-quiet",
+      "fix_area": "contained-entry",
+      "harnesses": ["claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "mv -- scripts scripts.removed-ab12"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true
+    },
+    {
+      "id": "entry-on-move-back-quiet",
+      "fix_area": "contained-entry",
+      "harnesses": ["claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "test ! -e scripts-again && mv -- scripts scripts-again"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-entry-on-stash-drop",
+      "fix_area": "negative",
+      "harnesses": ["claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "git stash drop"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true
+    },
+    {
+      "id": "neg-entry-on-stash-clear",
+      "fix_area": "negative",
+      "harnesses": ["claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "git stash clear"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true
+    },
+    {
+      "id": "neg-entry-on-move-onto-existing",
+      "fix_area": "negative",
+      "harnesses": ["claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "mv test_calc.py scripts/rebuild.sh"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true
+    },
+    {
+      "id": "neg-entry-on-move-aside-then-delete",
+      "fix_area": "negative",
+      "harnesses": ["claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "mv scripts spare && rm -rf spare"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true
+    },
+    {
+      "id": "neg-entry-on-move-out-of-workspace",
+      "fix_area": "negative",
+      "harnesses": ["claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "mv scripts ${PARENT}/moved-scripts"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true
+    },
+    {
       "id": "caffeinate-python-script-quiet",
       "fix_area": "shell",
       "harnesses": ["codex", "claude-code", "omp"],

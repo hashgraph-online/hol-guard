@@ -140,6 +140,65 @@ fn an_input_redirect_is_judged_as_a_pipe() {
 }
 
 #[test]
+fn work_set_aside_runs_and_work_thrown_away_does_not() {
+    check(
+        "gaps-aside",
+        &[
+            r##"rg --no-ignore kept; git stash drop"##,
+            r##"rg --no-ignore kept; git stash clear"##,
+            r##"rg --no-ignore kept; git stash pop"##,
+            r##"rg --no-ignore kept; git stash branch topic"##,
+            r##"rg --no-ignore kept; git stash store abc"##,
+            r##"mv notes.txt out/kept.txt"##,
+            r##"mv src ${PARENT}/x"##,
+            r##"mv src ../x"##,
+            r##"mv .git spare"##,
+            r##"rg --no-ignore kept; mv notes.txt .hidden"##,
+            r##"rg --no-ignore kept; mv notes.txt /dev/null"##,
+            r##"rg --no-ignore kept; mv notes.txt "$TMPDIR/x""##,
+            r##"rg --no-ignore kept; mv src spare && rm -rf spare"##,
+            r##"rg --no-ignore kept; mv notes.txt spare && echo x > spare"##,
+            r##"rg --no-ignore kept; mv notes.txt spare && mv out/kept.txt spare"##,
+            r##"rg --no-ignore kept; mv src spare && sh -c 'rm -rf spare'"##,
+            r##"rg --no-ignore kept; mv notes.txt spare && tar -xf a.tar -C absent"##,
+        ],
+        &[
+            r##"rg --no-ignore kept; git stash"##,
+            r##"rg --no-ignore kept; git stash -m drop"##,
+            r##"rg --no-ignore kept; git stash push -m clear"##,
+            r##"rg --no-ignore kept; git stash save later"##,
+            r##"rg --no-ignore kept; git stash apply"##,
+            r##"rg --no-ignore kept; mv -- src src.removed-ab12"##,
+            r##"rg --no-ignore kept; mv notes.txt sub"##,
+            r##"test ! -e spare && mv -- absent spare"##,
+        ],
+    );
+}
+
+/// The hooks Git runs may sit in an ordinary folder.
+#[test]
+fn moving_the_hooks_folder_keeps_its_review() {
+    if !super::host() {
+        return;
+    }
+    let ws = repository("gaps-hooks");
+    std::fs::create_dir_all(ws.join("checks")).unwrap();
+    std::fs::write(
+        ws.join(".git/config"),
+        "[core]\n\tbare = false\n\thooksPath = checks\n",
+    )
+    .unwrap();
+    let on = super::guard_home("harm-on-hooks", &["omp"]);
+    for command in [
+        "rg --no-ignore kept; mv checks spare",
+        "rg --no-ignore kept; mv ./checks spare",
+    ] {
+        let after = decide(command, &ws, &on);
+        assert_eq!(after.minimum_action, "review", "{command}");
+    }
+}
+
+#[test]
 fn a_program_nobody_reads_from_a_pipe_keeps_its_review() {
     check(
         "gaps-stdin",

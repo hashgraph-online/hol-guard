@@ -47,7 +47,7 @@ pub(super) fn text_keeps_review(
         return false;
     }
     let Some(reach) = reach::follow(model, workspace, home) else {
-        return true;
+        return !judged_by_its_parts(model, text);
     };
     let home_text = home.and_then(Path::to_str);
     let judged = |model: &CanonicalCommandV1, text: &str, folder: &Path| {
@@ -81,7 +81,7 @@ pub(super) fn keeps_review(
     let home = call.context.home_dir.map(Path::new);
     let text = call.command_text.unwrap_or(&model.normalized_text);
     let Some(reach) = reach::follow(model, workspace, home) else {
-        return true;
+        return !judged_by_its_parts(model, text);
     };
     let judged = |model: &CanonicalCommandV1, text: &str, folder: &Path| {
         let Some(folder) = folder.to_str() else {
@@ -131,6 +131,18 @@ pub(super) fn keeps_review(
                 ) || judged(&inner, &launched.text, &launched.folder)
             })
         })
+}
+
+/// Whether a command that could not be split is followed all the same: the
+/// unread screens send its parts, written out as a command the parser reads in
+/// full, back through these screens.
+fn judged_by_its_parts(model: &CanonicalCommandV1, text: &str) -> bool {
+    !super::unread::read_in_full(model)
+        && super::unread::read(text)
+            .parts
+            .as_deref()
+            .and_then(parsed)
+            .is_some_and(|parts| super::unread::read_in_full(&parts))
 }
 
 fn parsed(text: &str) -> Option<CanonicalCommandV1> {

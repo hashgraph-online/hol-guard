@@ -80,7 +80,8 @@
       "session-neg-sqlite-select-then-delete-argument",
       "session-neg-sqlite-unclosed-literal",
       "wait-then-run-a-program-spelled-through-the-home-directory",
-      "neg-profile-written-through-variable"
+      "neg-profile-written-through-variable",
+      "neg-entry-on-move-out-of-workspace"
     ],
     "D2": [
       "dot-version-manager-then-use",
@@ -200,7 +201,11 @@
       "wait-loop-chain-second-loop-deletes-keeps-review",
       "neg-caffeinate-rm-tree",
       "neg-busybox-rm-tree",
-      "neg-unlisted-wrapper-rm-tree"
+      "neg-unlisted-wrapper-rm-tree",
+      "neg-entry-on-stash-drop",
+      "neg-entry-on-stash-clear",
+      "neg-entry-on-move-onto-existing",
+      "neg-entry-on-move-aside-then-delete"
     ],
     "D6": [
       "env-clear-environment-git-status",

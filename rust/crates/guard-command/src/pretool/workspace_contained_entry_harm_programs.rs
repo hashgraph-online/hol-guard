@@ -372,7 +372,15 @@ fn git_changes_records(arguments: &[&str]) -> bool {
         }
         "remote" => first.is_some_and(|word| !matches!(word, "show" | "get-url")),
         "worktree" => first.is_some_and(|word| word != "list"),
-        "stash" => !matches!(first, Some("list" | "show")),
+        // Without a verb, or with an option in its place, it saves. The first
+        // word alone is the verb, so a message is never read as one.
+        "stash" => rest.first().is_some_and(|word| {
+            !word.starts_with('-')
+                && !matches!(
+                    *word,
+                    "apply" | "create" | "list" | "push" | "save" | "show"
+                )
+        }),
         "reflog" => matches!(first, Some("expire" | "delete")),
         "notes" => first.is_some_and(|word| !matches!(word, "list" | "show")),
         "interpret-trailers" => has(&["--in-place"]),

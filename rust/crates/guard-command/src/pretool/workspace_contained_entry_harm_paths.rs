@@ -2,6 +2,7 @@
 //! command would delete or overwrite (D5).
 
 use super::super::Call;
+use super::losses::Losses;
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::path::{Path, PathBuf};
 
@@ -115,9 +116,9 @@ fn link_leaves(folder: &Path, word: &str, root: &Path, scratch: Option<&Path>) -
 pub(super) fn collect_redirect_losses(
     text: &str,
     folders: &[PathBuf],
-    at_risk: &mut Vec<(PathBuf, String)>,
+    losses: &mut Losses,
 ) -> bool {
-    collect(overwritten(text), folders, at_risk)
+    collect(overwritten(text), folders, losses)
 }
 
 /// The targets `text` redirects output over. `>>` and `2>>` only add, and
@@ -175,23 +176,34 @@ fn overwritten(text: &str) -> Vec<String> {
     targets
 }
 
-/// Add the existing files `segment` would delete or overwrite to `at_risk`.
+/// Add the existing files `segment` would delete or overwrite to `losses`.
 /// `true` when which files those are cannot be told.
 pub(super) fn collect_losses(
     name: &str,
     segment: &CommandSegmentV1,
     folders: &[PathBuf],
-    at_risk: &mut Vec<(PathBuf, String)>,
+    losses: &mut Losses,
 ) -> bool {
     let arguments: Vec<&str> = segment.arguments.iter().map(String::as_str).collect();
     let lost = match super::outputs::lost(name, &arguments, folders) {
         Some(lost) => lost,
         None => return true,
     };
-    collect(lost, folders, at_risk)
+    if let Some(source) = super::losses::renamed(name, &arguments) {
+        // The other name is still a loss when something is there already.
+        let changes_more = losses.changes_more;
+        losses.moves(folders, source);
+        let target = lost.into_iter().skip(1).collect();
+        let held = collect(target, folders, losses);
+        losses.changes_more = changes_more;
+        return held;
+    }
+    // An archive names its files only inside it.
+    losses.changes_more |= matches!(name, "bsdtar" | "cpio" | "tar" | "unzip");
+    collect(lost, folders, losses)
 }
 
-fn collect(lost: Vec<String>, folders: &[PathBuf], at_risk: &mut Vec<(PathBuf, String)>) -> bool {
+fn collect(lost: Vec<String>, folders: &[PathBuf], losses: &mut Losses) -> bool {
     for operand in lost {
         let operand = unescaped(unquoted(&operand));
         let operand = operand.as_str();
@@ -206,9 +218,10 @@ fn collect(lost: Vec<String>, folders: &[PathBuf], at_risk: &mut Vec<(PathBuf, S
         if operand.contains(['*', '?', '[', '{', '$', '`']) {
             return true;
         }
+        losses.changes_more = true;
         for folder in folders {
             if folder.join(operand).symlink_metadata().is_ok() {
-                at_risk.push((folder.clone(), operand.to_owned()));
+                losses.files.push((folder.clone(), operand.to_owned()));
             }
         }
     }
@@ -233,11 +246,8 @@ pub(super) fn unquoted(word: &str) -> &str {
 /// private temporary folder outside the workspace holds none. One ignore
 /// query is made at most: more than one file, or a query that fails, keeps
 /// the review.
-pub(super) fn loses_work(
-    mut at_risk: Vec<(PathBuf, String)>,
-    call: &Call<'_>,
-    workspace: &Path,
-) -> bool {
+pub(super) fn loses_work(losses: Losses, call: &Call<'_>, workspace: &Path) -> bool {
+    let mut at_risk = losses.at_risk(workspace);
     at_risk.retain(|(folder, operand)| !private_scratch(&folder.join(operand), call, workspace));
     at_risk.sort();
     at_risk.dedup();
