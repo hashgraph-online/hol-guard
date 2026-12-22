@@ -29,6 +29,7 @@ impl Boundary {
         directory: Option<bool>,
         identity: Option<(u64, u64)>,
         device: bool,
+        verified: bool,
     ) -> Result<()> {
         if !path.is_absolute() {
             return Err("Linux access plans require absolute paths.");
@@ -52,13 +53,7 @@ impl Boundary {
             minor: libc::minor(m.rdev()),
         };
         let access = super::admission::rights(
-            path,
-            access,
-            directory,
-            identity,
-            device,
-            &evidence,
-            plan.linked_files.contains(path),
+            path, access, directory, identity, device, &evidence, verified,
         )?;
         let flags = BitFlags::<AccessFs>::from_bits(access)
             .map_err(|_| "Could not install the Linux access boundary.")?;
@@ -96,7 +91,7 @@ pub(super) fn enforce(plan: &Plan) -> Result<()> {
         ruleset: Some(ruleset),
     };
     for path in &plan.read_roots {
-        boundary.grant(path, READ_FILE | READ_DIR, Some(true), None, false)?;
+        boundary.grant(path, READ_FILE | READ_DIR, Some(true), None, false, false)?;
     }
     for path in &plan.read_files {
         let identity = plan
@@ -104,10 +99,19 @@ pub(super) fn enforce(plan: &Plan) -> Result<()> {
             .get(path)
             .copied()
             .ok_or("Linux read target changed after discovery.")?;
-        boundary.grant(path, READ_FILE, Some(false), Some(identity), false)?;
+        // Only a file the launch hashed against its package record may have other names.
+        let verified = plan.linked_files.contains(path);
+        boundary.grant(
+            path,
+            READ_FILE,
+            Some(false),
+            Some(identity),
+            false,
+            verified,
+        )?;
     }
     for path in &plan.list_roots {
-        boundary.grant(path, READ_DIR, Some(true), None, false)?;
+        boundary.grant(path, READ_DIR, Some(true), None, false, false)?;
     }
     for path in &plan.write_roots {
         boundary.grant(
@@ -116,10 +120,11 @@ pub(super) fn enforce(plan: &Plan) -> Result<()> {
             Some(true),
             None,
             false,
+            false,
         )?;
     }
     for path in &plan.executables {
-        boundary.grant(path, EXECUTE | READ_FILE, Some(false), None, false)?;
+        boundary.grant(path, EXECUTE | READ_FILE, Some(false), None, false, false)?;
     }
     for path in &plan.device_files {
         boundary.grant(
@@ -133,6 +138,7 @@ pub(super) fn enforce(plan: &Plan) -> Result<()> {
             Some(false),
             None,
             true,
+            false,
         )?;
     }
     if is_run_shared_memory(Path::new(SHARED_MEMORY), plan.shared_memory) {
@@ -141,6 +147,7 @@ pub(super) fn enforce(plan: &Plan) -> Result<()> {
             WRITE_DIRECTORY | READ_FILE | READ_DIR,
             Some(true),
             None,
+            false,
             false,
         )?;
     }
