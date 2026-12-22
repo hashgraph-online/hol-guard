@@ -8754,6 +8754,10 @@
    {
     "sha256": "19b2cd006f250f8e9ebc8c54136318ff1f3cadaf1ed1fa7a53b963929620d2e5",
     "reason": "Pair an unnamed subtask's reply with its assignment by the position the host recorded, and require that assignment to name the file."
+   },
+   {
+    "sha256": "eef8dbbc49d18dcb20598fbafd063f8afa0358027c3ffeead8f8f8b917ebc9c8",
+    "reason": "Pin by name the functions the judge takes from fixture modules, and leave out the rest, so setting up an unrelated case does not change the pin."
    }
   ]
  }

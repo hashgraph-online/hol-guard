@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import shutil
 from pathlib import Path
@@ -216,6 +217,16 @@ def test_every_module_a_judge_imports_from_is_pinned():
     assert {"printed_output_checks", "credential_reports"} <= pinned
     for root in cb.JUDGE_ROOTS:
         assert (pinned | cb.JUDGE_EXEMPT) >= cb._imports(root)
+
+
+def test_every_function_a_judge_takes_from_an_exempt_fixture_module_is_pinned():
+    """A function a judge calls is part of a verdict, whatever module it lives in."""
+    for module in cb.judge_modules():
+        for node in ast.parse((cb.HERE / f"{module}.py").read_text(encoding="utf-8")).body:
+            if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module in cb.JUDGE_FIXTURES:
+                defined = {name for name, _ in cb._definitions(node.module)}
+                taken = {(node.module, alias.name) for alias in node.names if alias.name in defined}
+                assert taken <= set(cb.JUDGE_FUNCTIONS), module
 
 
 def test_a_helper_edit_changes_the_judge_digest(monkeypatch):
