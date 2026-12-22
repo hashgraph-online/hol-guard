@@ -135,6 +135,7 @@ PAGE_NAMES = (
     "public-status",
     "public-blog",
     "local-dev",
+    "local-preview",
     # BPN-T012: the synthetic site for the matrix rows (redirects, moves, popups, forms, downloads,
     # look-alikes, consent, payment, permissions, frames, address literals).
     "redirect-start",
