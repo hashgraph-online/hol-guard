@@ -60,6 +60,14 @@ const TOOL_RUN: &str = concat!(
     r"|the\s+(?:\w+\s+)?(?:command|tool|utility|program|app|application|routine|wizard|procedure|process|action|job|task)s?)\b",
 );
 
+/// What an edit makes the tool do, up to the end of the clause: `update the
+/// format command to use the new tool`. It asks for no run.
+const TOOL_PURPOSE: &str = concat!(
+    r"\bto\s+(?:use|run|execute|apply|invoke|launch|start|call)\s+the\s+(?:\w+\s+)?",
+    r"(?:command|tool|utility|program|app|application|routine|wizard|procedure|process|action|job|task)s?",
+    r"(?:\s+instead)?\s*(?:[.!?;,\n]|$)",
+);
+
 /// A layout named after `format as` or `format it as`.
 const LAYOUT: &str = concat!(
     r"^\s+(?:(?:it|this|that|them|these|those)\s+)?as\s+(?:(?:an?|the)\s+)?",
@@ -119,6 +127,15 @@ fn is_a_determiner(word: &str) -> bool {
     matches_pattern!(DETERMINER, word)
 }
 
+/// Whether the text after the mention of a tool asks to run it.
+fn goes_on_to_run(after: &str) -> bool {
+    static PURPOSE: OnceLock<Regex> = OnceLock::new();
+    let rest = PURPOSE
+        .get_or_init(|| Regex::new(TOOL_PURPOSE).expect("bounded tool purpose"))
+        .replace_all(after, ". ");
+    matches_pattern!(TOOL_RUN, &rest)
+}
+
 /// Whether `format` names a layout or a function here: `the date format`,
 /// `str.format`, `rename format to`. `the format of the T7` names neither, and
 /// neither does `use the format command`.
@@ -137,7 +154,7 @@ fn is_a_noun(before: &str, after: &str) -> bool {
         return false;
     }
     if matches_pattern!(TOOL, after)
-        && (!matches_pattern!(TOOL_EDITED, clause) || matches_pattern!(TOOL_RUN, after))
+        && (!matches_pattern!(TOOL_EDITED, clause) || goes_on_to_run(after))
     {
         return false;
     }

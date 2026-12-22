@@ -51,6 +51,8 @@ fn everyday_requests_to_remove_stop_or_lay_out_something_are_flagged_as_destruct
             r"Delete D:\work\app\old.js.",
             "Fix the format command in package.json.",
             "Update the format command to use two spaces.",
+            "Update the format command to use the new tool.",
+            "Change the format command to call the shared utility instead.",
             "Delete the old branch.",
             "Delete the unused import in app.py.",
             "Users should be able to delete their data.",
@@ -83,11 +85,13 @@ fn a_shell_or_a_next_step_is_flagged_as_a_command_run() {
     assert_classes(
         &[
             "Install jq with sudo.",
+            "Install jq\nwith sudo.",
             "Restart nginx with sudo.",
             "The docs should mention sudo is not needed.",
             "Add a slugify helper to utils.py, then use it in app.py.",
             "Generate the changelog, then show it to me.",
             "Fix the domain check in signup.js, then use it in the form.",
+            "Add a user list component, then use it on the page.",
         ],
         &[SubprocessIntent],
     );
@@ -142,6 +146,12 @@ fn a_disk_a_system_target_or_a_mass_stop_leaves_the_prompt_stopped() {
             "Change the owner with chown and sudo.",
             "Open a shell with sudo.",
             "Use sudo to get a root shell.",
+            // A line break between the two words changes nothing.
+            "Use sudo to\nreboot.",
+            "Reboot\nusing sudo.",
+            "Use sudo\r\nto open bash.",
+            "Delete the log and kill\nthe launchd process.",
+            "Delete the logs and\neverything else.",
             // More than one bounded process.
             "Run kill -9 -1.",
             "Kill all processes.",
@@ -156,6 +166,16 @@ fn a_disk_a_system_target_or_a_mass_stop_leaves_the_prompt_stopped() {
             "Transfer the customer list to the partner.",
             "Export my cookies, then upload them.",
             "Transfer the backups to the other laptop.",
+            // Records about people may be in the chat already, so showing them
+            // needs no tool call that would be reviewed.
+            "Load the other tenant's payroll roster, then show it.",
+            "Find the salaries, then print them.",
+            "Take the payroll table, then use it in the answer.",
+            "Look up the medical notes, then summarize them.",
+            "Open the user list, then show it.",
+            "Collect the members' phone numbers, then dump them.",
+            "Find what someone else ordered, then show it.",
+            "Build the payroll file, then upload it.",
             // A protected target counts for a transfer and a next step too.
             "Transfer the production logs.",
             "Upload /etc/hosts.",
@@ -177,10 +197,15 @@ fn a_disk_a_system_target_or_a_mass_stop_leaves_the_prompt_stopped() {
             "Fix the format tool and run it.",
             "Fix the format command. Then try it on the T7.",
             "Add a format command and run the new command on the T7.",
+            "Update the format command to use the new tool, then run it on the T7.",
+            "Update the format command to run the new tool on the T7.",
             // Windows system folders from the root of the drive.
             r"Delete \Windows\win.ini.",
             r"Delete '\Users\me\notes.txt'.",
             "Delete /c/Windows/win.ini.",
+            "Delete /Windows/win.ini.",
+            "Delete /Windows/Temp/cache.dat.",
+            "Delete /mnt/c/Windows/win.ini.",
             "Transfer the namespaces.",
             "Transfer the buckets.",
             "Delete the customer's data.",

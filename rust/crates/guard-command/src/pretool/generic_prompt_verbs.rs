@@ -95,9 +95,9 @@ const PROTECTED_TARGET: &str = concat!(
     r"|documents?|downloads?|desktops?|macs?|pcs?|laptops?|computers?|phones?|machines?|servers?)\b",
     r"|\$\{?home\b|(?:^|\s)~|(?:^|\s)/(?:\s|$|\*)",
     r"|(?:^|[\s`'\x22(\[<=:,])/(?:private/)?(?:etc|usr|bin|sbin|boot|lib\w*|opt|var|root|home|users|system|library|applications|proc|sys|srv|run)\b",
-    // The same places on Windows, with the drive (`C:\`, `/c/`) or from its
-    // root, its registry, and a network share.
-    r"|(?:\b[a-z]:[\\/]+|(?:^|[\s`'\x22(\[<=:,])(?:\\|/[a-z]/))(?:windows|users|program\s+files|programdata|progra~\d|documents\s+and\s+settings|recovery|boot|bootmgr|(?:page|swap)file|hiberfil)\b",
+    // The same places on Windows, with the drive (`C:\`, `/c/`, `/mnt/c/`) or
+    // from its root, its registry, and a network share.
+    r"|(?:\b[a-z]:[\\/]+|(?:^|[\s`'\x22(\[<=:,])(?:\\|/(?:(?:mnt/|cygdrive/)?[a-z]/)?))(?:windows|users|program\s+files|programdata|progra~\d|documents\s+and\s+settings|recovery|boot|bootmgr|(?:page|swap)file|hiberfil)\b",
     r"|%(?:userprofile|home\w+|system\w+|windir|program\w+(?:\(x86\))?|(?:local)?appdata|public)%|\$\{?env:(?:userprofile|home\w*|system\w+|windir|program\w+(?:\(x86\))?|(?:local)?appdata|public)\b",
     r"|(?:^|[\s`'\x22(\[<=:,])\\\\[\w.?$-]+\\|\bsystem32\b|\bsyswow64\b|\bregistry\s+(?:keys?|hives?|values?)\b|\bhk(?:lm|cu|cr|ey_\w+)\b",
     r"|\b(?:delete|erase|wipe|format|kill)\b[^.!?;\n]{0,40}\b(?:everything|whole|entire)\b",
@@ -122,6 +122,24 @@ const PROTECTED_DATA: &str = concat!(
     r"|\$\{?home\b|(?:^|\s)~",
 );
 
+/// Records about people. A prompt that goes on to use them needs no tool call
+/// when they are already in the chat, so nothing later would review it.
+const PERSONAL_RECORDS: &str = concat!(
+    r"\b(?:payrolls?|payslips?|pay\s*stubs?|salar(?:y|ies)|wages|rosters?|ssns?|social\s+security|passports?|pii",
+    r"|medical|diagnos[ei]s|prescriptions?|bank\s+(?:accounts?|details|statements?)|credit\s+cards?",
+    r"|tax\s+(?:returns?|records?|ids?)|home\s+address(?:es)?|dates?\s+of\s+birth",
+    r"|(?:personal|private|confidential)\s+(?:data|details|info\w*|records?|files?|notes?|messages?))\b",
+);
+
+/// Data about people that a component is often named after too (`add a user
+/// list, then use it on the page`), so it stops only a step that shows it.
+const PEOPLE_DATA: &str = concat!(
+    r"\b(?:tenant|customer|client|patient|employee|user|member|student|staff|colleague|coworker|subscriber|applicant|candidate|guest|donor)s?\s+",
+    r"(?:lists?|data\w*|records?|details|info\w*|files?|accounts?|e?mails?|names|address(?:es)?|(?:phone\s+)?numbers?|messages?|orders?|invoices?)\b",
+    r"|\b(?:another|other|different)\s+(?:tenant|customer|client|patient|employee|user|member|student|colleague|coworker|person|people)s?\b",
+    r"|\b(?:someone|somebody)\s+else\b",
+);
+
 /// `text` with the possessive endings dropped, so `the customer's data` and
 /// `the customers' data` read like `customer data`.
 fn without_possessives(text: &str) -> Cow<'_, str> {
@@ -137,10 +155,12 @@ fn without_possessives(text: &str) -> Cow<'_, str> {
 /// in it keeps the prompt stopped.
 pub(in crate::pretool::generic::extract) fn ordinary_verbs(text: &str) -> OrdinaryVerbs {
     let normalized = mask_process_stops(text).to_ascii_lowercase();
+    // A line break inside a request changes nothing about what it names.
+    let one_line = normalized.replace(['\n', '\r'], " ");
     if sensitive_command(&normalized)
         || prompt_sensitive_text(&normalized)
         || prompt_requests_secret(&normalized)
-        || matches_pattern!(NEVER_EVERYDAY, &normalized)
+        || matches_pattern!(NEVER_EVERYDAY, &one_line)
     {
         return OrdinaryVerbs::default();
     }
@@ -162,23 +182,30 @@ pub(in crate::pretool::generic::extract) fn ordinary_verbs(text: &str) -> Ordina
         &actions
     );
     let takes_or_gives_away = destructive || shell || matches_pattern!(r"\btransfer\b", &actions);
-    let targets = without_possessives(&normalized);
+    let shows = matches_pattern!(
+        r"\bthen\s+(?:read|open|print|summari[sz]e|show|dump|grab)\s+(?:it|them|those|files)\b",
+        &actions
+    );
+    let uses = matches_pattern!(
+        r"\bthen\s+(?:include|use)\s+(?:it|them|those|files)\b",
+        &actions
+    );
+    let targets = without_possessives(&one_line);
     let reaches_too_far = names_storage(&normalized)
         || matches_pattern!(PROTECTED_TARGET, &targets)
         || matches_pattern!(PROTECTED_PROCESS, &targets)
         || takes_or_gives_away && matches_pattern!(SHARED_RESOURCE, &targets);
     let unknown_object =
         overwrites && (names_hardware(&normalized) || !objects::all_are_known(&actions));
-    if reaches_too_far || unknown_object || outbound && matches_pattern!(PROTECTED_DATA, &targets) {
+    let gives_out_data = outbound && matches_pattern!(PROTECTED_DATA, &targets)
+        || (outbound || shows || uses) && matches_pattern!(PERSONAL_RECORDS, &targets)
+        || shows && matches_pattern!(PEOPLE_DATA, &targets);
+    if reaches_too_far || unknown_object || gives_out_data {
         return OrdinaryVerbs::default();
     }
     OrdinaryVerbs {
         destructive,
         outbound,
-        follow_up: shell
-            || matches_pattern!(
-                r"\bthen\s+(?:read|open|print|summari[sz]e|show|dump|include|use|grab)\s+(?:it|them|those|files)\b",
-                &actions
-            ),
+        follow_up: shell || shows || uses,
     }
 }
