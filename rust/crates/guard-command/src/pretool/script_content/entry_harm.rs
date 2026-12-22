@@ -1,0 +1,238 @@
+//! Whether inline code, or code fed on standard input, may run in contained
+//! entry. Readable Python with no reach past the sandbox, no write, delete or
+//! child process may. Anything these screens give no answer for does not.
+
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use super::{
+    assess_programs, host_reach, launch, sent_model, structure, Fed, Findings, Language, Program,
+    Stdin,
+};
+use crate::pretool::PathContext;
+use crate::CanonicalCommandV1;
+
+/// A file written over, a file or directory removed or moved, or a program
+/// started. The reach screen leaves these to the sandbox.
+static PYTHON_CHANGES: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"\bwrite_(text|bytes)\b|\.(unlink|rmdir|touch|chmod|symlink_to|hardlink_to)\s*\(",
+        r"|\b(os|shutil)\s*\.\s*(remove|unlink|rmdir|removedirs|rename|renames|replace|truncate|",
+        r"rmtree|move|copy\w*|chmod|chown|symlink|link|system|popen|kill\w*|fork\w*|exec\w*|",
+        r"spawn\w*|posix_spawn\w*)\b|\bfrom\s+(os|shutil)\s+import\b|\bimport\s+(os|shutil)\s+as\b",
+        r"|\b(subprocess|multiprocessing|pty|getattr|importlib|__import__|__builtins__|",
+        r"__getattribute__|globals)\b",
+        // One argument is a path's move; text replacement takes two.
+        r"|\.(replace|rename)\s*\(\s*[^,()=]*(\([^()]*\))?[^,()=]*\)",
+        // `open` under another name, text run as code, and archives.
+        r"|[=(,:\[]\s*((io|builtins)\.)?open\s*($|[,)\]\n;])",
+        r"|(^|[^.\w])(exec|eval|compile)\b",
+        r"|\.extract(all)?\s*\(|\b(unpack|make)_archive\b",
+        r#"|\bZipFile\s*\([^)]*,\s*(mode\s*=\s*)?["'][wax]"#,
+    ))
+    .expect("static pattern")
+});
+static OPEN_CALL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?P<method>(?:\b(?P<receiver>\w+)|\))\s*\.\s*)?\bopen\s*\(")
+        .expect("static pattern")
+});
+/// Node has no reach screen, so any way out of plain computing is unanswered.
+static NODE_BEYOND_COMPUTING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\b(require|import|process|eval|Function|fetch|globalThis|WebSocket|Deno|Bun)\b|[.\x22\x27]\s*constructor\b")
+        .expect("static pattern")
+});
+/// Interpreters whose code no screen reads.
+const UNREAD_INTERPRETERS: [&str; 5] = ["ruby", "perl", "php", "lua", "osascript"];
+
+#[path = "entry_stdin.rs"]
+mod entry_stdin;
+pub(in crate::pretool) use entry_stdin::{is_interpreter, runs_standard_input};
+
+const SHELLS: [&str; 9] = [
+    "ash", "bash", "csh", "dash", "fish", "ksh", "sh", "tcsh", "zsh",
+];
+
+pub(in crate::pretool) fn keeps_unsafe_inline_code(
+    model: &CanonicalCommandV1,
+    command_text: Option<&str>,
+    context: PathContext<'_>,
+) -> bool {
+    let holds = |model: &CanonicalCommandV1| {
+        unreadable(model, context)
+            || assess_programs(model, context, false)
+                .iter()
+                .any(|found| program_holds(found, context))
+    };
+    holds(model) || sent_model(model, command_text).is_some_and(|sent| holds(&sent))
+}
+
+/// Whether an interpreter is given code in the command or on its standard
+/// input. A script file it names is judged where every script file is.
+fn takes_code(segment: &crate::CommandSegmentV1) -> bool {
+    match launch::launched_program(segment) {
+        Some((_, Program::Script(_), _)) => return false,
+        Some(_) => return true,
+        None => {}
+    }
+    let name = segment
+        .executable
+        .as_deref()
+        .map(crate::executable_basename);
+    let name = name.unwrap_or_default().to_ascii_lowercase();
+    let words: Vec<&str> = segment.arguments.iter().map(String::as_str).collect();
+    is_interpreter(&name)
+        && (runs_standard_input(&name, &words) || words.iter().any(|word| runs_text(&name, word)))
+}
+
+fn unreadable(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
+    let Some((text, segments)) = structure(model, context) else {
+        // Without a checked home and folder no program is read, so code given
+        // to an interpreter or a shell keeps its review.
+        return model.confidence == "exact" && model.segments.iter().any(takes_code);
+    };
+    let stdin = Stdin::new(&text);
+    segments.iter().enumerate().any(|(index, segment)| {
+        let Some(executable) = segment.executable.as_deref() else {
+            return false;
+        };
+        let name = crate::executable_basename(executable).to_ascii_lowercase();
+        let arguments = &segment.arguments;
+        let inline_flag = arguments.iter().any(|word| runs_text(&name, word));
+        let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+        let fed = runs_standard_input(&name, &words);
+        if is_interpreter(&name)
+            && UNREAD_INTERPRETERS
+                .iter()
+                .any(|interpreter| name.starts_with(interpreter))
+        {
+            return inline_flag || fed;
+        }
+        // A shell fed by a pipe or a redirection runs text nothing reads.
+        if SHELLS.contains(&name.as_str()) {
+            return fed;
+        }
+        !entry_stdin::prints_and_ends(&name, &words)
+            && matches!(
+                launch::launched_program(segment),
+                Some((_, Program::Stdin, _))
+            )
+            && !matches!(
+                stdin.source(&segments, index),
+                Some(Fed::Text(_) | Fed::File(_))
+            )
+    })
+}
+
+/// Whether an interpreter flag runs text or edits files in place. In `perl`
+/// and `ruby` it may sit in a cluster such as `-lane` or `-pi`.
+fn runs_text(interpreter: &str, word: &str) -> bool {
+    let Some(flags) = word.strip_prefix('-') else {
+        return false;
+    };
+    if flags.starts_with(['e', 'E', 'c', 'r']) {
+        return true;
+    }
+    if interpreter.starts_with("php") {
+        return flags.starts_with(['B', 'R']);
+    }
+    if !(interpreter.starts_with("perl") || interpreter.starts_with("ruby")) {
+        return false;
+    }
+    flags
+        .chars()
+        // What follows a letter that takes a value is that value.
+        .take_while(|letter| !"-CDFIMdm".contains(*letter))
+        .any(|letter| matches!(letter, 'e' | 'E' | 'i'))
+}
+
+/// Whether an `open` call may write: its mode is not a literal that only
+/// reads, or its arguments cannot be split.
+fn opens_to_write(program: &str) -> bool {
+    OPEN_CALL.captures_iter(program).any(|found| {
+        let Some(whole) = found.get(0) else {
+            return true;
+        };
+        // A path's own `open` takes the mode first.
+        let module = found.name("receiver").is_some_and(|name| {
+            ["io", "gzip", "bz2", "lzma", "codecs", "os", "tarfile"].contains(&name.as_str())
+        });
+        let position = usize::from(found.name("method").is_none() || module);
+        let Some(arguments) = call_arguments(&program[whole.end()..]) else {
+            return true;
+        };
+        arguments.iter().enumerate().any(|(index, argument)| {
+            if argument.starts_with('*') {
+                return true;
+            }
+            match argument.split_once('=') {
+                Some((key, value)) if key.trim() == "mode" => !reads_only(value.trim()),
+                Some((key, _)) if key.trim().chars().all(|c| c.is_alphanumeric() || c == '_') => {
+                    key.trim() == "opener"
+                }
+                _ => index == position && !reads_only(argument),
+            }
+        })
+    })
+}
+
+fn reads_only(mode: &str) -> bool {
+    let inner = mode.trim_matches(['"', '\'']);
+    inner.len() + 2 == mode.len() && !inner.is_empty() && inner.chars().all(|c| "rbt".contains(c))
+}
+
+/// The arguments of a call, given the text after its `(`.
+fn call_arguments(text: &str) -> Option<Vec<&str>> {
+    let (mut depth, mut start, mut quote, mut escaped) = (0usize, 0, None, false);
+    let mut arguments = Vec::new();
+    for (at, c) in text.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if let Some(open) = quote {
+            escaped = c == '\\';
+            if c == open {
+                quote = None;
+            }
+        } else {
+            match c {
+                '\'' | '"' => quote = Some(c),
+                '(' | '[' | '{' => depth += 1,
+                ')' if depth == 0 => {
+                    arguments.push(text[start..at].trim());
+                    arguments.retain(|argument| !argument.is_empty());
+                    return Some(arguments);
+                }
+                ')' | ']' | '}' => depth = depth.checked_sub(1)?,
+                ',' if depth == 0 => {
+                    arguments.push(text[start..at].trim());
+                    start = at + 1;
+                }
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+fn program_holds(found: &Findings, context: PathContext<'_>) -> bool {
+    if found.names_network || found.credential_store || !found.complete {
+        return true;
+    }
+    let Some(program) = found.sources.first() else {
+        return true;
+    };
+    match found.language {
+        Some(Language::Python) => {
+            let workspace = super::super::workspace_contained::sandbox_directory(context);
+            let graph = host_reach::Graph::of(&found.sources).within(workspace.as_deref());
+            host_reach::python_reaches_host(program, &graph)
+                || PYTHON_CHANGES.is_match(program)
+                || opens_to_write(program)
+                || found.sources[1..].iter().any(|source| {
+                    host_reach::python_reaches_host_beyond_library_text(source, &graph)
+                })
+        }
+        Some(Language::Node) => NODE_BEYOND_COMPUTING.is_match(program),
+        None => true,
+    }
+}

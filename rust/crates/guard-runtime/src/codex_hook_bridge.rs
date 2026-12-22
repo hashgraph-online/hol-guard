@@ -20,17 +20,21 @@
 //! for it: without a daemon answer the hook fails closed.
 
 use std::borrow::Cow;
-use std::io::{self, Read, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::claude_hook_bridge_render::py_strip;
 use crate::codex_hook_identity::current_process_identity;
 use crate::codex_hook_response::{
-    codex_hook_response, fail_closed, runtime_hook_event_name, unavailable, PRE_TOOL_USE,
+    codex_hook_response, fail_closed, runtime_hook_event_name, PRE_TOOL_USE,
 };
 use crate::hook_env_stamp::{current_environment, dumps, set_member, stamp_hook_input_text, Stamp};
 use crate::pyjson::{self, in_surrogate_plane, PyVal};
+
+pub(crate) use handoff::approval_deadline;
+use handoff::approval_wait;
+use supervisor::write_stdout;
 
 pub(crate) const BRIDGE_COMMAND: &str = "codex-hook-bridge";
 pub(crate) const BRIDGE_FEATURE: &str = "codex-hook-bridge-v1";
@@ -42,14 +46,6 @@ const HOOK_TIMEOUT_GRACE_SECONDS: i64 = 2;
 pub(crate) const RPC_TIMEOUT: Duration = Duration::from_millis(8_500);
 const PROMPT_RPC_TIMEOUT: Duration = Duration::from_secs(10);
 pub(crate) const MAX_APPROVAL_WAIT_SECONDS: i64 = 600;
-/// How long before the hook's own deadline the browser wait gives up.
-///
-/// Codex lets a `PreToolUse` hook that outlives its timeout through, so the
-/// deny must reach Codex before that timer fires. Codex starts the timer when
-/// it launches the hook, before this process has read its input, and on a
-/// loaded host that launch gap plus a late wake-up has exceeded the two-second
-/// grace: the call ran after Guard had already refused it.
-const APPROVAL_WAIT_MARGIN: Duration = Duration::from_secs(20);
 pub(crate) const BROWSER_WAIT_PROCESS_KEY: &str = "guard_codex_browser_wait_process";
 pub(crate) const BROWSER_WAIT_TIMEOUT_KEY: &str = "guard_codex_browser_wait_timeout_seconds";
 const STATE_FILE: &str = "daemon-state.json";
@@ -357,14 +353,14 @@ pub(crate) fn route_hook(
     raw_data: &str,
     input_ready: Instant,
 ) -> (Route, Option<Prepared>) {
-    let prepared = match prepare(raw_data, &config.hook_timeouts) {
+    let mut prepared = match prepare(raw_data, &config.hook_timeouts) {
         Ok(prepared) => prepared,
         Err(Unprepared::Refused(event_name)) => {
             return (Route::Respond(fail_closed(&event_name)), None)
         }
     };
-    client::record_ingress(&config.state_path, raw_data, &prepared);
     if !client::query_is_sendable(&config.query) {
+        client::record_ingress(&config.state_path, raw_data, &prepared);
         let route = Route::Respond(fail_closed(&prepared.event_name));
         return (route, Some(prepared));
     }
@@ -374,6 +370,9 @@ pub(crate) fn route_hook(
     } else {
         RPC_TIMEOUT
     };
+    contain::mark_unreachable_entry(config, &mut prepared, deadline);
+    // After the mark, so the recorded fingerprint is of what the daemon gets.
+    client::record_ingress(&config.state_path, raw_data, &prepared);
     let route = match restart::daemon_route(config, &prepared, deadline, cap) {
         // Written first, as Python writes it before rendering the answer.
         Some(Route::Observed(envelope, route)) => {
@@ -389,56 +388,33 @@ pub(crate) fn route_hook(
         Some(route) => route,
         // No verdict at all: only a command that repairs the daemon runs, and
         // everything else is refused with the typed recovery state.
-        None => recovery::bootstrap_route(&prepared)
-            .unwrap_or_else(|| Route::Respond(unavailable(&prepared.event_name))),
+        None => recovery::bootstrap_route(config, &prepared)
+            .unwrap_or_else(|| Route::Respond(supervisor::no_verdict(config, &prepared))),
     };
     (route, Some(prepared))
 }
 
-/// When the browser wait stops: `APPROVAL_WAIT_MARGIN` before the hook's
-/// deadline, or halfway to it when the whole budget is shorter than that.
-pub(crate) fn approval_deadline(input_ready: Instant, timeout: Duration) -> Instant {
-    input_ready + approval_wait(timeout)
-}
-
-/// How long the browser wait lasts inside a hook budget of `timeout`. The
-/// installed Codex hook budget adds `APPROVAL_WAIT_MARGIN` on top of the
-/// configured wait, so the person still gets the whole configured time.
-fn approval_wait(timeout: Duration) -> Duration {
-    timeout
-        .saturating_sub(APPROVAL_WAIT_MARGIN)
-        .max(timeout / 2)
-}
-
-fn write_stdout(text: &str) {
-    let mut stdout = io::stdout().lock();
-    let _ = stdout
-        .write_all(text.as_bytes())
-        .and_then(|()| stdout.flush());
-}
-
 /// `guard-runtime codex-hook-bridge [lane flags] [legacy argv...] <config>`:
-/// the exit code Codex sees (see `desktop` for the lane flags).
+/// the exit code Codex sees (see `desktop` for the lane flags). The hook runs
+/// under `supervisor`, which starts this same command again for the bridge.
 pub(crate) fn run(argv: &[String]) -> i32 {
+    supervisor::entry(argv)
+}
+
+fn run_bridge(argv: &[String], input: io::Result<Vec<u8>>) -> i32 {
     let (mut lane, python_argv) = desktop::split_lane(argv);
-    let mut raw = Vec::new();
-    let read = io::stdin()
-        .lock()
-        .take(MAX_HOOK_INPUT_BYTES as u64 + 1)
-        .read_to_end(&mut raw);
-    let Some(config_argument) = python_argv.last() else {
-        write_stdout(&fail_closed(PRE_TOOL_USE));
-        return 0;
-    };
     // A config Python would refuse, or one this bridge does not read, leaves
     // no daemon to ask: the hook fails closed.
-    let Some(config) = parse_config(config_argument) else {
+    let parsed = python_argv
+        .last()
+        .and_then(|text| Some((text, parse_config(text)?)));
+    let Some((config_argument, config)) = parsed else {
         write_stdout(&fail_closed(PRE_TOOL_USE));
         return 0;
     };
     // A hook that cannot be read, or is too large, is refused as the client
     // refuses it.
-    let raw_data = read.ok().and_then(|_| bounded_hook_input(&raw));
+    let raw_data = input.ok().and_then(|raw| bounded_hook_input(&raw));
     let Some(raw_data) = raw_data else {
         write_stdout(&fail_closed(PRE_TOOL_USE));
         return 0;
@@ -501,6 +477,8 @@ mod observation;
 pub(crate) mod recovery;
 #[path = "codex_hook_bridge_restart.rs"]
 mod restart;
+#[path = "codex_hook_bridge_supervisor.rs"]
+mod supervisor;
 #[path = "codex_hook_bridge_trust.rs"]
 pub(crate) mod trust;
 

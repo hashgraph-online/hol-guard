@@ -75,7 +75,15 @@ fn bash_final_host_context_marks_only_an_inert_node_options_value() {
     assert!(inert.node_options_inert);
     assert!(!preload.node_options_inert);
     assert!(!stamp(None).node_options_inert);
-    assert!(!serde_json::to_string(&inert).unwrap().contains("8192"));
+    // A digest is hex and can spell the number by chance, so it is left out.
+    // The flag's name cannot be spelled in hex.
+    let mut undigested = inert.clone();
+    undigested.environment_digest.clear();
+    let undigested = serde_json::to_string(&undigested).unwrap();
+    assert!(!undigested.contains("8192"));
+    assert!(!serde_json::to_string(&inert)
+        .unwrap()
+        .contains("max-old-space-size"));
     // Both carry the same names, so only the verdict separates their digests.
     assert_ne!(inert.environment_digest, preload.environment_digest);
 }
