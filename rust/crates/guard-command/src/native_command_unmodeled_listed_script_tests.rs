@@ -127,6 +127,8 @@ fn a_directory_the_text_does_not_settle_leaves_startup_unproven() {
         "cd ./app || cd ..; for n in 1 2; do python3 app/tool.py $n; done > out.txt",
         "cd ./app || cd ../app; for n in 1 2; do python3 tool.py $n; done > out.txt",
         "cd app && A=1 || cd ..; python3 app/tool.py",
+        "cd '~/app'; for n in 1 2; do python3 tool.py $n; done > out.txt",
+        "cd \\~/app; for n in 1 2; do python3 tool.py $n; done > out.txt",
         "mkdir -p out && cd out && python3 ../app/tool.py",
         "cd $D && for n in 1 2; do python3 -c 'print(1)' $n; done",
     ] {
@@ -145,6 +147,27 @@ fn a_directory_the_text_does_not_settle_leaves_startup_unproven() {
     ] {
         assert_eq!(project.read(text), None, "{text}");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_parent_of_a_linked_directory_is_the_one_the_shell_enters() {
+    let project = Project::new("link");
+    std::fs::create_dir_all(project.0.join("far/deep")).unwrap();
+    std::fs::write(project.0.join("far/tool.py"), "print(2)\n").unwrap();
+    std::os::unix::fs::symlink(project.0.join("far/deep"), project.0.join("near")).unwrap();
+    for text in [
+        "cd ./near && cd ..; for n in 1 2; do python3 tool.py $n; done > out.txt",
+        "cd ./near/..; for n in 1 2; do python3 tool.py $n; done > out.txt",
+    ] {
+        let found = project.read(text).unwrap_or_else(|| panic!("{text}"));
+        assert!(found.startup_unproven, "{text}");
+    }
+    let found = project
+        .read("cd ./app && cd ../far; for n in 1 2; do python3 tool.py $n; done > out.txt")
+        .unwrap();
+    assert_eq!(found.programs, ["print(2)\n"]);
+    assert!(!found.startup_unproven);
 }
 
 #[test]

@@ -104147,6 +104147,24 @@
       "expect": "allow_or_review"
     },
     {
+      "id": "neg-loop-python-search-path-is-shown",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for n in 1 2; do PYTHONPATH=. python3 tool.py $n; done"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
       "id": "exported-sdk-root-beside-a-redirect",
       "fix_area": "shell",
       "harnesses": [

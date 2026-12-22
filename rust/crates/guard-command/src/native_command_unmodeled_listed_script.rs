@@ -10,7 +10,7 @@
 use super::inline_sources::shell_word;
 use super::{file_name, loadable, split_unquoted, writes_a_named_file};
 use crate::pretool::PathContext;
-use std::path::PathBuf;
+use std::path::{Component, PathBuf};
 
 /// What a launch that names a script file hands the owner scan.
 pub(super) struct ListedScript {
@@ -247,7 +247,10 @@ pub(super) fn entered_first(
         .replace("||", "")
         .contains(['&', '|']);
     (sequenced && !grouped && !conditional && !detached)
-        .then(|| directory.and_then(|path| path.to_str().map(str::to_owned)))
+        .then(|| {
+            let path = std::fs::canonicalize(directory?).ok()?;
+            path.to_str().map(str::to_owned)
+        })
         .flatten()
         .map(Some)
 }
@@ -267,19 +270,32 @@ fn entered(target: &str, from: Option<PathBuf>, context: PathContext<'_>) -> Opt
         }
         from?.join(&target)
     };
-    let path = std::fs::canonicalize(path).ok()?;
+    // The shell drops `..` from the path it was given, not from the one its
+    // links lead to. Where the two differ the directory is not settled.
+    let mut spelled = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::ParentDir => {
+                spelled.pop();
+            }
+            part => spelled.push(part),
+        }
+    }
+    let settled = std::fs::canonicalize(&path).ok()? == std::fs::canonicalize(&spelled).ok()?;
     // A directory that cannot be searched is found but not entered.
-    (path.is_dir() && std::fs::metadata(path.join(".")).is_ok()).then_some(path)
+    (settled && spelled.is_dir() && std::fs::metadata(spelled.join(".")).is_ok()).then_some(spelled)
 }
 
-/// The path a word spells, when nothing in it but a leading `~/` expands.
+/// The path a word spells, when nothing in it but a leading `~/` expands. A
+/// quoted `~` is a plain character, so `'~/app'` is not under the home folder.
 fn literal_path(word: &str) -> Option<String> {
     let (home, rest) = match word.strip_prefix("~/") {
         Some(rest) => ("~/", rest),
         None => ("", word),
     };
     let (spelled, expanded) = shell_word(rest)?;
-    (!expanded && !spelled.is_empty() && !spelled.starts_with(['-', '+']))
+    let quoted_home = home.is_empty() && spelled.starts_with('~');
+    (!expanded && !quoted_home && !spelled.is_empty() && !spelled.starts_with(['-', '+']))
         .then(|| format!("{home}{spelled}"))
 }
 
