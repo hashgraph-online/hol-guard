@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { GuardCloudUserProfile } from "./guard-types";
 import { HiMiniBeaker } from "react-icons/hi2";
-import { AgentDestinations, NetworkStart, focusNetworkName, focusSetupError } from "./network-start";
+import { AgentDestinations, NetworkStart, focusNetworkName, focusSetupError, pickerRequested, usePickerFocus } from "./network-start";
 import { ClusterHistory } from "./network-history";
 import { networkLabels, sectionCopy } from "./network-choice-labels";
 import { NetworkAgentRecord } from "./network-agent-record";
@@ -87,9 +87,9 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
   const sendEpoch = selectedNetwork?.mls_epoch;
   const canAdd = status?.enrollment_auth === "cloud_dpop_v1" && !!selectedNetwork && !selectedNetwork.mls_epoch_update_required;
-  function openAgentPicker(target: string) {
-    setSection({ route: target, tab: "agents" });
-    if (target !== route) props.onNavigate(target);
+  usePickerFocus(!!selectedNetwork && activeTab === "agents", route);
+  function openAgentPicker() {
+    setSection({ route, tab: "agents" });
     requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-local-agent-title], [data-enrollment-title]")?.focus());
   }
   // Keep the draft mounted through a failed refresh. Only live status supplies
@@ -188,7 +188,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   }
   useEffect(() => {
     if (!props.alphaEligible || !props.enabled) return;
-    setSection(current => current?.route === route && current.tab === "agents" ? current : undefined);
+    setSection(routeNetworkId && pickerRequested() ? { route, tab: "agents" } : undefined);
     setDestination('');
     setRegistering(false);
     setAgentForm(emptyAgentForm);
@@ -443,7 +443,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
           canAdd={canAdd}
           loading={rosterState === 'loading'} unavailable={rosterState === 'failed' || !!status?.recovery_required} />
         <div className="flex flex-wrap items-center gap-3">
-          {canAdd && <ActionButton type="button" onClick={() => openAgentPicker(route)} className="bg-blue-700! hover:bg-blue-800!">Add an agent</ActionButton>}
+          {canAdd && <ActionButton type="button" onClick={openAgentPicker} className="bg-blue-700! hover:bg-blue-800!">Add an agent</ActionButton>}
           {selectedNetwork.can_invite && <InviteShortcut key={selectedNetwork.network_id} />}
         </div>
         {selectedNetwork.mls_epoch_update_required && <p role="status">{keyStatus(selectedNetwork)}</p>}
@@ -455,7 +455,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       <h2 className="mt-2 text-xl font-semibold text-brand-dark">{sectionTitle}</h2>
       <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{sectionDescription}</p>
       {activeTab === "agents" && !routeNetworkId && !statusUnavailable && props.enrollmentAgent === undefined &&
-        <AgentDestinations status={status} open={openAgentPicker} />}
+        <AgentDestinations status={status} open={props.onNavigate} />}
       {contextNetwork && <NetworkContextPanel initialProject={section?.owner === enrollmentScope ? section.project : undefined} epoch={sendEpoch} rekeyRequired={contextNetwork.mls_epoch_update_required} key={`${enrollmentScope}:${contextNetwork.network_id}`} proposals={proposals} networkId={contextNetwork.network_id} recipients={selectedNetwork?.context_recipients ?? []} pendingSends={contextNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} />}
       <NetworkWorkPanel key={routeNetworkId ?? ""} networkId={routeNetworkId} onNavigate={props.onNavigate} active={activeTab === 'work' && (!routeNetworkId || !!selectedNetwork)} />
     </section>

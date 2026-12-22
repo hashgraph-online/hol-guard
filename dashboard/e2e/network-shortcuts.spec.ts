@@ -34,9 +34,34 @@ test("Agents opens the selected Cluster’s app picker even when Cloud is unavai
   await expect(page).toHaveURL(/\/clusters\/beta/);
   expect(saves).toEqual([]);
   await page.getByRole("button", { name: "Show all apps" }).press("Enter");
-  await page.getByRole("button", { name: "Add Cursor", exact: true }).press("Enter");
+  const cursor = page.getByRole("button", { name: "Add Cursor", exact: true });
+  await expect(cursor).toBeEnabled();
+  await cursor.press("Enter");
   await expect(page.getByText("Added here", { exact: true })).toBeVisible();
   expect(saves).toEqual([{ network_id: "beta", device_ref: "device:" + "b".repeat(64), local_app: "cursor" }]);
+});
+
+test("a dashboard update preserves the app picker across a full navigation", async ({ page }) => {
+  const { openTab } = await openNetwork(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({
+    headers: { "X-Guard-Dashboard-Build": "new" },
+    json: { enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 1,
+      local_networks: [{ network_id: "alpha", display_name: "Labs", device_enrollment_ref: device }] },
+  }));
+  await page.reload();
+  await openTab("Agents");
+  await page.evaluate(() => {
+    const meta = document.createElement("meta");
+    meta.name = "guard-dashboard-build";
+    meta.content = "old";
+    document.head.prepend(meta);
+  });
+  const loaded = page.waitForEvent("load", { timeout: 7000 });
+  await page.getByRole("button", { name: "Add an agent to Labs" }).click();
+  await loaded;
+  await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeFocused();
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Cluster overview" })).toBeVisible();
 });
 
 async function openPicker(page: Page, pauseOnLoad = false) {

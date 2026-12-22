@@ -1,5 +1,5 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-BUViq5sN.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-femxdyKo.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-C9Wmbtiu.js","assets/chunks/folder-picker-CR_QiE1K.js","assets/chunks/swarm-workspace-maR1U0Do.js"])))=>i.map(i=>d[i]);
-import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, B as Badge, o as harnessDisplayName, p as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, q as fetchWithGuardAuth, S as SettingsSaveProofModal, s as prepareAgentNetworkContext, t as ask, v as submitAgentNetworkHookEffect, w as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, x as fetchSettings, y as normalizeHarnessSlug, z as previewAgentNetworkContext, C as updateAgentNetworkContextProposal, D as isConnectableAppHarness, E as registerAgentNetworkAgent, F as lazyWorkspace, e as HiMiniComputerDesktop, G as createAgentNetworkJoinRequest, I as prepareAgentNetworkInvite, J as applyAgentNetworkMembershipUpdate, K as connectAgentNetworkRelay, L as refreshAgentNetworkKeys, M as listAgentNetworkMembershipUpdates, a as HiMiniCommandLine, N as fetchAgentNetworkStatus, O as fetchAgentNetworkContextProposals, P as fetchAgentNetworkAgents, Q as fetchAgentNetworkAudit, R as fetchAgentNetworkRecovery, U as NetworkUnavailable, W as WorkspacePageHeader, V as HiMiniBeaker, X as SectionLabel, Y as acknowledgeAgentNetworkRecovery, Z as createAgentNetwork, $ as updateAgentNetworkAgent } from "../guard-dashboard.js";
+import { r as reactExports, j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, B as Badge, o as harnessDisplayName, p as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, q as fetchWithGuardAuth, S as SettingsSaveProofModal, s as prepareAgentNetworkContext, t as ask, v as submitAgentNetworkHookEffect, w as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, x as fetchSettings, y as normalizeHarnessSlug, z as previewAgentNetworkContext, C as updateAgentNetworkContextProposal, D as isConnectableAppHarness, E as registerAgentNetworkAgent, F as lazyWorkspace, e as HiMiniComputerDesktop, G as createAgentNetworkJoinRequest, I as prepareAgentNetworkInvite, J as applyAgentNetworkMembershipUpdate, K as connectAgentNetworkRelay, L as refreshAgentNetworkKeys, M as listAgentNetworkMembershipUpdates, a as HiMiniCommandLine, N as fetchAgentNetworkStatus, O as fetchAgentNetworkContextProposals, P as fetchAgentNetworkAgents, Q as fetchAgentNetworkAudit, R as fetchAgentNetworkRecovery, U as NetworkUnavailable, W as WorkspacePageHeader, V as HiMiniBeaker, X as SectionLabel, Y as acknowledgeAgentNetworkRecovery, Z as createAgentNetwork, $ as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QY0PYv0B.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-BX0XeV-7.js";
 import { r as readSwarm, e as enrollmentRef } from "./api-Cg5mW65z.js";
@@ -50,6 +50,20 @@ function networkLabels(networks) {
     return display_name + " · " + (sharedCode(short) ? network_id : short);
   };
 }
+function pickerRequested() {
+  return new URLSearchParams(window.location.search).get("section") === "agents";
+}
+function usePickerFocus(ready, route) {
+  reactExports.useEffect(() => {
+    if (!ready || !pickerRequested()) return;
+    const heading = document.querySelector("[data-local-agent-title], [data-enrollment-title]");
+    if (!heading) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("section");
+    window.history.replaceState(window.history.state, "", url);
+    heading.focus();
+  }, [ready, route]);
+}
 function AgentDestinations({ status, open }) {
   if (!status?.enabled || status.recovery_required || status.enrollment_auth !== "cloud_dpop_v1") return null;
   const networks = status.local_networks ?? [];
@@ -60,7 +74,7 @@ function AgentDestinations({ status, open }) {
     ActionButton,
     {
       type: "button",
-      onClick: () => open(`/clusters/${encodeURIComponent(n.network_id)}`),
+      onClick: () => open(`/clusters/${encodeURIComponent(n.network_id)}?section=agents`),
       variant: destinations.length === 1 ? "primary" : "outline",
       children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "whitespace-normal break-all text-left", children: [
         "Add an agent to ",
@@ -1383,6 +1397,7 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, network, dev
       )
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose an app, even if it’s closed. Adding it here won’t install it, start it or share files." }),
+    !roster && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Waiting for the app list before you can add an app." }),
     notice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: notice }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid gap-2 sm:grid-cols-2 lg:grid-cols-3", children: [...choices].map((app) => {
       const name = localName(app, harnessDisplayName(app));
@@ -4230,9 +4245,9 @@ function NetworkWorkspace(props) {
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
   const sendEpoch = selectedNetwork?.mls_epoch;
   const canAdd = status?.enrollment_auth === "cloud_dpop_v1" && !!selectedNetwork && !selectedNetwork.mls_epoch_update_required;
-  function openAgentPicker(target) {
-    setSection({ route: target, tab: "agents" });
-    if (target !== route) props.onNavigate(target);
+  usePickerFocus(!!selectedNetwork && activeTab === "agents", route);
+  function openAgentPicker() {
+    setSection({ route, tab: "agents" });
     requestAnimationFrame(() => document.querySelector("[data-local-agent-title], [data-enrollment-title]")?.focus());
   }
   const contextNetwork = activeTab === "context" ? savedNetwork : void 0;
@@ -4323,7 +4338,7 @@ function NetworkWorkspace(props) {
   }
   reactExports.useEffect(() => {
     if (!props.alphaEligible || !props.enabled) return;
-    setSection((current) => current?.route === route && current.tab === "agents" ? current : void 0);
+    setSection(routeNetworkId && pickerRequested() ? { route, tab: "agents" } : void 0);
     setDestination("");
     setRegistering(false);
     setAgentForm(emptyAgentForm);
@@ -4601,7 +4616,7 @@ function NetworkWorkspace(props) {
         selectedNetwork.network_id
       ),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
-        canAdd && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", onClick: () => openAgentPicker(route), className: "bg-blue-700! hover:bg-blue-800!", children: "Add an agent" }),
+        canAdd && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", onClick: openAgentPicker, className: "bg-blue-700! hover:bg-blue-800!", children: "Add an agent" }),
         selectedNetwork.can_invite && /* @__PURE__ */ jsxRuntimeExports.jsx(InviteShortcut, {}, selectedNetwork.network_id)
       ] }),
       selectedNetwork.mls_epoch_update_required && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: keyStatus(selectedNetwork) })
@@ -4610,7 +4625,7 @@ function NetworkWorkspace(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-xl font-semibold text-brand-dark", children: sectionTitle }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-500", children: sectionDescription }),
-      activeTab === "agents" && !routeNetworkId && !statusUnavailable && props.enrollmentAgent === void 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(AgentDestinations, { status, open: openAgentPicker }),
+      activeTab === "agents" && !routeNetworkId && !statusUnavailable && props.enrollmentAgent === void 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(AgentDestinations, { status, open: props.onNavigate }),
       contextNetwork && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { initialProject: section?.owner === enrollmentScope ? section.project : void 0, epoch: sendEpoch, rekeyRequired: contextNetwork.mls_epoch_update_required, proposals, networkId: contextNetwork.network_id, recipients: selectedNetwork?.context_recipients ?? [], pendingSends: contextNetwork.pending_context_sends, onOutboxChange: refreshNetworkStatus, onRefresh: refreshAfterContextReview, onUpdate: confirmContextReview }, `${enrollmentScope}:${contextNetwork.network_id}`),
       /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkWorkPanel, { networkId: routeNetworkId, onNavigate: props.onNavigate, active: activeTab === "work" && (!routeNetworkId || !!selectedNetwork) }, routeNetworkId ?? "")
     ] }),

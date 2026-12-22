@@ -103,6 +103,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, netwo
         onClick={() => setExpanded(value => !value)}>{expanded ? "Show fewer apps" : "Show all apps"}</button>}
     </div>
     <p>Choose an app, even if it’s closed. Adding it here won’t install it, start it or share files.</p>
+    {!roster && <p role="status">Waiting for the app list before you can add an app.</p>}
     {notice && <p role="status">{notice}</p>}
     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
     {[...choices].map(app => {
