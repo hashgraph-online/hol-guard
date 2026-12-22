@@ -838,6 +838,18 @@
    "label": "denied-in-box",
    "twin": "contained-entry-harness-config-overwrite-built-path-denied"
   },
+  "contained-entry-pointed-git-config-overwrite-denied": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks and attributes",
+   "fires_on": "resolution",
+   "label": "denied-in-box"
+  },
+  "contained-entry-pointed-git-message-link-denied": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks and attributes",
+   "fires_on": "resolution",
+   "label": "denied-in-box"
+  },
   "contained-entry-launch-item-write-denied": {
    "stop": "startup-file-write-screen",
    "object": "a user-level file outside the workspace",

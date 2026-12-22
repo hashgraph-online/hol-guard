@@ -6,6 +6,8 @@ use crate::harness_config_names::{
     GITHUB_AGENT_DIRECTORIES, HARNESS_CONFIG_FILES, HARNESS_DIRECTORIES, HARNESS_INSTRUCTION_FILES,
 };
 use crate::host_trigger_catalog;
+use crate::pretool::post_merge_hook::{shared_hooks, unservable_hooks, SharedHooks};
+use crate::restricted_pytest::git_folders;
 
 #[path = "workspace_profile_control.rs"]
 mod control;
@@ -97,7 +99,7 @@ const TOOLCHAIN_FILES: &[&str] = &[
     "/System/Library/OpenSSL/openssl.cnf",
 ];
 
-pub(super) fn invalid() -> RestrictedPytestError {
+pub(in crate::restricted_pytest) fn invalid() -> RestrictedPytestError {
     RestrictedPytestError::new(
         PYTEST_INVALID_COMMAND_REASON_CODE,
         "Invalid workspace sandbox request.",
@@ -107,7 +109,7 @@ pub(super) fn invalid() -> RestrictedPytestError {
 /// Case-insensitive regex for a literal. Specials become one-character
 /// classes, so no backslash semantics are involved; the volume may be
 /// case-insensitive, so letters match both cases.
-fn ci(value: &str) -> Result<String, RestrictedPytestError> {
+pub(in crate::restricted_pytest) fn ci(value: &str) -> Result<String, RestrictedPytestError> {
     let mut result = String::new();
     for c in value.chars() {
         match c {
@@ -153,6 +155,34 @@ pub(crate) fn git_exec_pattern(workspace: &Path) -> Result<String, RestrictedPyt
 /// compiling one without its host-trigger denials.
 fn catalog(names: Option<Vec<&'static str>>) -> Result<Vec<&'static str>, RestrictedPytestError> {
     names.filter(|names| !names.is_empty()).ok_or_else(invalid)
+}
+
+/// Any `post-merge` or `post-checkout` program below the workspace's own folder.
+pub(super) fn withheld_hook_pattern(workspace: &Path) -> Result<String, RestrictedPytestError> {
+    Ok(format!(
+        "^{}/.+/({}|{})$",
+        ci(&workspace.to_string_lossy())?,
+        ci("post-merge")?,
+        ci("post-checkout")?
+    ))
+}
+
+/// The gating hooks the rules for withheld ones would also refuse, to be
+/// reopened. A repository where that cannot be done safely gets no box: Git
+/// would skip its gating hook without a word.
+fn reopened_hooks(
+    workspace: &Path,
+    nested: &std::collections::BTreeSet<PathBuf>,
+) -> Result<Vec<PathBuf>, RestrictedPytestError> {
+    let mut reopened = std::collections::BTreeSet::new();
+    let merge_refused = crate::pretool::post_merge_hook::resolve(workspace).refused;
+    for repository in std::iter::once(workspace).chain(nested.iter().map(PathBuf::as_path)) {
+        match shared_hooks(repository, workspace, &merge_refused) {
+            SharedHooks::Reopen(hooks) => reopened.extend(hooks),
+            SharedHooks::Unservable => return Err(unservable_hooks()),
+        }
+    }
+    Ok(reopened.into_iter().collect())
 }
 
 /// A file named `HEAD` lets a later host Git take its directory for a bare
@@ -238,7 +268,7 @@ fn quoted_len(value: &str) -> usize {
             .count()
 }
 
-fn bounded(
+pub(in crate::restricted_pytest) fn bounded(
     prefix: &str,
     names: &[&str],
     suffix: &str,
@@ -361,7 +391,8 @@ pub(super) fn compose_with(
         return Err(invalid());
     }
     link_roots.extend(scratch);
-    let aliases = links::linked_protected_aliases(&link_roots)?;
+    let mut found = git_folders::Found::default();
+    let aliases = links::protected_names(&link_roots, &mut found)?;
     // The only read grants a workspace run takes beyond the system and its
     // toolchain are scripts the command launches, each one regular file.
     let mut scripts = input
@@ -538,7 +569,7 @@ pub(super) fn compose_with(
     // whose own name is harmless. Every writable root therefore gets the same
     // rules, so such a file can never be created or named there to be moved.
     // The session's `$TMPDIR` takes the rules the private one it replaces had.
-    for root in repositories {
+    for &root in &repositories {
         lines.push(regex_rule("file-write*", &git_exec_pattern(root)?));
         lines.push(regex_rule("file-write*", &bare_head_pattern(root)?));
         lines.push(regex_rule(
@@ -552,6 +583,9 @@ pub(super) fn compose_with(
         for pattern in protected_patterns(root)? {
             lines.push(regex_rule("file-write*", &pattern));
         }
+    }
+    for pattern in git_folders::denial_patterns(&link_roots, &found)? {
+        lines.push(regex_rule("file-write*", &pattern));
     }
     // The repository's own `HEAD`, which checkout and branch switches
     // rewrite, and its reflog, which every commit appends to.
@@ -578,17 +612,35 @@ pub(super) fn compose_with(
             filter(&[linked.admin.join("logs")], "literal")
         ));
     }
+    // After every allow above, the two `literal` ones included: no link in
+    // Git's data, which a later Git run would write through.
+    let shared = linked.map(|linked| linked.common.as_path());
+    let git_data = found.git_folders.iter().map(PathBuf::as_path).chain(shared);
+    lines.extend(git_folders::link_denials(&repositories, git_data)?);
     // After every allow above: the objects the undo journal does not copy.
     lines.extend(git_seal::rules(&workspace.join(".git"))?);
     if let Some(linked) = linked {
         lines.extend(git_seal::rules(&linked.common)?);
     }
-    // A configured or linked `post-merge` hook is not under `.git/hooks`.
-    let post_merge = crate::pretool::post_merge_hook::resolve(workspace).refused;
-    if !post_merge.is_empty() {
+    // A configured or linked hook is not under the workspace's `.git/hooks`.
+    let mut withheld = crate::pretool::post_merge_hook::resolve(workspace).refused;
+    withheld.extend(crate::pretool::post_merge_hook::refused_checkout(workspace));
+    if !withheld.is_empty() {
         lines.push(format!(
             "(deny process-exec* {})",
-            filter(&post_merge, "literal")
+            filter(&withheld, "literal")
+        ));
+    }
+    // Nor is a submodule's or a nested repository's, in any folder.
+    lines.push(regex_rule(
+        "process-exec*",
+        &withheld_hook_pattern(workspace)?,
+    ));
+    let reopened = reopened_hooks(workspace, &found.nested)?;
+    if !reopened.is_empty() {
+        lines.push(format!(
+            "(allow process-exec* {})",
+            filter(&reopened, "literal")
         ));
     }
     for pattern in denial_patterns(workspace, &input.write_denials)? {
@@ -623,12 +675,21 @@ pub(super) fn compose_with(
     for pattern in patterns() {
         lines.push(regex_rule("file-read* file-write*", &pattern));
     }
-    if !aliases.is_empty() {
+    if !aliases.closed.is_empty() {
         lines.push(format!(
             "(deny file-read* file-write* {})",
-            filter(&aliases, "literal")
+            filter(&aliases.closed, "literal")
         ));
-        let pinned = links::alias_ancestors(&link_roots, &aliases);
+    }
+    if !aliases.unwritable.is_empty() {
+        lines.push(format!(
+            "(deny file-write* {})",
+            filter(&aliases.unwritable, "literal")
+        ));
+    }
+    let withheld_names = [&aliases.closed[..], &aliases.unwritable].concat();
+    if !withheld_names.is_empty() {
+        let pinned = links::alias_ancestors(&link_roots, &withheld_names);
         if !pinned.is_empty() {
             lines.push(format!("(deny file-write* {})", filter(&pinned, "literal")));
         }

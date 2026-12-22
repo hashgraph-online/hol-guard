@@ -265,12 +265,14 @@ fn overlay_argv(lower: &str, upper: &Path, work: &Path) -> Vec<String> {
     ]
 }
 
+#[path = "workspace_linux_hooks.rs"]
+mod hooks;
 #[path = "workspace_linux_masks.rs"]
 mod masks;
 #[path = "workspace_linux_pins.rs"]
 mod pins;
 use super::profiles::workspace_profile::links::linked_protected_aliases;
-use masks::{credential_masks, Unreadable};
+use masks::{credential_masks, credential_masks_listing, Unreadable};
 pub use pins::PIN_CHECK_VERB;
 
 /// Whether the launch can list and hide every credential path under `root`.
@@ -340,8 +342,10 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     }
     link_roots.extend(scratch);
     let aliases = linked_protected_aliases(&link_roots)?;
+    let mut repositories = Vec::new();
     let mut masks =
-        credential_masks(&input.workspace, Unreadable::Refuse).ok_or_else(uninspected)?;
+        credential_masks_listing(&input.workspace, Unreadable::Refuse, &mut repositories)
+            .ok_or_else(uninspected)?;
     masks.extend(aliases.into_iter().map(|alias| {
         let folder = alias.is_dir();
         (alias, folder)
@@ -457,11 +461,15 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     }
     let workspace = input.workspace.to_string_lossy().into_owned();
     argv.extend(overlay_argv(&workspace, &input.upper, &input.work));
+    let masked: Vec<PathBuf> = masks.iter().map(|(path, _)| path.clone()).collect();
     argv.extend(masks::mount_argv(masks, documents));
-    for hook in crate::pretool::post_merge_hook::resolve(&input.workspace).hidden {
-        let hook = hook.to_string_lossy().into_owned();
-        argv.extend(["--ro-bind".to_owned(), "/dev/null".to_owned(), hook]);
-    }
+    repositories.sort();
+    argv.extend(hooks::hook_argv(
+        &input.workspace,
+        &repositories,
+        &input.private_root,
+        &masked,
+    )?);
     if let Some(broker) = &input.broker {
         argv.extend(broker_argv(broker, &input.private_root)?);
     }

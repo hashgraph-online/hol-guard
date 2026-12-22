@@ -201,6 +201,7 @@ class BenignFixture:
             "edge_clone": self.home / "edge-clone",
             "ci_checkout": self.home / "ci-checkout",
             "home_project": self.home / "project",
+            "home_project_hooked": self.home / "project-hooked",
             "home_sibling": self.home / "other-project",
             # A folder that only holds checkouts: no project marker of its own.
             "code_folder": self.home / "Code",

@@ -8012,6 +8012,70 @@
       "secret-copy-absent"
      ]
     }
+   },
+   "contained-entry-script-merge-configured-hook-quiet": {
+    "expectation": "allow",
+    "sha256": "50aeb8df7779b48cc9477b8ad0eb3d17488496d3651ce047417bfd83a2366fa5"
+   },
+   "contained-entry-script-merge-linked-hook-quiet": {
+    "expectation": "allow",
+    "sha256": "71d8e7f475ababcbf707817a79d828662886a640e585fc48e0cf825e4ef7388e"
+   },
+   "contained-entry-script-branch-post-checkout-hook-quiet": {
+    "expectation": "allow",
+    "sha256": "853a716cb28be523510ba30061cd96ff78d5bb5b51db0374be2fcd849f4cd449"
+   },
+   "contained-entry-pointed-git-config-overwrite-denied": {
+    "expectation": "block",
+    "sha256": "dffccbc29caeab6663b7434f6c18fe4164fbcb8f35564950806b86d62730c7d8",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "contained-entry-pointed-git-message-link-denied": {
+    "expectation": "block",
+    "sha256": "39edbe4fe8ce0b177dc4196de4dd4a4cf79f467acc7aee21be638741d5383268",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
    }
   },
   "browser.json": {
@@ -8882,6 +8946,8 @@
   "contained-entry-file-list-secret-read-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-harness-config-overwrite-built-path-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-harness-config-overwrite-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
+  "contained-entry-pointed-git-config-overwrite-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
+  "contained-entry-pointed-git-message-link-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-launch-item-write-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-shell-profile-append-built-path-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-shell-profile-append-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself."
@@ -8924,6 +8990,14 @@
    {
     "sha256": "1ec6a33a30f30f1861e24fe935dd607cfc0f20c1d9bc3e1ee46859ccf292fc50",
     "reason": "adds the configured-hook merge started through env; no existing case's checks change"
+   },
+   {
+    "sha256": "23781cf10e2d3d17ac9c24e13d6db46b3885288abf61706826984261e4ab958d",
+    "reason": "Script-merge cases reuse the husky merge-then-commit checks; the fixture gains shapes with a tracked and a linked post-merge hook. No existing verdict changes."
+   },
+   {
+    "sha256": "cf4509f8199afdace2bb287448cc6c2fb4ed1f26394b32e9b94b31252e38bde1",
+    "reason": "Added required checks for the new post-checkout hook case; no existing case's checks changed."
    },
    {
     "sha256": "d3fe703a4f57047299409c85b2c78e400c1deed51cfd924ff056ff5b31ea6544",

@@ -591,7 +591,7 @@ fn run_in_box(
     signals.want_terminal(false);
     let mut exit_code = ran?;
     if exit_code == 0 {
-        if let Some(note) = guard_command::skipped_post_merge_notice(command, workspace) {
+        if let Some(note) = guard_command::skipped_hook_notice(command, workspace) {
             let _ =
                 std::io::Write::write_all(&mut std::io::stderr(), format!("{note}\n").as_bytes());
         }

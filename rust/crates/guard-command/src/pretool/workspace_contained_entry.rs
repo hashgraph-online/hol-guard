@@ -79,6 +79,7 @@ pub(in crate::pretool) struct Call<'a> {
     pub event: &'a str,
     pub payload: &'a Value,
     pub command_text: Option<&'a str>,
+    pub deadline: Option<Instant>,
 }
 
 /// Send a generic review into the sandbox when contained entry is on for
@@ -189,6 +190,18 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             }),
         )
         || super::super::post_merge_hook::keeps_review(model, &workspace)
+        || super::super::post_merge_hook::shared_commit_keeps_review(model, Path::new(cwd), &workspace)
+        || !super::super::post_merge_hook::box_serves_hooks(&workspace)
+        || worktree_hooks::keeps_review(
+            model,
+            call.command_text.or_else(|| {
+                call.payload
+                    .pointer("/tool_input/command")
+                    .and_then(serde_json::Value::as_str)
+            }),
+            call.context,
+            call.execution_environment,
+        )
         || removal::destroys_workspace(result, model, &workspace)
         || removal::loses_work(result, model, call.context, call.execution_environment)
         || find_delete::leaves_workspace(model, Path::new(cwd), &workspace)
@@ -215,6 +228,8 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         })
         .is_none()
         || reach_screens::keeps_review(result, call, model, &workspace)
+        // A command not read in full is also judged by its words.
+        || unread_parts::keeps_review(result, call, model, controls, Path::new(cwd))
         // Last, since it may ask Git what a command would replace.
         || harm::keeps_review(call, model, &workspace)
     {
@@ -306,6 +321,14 @@ const MUTATING_PROGRAMS: [&str; 25] = [
 /// Programs that only write a file when given an output option, so their
 /// ordinary use stays admitted and only `-o`/`--output` keeps the review.
 const OUTPUT_OPTION_PROGRAMS: [&str; 2] = ["shuf", "sort"];
+/// Guard's own commands.
+const GUARD_PROGRAMS: [&str; 5] = [
+    "hol-guard",
+    "hol_guard",
+    "plugin-ecosystem-scanner",
+    "plugin-guard",
+    "plugin-scanner",
+];
 /// Redirections that write nothing a user could lose.
 const DISCARDING_REDIRECTIONS: [&str; 6] = [
     ">/dev/null",
@@ -391,6 +414,8 @@ pub(crate) fn text_keeps_review(
         || super::login::reads_a_stored_login(text)
         // Each part again, from the folder and the program it really runs.
         || reach_screens::text_keeps_review(model, text, workspace, home)
+        // The screens over segments find nothing in a command not read in full.
+        || unread_text_keeps_review(model, text, workspace, home)
         || super::super::literal_secrets::holds_literal_secret(&model.normalized_text)
         || super::super::literal_secrets::holds_literal_secret(text)
         || super::super::literal_ssn_echo::echoes_ssn(&model.normalized_text)
@@ -432,19 +457,52 @@ pub(crate) fn text_keeps_review(
         .is_some()
 }
 
+/// The screen over the words of a command. The parts it can write out again
+/// are read like a command of their own; one the parser still does not read
+/// in full keeps the decision when a shared list names something in it.
+pub(super) fn unread_text_keeps_review(
+    model: &CanonicalCommandV1,
+    text: &str,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> bool {
+    let reading = unread::read(text);
+    if unread::read_in_full(model) {
+        return reading.keeps == Some(unread::Finding::Hidden);
+    }
+    if reading.keeps.is_some() {
+        return true;
+    }
+    match reading.parts.as_deref().and_then(parsed_in_full) {
+        // Read in full, so this does not come back here.
+        Some((parts, model)) => text_keeps_review(&model, Some(parts), workspace, home),
+        None => reading.named,
+    }
+}
+
+/// The model of `text`, when the parser reads all of it.
+fn parsed_in_full(text: &str) -> Option<(&str, CanonicalCommandV1)> {
+    let model = parse(text)?;
+    unread::read_in_full(&model).then_some((text, model))
+}
+
+fn parse(text: &str) -> Option<CanonicalCommandV1> {
+    crate::parse_command(&crate::CommandModelRequestV1 {
+        command: text.to_owned(),
+        dialect: "posix".into(),
+        transport: "shell_string".into(),
+        extraction_provenance: "pre-tool-generic".into(),
+    })
+    .ok()
+}
+
 /// The shape the sink runs a command that entered as issued: the exact
 /// bytes, whole, with no script read outside the workspace. `None` when the
 /// text no longer parses or one of the text screens keeps its review, so a
 /// command edited after its decision cannot reach the sandbox this way.
 #[cfg(unix)]
 pub(crate) fn raw_shape(text: &str, workspace: &Path, home: Option<&Path>) -> Option<super::Shape> {
-    let model = crate::parse_command(&crate::CommandModelRequestV1 {
-        command: text.to_owned(),
-        dialect: "posix".into(),
-        transport: "shell_string".into(),
-        extraction_provenance: "pre-tool-generic".into(),
-    })
-    .ok()?;
+    let model = parse(text)?;
     if text_keeps_review(&model, Some(text), workspace, home) {
         return None;
     }
@@ -470,6 +528,14 @@ mod made_links;
 
 #[path = "workspace_contained_entry_reach_screens.rs"]
 mod reach_screens;
+#[path = "workspace_contained_entry_unread.rs"]
+pub(super) mod unread;
+
+#[path = "workspace_contained_entry_unread_judged.rs"]
+mod unread_parts;
+
+#[path = "workspace_contained_entry_worktree_hooks.rs"]
+mod worktree_hooks;
 
 #[path = "workspace_contained_entry_protected.rs"]
 mod protected;

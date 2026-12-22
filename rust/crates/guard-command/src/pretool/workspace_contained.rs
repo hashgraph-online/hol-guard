@@ -874,6 +874,13 @@ pub(super) fn convert(
         })
         .is_none()
         || command_shape(shaped, &workspace, command_text.filter(|_| rest.is_none())).is_none()
+        // The same screen the entry route takes for a word only the shell knows.
+        || entry::unread_text_keeps_review(
+            issued,
+            command_text.unwrap_or(&issued.normalized_text),
+            &workspace,
+            context.home_dir.map(Path::new),
+        )
         // The sandbox's fresh shell has none of the session's definitions.
         || lookups::looks_up_session_definitions(
             issued,
@@ -889,6 +896,10 @@ pub(super) fn convert(
         // Both sandboxes run a merge, so both keep the review when the hook
         // it would start cannot be withheld there.
         || super::post_merge_hook::keeps_review(shaped, &workspace)
+        // Nor where a commit would meet a hook the box cannot read.
+        || super::post_merge_hook::shared_commit_keeps_review(issued, Path::new(cwd), &workspace)
+        // Nor does a box run where it would skip a gating hook.
+        || !super::post_merge_hook::box_serves_hooks(&workspace)
         || removal::destroys_workspace(result, issued, &workspace)
         || removal::loses_work(result, issued, context, execution_environment)
         || find_delete::leaves_workspace(issued, Path::new(cwd), &workspace)

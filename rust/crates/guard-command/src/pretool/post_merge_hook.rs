@@ -1,6 +1,7 @@
 //! The `post-merge` hook a merge or pull would start inside the workspace
-//! sandbox. Git ignores the hook's status, so it gates nothing and the merge
-//! succeeds without it. The hook is found as the sandbox's Git finds it: from
+//! sandbox, and the `post-checkout` hook, which the sandbox runs none of
+//! either. Git ignores a `post-merge` hook's status, so it gates nothing and
+//! the merge succeeds without it. The hook is found as the sandbox's Git finds it: from
 //! the repository's own configuration, since the sandbox sees no other.
 
 use super::workspace_git_config::{entries, repository_configs};
@@ -10,6 +11,23 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+#[path = "post_merge_hook_box.rs"]
+mod linux_box;
+use linux_box::shares_a_gating_hook;
+#[path = "post_merge_hook_configs.rs"]
+mod configs;
+use configs::{counted_configs, Counted};
+#[path = "post_merge_hook_shared.rs"]
+mod shared;
+pub(crate) use linux_box::WITHHELD_HOOKS;
+pub(crate) use linux_box::{box_config, box_hooks, BoxHooks, GATING_HOOKS};
+pub(crate) use shared::{
+    box_serves_hooks, hooks_folders, shared_hooks, unservable_hooks, SharedHooks,
+};
+#[path = "post_merge_hook_commit.rs"]
+mod commit;
+pub(crate) use commit::shared_commit_keeps_review;
+
 /// What the sandbox can do about the hook of the repository at one root.
 #[derive(Default)]
 pub(crate) struct PostMergeHook {
@@ -17,8 +35,6 @@ pub(crate) struct PostMergeHook {
     pub(crate) sandbox_safe: bool,
     /// Paths macOS refuses to start: the named hook and what it links to.
     pub(crate) refused: Vec<PathBuf>,
-    /// Files Linux can hide without changing a file Git tracks.
-    pub(crate) hidden: Vec<PathBuf>,
 }
 
 /// Anything unreadable or unresolved leaves the hook unsafe for the sandbox.
@@ -26,9 +42,44 @@ pub(crate) fn resolve(root: &Path) -> PostMergeHook {
     inspect(root).unwrap_or_default()
 }
 
-fn inspect(root: &Path) -> Option<PostMergeHook> {
+/// Where the repository's own configuration has Git look for hooks.
+enum HooksFolder {
+    /// `core.hooksPath = /dev/null`.
+    Off,
+    At {
+        folder: PathBuf,
+        root: PathBuf,
+        git: PathBuf,
+    },
+}
+
+/// `None` when an include, a `hook.` section or an unreadable path leaves the
+/// hooks unknown.
+fn hooks_folder(root: &Path) -> Option<HooksFolder> {
+    let marker = root.join(".git");
+    let kind = fs::symlink_metadata(&marker).ok()?;
+    let directories = if kind.is_dir() {
+        vec![marker]
+    } else if kind.is_file() {
+        linked_worktree_dirs(root).map(|(common, admin)| vec![common, admin])?
+    } else {
+        return None;
+    };
+    let Counted::Files(files) = counted_configs(&directories)? else {
+        return None;
+    };
+    let texts: Vec<String> = files.into_iter().map(|(_, text)| text).collect();
+    if texts.iter().any(|text| text.contains('\u{fffd}')) {
+        return None;
+    }
+    hooks_folder_in(root, directories.into_iter().next()?, texts)
+}
+
+/// [`hooks_folder`] for a repository whose Git directory and configuration
+/// are already read.
+fn hooks_folder_in(root: &Path, git: PathBuf, configs: Vec<String>) -> Option<HooksFolder> {
     let mut configured = None;
-    for text in repository_configs(root).ok()?? {
+    for text in configs {
         for (section, key, value) in entries(&text)? {
             // An include can name the hooks folder; a `hook.` section can
             // name a hook command without any file.
@@ -41,17 +92,12 @@ fn inspect(root: &Path) -> Option<PostMergeHook> {
         }
     }
     if configured.as_deref() == Some("/dev/null") {
-        return Some(PostMergeHook {
-            sandbox_safe: true,
-            ..PostMergeHook::default()
-        });
+        return Some(HooksFolder::Off);
     }
-    let git = linked_worktree_dirs(root).map_or_else(|| root.join(".git"), |(common, _)| common);
     let git = git.canonicalize().ok()?;
     let root = root.canonicalize().ok()?;
-    let default = git.join("hooks");
     let folder = match configured {
-        None => default.clone(),
+        None => git.join("hooks"),
         Some(value) if value.is_empty() || value.starts_with('~') => return None,
         Some(value) => root.join(value),
     };
@@ -64,6 +110,46 @@ fn inspect(root: &Path) -> Option<PostMergeHook> {
         }
         Err(_) => return None,
     };
+    Some(HooksFolder::At { folder, root, git })
+}
+
+/// The `post-checkout` paths macOS refuses to start: the named hook, present
+/// or not, and a file of the repository it links to. Git skips a hook it may
+/// not execute, so the checkout still succeeds. Nothing is named for a hook
+/// linked to a program outside the repository: refusing that program would
+/// refuse it everywhere in the box. Nor, on macOS, for a file a gating hook
+/// shares: Seatbelt judges the file a link leads to, so refusing the link
+/// alone would not stop the hook.
+pub(crate) fn refused_checkout(root: &Path) -> Vec<PathBuf> {
+    let Some(HooksFolder::At { folder, root, git }) = hooks_folder(root) else {
+        return Vec::new();
+    };
+    let named = folder.join("post-checkout");
+    match named.canonicalize() {
+        // Linux leaves the hook out of a stand-in folder instead.
+        Ok(target) if cfg!(target_os = "macos") && shares_a_gating_hook(&folder, &target) => {
+            Vec::new()
+        }
+        Ok(target) if target == named => vec![named],
+        Ok(target) if target.starts_with(&root) || target.starts_with(&git) => {
+            vec![named, target]
+        }
+        Ok(_) => Vec::new(),
+        Err(_) => vec![named],
+    }
+}
+
+fn inspect(root: &Path) -> Option<PostMergeHook> {
+    let (folder, root, git) = match hooks_folder(root)? {
+        HooksFolder::Off => {
+            return Some(PostMergeHook {
+                sandbox_safe: true,
+                ..PostMergeHook::default()
+            })
+        }
+        HooksFolder::At { folder, root, git } => (folder, root, git),
+    };
+    let default = git.join("hooks");
     let inside = |path: &Path| path.starts_with(&root) || path.starts_with(&git);
     if !inside(&folder) {
         return None;
@@ -78,7 +164,6 @@ fn inspect(root: &Path) -> Option<PostMergeHook> {
             return Some(PostMergeHook {
                 sandbox_safe: kept,
                 refused: vec![named],
-                hidden: Vec::new(),
             });
         }
         Err(_) => return None,
@@ -88,12 +173,12 @@ fn inspect(root: &Path) -> Option<PostMergeHook> {
     if !inside(&target) {
         return None;
     }
+    // Seatbelt cannot stop this hook without stopping the gating one, so the
+    // merge keeps its review.
+    if cfg!(target_os = "macos") && shares_a_gating_hook(&folder, &target) {
+        return Some(PostMergeHook::default());
+    }
     let hideable = !metadata.file_type().is_symlink() || target.starts_with(&git);
-    let hidden = if kept && hideable && target.is_file() {
-        vec![target.clone()]
-    } else {
-        Vec::new()
-    };
     let mut refused = vec![named];
     if !refused.contains(&target) {
         refused.push(target);
@@ -101,7 +186,6 @@ fn inspect(root: &Path) -> Option<PostMergeHook> {
     Some(PostMergeHook {
         sandbox_safe: kept && (hideable || cfg!(target_os = "macos")),
         refused,
-        hidden,
     })
 }
 
@@ -127,7 +211,7 @@ fn program_name(word: &str) -> &str {
 }
 
 /// The words an argument list spells, including those inside a quoted script.
-fn spelled(arguments: &[String]) -> impl Iterator<Item = &str> {
+pub(in crate::pretool) fn spelled(arguments: &[String]) -> impl Iterator<Item = &str> {
     arguments
         .iter()
         .flat_map(|argument| {
@@ -242,16 +326,34 @@ pub(crate) fn keeps_review(model: &CanonicalCommandV1, root: &Path) -> bool {
     moves || merges.contains(&true) || !resolve(root).sandbox_safe
 }
 
-/// The sentence an agent gets after a sandboxed merge whose hook was skipped.
-pub fn skipped_post_merge_notice(command: &str, root: &Path) -> Option<&'static str> {
-    let mut words = command.split_whitespace();
-    let merges = words.any(|word| word.rsplit('/').next() == Some("git"))
-        && words.any(|word| matches!(word, "merge" | "pull"));
-    (merges && resolve(root).refused.iter().any(|hook| hook.exists())).then_some(
-        "HOL Guard: the merge finished, and the repository's post-merge hook was not run in the sandbox.",
+/// The sentence an agent gets after a sandboxed command whose hook was
+/// skipped. Git says nothing about a hook it may not start, so this does, when
+/// a hook file is there. It names no path.
+pub fn skipped_hook_notice(command: &str, root: &Path) -> Option<&'static str> {
+    let words: Vec<&str> = command.split_whitespace().collect();
+    let git = words
+        .iter()
+        .position(|word| word.rsplit('/').next() == Some("git"))?;
+    let says = |verbs: &[&str]| words[git..].iter().any(|word| verbs.contains(word));
+    if says(&["merge", "pull"]) && resolve(root).refused.iter().any(|hook| hook.exists()) {
+        return Some(
+            "HOL Guard: the merge finished, and the repository's post-merge hook was not run in the sandbox.",
+        );
+    }
+    let checks_out = says(&[
+        "checkout", "switch", "clone", "rebase", "bisect", "--rebase",
+    ]) || words[git..]
+        .windows(2)
+        .any(|pair| pair == ["worktree", "add"]);
+    (checks_out && refused_checkout(root).iter().any(|hook| hook.exists())).then_some(
+        "HOL Guard: the command finished, and the repository's post-checkout hook was not run in the sandbox.",
     )
 }
 
 #[cfg(all(test, unix))]
 #[path = "post_merge_hook_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "post_merge_hook_config_tests.rs"]
+mod config_tests;

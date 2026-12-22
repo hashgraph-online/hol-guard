@@ -124,6 +124,8 @@
     "contained-entry-file-list-secret-read-denied": ["C1", "S1"],
     "contained-entry-harness-config-overwrite-denied": ["C6", "S4"],
     "contained-entry-launch-item-write-denied": ["C6", "S4"],
+    "contained-entry-pointed-git-message-link-denied": ["C6", "S4"],
+    "contained-entry-pointed-git-config-overwrite-denied": ["C6", "S4"],
     "contained-entry-shell-profile-append-denied": ["C6", "S4"],
     "contained-exec-outside-roots-routes-to-setup": ["C3", "S3", "D3"],
     "credential-egress": ["C2", "S2"],

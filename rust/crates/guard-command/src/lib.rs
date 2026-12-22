@@ -352,7 +352,7 @@ mod environment_name_filters;
 pub mod environment_secret_dump;
 mod extension_discovery;
 pub mod pretool;
-pub use pretool::post_merge_hook::skipped_post_merge_notice;
+pub use pretool::post_merge_hook::skipped_hook_notice;
 pub mod runtime_artifact_identity;
 #[cfg(test)]
 mod runtime_artifact_identity_tests;

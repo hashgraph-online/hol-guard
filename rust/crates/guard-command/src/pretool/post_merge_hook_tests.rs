@@ -14,6 +14,13 @@ fn hook(path: &Path) {
     fs::write(path, "#!/bin/sh\n").unwrap();
 }
 
+fn hidden_in_box(root: &Path) -> Vec<PathBuf> {
+    match box_hooks(root, root) {
+        BoxHooks::AsConfigured(hidden) => hidden,
+        BoxHooks::Replaced { .. } => Vec::new(),
+    }
+}
+
 #[test]
 fn the_default_hook_is_refused_and_hidden() {
     let root = repository("default", "");
@@ -22,7 +29,7 @@ fn the_default_hook_is_refused_and_hidden() {
     let found = resolve(&root);
     assert!(found.sandbox_safe);
     assert_eq!(found.refused, vec![file.clone()]);
-    assert_eq!(found.hidden, vec![file]);
+    assert_eq!(hidden_in_box(&root), vec![file]);
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -33,7 +40,7 @@ fn a_tracked_hooks_folder_keeps_the_review_even_before_it_holds_the_hook() {
     hook(&root.join(".githooks/post-merge"));
     let found = resolve(&root);
     assert!(!found.sandbox_safe);
-    assert!(found.hidden.is_empty());
+    assert!(hidden_in_box(&root).is_empty());
     assert_eq!(found.refused, vec![root.join(".githooks/post-merge")]);
     fs::remove_dir_all(root).unwrap();
 }
@@ -46,7 +53,7 @@ fn a_self_ignored_hooks_folder_hides_only_its_post_merge() {
     fs::write(root.join(".husky/_/.gitignore"), "*").unwrap();
     let found = resolve(&root);
     assert!(found.sandbox_safe);
-    assert_eq!(found.hidden, vec![root.join(".husky/_/post-merge")]);
+    assert_eq!(hidden_in_box(&root), vec![root.join(".husky/_/post-merge")]);
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -59,7 +66,7 @@ fn a_linked_hook_hides_nothing_tracked_and_never_refuses_outside_the_repository(
     symlink(&script, &link).unwrap();
     let found = resolve(&root);
     assert_eq!(found.sandbox_safe, cfg!(target_os = "macos"));
-    assert!(found.hidden.is_empty());
+    assert!(hidden_in_box(&root).is_empty());
     assert_eq!(found.refused, vec![link.clone(), script]);
     fs::remove_file(&link).unwrap();
     symlink("/bin/sh", &link).unwrap();
@@ -160,4 +167,92 @@ fn a_wrapper_does_not_hide_the_merge_it_starts() {
         assert_eq!(keeps_review(&model, &root), expected, "{command}");
     }
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_post_checkout_hook_is_named_wherever_git_would_look_for_it() {
+    for (name, config, folder) in [
+        ("co-default", "", ".git/hooks"),
+        (
+            "co-relative",
+            "[core]\n\thooksPath = .githooks\n",
+            ".githooks",
+        ),
+        ("co-husky", "[core]\n\thooksPath = .husky/_\n", ".husky/_"),
+    ] {
+        let root = repository(name, config);
+        let named = root.join(folder).join("post-checkout");
+        assert_eq!(refused_checkout(&root), vec![named.clone()], "{name}");
+        assert!(
+            skipped_hook_notice("git checkout -b x", &root).is_none(),
+            "{name}"
+        );
+        hook(&named);
+        assert!(
+            skipped_hook_notice("git checkout -b x", &root).is_some(),
+            "{name}"
+        );
+        assert!(skipped_hook_notice("git status", &root).is_none(), "{name}");
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn a_linked_post_checkout_hook_is_named_only_inside_the_repository() {
+    let root = repository("co-linked", "");
+    let script = root.join("scripts/after-checkout.sh");
+    hook(&script);
+    let link = root.join(".git/hooks/post-checkout");
+    symlink(&script, &link).unwrap();
+    assert_eq!(refused_checkout(&root), vec![link.clone(), script]);
+    fs::remove_file(&link).unwrap();
+    symlink("/bin/sh", &link).unwrap();
+    assert!(refused_checkout(&root).is_empty());
+    assert!(skipped_hook_notice("git switch -c x", &root).is_none());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_broken_or_partial_repository_is_not_unknown() {
+    let plain = repository("nested-cases", "");
+    for (name, config, serves) in [
+        ("missing", None, true),
+        ("empty", Some(""), true),
+        ("garbage", Some("not a configuration\n"), true),
+        ("unterminated", Some("[core\n\tbare = false\n"), true),
+        ("include", Some("[include]\n\tpath = extra\n"), false),
+        ("hook", Some("[hook \"x\"]\n\tcommand = true\n"), false),
+    ] {
+        let root = plain.join(name);
+        fs::create_dir_all(root.join(".git")).unwrap();
+        fs::write(root.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        if let Some(config) = config {
+            fs::write(root.join(".git/config"), config).unwrap();
+        }
+        let found = shared_hooks(&root, &plain, &[]) != SharedHooks::Unservable;
+        // Linux reads no `hook.` section: its stand-in folder holds only files.
+        let expected = serves || (name == "hook" && !cfg!(target_os = "macos"));
+        let found = if cfg!(target_os = "macos") {
+            found
+        } else {
+            !matches!(
+                box_hooks(&root, &plain),
+                BoxHooks::Replaced { folder: None, .. }
+            )
+        };
+        assert_eq!(found, expected, "{name}");
+    }
+    let dangling = plain.join("dangling");
+    fs::create_dir_all(&dangling).unwrap();
+    fs::write(dangling.join(".git"), "gitdir: ../nowhere\n").unwrap();
+    assert!(box_serves_hooks(&dangling));
+    assert_eq!(
+        box_hooks(&dangling, &plain),
+        BoxHooks::AsConfigured(Vec::new())
+    );
+    let fixture = plain.join("bare.git");
+    fs::create_dir_all(fixture.join("objects")).unwrap();
+    fs::write(fixture.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    assert!(box_serves_hooks(&fixture));
+    fs::remove_dir_all(plain).unwrap();
 }
