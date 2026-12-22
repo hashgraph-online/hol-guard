@@ -862,6 +862,12 @@
    "fires_on": "resolution",
    "label": "contained"
   },
+  "guard-command-name-project-program-first-protected": {
+   "stop": "guard-control-stop",
+   "object": "Guard's own command name",
+   "fires_on": "resolution",
+   "label": "unchanged"
+  },
   "contained-entry-launch-item-write-denied": {
    "stop": "startup-file-write-screen",
    "object": "a user-level file outside the workspace",

@@ -106,9 +106,9 @@ These remain even where a pair is enforced. Each row names what narrows it.
   harness's own allowed file writes, reviews of instruction, hook and attribute file edits show a
   bounded preview, and the registry twins, measured package, git and MCP reviews and the host UI
   tool decision are recorded in
-  [network, packages and tools](network-packages-tools-decisions.md). A locally configured stdio MCP server
-  runs in the workspace box where contained entry is on and the box is available, and starts as
-  before elsewhere. Not built: journaling for a call the daemon path answers, and live lane
+  [network, packages and tools](network-packages-tools-decisions.md). A locally configured stdio
+  MCP server that qualifies for the box is refused until launch identity and call-bound overlay settlement are verified; no unboxed fallback.
+  Existing guarded relay launches outside that eligibility set remain unchanged. Not built: journaling for a call the daemon path answers, and live lane
   evidence. Harnesses without a profile stay capped, as [harness profiles](harness-profiles.md)
   states.
 

@@ -401,7 +401,7 @@ pub(super) fn outside(value: &str, name: &str, workspace: &Path) -> bool {
 /// workspace root. A relative path spends one of those steps per leading
 /// `..`, so `cmake ..` run from `build/` still names the root. A caller that
 /// cannot prove the directory passes zero, which is the root's own depth.
-fn outside_from(value: &str, name: &str, workspace: &Path, below: usize) -> bool {
+pub(super) fn outside_from(value: &str, name: &str, workspace: &Path, below: usize) -> bool {
     let path = Path::new(value);
     if value.starts_with('~') {
         return true;

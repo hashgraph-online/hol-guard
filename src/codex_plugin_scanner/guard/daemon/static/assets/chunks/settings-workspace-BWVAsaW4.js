@@ -2,7 +2,7 @@ import { r as reactExports, bo as fetchResolvedApprovalGate, j as jsxRuntimeExpo
 import { p as planGuardHookRemoval, r as removeAllGuardHooks, a as GuardRepairRequestError, G as GuardRepairControl } from "./guard-repair-control-Q2iQkdRk.js";
 import { f as filterSettingsBySearch, R as RISK_CONTROL_CONSEQUENCES } from "./app-catalog-QY0PYv0B.js";
 import { Q as QRCode } from "./index-so4A_ymv.js";
-import { F as Field, P as PULSE_INPUT_CLASS, p as pulseCooldownLabel, E as ErrorNote, a as PULSE_SITE_URL, b as PULSE_LABEL_CLASS, c as ProviderListPanel, B as BROWSER_AREA_HREF, I as IconTile, f as followExtensionsLink, d as fetchBrowserDrivers, e as BrowserProtectionApiError, g as browserErrorMessage, A as ACTION } from "./integrations-workspace-0O4huX75.js";
+import { F as Field, P as PULSE_INPUT_CLASS, p as pulseCooldownLabel, E as ErrorNote, a as PULSE_SITE_URL, b as PULSE_LABEL_CLASS, c as ProviderListPanel, B as BROWSER_AREA_HREF, I as IconTile, f as followExtensionsLink, d as fetchBrowserDrivers, e as BrowserProtectionApiError, g as browserErrorMessage, A as ACTION } from "./integrations-workspace-8ua-i1qY.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-DjPGjwpf.js";
 import { i as installationLabel, v as versionQuiet, a as versionButton, r as runtimeHostLabel, p as platformLabel, b as versionPrimary, c as versionField, d as versionHeading, e as versionLead, f as formatFileSize, l as listProjectFiles, F as FolderPickerDialog, g as versionList } from "./folder-picker-C8DzybwW.js";
 import { u as usesPromptContext, s as setSwarmContextTarget, a as useSwarmContextTarget } from "./swarm-handoff-BIqKreGh.js";

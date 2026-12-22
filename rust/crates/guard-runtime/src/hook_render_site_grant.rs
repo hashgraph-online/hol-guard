@@ -106,13 +106,17 @@ pub(super) fn answer(
     if !unblocked(lookup, &selectors.deny, &evaluate) {
         return None;
     }
+    let mut gate = crate::browser_own_gate::Gate::default();
     for selector in &selectors.grant {
+        if !gate.reads(selector) {
+            continue;
+        }
         lookup.artifact_id = Some(selector.clone());
         lookup.artifact_hash = None;
         let Ok(found) = evaluate(lookup) else {
             continue;
         };
-        if covers(&found, selector) {
+        if covers(&found, selector) && gate.answered_by(selector) {
             if !unblocked(lookup, &selectors.deny, &evaluate) {
                 return None;
             }

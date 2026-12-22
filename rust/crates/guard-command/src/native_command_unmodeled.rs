@@ -72,7 +72,7 @@ mod home;
 mod inner;
 #[path = "native_command_unmodeled_job.rs"]
 mod job;
-pub(crate) use job::refused_in_foreground;
+pub(crate) use job::foreground_text;
 #[path = "native_command_unmodeled_kubernetes.rs"]
 mod kubernetes;
 #[path = "native_command_link_makers.rs"]
@@ -119,7 +119,9 @@ use fd_exec::{fd_exec_programs, text_outside_fd_exec_arguments};
 use find_exec::{find_exec_programs, text_outside_exec_arguments, EXEC_ACTIONS};
 use link_makers::link_precedes_a_write;
 pub(crate) use link_makers::may_leave_a_link;
-use literal_redirects::{bare_literal_redirects_only, literal_redirects_only};
+use literal_redirects::{
+    bare_literal_redirects_only, literal_redirects_only, one_file_read_before_a_link,
+};
 use operands::text_in_command_positions;
 pub(crate) use prefix::{
     behind_launcher_prefix, launcher_body, prefix_reads_a_program_file, Handover,
@@ -1013,6 +1015,7 @@ fn reviewable_structure(
                 && (heredoc::input_heredoc(&text)
                     || here_string::input_here_string(&text)
                     || literal_redirects_only(&text)
+                    || one_file_read_before_a_link(&command.normalized_text)
                     || data_heredocs(&text).is_some_and(|(shell, _)| plain_after_heredocs(&shell))
                     || heredoc_after_plain_commands(&text))
         }

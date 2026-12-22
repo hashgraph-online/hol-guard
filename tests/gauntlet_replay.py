@@ -156,6 +156,8 @@ class ReplayCase:
     source_ref: bool = False
     # The server record a Claude desktop app tool call carries.
     mcp_server: dict[str, object] | None = None
+    # Judged with contained entry on, as the benign gate judges the same row.
+    contained_entry: bool = False
 
     @property
     def tool_name(self) -> str:
@@ -207,6 +209,7 @@ def _entry(entry: dict[str, Any], harness: str, expect: str) -> ReplayCase:
         bool(entry.get("contained_ok", False)),
         bool(entry.get("source_ref", False)),
         entry.get("mcp_server"),
+        bool(entry.get("contained_entry", False)),
     )
 
 

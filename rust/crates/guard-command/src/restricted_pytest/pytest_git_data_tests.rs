@@ -205,7 +205,7 @@ fn a_search_that_cannot_finish_still_protects_what_it_did_not_reach() {
     assert!(!refused(&rules, &workspace.join("notes/a.txt")));
     assert_eq!(
         linux_read_only_within(&workspace, (1, LIMITS.1), MAX_MOUNTS).unwrap(),
-        [workspace.clone()]
+        std::slice::from_ref(&workspace)
     );
 }
 
@@ -242,7 +242,7 @@ fn linux_mounts_the_folder_above_when_there_are_too_many_to_mount() {
     // One level up there are as many, and then only the workspace is left.
     assert_eq!(
         linux_read_only_within(&workspace, LIMITS, 4).unwrap(),
-        [workspace.clone()]
+        std::slice::from_ref(&workspace)
     );
 }
 

@@ -68,13 +68,16 @@ const GIT_LOUD_OPTIONS: [&str; 5] = [
 ];
 pub(super) fn named(name: &str, arguments: &[String]) -> bool {
     match name {
-        "find" => arguments.iter().any(|word| {
-            [
-                "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf",
-                "-fls",
-            ]
-            .contains(&word.as_str())
-        }),
+        "find" => arguments
+            .iter()
+            .enumerate()
+            .any(|(at, word)| match word.as_str() {
+                "-delete" | "-ok" | "-okdir" | "-fprint" | "-fprint0" | "-fprintf" | "-fls" => true,
+                "-exec" | "-execdir" => arguments
+                    .get(at + 1)
+                    .is_none_or(|program| !super::XARGS_READERS.contains(&program.as_str())),
+                _ => false,
+            }),
         "sed" => !prints_only(arguments),
         _ => {
             hint_program(name)

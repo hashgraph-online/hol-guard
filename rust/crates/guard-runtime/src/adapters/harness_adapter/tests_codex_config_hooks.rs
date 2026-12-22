@@ -4,6 +4,7 @@
 use serde_json::{json, Value};
 
 use super::{group, Home};
+use crate::harness_adapter::Ctx;
 
 const BRIDGE: [&str; 3] = ["/g/hol-guard-runtime", "codex-hook-bridge", "{}"];
 
@@ -150,4 +151,32 @@ fn an_unguarded_install_is_upgraded_in_one_write() {
     };
     assert_eq!(trusted(&after).len(), 4);
     assert_ne!(trusted(&after), trusted(&before));
+}
+
+/// Windows has no shell guard, so its commands stay what earlier releases
+/// registered: Guard's argv alone, for every event.
+#[test]
+fn windows_registers_the_same_plain_command_for_every_event() {
+    let home = Home::new();
+    let context = home.context(json!({"PATH": ""}));
+    let Ok(mut ctx) = Ctx::parse(Some(&context)) else {
+        panic!("context refused");
+    };
+    ctx.windows = true;
+    let argv = [
+        r"C:\g\hol-guard-runtime.exe",
+        "codex-hook-bridge",
+        "eyJhIjoxfQ",
+    ];
+    let request = json!({"argv": argv, "long_timeout": 85});
+    let Ok(answer) = crate::harness_adapter::codex::groups(&ctx, request.as_object().unwrap())
+    else {
+        panic!("groups refused");
+    };
+    let groups: Value = serde_json::from_str(answer["groups"].as_str().unwrap()).unwrap();
+    let groups = groups.as_object().unwrap();
+    assert_eq!(groups.len(), 4);
+    for (event, group) in groups {
+        assert_eq!(group["hooks"][0]["command"], argv.join(" "), "{event}");
+    }
 }

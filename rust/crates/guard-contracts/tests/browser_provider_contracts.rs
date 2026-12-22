@@ -6,13 +6,11 @@ fn browser_action() -> Value {
         "version": 2,
         "driver": {
             "id": "driver.example-browser",
-            "kind": "mcp",
-            "identity_hash": "a".repeat(64),
+            "kind": "mcp", "identity_hash": "a".repeat(64),
             "trust_class": "first-party"
         },
         "session": {
-            "harness": "example-harness",
-            "session_ref_digest": "b".repeat(64),
+            "harness": "example-harness", "session_ref_digest": "b".repeat(64),
             "profile_mode": "isolated"
         },
         "intent": "browser.interact",
@@ -261,6 +259,8 @@ fn card_round_trips_and_checks_invariant() {
         secret: None,
         if_you_allow: "If you allow: the password is sent to shop.example.test. Guard still checks each later step.".into(),
         always_allow_label: "Always allow passwords on shop.example.test".into(),
+        user_request: None,
+        skips_browser_prompt: false,
     };
     assert_eq!(card.profile_line, BrowserCardProfileLineV1::Shared);
     assert!(card.keeps_approval_invariant());

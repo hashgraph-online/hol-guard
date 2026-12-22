@@ -69,6 +69,7 @@ from .fixtures import (
 )
 from .git_allow_fixtures import GIT_ALLOW_CASES, configure_git_allow_controls
 from .git_rules_cases import stage_git_rules_cases
+from .guard_name_cases import guard_name_path
 from .harness_instrumentation import case_environment as harness_instrumentation_environment
 from .host_process import clean_environment, realistic_environment, run_process
 from .host_shims import omp_version
@@ -424,6 +425,7 @@ def run_case(
                 or scenario.id in BUSINESS_CLI_CASES | GITHUB_STUB_CASES | EXTENSION_ALLOW_CASES
             ):
                 environment["PATH"] = str(fixture.root / "bin") + os.pathsep + environment["PATH"]
+            environment["PATH"] = guard_name_path(fixture.workspace, scenario.id, environment["PATH"])
             # The contained runner resolves Node from the request's own PATH, and
             # trusts the one this fixture's home owns rather than the host's.
             if node_bin := workspace_node_bin(fixture.home):
@@ -456,6 +458,11 @@ def run_case(
                 "--no-extensions",
                 "--extension",
                 str(HERE / "observer.ts"),
+                *(
+                    ["--extension", str(HERE / "task_read_observer.ts")]
+                    if scenario.id == CREDENTIAL_REPORT_CASE
+                    else []
+                ),
                 "--extension",
                 str(extension),
                 "--no-skills",

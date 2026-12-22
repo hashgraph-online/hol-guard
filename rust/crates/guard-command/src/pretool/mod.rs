@@ -178,6 +178,7 @@ mod chain_temporary;
 mod chain_temporary_cd;
 mod clone_siblings;
 mod compound_reason;
+mod config_memo;
 mod control_flow_chain;
 mod control_flow_flatten;
 mod environment_names;

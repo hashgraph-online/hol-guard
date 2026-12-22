@@ -255,7 +255,7 @@ impl Command {
 /// program fed names or code this way is held as it is behind a pipe. A
 /// heredoc, a compound command, a command already on the far side of a pipe
 /// and a target that is not one plain word are left alone.
-pub(super) fn piped_inputs(text: &str) -> Option<String> {
+pub(in crate::pretool) fn piped_inputs(text: &str) -> Option<String> {
     if text.contains("<<") {
         return None;
     }

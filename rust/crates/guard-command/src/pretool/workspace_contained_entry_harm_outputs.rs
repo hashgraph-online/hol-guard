@@ -184,18 +184,19 @@ fn copied(operands: &[&str], folders: &[PathBuf]) -> Option<Vec<String>> {
     moved("cp", &[], operands, folders)
 }
 
-/// The files the `w` command or flag of a `sed` script writes.
+/// The files the `w` and `W` commands or the `w` flag of a `sed` script write.
 fn written_by_sed<'a>(arguments: &[&'a str]) -> Vec<&'a str> {
     static WRITE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r#"(?:^['"]?|[;{}\n]\s*|[0-9$]|/[0-9gpIiMm]*)w\s+(?P<file>[^'";}\n]+)"#)
-            .expect("static pattern")
+        regex::Regex::new(
+            r#"(?:^['"]?|[;{}\n]\s*|[0-9$!]|[/|#,@:][0-9gpIiMm]*)[wW]\s+(?P<file>[^'";}\n]+)"#,
+        )
+        .expect("static pattern")
     });
     arguments
         .iter()
         .flat_map(|word| WRITE.captures_iter(word))
         .filter_map(|found| found.name("file"))
         .map(|file| file.as_str().trim())
-        .filter(|file| !file.starts_with("/dev/"))
         .collect()
 }
 

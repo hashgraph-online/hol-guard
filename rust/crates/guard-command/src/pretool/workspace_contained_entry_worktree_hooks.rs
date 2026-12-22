@@ -97,6 +97,9 @@ pub(super) fn keeps_review(
     context: PathContext<'_>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> bool {
+    if program_keeps_review(model, context, execution_environment) {
+        return true;
+    }
     let text = command_text.unwrap_or(&model.normalized_text);
     let probe = OnceCell::new();
     let probe = || {

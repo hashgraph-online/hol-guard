@@ -375,3 +375,83 @@ fn a_linked_script_runs_only_as_a_gating_hook() {
         let _ = std::fs::remove_dir_all(workspace.parent().unwrap());
     }
 }
+
+/// A nested repository names its own hooks folder, where the hook is a link to
+/// a script with another name. Restoring a file starts `post-checkout`.
+#[test]
+fn a_nested_hook_linked_to_a_script_with_another_name_does_not_run() {
+    let (workspace, private) = scratch("nested-linked");
+    repository(&workspace);
+    let nested = workspace.join("vendor/lib");
+    repository(&nested);
+    let at = nested.to_str().unwrap();
+    let kept = nested.join("kept.txt");
+    std::fs::write(&kept, "first\n").unwrap();
+    output("/usr/bin/git", &["-C", at, "add", "kept.txt"]);
+    output("/usr/bin/git", &["-C", at, "commit", "-q", "-m", "kept"]);
+    output(
+        "/usr/bin/git",
+        &["-C", at, "config", "core.hooksPath", "githooks"],
+    );
+    dispatcher(&nested.join("scripts/after.sh"), &workspace);
+    std::fs::create_dir_all(nested.join("githooks")).unwrap();
+    symlink("../scripts/after.sh", nested.join("githooks/post-checkout")).unwrap();
+    let restore = ["checkout", "-q", "--", "kept.txt"];
+    let ran = workspace.join("ran");
+
+    // Outside the box the hook runs, so its absence below means something.
+    std::fs::write(&kept, "second\n").unwrap();
+    output("/usr/bin/git", &[&["-C", at][..], &restore].concat());
+    assert!(ran.exists(), "the hook never runs");
+    std::fs::remove_file(&ran).unwrap();
+
+    std::fs::write(&kept, "second\n").unwrap();
+    assert!(boxed_git(&workspace, &private, &nested, &restore));
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "first\n");
+    assert!(!ran.exists(), "the hook ran in the box");
+    let _ = std::fs::remove_dir_all(workspace.parent().unwrap());
+}
+
+/// Refusing the workspace's own `post-checkout` script would also skip a
+/// nested repository's `pre-commit` that runs it, without a word. That
+/// workspace gets no box: the check ahead of a launch keeps the review, and a
+/// launch says why it refuses. Hooks with scripts of their own still run.
+#[test]
+fn a_nested_gating_hook_is_never_skipped_for_the_workspaces_checkout_hook() {
+    for shared in [true, false] {
+        let (workspace, private) = scratch(&format!("cross-{shared}"));
+        repository(&workspace);
+        let nested = workspace.join("vendor/lib");
+        repository(&nested);
+        let (after, check) = (workspace.join("tools/after"), workspace.join("tools/check"));
+        dispatcher(&after, &workspace);
+        dispatcher(&check, &workspace);
+        symlink(&after, workspace.join(".git/hooks/post-checkout")).unwrap();
+        let gate = if shared { &after } else { &check };
+        symlink(gate, nested.join(".git/hooks/pre-commit")).unwrap();
+
+        let bounds = crate::restricted_pytest::fit_bounds();
+        let fits = crate::restricted_pytest::workspace_fits(&workspace, None, bounds);
+        assert_eq!(fits, !shared, "the check ahead of a launch, {shared}");
+        let input = Input {
+            profile_version: WORKSPACE_CONTAINED_PROFILE.into(),
+            workspace: workspace.clone(),
+            cwd: workspace.clone(),
+            private_root: private.clone(),
+            ..Input::default()
+        };
+        let composed =
+            workspace_profile::compose(&input, &existing(MAC_ROOTS), &existing(MAC_FILES));
+        if shared {
+            let error = format!("{:?}", composed.err());
+            assert!(error.contains("gating Git hooks"), "{error}");
+        } else {
+            assert!(composed.is_ok(), "{:?}", composed.err());
+            let commit = ["commit", "-q", "--allow-empty", "-m", "x"];
+            assert!(!boxed_git(&workspace, &private, &nested, &commit));
+            let ran = std::fs::read_to_string(workspace.join("ran"));
+            assert_eq!(ran.ok().as_deref(), Some("pre-commit\n"));
+        }
+        let _ = std::fs::remove_dir_all(workspace.parent().unwrap());
+    }
+}

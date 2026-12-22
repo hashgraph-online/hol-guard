@@ -211,6 +211,8 @@ export function parseBrowserCard(value: unknown): GuardBrowserCardV1 | null {
     secret: parseBrowserSecret(value.secret),
     if_you_allow: cardLineOrNull(value.if_you_allow, "If you allow: "),
     always_allow_label: cardLineOrNull(value.always_allow_label, "Always allow "),
+    user_request: cardLineOrNull(value.user_request, "You asked: "),
+    skips_browser_prompt: value.skips_browser_prompt === true,
   };
 }
 

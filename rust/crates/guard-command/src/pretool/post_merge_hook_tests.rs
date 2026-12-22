@@ -256,3 +256,42 @@ fn a_broken_or_partial_repository_is_not_unknown() {
     assert!(box_serves_hooks(&fixture));
     fs::remove_dir_all(plain).unwrap();
 }
+
+#[test]
+fn a_nested_hook_is_refused_by_the_file_it_leads_to() {
+    let root = repository("nested-refused", "");
+    let nested = root.join("vendor/lib");
+    fs::create_dir_all(nested.join(".git/hooks")).unwrap();
+    fs::write(nested.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(
+        nested.join(".git/config"),
+        "[core]\n\thooksPath = githooks\n",
+    )
+    .unwrap();
+    let all = std::collections::BTreeSet::from([nested.clone()]);
+    assert!(refused_nested(&all, &root).is_empty(), "no hook");
+
+    let (after, check) = (
+        nested.join("scripts/after.sh"),
+        nested.join("scripts/check.sh"),
+    );
+    hook(&after);
+    hook(&check);
+    fs::create_dir_all(nested.join("githooks")).unwrap();
+    symlink(&after, nested.join("githooks/post-checkout")).unwrap();
+    symlink(&check, nested.join("githooks/pre-commit")).unwrap();
+    assert_eq!(refused_nested(&all, &root), vec![after.clone()]);
+
+    // Another repository's gating hook runs the same file, so it stays.
+    let gating = root.join(".git/hooks/pre-commit");
+    symlink(&after, &gating).unwrap();
+    assert!(refused_nested(&all, &root).is_empty(), "shared");
+    fs::remove_file(&gating).unwrap();
+
+    // A program outside the workspace is not refused everywhere in the box.
+    let link = nested.join("githooks/post-checkout");
+    fs::remove_file(&link).unwrap();
+    symlink("/bin/sh", &link).unwrap();
+    assert!(refused_nested(&all, &root).is_empty(), "outside");
+    fs::remove_dir_all(root).unwrap();
+}

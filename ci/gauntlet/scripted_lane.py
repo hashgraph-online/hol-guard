@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .scripted_broker_diagnostics import API_READ_CASE, output_stage_code
 from .scripted_faults import FAULT_ENV, FAULTS, fault_from_environment
 
 LIVE_DRIVER = "live"
@@ -33,10 +34,15 @@ _RECORD_FIELDS = ("index", "route", "exit", "output_sha256", "duration_ms", "sin
 SCRIPTED_FAILURE_DIAGNOSTICS = ("fixture_expected_output_mismatch", "other_failure")
 
 
-def scripted_environment(private: Path, commands: tuple[str, ...], *, hooks: bool) -> dict[str, str]:
+def scripted_environment(
+    private: Path, commands: tuple[str, ...], *, hooks: bool, scenario_id: str | None = None
+) -> dict[str, str]:
     """Write the case's plan into its private evidence and name it to the stand-in."""
     plan = private / PLAN_NAME
-    plan.write_text(json.dumps({"commands": list(commands)}, ensure_ascii=False), encoding="utf-8")
+    data: dict[str, Any] = {"commands": list(commands)}
+    if scenario_id == API_READ_CASE and len(commands) == 1:
+        data["broker_api_read"] = True
+    plan.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     environment = {
         "GAUNTLET_SCRIPTED_PLAN": str(plan),
         "GAUNTLET_SCRIPTED_RECORD": str(private / RECORD_NAME),
@@ -87,5 +93,8 @@ def read_scripted_record(private: Path) -> list[dict[str, Any]]:
             diagnostic = row.get("diagnostic")
             if diagnostic in SCRIPTED_FAILURE_DIAGNOSTICS:
                 selected["diagnostic"] = diagnostic
+            stage = output_stage_code(row.get("broker_output_stage"))
+            if stage != "unobserved":
+                selected["broker_output_stage"] = stage
             rows.append(selected)
     return sorted(rows, key=lambda row: row["index"] if isinstance(row["index"], int) else -1)

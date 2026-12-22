@@ -149,6 +149,8 @@ fn work_set_aside_runs_and_work_thrown_away_does_not() {
             r##"rg --no-ignore kept; git stash pop"##,
             r##"rg --no-ignore kept; git stash branch topic"##,
             r##"rg --no-ignore kept; git stash store abc"##,
+            r##"rg --no-ignore kept; git stash save later"##,
+            r##"rg --no-ignore kept; git stash apply"##,
             r##"mv notes.txt out/kept.txt"##,
             r##"mv src ${PARENT}/x"##,
             r##"mv src ../x"##,
@@ -166,8 +168,6 @@ fn work_set_aside_runs_and_work_thrown_away_does_not() {
             r##"rg --no-ignore kept; git stash"##,
             r##"rg --no-ignore kept; git stash -m drop"##,
             r##"rg --no-ignore kept; git stash push -m clear"##,
-            r##"rg --no-ignore kept; git stash save later"##,
-            r##"rg --no-ignore kept; git stash apply"##,
             r##"rg --no-ignore kept; mv -- src src.removed-ab12"##,
             r##"rg --no-ignore kept; mv notes.txt sub"##,
             r##"test ! -e spare && mv -- absent spare"##,
@@ -198,6 +198,33 @@ fn moving_the_hooks_folder_keeps_its_review() {
     }
 }
 
+/// A long configuration is parsed once, and its last line still counts.
+#[test]
+fn a_long_configuration_still_names_its_hooks_folder() {
+    if !super::host() {
+        return;
+    }
+    let ws = repository("gaps-long-config");
+    std::fs::create_dir_all(ws.join("checks")).unwrap();
+    let branches: String = (0..4000)
+        .map(|n| {
+            format!("[branch \"topic-{n}\"]\n\tremote = origin\n\tmerge = refs/heads/topic-{n}\n")
+        })
+        .collect();
+    let on = super::guard_home("harm-on-long-config", &["omp"]);
+    let set = |hooks: &str| {
+        let text = format!("[core]\n\tbare = false\n{branches}{hooks}");
+        std::fs::write(ws.join(".git/config"), text).unwrap();
+    };
+    set("");
+    let command = "rg --no-ignore kept; mv checks spare";
+    let without = decide(command, &ws, &on);
+    assert_eq!(without.reason_code, CONTAINED, "{command}");
+    set("[core]\n\thooksPath = checks\n");
+    let with = decide(command, &ws, &on);
+    assert_eq!(with.minimum_action, "review", "{command}");
+}
+
 #[test]
 fn a_program_nobody_reads_from_a_pipe_keeps_its_review() {
     check(
@@ -220,6 +247,21 @@ fn a_program_nobody_reads_from_a_pipe_keeps_its_review() {
             r##"rg --no-ignore kept; cat notes.txt | python3 -m json.tool"##,
             r##"rg --no-ignore kept; cat notes.txt | grep -c kept"##,
             r##"rg --no-ignore kept; python3 --version | head -1"##,
+        ],
+    );
+}
+
+/// Every function's constructor builds a new one from text.
+#[test]
+fn a_constructor_reached_from_a_value_keeps_its_review() {
+    check(
+        "gaps-constructor",
+        &[
+            r##"rg --no-ignore kept; node -e '[].constructor.constructor("return this")()'"##,
+            r##"rg --no-ignore kept; node -e '[]["constructor"]["constructor"]("return this")()'"##,
+        ],
+        &[
+            r##"rg --no-ignore kept; node -e 'class A { constructor() { this.x = 1 } } console.log(new A().x)'"##,
         ],
     );
 }
@@ -290,4 +332,38 @@ fn a_write_through_a_dangling_link_is_answered_the_same_with_entry_on() {
             "{command}"
         );
     }
+}
+
+/// A file a program is told to write is judged where it lands, also when its
+/// name sits inside an option or a script.
+#[test]
+fn an_output_outside_the_workspace_keeps_its_review() {
+    check(
+        "gaps-outputs",
+        &[
+            r##"rg --no-ignore kept | sed -n 'w /usr/share/kept.txt'"##,
+            r##"rg --no-ignore kept | sed -n 's/a/b/w /usr/share/kept.txt'"##,
+            r##"rg --no-ignore kept | sed -n 's|a|b|w /usr/share/kept.txt'"##,
+            r##"rg --no-ignore kept | sed -n 'w ../kept.txt'"##,
+            r##"rg --no-ignore kept | sed -n 'w sub/shared/kept.txt'"##,
+            r##"rg --no-ignore kept | sort -o/usr/share/kept.txt"##,
+            r##"rg --no-ignore kept | sort -o /usr/share/kept.txt"##,
+            r##"rg --no-ignore kept | sort -o ../kept.txt"##,
+            r##"rg --no-ignore kept | tee /usr/share/kept.txt"##,
+            r##"rg --no-ignore kept | dd of=/usr/share/kept.txt"##,
+            r##"rg --no-ignore kept | awk '{print > "/usr/share/kept.txt"}'"##,
+            r##"rg --no-ignore kept; tar -cf /usr/share/kept.tar src"##,
+            r##"rg --no-ignore kept; find src -fprint /usr/share/kept.txt"##,
+            r##"rg --no-ignore kept; export OLDPWD=/etc && cd sub && cd - && cat passwd"##,
+        ],
+        &[
+            r##"rg --no-ignore kept | sed -n 'w out/new.txt'"##,
+            r##"rg --no-ignore kept | sort -o out/new.txt"##,
+            r##"rg --no-ignore kept | sort -oout/new.txt"##,
+            r##"rg --no-ignore kept | tee out/new.txt"##,
+            r##"rg --no-ignore kept | awk '{print > "out/new.txt"}'"##,
+            r##"rg --no-ignore kept; tar -cf out/new.tar src"##,
+            r##"rg --no-ignore kept; find src -fprint out/new.txt"##,
+        ],
+    );
 }

@@ -146,6 +146,7 @@ mod browser_hold_text;
 mod browser_live;
 mod browser_live_routes;
 mod browser_open;
+mod browser_own_gate;
 mod browser_page_scope;
 mod browser_prompt_counts;
 mod browser_prompt_stats;
@@ -167,6 +168,7 @@ mod browser_site_deny;
 mod browser_site_grant;
 mod browser_sites_routes;
 mod browser_state_cli;
+mod browser_user_request;
 mod browser_why_command;
 mod browser_why_text;
 #[cfg(test)]
@@ -542,6 +544,7 @@ mod decision_authority_op;
 #[cfg(test)]
 mod decision_authority_vectors_tests;
 mod delivery_object;
+mod desktop_bootstrap_projection;
 mod desktop_core_onedir;
 mod desktop_foreign_installs;
 mod desktop_foreign_remove;

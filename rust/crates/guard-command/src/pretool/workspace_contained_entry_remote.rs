@@ -78,11 +78,13 @@ pub(super) fn acts_on_a_remote_service(segment: &crate::CommandSegmentV1) -> boo
                     .iter()
                     .filter(|argument| !argument.starts_with('-'))
             };
-            if operands().take(2).any(named) {
-                return true;
-            }
+            // Git's verb is the first word past its global options; `push` in
+            // `git stash push` names no remote.
             if program == "git" {
                 return git_subcommand_reaches_a_remote(&segment.arguments, subcommands);
+            }
+            if operands().take(2).any(named) {
+                return true;
             }
             // Which word an unknown tool's option takes is not known, so with
             // one present, or a workspace selector, any operand may be it.
