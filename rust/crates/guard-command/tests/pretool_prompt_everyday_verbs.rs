@@ -50,6 +50,7 @@ fn everyday_requests_to_remove_stop_or_lay_out_something_are_flagged_as_destruct
             "Delete src/old.js.",
             r"Delete D:\work\app\old.js.",
             "Fix the format command in package.json.",
+            "Update the format command to use two spaces.",
             "Delete the old branch.",
             "Delete the unused import in app.py.",
             "Users should be able to delete their data.",
@@ -163,6 +164,15 @@ fn a_disk_a_system_target_or_a_mass_stop_leaves_the_prompt_stopped() {
             "Transfer the domain to the new account.",
             // The same targets as a plural, a possessive or one joined word.
             "Transfer the domains.",
+            // An edit of a tool that goes on to run it.
+            "Add the format command to the script, then use it on the T7.",
+            "Fix the format tool and run it.",
+            "Fix the format command. Then try it on the T7.",
+            "Add a format command and run the new command on the T7.",
+            // Windows system folders from the root of the drive.
+            r"Delete \Windows\win.ini.",
+            r"Delete '\Users\me\notes.txt'.",
+            "Delete /c/Windows/win.ini.",
             "Transfer the namespaces.",
             "Transfer the buckets.",
             "Delete the customer's data.",

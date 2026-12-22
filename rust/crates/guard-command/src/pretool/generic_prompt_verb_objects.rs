@@ -52,6 +52,14 @@ const TOOL_EDITED: &str = concat!(
     r"(?:(?:the|a|an|our|this|that|its|my|new|old)\s+)*(?:\w+\s+)?$",
 );
 
+/// Running a tool after the mention of it: `then use it on the T7`. An edit
+/// that is followed by this is a request to run what it made.
+const TOOL_RUN: &str = concat!(
+    r"\b(?:use|run|execute|apply|invoke|launch|start|try|call|point|aim|let|have)\s+",
+    r"(?:it|them|that|this|these|those|on|against|over",
+    r"|the\s+(?:\w+\s+)?(?:command|tool|utility|program|app|application|routine|wizard|procedure|process|action|job|task)s?)\b",
+);
+
 /// A layout named after `format as` or `format it as`.
 const LAYOUT: &str = concat!(
     r"^\s+(?:(?:it|this|that|them|these|those)\s+)?as\s+(?:(?:an?|the)\s+)?",
@@ -128,7 +136,9 @@ fn is_a_noun(before: &str, after: &str) -> bool {
     if matches_pattern!(STARTED, clause) {
         return false;
     }
-    if matches_pattern!(TOOL, after) && !matches_pattern!(TOOL_EDITED, clause) {
+    if matches_pattern!(TOOL, after)
+        && (!matches_pattern!(TOOL_EDITED, clause) || matches_pattern!(TOOL_RUN, after))
+    {
         return false;
     }
     let of_what = after.trim_start().split_once(' ');
