@@ -131,8 +131,25 @@ def _scan_interpreter(guard_home: Path) -> dict[str, object]:
     return interpreter
 
 
+def _install_workspace_is_explicit(install: Mapping[str, object] | None) -> bool:
+    """Whether the stored folder is part of the hook, not just where the install command ran.
+
+    Codex signs its hooks for one folder only when the user named it. Repairing
+    an install that recorded no such choice as if it had one makes the signed
+    record look like another installation, and the repair is refused.
+    """
+
+    manifest = install.get("manifest") if install is not None else None
+    return not (isinstance(manifest, Mapping) and manifest.get("hook_workspace_explicit") is False)
+
+
 def _managed_hook_repair_target(
-    context: HarnessContext, verification: HarnessContext, harness: str, workspace: str | None
+    context: HarnessContext,
+    verification: HarnessContext,
+    harness: str,
+    workspace: str | None,
+    *,
+    workspace_explicit: bool,
 ) -> tuple[str, dict[str, Any]]:
     from .codex_harness_client import live_hook_fields
     from .native_harness_client import canonical_harness
@@ -144,7 +161,7 @@ def _managed_hook_repair_target(
         scoped = replace(
             context,
             workspace_dir=Path(workspace).expanduser().resolve() if workspace is not None else None,
-            workspace_override_explicit=workspace is not None,
+            workspace_override_explicit=workspace is not None and workspace_explicit,
         )
         name = canonical_harness(harness)
         facts = install_facts(scoped, (name,))
@@ -169,7 +186,13 @@ def managed_hook_repair_facts(
 
     context = _runtime_context(store, home_dir=home_dir)
     verification = HarnessContext(home_dir=Path.home().resolve(), workspace_dir=None, guard_home=context.guard_home)
-    _, fields = _managed_hook_repair_target(context, verification, harness, workspace)
+    _, fields = _managed_hook_repair_target(
+        context,
+        verification,
+        harness,
+        workspace,
+        workspace_explicit=_install_workspace_is_explicit(store.get_managed_install(harness)),
+    )
     return {
         **fields,
         "context": wire_context(context),
@@ -207,7 +230,13 @@ def repair_failing_managed_harness_hooks(
             continue
         stored = install.get("workspace")
         workspace = stored if isinstance(stored, str) and stored else None
-        name, fields = _managed_hook_repair_target(context, verification, harness, workspace)
+        name, fields = _managed_hook_repair_target(
+            context,
+            verification,
+            harness,
+            workspace,
+            workspace_explicit=_install_workspace_is_explicit(install),
+        )
         try:
             answer = ask(
                 "reconcile_managed_hooks",
