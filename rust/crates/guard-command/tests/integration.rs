@@ -417,6 +417,7 @@ pub mod pretool_prompt_tool_info;
 pub mod pretool_prompt_url_paths;
 pub mod pretool_pytest_contained_route;
 pub mod pretool_python_environment_write;
+pub mod pretool_python_heredoc_comments;
 pub mod pretool_python_heredoc_data_writes;
 pub mod pretool_python_heredoc_large_package;
 pub mod pretool_python_heredoc_local_pythonpath;
