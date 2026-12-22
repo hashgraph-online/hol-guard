@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+from functools import partial
+from types import SimpleNamespace
 from typing import Any
 
+from ci.gauntlet import scripted
 from ci.gauntlet.parallel import CANCEL_GRACE_SECONDS
 from ci.gauntlet.scripted_progress import PARTIAL_NAME, Progress
 
@@ -38,7 +41,7 @@ def test_each_finished_run_is_printed_and_kept_as_a_partial_that_cannot_pass(tmp
     assert (partial["planned_runs"], partial["finished_runs"]) == (2, 1)
     assert "secret" not in json.dumps(partial)
     lines = capsys.readouterr().err
-    assert "done case=case-a pass=scripted sandbox=on outcome=pass" in lines and "secret" not in lines
+    assert "done case=case-a pass=scripted attempt=1 sandbox=on outcome=pass" in lines and "secret" not in lines
 
     progress.complete()
     assert not (tmp_path / PARTIAL_NAME).exists()
@@ -69,3 +72,32 @@ def test_a_run_that_exits_when_asked_still_counts_as_failed(tmp_path) -> None:
     worker.hangs = False
     assert watched.poll() == 0
     assert watched.collect()["assessment"]["outcome"] == "harness-error"
+
+
+def test_a_run_past_its_limit_fails_the_gate_even_when_the_rerun_passes(tmp_path, monkeypatch) -> None:
+    identity = SimpleNamespace(sha256="0" * 64)
+    capabilities = SimpleNamespace(build_sha="0" * 40)
+    monkeypatch.setattr(scripted.probe, "_probe_native_identity", lambda: (None, identity, capabilities))
+    monkeypatch.setattr(scripted, "Progress", partial(Progress, limit=0.0))
+    started: list[str] = []
+
+    class _Spawned(_Worker):
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            # Only the first run hangs; it exits once it is asked to.
+            super().__init__({"assessment": {"outcome": "pass"}, "scripted": []}, hangs=not started)
+            started.append("run")
+
+        def poll(self) -> int | None:
+            return None if self.hangs and not self.calls else 0
+
+    monkeypatch.setattr(scripted, "SubprocessCaseWorker", _Spawned)
+    case = next(s for s in scripted.scripted_catalog() if s.expectation == "block")
+    report = scripted.run_scripted_suite(
+        output=tmp_path / "out", selected_ids=[case.id], work_root=tmp_path / "work", sandbox_floor=False
+    )
+
+    assert len(started) == 2 and report["retried"] == [case.id]
+    assert report["outcomes"] == {"pass": 1}
+    assert report["timed_out"] == [{"id": case.id, "pass": "scripted", "attempt": 1}]
+    assert [line for line in report["gate_failures"] if case.id in line and "time limit" in line]
+    assert not (tmp_path / "out" / PARTIAL_NAME).exists()

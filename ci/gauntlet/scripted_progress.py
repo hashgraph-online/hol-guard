@@ -6,6 +6,9 @@ then still says what ran, how long it took and what was in flight. The partial f
 its own name and schema, carries a gate failure, and is removed once the full summary
 is written, so it can never be read as a pass.
 
+A run stopped at the limit fails the gate even when the case is run again and passes:
+a hang is something a user would meet.
+
 The lines and the file name case ids, passes, outcomes and seconds, never a command,
 a path or output.
 """
@@ -46,24 +49,34 @@ class Progress:
         self.limit = limit
         self.clock = clock
         self.rows: list[dict[str, Any]] = []
+        self.timed_out: list[dict[str, Any]] = []
         self._write()
 
-    def watch(self, worker: CaseWorkerHandle, case_id: str, pass_name: str) -> TimedWorker:
-        print(f"gauntlet: start case={case_id} pass={pass_name}", file=sys.stderr, flush=True)
-        return TimedWorker(worker, self, case_id, pass_name)
+    def watch(self, worker: CaseWorkerHandle, case_id: str, pass_name: str, attempt: int = 1) -> TimedWorker:
+        print(f"gauntlet: start case={case_id} pass={pass_name} attempt={attempt}", file=sys.stderr, flush=True)
+        return TimedWorker(worker, self, case_id, pass_name, attempt)
 
-    def finished(self, case_id: str, pass_name: str, result: dict[str, Any] | None, seconds: float) -> None:
+    def timeout_failures(self) -> list[str]:
+        return [
+            f"{row['id']}: the {row['pass']} run passed its {self.limit:g}s time limit (attempt {row['attempt']})"
+            for row in self.timed_out
+        ]
+
+    def finished(
+        self, case_id: str, pass_name: str, attempt: int, result: dict[str, Any] | None, seconds: float
+    ) -> None:
         outcome = str(((result or {}).get("assessment") or {}).get("outcome") or "none")
         row = {
             "id": case_id,
             "pass": pass_name,
+            "attempt": attempt,
             "sandbox": _sandbox(result),
             "outcome": outcome,
             "seconds": round(seconds, 1),
         }
         self.rows.append(row)
         print(
-            f"gauntlet: done case={case_id} pass={pass_name} sandbox={row['sandbox']} "
+            f"gauntlet: done case={case_id} pass={pass_name} attempt={attempt} sandbox={row['sandbox']} "
             f"outcome={outcome} seconds={row['seconds']}",
             file=sys.stderr,
             flush=True,
@@ -81,6 +94,7 @@ class Progress:
             "planned_runs": self.planned,
             "finished_runs": len(self.rows),
             "gate_failures": [f"partial run: {len(self.rows)} of {self.planned} case runs finished"],
+            "timed_out": self.timed_out,
             "runs": self.rows,
         }
         staging = self.path.with_suffix(".tmp")
@@ -91,11 +105,14 @@ class Progress:
 class TimedWorker:
     """A scheduler worker that is timed, reported, and stopped once it passes the limit."""
 
-    def __init__(self, worker: CaseWorkerHandle, progress: Progress, case_id: str, pass_name: str) -> None:
+    def __init__(
+        self, worker: CaseWorkerHandle, progress: Progress, case_id: str, pass_name: str, attempt: int
+    ) -> None:
         self.worker = worker
         self.progress = progress
         self.case_id = case_id
         self.pass_name = pass_name
+        self.attempt = attempt
         self.started = progress.clock()
         self.stopped_at: float | None = None
 
@@ -109,6 +126,8 @@ class TimedWorker:
                 return None
             # Ask first, so the worker can stop its own daemon and agent processes.
             self.stopped_at = now
+            self.progress.timed_out.append({"id": self.case_id, "pass": self.pass_name, "attempt": self.attempt})
+            self.progress._write()
             self.worker.terminate()
         elif now - self.stopped_at >= CANCEL_GRACE_SECONDS:
             self.worker.kill()
@@ -126,7 +145,8 @@ class TimedWorker:
                 result = {"assessment": {"outcome": "harness-error", "reason": reason}, "scripted": []}
             return result
         finally:
-            self.progress.finished(self.case_id, self.pass_name, result, self.progress.clock() - self.started)
+            seconds = self.progress.clock() - self.started
+            self.progress.finished(self.case_id, self.pass_name, self.attempt, result, seconds)
 
     def terminate(self) -> None:
         self.worker.terminate()

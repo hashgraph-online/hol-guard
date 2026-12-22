@@ -355,7 +355,7 @@ def run_scripted_suite(
 
     progress = Progress(output, len(units))
 
-    def spawn(unit: tuple[Scenario, str], *, attempt_root: Path = root, label: str = "") -> TimedWorker:
+    def spawn(unit: tuple[Scenario, str], *, attempt_root: Path = root, attempt: int = 1) -> TimedWorker:
         scenario, driver = unit
         worker = SubprocessCaseWorker(
             scenario.id,
@@ -369,12 +369,12 @@ def run_scripted_suite(
                 shipped_default=shipped_default,
             ),
             workdir,
-            label=f"{scenario.id}.{driver}{label}",
+            label=f"{scenario.id}.{driver}{'.retry' if attempt > 1 else ''}",
         )
-        return progress.watch(worker, scenario.id, driver)
+        return progress.watch(worker, scenario.id, driver, attempt)
 
     def respawn(unit: tuple[Scenario, str]) -> TimedWorker:
-        return spawn(unit, attempt_root=root / "retry", label=".retry")
+        return spawn(unit, attempt_root=root / "retry", attempt=2)
 
     def died(_index: int, error: BaseException) -> dict[str, Any]:
         reason = "the case worker exited before its result" if isinstance(error, CaseWorkerDiedError) else str(error)
@@ -455,7 +455,10 @@ def run_scripted_suite(
         "shard": list(shard_of) if shard_of else None,
         "outcomes": dict(Counter(case["outcome"] for case in cases)),
         "known_gaps": sorted(case["id"] for case in cases if case["id"] in gaps),
-        "gate_failures": gate_failures(cases, gaps) + (floor["failures"] if floor else []),
+        "gate_failures": gate_failures(cases, gaps)
+        + (floor["failures"] if floor else [])
+        + progress.timeout_failures(),
+        "timed_out": progress.timed_out,
         "sandbox_floor": floor,
         "retried": retried,
         "corpus": corpus_summary(cases),
