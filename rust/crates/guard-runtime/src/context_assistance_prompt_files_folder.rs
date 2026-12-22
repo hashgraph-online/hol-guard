@@ -50,7 +50,8 @@ pub(crate) fn worked_in(prompt: &str, root: &Path, cwd: &Path) -> Vec<String> {
         else {
             continue;
         };
-        let elsewhere = |part: &str| TEST_DIRS.contains(&part) || ABOUT_OTHERS.contains(&part);
+        let elsewhere =
+            |part: &str| test_folder(part) || ABOUT_OTHERS.contains(&&*part.to_lowercase());
         if found.split('/').any(elsewhere) {
             return Vec::new();
         }
@@ -106,8 +107,23 @@ fn place_to_work(before: &[&str]) -> bool {
         return true;
     }
     let near = &said[said.len().saturating_sub(LEAD)..];
-    near.iter().any(|word| WORKING.contains(&word.as_str()))
-        && !said.iter().any(|word| REFUSING.contains(&word.as_str()))
+    near.iter().any(|word| WORKING.contains(&word.as_str())) && !refused(&before[sentence..])
+}
+
+/// Whether a refusal in `said` reaches its end. One whose own clause goes on
+/// to say what is refused does not: "don't change the API, work in" refuses
+/// the change. "Do not, whatever happens, work in" refuses the work.
+fn refused(said: &[&str]) -> bool {
+    said.iter().enumerate().any(|(at, word)| {
+        REFUSING.contains(&bare(word).as_str())
+            && (said[at..].iter())
+                .position(|word| word.ends_with(','))
+                .is_none_or(|words| words < 2)
+    })
+}
+
+fn test_folder(name: &str) -> bool {
+    TEST_DIRS.contains(&&*name.to_lowercase())
 }
 
 fn bare(word: &str) -> String {
@@ -147,7 +163,7 @@ pub(crate) fn covers(folders: &[String], relative: &str) -> bool {
         || folders.iter().any(|folder| under(relative, folder))
         || (test_file(relative) && {
             let parts: Vec<&str> = relative.split('/').collect();
-            (parts.iter().position(|part| TEST_DIRS.contains(part))).is_some_and(|at| {
+            (parts.iter().position(|part| test_folder(part))).is_some_and(|at| {
                 let around = parts[..at].join("/");
                 folders.iter().any(|folder| under(folder, &around))
             })

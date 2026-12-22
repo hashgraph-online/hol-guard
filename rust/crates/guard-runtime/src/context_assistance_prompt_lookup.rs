@@ -133,7 +133,7 @@ pub(super) fn lookup(
     deadline: Instant,
 ) -> Result<Option<Rendered>, Miss> {
     let key = (request.root.clone(), request.app.clone());
-    let prompt = hashed(&request.query);
+    let prompt = asked(&request);
     let words = request.words.clone();
     let earlier = request.earlier.clone();
     let names = request.names.clone();
@@ -195,7 +195,7 @@ fn warm_when_ready(watch: LaneWatch, key: Key, request: Request, permit: PromptT
         .name("guard-cigar-warm".into())
         .spawn(move || {
             if let Ok(lane) = watch.wait(Instant::now() + WARM_WAIT) {
-                let prompt = hashed(&request.query);
+                let prompt = asked(&request);
                 if let Some(flight) = launch(warm_key.clone(), prompt, lane, request, permit) {
                     let _ = wait_for(&flight, Instant::now() + WARM_WAIT);
                 }
@@ -311,9 +311,11 @@ fn short_of(deadline: Instant, now: Instant) -> Instant {
     deadline - READ_RESERVE.min(left / 2)
 }
 
-fn hashed(text: &str) -> u64 {
+/// What one lookup answers: the same words typed in another folder may name
+/// another place to work.
+fn asked(request: &Request) -> u64 {
     let mut hasher = DefaultHasher::new();
-    text.hash(&mut hasher);
+    (&request.query, &request.folders).hash(&mut hasher);
     hasher.finish()
 }
 

@@ -51,6 +51,7 @@ fn the_folder_a_prompt_works_in_is_read_from_its_words() {
         "Please work only inside `packages/web/`.",
         "Fix the label.\nWithin the packages/web package, keep the tests green.",
         "Slugs are wrong. In ./packages/web/ fix them.",
+        "Don't change the API, work in packages/web/",
     ] {
         assert_eq!(folders(prompt), ["packages/web"], "{prompt}");
     }
@@ -58,6 +59,9 @@ fn the_folder_a_prompt_works_in_is_read_from_its_words() {
         // A folder only mentioned, refused, missing, or about other code.
         "Make slugify match the helper in packages/core/",
         "Don't work in packages/web/, fix the caller",
+        "Do not, under any circumstances, work in packages/web/",
+        "Don't ever, for any reason, work in packages/web/",
+        "Never edit or work in packages/web/, it is generated",
         "Work in packages/mobile/ and fix slugify",
         "Work in the docs/ folder and describe slugify",
         "In tests/, cover slugify",
@@ -72,6 +76,19 @@ fn the_folder_a_prompt_works_in_is_read_from_its_words() {
     let web = |prompt: &str, cwd: &str| worked_in(prompt, &root, &root.join(cwd));
     assert_eq!(web("Work in web/ only", "packages"), ["packages/web"]);
     assert_eq!(web("Work in packages/web/", "docs"), ["packages/web"]);
+}
+
+/// Folder names are told apart from tests and docs in any case.
+#[test]
+fn a_capitalized_docs_or_tests_folder_is_still_about_other_code() {
+    let (_dir, root) = project(&[
+        ("Docs/guide.md", "slugify\n"),
+        ("Tests/test_all.py", "slugify\n"),
+        ("src/label.py", "slugify\n"),
+    ]);
+    assert!(worked_in("Work in Docs/ and describe slugify", &root, &root).is_empty());
+    assert!(worked_in("Work in Tests/ and cover slugify", &root, &root).is_empty());
+    assert!(covers(&["src".to_owned()], "Tests/test_all.py"));
 }
 
 #[test]
