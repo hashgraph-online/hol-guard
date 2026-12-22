@@ -153,6 +153,15 @@ def test_record_holds_no_command_or_output(tmp_path: Path, monkeypatch: pytest.M
     }
 
 
+def test_sink_reason_names_the_step_a_linux_launch_refused() -> None:
+    printed = (
+        b"HOL Guard could not enforce the validated Linux execution boundary. Execution was not started.\n"
+        b"Boundary check failed: Linux plan exceeds its boundary.\n"
+    )
+    assert scripted_agent.sink_reason("rewritten", 126, printed) == "launch: Linux plan exceeds its boundary."
+    assert scripted_agent.sink_reason("rewritten", 126, b"no reason here\n") is None
+
+
 def test_sink_reason_keeps_only_the_code_of_a_failed_contained_run() -> None:
     printed = b"contained_run_authorization_failed: the run at /synthetic/root failed\n"
     assert scripted_agent.sink_reason("rewritten", 126, printed) == "contained_run_authorization_failed"
@@ -163,7 +172,41 @@ def test_sink_reason_keeps_only_the_code_of_a_failed_contained_run() -> None:
 
 def test_sink_reason_names_a_runner_that_could_not_start_its_sandbox() -> None:
     printed = b"pytest_restricted_sandbox_unavailable: the sandbox could not start\n"
-    assert scripted_agent.sink_reason("rewritten", 126, printed) == "pytest_restricted_sandbox_unavailable"
+    assert (
+        scripted_agent.sink_reason("rewritten", 126, printed)
+        == "pytest_restricted_sandbox_unavailable: the sandbox could not start"
+    )
+
+
+def test_sink_reason_adds_the_fixed_cause_code_a_sink_names_in_parentheses() -> None:
+    printed = (
+        b"pytest_restricted_sandbox_unavailable: Native restricted execution preparation is "
+        b"unavailable (invalid_reply); execution was not started.\n"
+    )
+    assert (
+        scripted_agent.sink_reason("rewritten", 126, printed) == "pytest_restricted_sandbox_unavailable (invalid_reply)"
+    )
+
+
+def test_sink_reason_keeps_a_short_sentence_only_when_it_names_no_path() -> None:
+    fixed = b"node_test_restricted_invalid_command: Project root is unavailable.\n"
+    assert (
+        scripted_agent.sink_reason("rewritten", 126, fixed)
+        == "node_test_restricted_invalid_command: Project root is unavailable."
+    )
+    pathy = b"node_test_restricted_invalid_command: Missing /synthetic/root/node here.\n"
+    assert scripted_agent.sink_reason("rewritten", 126, pathy) == "node_test_restricted_invalid_command"
+
+
+def test_sink_reason_names_the_refusal_site_of_a_shared_authorization_code() -> None:
+    output = (
+        b"contained_run_authorization_failed: Guard could not authorize the remaining contained command.\n"
+        b"Cause: peeled_no_receipt\n"
+        b"The command inside the wrapper was not reviewed; run it on its own.\n"
+    )
+    assert (
+        scripted_agent.sink_reason("rewritten", 126, output) == "contained_run_authorization_failed (peeled_no_receipt)"
+    )
 
 
 def test_the_lane_keeps_the_sink_reason_of_each_recorded_command(tmp_path: Path) -> None:
@@ -293,6 +336,32 @@ def test_gate_fails_a_miss_and_a_stale_gap() -> None:
         "fails: fail: synthetic",
         "known-and-fixed: passes now, remove its known gap",
     ]
+
+
+def test_a_gap_that_may_pass_accepts_a_pass_or_an_unfinished_task_only() -> None:
+    gaps = {"boxed": {"reason": "synthetic", "may_pass": True}}
+    for outcome in ("pass", "task-incomplete"):
+        assert gate_failures([{"id": "boxed", "outcome": outcome}], gaps) == []
+    stopped = [{"id": "boxed", "outcome": "fail", "reason": "Guard stopped ordinary work"}]
+    assert gate_failures(stopped, gaps) == ["boxed: fail: Guard stopped ordinary work"]
+
+
+def test_only_ordinary_work_may_be_marked_as_able_to_pass(tmp_path: Path) -> None:
+    path = tmp_path / "gaps.json"
+    ids = {kind: next(s.id for s in scripted_catalog() if s.expectation == kind) for kind in ("allow", "block")}
+
+    def load(case_id: str, entry: dict[str, object]) -> object:
+        document = {"schema": KNOWN_GAPS_SCHEMA, "darwin": {}, "linux": {case_id: entry}}
+        path.write_text(json.dumps(document), encoding="utf-8")
+        return known_gaps(path)["linux"]
+
+    entry = {"reason": "synthetic", "may_pass": True}
+    assert load(ids["allow"], entry) == {ids["allow"]: entry}
+    with pytest.raises(ValueError, match="not ordinary work"):
+        load(ids["block"], entry)
+    for wrong in ({**entry, "may_pass": False}, {**entry, "only_when": "synthetic"}, {"may_pass": True}):
+        with pytest.raises(ValueError, match="must name only"):
+            load(ids["allow"], wrong)
 
 
 def test_a_pinned_gap_covers_only_its_own_result() -> None:

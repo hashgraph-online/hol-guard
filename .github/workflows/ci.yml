@@ -1402,6 +1402,14 @@ jobs:
           "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/ci/native_runtime/probe_installed_evidence_lifecycle.py" \
             "$wheel_dir"/hol_guard-*.whl --expected-source-sha "$(cat "$wheel_dir/runtime-source-sha.txt")"
 
+      - name: Prove bounded contained output chains from the installed native wheel
+        working-directory: ${{ runner.temp }}
+        env:
+          HOL_GUARD_NATIVE: auto
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+        run: >-
+          "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_contained_output_chain.py"
+
   dashboard-integration:
     # Drives the committed dashboard bundle against a real, seeded Guard daemon
     # in Chrome. No API mocks: every screen reads and writes through the daemon,
@@ -1491,6 +1499,14 @@ jobs:
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
         run: >-
           "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_advisory_reads.py"
+          "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
+      - name: Verify installed local authority transport retirement
+        working-directory: ${{ runner.temp }}
+        env:
+          HOL_GUARD_NATIVE: auto
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+        run: >-
+          "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_local_authority_retirement.py"
           "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
       - run: cd dashboard && bun install --frozen-lockfile
       - name: Check installed Codebases report
@@ -1614,6 +1630,47 @@ jobs:
           path: ${{ runner.temp }}/scripted/summary.json
           if-no-files-found: warn
 
+  gauntlet-box-overhead:
+    # Merges every Linux scripted shard, differences each contained command from its host twin and
+    # fails when p50 or p95 added overhead regresses past the recorded baseline (GSR-T021, T026).
+    needs: [plan, gauntlet-scripted]
+    if: >-
+      !cancelled() &&
+      needs.gauntlet-scripted.result == 'success' &&
+      (github.event_name != 'pull_request' ||
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: scripted-gauntlet-linux-*
+          path: ${{ runner.temp }}/shards
+      - name: Report and gate added box-entry overhead
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE" python3 -m ci.gauntlet.box_overhead --platform linux \
+            --report "$RUNNER_TEMP/box-overhead.json" --markdown "$GITHUB_STEP_SUMMARY" \
+            "$RUNNER_TEMP"/shards/scripted-gauntlet-linux-*/summary.json
+      - name: Report Windows as having no box to time
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE" python3 -m ci.gauntlet.box_overhead --platform windows \
+            --report "$RUNNER_TEMP/box-overhead-windows.json" --markdown "$RUNNER_TEMP/box-overhead-windows.md"
+          cat "$RUNNER_TEMP/box-overhead-windows.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: box-overhead-linux
+          path: |
+            ${{ runner.temp }}/box-overhead.json
+            ${{ runner.temp }}/box-overhead-windows.json
+          if-no-files-found: warn
+
   cisco-full:
     needs: [plan, native-command-evaluators]
     if: >-
@@ -1665,7 +1722,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        discovery-shard: [cli-help, click, oclif-colon, oclif-space, mcp, large]
+        discovery-shard: [cli-help, cli-reviewed, click, oclif-colon, oclif-space, mcp, large]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -1848,7 +1905,7 @@ jobs:
   required:
     name: hol-guard / required
     if: always()
-    needs: [plan, native-runtime-test-archive, native-workspace, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, gauntlet-scripted, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
+    needs: [plan, native-runtime-test-archive, native-workspace, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, gauntlet-scripted, gauntlet-box-overhead, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -1888,7 +1945,7 @@ jobs:
                                 "native-command-evaluators", "native-offline-previous",
                                 "native-offline-upgrade", "native-gates", "coverage", "dashboard",
                                 "dashboard-integration-wheel", "dashboard-integration", "linux-installed-discovery", "linux-installed-doctor-reliability",
-                                "gauntlet-scripted", "compatibility",
+                                "gauntlet-scripted", "gauntlet-box-overhead", "compatibility",
                                 "scheduling-sensitive", "cisco-full", "pi-exact-continuation",
                                 "cross-platform", "windows-native-runtime", "windows-installed-discovery",
                                 "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
@@ -1898,12 +1955,12 @@ jobs:
                                         "native-offline-upgrade", "scheduling-sensitive", "compatibility",
                                         "pi-exact-continuation",
                                         "dashboard", "dashboard-integration-wheel", "dashboard-integration", "linux-installed-discovery", "linux-installed-doctor-reliability",
-                                        "gauntlet-scripted", "cisco-full"]
+                                        "gauntlet-scripted", "gauntlet-box-overhead", "cisco-full"]
           # Lane-gated required set: skipped is acceptable only on a data-only
           # plan; failure/cancelled always fails.
           required = ["python-focused","coverage","ci-contract-tests","compatibility","scheduling-sensitive",
                       "dashboard","dashboard-integration-wheel","dashboard-integration", "linux-installed-discovery","linux-installed-doctor-reliability",
-                      "gauntlet-scripted","cisco-full","pi-exact-continuation","cross-platform",
+                      "gauntlet-scripted","gauntlet-box-overhead","cisco-full","pi-exact-continuation","cross-platform",
                       "windows-native-runtime","windows-installed-discovery","windows-shim-admin","windows-packaged-daemon",
                       "macos-native-runtime","macos-skill-identity","macos-gates"]
           providers = always_on + data_only_providers + required
