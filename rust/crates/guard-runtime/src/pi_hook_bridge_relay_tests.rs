@@ -33,6 +33,9 @@ enum Under {
     Broker,
 }
 
+/// The session every relayed call names.
+const SESSION: &str = "relay-session";
+
 /// What the bridge relays for `input` when the resident defers the call and
 /// the daemon says `said`.
 fn relayed_as(
@@ -75,6 +78,7 @@ fn relayed_as(
         "hook_event_name": "PreToolUse",
         "tool_name": "bash",
         "tool_input": input,
+        "session_id": SESSION,
     })
     .to_string();
     let replied = reply_with_direct(&config, &data, soon(), |_, _| Err(DirectMiss::Request));
@@ -150,6 +154,81 @@ fn any_other_daemon_answer_is_relayed_as_sent() {
             assert_eq!(&answer, said, "{harness} {input}");
         }
     }
+}
+
+/// The mark says the runtime's sink launches the call, so a folder the sink
+/// refuses must not carry it, however the call names that folder.
+#[test]
+fn a_folder_change_is_marked_only_when_the_runtime_sink_follows_it() {
+    let fixture = scratch("bridge-folders-");
+    let outside = scratch("bridge-outside-");
+    let root = std::fs::canonicalize(fixture.path()).unwrap();
+    for directory in [
+        "home/app/.git",
+        "home/app/sub",
+        "home/report/.git",
+        "linked",
+    ] {
+        std::fs::create_dir_all(root.join(directory)).unwrap();
+    }
+    std::os::unix::fs::symlink("/usr/share", root.join("linked/out")).unwrap();
+    std::fs::write(outside.path().join("listing.sh"), "ls\n").unwrap();
+    let (home, workspace) = (root.join("home"), root.join("home/app"));
+    let at = |folder: &str| root.join(folder).display().to_string();
+    let scratch_root = std::fs::canonicalize(outside.path()).unwrap();
+    let marked = |input: Value| {
+        ["omp", "pi"].map(|harness| {
+            let answer = relayed_as(
+                harness,
+                input.clone(),
+                &required(),
+                &workspace,
+                home.to_str().unwrap(),
+                Under::Entry,
+            );
+            answer[NATIVE_SINK_FIELD] == json!(true)
+        })
+    };
+    for (folder, command, launched) in [
+        (at("home/app"), "pytest -q", true),
+        (at("home/app/sub"), "pytest -q", true),
+        (at("home/report"), "pytest -q", true),
+        (scratch_root.display().to_string(), "sh listing.sh", true),
+        (scratch_root.display().to_string(), "pytest -q", true),
+        ("/usr/share".to_owned(), "pytest -q", false),
+        (at("home"), "pytest -q", false),
+        (at("linked"), "pytest -q", false),
+    ] {
+        for input in [
+            json!({ "command": format!("cd {folder} && {command}") }),
+            json!({ "command": command, "cwd": folder }),
+        ] {
+            assert_eq!(marked(input.clone()), [launched; 2], "{input}");
+        }
+    }
+    // The box is given this session's own temporary folder and no other's.
+    for harness in ["omp", "pi"] {
+        for (session, launched) in [(SESSION, true), ("another-session", false)] {
+            let folder = guard_command::contained_session_tmp::create(harness, session).unwrap();
+            let input = json!({ "command": format!("cd {} && pytest -q", folder.display()) });
+            let answer = relayed_as(
+                harness,
+                input,
+                &required(),
+                &workspace,
+                home.to_str().unwrap(),
+                Under::Entry,
+            );
+            assert_eq!(
+                answer[NATIVE_SINK_FIELD] == json!(true),
+                launched,
+                "{session}"
+            );
+        }
+    }
+    let sub = at("home/app/sub");
+    let input = json!({ "command": format!("cd {sub} && cd /usr/share && pytest -q") });
+    assert_eq!(marked(input.clone()), [false; 2], "{input}");
 }
 
 /// The Python launcher refuses a shell script, a second granted file and a

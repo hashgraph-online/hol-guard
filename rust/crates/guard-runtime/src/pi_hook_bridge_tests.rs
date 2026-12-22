@@ -343,23 +343,29 @@ fn a_sandbox_requirement_the_runtime_sink_runs_is_marked_for_it() {
             .then(|| "/opt/hol guard/runtime".to_owned())
     };
     let marked_answer: Value =
-        serde_json::from_str(&marked(QUERY, call, required.clone(), runs)).unwrap();
+        serde_json::from_str(&marked("omp", QUERY, call, required.clone(), runs)).unwrap();
     assert_eq!(marked_answer[NATIVE_SINK_FIELD], json!(true));
     assert_eq!(marked_answer["policy_action"], json!("sandbox-required"));
     // A shape the runtime's sink does not run, any other answer or call, and
     // a query without the workspace are relayed as sent.
     let declines: NativeSink = |_, _, _, _| None;
-    assert_eq!(marked(QUERY, call, required.clone(), declines), required);
-    let allow = json!({ "decision": "allow", "policy_action": "allow" }).to_string();
-    assert_eq!(marked(QUERY, call, allow.clone(), runs), allow);
-    let read =
-        r#"{"hook_event_name":"PreToolUse","tool_name":"read","tool_input":{"command":"pytest"}}"#;
-    assert_eq!(marked(QUERY, read, required.clone(), runs), required);
     assert_eq!(
-        marked("guard-home=%2Ftmp%2Fg", call, required.clone(), runs),
+        marked("omp", QUERY, call, required.clone(), declines),
         required
     );
-    assert_eq!(marked(QUERY, call, "not json".to_owned(), runs), "not json");
+    let allow = json!({ "decision": "allow", "policy_action": "allow" }).to_string();
+    assert_eq!(marked("omp", QUERY, call, allow.clone(), runs), allow);
+    let read =
+        r#"{"hook_event_name":"PreToolUse","tool_name":"read","tool_input":{"command":"pytest"}}"#;
+    assert_eq!(marked("omp", QUERY, read, required.clone(), runs), required);
+    assert_eq!(
+        marked("omp", "guard-home=%2Ftmp%2Fg", call, required.clone(), runs),
+        required
+    );
+    assert_eq!(
+        marked("omp", QUERY, call, "not json".to_owned(), runs),
+        "not json"
+    );
 }
 
 #[path = "pi_hook_bridge_relay_tests.rs"]
@@ -394,12 +400,12 @@ fn an_oh_my_pi_directory_argument_is_judged_as_its_cd_form() {
             .then(|| "/opt/hol guard/runtime".to_owned())
     };
     let marked_answer: Value =
-        serde_json::from_str(&marked(&query, &call, required.clone(), cd_form)).unwrap();
+        serde_json::from_str(&marked("omp", &query, &call, required.clone(), cd_form)).unwrap();
     assert_eq!(marked_answer[NATIVE_SINK_FIELD], json!(true));
     // A directory the sink refuses keeps Guard's own sink.
     let missing = call.replace("\"sub\"", "\"missing\"");
     assert_eq!(
-        marked(&query, &missing, required.clone(), cd_form),
+        marked("omp", &query, &missing, required.clone(), cd_form),
         required
     );
 }

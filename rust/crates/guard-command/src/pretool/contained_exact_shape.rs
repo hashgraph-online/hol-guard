@@ -35,12 +35,22 @@ pub(crate) fn exact_shape(text: &str, workspace: &Path) -> Option<Shape> {
 ///
 /// It follows what that sink does first: a projected call and a core peeled
 /// at the workspace or a sibling root are asked about again, a call with Git
-/// steps after it is split, and any other wrapper is prepared whole.
+/// steps after it is split, and any other wrapper is prepared whole. A folder
+/// change the box's plan cannot follow leaves no sink that launches it.
 pub fn runs_only_with_contained_entry(text: &str, workspace: &Path, home: &str) -> bool {
     // A home tool script has a shape only under the session's home.
     super::workspace_session_home(Some(Path::new(home)), || {
         entry_is_the_only_launcher(text, workspace, home)
     })
+}
+
+/// Whether the sink's plan can place every folder change in `text`: the box's
+/// own walk follows each one, or the launcher shapes the text as written. A
+/// call it cannot place is refused there however its first `cd` reads.
+pub fn sink_follows_folder_changes(text: &str, workspace: &Path, home: &str) -> bool {
+    let home = Path::new(home);
+    super::workspace_contained::scratch::followable(text, workspace, home)
+        || super::workspace_session_home(Some(home), || exact_shape(text, workspace).is_some())
 }
 
 fn entry_is_the_only_launcher(text: &str, workspace: &Path, home: &str) -> bool {
@@ -54,6 +64,9 @@ fn entry_is_the_only_launcher(text: &str, workspace: &Path, home: &str) -> bool 
     };
     if let Some(projected) = super::generic::contained_target(text, context) {
         return projected != text && entry_is_the_only_launcher(&projected, workspace, home);
+    }
+    if !super::workspace_contained::scratch::followable(text, workspace, Path::new(home)) {
+        return false;
     }
     if super::generic::contained_publish::split(text).is_some()
         || exact_shape(text, workspace).is_some()
