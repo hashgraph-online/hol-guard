@@ -155,6 +155,42 @@ pub(crate) fn exact_completion(
     }
 }
 
+/// A worker can receive a route from either generation of the launcher.
+/// Expand compound routes here so exact denials precede containment outages
+/// in both cases. No helper can be started for an expired legacy answer.
+pub(crate) fn delivery_plan() -> Value {
+    let mut expired = Vec::new();
+    for recording in [false, true] {
+        for stamped in [false, true] {
+            for blocked in [false, true] {
+                let edge = json!({
+                    "recording_only_response": stamped,
+                    "local_cli_rule_blocked": blocked,
+                });
+                let selected = route(&edge, recording, false);
+                if recording && stamped && selected == "rendered" {
+                    expired.push(json!([[recording, stamped, blocked], selected]));
+                }
+            }
+        }
+    }
+    json!({
+        "stamps": [
+            "local_cli_rule_blocked", "recording_only_response", "requires_approval",
+            "exact_command_block", "containment_route", "containment_rewrite"
+        ],
+        "expired": expired,
+        "routes": {
+            "custom_block": ["custom_block"],
+            "approval": ["approval"],
+            "exact": ["exact", "rendered"],
+            "exact_then_outage": ["exact", "outage"],
+            "outage": ["outage"],
+            "rendered": ["rendered"]
+        }
+    })
+}
+
 fn route(edge: &Value, recording: bool, workspace: bool) -> &'static str {
     if edge["local_cli_rule_blocked"] == true {
         return "custom_block";
@@ -184,6 +220,20 @@ fn route(edge: &Value, recording: bool, workspace: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_expiry_keeps_only_the_completed_watch_route() {
+        let plan = delivery_plan();
+        assert_eq!(plan["expired"], json!([[[true, true, false], "rendered"]]));
+        let sink = json!({"containment_route": "sink"});
+        let check = route(&sink, false, true);
+        assert_eq!(plan["routes"][check], json!(["exact", "outage"]));
+        let denied = json!({"containment_route": "sink", "local_cli_rule_blocked": true});
+        assert_eq!(
+            plan["routes"][route(&denied, false, true)],
+            json!(["custom_block"])
+        );
+    }
 
     #[test]
     fn legacy_counters_share_resident_epoch_and_regression_rules() {

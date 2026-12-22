@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from .commands_support_workspace import _resolve_guard_workspace
 
 
+from ...models import RequiredScanEvidenceUnavailableError
 from ._commands_shared import *
 from .approval_gate_prompt import print_approval_gate_error
 from .codebase_commands import run_codebases_command  # noqa: F401  (looked up by name in _COMMON_HANDLERS)
@@ -141,6 +142,9 @@ def _invoke_guard_handler(
         return 1
     try:
         result = handler(args, **kwargs)
+    except RequiredScanEvidenceUnavailableError as error:
+        print(f"Error: {error}", file=error_output_stream if error_output_stream is not None else sys.stderr)
+        return 2
     except KeyboardInterrupt:
         print("Interrupted.", file=error_output_stream if error_output_stream is not None else sys.stderr)
         return 130

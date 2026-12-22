@@ -237,6 +237,61 @@ fn a_search_over_its_bounds_refuses_the_box() {
     assert!(aliases(&[&root], &set, BOUNDS).is_ok());
 }
 
+/// Another process clears a build or cache tree while the search runs:
+/// directories listed but not yet read are gone, and so is nothing the box
+/// could reach.
+#[test]
+fn a_directory_removed_while_the_search_runs_is_passed_over() {
+    let (_guard, root) = workspace();
+    let churn = root.join("churn");
+    for index in 0..8 {
+        fs::create_dir_all(churn.join(format!("d{index}/inner"))).unwrap();
+        fs::write(churn.join(format!("d{index}/file.txt")), "x\n").unwrap();
+    }
+    let mut cleared = false;
+    let walked = walk(&churn, BOUNDS, &|_, _| false, |path, _, _| {
+        if cleared {
+            return;
+        }
+        cleared = true;
+        // Every directory but the one being read was listed and is pending.
+        for index in 0..8 {
+            let directory = churn.join(format!("d{index}"));
+            if !path.starts_with(&directory) {
+                fs::remove_dir_all(&directory).unwrap();
+            }
+        }
+    });
+    assert!(cleared);
+    // Passed over, but reported: the caller looks again.
+    assert_eq!(walked.map_err(|e| e.reason_code), Ok(false));
+}
+
+#[test]
+fn a_protected_file_removed_while_the_search_runs_is_gone() {
+    let (_guard, root) = workspace();
+    let mut stats = Vec::new();
+    walk(&root, BOUNDS, &|_, _| false, |path, relative, entry| {
+        if relative == ".env" {
+            fs::remove_file(path).unwrap();
+            stats.push(matches!((entry.metadata)(), Stat::Gone));
+        }
+    })
+    .unwrap();
+    assert_eq!(stats, vec![true]);
+    assert_eq!(found(&root), Ok(Vec::new()));
+}
+
+/// The root is resolved before the search begins, so a root that is not
+/// there still refuses rather than counting as removed.
+#[test]
+fn a_root_the_walk_cannot_read_still_refuses() {
+    let (_guard, root) = workspace();
+    let missing = root.join("never-created");
+    let error = walk(&missing, BOUNDS, &|_, _| false, |_, _, _| {}).unwrap_err();
+    assert_eq!(error.reason_code, LINKED_PROTECTED_REASON_CODE);
+}
+
 #[test]
 fn a_missing_root_has_nothing_to_withhold() {
     assert_eq!(

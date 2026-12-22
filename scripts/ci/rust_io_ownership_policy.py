@@ -165,8 +165,6 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         # Resident-op dispatch bridge: decodes the bounded native response and
         # returns a DTO; it does not interpret response content into a decision.
         "src/codex_plugin_scanner/guard/native_execution.py",
-        # Strict metadata-only decoding for the resident secret-execution reply.
-        "src/codex_plugin_scanner/guard/native_secret_execution.py",
         # Decodes the Rust-owned fail-closed hook document; envelope semantics
         # and reason selection remain in the native hook_failure operation.
         "src/codex_plugin_scanner/guard/hook_failure_bridge.py",
@@ -304,7 +302,6 @@ _PRESENTATION_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/approvals.py",
         "src/codex_plugin_scanner/guard/continuation_runtime.py",
         "src/codex_plugin_scanner/guard/edge_events.py",
-        "src/codex_plugin_scanner/guard/local_authority_integrity.py",
         "src/codex_plugin_scanner/guard/temporary_mcp_approvals.py",
     }
 )

@@ -52,6 +52,23 @@ def test_projection_preserves_admitted_case_and_locale_without_reading_rejected_
     assert values.reads == list(values.selected)
 
 
+def test_publisher_skips_a_flag_removed_after_environment_enumeration(monkeypatch):
+    class ChangedEnvironment(SelectedValuesOnly):
+        def __getitem__(self, key):
+            if key == "HOL_GUARD_NATIVE_DIAGNOSTIC":
+                raise KeyError(key)
+            return super().__getitem__(key)
+
+    values = ChangedEnvironment()
+    values.selected["Lang"] = ""
+    with monkeypatch.context() as scoped:
+        scoped.setattr(native_runtime.os, "environ", values)
+        scoped.setattr(native_runtime.os, "name", "posix")
+        result = native_runtime._isolated_environment()
+    del values.selected["HOL_GUARD_NATIVE_DIAGNOSTIC"]
+    assert result == values.selected
+
+
 def test_projection_observes_admitted_changes_on_each_call(monkeypatch):
     values = SelectedValuesOnly()
     with monkeypatch.context() as scoped:

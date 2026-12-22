@@ -296,6 +296,15 @@ class GuardDaemonServer:
         capacity = details.get("hook_capacity") if isinstance(details, dict) else None
         return capacity if isinstance(capacity, dict) else {}
 
+    @property
+    def requested_stop_completed(self) -> bool:
+        """Whether the daemon completed its prescribed stop, not forced cleanup."""
+        return self._daemon.requested_stop_completed
+
+    @property
+    def native_pid(self) -> int:
+        return self._daemon.pid
+
     def _finish_service(self) -> bool:
         return self._daemon._process is None and getattr(self, "_hosts_retired", False) is True
 

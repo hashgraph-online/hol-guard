@@ -62,6 +62,8 @@ pub(super) struct Signals {
     /// Whether a sandboxed command started, so a failure after it keeps the
     /// run's record.
     launched: AtomicBool,
+    /// Whether the next sandboxed command is given a pseudo-terminal of its own.
+    terminal: AtomicBool,
     /// Whether a sandboxed command started without the run's denial tag.
     untagged: AtomicBool,
 }
@@ -90,6 +92,7 @@ impl Signals {
             output: Shaping::default(),
             launched: AtomicBool::new(false),
             untagged: AtomicBool::new(false),
+            terminal: AtomicBool::new(false),
         }
     }
 
@@ -121,6 +124,7 @@ impl Signals {
             output: Shaping::default(),
             launched: AtomicBool::new(false),
             untagged: AtomicBool::new(false),
+            terminal: AtomicBool::new(false),
         })
     }
 
@@ -131,6 +135,11 @@ impl Signals {
         if !tagged {
             self.untagged.store(true, Ordering::SeqCst);
         }
+    }
+
+    /// Give the next sandboxed command a pseudo-terminal of its own, or stop doing so.
+    pub(super) fn want_terminal(&self, wanted: bool) {
+        self.terminal.store(wanted, Ordering::SeqCst);
     }
 
     /// Whether a sandboxed command started.
@@ -171,6 +180,7 @@ impl Signals {
             output: Shaping::default(),
             launched: AtomicBool::new(false),
             untagged: AtomicBool::new(false),
+            terminal: AtomicBool::new(false),
         }
     }
 
@@ -260,15 +270,41 @@ pub(super) fn run_backend(
         .args(backend)
         .env_clear()
         .envs(environment)
-        .current_dir(workspace)
-        .stdin(Stdio::null())
-        .stdout(clone(&stdout)?)
-        .stderr(clone(if merge { &stdout } else { &stderr })?);
+        .current_dir(workspace);
+    // A command that needs a terminal gets a pair of its own; the sink copies its output into the
+    // same capture a plain run writes to. A host that cannot make a pair runs it without one.
+    let terminal = signals
+        .terminal
+        .load(Ordering::SeqCst)
+        .then(super::terminal::open)
+        .flatten();
+    let (slave, pump) = match terminal {
+        Some((master, slave)) => {
+            command
+                .stdin(slave.stdio().map_err(|error| not_started(&error))?)
+                .stdout(slave.stdio().map_err(|error| not_started(&error))?)
+                .stderr(slave.stdio().map_err(|error| not_started(&error))?);
+            (Some(slave), Some(master.pump(clone(&stdout)?)))
+        }
+        None => {
+            command
+                .stdin(Stdio::null())
+                .stdout(clone(&stdout)?)
+                .stderr(clone(if merge { &stdout } else { &stderr })?);
+            (None, None)
+        }
+    };
     drop(spawning);
     signals.launching(tagged);
     let (ran, streamed) = super::output::streaming(&signals.output, &stdout, &stderr, || {
         run_tracked(&mut command, signals, timeout_seconds, true)
     });
+    // The pump ends once the command and the parent's copies of the slave are gone.
+    drop(command);
+    drop(slave);
+    if let Some(pump) = pump {
+        pump.finish();
+    }
     let (status, timed_out) = ran.map_err(|error| not_started(&error))?;
     let stdout_text = signals.output.replay_out(stdout, &streamed.0);
     let stderr_text = signals.output.replay_err(stderr, &streamed.1);
@@ -382,9 +418,10 @@ pub(super) fn run_tracked(
 }
 
 fn not_started(error: &std::io::Error) -> Failure {
-    Failure::new(
+    Failure::at_site(
         SANDBOX_UNAVAILABLE,
-        format!("{}: {error}", box_start::LAUNCH_FAILED),
+        box_start::LAUNCH_FAILED.to_owned(),
+        error,
     )
 }
 

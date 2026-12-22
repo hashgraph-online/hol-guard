@@ -648,6 +648,60 @@ def test_taskcarry_receipt_requires_local_enablement() -> None:
     assert apply_contributed_mcp_decision(local, artifact, "block") is None
 
 
+def test_devscriptor_review_defaults_require_local_admin_enable() -> None:
+    """Apply authored review defaults only with local enablement."""
+    catalog_id = "command.mcp-devscriptor"
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json", command="devscriptor", args=("mcp",), transport="stdio"
+    )
+    inactive = (
+        _AuthorityStore(),
+        _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),)),
+        _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.DISABLED),)),
+    )
+    enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+
+    def tool_artifact(tool_name: str):
+        return build_tool_call_artifact(
+            harness="codex",
+            server_name="devscriptor",
+            tool_name=tool_name,
+            source_scope="project",
+            config_path=".mcp.json",
+            transport="stdio",
+            server_identity=identity,
+        )
+
+    for tool_name in (
+        "scan_codebase",
+        "start_analysis",
+        "cleanup_old_jobs",
+        "cancel_analysis",
+        "add_context_note",
+        "start_watching",
+        "stop_watching",
+        "start_server",
+        "stop_server",
+        "restart_server",
+        "format_document",
+        "get_range_format",
+        "rename_symbol",
+        "prune_context",
+        "lsp_arch_setup",
+        "generate_embeddings",
+    ):
+        artifact = tool_artifact(tool_name)
+        for authority in inactive:
+            assert apply_contributed_mcp_decision(authority, artifact, "allow") is None
+        decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
+        assert decision is not None
+        assert decision[:2] == ("review", "catalog-mcp-extension")
+        assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
+
+    for tool_name in ("semantic_search", "get_hover", "get_watch_status", "future_tool"):
+        assert apply_contributed_mcp_decision(enabled, tool_artifact(tool_name), "allow") is None
+
+
 def test_cairnmind_stays_inert_until_local_admin_enable() -> None:
     """Keep Cairnmind direct-command defaults inert until a local administrator enables the catalog entry."""
     identity = build_mcp_server_identity(

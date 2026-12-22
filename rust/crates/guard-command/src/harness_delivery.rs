@@ -88,6 +88,65 @@ pub fn shell_session_variable(harness: &str) -> Option<&'static str> {
 /// the agent's; Oh My Pi and Grok wait on their shell argument form.
 pub const SHIM_CHECKS_PASSED: [&str; 0] = [];
 
+/// What has been checked, against an installed harness, before Guard links
+/// its shell shim there (ADR 0028, "Open checks"). One record per harness in
+/// [`SHELL_SELECTION`]. A harness enters [`SHIM_CHECKS_PASSED`] only when its
+/// record here is all true, so the list cannot claim a check nobody recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShimChecks {
+    pub harness: &'static str,
+    /// The person's own typed commands are told apart from the agent's, so
+    /// the shim never boxes a command the person ran.
+    pub person_commands_told_apart: bool,
+    /// A live session through the installed shim: a call with a receipt runs
+    /// on the host, one without runs in the box.
+    pub live_session: bool,
+    /// The session variable the shell carries equals the session id the
+    /// hooks receive, so another session cannot take a receipt.
+    pub session_variable: bool,
+    /// A call with no receipt fails closed when the box self-check fails.
+    pub self_check: bool,
+}
+
+impl ShimChecks {
+    /// Whether every check on the record passed.
+    #[must_use]
+    pub const fn all_passed(&self) -> bool {
+        self.person_commands_told_apart
+            && self.live_session
+            && self.session_variable
+            && self.self_check
+    }
+}
+
+/// The checks recorded so far. Claude Code waits on telling the person's own
+/// typed commands apart from the agent's; Grok waits on its live shim session.
+pub const SHIM_CHECKS: [ShimChecks; 2] = [
+    ShimChecks {
+        harness: "claude-code",
+        person_commands_told_apart: false,
+        live_session: true,
+        session_variable: true,
+        self_check: true,
+    },
+    ShimChecks {
+        harness: "grok",
+        person_commands_told_apart: true,
+        live_session: false,
+        session_variable: true,
+        self_check: true,
+    },
+];
+
+/// The recorded shim checks for `harness`, if any were recorded.
+#[must_use]
+pub fn shim_checks(harness: &str) -> Option<ShimChecks> {
+    SHIM_CHECKS
+        .iter()
+        .copied()
+        .find(|record| record.harness == harness)
+}
+
 /// The shell selection install wires for `harness`, or `None` while its
 /// checks are open or it has no switch.
 #[must_use]
@@ -165,6 +224,37 @@ mod tests {
         assert_eq!(shell_session_variable("grok"), Some("GROK_SESSION_ID"));
         assert_eq!(shell_session_variable("codex"), None);
         assert_eq!(shim_selection("codex"), None);
+    }
+
+    #[test]
+    fn a_harness_in_the_passed_list_has_a_recorded_passing_checks_entry() {
+        for harness in SHIM_CHECKS_PASSED {
+            let record =
+                shim_checks(harness).unwrap_or_else(|| panic!("{harness}: no checks record"));
+            assert!(record.all_passed(), "{harness}: a check is open");
+            assert!(known_shell_selection(harness).is_some(), "{harness}");
+        }
+    }
+
+    #[test]
+    fn every_shell_selection_harness_has_one_checks_record() {
+        for selection in SHELL_SELECTION {
+            let records = SHIM_CHECKS
+                .iter()
+                .filter(|record| record.harness == selection.harness)
+                .count();
+            assert_eq!(records, 1, "{}", selection.harness);
+        }
+        assert_eq!(SHIM_CHECKS.len(), SHELL_SELECTION.len());
+    }
+
+    #[test]
+    #[allow(clippy::const_is_empty)]
+    fn the_passed_list_stays_empty_while_a_recorded_check_is_open() {
+        for record in SHIM_CHECKS {
+            assert!(!record.all_passed(), "{}", record.harness);
+        }
+        assert!(SHIM_CHECKS_PASSED.is_empty());
     }
 
     #[test]
