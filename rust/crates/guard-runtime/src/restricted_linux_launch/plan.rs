@@ -32,6 +32,8 @@ pub(super) struct Plan {
     pub read_identities: BTreeMap<PathBuf, (u64, u64)>,
     pub write_identities: BTreeMap<PathBuf, (u64, u64)>,
     pub mapping_records: Value,
+    /// The identity of the run's own shared memory, once the launcher mounted it.
+    pub shared_memory: Option<(u64, u64)>,
 }
 
 fn paths(value: &Value) -> Result<Vec<PathBuf>> {
@@ -138,5 +140,6 @@ pub(super) fn parse(value: Value) -> Result<Plan> {
         read_identities,
         write_identities,
         mapping_records: value["mapping_records"].clone(),
+        shared_memory: None,
     })
 }

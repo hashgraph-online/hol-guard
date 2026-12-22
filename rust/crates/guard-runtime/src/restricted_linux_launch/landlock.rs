@@ -1,4 +1,5 @@
 //! Strict ABI-3 Landlock grants anchored to verified no-follow descriptors.
+use super::device_tree::SHARED_MEMORY;
 use super::plan::{Plan, Result};
 use ::landlock::{
     Access, AccessFs, BitFlags, CompatLevel, Compatible, PathBeneath, Ruleset, RulesetAttr,
@@ -65,23 +66,12 @@ impl Boundary {
     }
 }
 
-/// Where POSIX semaphores and shared memory live: Python's
-/// `multiprocessing` locks and queues create their semaphore here.
-const SHARED_MEMORY: &str = "/dev/shm";
-
-/// Whether `shared_memory` is a plain directory of the namespace's own `/dev`
-/// (`dev`), the fresh tmpfs bubblewrap's `--dev` mounts for the run. Writes
-/// there stay in the run's mount and IPC namespaces and vanish with them. The
-/// host's `/dev/shm` is a mount of its own, on another device than `/dev`, so
-/// a launch that somehow saw the host's directory grants nothing.
-fn namespace_shared_memory(dev: &Path, shared_memory: &Path) -> bool {
-    let (Ok(dev), Ok(shared)) = (
-        std::fs::symlink_metadata(dev),
-        std::fs::symlink_metadata(shared_memory),
-    ) else {
-        return false;
-    };
-    dev.is_dir() && shared.is_dir() && dev.dev() == shared.dev()
+/// Whether `shared_memory` is still the directory the launcher mounted for this
+/// run, where POSIX semaphores and shared memory live. A launch that mounted
+/// none, or sees another directory there, grants nothing.
+fn is_run_shared_memory(shared_memory: &Path, mounted: Option<(u64, u64)>) -> bool {
+    std::fs::symlink_metadata(shared_memory)
+        .is_ok_and(|shared| shared.is_dir() && mounted == Some((shared.dev(), shared.ino())))
 }
 
 pub(super) fn enforce(plan: &Plan) -> Result<()> {
@@ -138,7 +128,7 @@ pub(super) fn enforce(plan: &Plan) -> Result<()> {
             true,
         )?;
     }
-    if namespace_shared_memory(Path::new("/dev"), Path::new(SHARED_MEMORY)) {
+    if is_run_shared_memory(Path::new(SHARED_MEMORY), plan.shared_memory) {
         boundary.grant(
             Path::new(SHARED_MEMORY),
             WRITE_DIRECTORY | READ_FILE | READ_DIR,
@@ -161,27 +151,24 @@ pub(super) fn enforce(plan: &Plan) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::namespace_shared_memory;
+    use super::is_run_shared_memory;
+    use std::os::unix::fs::MetadataExt;
 
     #[test]
-    fn only_a_directory_of_the_namespace_dev_is_shared_memory() {
+    fn only_the_shared_memory_this_launch_mounted_is_granted() {
         let root = tempfile::tempdir().expect("temp root");
-        let dev = root.path();
-        let shared = dev.join("shm");
-        assert!(
-            !namespace_shared_memory(dev, &shared),
-            "a missing directory"
-        );
+        let shared = root.path().join("shm");
         std::fs::create_dir(&shared).expect("shm directory");
-        assert!(namespace_shared_memory(dev, &shared));
-        let file = dev.join("file");
-        std::fs::write(&file, b"").expect("file");
-        assert!(!namespace_shared_memory(dev, &file), "a file");
-        let link = dev.join("link");
+        let metadata = std::fs::symlink_metadata(&shared).expect("metadata");
+        let mounted = Some((metadata.dev(), metadata.ino()));
+        assert!(is_run_shared_memory(&shared, mounted));
+        assert!(!is_run_shared_memory(&shared, None), "nothing mounted");
+        assert!(
+            !is_run_shared_memory(root.path(), mounted),
+            "another directory"
+        );
+        let link = root.path().join("link");
         std::os::unix::fs::symlink(&shared, &link).expect("link");
-        assert!(!namespace_shared_memory(dev, &link), "a symlink");
-        // `/proc` is a mount of its own, so it can never pass for `/dev`'s
-        // own directory, as the host's `/dev/shm` cannot.
-        assert!(!namespace_shared_memory(dev, std::path::Path::new("/proc")));
+        assert!(!is_run_shared_memory(&link, mounted), "a symlink");
     }
 }

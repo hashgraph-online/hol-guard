@@ -31,13 +31,14 @@ pub(super) fn compose(
         "CAP_SETPCAP".into(),
         "--proc".into(),
         "/proc".into(),
-        "--dev".into(),
-        "/dev".into(),
+    ];
+    argv.extend(super::device_tree::arguments());
+    argv.extend([
         "--perms".into(),
         "0700".into(),
         "--tmpfs".into(),
         "/guard-approved-mappings".into(),
-    ];
+    ]);
     let mut mounts: Vec<_> = mounts
         .into_iter()
         .collect::<BTreeSet<_>>()
@@ -107,3 +108,7 @@ pub(super) fn compose(
     ]);
     Ok(json!(argv))
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "argv_tests.rs"]
+mod tests;

@@ -17,6 +17,8 @@ mod alias_tests;
 mod boundary_tests;
 #[cfg(target_os = "linux")]
 mod capabilities;
+#[cfg(target_os = "linux")]
+mod device_tree;
 #[cfg(unix)]
 mod elf;
 #[cfg(unix)]
@@ -137,7 +139,10 @@ fn reply(result: BoundaryResult<serde_json::Value>) -> serde_json::Value {
 
 #[cfg(target_os = "linux")]
 fn enter(digest: &str) -> plan::Result<()> {
-    pipeline::enter(read::load(digest)?)
+    let mut plan = read::load(digest)?;
+    // Only after the plan loads, which it does only inside the launch namespace.
+    plan.shared_memory = Some(device_tree::seal()?);
+    pipeline::enter(plan)
 }
 
 pub(crate) fn launch(digest: &str) -> i32 {
