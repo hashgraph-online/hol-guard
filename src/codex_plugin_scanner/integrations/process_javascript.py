@@ -43,6 +43,10 @@ def _fixed_python(ref: Any, nodes: list[Any]) -> bool:
     if not _text(declaration.parent).startswith("const "):
         return False
     literal = declaration.child_by_field_name("value")
+    if literal is not None and literal.type == "call_expression":
+        from .process_file_script import static_file_script
+
+        return static_file_script(declaration, literal)
     if literal is None or literal.type not in {"template_string", "string"}:
         # An invocation, including a tagged template, depends on a runtime binding.
         return False
@@ -383,8 +387,19 @@ def javascript_evidence(content: str) -> ProcessEvidence:
         if node.type != "property_identifier":
             if _text(node) in names and node.type != "identifier":
                 return ProcessEvidence()
-            if _text(node) == "String":
+            if _text(node) in {"String", "Set"}:
                 parent = node.parent
+                if _text(node) == "Set":
+                    if parent.type != "new_expression" or parent.named_children[0] != node:
+                        return ProcessEvidence()
+                    continue
+                if (
+                    parent.type == "member_expression"
+                    and _text(parent) == "String.raw"
+                    and parent.parent.type == "call_expression"
+                    and parent.parent.named_children[0] == parent
+                ):
+                    continue
                 if parent.type != "call_expression" or parent.named_children[0] != node:
                     return ProcessEvidence()
     for n in nodes:
