@@ -68,6 +68,9 @@ mod workspace_box_marks;
 mod workspace_grant_profile_tests;
 #[path = "workspace_profile.rs"]
 pub(super) mod workspace_profile;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "workspace_profile_app_rg_tests.rs"]
+mod workspace_profile_app_rg_tests;
 #[cfg(test)]
 #[path = "workspace_profile_approval_escape_tests.rs"]
 mod workspace_profile_approval_escape_tests;

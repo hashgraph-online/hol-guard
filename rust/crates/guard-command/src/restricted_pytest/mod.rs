@@ -200,6 +200,8 @@ fn executable_file(candidate: &Path) -> bool {
     }
 }
 
+#[cfg(all(test, target_os = "macos"))]
+mod app_bundle_rg_tests;
 mod authority;
 mod contained;
 #[cfg(test)]
