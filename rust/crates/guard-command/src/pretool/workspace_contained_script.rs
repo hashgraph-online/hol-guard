@@ -148,6 +148,38 @@ fn grantable(language: Language, operand: &str, workspace: &Path) -> Option<Path
 }
 
 fn grantable_file(operand: &str, workspace: &Path) -> Option<PathBuf> {
+    grantable_within(operand, workspace, MAX_SCRIPT_BYTES)
+}
+
+/// The canonical file behind `operand` when the sandbox may read it as data
+/// a granted script is handed. The screen is the script's own, except that
+/// data is never read here, so its size is not bounded.
+pub(super) fn grantable_data(operand: &str, workspace: &Path) -> Option<PathBuf> {
+    // A script handed a source file may load or run it, and no check read it.
+    // Every dotted part after the first counts, so a versioned library
+    // (`libx.so.1`) or a source file with a suffix after it stays code.
+    let code = Path::new(operand)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            name.split('.')
+                .skip(1)
+                .any(|part| CODE_EXTENSIONS.contains(&part.to_ascii_lowercase().as_str()))
+        });
+    if code {
+        return None;
+    }
+    grantable_within(operand, workspace, u64::MAX)
+}
+
+/// Files a handed-over operand may not be: each one is code a script could run.
+const CODE_EXTENSIONS: &[&str] = &[
+    "py", "pyc", "pyw", "js", "mjs", "cjs", "ts", "mts", "cts", "jsx", "tsx", "sh", "bash", "zsh",
+    "fish", "rb", "pl", "pm", "php", "lua", "r", "jl", "so", "dylib", "dll", "node", "wasm", "exe",
+    "jar", "class", "pyz",
+];
+
+fn grantable_within(operand: &str, workspace: &Path, max_bytes: u64) -> Option<PathBuf> {
     if operand.contains(['$', '~', '`', '*', '?', '[', '\\', '\n']) {
         return None;
     }
@@ -165,7 +197,13 @@ fn grantable_file(operand: &str, workspace: &Path) -> Option<PathBuf> {
     // The leaf itself may not be a link: a swap after the check would point
     // the grant's name at another file.
     let metadata = std::fs::symlink_metadata(lexical).ok()?;
-    if !metadata.file_type().is_file() || metadata.len() > MAX_SCRIPT_BYTES {
+    if !metadata.file_type().is_file() || metadata.len() > max_bytes {
+        return None;
+    }
+    // A second name for the file could be a credential's own; the screen
+    // below reads only the names it was given.
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::nlink(&metadata) != 1 {
         return None;
     }
     let canonical = std::fs::canonicalize(lexical).ok()?;

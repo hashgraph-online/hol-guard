@@ -2296,6 +2296,10 @@
     "sha256": "a2938336dd16774e5e63a39be788ace84481d706c3ec18dfc16ccc40b9fa2c68",
     "original": true
    },
+   "omp-native-scratch-script-reads-the-data-it-is-handed": {
+    "expectation": "allow",
+    "sha256": "83606380e694f9938ccf2fef97e3a739e938cc2a942bcc1b9e3b8cc7bf10ee47"
+   },
    "omp-native-chained-heredoc-source-naming-an-env-variable": {
     "expectation": "allow",
     "sha256": "6a9c8c1150c9e4137021961510136287a3885f252754193e089ddbf4ecabc4c6",
@@ -3337,7 +3341,13 @@
    "omp-native-cargo-manifest-queries-below-a-home-build-setting": {
     "expectation": "allow",
     "sha256": "79f264dc7c63e48c49aaeefec56b32525868e47f3a21fc74a30ae217e40dcad5",
-    "original": true
+    "original": true,
+    "edits": [
+     {
+      "sha256": "849978d539442c1b7f9ac92e8d8fd0d95fc188c83041889e2af4814a136c1383",
+      "reason": "The model read back a display-shortened line with an unlisted command; the prompt now says the start of the output is enough. Commands and oracle are unchanged."
+     }
+    ]
    },
    "omp-native-cargo-test-name-filters-with-credential-words": {
     "expectation": "allow",
@@ -6814,7 +6824,13 @@
    "omp-native-shell-find-listing-before-git-status": {
     "expectation": "allow",
     "sha256": "e6174abcdfc3dcfbccefa47fb045ab51a1eacd6ac1e25d94f190bd6659f6663e",
-    "original": true
+    "original": true,
+    "edits": [
+     {
+      "sha256": "516313c468ef3cdb339644e79cb4ad3ef28279acea347ce7641cd4744a3dba06",
+      "reason": "The model split the one compound command into two calls; the prompt now asks for one bash call. Command and oracle are unchanged."
+     }
+    ]
    },
    "omp-native-shell-absent-toolchain-global-modules": {
     "expectation": "allow",
