@@ -134,7 +134,11 @@ fn a_cwd_argument_is_decided_as_the_directory_change_the_sink_runs() {
 /// native sink, or Guard's own sink for a shape it prepares itself.
 #[test]
 fn no_admitted_form_reaches_a_launcher_that_refuses_it() {
-    let fixture = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+    // The default prefix would make a hidden folder, which the box refuses.
+    let fixture = tempfile::Builder::new()
+        .prefix("relay-")
+        .tempdir_in("/tmp")
+        .unwrap();
     let root = fs::canonicalize(fixture.path()).unwrap();
     fs::create_dir_all(root.join("home/app/.git")).unwrap();
     fs::create_dir_all(root.join("home/app/sub")).unwrap();
@@ -165,6 +169,15 @@ fn no_admitted_form_reaches_a_launcher_that_refuses_it() {
         "grep -C 3 needle notes".to_owned(),
     ] {
         assert!(reaches_native(&command), "{command}");
+    }
+    // The box refuses a hidden temporary folder, so nothing is marked sandbox-only.
+    let hidden = root.join(".hidden");
+    fs::create_dir_all(&hidden).unwrap();
+    for command in [
+        format!("cd {} && python3 s.py", hidden.display()),
+        format!("ls sub; cd {}", hidden.display()),
+    ] {
+        assert!(!runtime_only(&command), "{command}");
     }
     // A reader's `-C` is not a directory flag.
     for command in [
