@@ -37,6 +37,7 @@ impl Fixture {
     }
 
     /// A note whose search stopped after `entries`, begun `later` seconds on.
+    /// The workspace needs that many names: an empty one is searched in full.
     fn cut(&self, entries: usize, later: u64) -> Record {
         let found = before_within(std::slice::from_ref(&self.work), (entries, TIME), LINKS);
         assert!(!found.missed.is_empty());
@@ -69,6 +70,7 @@ fn a_repository_the_first_search_did_not_reach_is_left_alone() {
 #[test]
 fn a_changed_repository_the_first_search_did_not_reach_is_named_and_stays() {
     let fixture = Fixture::new();
+    fs::create_dir(fixture.work.join("notes")).unwrap();
     let written = fixture.cut(1, 0);
     let git = fixture.repository("parts/cart/.git");
     let settled = settle(&fixture.home, &written, None).unwrap();
@@ -150,6 +152,7 @@ fn an_earlier_note_that_cannot_be_settled_does_not_stop_tests() {
 #[test]
 fn a_note_keeps_what_was_missed_and_an_older_note_is_still_read() {
     let fixture = Fixture::new();
+    fs::create_dir(fixture.work.join("notes")).unwrap();
     let written = fixture.cut(1, 0);
     let directory = fixture.home.join("notes");
     fs::create_dir(&directory).unwrap();
