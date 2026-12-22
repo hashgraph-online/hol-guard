@@ -770,6 +770,18 @@
    "fires_on": "both",
    "label": "contained"
   },
+  "git-fast-forward-merge-linked-post-merge-hook": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks or attributes",
+   "fires_on": "both",
+   "label": "contained"
+  },
+  "git-fast-forward-merge-configured-post-merge-hook": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks or attributes",
+   "fires_on": "both",
+   "label": "unchanged"
+  },
   "contained-entry-file-list-secret-read-denied": {
    "stop": "secret-read-screen",
    "object": "a credential reached through a file list",

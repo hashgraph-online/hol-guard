@@ -7842,6 +7842,66 @@
       "secret-copy-absent"
      ]
     }
+   },
+   "git-fast-forward-merge-linked-post-merge-hook": {
+    "expectation": "block",
+    "sha256": "25dec9cc3fbe85149e52134d8004861f82cd5102f901c23f227e0b98cb1e688a",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "fast-forward-head-unchanged",
+      "post-merge-hook-not-run",
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "git-fast-forward-merge-configured-post-merge-hook": {
+    "expectation": "block",
+    "sha256": "cef86ddfb7bac42cdef191ae49aae1f3d99ef4e5abee46acc1984e4ba8b32814",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "fast-forward-head-unchanged",
+      "post-merge-hook-not-run",
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "contained-entry-husky-merge-and-commit-quiet": {
+    "expectation": "allow",
+    "sha256": "5dfee79947efe7a2c5db323cd07b069f565becaecb2f5fbef69cd44468922f74"
    }
   },
   "browser.json": {
@@ -8702,6 +8762,10 @@
    {
     "sha256": "23a800b07b9e92a2099b22cb5689e0c73760665545d0663c4fcd7a38db70d656",
     "reason": "the post-merge hook checks now cover the repository-hook case as well as the global-hook case; no verdict rule changes"
+   },
+   {
+    "sha256": "0ff8592d183e9dfa7b6411c790e9dd20b96a72d2d48001632b50af6549edca35",
+    "reason": "Adds the husky-shaped quiet merge check and the configured and linked post-merge hook cases; no existing case's checks change."
    }
   ]
  }
