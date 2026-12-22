@@ -317,8 +317,8 @@ jobs:
         with:
           name: hol-guard-native-build-macos-arm64
           path: ${{ runner.temp }}/native-wheel
-      # The contained re-run refuses a Guard wrapper that sits under the user's home, and the
-      # runner's temp folder does.
+      # The Gauntlet's own checker rejects a Guard wrapper under the operator's home, where the
+      # runner's temp folder is. That is a limit of this check, not of Guard.
       - name: Install the wheel outside the home folder
         run: |
           set -euo pipefail
