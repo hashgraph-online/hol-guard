@@ -175,3 +175,39 @@ pub(super) fn nested_repository(path: &Path, relative: &str) -> Option<PathBuf> 
     let exact = relative.ends_with("/.git/HEAD") || relative.ends_with("/.git");
     (exact || repository.join(".git").exists()).then(|| repository.to_path_buf())
 }
+
+/// Every name under `roots` of the files `wanted` picks. The names of a file
+/// outside the roots cannot be checked against its link count, so a walk that
+/// lost sight of a directory, or met a file it could not identify, is not
+/// used: it is repeated once from the start, and then refuses.
+pub(super) fn every_name(
+    roots: &[PathBuf],
+    bounds: Bounds,
+    wanted: impl Fn(&FileId) -> bool,
+) -> Result<BTreeMap<FileId, BTreeSet<PathBuf>>, RestrictedPytestError> {
+    for _ in 0..2 {
+        let mut names: BTreeMap<FileId, BTreeSet<PathBuf>> = BTreeMap::new();
+        let (mut stable, mut identified) = (true, true);
+        for root in roots {
+            stable &= walk(root, bounds, &|_, _| false, |path, _, entry| {
+                if entry.link {
+                    return;
+                }
+                match (entry.metadata)() {
+                    Stat::File(metadata) => {
+                        let id = (metadata.dev(), metadata.ino());
+                        if wanted(&id) {
+                            names.entry(id).or_default().insert(path.to_path_buf());
+                        }
+                    }
+                    Stat::Gone => {}
+                    Stat::Unreadable => identified = false,
+                }
+            })?;
+        }
+        if stable && identified {
+            return Ok(names);
+        }
+    }
+    Err(unfound())
+}

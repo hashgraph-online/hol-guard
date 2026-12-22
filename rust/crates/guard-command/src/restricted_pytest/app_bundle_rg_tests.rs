@@ -92,11 +92,15 @@ fn another_file_in_the_bundle_stays_reviewed() {
 #[test]
 fn a_look_alike_bundle_elsewhere_stays_reviewed() {
     let apps = Apps::new("lookalike");
-    for base in ["copy", "ws"] {
+    let planted = |base: &str| {
         let folder = apps.root.join(base).join("ChatGPT.app/Contents/Resources");
         script(&folder.join("rg"), "planted");
-        assert!(apps.outside("rg", &apps.search_path(&folder)), "{base}");
-    }
+        apps.search_path(&folder)
+    };
+    assert!(apps.outside("rg", &planted("copy")));
+    // One inside the workspace gets nothing from the bundle rule. It starts as
+    // any program the workspace holds does, with the box around it.
+    assert!(!apps.outside("rg", &planted("ws")));
 }
 
 #[test]
