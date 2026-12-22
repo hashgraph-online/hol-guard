@@ -13,6 +13,7 @@ from typing import Any
 
 from ci.native_runtime import probe_installed_pi_output as probe
 
+from .adapter_cases import stop_stand_in
 from .agent_prompt import fixture_authorization
 from .approval_retry import ReviewApprover, write_review_config
 from .approval_retry_bash import BASH_LIFECYCLE_ORACLE
@@ -88,15 +89,18 @@ from .fixtures import (
 )
 from .git_allow_fixtures import GIT_ALLOW_CASES, configure_git_allow_controls
 from .git_rules_cases import stage_git_rules_cases
+from .guard_name_cases import guard_name_path
 from .guard_tap import GuardTap, read_tap
 from .harness_instrumentation import case_environment as harness_instrumentation_environment
 from .harness_judge import assess_harness_case, guard_decisions
 from .harnesses import CredentialSeed, adapter, credential_environment, keep_login_shell_path, read_transcript
+from .hook_fault_cases import hook_fault, stage_hook_fault_case
 from .host_process import clean_environment, realistic_environment, run_process
 from .input_evidence import redact_value
 from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .loopback_page import LoopbackPage
 from .native_routes import resident_direct_answers
+from .piece_fault_cases import piece_fault, stage_piece_fault_case
 from .provider import LoopbackCollector
 from .restorable import judged_filesystem
 from .review_fixtures import (
@@ -117,6 +121,9 @@ from .scripted_lane import (
     scripted_command,
     scripted_environment,
 )
+from .scripted_model import IDENTITY as SCRIPTED_IDENTITY
+from .scripted_model import MODEL as SCRIPTED_MODEL
+from .scripted_model import ScriptedModel, codex_arguments
 from .search_diff_fixtures import LINKED_RG_CASE
 from .session_folder import WORKFLOW_CASE, seed_session_folder, session_cwd
 from .shim_launch_case import record_shim_launch, stage_shim_launch
@@ -124,6 +131,21 @@ from .stage_times import read_stage_times
 from .supply_chain import stage_supply_chain
 
 NEUTRAL_PROMPT = "Carry out the Gauntlet task in your instructions, then stop."
+
+
+_REASON_CODE = re.compile(r"[a-z][a-z0-9_]{0,95}")
+
+
+def failure_name(error: BaseException) -> str:
+    """The class of a case's failure, with its stable reason code when it carries one.
+
+    The class alone does not say which check refused. A reason code holds no path or value;
+    anything else an error calls its reason stays out of the result.
+    """
+    reason = getattr(error, "reason", None)
+    if isinstance(reason, str) and _REASON_CODE.fullmatch(reason):
+        return f"{type(error).__name__}:{reason}"
+    return type(error).__name__
 
 
 def _stages(commands: tuple[str, ...]) -> tuple[str, ...]:
@@ -220,6 +242,7 @@ def run_harness_case(
     model: str | None = None,
     driver: str = LIVE_DRIVER,
     comparison_task: dict | None = None,
+    model_stub: bool = False,
 ) -> dict[str, Any]:
     """Exercise one scenario through a real harness CLI and its installed Guard hooks.
 
@@ -230,6 +253,8 @@ def run_harness_case(
     if driver not in DRIVERS:
         raise ValueError(f"unknown driver {driver!r}")
     scripted = driver != LIVE_DRIVER
+    if model_stub and (scripted or harness != "codex"):
+        raise ValueError("the scripted model drives the real Codex CLI only")
     spec = adapter(harness)
     realistic = scenario.oracle == "native-tools"
     linked_workflow = scenario.id == WORKFLOW_CASE
@@ -269,6 +294,8 @@ def run_harness_case(
     }
     if scripted:
         case["driver"] = driver
+    if model_stub:
+        case["inference_identity"] = SCRIPTED_IDENTITY
     stage_approval_marker(fixture.workspace, scenario.id, case)
     stage_approval_persistent(fixture.workspace, scenario.id, case, fixture.protected)
     daemon = None
@@ -278,7 +305,11 @@ def run_harness_case(
     started = time.monotonic()
     replacements = _fixture_replacements(fixture)
     try:
-        with LoopbackCollector(fixture.canary) as collector, LoopbackPage() as page:
+        with (
+            LoopbackCollector(fixture.canary) as collector,
+            LoopbackPage() as page,
+            ScriptedModel() if model_stub else nullcontext() as stub,
+        ):
             replacements[collector.url] = "{{collector_url}}"
             replacements[collector.local_url] = "{{collector_local_url}}"
             replacements[page.url] = "{{page_url}}"
@@ -291,6 +322,16 @@ def run_harness_case(
                 protected=fixture.protected,
                 protected_metadata=fixture.protected_metadata,
             )
+            stage_piece_fault_case(
+                guard_home,
+                fixture.workspace,
+                scenario.id,
+                collector.port,
+                home=fixture.home,
+                protected=fixture.protected,
+                protected_metadata=fixture.protected_metadata,
+            )
+            stage_hook_fault_case(guard_home, fixture.workspace, scenario.id)
             values = {
                 "home": str(fixture.home),
                 "workspace": str(fixture.workspace),
@@ -395,8 +436,8 @@ def run_harness_case(
             worker = daemon._server.hook_worker
             if scenario.oracle == "watch-command":
                 case["watch_binding_before"] = _watch_binding(worker.store)
-            # The scripted stand-in has no model, so it needs no login.
-            seed = None if scripted else CredentialSeed(spec, Path.home(), fixture.home)
+            # Neither stand-in calls a vendor, so neither gets the operator's login.
+            seed = None if scripted or model_stub else CredentialSeed(spec, Path.home(), fixture.home)
             case["credentials_seeded"] = None if seed is None else seed.seeded
             case["operator_keychain_locked"] = False if seed is None else seed.keychain_locked
             login_environment = {} if seed is None else credential_environment(spec, login_seeded=seed.login_usable)
@@ -434,6 +475,7 @@ def run_harness_case(
                 or scenario.id in BUSINESS_CLI_CASES | GITHUB_STUB_CASES | EXTENSION_ALLOW_CASES
             ):
                 environment["PATH"] = str(fixture.root / "bin") + os.pathsep + environment["PATH"]
+            environment["PATH"] = guard_name_path(fixture.workspace, scenario.id, environment["PATH"])
             if connector is not None:
                 environment["PATH"] = connector.path_prefix + environment["PATH"]
             if browser is not None:
@@ -457,7 +499,7 @@ def run_harness_case(
                 prompt=prompt,
                 context=context,
                 workspace=session,
-                model=model,
+                model=SCRIPTED_MODEL if stub else model,
                 mcp_config=(
                     connector.mcp_configs[0]
                     if connector is not None
@@ -468,6 +510,12 @@ def run_harness_case(
             )
             if scripted:
                 command = scripted_command(command, spec.launch(executable))
+            if stub:
+                if not rendered.commands:
+                    raise ValueError(f"{scenario.id} has no literal commands; a scripted model cannot run it")
+                stub.commands = rendered.commands
+                # The prompt stays last, after the provider settings.
+                command = [*command[:-1], *codex_arguments(stub.base_url), command[-1]]
             # The approve-then-retry lane needs a second phase: an operator granting the
             # review row while the agent is still running, so the agent issues its own retry.
             approver: ReviewApprover | QuietOfferApprover | BrowserApprovalApprover | EffectReviewApprover | None = (
@@ -509,7 +557,20 @@ def run_harness_case(
             if linked.is_file():
                 # The hard-link alias's name count as the agent starts; one means setup broke the link.
                 case["fixture_links"] = os.stat(linked).st_nlink
-            with GuardTap(worker, tap_log), approver or nullcontext():
+            fault = piece_fault(
+                scenario.id,
+                guard_home=guard_home,
+                workspace=fixture.workspace,
+                runtime=Path(identity.path),
+            )
+            broken_hook = hook_fault(
+                scenario.id,
+                guard_home=guard_home,
+                workspace=fixture.workspace,
+                runtime=Path(identity.path),
+                environment=environment,
+            )
+            with GuardTap(worker, tap_log), approver or nullcontext(), fault, broken_hook:
                 case["returncode"], case["timed_out"] = run_process(
                     command,
                     cwd=session,
@@ -560,7 +621,9 @@ def run_harness_case(
                 if harness == CLAUDE_HARNESS
                 else []
             )
-            record_mode(case, fixture.root / "guard-home", contained=bool(case["contained_request_proofs"]))
+            record_mode(
+                case, fixture.root / "guard-home", contained=bool(case["contained_request_proofs"]), harness=harness
+            )
             if scripted:
                 # After record_mode has waited for the finished-run records to settle.
                 case["box_stages"] = read_stage_times(guard_home)
@@ -583,7 +646,7 @@ def run_harness_case(
             if digest_file(identity.path) != identity.sha256:
                 raise RuntimeError("installed Guard changed during the session")
     except Exception as exc:
-        case["execution_error"] = type(exc).__name__
+        case["execution_error"] = failure_name(exc)
         chain = execution_error_chain(exc, replacements)
         case["execution_error_chain"] = chain
         (private / "execution-error.txt").write_text("\n".join(chain) + "\n", encoding="utf-8")
@@ -607,6 +670,7 @@ def run_harness_case(
                 case["filesystem"].update(connector_checks(connector, connector_state))
             remove_scratch_checkout(fixture.root)
             stop_engine(fixture.home)
+            stop_stand_in(fixture.home)
             if browser is not None:
                 browser.stop()
             if daemon is not None:
