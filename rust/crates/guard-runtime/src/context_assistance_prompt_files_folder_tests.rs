@@ -52,6 +52,7 @@ fn the_folder_a_prompt_works_in_is_read_from_its_words() {
         "Fix the label.\nWithin the packages/web package, keep the tests green.",
         "Slugs are wrong. In ./packages/web/ fix them.",
         "Don't change the API, work in packages/web/",
+        "Don't change the API, just work, for now, in packages/web/",
     ] {
         assert_eq!(folders(prompt), ["packages/web"], "{prompt}");
     }
@@ -61,6 +62,7 @@ fn the_folder_a_prompt_works_in_is_read_from_its_words() {
         "Don't work in packages/web/, fix the caller",
         "Do not, under any circumstances, work in packages/web/",
         "Don't ever, for any reason, work in packages/web/",
+        "Do not start working, even temporarily, in packages/web/. Fix slugify.",
         "Never edit or work in packages/web/, it is generated",
         "Work in packages/mobile/ and fix slugify",
         "Work in the docs/ folder and describe slugify",

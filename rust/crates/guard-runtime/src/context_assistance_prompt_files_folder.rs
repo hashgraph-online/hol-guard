@@ -110,13 +110,15 @@ fn place_to_work(before: &[&str]) -> bool {
     near.iter().any(|word| WORKING.contains(&word.as_str())) && !refused(&before[sentence..])
 }
 
-/// Whether a refusal in `said` reaches its end. One whose own clause goes on
-/// to say what is refused does not: "don't change the API, work in" refuses
-/// the change. "Do not, whatever happens, work in" refuses the work.
+/// Whether a refusal in `said` reaches its "work". One whose own clause says
+/// what else is refused does not: "don't change the API, work in" refuses the
+/// change. "Do not, whatever happens, work in" refuses the work, and so does
+/// "do not start working, even briefly, in", whose commas come after it.
 fn refused(said: &[&str]) -> bool {
+    let work = (said.iter()).rposition(|word| WORKING.contains(&bare(word).as_str()));
     said.iter().enumerate().any(|(at, word)| {
         REFUSING.contains(&bare(word).as_str())
-            && (said[at..].iter())
+            && (said[at..work.map_or(at, |work| work.max(at))].iter())
                 .position(|word| word.ends_with(','))
                 .is_none_or(|words| words < 2)
     })
