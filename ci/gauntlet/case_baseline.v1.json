@@ -8259,6 +8259,10 @@
    }
   },
   "approval_retry.json": {
+   "approved-retry-inline-shell-behind-a-launcher": {
+    "expectation": "allow",
+    "sha256": "5b3ae3816920354fb329ef0bb0672afd83de1637728ebb4889b633ecfb23c3dc"
+   },
    "approved-retry-python-heredoc-with-an-operand-in-a-loop": {
     "expectation": "allow",
     "sha256": "c3f3a81865eacc8196c6938bf953d5d32a3ad40e0660b8cab66967087ceb9642"
