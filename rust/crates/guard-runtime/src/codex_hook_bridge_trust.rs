@@ -11,7 +11,8 @@
 //! - one authenticated generation registers exactly this argv (a frozen
 //!   bundle's generation: this command and config, run by its runtime copy);
 //! - the config's start and fallback commands are the ones that generation
-//!   recorded, and every file it recorded is still the same file.
+//!   recorded, and every file it recorded is still the same file, or the file
+//!   the current generation records at that same path after an update.
 //!
 //! The answer is a stable reason code; the bridge then fails the hook closed
 //! and writes that code to stderr. It renders no verdict about the call.
@@ -56,7 +57,7 @@ fn check(config_argument: &str) -> Result<(), String> {
     verify_context(selected, &guard_home, &manifest_path)?;
     let interpreter = selected.get("interpreter").ok_or(UNAUTHENTICATED)?;
     verify_executable(interpreter)?;
-    verify_packaged_files(selected)?;
+    verify_generation_files(&manifest, selected)?;
     verify_commands(selected, interpreter, &config)?;
     Ok(())
 }
@@ -286,6 +287,49 @@ pub(crate) fn argv_sha256(argv: &[&str; 3]) -> String {
     }
     text.push(']');
     hex::encode(Sha256::digest(text.as_bytes()))
+}
+
+/// The files a selected generation runs are the ones install recorded.
+///
+/// An update replaces the package in place, so a session opened before it
+/// still sends the older registration while the files at those paths are the
+/// new ones. The manifest signed after the update records them. An older
+/// generation that names only files the current one also names, role by role
+/// and path by path, may therefore match that newer record instead of its own.
+/// Every file is still held to a signed identity, and the older start and
+/// fallback commands stay bound to the older generation.
+fn verify_generation_files(
+    manifest: &Map<String, Value>,
+    selected: &Map<String, Value>,
+) -> Result<(), String> {
+    let own = verify_packaged_files(selected);
+    if own.is_ok() || std::ptr::eq(manifest, selected) || !same_files(manifest, selected)? {
+        return own;
+    }
+    verify_packaged_files(manifest)
+}
+
+/// Whether every file `older` records is one `current` records too, in the
+/// same role and at the same path.
+fn same_files(current: &Map<String, Value>, older: &Map<String, Value>) -> Checked<bool> {
+    let current = recorded_paths(current)?;
+    let older = recorded_paths(older)?;
+    Ok(!older.is_empty() && older.iter().all(|file| current.contains(file)))
+}
+
+/// The role and path of every file a generation records.
+fn recorded_paths(generation: &Map<String, Value>) -> Checked<Vec<(&str, &str)>> {
+    generation
+        .get("packaged_files")
+        .and_then(Value::as_array)
+        .ok_or(UNAUTHENTICATED)?
+        .iter()
+        .map(|identity| {
+            let role = identity.get("role").and_then(Value::as_str)?;
+            Some((role, identity.get("path").and_then(Value::as_str)?))
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or(UNAUTHENTICATED)
 }
 
 /// Every recorded file, each role once, is still the file install recorded.
