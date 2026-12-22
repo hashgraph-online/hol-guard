@@ -1,0 +1,182 @@
+//! A Python program fed on standard input after a `cd` into a folder of the
+//! workspace.
+//!
+//! Agents enter the part of the checkout they work on before each command:
+//! `cd packages/api && python3 - <<'EOF'`. The program alone ran in the
+//! workspace sandbox when the hook reported that folder, and `cd
+//! packages/api && python -m pytest` ran there too, but the fed program after
+//! a `cd` kept its review. It is now judged from the folder it runs in, where
+//! its imports resolve, and runs in the sandbox when it earns that alone.
+//!
+//! The fixture lives under Cargo's target directory rather than the system
+//! temporary directory, which the reach screen already treats as local.
+
+use crate::git_helper_fixture as fixture;
+use fixture::FixtureCleanup;
+use serde_json::json;
+use std::path::{Path, PathBuf};
+
+const CONTAINED: (&str, &str) = ("sandbox-required", "native_workspace_containment_required");
+
+const CHECK: &str = "python3 - <<'EOF'\nimport pkg\nprint(pkg.X)\nEOF";
+
+fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "guard-python-heredoc-subfolder-{label}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    let project = root.join("project");
+    for (file, text) in [
+        // `pkg` is harmless in `api` and reads the host in `worker`, so a
+        // check that looks in the wrong folder gives the wrong answer.
+        ("api/pkg/__init__.py", "X = 1\n"),
+        ("api/src/lib/__init__.py", "X = 2\n"),
+        ("api/notes/a.md", "x\n"),
+        (
+            "worker/pkg/__init__.py",
+            "SEEN = open('/etc/passwd').read()\n",
+        ),
+        ("worker/remote/__init__.py", "import requests\n"),
+        ("tool/__init__.py", "SEEN = open('/etc/passwd').read()\n"),
+    ] {
+        let path = project.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    std::fs::create_dir_all(root.join("sibling/pkg")).unwrap();
+    std::fs::write(root.join("sibling/pkg/__init__.py"), "X = 1\n").unwrap();
+    fixture::git(&root, &project, &["init", "--quiet", "-b", "main"]);
+    let root = fixture::canonical_spelling(&root);
+    (root.clone(), FixtureCleanup(root))
+}
+
+fn outcome(root: &Path, command: &str) -> (String, String) {
+    outcome_with(root, command, &[])
+}
+
+/// The outcome for a shell that also sets the variables `names`.
+fn outcome_with(root: &Path, command: &str, names: &[&str]) -> (String, String) {
+    let result = fixture::evaluate_stamped(
+        ("claude-code", "PreToolUse"),
+        &json!({"tool_name":"Bash","tool_input":{"command":command}}),
+        (Some(&fixture::local_admin_controls(Vec::new())), None),
+        (root.to_str(), root.join("project").to_str(), true),
+        std::env::var("PATH").unwrap(),
+        None,
+        |environment| {
+            environment
+                .environment_names
+                .extend(names.iter().map(|name| (*name).to_owned()));
+        },
+    );
+    (result.minimum_action, result.reason_code)
+}
+
+fn assert_held(root: &Path, command: &str) {
+    let (action, _) = outcome(root, command);
+    assert!(
+        action != "allow" && action != "sandbox-required",
+        "{command}: {action}"
+    );
+}
+
+/// Windows keeps the review: see `workspace_redirects_subfolder.rs`.
+#[cfg(unix)]
+#[test]
+fn a_check_in_a_folder_of_the_workspace_runs_in_the_workspace_sandbox() {
+    let (root, _cleanup) = checkout("taken");
+    let api = root.join("project/api");
+    let api = api.to_str().unwrap();
+    for command in [
+        format!("cd api && {CHECK}"),
+        format!("cd ./api && {CHECK}"),
+        "cd api/pkg && python3 - <<'EOF'\nprint(1 + 1)\nEOF".to_owned(),
+        format!("cd {api} && {CHECK}"),
+        format!("cd '{api}' && {CHECK}"),
+        format!("cd {api} && python << 'EOF'\ntimes = [('09:00', 30)]\nfor t, d in times:\n    print(t, d)\nEOF"),
+        format!("cd {api} && python3 << 'EOF'\nimport sys\nsys.path.insert(0, 'src')\nimport lib\nprint(lib.X)\nEOF"),
+        format!("cd {api} && PYTHONPATH=src python3 - << 'EOF'\nimport lib\nprint(lib.X)\nEOF"),
+        format!("cd {api} && ls pkg && {CHECK}"),
+        format!("cd {api} && {CHECK}\nls pkg"),
+        format!("cd {api} && cat > notes/b.md <<'EOF'\n# Plan\nEOF\n{CHECK}"),
+    ] {
+        let (action, reason) = outcome(&root, &command);
+        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+    }
+}
+
+#[test]
+fn a_check_is_judged_from_the_folder_it_runs_in() {
+    let (root, _cleanup) = checkout("judged");
+    let project = root.join("project");
+    let (api, worker) = (
+        fixture::shell_word(&project.join("api")),
+        fixture::shell_word(&project.join("worker")),
+    );
+    for command in [
+        // The module found in that folder reads the host or the network.
+        format!("cd {worker} && {CHECK}"),
+        format!("cd {worker} && python3 - <<'EOF'\nimport remote\nEOF"),
+        // The program reaches past the folder or the workspace itself.
+        format!("cd {api} && python3 - <<'EOF'\nprint(open('/etc/passwd').read())\nEOF"),
+        format!("cd {api} && python3 - <<'EOF'\nimport requests\nprint(requests.get('https://example.com'))\nEOF"),
+        format!("cd {api} && python3 - <<'EOF'\nimport sys\nsys.path.insert(0, '..')\nimport tool\nEOF"),
+        // A write before it replaces the module it imports.
+        format!("cd {api} && cat > pkg/__init__.py <<'EOF'\nX = 2\nEOF\n{CHECK}"),
+        format!("cd {api} && ls > pkg/__init__.py && {CHECK}"),
+        format!("cd . && ls > api/pkg/__init__.py && {CHECK}"),
+        // What follows could run what it prepares.
+        format!("cd {api} && {CHECK}\ngit config core.pager ./run"),
+    ] {
+        assert_held(&root, &command);
+    }
+}
+
+#[test]
+fn a_check_anywhere_else_keeps_its_review() {
+    let (root, _cleanup) = checkout("held");
+    let project = fixture::shell_word(&root.join("project"));
+    let sibling = fixture::shell_word(&root.join("sibling"));
+    for command in [
+        format!("cd {sibling} && {CHECK}"),
+        format!("cd {project}/../sibling && {CHECK}"),
+        format!("cd {project}/api/../worker && {CHECK}"),
+        format!("cd {project}/missing && {CHECK}"),
+        format!("cd {project}/.git && {CHECK}"),
+        // After a `;` the program also runs where a failed `cd` left it.
+        format!("cd {project}/api; {CHECK}"),
+        format!("cd {project}/api || {CHECK}"),
+        format!("cd {project}/api && cd {project}/worker && {CHECK}"),
+    ] {
+        assert_held(&root, &command);
+    }
+}
+
+/// `CDPATH` can send a bare relative `cd` to a folder the hook never saw.
+#[cfg(unix)]
+#[test]
+fn a_relative_folder_needs_a_shell_without_cdpath() {
+    let (root, _cleanup) = checkout("cdpath");
+    let command = format!("cd api && {CHECK}");
+    assert_eq!(outcome(&root, &command).0, "sandbox-required");
+    let (action, _) = outcome_with(&root, &command, &["CDPATH"]);
+    assert!(
+        action != "allow" && action != "sandbox-required",
+        "{action}"
+    );
+}
+
+/// A folder that is a link is the folder it names.
+#[cfg(unix)]
+#[test]
+fn a_linked_folder_is_read_where_it_leads() {
+    let (root, _cleanup) = checkout("links");
+    let project = root.join("project");
+    std::os::unix::fs::symlink(root.join("sibling"), project.join("out")).unwrap();
+    std::os::unix::fs::symlink("worker", project.join("inner")).unwrap();
+    for link in ["out", "inner"] {
+        let command = format!("cd {}/{link} && {CHECK}", project.to_str().unwrap());
+        assert_held(&root, &command);
+    }
+}

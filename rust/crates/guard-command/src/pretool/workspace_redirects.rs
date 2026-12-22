@@ -46,9 +46,7 @@ enum Quote {
 ///
 /// A program fed to Python after plain readers or a `cd` is projected only
 /// where `contained`, which routes it to the sandbox, took its lead: readers
-/// exactly as `raw` runs them, or a `cd` to the absolute path of `workspace`,
-/// where the sandbox runs. Without that the sandbox refused a run the
-/// decision sent it.
+/// exactly as `raw` runs them, or a `cd` to `workspace` or a folder in it.
 pub(crate) fn project_for_workspace(raw: &str, workspace: &Path) -> Option<String> {
     let (projected, _, _, entered) = project_scan(raw, Some(workspace))?;
     (!entered || readers::lead_runs_in(&projected, raw, workspace)).then_some(projected)
@@ -178,10 +176,8 @@ fn project_scan(raw: &str, workspace: Option<&Path>) -> Option<(String, Vec<usiz
     let projected = out.trim();
     // The `&` that backgrounds the whole command is read off here too.
     // Backgrounding starts exactly the programs the foreground text names, and
-    // the sandbox runs the raw bytes either way, so the text this projection
-    // hands the classifier is the foreground one. Keeping the `&` left the
-    // projection unmodelled, which cost a redirect beside it the workspace
-    // route the same command keeps without the redirect.
+    // the sandbox runs the raw bytes either way. Keeping the `&` left the
+    // projection unmodelled, which cost a redirect beside it this route.
     let projected = crate::pretool::script_content::foreground_job(projected).unwrap_or(projected);
     let entered = wide && !crate::pretool::script_content::fed::python_alone(projected, workspace);
     if entered && !readers::python_after_lead(projected, workspace) {
@@ -262,8 +258,9 @@ fn rejoin(chars: &[char], mut index: usize, out: &mut String) -> usize {
 /// workspace sandbox when the command without them earns that profile and
 /// the raw text targets nothing sensitive. The sandbox confines the files the
 /// redirects open, which the single-segment projection cannot prove.
+/// [`contained`] adds the folder a leading `cd` enters.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn contained(
+fn contained_here(
     harness: &str,
     event: &str,
     payload: &Value,
@@ -583,6 +580,9 @@ mod cd;
 mod input;
 #[path = "workspace_redirects_readers.rs"]
 mod readers;
+#[path = "workspace_redirects_subfolder.rs"]
+mod subfolder;
+pub(super) use subfolder::contained;
 #[cfg(test)]
 #[path = "workspace_redirects_tests.rs"]
 mod tests;
