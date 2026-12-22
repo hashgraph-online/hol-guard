@@ -19,7 +19,7 @@ fn answer(script: &str) -> Answer {
 #[test]
 fn healthy_answers_pass_through_unchanged() {
     for text in [ALLOW, DENY] {
-        let got = answer(&format!("cat >/dev/null; printf '%s' '{text}'"));
+        let got = answer(&format!("printf '%s' '{text}'"));
         assert_eq!(got.stdout, text);
         assert!(got.usable(false));
     }
@@ -29,6 +29,7 @@ fn healthy_answers_pass_through_unchanged() {
 fn a_crashed_killed_or_garbled_child_is_not_usable() {
     for script in [
         "exit 101",
+        "exit 0",
         "kill -9 $$",
         "kill -ABRT $$",
         "printf '{\"hookSpec'",
@@ -88,4 +89,56 @@ fn only_events_that_can_stop_a_call_are_supervised() {
     assert!(event("PermissionRequest").is_some());
     assert_eq!(event("Stop"), None);
     assert_eq!(event("PostToolUse"), None);
+}
+
+#[test]
+fn a_shorter_permission_request_timeout_bounds_its_own_child() {
+    let timeouts = [
+        ("PreToolUse".to_owned(), 605),
+        ("PermissionRequest".to_owned(), 30),
+    ];
+    assert_eq!(
+        event_limit("PreToolUse", &timeouts),
+        Duration::from_secs(600)
+    );
+    assert_eq!(
+        event_limit("PermissionRequest", &timeouts),
+        Duration::from_secs(25)
+    );
+    assert_eq!(input_limit(&timeouts), Duration::from_secs(25));
+}
+
+#[test]
+fn the_browser_wait_ends_before_the_child_is_ended() {
+    let start = Instant::now();
+    for seconds in [1, 2, 3, 6, 8, 10, 12, 28, 40, 41, 123, 603] {
+        let budget = Duration::from_secs(seconds);
+        let wait = crate::codex_hook_bridge::approval_deadline(start, budget) - start;
+        let spare = child_limit(budget).saturating_sub(wait);
+        assert!(
+            spare >= ANSWER_MARGIN.min(budget / 4),
+            "{seconds}: {spare:?}"
+        );
+    }
+}
+
+#[test]
+fn framed_input_is_read_back_without_the_pipe_closing() {
+    let mut sent = framed(b"{\"a\":1}");
+    sent.extend_from_slice(b"never read");
+    assert_eq!(read_framed(&mut sent.as_slice()).unwrap(), b"{\"a\":1}");
+    assert!(read_framed(&mut &b"x\n"[..]).is_err());
+    assert!(read_framed(&mut &b"5\nab"[..]).is_err());
+}
+
+#[test]
+fn a_child_sees_its_input_pipe_stay_open_while_it_runs() {
+    // `read` returns only on a line or a closed pipe; an open pipe leaves the
+    // child waiting until the limit ends it.
+    let got = supervise(
+        shell("read line; read more; printf '{}'"),
+        b"one\n".to_vec(),
+        Duration::from_millis(400),
+    );
+    assert_eq!(got, Err(Failure::Timeout));
 }

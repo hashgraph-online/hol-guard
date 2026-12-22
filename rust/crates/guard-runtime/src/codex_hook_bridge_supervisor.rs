@@ -5,8 +5,12 @@
 //!
 //! The registered command is unchanged, so Codex's trust hash is unchanged. A
 //! supervisor that is itself killed or missing still lets the call through.
+//!
+//! The child reads its input by length from a pipe the supervisor then keeps
+//! open. The pipe closing means the supervisor is gone, and the child exits, so
+//! no bridge is left to spend an approval nobody is waiting for.
 
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
@@ -31,11 +35,18 @@ const MAX_ANSWER_BYTES: usize = 4 * 1024 * 1024;
 /// How long output may trail a child that already exited.
 const TRAILING_OUTPUT: Duration = Duration::from_millis(200);
 const POLL: Duration = Duration::from_millis(10);
+const PERMISSION_REQUEST: &str = "PermissionRequest";
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// A registered hook is supervised; the child it starts is the bridge.
 pub(super) fn entry(argv: &[String]) -> i32 {
     match argv.split_first() {
-        Some((flag, rest)) if flag == CHILD_FLAG => run_bridge(rest, read_input()),
+        Some((flag, rest)) if flag == CHILD_FLAG => {
+            let input = read_framed(&mut io::stdin().lock());
+            exit_when_the_supervisor_goes();
+            run_bridge(rest, input)
+        }
         _ => run(argv),
     }
 }
@@ -48,6 +59,35 @@ fn read_input() -> io::Result<Vec<u8>> {
         .take(MAX_HOOK_INPUT_BYTES as u64 + 1)
         .read_to_end(&mut raw)?;
     Ok(raw)
+}
+
+/// The input as the supervisor sends it: its length on one line, then it.
+pub(super) fn read_framed(source: &mut impl BufRead) -> io::Result<Vec<u8>> {
+    let mut header = String::new();
+    source.read_line(&mut header)?;
+    let length = header
+        .trim_end()
+        .parse::<usize>()
+        .ok()
+        .filter(|length| *length <= MAX_HOOK_INPUT_BYTES + 1)
+        .ok_or(io::ErrorKind::InvalidData)?;
+    let mut raw = vec![0; length];
+    source.read_exact(&mut raw)?;
+    Ok(raw)
+}
+
+pub(super) fn framed(input: &[u8]) -> Vec<u8> {
+    let mut sent = format!("{}\n", input.len()).into_bytes();
+    sent.extend_from_slice(input);
+    sent
+}
+
+/// Nothing follows the input, so this read ends only when the pipe closes.
+fn exit_when_the_supervisor_goes() {
+    std::thread::spawn(|| {
+        let _ = io::stdin().read(&mut [0]);
+        std::process::exit(1);
+    });
 }
 
 /// The bridge's answer when the daemon gave no verdict.
@@ -68,6 +108,18 @@ pub(super) fn child_limit(timeout: Duration) -> Duration {
     timeout.saturating_sub(ANSWER_MARGIN.min(timeout / 4))
 }
 
+/// The supervisor's limit for a hook of `event_name`.
+pub(super) fn event_limit(event_name: &str, hook_timeouts: &[(String, i64)]) -> Duration {
+    let seconds = request_timeout_seconds(event_name, hook_timeouts);
+    child_limit(Duration::from_secs(seconds.unsigned_abs()))
+}
+
+/// The limit while the event is still unread: the shortest of those that can
+/// stop a call.
+pub(super) fn input_limit(hook_timeouts: &[(String, i64)]) -> Duration {
+    event_limit(PRE_TOOL_USE, hook_timeouts).min(event_limit(PERMISSION_REQUEST, hook_timeouts))
+}
+
 /// The exit code Codex sees for one registered hook.
 fn run(argv: &[String]) -> i32 {
     let started = Instant::now();
@@ -78,8 +130,7 @@ fn run(argv: &[String]) -> i32 {
     else {
         return run_bridge(argv, read_input());
     };
-    let seconds = request_timeout_seconds(PRE_TOOL_USE, &config.hook_timeouts);
-    let limit = child_limit(Duration::from_secs(seconds.unsigned_abs()));
+    let limit = input_limit(&config.hook_timeouts);
     let (send, receive) = mpsc::channel();
     std::thread::spawn(move || send.send(read_input()));
     let Ok(input) = receive.recv_timeout(limit) else {
@@ -88,6 +139,7 @@ fn run(argv: &[String]) -> i32 {
     let Some(event_name) = input.as_ref().ok().and_then(|raw| stopping_event(raw)) else {
         return run_bridge(argv, input);
     };
+    let limit = event_limit(&event_name, &config.hook_timeouts);
     let Some(mut command) = own_command() else {
         return run_bridge(argv, input);
     };
@@ -95,8 +147,8 @@ fn run(argv: &[String]) -> i32 {
         .arg(super::BRIDGE_COMMAND)
         .arg(CHILD_FLAG)
         .args(argv);
-    let raw = input.as_deref().unwrap_or_default().to_vec();
-    match supervise(command, raw, limit.saturating_sub(started.elapsed())) {
+    let sent = framed(input.as_deref().unwrap_or_default());
+    match supervise(command, sent, limit.saturating_sub(started.elapsed())) {
         Ok(answer) if answer.usable(lane.is_desktop()) => {
             write_stdout(&answer.stdout);
             answer.code
@@ -145,7 +197,8 @@ impl Answer {
     pub(super) fn usable(&self, desktop_lane: bool) -> bool {
         let object = || pyjson::parse_mapping_lone_surrogates(&self.stdout).is_ok();
         match self.code {
-            0 => self.stdout.is_empty() || object(),
+            // The bridge always prints an object, so silence is a lost answer.
+            0 => object(),
             1 => desktop_lane && object(),
             _ => false,
         }
@@ -166,14 +219,24 @@ pub(super) fn supervise(
     limit: Duration,
 ) -> Result<Answer, Failure> {
     let deadline = Instant::now() + limit;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // A hook with no console must not open one for its child.
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|_| Failure::Spawn)?;
-    if let Some(mut stdin) = child.stdin.take() {
-        std::thread::spawn(move || stdin.write_all(&input));
-    }
+    // The handle keeps the pipe it returns open until this function ends.
+    let _writer = child.stdin.take().map(|mut stdin| {
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&input);
+            stdin
+        })
+    });
     let chunks = read_in_background(child.stdout.take());
     let mut bytes = Vec::new();
     let mut open = true;
