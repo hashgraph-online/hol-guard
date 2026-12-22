@@ -134,8 +134,8 @@ fn is_address_read(script: &str) -> bool {
         .is_some_and(|part| ADDRESS_PARTS.contains(&part))
 }
 
-/// Whether the call only mocks requests to one loopback development address, on a page known to be
-/// blank or a loopback development page. An unknown page could be any site, so it is not quiet.
+/// Whether the call only mocks requests to one loopback development address. `page` is the one the
+/// call itself carries; the policy asks when neither the call nor the relay names a page.
 pub(crate) fn mocks_dev_server<'a>(
     browser: StepBrowser,
     server: &str,
@@ -144,14 +144,12 @@ pub(crate) fn mocks_dev_server<'a>(
     surfaces: &[BrowserSensitiveSurfaceV1],
     arguments: impl Iterator<Item = (&'a str, &'a Value)>,
 ) -> bool {
-    let known_local =
-        page.is_some_and(|page| page.trim() == "about:blank" || loopback_dev_url(page));
     if !browser.throwaway()
         || first_party_step(server, operation, BrowserVerbV1::Intercept).is_none()
         || surfaces
             .iter()
             .any(|surface| *surface != BrowserSensitiveSurfaceV1::NetworkIntercept)
-        || !known_local
+        || page.is_some_and(|page| page.trim() != "about:blank" && !loopback_dev_url(page))
     {
         return false;
     }
