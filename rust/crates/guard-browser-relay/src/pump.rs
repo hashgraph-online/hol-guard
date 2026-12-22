@@ -31,6 +31,7 @@ const CLOSE_POLICY: u16 = 1008;
 /// The driver sent a binary message, which the protocol never uses.
 const CLOSE_UNSUPPORTED: u16 = 1003;
 const TOO_MANY_WAITING: &str = "too many commands are waiting for the browser";
+const ID_IN_USE: &str = "Guard is using this command id; send the command again with another one";
 const PAGE_MOVED: &str = "the page changed while Guard decided this command; send it again";
 
 /// One relayed connection after both opening handshakes.
@@ -277,6 +278,8 @@ fn client_loop(
                     .sum::<usize>();
                 if waiting >= COMMANDS_AWAITING_REPLY {
                     to_client.send(&Message::Text(hold_reply(&command, TOO_MANY_WAITING)))
+                } else if filling.is_some_and(|(_, asker)| asker.awaits(command.id)) {
+                    to_client.send(&Message::Text(hold_reply(&command, ID_IN_USE)))
                 } else {
                     // The tracker lock is released before deciding, so events keep flowing while a
                     // decision waits on the person.
@@ -299,7 +302,10 @@ fn client_loop(
                                 Some((fills, asker)) => fills.step(
                                     &command,
                                     command_facts.page_site.as_deref(),
-                                    &|session, asked| asker.ask(to_browser, session, asked),
+                                    &|session, asked| {
+                                        let taken = |id| lock(pending).contains_key(&id);
+                                        asker.ask(to_browser, session, asked, &taken)
+                                    },
                                 ),
                                 None => Step::Pass,
                             };

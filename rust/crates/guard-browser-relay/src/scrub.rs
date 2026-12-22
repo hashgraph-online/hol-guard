@@ -12,7 +12,7 @@ use base64::Engine;
 use serde_json::Value;
 use zeroize::Zeroizing;
 
-use crate::scrub_escape::{escaped_ranges, DEPTH};
+use crate::scrub_escape::{apart, escaped_ranges, percent_hides_a_word};
 
 /// The shortest secret Guard fills. A shorter one would match ordinary text, and replacing that
 /// would break the messages a driver depends on.
@@ -25,7 +25,7 @@ const ESCAPED_ASCII: &str = "\\u00";
 /// One secret's forms and the placeholder that replaces them.
 pub(crate) struct Scrub {
     placeholder: String,
-    /// The value as text: raw, URL-encoded, and escaped inside JSON or HTML. Longest first.
+    /// The value as text: raw, as a form submits it, and escaped inside JSON or HTML. Longest first.
     texts: Vec<Zeroizing<String>>,
     /// The value's core inside base64 text, one per alignment.
     encoded: Vec<Zeroizing<String>>,
@@ -40,13 +40,13 @@ impl Scrub {
         let mut texts: Vec<Zeroizing<String>> = Vec::new();
         let quoted = Zeroizing::new(Value::from(value).to_string());
         let once = Zeroizing::new(quoted[1..quoted.len() - 1].to_owned());
-        let mut forms = vec![Zeroizing::new(value.to_owned()), once, html(value)];
-        // A writer may use either case for the two digits of an escape.
-        for upper in [true, false] {
-            forms.push(percent(value, "-_.!~*'()", false, upper));
-            forms.push(percent(value, "-_.*", true, upper));
-            forms.push(percent(value, "-_.~", false, upper));
-        }
+        let forms = [
+            Zeroizing::new(value.to_owned()),
+            once,
+            html(value),
+            // A submitted form writes a space as `+`. Percent escapes are read when looking.
+            Zeroizing::new(value.replace(' ', "+")),
+        ];
         for form in forms {
             if !texts.iter().any(|known| **known == *form) {
                 texts.push(form);
@@ -76,7 +76,12 @@ impl Scrub {
         self.number.is_some()
             || text.contains(probe.as_str())
             || text.contains(ESCAPED_ASCII)
-            || self.encoded.iter().any(|core| text.contains(&**core))
+            || percent_hides_a_word(text)
+            // An escaped `/` or `+` splits the core, so its longest unbroken run is looked for.
+            || self
+                .encoded
+                .iter()
+                .any(|core| text.contains(longest_run(core).unwrap_or_default()))
     }
 
     /// Whether `text`, a decoded string, holds the value.
@@ -93,21 +98,13 @@ impl Scrub {
 
     /// Where `text` holds the value in one of its text forms, in order. Overlapping places are one.
     fn found(&self, text: &str) -> Vec<Range<usize>> {
-        let mut found: Vec<Range<usize>> = self
+        let found = self
             .texts
             .iter()
             .flat_map(|form| text.match_indices(form.as_str()))
             .map(|(start, form)| start..start + form.len())
             .collect();
-        found.sort_by_key(|range| range.start);
-        let mut apart: Vec<Range<usize>> = Vec::with_capacity(found.len());
-        for range in found {
-            match apart.last_mut() {
-                Some(last) if range.start < last.end => last.end = last.end.max(range.end),
-                _ => apart.push(range),
-            }
-        }
-        apart
+        apart(found)
     }
 
     /// `text` with the value replaced, or `None` when it does not hold it.
@@ -126,31 +123,27 @@ impl Scrub {
                 cleaned = Some(now.replace(form.as_str(), &self.placeholder));
             }
         }
-        // An escaped `/` splits a base64 text too. Its neighbours go with it, as above.
+        // An escaped `/` splits a base64 text. Its neighbours go with it, as above.
         let whole = |plain: &str| {
             let held = self.encoded.iter().any(|core| plain.contains(&**core));
             held.then_some(0..plain.len()).into_iter().collect()
         };
-        // One pass clears one depth of JSON inside JSON.
-        for _ in 0..DEPTH {
-            let now = cleaned.as_deref().unwrap_or(text);
-            if escaped_ranges(now, &whole).is_some() {
-                return Some(STANDARD.encode(&self.placeholder));
-            }
-            let Some(ranges) = escaped_ranges(now, &|plain| self.found(plain)) else {
-                break;
-            };
-            let mut out = String::with_capacity(now.len());
-            let mut copied = 0;
-            for range in ranges {
-                out.push_str(&now[copied..range.start]);
-                out.push_str(&self.placeholder);
-                copied = range.end;
-            }
-            out.push_str(&now[copied..]);
-            cleaned = Some(out);
+        let now = cleaned.as_deref().unwrap_or(text);
+        if escaped_ranges(now, &whole).is_some() {
+            return Some(STANDARD.encode(&self.placeholder));
         }
-        cleaned
+        let Some(ranges) = escaped_ranges(now, &|plain| self.found(plain)) else {
+            return cleaned;
+        };
+        let mut out = String::with_capacity(now.len());
+        let mut copied = 0;
+        for range in ranges {
+            out.push_str(&now[copied..range.start]);
+            out.push_str(&self.placeholder);
+            copied = range.end;
+        }
+        out.push_str(&now[copied..]);
+        Some(out)
     }
 }
 
@@ -232,25 +225,6 @@ fn clean_text(scrubs: &[&Scrub], text: &mut String) -> bool {
         }
     }
     changed
-}
-
-/// `value` percent-encoded, keeping letters, digits and `keep`; `plus` writes a space as `+`, as
-/// a submitted form does, and `upper` picks the case of an escape's digits.
-fn percent(value: &str, keep: &str, plus: bool, upper: bool) -> Zeroizing<String> {
-    let mut out = String::with_capacity(value.len() * 3);
-    for byte in value.bytes() {
-        let character = char::from(byte);
-        if byte.is_ascii_alphanumeric() || (byte.is_ascii() && keep.contains(character)) {
-            out.push(character);
-        } else if plus && byte == b' ' {
-            out.push('+');
-        } else if upper {
-            out.push_str(&format!("%{byte:02X}"));
-        } else {
-            out.push_str(&format!("%{byte:02x}"));
-        }
-    }
-    Zeroizing::new(out)
 }
 
 /// The number `text` reads as, for a text that is digits with at most a sign and a point, or a

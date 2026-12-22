@@ -290,3 +290,24 @@ fn a_picture_of_a_page_showing_the_value_is_held() {
     assert!(refused(&step(&fills, &shot, SITE, Some(&shown))).contains("cannot be captured"));
     assert!(refused(&step(&fills, &shot, SITE, None)).contains("could not check"));
 }
+
+#[test]
+fn a_picture_set_by_a_style_sheet_counts_as_drawn() {
+    let shot = made(json!({"id": 3, "method": "Page.captureScreenshot"}));
+    let fills = open(1);
+    typed(&step(&fills, &insert(NAME), SITE, Some(TYPED)));
+    let asked = std::cell::RefCell::new(String::new());
+    fills.step(&shot, Some(SITE), &|_, script| {
+        asked.replace(script.to_owned());
+        Some("no".to_owned())
+    });
+    let script = asked.into_inner();
+    for part in [
+        "backgroundImage",
+        "'::before'",
+        "blob:",
+        r"data:(?!image\/svg)",
+    ] {
+        assert!(script.contains(part), "{part}");
+    }
+}

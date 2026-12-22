@@ -78,3 +78,57 @@ fn the_number_that_pairs_an_answer_with_its_request_stays() {
     assert_eq!(cleaned["id"], 482_913);
     assert!(!cleaned["result"].to_string().contains("482913"));
 }
+
+#[test]
+fn a_percent_escaped_value_is_removed_in_every_spelling() {
+    let value = "Synthetic pass+word/42";
+    let every: String = value.bytes().map(|byte| format!("%{byte:02x}")).collect();
+    for spelling in [
+        "Synthetic%20pass%2Bword%2F42",
+        "Synthetic%20pass%2bword%2F42",
+        "Synthetic+pass%2bword%2F42",
+        "Synthetic%2520pass%252Bword%252f42",
+        &every,
+    ] {
+        let message = json!({"result": {"url": format!("/a%20b?x={spelling}&y=%41")}});
+        assert_eq!(
+            cleaned(value, &message.to_string()),
+            Some(json!({"result": {"url": format!("/a%20b?x={NAME}&y=%41")}})),
+            "{spelling}"
+        );
+    }
+    // Inside JSON inside a message, with the slash escaped both ways.
+    let body = r#"{"a":"Synthetic%20pass%2bword\/42","b":"Synthetic%20pass%2bword%2f42"}"#;
+    let message = json!({"result": body}).to_string();
+    let answer = cleaned(value, &message).unwrap();
+    assert_eq!(
+        answer["result"],
+        format!(r#"{{"a":"{NAME}","b":"{NAME}"}}"#)
+    );
+    // More than one byte for one letter, and a value that looks escaped itself.
+    let accented = json!({"result": "x=d%c3%A9mo-word"}).to_string();
+    assert_eq!(
+        cleaned("d\u{e9}mo-word", &accented),
+        Some(json!({"result": format!("x={NAME}")}))
+    );
+    let odd = json!({"result": r"ab%41cd\/ef"}).to_string();
+    assert_eq!(cleaned("ab%41cd/ef", &odd), Some(json!({"result": NAME})));
+    for other in ["100% sure %zz %2", "%c3%28 %ff", "/a%2Fb%41"] {
+        assert_eq!(
+            cleaned(value, &json!({"result": other}).to_string()),
+            None,
+            "{other}"
+        );
+    }
+}
+
+#[test]
+fn a_base64_value_is_removed_when_an_address_escapes_it() {
+    use base64::Engine;
+    let value = "demo?~word>>42??";
+    let plain = base64::engine::general_purpose::STANDARD.encode(value);
+    assert!(plain.contains(['/', '+']));
+    let escaped = plain.replace('/', "%2F").replace('+', "%2b");
+    let message = json!({"result": escaped}).to_string();
+    assert_ne!(cleaned(value, &message), None);
+}

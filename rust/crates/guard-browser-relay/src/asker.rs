@@ -27,14 +27,21 @@ pub(crate) struct Asker {
 
 impl Asker {
     /// Evaluates `expression` in the page of `session` and waits for the text it returns.
+    /// `taken` tells whether a command of the driver still waits for its answer under an id.
     pub(crate) fn ask(
         &self,
         browser: &Writer,
         session: Option<&str>,
         expression: &str,
+        taken: &dyn Fn(u64) -> bool,
     ) -> Option<String> {
-        let id = LARGEST_ID - self.asked.fetch_add(1, Ordering::SeqCst) % (LARGEST_ID / 2);
         let (answer, answered) = sync_channel(1);
+        let id = loop {
+            let id = LARGEST_ID - self.asked.fetch_add(1, Ordering::SeqCst) % (LARGEST_ID / 2);
+            if !taken(id) && !self.awaits(id) {
+                break id;
+            }
+        };
         self.lock().insert(id, answer);
         let mut question = json!({
             "id": id,
@@ -50,6 +57,11 @@ impl Asker {
             .ok()
             .and_then(|()| answered.recv_timeout(ANSWER_WITHIN).ok())
             .flatten()
+    }
+
+    /// Whether a question under `id` still has no answer. The driver may not use that id meanwhile.
+    pub(crate) fn awaits(&self, id: u64) -> bool {
+        self.lock().contains_key(&id)
     }
 
     /// Whether `message` from the browser answers one of Guard's questions. It is then spent.

@@ -75,12 +75,20 @@ if(document.body){out.push(document.body.innerText);walk(document)}return out.jo
 /// The hold ends when the field is emptied or the page is left. A page that keeps a drawn copy
 /// after that is the site the secret belongs to, and it can send the value anywhere. Holding every
 /// later picture of a site with a chart on it would stop ordinary work and protect nothing more.
-const DRAWS: &str = "(()=>{let held=false,drawn=false;const walk=(root)=>{\
+///
+/// A style sheet can show such an image as well: behind, before or after any element.
+const DRAWS: &str = "(()=>{let held=false,drawn=false;\
+const styled=(e)=>e.getBoundingClientRect().width>=48&&[null,'::before','::after'].some((side)=>{\
+const s=getComputedStyle(e,side);\
+return [s.backgroundImage,s.content,s.borderImageSource,s.maskImage,s.listStyleImage]\
+.some((v)=>/url\\(.?(blob:|data:(?!image\\/svg))/i.test(v||''))});\
+const walk=(root)=>{\
 for(const e of root.querySelectorAll('*')){const n=e.localName;\
 if(n==='input'&&e.type==='password'&&e.value)held=true;\
 if((n==='canvas'||n==='video'||(n==='img'&&(e.currentSrc.startsWith('blob:')\
 ||(e.currentSrc.startsWith('data:')&&!e.currentSrc.startsWith('data:image/svg')&&e.width>=48))))\
 &&e.getClientRects().length)drawn=true;\
+if(!drawn&&styled(e))drawn=true;\
 if(e.shadowRoot)walk(e.shadowRoot);\
 if(n==='iframe'||n==='frame'){let d=null;try{d=e.contentDocument}catch{}if(d)walk(d)}}};\
 walk(document);return held&&drawn?'yes':'no'})()";

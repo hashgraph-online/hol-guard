@@ -57,6 +57,8 @@ pub mod caps {
 }
 
 #[cfg(test)]
+mod asker_tests;
+#[cfg(test)]
 mod capability_tests;
 #[cfg(test)]
 mod command_tests;
