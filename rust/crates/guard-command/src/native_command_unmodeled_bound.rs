@@ -17,9 +17,14 @@ pub(super) fn with_bound_programs(text: &str) -> Option<String> {
     if !text.contains('$') || !text.contains('=') {
         return None;
     }
+    // A comment binds nothing. When its extent is unclear the text is read as
+    // it stands, which can only add a match.
+    let code = super::functions::without_comments(text);
+    let text = code.as_deref().unwrap_or(text);
     let mut bound: HashMap<String, String> = HashMap::new();
     let mut out = String::with_capacity(text.len());
     let mut replaced = false;
+    let mut in_double = false;
     let mut at = 0;
     while at < text.len() {
         let rest = &text[at..];
@@ -50,11 +55,59 @@ pub(super) fn with_bound_programs(text: &str) -> Option<String> {
                 continue;
             }
         }
+        let length = if in_double {
+            None
+        } else {
+            quoted_data(rest, &text[..at])
+        };
+        if let Some(length) = length {
+            out.push_str(&rest[..length]);
+            at += length;
+            continue;
+        }
         let next = rest.chars().next()?;
         out.push(next);
         at += next.len_utf8();
+        if next == '\\' {
+            if let Some(escaped) = text[at..].chars().next() {
+                out.push(escaped);
+                at += escaped.len_utf8();
+            }
+        }
+        in_double ^= next == '"';
     }
     replaced.then_some(out)
+}
+
+/// The length of the quoted string that starts `text` when it is only data.
+/// A string that holds a substitution, or that the word before it runs as a
+/// script, may bind and run a variable. A text with a heredoc is read
+/// throughout, since an apostrophe in its body opens no string.
+fn quoted_data(text: &str, before: &str) -> Option<usize> {
+    let quote = text.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    let runs = ["-c", "eval", "trap", "--"];
+    let word = before.split_whitespace().next_back().unwrap_or_default();
+    if runs.contains(&word) || before.contains("<<") || text.contains("<<") {
+        return None;
+    }
+    let close = closing_quote(&text[1..], quote)?;
+    let inside = &text[1..=close];
+    (quote == '\'' || !(inside.contains("$(") || inside.contains('`'))).then_some(close + 2)
+}
+
+/// Where the string opened by `quote` just before `text` closes.
+pub(super) fn closing_quote(text: &str, quote: char) -> Option<usize> {
+    let mut escaped = false;
+    text.char_indices().find_map(|(at, c)| {
+        if escaped {
+            escaped = false;
+        } else if c == '\\' && quote == '"' {
+            escaped = true;
+        } else if c == quote {
+            return Some(at);
+        }
+        None
+    })
 }
 
 /// Whether a word written right after `before` is where a program is named.

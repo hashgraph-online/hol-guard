@@ -216,3 +216,31 @@ fn every_action_of_a_find_is_read() {
         ["grep x {}", "ssh web-1 uptime"]
     );
 }
+
+/// A comment and a quoted word are data: neither binds a variable nor starts
+/// an action of a `find`.
+#[test]
+fn a_comment_or_a_quoted_word_runs_no_login() {
+    let controls = controls(serde_json::json!([]), false);
+    for command in [
+        "S=echo\n# example; S='ssh web-1'\n$S uptime",
+        "S=echo; echo \"a; S='ssh web-1'\"; $S uptime",
+        "S=echo; echo 'a; S=\"ssh web-1\"'; $S uptime",
+        "find . -printf ' -exec ssh web-1 uptime +'",
+        "find . -name \"a -exec ssh web-1 uptime +\"",
+    ] {
+        let (_, _, rules) = decide(&controls, command);
+        assert!(!rules.iter().any(|rule| rule == LOGIN), "{command}");
+    }
+    for command in [
+        "# it's a note\nS=\"ssh web-1\" # don't\n$S uptime",
+        "echo \"it's $(date)\"; S=\"ssh web-1\"; $S uptime 'x'",
+        "echo it\\'s; S='ssh web-1'; $S uptime",
+    ] {
+        let (_, _, rules) = decide(&controls, command);
+        assert!(
+            rules.iter().any(|rule| rule == LOGIN),
+            "{command}: {rules:?}"
+        );
+    }
+}

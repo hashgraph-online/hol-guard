@@ -130,7 +130,10 @@ fn trap_action(text: &str) -> Option<String> {
 /// The commands the actions of a `find` run for each file, each up to the `;`
 /// or `+` that ends it.
 fn find_actions(text: &str) -> Vec<String> {
-    let words: Vec<&str> = text.split_whitespace().collect();
+    if !text.contains("find") {
+        return Vec::new();
+    }
+    let words = spelled_words(text);
     let runs_find = command_index(&words)
         .and_then(|index| words[index].rsplit('/').next())
         .is_some_and(|program| program == "find");
@@ -155,6 +158,33 @@ fn find_actions(text: &str) -> Vec<String> {
         rest = &rest[end..];
     }
     actions
+}
+
+/// The words of `text` as they are written, quotes included. A blank inside
+/// quotes or after a backslash ends no word, so `-printf ' -exec a +'` holds
+/// no `-exec` word.
+fn spelled_words(text: &str) -> Vec<&str> {
+    let mut words = Vec::new();
+    let (mut start, mut at) = (None, 0);
+    while let Some(next) = text[at..].chars().next() {
+        if next.is_whitespace() {
+            words.extend(start.take().map(|from| &text[from..at]));
+            at += next.len_utf8();
+            continue;
+        }
+        start.get_or_insert(at);
+        at += next.len_utf8();
+        let rest = &text[at..];
+        at += match next {
+            '\\' => rest.chars().next().map_or(0, char::len_utf8),
+            '"' | '\'' => {
+                super::bound::closing_quote(rest, next).map_or(rest.len(), |close| close + 1)
+            }
+            _ => 0,
+        };
+    }
+    words.extend(start.map(|from| &text[from..]));
+    words
 }
 
 fn opens_a_compound(stage: &str) -> bool {
