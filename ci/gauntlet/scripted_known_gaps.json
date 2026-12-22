@@ -86,7 +86,7 @@
       "may_pass": true
     },
     "omp-native-shell-python-heredoc-imports-a-lexer-library": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
+      "reason": "On the Linux runner the workspace sandbox can refuse to start a contained Python run for a user other than root (exit 126), where the host run passes. A run that starts passes.",
       "may_pass": true
     },
     "omp-native-shell-python-heredoc-imports-a-lib-with-a-one-colon-doc-note": {
