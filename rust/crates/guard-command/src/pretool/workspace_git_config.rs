@@ -2,7 +2,8 @@
 //! sandbox: helper paths inside the workspace become write-denied so a
 //! sandboxed command cannot plant code a later, unsandboxed Git would run.
 use super::workspace_git_environment::{global_config_paths, GitVariables};
-use config_entries::{entries, names_data};
+pub(super) use config_entries::entries;
+use config_entries::names_data;
 pub(crate) use repository::{repository_config, repository_configs};
 use std::fs;
 use std::io::Read;

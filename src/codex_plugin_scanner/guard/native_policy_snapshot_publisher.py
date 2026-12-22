@@ -28,6 +28,7 @@ from .native_policy_snapshot_publisher_transport import (
 from .native_policy_snapshot_resident_recovery import NativePolicySnapshotResidentRecoveryMixin
 from .native_policy_snapshot_windows_key import provision_native_policy_verifier_key
 from .native_policy_snapshot_workspace_readiness import NativePolicySnapshotWorkspaceReadinessMixin
+from .runtime_health.reason_codes import publication_failure_code
 
 if TYPE_CHECKING:
     from .store import GuardStore
@@ -191,7 +192,7 @@ class NativePolicySnapshotPublisher(
         except NativePolicySnapshotError as error:
             self._record_error(str(error))
         except (OSError, RuntimeError, TypeError, ValueError, AttributeError, sqlite3.Error) as error:
-            self._record_error(type(error).__name__)
+            self._record_error(publication_failure_code(error))
         with self._condition:
             if self._closed:
                 return

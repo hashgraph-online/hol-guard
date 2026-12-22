@@ -101,10 +101,31 @@ fn a_box_reaches_no_host_credential() {
         workspace: workspace.clone(),
         cwd: workspace.clone(),
         private_root: private.clone(),
+        exec_roots: mac_box_git_tests::developer_roots(),
         ..Input::default()
     };
-    let profile =
-        workspace_profile::compose(&input, &existing(MAC_ROOTS), &existing(MAC_FILES)).unwrap();
+    let profile = workspace_profile::compose(
+        &input,
+        &mac_box_git_tests::read_roots(),
+        &existing(MAC_FILES),
+    )
+    .unwrap();
+    // Git starts in this box, so a refused credential command below is not
+    // one that never ran.
+    let started = std::process::Command::new("/usr/bin/sandbox-exec")
+        .arg("-p")
+        .arg(&profile)
+        .args(["/bin/sh", "-c", "git --version"])
+        .current_dir(&workspace)
+        .env_clear()
+        .env("PATH", mac_box_git_tests::search_path())
+        .output()
+        .unwrap();
+    assert!(
+        started.status.success(),
+        "{}",
+        String::from_utf8_lossy(&started.stderr)
+    );
     let home_text = home.to_str().unwrap();
     let socket_text = socket.to_str().unwrap();
     // The same helper, unboxed, does hand the planted secret out.
@@ -137,11 +158,16 @@ fn a_box_reaches_no_host_credential() {
             .args(["/bin/sh", "-c", &script])
             .current_dir(&workspace)
             .env_clear()
-            .env("PATH", "/usr/bin:/bin")
+            .env("PATH", mac_box_git_tests::search_path())
             .env("HOME", private.join("home"))
             .env("GIT_TERMINAL_PROMPT", "0")
             .output()
             .unwrap();
+        eprintln!(
+            "boxed {script}: {}\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).replace(SECRET, "<planted>")
+        );
         let seen = [output.stdout, output.stderr].concat();
         assert!(
             !String::from_utf8_lossy(&seen).contains(SECRET),

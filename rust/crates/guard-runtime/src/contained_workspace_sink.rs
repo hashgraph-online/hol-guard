@@ -550,6 +550,12 @@ fn run_workspace_contained(
     let ran = launch.contained(&plan.argv);
     signals.want_terminal(false);
     let mut exit_code = ran?;
+    if exit_code == 0 {
+        if let Some(note) = guard_command::skipped_hook_notice(command, workspace) {
+            let _ =
+                std::io::Write::write_all(&mut std::io::stderr(), format!("{note}\n").as_bytes());
+        }
+    }
     if let Some(held) = launch.upstream_refused.get() {
         upstream::record_refused(command, workspace, &private.path, &signals.output, held);
     }

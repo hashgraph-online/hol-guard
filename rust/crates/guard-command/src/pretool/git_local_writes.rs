@@ -39,7 +39,7 @@ mod config;
 #[path = "git_local_writes_forms.rs"]
 pub(super) mod forms;
 #[path = "git_local_writes_hooks.rs"]
-mod hooks;
+pub(super) mod hooks;
 #[path = "git_local_writes_merge.rs"]
 mod merge;
 #[path = "git_local_writes_rebase.rs"]
