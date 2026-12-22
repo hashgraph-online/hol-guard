@@ -55,3 +55,13 @@ fn a_store_that_cannot_answer_names_no_first_time() {
     let empty = Connection::open_in_memory().expect("store");
     assert!(!first_secret_on_site(&empty, "this", Password, SITE));
 }
+
+#[test]
+fn an_old_yes_counts_however_many_requests_came_after_it() {
+    let here = typed("password", SITE);
+    let store = store(&[("earlier", "resolved", Some("allow"), &here)]);
+    let rows = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1500)
+        INSERT INTO approval_requests SELECT 'later-' || i, 'resolved', 'allow', '{}' FROM n";
+    store.execute_batch(rows).expect("later requests");
+    assert!(!first_secret_on_site(&store, "this", Password, SITE));
+}

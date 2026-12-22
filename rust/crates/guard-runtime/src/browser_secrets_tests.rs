@@ -76,6 +76,19 @@ fn a_saved_secret_comes_back_with_its_site_and_leaves_no_value_on_disk() {
 }
 
 #[test]
+fn the_first_secret_of_a_new_folder_is_read_back_and_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    // The folder does not exist yet and is spelled another way than its real path.
+    let home = dir.path().join("new").join(".");
+    let keychain = FakeKeychain::default();
+    save(&home, &keychain, "demo").unwrap();
+    let real = std::fs::canonicalize(&home).unwrap();
+    assert!(read(&real, &keychain, "demo").unwrap().is_some());
+    assert!(remove(&real, &keychain, "demo").unwrap());
+    assert!(read(&real, &keychain, "demo").unwrap().is_none());
+}
+
+#[test]
 fn editing_the_list_cannot_send_a_secret_to_another_site() {
     let home = tempfile::tempdir().unwrap();
     let keychain = FakeKeychain::default();
@@ -115,15 +128,24 @@ fn an_approval_counts_for_the_named_site_only_and_ends_with_the_secret() {
     let home = tempfile::tempdir().unwrap();
     let keychain = FakeKeychain::default();
     assert!(!save(home.path(), &keychain, "shop").unwrap().approved);
-    let approved = || entry(home.path(), "shop").unwrap().unwrap().approved;
+    let known = || entry(home.path(), "shop").unwrap().unwrap();
+    let approved = || known().approved;
 
-    mark_approved(home.path(), "shop", "https://evil.example.test").unwrap();
+    let elsewhere = Entry {
+        site: "https://evil.example.test".to_owned(),
+        ..known()
+    };
+    mark_approved(home.path(), &elsewhere).unwrap();
     assert!(!approved());
-    mark_approved(home.path(), "shop", SITE).unwrap();
+    let first = known();
+    mark_approved(home.path(), &first).unwrap();
     assert!(approved());
 
     remove(home.path(), &keychain, "shop").unwrap();
     save(home.path(), &keychain, "shop").unwrap();
+    assert!(!approved());
+    // A card answered for the removed secret does not approve the new one of the same name.
+    mark_approved(home.path(), &first).unwrap();
     assert!(!approved());
 }
 
