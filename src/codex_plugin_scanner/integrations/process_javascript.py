@@ -370,7 +370,42 @@ def javascript_evidence(content: str) -> ProcessEvidence:
     calls = 0
     edits: dict[Any, str] = {}
     for node in nodes:
-        if node.type in {"identifier", "shorthand_property_identifier", "shorthand_property_identifier_pattern"}:
+        # Static argument evidence requires ordinary module bindings. Do not
+        # assume built-ins survived side effects from another module or access
+        # to the global object, including via a computed property or alias.
+        if node.type in {"this", "import", "with_statement"}:
+            return ProcessEvidence()
+        if node.type == "import_statement" and _text(node.named_children[-1])[1:-1] not in {
+            "node:child_process",
+            "child_process",
+            "node:fs",
+            "node:path",
+            "node:os",
+        }:
+            return ProcessEvidence()
+        if node.type not in {
+            "property_identifier",
+            "identifier",
+            "shorthand_property_identifier",
+            "shorthand_property_identifier_pattern",
+        }:
+            continue
+        if "\\" in _text(node) or _text(node) in {
+            "globalThis",
+            "global",
+            "window",
+            "self",
+            "Function",
+            "eval",
+            "require",
+            "constructor",
+            "__proto__",
+            "prototype",
+            "getBuiltinModule",
+            "mainModule",
+        }:
+            return ProcessEvidence()
+        if node.type != "property_identifier":
             if _text(node) in names and node.type != "identifier":
                 return ProcessEvidence()
             if _text(node) == "String":

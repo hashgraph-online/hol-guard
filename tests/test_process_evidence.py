@@ -138,6 +138,13 @@ spawnSync('python3', ['-I', '-S', '-c', code, path]);
 """
     assert process_evidence(source, ".js").lines == {1, 4}
     assert not process_evidence("String.raw = other;\n" + source, ".js").lines
+    for prefix in (
+        "globalThis.String = other;",
+        "const root = global; root['String'] = other;",
+        "import './setup.js';",
+        "await import('./setup.js');",
+    ):
+        assert not process_evidence(prefix + "\n" + source, ".js").lines
     shadowed = source.replace("spawnSync('python3'", "function launch(code) { spawnSync('python3'") + "}"
     assert not process_evidence(shadowed, ".js").lines
     for body in (
