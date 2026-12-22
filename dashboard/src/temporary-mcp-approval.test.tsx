@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { GuardApprovalRequest } from "./guard-types";
 import {
@@ -301,6 +302,33 @@ const siteGrant = probeGrant(siteRequest, false);
 assert(siteGrant.target === "site-category", "the review card preselects the capability on the site");
 assert(Object.keys(siteGrant.fields).length === 0, "an untouched card submits no grant, so Allow stays once");
 assert(siteGrant.allowLabel === null, "an untouched card keeps the scope's own allow label");
+{
+  // The gate opens from another card after the reviewer picked it here; then they pick a duration.
+  const card = (targets: string[]) => ({
+    ...siteRequest,
+    temporary_mcp_approval: {
+      ...siteRequest.temporary_mcp_approval,
+      allowed_targets: targets,
+      allowed_durations: ["once", "15m", "1h", "5h", "session", "always"],
+    },
+  }) as unknown as GuardApprovalRequest;
+  const steps: GrantProbe[] = [];
+  const Refreshed = () => {
+    const [step, setStep] = useState(0);
+    const targets = step === 0 ? ["session-site", "own-browser-session"] : ["session-site", "site-verb"];
+    const grant = useTemporaryMcpGrant(card(targets), "refreshed", false);
+    steps[step] = grant;
+    if (step === 0) grant.setTarget("own-browser-session");
+    if (step === 1) grant.setDuration("session");
+    if (step < 2) setStep(step + 1);
+    return null;
+  };
+  renderToStaticMarkup(<Refreshed />);
+  assert(steps[1]?.duration === "once", "the refreshed card is back on this call only");
+  assert(Object.keys(steps[1]?.fields ?? { filed: true }).length === 0, "the refresh files nothing");
+  assert(steps[2]?.duration === "session", "a duration picked after the refresh is kept");
+  assert(steps[2]?.fields.mcp_grant_target === steps[1]?.target, "it is filed for the target on screen");
+}
 const suppressedGrant = probeGrant(siteRequest, true);
 assert(Object.keys(suppressedGrant.fields).length === 0, "a remembered or broader allow carries no grant");
 assert(suppressedGrant.allowLabel === null, "a suppressed grant keeps the scope's own allow label");
