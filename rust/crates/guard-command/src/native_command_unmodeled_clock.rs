@@ -168,6 +168,10 @@ pub(crate) fn without_clock_arithmetic(text: &str) -> String {
 /// a program's name as in `python$((3))`, still reads as a word built at run
 /// time, and a name the body reads, bare or expanded, is spelled `$name` so
 /// it is still seen where its value goes.
+///
+/// `n=$((n+1))` assigns a number and starts nothing, so there the body is
+/// kept as one word with the assignment. Split at its blanks, `$n+1` stood
+/// where a program goes, and every loop that steps a counter blocked.
 /// An expansion `arithmetic_close` does not close, such as one holding a
 /// substitution or a quote, is left as written.
 pub(crate) fn without_arithmetic_brackets(text: &str) -> String {
@@ -182,7 +186,8 @@ pub(crate) fn without_arithmetic_brackets(text: &str) -> String {
             .then(|| crate::parser_segments::arithmetic_close(&chars, index))
             .flatten()
         {
-            out.push_str("$  ");
+            let value = opens_an_assigned_value(&out);
+            out.push_str(if value { "" } else { "$  " });
             let body = &chars[index + 3..close - 1];
             for (position, &character) in body.iter().enumerate() {
                 // A bare name reads the value it holds, so it is spelled as
@@ -196,13 +201,13 @@ pub(crate) fn without_arithmetic_brackets(text: &str) -> String {
                 {
                     out.push('$');
                 }
-                out.push(if "()|&<>".contains(character) {
-                    ' '
-                } else {
-                    character
-                });
+                if !"()|&<>".contains(character) && !character.is_whitespace() {
+                    out.push(character);
+                } else if !value {
+                    out.push(' ');
+                }
             }
-            out.push_str("  ");
+            out.push_str(if value { "" } else { "  " });
             index = close + 1;
             continue;
         }
@@ -210,6 +215,21 @@ pub(crate) fn without_arithmetic_brackets(text: &str) -> String {
         index += 1;
     }
     out
+}
+
+/// Whether the text read so far ends in `NAME=` or `NAME="` that opens a word.
+fn opens_an_assigned_value(text: &str) -> bool {
+    let Some(before) = text.strip_suffix('"').unwrap_or(text).strip_suffix('=') else {
+        return false;
+    };
+    let named = |character: char| character.is_ascii_alphanumeric() || character == '_';
+    let rest = before.trim_end_matches(named);
+    !before[rest.len()..].starts_with(|character: char| character.is_ascii_digit())
+        && rest.len() < before.len()
+        && rest
+            .chars()
+            .next_back()
+            .is_none_or(|character| character.is_whitespace() || ";&|(".contains(character))
 }
 
 /// Whether every `$` in an arithmetic body opens a clock reading or a count.
