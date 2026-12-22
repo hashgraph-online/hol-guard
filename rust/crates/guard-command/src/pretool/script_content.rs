@@ -888,6 +888,7 @@ fn assess_programs(
         else {
             continue;
         };
+        let complete = complete && !(fed_python && moved && !remote && fed::imports(&sources));
         let mut found = Findings::default();
         let workspace = super::workspace_contained::sandbox_directory(context);
         let graph = host_reach::Graph::of(&sources).within(workspace.as_deref());

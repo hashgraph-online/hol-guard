@@ -45,6 +45,7 @@
 //! whole command still runs in the workspace sandbox.
 
 use serde_json::Value;
+use std::path::Path;
 
 #[path = "workspace_redirects_data_writes.rs"]
 mod data_writes;
@@ -71,9 +72,8 @@ const GIT_STARTS_OR_WRITES: &[&str] = &["--output", "--ext-diff"];
 const RG_STARTS: &[&str] = &["--pre", "--search-zip", "--hostname-bin"];
 
 /// Whether the program in `projected` is Python after a `cd` into the
-/// workspace, after plain readers or after writes of data files, the chains
-/// the projection hands to the workspace route.
-pub(super) fn python_after_lead(projected: &str, workspace: Option<&std::path::Path>) -> bool {
+/// workspace, plain readers or writes of data files.
+pub(super) fn python_after_lead(projected: &str, workspace: Option<&Path>) -> bool {
     super::cd::python_after_cd(projected, workspace)
         || workspace.is_some_and(|root| super::subfolder::program_after_cd(projected, root))
         || python_alone_or_chained(projected, workspace)
@@ -81,10 +81,7 @@ pub(super) fn python_after_lead(projected: &str, workspace: Option<&std::path::P
 
 /// Whether `projected` is Python fed on standard input, alone, beside plain
 /// readers or after writes of data files.
-pub(super) fn python_alone_or_chained(
-    projected: &str,
-    workspace: Option<&std::path::Path>,
-) -> bool {
+pub(super) fn python_alone_or_chained(projected: &str, workspace: Option<&Path>) -> bool {
     crate::pretool::script_content::fed::python_alone(projected, workspace)
         || python_beside_readers(projected)
         || data_writes::after_projected(projected).is_some_and(|rest| {
@@ -103,8 +100,12 @@ pub(super) fn lead_admitted(
     command: &str,
     context: crate::pretool::PathContext<'_>,
 ) -> bool {
-    let root = context.cwd.map(std::path::Path::new);
-    let written = root.and_then(|root| data_writes::after(command, projected, root));
+    let root = context.cwd.map(Path::new);
+    let written = root.and_then(|root| {
+        data_writes::after(command, projected, root, |program| {
+            crate::pretool::script_content::fed::stays_in_workspace(program, context)
+        })
+    });
     if let Some((_, rest)) = written {
         if crate::pretool::script_content::fed::python_alone(rest, root) {
             return true;
@@ -122,12 +123,12 @@ pub(super) fn lead_admitted(
     }
 }
 
-/// [`lead_admitted`] for the sandbox, which runs in `workspace` and has no
-/// hook context: readers exactly as `command` runs them, or a `cd` to
-/// `workspace` itself or a folder in it. The sandbox confines whatever the readers start, so the
-/// ripgrep configuration the decision checked needs no second look here.
-pub(super) fn lead_runs_in(projected: &str, command: &str, workspace: &std::path::Path) -> bool {
-    let written = data_writes::after(command, projected, workspace);
+/// [`lead_admitted`] for the sandbox, which has no hook context: readers
+/// exactly as `command` runs them, or a `cd` to `workspace` or a folder in it.
+/// The sandbox confines whatever the readers start, so neither the ripgrep
+/// configuration nor a data file's text gets a second look here.
+pub(super) fn lead_runs_in(projected: &str, command: &str, workspace: &Path) -> bool {
+    let written = data_writes::after(command, projected, workspace, |_| true);
     if written.is_some_and(|(_, rest)| {
         crate::pretool::script_content::fed::python_alone(rest, Some(workspace))
     }) {

@@ -17,6 +17,7 @@ import pytest
 from codex_plugin_scanner.guard.cli import command_inspection_client
 from codex_plugin_scanner.guard.native_daemon_client import GuardDaemonRequestError
 from codex_plugin_scanner.guard.runtime.command_inspection import (
+    MAX_INSPECTION_COMMAND_BYTES,
     UNAVAILABLE_REASON_CODES,
     inspection_readiness,
     recovery_commands,
@@ -159,3 +160,24 @@ def test_a_daemon_that_never_answers_is_typed_not_a_match(tmp_path):
     assert isinstance(readiness, dict)
     assert readiness["reason_code"] == "daemon_start_timeout"
     assert readiness["state"] == _declared_state("daemon_start_timeout")
+
+
+def test_a_command_past_the_engine_limit_is_named_as_such_without_asking_the_daemon(tmp_path):
+    def unused(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("the daemon must not be asked or restarted")
+
+    with pytest.raises(ValueError, match="32,768 bytes"):
+        command_inspection_client.inspect_through_daemon(
+            "x" * 32_769,
+            guard_home=tmp_path,
+            workspace=tmp_path,
+            home=tmp_path,
+            client_for=unused,  # type: ignore[arg-type]
+            ensure_daemon=unused,
+        )
+
+
+def test_the_inspection_limit_is_the_engine_limit():
+    model = Path(__file__).parents[1] / "rust/crates/guard-command/src/command_model.rs"
+
+    assert f"pub const MAX_COMMAND_BYTES: usize = {MAX_INSPECTION_COMMAND_BYTES:_};" in model.read_text()

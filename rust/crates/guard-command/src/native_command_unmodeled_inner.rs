@@ -219,8 +219,8 @@ pub(super) fn without_leading_comments(text: &str) -> &str {
     text
 }
 
-/// The exact model of `source` without its output redirects, when it has
-/// any. They only say where output goes, so the command they leave is what
+/// The exact model of `source` without its redirects, when it has any. Those
+/// of output only say where output goes, so the command they leave is what
 /// the shell runs: `ssh web-1 'bash -s' < run.sh > out.txt` left unmodelled
 /// matched no rule, while `ssh web-1 'bash -s' < run.sh` matched the rule for
 /// a remote shell fed from standard input. Only a single command is read
@@ -229,7 +229,9 @@ pub(super) fn without_leading_comments(text: &str) -> &str {
 fn without_output(command: &CanonicalCommandV1, source: &str) -> Option<CanonicalCommandV1> {
     let kept = super::redirections::without_output_redirections(source);
     let kept = kept.trim();
-    if kept == source.trim() {
+    // An input redirect alone counts too: `ssh web-1 'bash -s' < run.sh`
+    // after a line that wrote `run.sh` named no rule.
+    if kept == source.trim() && !kept.contains('<') {
         return None;
     }
     // A file fed to the command, as `< run.sh`, reaches it the way `cat`
@@ -348,14 +350,19 @@ fn fed_from_a_file(text: &str) -> bool {
     target != "/dev/null"
 }
 
-fn exact_model(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
-    let program = parse_command(&CommandModelRequestV1 {
+/// The model of `text`, read the way `command` was.
+pub(super) fn model_of(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
+    parse_command(&CommandModelRequestV1 {
         command: text.to_owned(),
         dialect: command.dialect.clone(),
         transport: command.transport.clone(),
         extraction_provenance: command.extraction_provenance.clone(),
     })
-    .ok()?;
+    .ok()
+}
+
+fn exact_model(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
+    let program = model_of(command, text)?;
     (program.confidence == "exact" && !program.segments.is_empty()).then_some(program)
 }
 

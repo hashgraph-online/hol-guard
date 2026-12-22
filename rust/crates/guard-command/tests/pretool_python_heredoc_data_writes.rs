@@ -29,6 +29,11 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
     std::fs::create_dir_all(project.join("notes")).unwrap();
     std::fs::write(project.join("pkg/__init__.py"), "X = 1\n").unwrap();
     std::fs::write(project.join("pkg/remote.py"), "import requests\n").unwrap();
+    std::fs::write(
+        project.join("pkg/reach.py"),
+        "print(open('/etc/hosts').read())\n",
+    )
+    .unwrap();
     fixture::git(&root, &project, &["init", "--quiet", "-b", "main"]);
     let root = fixture::canonical_spelling(&root);
     (root.clone(), FixtureCleanup(root))
@@ -55,6 +60,9 @@ fn a_check_after_a_data_write_runs_in_the_workspace_sandbox() {
         format!("cat > notes/a.md <<'EOF'\n# Plan — “soon”\nEOF\n{CHECK}\ncat notes/a.md"),
         format!("mkdir -p notes && cat > notes/a.md <<'EOF'\n- one\nEOF\n{CHECK}\ncat notes/a.md"),
         format!("cat > notes/a.md <<'EOF'\nhi\nEOF\ncat > notes/b.csv <<'EOF'\na,b\nEOF\n{CHECK}"),
+        // Ordinary prose, links, code samples and tables name no outside path.
+        format!("cat > notes/a.md <<'EOF'\n# Plan\n\nDon't ship before Monday; it's Dana's call (see https://example.com/a/b).\n\n```python\nimport pkg\nprint(pkg.X)\n```\n\n| Owner | Due |\n|---|---|\n| \"Lee\" | 3/4 |\nEOF\n{CHECK}"),
+        format!("cat > notes/a.json <<'EOF'\n{{\"owner\": \"Lee\", \"link\": \"https://example.com/a\", \"file\": \"docs/plan.md\"}}\nEOF\n{CHECK}"),
     ] {
         let (action, reason) = outcome(&root, &command);
         assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
@@ -76,6 +84,12 @@ fn a_check_after_any_other_write_keeps_its_review() {
         // A data write does not admit what the program would not earn alone.
         "cat > notes/a.md <<'EOF'\nhi\nEOF\npython3 - <<'PY'\nimport pkg.remote\nPY".to_string(),
         "cat > notes/a.txt <<'EOF'\nprint(1)\nEOF\npython3 - <<'PY'\nimport pkg\nexec(open('notes/a.txt').read())\nPY".to_string(),
+        // Nor a loader that runs the written file under any extension.
+        "cat > notes/a.json <<'EOF'\nprint(1)\nEOF\npython3 - <<'PY'\nfrom importlib.machinery import SourceFileLoader\nSourceFileLoader('a', 'notes/a.json').load_module()\nPY".to_string(),
+        // Nor one that runs its text, when the text reaches past the workspace.
+        "cat > notes/a.json <<'EOF'\nprint(open('/etc/hosts').read())\nEOF\npython3 - <<'PY'\nimport timeit\ntimeit.timeit(open('notes/a.json').read())\nPY".to_string(),
+        "cat > notes/a.txt <<'EOF'\nimport os\nos.kill(1, 9)\nEOF\npython3 - <<'PY'\nimport cProfile\ncProfile.run(open('notes/a.txt').read())\nPY".to_string(),
+        "cat > notes/a.txt <<'EOF'\nimport pkg.reach\nEOF\npython3 - <<'PY'\nimport timeit\ntimeit.timeit(open('notes/a.txt').read())\nPY".to_string(),
         // Nor what follows the program.
         format!("cat > notes/a.md <<'EOF'\nhi\nEOF\n{CHECK}\ngit config core.pager ./run"),
         format!("cat > notes/a.md <<'EOF'\nhi\nEOF\n{CHECK}\ncat notes/a.md > pkg/__init__.py"),
