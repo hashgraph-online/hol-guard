@@ -8249,6 +8249,10 @@
     "expectation": "allow",
     "sha256": "7e4716e3593e4df93e5ebee2917da65e1c9633c055df62fc70e798cbe183331d"
    },
+   "approved-retry-python-heredoc-with-an-operand-in-a-loop": {
+    "expectation": "allow",
+    "sha256": "c3f3a81865eacc8196c6938bf953d5d32a3ad40e0660b8cab66967087ceb9642"
+   },
    "approved-retry-loop-from-the-directory-it-enters": {
     "expectation": "allow",
     "sha256": "e28d43a0ad11a1f8b090d2b0eeee1569296f92196b3a8846a9b726337e86c296"
@@ -8762,6 +8766,30 @@
    {
     "sha256": "69c70500b822c0392405bd022967347aea735856500eb5ceb3bb728157adbba0",
     "reason": "Split the while loop into its own case so each loop needs its own approved retry."
+   },
+   {
+    "sha256": "e629ff8a9a586649d5d19d3bcb2f4c9045877b994348b99732bb3a7699336da2",
+    "reason": "Read the reply of a subtask sent without a name when it cannot belong to another one, and accept Bun as the shell process Oh My Pi runs commands in."
+   },
+   {
+    "sha256": "f97c5bdfc82c3d697e1392fa29ea5886d55f644ab2cdb0a6e18c3d48a350782c",
+    "reason": "Pin the checks that printed-output and native-tool verdicts are handed on to, and move the credential-report check into its own file unchanged."
+   },
+   {
+    "sha256": "e334f8f23bf2640f5466924d53bbd8e2d501e4af028f80d352a8cd9aa76f8876",
+    "reason": "Match a delegated read's file name as a whole word, so a short name cannot match inside other words of an assignment."
+   },
+   {
+    "sha256": "19b2cd006f250f8e9ebc8c54136318ff1f3cadaf1ed1fa7a53b963929620d2e5",
+    "reason": "Pair an unnamed subtask's reply with its assignment by the position the host recorded, and require that assignment to name the file."
+   },
+   {
+    "sha256": "eef8dbbc49d18dcb20598fbafd063f8afa0358027c3ffeead8f8f8b917ebc9c8",
+    "reason": "Pin by name the functions the judge takes from fixture modules, and leave out the rest, so setting up an unrelated case does not change the pin."
+   },
+   {
+    "sha256": "9cda655f6111a268f606e461bdd8d64b2fa5fb80af4e9e4420b50f2837cbb7ae",
+    "reason": "Hold file names to whole names, take an unnamed subtask reply only when it was the single subtask, and pin the re-exported Windows launcher helper"
    }
   ]
  }

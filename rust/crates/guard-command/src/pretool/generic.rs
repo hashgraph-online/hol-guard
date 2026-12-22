@@ -1917,6 +1917,7 @@ fn helper_context_settled_by_allow(
         && controls.explicit_allow_settles_command(
             model,
             observations,
+            deadline,
             context,
             execution_environment,
         )
@@ -1943,6 +1944,7 @@ fn git_read_settled_by_allow(
         && controls.explicit_allow_covers_command(
             model,
             observations,
+            deadline,
             context,
             execution_environment,
         )
