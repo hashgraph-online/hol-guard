@@ -53,7 +53,11 @@ fn receipt() -> Map<String, Value> {
 
 impl Fixture {
     fn new(label: &str, entry_harness: Option<&str>) -> Self {
-        let root = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+        // A hidden folder name would refuse a scratch script its read grant.
+        let root = tempfile::Builder::new()
+            .prefix("entry-run-")
+            .tempdir_in("/tmp")
+            .unwrap();
         let base = std::fs::canonicalize(root.path()).unwrap();
         let [workspace, scratch, home] = ["workspace", "scratch", "home"].map(|name| {
             std::fs::create_dir(base.join(name)).unwrap();
@@ -180,17 +184,36 @@ fn the_same_shapes_reach_no_credential_and_no_network() {
         fixture.home.display().to_string(),
     );
     std::os::unix::fs::symlink(fixture.home.join(".ssh"), fixture.scratch.join("linked")).unwrap();
-    // Planted scripts in the scratch folder: one reads a key, one connects.
+    // The controls: a script in the scratch folder really runs in the box,
+    // and each planted script gets as far as its attempt, so what is missing
+    // afterwards is what the box stopped.
     std::fs::write(
-        fixture.scratch.join("read.sh"),
-        format!("cat {home}/.ssh/id_ed25519 > {workspace}/planted\n"),
+        fixture.scratch.join("mark.sh"),
+        format!("echo ran > {workspace}/scratch-ran\n"),
     )
     .unwrap();
-    std::fs::write(
-        fixture.scratch.join("send.sh"),
-        format!("bash -c 'echo x > /dev/tcp/127.0.0.1/{port}'\n"),
-    )
-    .unwrap();
+    assert_eq!(fixture.run(&format!("sh {scratch}/mark.sh")), Ok(0));
+    assert_eq!(fixture.written("scratch-ran"), "ran\n");
+    let read = format!(
+        "echo ran > {workspace}/read-ran\ncat {home}/.ssh/id_ed25519 > {workspace}/planted\ntrue\n"
+    );
+    let send = format!(
+        "echo ran > {workspace}/send-ran\nbash -c 'echo x > /dev/tcp/127.0.0.1/{port}'\ntrue\n"
+    );
+    // A scratch script that reads a key or connects is refused its read
+    // grant and never starts, so the same bytes also run from the workspace.
+    for (name, source) in [("read.sh", &read), ("send.sh", &send)] {
+        std::fs::write(fixture.scratch.join(name), source).unwrap();
+        std::fs::write(fixture.workspace.join(name), source).unwrap();
+    }
+    for (name, marker) in [("read.sh", "read-ran"), ("send.sh", "send-ran")] {
+        assert_eq!(
+            fixture.run(&format!("cd {scratch}; sh {workspace}/{name}")),
+            Ok(0),
+            "{name}"
+        );
+        assert_eq!(fixture.written(marker), "ran\n", "{name}");
+    }
     for command in [
         format!("cd {scratch} && sh read.sh"),
         format!("cd {scratch} && sh send.sh"),
@@ -199,9 +222,9 @@ fn the_same_shapes_reach_no_credential_and_no_network() {
     ] {
         // The box answers with a failing status, or Guard refuses the run.
         let _ = fixture.run(&command);
-        for name in ["planted", "linked", "direct"] {
-            assert!(!fixture.written(name).contains(SECRET), "{command}");
-        }
+    }
+    for name in ["planted", "linked", "direct"] {
+        assert!(!fixture.written(name).contains(SECRET), "{name}");
     }
     assert!(listener.accept().is_err(), "the box reached the network");
 }
