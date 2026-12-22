@@ -275,7 +275,7 @@ fn project(
         }
         // The sandbox would launch the raw text, which was never judged.
         "sandbox-required" if unevaluated => reviewed(projected),
-        _ => raw,
+        _ => timeout::name_budget_hold(raw, &projected),
     }
 }
 

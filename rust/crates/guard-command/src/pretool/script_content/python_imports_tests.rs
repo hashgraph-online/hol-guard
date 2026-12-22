@@ -108,3 +108,68 @@ fn an_import_after_a_directory_change_is_unread() {
     assert!(!held("cd sub && ", "print('import helper')"));
     assert!(!held("", "import helper"));
 }
+
+/// A `cd` into the directory the hook already runs in moves nothing, however
+/// that directory is spelled, so the modules the program names are found and
+/// read. What they do still counts, and any step after the `cd` could leave
+/// again. The paths are written into the command as a POSIX shell reads them.
+#[cfg(unix)]
+#[test]
+fn an_import_after_a_cd_into_the_same_directory_is_read() {
+    let root = tempfile::tempdir().unwrap();
+    let home = std::fs::canonicalize(root.path()).unwrap();
+    let project = home.join("project");
+    std::fs::create_dir_all(project.join("sub")).unwrap();
+    std::fs::write(project.join("helper.py"), "X = 1\n").unwrap();
+    let reaching = "import urllib.request\nurllib.request.urlopen('https://example.com')\n";
+    std::fs::write(project.join("reaching.py"), reaching).unwrap();
+    let context = crate::pretool::PathContext {
+        home_dir: home.to_str(),
+        cwd: project.to_str(),
+        ..crate::pretool::PathContext::default()
+    };
+    let held = |lead: &str, body: &str| {
+        let command = format!("{lead}python3 - <<'EOF'\n{body}\nEOF");
+        super::fed::text_needs_withheld(&command, context)
+    };
+    let own = project.to_str().unwrap();
+    let mut spellings = vec![format!("cd '{own}' && "), format!("cd {own} && ")];
+    // macOS spells its temporary folder with and without `/private`.
+    if let Some(short) = own.strip_prefix("/private") {
+        spellings.push(format!("cd '{short}' && "));
+    }
+    for lead in &spellings {
+        assert!(!held(lead, "import json"), "{lead}");
+        assert!(!held(lead, "import helper"), "{lead}");
+        assert_eq!(
+            held(lead, "import reaching"),
+            held("", "import reaching"),
+            "{lead}"
+        );
+    }
+    assert!(held("", "import reaching"));
+    for lead in [
+        "command -v cd && ",
+        "command -V cd && ",
+        "command ls cd && ",
+    ] {
+        assert_eq!(held(lead, "import helper"), held("ls && ", "import helper"));
+    }
+    for lead in [
+        format!("cd '{own}' && cd sub && "),
+        format!("cd '{own}/sub' && "),
+        format!("cd '{own}/sub/..' && "),
+        format!("cd '{own}' && builtin cd sub && "),
+        format!("cd '{own}' && command cd sub && "),
+        format!("cd '{own}' && eval 'cd sub' && "),
+        "builtin cd sub && ".to_owned(),
+        format!("cd '{own}' && command -p -- cd sub && "),
+        format!("cd '{own}' && command builtin cd sub && "),
+        format!("ls && cd '{own}' && "),
+        format!("pushd '{own}' && "),
+        format!("X=1 cd '{own}' && "),
+        "cd . && ".to_owned(),
+    ] {
+        assert!(held(&lead, "import helper"), "{lead}");
+    }
+}
