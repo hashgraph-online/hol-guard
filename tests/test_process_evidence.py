@@ -45,6 +45,7 @@ def test_review_only_matching_file_and_line(tmp_path):
     "source",
     [
         GIT.replace("stdout=", "shell=True, stdout="),
+        GIT.replace("stdout=", "env=untrusted, stdout="),
         GIT.replace('"--", ', ""),
         GIT.replace('"git"', "program"),
         GIT + "check(folder, args)\n",
@@ -81,6 +82,9 @@ setTimeout(other, 20);
     "source",
     [
         JS.replace("stdio:", "shell:true, stdio:"),
+        JS.replace("const run", "export const run"),
+        JS.replace("stdio:", "env:caller, stdio:"),
+        JS.replace("archive]);", "archive], {env: caller});"),
         JS.replace("stdio:", "...options, stdio:"),
         JS.replace("'unzip'", "program"),
         JS.replace("archive", "...args"),
@@ -106,11 +110,17 @@ spawnSync('python3', ['-I', '-S', '-c', code, path]);
     assert process_evidence(source, ".js").lines == {1, 4}
     shadowed = source.replace("spawnSync('python3'", "function launch(code) { spawnSync('python3'") + "}"
     assert not process_evidence(shadowed, ".js").lines
-    for body in ("eval(sys.argv[1])", "$" + "{input}", "import subprocess"):
+    for body in (
+        "eval(sys.argv[1])",
+        "$" + "{input}",
+        "import subprocess",
+        "import os; os.open = eval; os.open(sys.argv[1])",
+        "len = eval; len(sys.argv[1])",
+    ):
         assert not process_evidence(source.replace("sys.exit(0)", body), ".js").lines
 
 
-@pytest.mark.parametrize("case", ["partial", "remote", "independent", "confirmed", "failed"])
+@pytest.mark.parametrize("case", ["partial", "remote", "independent", "confirmed", "failed", "late"])
 def test_mcp_requires_complete_local_confirmation(tmp_path, case):
     path = tmp_path / "check.py"
     path.write_text(GIT)
@@ -126,10 +136,13 @@ def test_mcp_requires_complete_local_confirmation(tmp_path, case):
             return []
 
     name = "api" if case == "remote" else "yara"
+    targets = (StaticScanTarget(path, "probe", "source"),)
+    if case == "late":
+        targets += (StaticScanTarget(tmp_path / "missing.py", "missing", "source"),)
     findings, _, _, gaps = asyncio.run(
         _scan_targets_multi(
             tmp_path,
-            (StaticScanTarget(path, "probe", "source"),),
+            targets,
             ((name, Analyzer()),),
             InputCoverage(skipped=case == "partial"),
         )

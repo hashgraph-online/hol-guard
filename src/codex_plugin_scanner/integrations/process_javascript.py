@@ -48,8 +48,20 @@ def _fixed_python(ref: Any, nodes: list[Any], edits: dict[Any, str]) -> bool:
         return False
     # A fixed interpreter argument can still evaluate caller data.
     body = ast.parse(_text(template)[1:-1])
+    protected = {"os", "sys", "stat", "json", "shutil", "zipfile", "eval", "exec", "compile", "__import__"}
+    protected.update(n.func.id for n in ast.walk(body) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name))
     for node in ast.walk(body):
-        if isinstance(node, ast.ImportFrom):
+        if isinstance(node, (ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Match)):
+            return False
+        if isinstance(node, (ast.Attribute, ast.Subscript)) and not isinstance(node.ctx, ast.Load):
+            return False
+        if isinstance(node, ast.Attribute) and node.attr.startswith("__"):
+            return False
+        if isinstance(node, ast.Name) and node.id in protected and not isinstance(node.ctx, ast.Load):
+            return False
+        if isinstance(node, ast.arg) and node.arg in protected:
+            return False
+        if isinstance(node, ast.ExceptHandler) and node.name in protected:
             return False
         if isinstance(node, ast.Import) and any(
             a.name not in {"json", "os", "sys", "stat", "shutil", "zipfile"} or a.asname for a in node.names
@@ -137,6 +149,49 @@ def _fixed_args(args: list[Any], nodes: list[Any], edits: dict[Any, str]) -> boo
     return len(elements) == len(prefix) + 1 and elements[-1].type == "identifier"
 
 
+def _inherited_environment(ref: Any, nodes: list[Any]) -> bool:
+    if ref.type != "identifier":
+        return False
+    definitions = 0
+    for n in nodes:
+        if n.type not in {"identifier", "shorthand_property_identifier"} or _text(n) != _text(ref):
+            continue
+        parent = n.parent
+        if (
+            parent.type == "variable_declarator"
+            and _text(parent.parent).startswith("const ")
+            and (parent.parent.parent.type == "program" and _text(parent.named_children[-1]) == "{ ...process.env }")
+        ):
+            definitions += 1
+        elif (parent.type == "pair" and _text(parent.named_children[0]) == "env") or (
+            parent.type == "subscript_expression" and _text(parent.parent).startswith("delete ")
+        ):
+            continue
+        else:
+            return False
+    return definitions == 1
+
+
+def _checked_env(args: list[Any], nodes: list[Any], forwarding: bool = False) -> bool:
+    if len(args) == 2:
+        return True
+    if len(args) != 3 or args[2].type != "object":
+        return False
+    for pair in args[2].named_children:
+        if pair.type != "pair" or pair.named_children[0].type != "property_identifier":
+            return False
+        key, value = pair.named_children
+        if _text(key) not in {"env", "cwd", "stdio", "encoding", "maxBuffer", "timeout", "input", "killSignal"}:
+            return False
+        if (
+            _text(key) == "env"
+            and not (forwarding and _text(value) == "options.env")
+            and not _inherited_environment(value, nodes)
+        ):
+            return False
+    return True
+
+
 def _forwarded(call: Any, args: list[Any], nodes: list[Any], edits: dict[Any, str]) -> bool:
     if any(n.type != "identifier" for n in args[:2]):
         return False
@@ -147,7 +202,7 @@ def _forwarded(call: Any, args: list[Any], nodes: list[Any], edits: dict[Any, st
         and parent.named_children[1].type == "arrow_function"
     ):
         parent = parent.parent
-    if not parent or not _text(parent.parent).startswith("const "):
+    if not parent or parent.parent.parent.type == "export_statement" or not _text(parent.parent).startswith("const "):
         return False
     name, value = parent.named_children
     if value.type != "arrow_function" or value.named_children[0].type != "formal_parameters":
@@ -155,6 +210,19 @@ def _forwarded(call: Any, args: list[Any], nodes: list[Any], edits: dict[Any, st
     parameters = value.named_children[0].named_children
     if len(parameters) < 2:
         return False
+    if not _checked_env(args, nodes, forwarding=True):
+        return False
+    if len(args) == 3 and any(_text(pair.named_children[-1]) == "options.env" for pair in args[2].named_children):
+        if len(parameters) != 3 or _text(parameters[2]) != "options":
+            return False
+        for node in _walk(value):
+            if (
+                node.type == "identifier"
+                and _text(node) == "options"
+                and node != parameters[2]
+                and (node.parent.type != "member_expression" or node.parent.parent.type not in {"pair", "arguments"})
+            ):
+                return False
     for parameter, argument in zip(parameters[:2], args[:2], strict=True):
         if parameter.type != "identifier" or _text(parameter) != _text(argument):
             return False
@@ -171,6 +239,7 @@ def _forwarded(call: Any, args: list[Any], nodes: list[Any], edits: dict[Any, st
         and all(
             n.parent.type == "call_expression"
             and n.parent.named_children[0] == n
+            and _checked_env(n.parent.named_children[-1].named_children, nodes)
             and _fixed_args(n.parent.named_children[-1].named_children, nodes, edits)
             for n in uses
         )
@@ -230,17 +299,9 @@ def javascript_evidence(content: str) -> ProcessEvidence:
             args = call.named_children[-1].named_children
             if len(args) not in (2, 3):
                 return ProcessEvidence()
-            if len(args) == 3 and (
-                args[2].type != "object"
-                or any(
-                    pair.type != "pair"
-                    or _text(pair.named_children[0])
-                    not in {"env", "cwd", "stdio", "encoding", "maxBuffer", "timeout", "input", "killSignal"}
-                    for pair in args[2].named_children
-                )
+            if not (
+                (_checked_env(args, nodes) and _fixed_args(args, nodes, edits)) or _forwarded(call, args, nodes, edits)
             ):
-                return ProcessEvidence()
-            if not (_fixed_args(args, nodes, edits) or _forwarded(call, args, nodes, edits)):
                 return ProcessEvidence()
             if len(args) == 3:
                 for pair in args[2].named_children:

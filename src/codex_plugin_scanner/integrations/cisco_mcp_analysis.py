@@ -132,6 +132,7 @@ async def _scan_targets_multi(
     coverage: InputCoverage,
 ) -> tuple[tuple[Finding, ...], int, tuple[str, ...], tuple[str, ...]]:
     findings: list[Finding] = []
+    original_findings: list[Finding] = []
     targets_scanned = 0
     successful_analyzers: set[str] = set()
     analyzer_failures: set[str] = set()
@@ -194,6 +195,7 @@ async def _scan_targets_multi(
                         # The original finding stands if confirmation fails.
                         analyzer_failures.add(analyzer_name)
                 candidates.append(normalized)
+            original_findings.extend(candidates)
             if (
                 analyzer_name == "yara"
                 and target.read_path.suffix in {".py", ".js", ".mjs"}
@@ -211,6 +213,8 @@ async def _scan_targets_multi(
             findings.extend(candidates)
             if usable:
                 successful_analyzers.add(analyzer_name)
+    if analyzer_failures or coverage.skipped or coverage.truncated:
+        findings = original_findings
     # Preserve configured order for deterministic output
     ordered_successful = tuple(name for name, _ in analyzers if name in successful_analyzers)
     return tuple(findings), targets_scanned, ordered_successful, tuple(sorted(analyzer_failures))

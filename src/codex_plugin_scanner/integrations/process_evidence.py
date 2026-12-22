@@ -93,6 +93,25 @@ def _git_process(call: ast.Call, nodes: list[ast.AST]) -> bool:
     )
 
 
+def _inherited_env(value: ast.expr, nodes: list[ast.AST], filters: set[ast.DictComp]) -> bool:
+    if not isinstance(value, ast.Dict) or len(value.keys) != 2 or value.keys[0] is not None:
+        return False
+    base, locale = value.values
+    key = value.keys[1]
+    if not (
+        isinstance(key, ast.Constant)
+        and key.value == "LC_ALL"
+        and isinstance(locale, ast.Constant)
+        and locale.value == "C"
+        and isinstance(base, ast.Name)
+    ):
+        return False
+    refs = [node for node in nodes if isinstance(node, ast.Name) and node.id == base.id and node is not base]
+    return len(refs) == 1 and any(
+        isinstance(node, ast.Assign) and node.targets == refs and node.value in filters for node in nodes
+    )
+
+
 def _python(content: str) -> ProcessEvidence:
     if has_source_encoding(content):
         return ProcessEvidence()
@@ -125,6 +144,7 @@ def _python(content: str) -> ProcessEvidence:
         return ProcessEvidence()
     masked = content.removeprefix("#!/usr/bin/env python3\n").replace("subprocess.run(", "subprocess.call(")
     allowed = {"PATH", "HOME", "XDG_CONFIG_HOME", "GIT_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES"}
+    filters: set[ast.DictComp] = set()
     for n in nodes:
         if (
             isinstance(n, ast.Call)
@@ -153,7 +173,10 @@ def _python(content: str) -> ProcessEvidence:
                 continue
             expected = f"{{name: os.environ[name] for name in {binding.id} if name in os.environ}}"
             if ast.unparse(n) == expected:
+                filters.add(n)
                 masked = masked.replace(expected, "{}")
+    if any(k.arg == "env" and not _inherited_env(k.value, nodes, filters) for c in calls for k in c.keywords):
+        return ProcessEvidence()
     return ProcessEvidence(lines, masked)
 
 
