@@ -315,6 +315,14 @@
    "body": "2eb4ec89fe0e"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "Windows has no workspace sandbox, so no launch there can refuse a folder and leave a note. The arm says no folder was refused, and `workspace_admissible` still keeps every command out of the sandbox on Windows.",
+   "file": "rust/crates/guard-command/src/pretool/generic.rs",
+   "item": "fn evaluate_envelope -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "098e5ea0d478"
+  },
+  {
    "file": "rust/crates/guard-command/src/pretool/generic_cursor_compaction_writes.rs",
    "item": "fn plain_note(_metadata: &std::fs::Metadata) -> bool",
    "verdict": "windows-unsupported",
