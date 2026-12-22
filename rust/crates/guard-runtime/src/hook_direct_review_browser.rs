@@ -123,7 +123,7 @@ fn launch_profile(
 
 /// The digest of the harness session a hook call runs in, which a `session-site` grant names.
 /// `None` when the payload names no session.
-fn session_ref_digest(harness: &str, payload: &Map<String, Value>) -> Option<String> {
+pub(crate) fn session_ref_digest(harness: &str, payload: &Map<String, Value>) -> Option<String> {
     let session = crate::mcp_tool_policy_provider::hook::session_id_of(harness, payload)?;
     let session = session.trim();
     if session.is_empty() {

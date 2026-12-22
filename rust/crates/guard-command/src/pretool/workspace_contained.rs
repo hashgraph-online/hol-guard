@@ -83,6 +83,10 @@ mod removal;
 pub(super) mod runner;
 #[path = "workspace_contained_script.rs"]
 mod script;
+#[path = "workspace_contained_script_data.rs"]
+mod script_data;
+pub(crate) use script::with_session_home;
+pub(crate) use script_data::script_inputs;
 #[path = "workspace_contained_search_widening.rs"]
 mod search_widening;
 #[path = "workspace_contained_sed.rs"]
@@ -324,10 +328,14 @@ pub(crate) fn command_shape(
             && walked_inside
             && matches!(segment.arguments.as_slice(),
                 [target] if cd::walked(target) && !names_git_metadata(target));
-        let accounted = script
-            .as_ref()
-            .map(|(operand, _)| operand.as_str())
-            .or_else(|| walked_move.then(|| segment.arguments[0].as_str()));
+        let data = match &script {
+            Some((operand, _)) => script_data::data_files(segment, operand, workspace),
+            None => Vec::new(),
+        };
+        let accounted: Vec<&str> = (script.iter().map(|(operand, _)| operand.as_str()))
+            .chain(walked_move.then(|| segment.arguments[0].as_str()))
+            .chain(data.iter().map(|(operand, _)| operand.as_str()))
+            .collect();
         if (NETWORK_CLIENTS.contains(&name)
             && !(name == "rsync" && super::rsync_local::local_copy_segment(segment)))
             || reach::reaches_outside(
@@ -336,7 +344,7 @@ pub(crate) fn command_shape(
                 workspace,
                 temp_fixed,
                 home_fixed,
-                accounted,
+                &accounted,
                 below.get(index).copied().unwrap_or(0),
             )
             || (moves
@@ -351,6 +359,11 @@ pub(crate) fn command_shape(
             if read_files.first().is_some_and(|first| *first != path) {
                 return None;
             }
+            if !read_files.contains(&path) {
+                read_files.push(path);
+            }
+        }
+        for (_, path) in data {
             if !read_files.contains(&path) {
                 read_files.push(path);
             }
@@ -562,9 +575,11 @@ pub(super) fn sandbox_available() -> bool {
         && (cfg!(target_os = "macos") || linux_workspace_sandbox_available())
 }
 
-/// Whether a redirect in `command` names a path outside `workspace`.
-pub(super) fn redirect_leaves(command: &str, workspace: &Path) -> bool {
-    reach::redirect_targets(command).any(|target| reach::outside(target, "", workspace))
+/// Whether a redirect in `command` names a path outside `workspace`, other
+/// than a file it feeds an outside script, which `fed` lists.
+pub(super) fn redirect_leaves(command: &str, workspace: &Path, fed: &[&str]) -> bool {
+    reach::redirect_targets(command)
+        .any(|target| !fed.contains(&target) && reach::outside(target, "", workspace))
 }
 
 /// The workspace the sandbox would confine for this session, if any.
@@ -746,6 +761,8 @@ pub(super) fn convert(
         cwd: Some(root),
         ..context
     };
+    // A home skill script is found under the session's home, not the runtime's.
+    let _home = script::SessionHome::enter(context.home_dir);
     // `npx vite` with vite installed runs `node_modules/.bin/vite`. `npx` and
     // `bunx` arrive as commands rather than package actions, so a runner is
     // held to every package check below whichever way it arrived.

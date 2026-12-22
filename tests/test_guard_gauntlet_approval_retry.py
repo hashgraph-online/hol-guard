@@ -58,9 +58,11 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-script-run-with-shell-options",
         "approved-retry-loop-folder-branch-quiet-errors",
         "approved-retry-uppercase-folder-loop-reads",
+        "approved-retry-loop-reads-through-input-redirect",
         "approved-retry-substitution-value-for-loop-read",
         "approved-retry-exported-substitution-then-status",
         "approved-retry-case-arms-in-substitution-loop",
+        "approved-retry-two-substitutions-in-one-value",
         "approved-retry-python-heredoc-import-after-cd",
         "approved-retry-loop-saving-exit-status",
         "approved-retry-xargs-kill-of-listed-processes",
@@ -75,6 +77,8 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "relayed-approval-link-held-command",
         "relayed-duplicate-pending-command",
         "approved-retry-heredoc-written-script-run",
+        "approved-retry-counter-loops",
+        "approved-retry-counter-while-loop",
         "approved-retry-loop-braced-assignment-null-redirect",
         "relayed-desktop-approval-link-held-command",
         "browser-approval-allow-once",
@@ -175,6 +179,13 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # approved and retried.
     assert by_id["approved-retry-uppercase-folder-loop-reads"].commands == (
         'D=src; for f in settings; do cat "$D/$f.ts"; done',
+    )
+    # A loop that reads each file it names through `< "$f"`, bare or inside a
+    # substitution, was refused outright with no row to approve, while the same
+    # loop with the file as an argument was reviewed. The row it now queues is
+    # what the lane proves can be approved and retried.
+    assert by_id["approved-retry-loop-reads-through-input-redirect"].commands == (
+        'for f in src/*.ts; do wc -l < "$f"; done; for f in *.md; do echo "$f $(wc -l < "$f")"; done',
     )
     # A value kept from a substitution and walked by a `for` loop, and a
     # `case` with more than one arm inside a loop over a substitution, were

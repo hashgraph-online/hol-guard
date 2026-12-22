@@ -15,7 +15,8 @@ import { EarlierReceipt, loadConfirmation, receiptSlot, runtimeIdPattern, saveCo
 // The panel can unmount while an enrollment request is still in flight.
 let enrollmentVersion = 0;
 
-const LocalTask = lazyWorkspace("swarm-workspace", () => import("./swarm/swarm-workspace").then(m => ({ default: m.LocalTask })));
+const LocalTask = lazyWorkspace("swarm-workspace", () => import("./swarm/swarm-workspace").then(m => ({ default: m.LocalTask })),
+  () => <p role="alert">The task form couldn’t load. Finish your edits before reloading Guard. <ActionButton onClick={() => window.location.reload()}>Reload Guard</ActionButton></p>);
 type EnrollmentProps = { selection?: LocalSelection; scope?: string; initialAgent?: string; suggestion?: string; onNavigate?: (path: string) => void; checks?: AppChecks; provisioned?: boolean };
 export function NetworkEnrollmentPanel({ status, ...props }: EnrollmentProps & { status?: AgentNetworkLocalStatus }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return <p role="status">Update Guard to register agents with Guard Cloud.</p>;

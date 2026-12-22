@@ -1076,6 +1076,8 @@ export type GuardSettings = {
   blocked_request_mode?: "safe-alternative" | "ask";
   approval_browser_delay_seconds: number;
   approval_browser_immediate_severity: RiskSignalV2Severity;
+  /** Browser approvals one session may ask for in ten minutes. Absent while the default applies. */
+  browser_ask_cap?: number;
   telemetry: boolean;
   sync: boolean;
   receipt_redaction_level: "full" | "partial" | "none";

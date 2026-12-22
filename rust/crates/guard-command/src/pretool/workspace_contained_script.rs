@@ -5,12 +5,18 @@
 //! need neither the network nor a credential store: the sandbox still bounds
 //! every effect, and it is granted read access to that one file. The grant is
 //! never a directory, never a symbolic link, and never a path the secret-path
-//! screen names or that sits below a hidden directory.
+//! screen names or that sits below a hidden directory, apart from a tool
+//! folder directly below home that the read screen already opens.
 
 use crate::CommandSegmentV1;
 use std::path::{Component, Path, PathBuf};
 
 use super::super::script_content::{self, Language};
+
+#[path = "workspace_contained_script_home.rs"]
+mod home;
+pub(crate) use home::with_session_home;
+pub(super) use home::SessionHome;
 
 /// Scripts this large are not read whole, so they are not granted.
 const MAX_SCRIPT_BYTES: u64 = 256 * 1024;
@@ -64,7 +70,8 @@ fn outside_shell_script(segment: &CommandSegmentV1, workspace: &Path) -> Option<
     if !matches!(extension, "sh" | "bash") {
         return None;
     }
-    let canonical = grantable_file(operand, workspace)?;
+    let canonical = grantable_file(operand, workspace)
+        .or_else(|| home::home_tool_script(operand, workspace))?;
     // Read once through the descriptor checks: no link, a regular file, at
     // most the grant's size, so a file swapped in after the metadata check
     // can neither block this read nor exceed the bound.
@@ -137,10 +144,42 @@ fn grantable(language: Language, operand: &str, workspace: &Path) -> Option<Path
     if language == Language::Python && extension != "py" {
         return None;
     }
-    grantable_file(operand, workspace)
+    grantable_file(operand, workspace).or_else(|| home::home_tool_script(operand, workspace))
 }
 
 fn grantable_file(operand: &str, workspace: &Path) -> Option<PathBuf> {
+    grantable_within(operand, workspace, MAX_SCRIPT_BYTES)
+}
+
+/// The canonical file behind `operand` when the sandbox may read it as data
+/// a granted script is handed. The screen is the script's own, except that
+/// data is never read here, so its size is not bounded.
+pub(super) fn grantable_data(operand: &str, workspace: &Path) -> Option<PathBuf> {
+    // A script handed a source file may load or run it, and no check read it.
+    // Every dotted part after the first counts, so a versioned library
+    // (`libx.so.1`) or a source file with a suffix after it stays code.
+    let code = Path::new(operand)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            name.split('.')
+                .skip(1)
+                .any(|part| CODE_EXTENSIONS.contains(&part.to_ascii_lowercase().as_str()))
+        });
+    if code {
+        return None;
+    }
+    grantable_within(operand, workspace, u64::MAX)
+}
+
+/// Files a handed-over operand may not be: each one is code a script could run.
+const CODE_EXTENSIONS: &[&str] = &[
+    "py", "pyc", "pyw", "js", "mjs", "cjs", "ts", "mts", "cts", "jsx", "tsx", "sh", "bash", "zsh",
+    "fish", "rb", "pl", "pm", "php", "lua", "r", "jl", "so", "dylib", "dll", "node", "wasm", "exe",
+    "jar", "class", "pyz",
+];
+
+fn grantable_within(operand: &str, workspace: &Path, max_bytes: u64) -> Option<PathBuf> {
     if operand.contains(['$', '~', '`', '*', '?', '[', '\\', '\n']) {
         return None;
     }
@@ -158,7 +197,13 @@ fn grantable_file(operand: &str, workspace: &Path) -> Option<PathBuf> {
     // The leaf itself may not be a link: a swap after the check would point
     // the grant's name at another file.
     let metadata = std::fs::symlink_metadata(lexical).ok()?;
-    if !metadata.file_type().is_file() || metadata.len() > MAX_SCRIPT_BYTES {
+    if !metadata.file_type().is_file() || metadata.len() > max_bytes {
+        return None;
+    }
+    // A second name for the file could be a credential's own; the screen
+    // below reads only the names it was given.
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::nlink(&metadata) != 1 {
         return None;
     }
     let canonical = std::fs::canonicalize(lexical).ok()?;

@@ -16,6 +16,7 @@ import { InviteShortcut, NetworkInvitePanel, NetworkJoinPanel, NetworkMembership
 import { WorkspacePageHeader } from "./workspace-page-header";
 import { ClusterSecurity, keyStatus, NetworkDiagnostics } from "./network-diagnostics";
 import { NetworkSwarm } from "./network-swarm";
+import { useNetworkDraft } from "./use-network-draft";
 import { NetworkProfiles, useEnrollmentScope } from "./network-profiles";
 
 // The lazy workspace can remount while a save is in flight. Only its current
@@ -55,6 +56,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const [registering, setRegistering] = useState(false);
   const [pairing, setPairing] = useState(false);
   const [agentForm, setAgentForm] = useState(emptyAgentForm);
+  useNetworkDraft(!!name || Object.entries(emptyAgentForm).some(([key, value]) => agentForm[key as keyof typeof agentForm] !== value));
   const [section, setSection] = useState<{ route: string; project?: ContextWorkspaceScope; owner?: number; tab: 'swarm' | 'activity' | 'agents' | 'context' | 'work' | 'policies' | 'audit' }>();
   const route = props.route ?? '/clusters';
   const uncertain = useSyncExternalStore(subscribeSetup, () => unconfirmedSetup.has(route), () => false);

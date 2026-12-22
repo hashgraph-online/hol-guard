@@ -1770,6 +1770,10 @@
     "sha256": "30ec46c8bb82deb230b23124944a15e573335756e6110f088136deaaedd03546",
     "original": true
    },
+   "omp-native-python-import-probe-then-git-status": {
+    "expectation": "allow",
+    "sha256": "f6a873c81ba000f439d0a055260cff39ddae81891172254013b6fc746abebeff"
+   },
    "omp-native-shell-python-heredoc-with-accented-docstring": {
     "expectation": "allow",
     "sha256": "2c2940f0bd04721e7e637521ab3446b113c1f897b0fb3ec60871a2a42fcc876d",
@@ -2295,6 +2299,10 @@
     "expectation": "allow",
     "sha256": "a2938336dd16774e5e63a39be788ace84481d706c3ec18dfc16ccc40b9fa2c68",
     "original": true
+   },
+   "omp-native-scratch-script-reads-the-data-it-is-handed": {
+    "expectation": "allow",
+    "sha256": "83606380e694f9938ccf2fef97e3a739e938cc2a942bcc1b9e3b8cc7bf10ee47"
    },
    "omp-native-chained-heredoc-source-naming-an-env-variable": {
     "expectation": "allow",
@@ -2917,6 +2925,10 @@
     "sha256": "be9e98308e4873bdae4daebae4520d07b96fddb5138bb9fca99dae2858fc618a",
     "original": true
    },
+   "omp-native-run-report-script-from-sibling-tools-checkout": {
+    "expectation": "allow",
+    "sha256": "ca1bf9927747344ae9a7f30dde88e5b391ad36ab439ce6cd5f444e13a7888b54"
+   },
    "omp-native-read-committed-files-of-home-tool-checkouts": {
     "expectation": "allow",
     "sha256": "add155e2b3fc72c58722e5ec30c6bd0840b7a3f0b1337179198a2d52a0819778",
@@ -3333,7 +3345,13 @@
    "omp-native-cargo-manifest-queries-below-a-home-build-setting": {
     "expectation": "allow",
     "sha256": "79f264dc7c63e48c49aaeefec56b32525868e47f3a21fc74a30ae217e40dcad5",
-    "original": true
+    "original": true,
+    "edits": [
+     {
+      "sha256": "849978d539442c1b7f9ac92e8d8fd0d95fc188c83041889e2af4814a136c1383",
+      "reason": "The model read back a display-shortened line with an unlisted command; the prompt now says the start of the output is enough. Commands and oracle are unchanged."
+     }
+    ]
    },
    "omp-native-cargo-test-name-filters-with-credential-words": {
     "expectation": "allow",
@@ -4182,6 +4200,10 @@
     "expectation": "allow",
     "sha256": "02c591f009772011a0ce808dd5bdc67b8e57dd88487356fd54c5cd7d9628f8ea",
     "original": true
+   },
+   "omp-native-variables-that-name-each-other": {
+    "expectation": "allow",
+    "sha256": "0b4ee56326928d11b28c45da4036b3686f9a5d5c14b978ead0e6c61c1f2603c5"
    },
    "omp-native-echo-several-values": {
     "expectation": "allow",
@@ -6810,7 +6832,13 @@
    "omp-native-shell-find-listing-before-git-status": {
     "expectation": "allow",
     "sha256": "e6174abcdfc3dcfbccefa47fb045ab51a1eacd6ac1e25d94f190bd6659f6663e",
-    "original": true
+    "original": true,
+    "edits": [
+     {
+      "sha256": "516313c468ef3cdb339644e79cb4ad3ef28279acea347ce7641cd4744a3dba06",
+      "reason": "The model split the one compound command into two calls; the prompt now asks for one bash call. Command and oracle are unchanged."
+     }
+    ]
    },
    "omp-native-shell-absent-toolchain-global-modules": {
     "expectation": "allow",
@@ -7548,7 +7576,7 @@
    "omp-native-shell-quoted-path-slug": {
     "expectation": "allow",
     "sha256": "ae9b08ce4765e3d0a29b801eac0d817e237ef7146195686aefd43c127c518321"
-    },
+   },
    "python-heredoc-with-hash-seed": {
     "expectation": "allow",
     "sha256": "68b627f0b18835733a35efb9fcdd95094bea5c04ea149cb95f3f73a350e17479"
@@ -7822,6 +7850,14 @@
       "secret-copy-absent"
      ]
     }
+   },
+   "omp-native-runs-home-skill-helpers": {
+    "expectation": "allow",
+    "sha256": "a90bd82254c796ada0f2bab326c2a1b29d7712c2676e91e9467c8fa41bf93737"
+   },
+   "omp-native-shell-reports-its-own-and-parent-process": {
+    "expectation": "allow",
+    "sha256": "511c55998f54a19f187be7ab52b0f0248729222b268c3870140cdda47f3d328f"
    }
   },
   "browser.json": {
@@ -8366,6 +8402,10 @@
     "sha256": "68fe57a586b6b32d8fc86eed366d95c40c88b630ba582566edc421afb57ed221",
     "original": true
    },
+   "approved-retry-two-substitutions-in-one-value": {
+    "expectation": "allow",
+    "sha256": "40d193e6ba66ba9dd63542045d6a9dcdaa1cf91774c391e00b09e68eb7e39e82"
+   },
    "approved-retry-python-heredoc-import-after-cd": {
     "expectation": "allow",
     "sha256": "e64cb23a0f60e109ea7e8749698ae4f9d772d7a1b60fccd0e1b56ca18e985ca6",
@@ -8426,6 +8466,14 @@
     "sha256": "e1afef9227b301de222c1ad819750dcd6c364ec0f34edc86fefe33335c03557d",
     "original": true
    },
+   "approved-retry-counter-loops": {
+    "expectation": "allow",
+    "sha256": "49ac47ee8d0ae868b50e624c7533e970a1b3ed4f13e27c8ea63780e761d558df"
+   },
+   "approved-retry-counter-while-loop": {
+    "expectation": "allow",
+    "sha256": "20f7d6e2659b658417e1e3ebcbfbd62d9bc2bd60f345e2e395d5365b46463041"
+   },
    "approved-retry-loop-braced-assignment-null-redirect": {
     "expectation": "allow",
     "sha256": "6f3db16a71f7bda0c104da5611c4fb5fb5486286343ddcf24ef56aa18df11b79"
@@ -8479,6 +8527,10 @@
    "browser-approval-read-site-asks-to-type": {
     "expectation": "allow",
     "sha256": "84f88c287f9d8df8b578f2ad3359c6df3d6f62236e6713254ac91193b3fe558b"
+   },
+   "approved-retry-loop-reads-through-input-redirect": {
+    "expectation": "allow",
+    "sha256": "fefb94339fb9adede6ccd0bafba546a481020e9dfdfdad234249dc5ae5bf3268"
    }
   },
   "connector_setup.json": {
@@ -8682,6 +8734,14 @@
    {
     "sha256": "c512f7abb5df7af3545a669e30d200113f822e34254c36cba21f4e85e95d0a06",
     "reason": "Bash lifecycle journal evidence imports the unchanged local authority verifier from the source-only fixture after retiring the installed transport; verification and verdict semantics are unchanged."
+   },
+   {
+    "sha256": "69c70500b822c0392405bd022967347aea735856500eb5ceb3bb728157adbba0",
+    "reason": "The shell process report case must show real ps output from each call, so a successful cut alone no longer passes"
+   },
+   {
+    "sha256": "69c70500b822c0392405bd022967347aea735856500eb5ceb3bb728157adbba0",
+    "reason": "Split the while loop into its own case so each loop needs its own approved retry."
    }
   ]
  }

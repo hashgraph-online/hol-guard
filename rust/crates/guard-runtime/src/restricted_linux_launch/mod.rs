@@ -17,6 +17,8 @@ mod alias_tests;
 mod boundary_tests;
 #[cfg(target_os = "linux")]
 mod capabilities;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod discovery;
 #[cfg(unix)]
 mod elf;
 #[cfg(unix)]
