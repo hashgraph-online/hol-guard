@@ -35,11 +35,18 @@ fn launch(script: &str) -> Command {
 }
 
 /// Whether this host lets an unprivileged caller start bubblewrap at all.
+/// `GUARD_REQUIRE_BOX` makes its absence a failure, so a run that claims to
+/// cover the box cannot pass without it.
 fn box_available() -> bool {
-    Command::new(BWRAP)
+    let ready = Command::new(BWRAP)
         .args(["--unshare-all", "--ro-bind", "/", "/", "/bin/true"])
         .status()
-        .is_ok_and(|status| status.success())
+        .is_ok_and(|status| status.success());
+    assert!(
+        ready || std::env::var_os("GUARD_REQUIRE_BOX").is_none(),
+        "no box"
+    );
+    ready
 }
 
 #[test]

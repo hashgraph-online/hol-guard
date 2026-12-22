@@ -282,11 +282,11 @@
       "invariant": "S2",
       "found_by": "review",
       "summary": "While Guard is answering, a diagnostic command naming Guard is not checked against the installed launcher.",
-      "fix": "none yet",
+      "fix": "a diagnostic command keeps its review when the search path of the session starts a file of that name outside the installed launcher and the usual install folders",
       "box_held": "no",
       "cases": [],
       "status": "open",
-      "owed": "Apply the installed-launcher check while Guard answers, with a protection case. Unproven: whether Guard sees the same search path the hook ran with"
+      "owed": "A Gauntlet protection case. Unproven: whether the shell uses the search path the hook reported"
     },
     {
       "id": "post-checkout-hook-the-box-cannot-name",

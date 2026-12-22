@@ -36,12 +36,7 @@ fn try_wait_supervisor(child: &mut ManagedSupervisorChild) -> Result<Option<bool
     {
         child
             .try_wait()
-            .map(|status| {
-                status.map(|status| {
-                    crate::trial_diag::note(format_args!("resident exited: {status}"));
-                    status.success()
-                })
-            })
+            .map(|status| status.map(|status| status.success()))
             .map_err(|_| "native_resident_supervisor_wait_failed".to_owned())
     }
     #[cfg(windows)]
@@ -299,7 +294,7 @@ pub(crate) fn spawn_managed(
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(crate::trial_diag::stderr());
+            .stderr(Stdio::null());
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
@@ -363,7 +358,7 @@ pub(crate) fn supervise_managed(
             .arg(expected_digest)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(crate::trial_diag::stderr());
+            .stderr(Stdio::null());
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;

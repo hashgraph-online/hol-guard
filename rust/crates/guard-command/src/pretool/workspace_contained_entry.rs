@@ -191,6 +191,12 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         )
         || super::super::post_merge_hook::keeps_review(model, &workspace)
         || super::super::post_merge_hook::shared_commit_keeps_review(model, Path::new(cwd), &workspace)
+        || super::super::post_merge_hook::unnameable_hook_keeps_review(
+            model,
+            Path::new(cwd),
+            &workspace,
+        )
+        || super::super::git_data_moves::keeps_review(model, Path::new(cwd), &workspace)
         || !super::super::post_merge_hook::box_serves_hooks(&workspace)
         || worktree_hooks::keeps_review(
             model,

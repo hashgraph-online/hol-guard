@@ -40,6 +40,31 @@ fn only_a_repository_head_marks_a_git_folder() {
     assert!(!marks_git_folder(&workspace.join("missing/HEAD")));
 }
 
+// Git takes a folder with either of these for a repository, so with Git's
+// `objects` beside it, it is one.
+#[test]
+fn a_loose_head_marks_a_git_folder_only_beside_objects() {
+    let (workspace, _) = layers("loose-head");
+    let object = "0".repeat(40);
+    for (index, text) in [
+        "ref: refs/remotes/origin/main\n".to_owned(),
+        format!("{object} {object} Fixture <f@example.invalid>\n"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let head = workspace.join(format!("{index}/HEAD"));
+        write(&head, text);
+        assert!(!marks_git_folder(&head), "{text}");
+        fs::create_dir(workspace.join(format!("{index}/objects"))).unwrap();
+        assert!(marks_git_folder(&head), "{text}");
+    }
+    let heading = workspace.join("docs/HEAD");
+    write(&heading, "a heading\n");
+    fs::create_dir(workspace.join("docs/objects")).unwrap();
+    assert!(!marks_git_folder(&heading));
+}
+
 #[test]
 fn a_pointed_or_bare_folder_keeps_its_config_and_hooks() {
     let protected = [

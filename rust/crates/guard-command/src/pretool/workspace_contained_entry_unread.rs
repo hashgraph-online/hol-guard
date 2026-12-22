@@ -422,6 +422,6 @@ mod verbs;
 #[path = "workspace_contained_entry_unread_parts.rs"]
 mod parts;
 
-#[cfg(test)]
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 #[path = "workspace_contained_entry_unread_tests.rs"]
 mod tests;

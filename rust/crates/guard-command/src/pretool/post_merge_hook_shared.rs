@@ -6,7 +6,9 @@ use super::linux_box::git_directories;
 #[cfg(target_os = "macos")]
 use super::linux_box::WITHHELD_HOOKS;
 use super::*;
+#[cfg(unix)]
 use crate::restricted_command::RestrictedPytestError;
+#[cfg(unix)]
 use crate::restricted_pytest::PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE;
 
 /// What a macOS box does about one repository's gating hooks.
@@ -20,6 +22,7 @@ pub(crate) enum SharedHooks {
 }
 
 /// The error for a box that would skip a gating hook.
+#[cfg(unix)]
 pub(crate) fn unservable_hooks() -> RestrictedPytestError {
     RestrictedPytestError::new(
         PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
@@ -30,14 +33,19 @@ pub(crate) fn unservable_hooks() -> RestrictedPytestError {
 /// Whether a box for `workspace` can keep its gating hooks. Linux runs them
 /// from a stand-in folder, so only unknown hooks stop it there.
 pub(crate) fn box_serves_hooks(workspace: &Path) -> bool {
+    box_serves_repository(workspace, workspace)
+}
+
+/// [`box_serves_hooks`] for `repository`, the workspace's own or one in it.
+pub(crate) fn box_serves_repository(repository: &Path, workspace: &Path) -> bool {
     #[cfg(target_os = "macos")]
     {
-        shared_hooks(workspace, workspace, &resolve(workspace).refused) != SharedHooks::Unservable
+        shared_hooks(repository, workspace, &resolve(workspace).refused) != SharedHooks::Unservable
     }
     #[cfg(not(target_os = "macos"))]
     {
         !matches!(
-            box_hooks(workspace, workspace),
+            box_hooks(repository, workspace),
             BoxHooks::Replaced { folder: None, .. }
         )
     }
@@ -47,7 +55,7 @@ pub(crate) fn box_serves_hooks(workspace: &Path) -> bool {
 /// submodule's `.git` file, say. Off where Git finds no repository to run a
 /// hook from, and `None` only where an include, a `hook.` section, an
 /// unreadable file or a form this reader does not take leaves them unknown.
-fn nested_hooks_folder(repository: &Path) -> Option<HooksFolder> {
+pub(super) fn nested_hooks_folder(repository: &Path) -> Option<HooksFolder> {
     let marker = repository.join(".git");
     if marker.is_file() {
         box_config(&marker).ok()?;

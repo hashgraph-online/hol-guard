@@ -1,22 +1,11 @@
 use serde_json::Value;
 
-/// Writes one line when the operation returns, however it returns.
-struct Done<'a>(&'a str);
-
-impl Drop for Done<'_> {
-    fn drop(&mut self) {
-        crate::trial_diag::note(format_args!("end {:.64}", self.0));
-    }
-}
-
 pub(crate) fn evaluate(
     operation: &str,
     input: &Value,
     budget: &crate::request_context_op::Budget,
 ) -> Result<Value, &'static str> {
     budget.check()?;
-    crate::trial_diag::note(format_args!("start {operation:.64}"));
-    let _done = Done(operation);
     let bytes = serde_json::to_vec(input).map_err(|_| "native_restricted_pytest_input_invalid")?;
     if bytes.len() > 2 * 1024 * 1024 || operation.len() > 64 {
         return Err("native_restricted_pytest_input_invalid");
