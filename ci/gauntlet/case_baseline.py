@@ -279,15 +279,30 @@ def _pin(row: dict[str, Any], name: str, inputs: dict[str, dict[str, list[str]]]
 
 
 def append(manifest: dict[str, Any], directory: Path = HERE) -> list[str]:
-    """Pin every case the manifest does not hold yet. Existing pins are never rewritten."""
+    """Pin every case the manifest does not hold yet. Existing pins are never rewritten.
+
+    A new pin goes right after the pin of the case listed before it, so two changes that add cases
+    at different places in a catalog do not both edit the manifest's last lines and conflict.
+    """
     added = []
     inputs = verdict_inputs(directory)
     for name, rows in catalog_rows(directory).items():
         cases = manifest["catalogs"].setdefault(name, {})
+        after: dict[str | None, list[str]] = {}
+        new = {}
+        previous = None
         for row in rows:
-            if row["id"] not in cases:
-                cases[row["id"]] = _pin(row, name, inputs)
+            if row["id"] in cases:
+                previous = row["id"]
+            elif row["id"] not in new:
+                new[row["id"]] = _pin(row, name, inputs)
+                after.setdefault(previous, []).append(row["id"])
                 added.append(f"{name}: {row['id']}")
+        placed = {case_id: new[case_id] for case_id in after.get(None, [])}
+        for case_id, pin in cases.items():
+            placed[case_id] = pin
+            placed.update((following, new[following]) for following in after.get(case_id, []))
+        manifest["catalogs"][name] = placed
     return added
 
 
