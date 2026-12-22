@@ -38,6 +38,7 @@ mod browser_card_site;
 pub mod browser_card_text;
 pub mod browser_cdp_methods;
 pub mod browser_change;
+pub mod browser_cli_driver;
 pub mod browser_download_ledger;
 pub mod browser_driver_compile;
 pub mod browser_driver_enablement;

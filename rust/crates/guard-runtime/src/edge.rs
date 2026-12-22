@@ -30,7 +30,7 @@ mod edge_containment;
 mod edge_local_cli;
 #[path = "edge_pre_tool_chain.rs"]
 mod pre_tool_chain;
-use pre_tool_chain::evaluate_pre_tool_chain;
+pub(crate) use pre_tool_chain::evaluate_pre_tool_chain;
 #[path = "edge_result_check.rs"]
 mod edge_result_check;
 pub(crate) use edge_result_check::standalone_receipt;

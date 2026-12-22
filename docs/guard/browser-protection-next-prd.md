@@ -471,7 +471,7 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 8 | Repository browser tests run from the shell | Gap | measured: screenshot runs held | A5 |
 | 9 | Headless page dump of a local page | Code | proven quiet in code | A6 |
 | 10 | Headless screenshot or PDF of a local page | Gap | refused on purpose today because it writes a file | A6 |
-| 11 | Shell-command browser drivers | Gap | no profile | D1 |
+| 11 | Shell-command browser drivers | Live | `shell-playwright-cli-local-preview`, `shell-playwright-cli-saves-sign-in`, `shell-agent-browser-local-preview`, `shell-agent-browser-attaches-to-running-browser` | D1 |
 | 12 | Built-in browsers of agent products, extension tools | Gap | no profile; one such call measured | D2 |
 | 13 | Profile mode cannot be read | Code | treated as a shared browser | N12 |
 | | **Sites and navigation** | | | |

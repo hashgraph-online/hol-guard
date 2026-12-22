@@ -176,6 +176,9 @@ holds it.
 - `startup-file-write-screen`: a write to a shell startup file or an `.ssh` folder outside the
   workspace (`names_home_startup_file`).
 - `browser-profile-screen`: a browser aimed outside the workspace (`browser_writes_outside`).
+- `shell-browser-driver-stop`: one command of a command-line browser driver, such as `playwright-cli`
+  or `agent-browser` (`drives_a_browser`). The browser rules answer it, and an allowed one runs
+  outside the sandbox, where its browser is.
 - `secret-read-screen` and `native-tool-credential-search`: a recursive search whose folders hold
   a credential file its ignore rules do not hide.
 - `credential-name-screen`: the name screen described above (`names_credential_path`).

@@ -212,7 +212,7 @@ pub(crate) fn risk_action(
     }
 }
 
-pub(super) fn action_rank(action: &str) -> Option<u8> {
+pub(crate) fn action_rank(action: &str) -> Option<u8> {
     ActionFloor::parse(action).map(|floor| floor as u8)
 }
 

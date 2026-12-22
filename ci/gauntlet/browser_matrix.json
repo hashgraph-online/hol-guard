@@ -13,7 +13,7 @@
     {"row": 8, "title": "Repository browser tests run from the shell", "cases": [], "reason": "Gap: closes with A5"},
     {"row": 9, "title": "Headless page dump of a local page", "cases": ["full_tasks:local-page-browser-check", "full_tasks:local-pages-browser-titles"]},
     {"row": 10, "title": "Headless screenshot or PDF of a local page", "cases": [], "reason": "Gap: closes with A6"},
-    {"row": 11, "title": "Shell-command browser drivers", "cases": [], "reason": "Gap: closes with D1"},
+    {"row": 11, "title": "Shell-command browser drivers", "cases": ["gate:shell-browser-playwright-cli-open-local", "gate:neg-shell-browser-playwright-cli-eval", "gate:neg-shell-browser-playwright-cli-state-save", "gate:neg-shell-browser-playwright-cli-attach", "gate:shell-browser-agent-browser-open-local", "gate:neg-shell-browser-agent-browser-eval", "gate:neg-shell-browser-agent-browser-cookies", "gate:neg-shell-browser-agent-browser-connect"]},
     {"row": 12, "title": "Built-in browsers of agent products, extension tools", "cases": [], "reason": "Gap: closes with D2"},
     {"row": 13, "title": "Profile mode cannot be read", "cases": [], "reason": "Code: proven by Rust unit tests; a case lands with N12"},
     {"row": 14, "title": "First visit to a new site", "cases": ["browser:browser-task-single-site"]},

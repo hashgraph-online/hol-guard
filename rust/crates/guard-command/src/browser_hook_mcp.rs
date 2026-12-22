@@ -49,13 +49,17 @@ pub enum HookBrowserDecision {
 }
 
 /// The browser MCP call in this hook payload, when it names one.
+///
+/// A shell call that runs one command of a command-line browser driver is read as the MCP call
+/// that does the same (BPN-T087).
 pub fn hook_browser_mcp_call(harness: &str, payload: &Value) -> Option<HookBrowserMcpCall> {
-    let root = payload.as_object()?;
     // Cline renames tools and keeps its arguments as strings; the daemon
     // reads its shape, so its calls keep the ordinary review here.
     if harness == "cline" {
         return None;
     }
+    let command = crate::browser_cli_driver::as_mcp_payload(payload);
+    let root = command.as_ref().unwrap_or(payload).as_object()?;
     let tool_name = text(root, &["tool_name", "toolName"])?;
     let mut arguments = match root.get("tool_input").or_else(|| root.get("toolInput")) {
         None | Some(Value::Null) => Value::Object(Map::new()),

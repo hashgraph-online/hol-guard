@@ -162,7 +162,7 @@ fn candidate_window(guard_home: &Path) -> Vec<u16> {
 }
 
 /// The Guard home this call or process answers for, as the daemon port checks resolve it.
-pub(crate) fn current_guard_home() -> Option<PathBuf> {
+pub fn current_guard_home() -> Option<PathBuf> {
     current_daemon_inputs().0
 }
 

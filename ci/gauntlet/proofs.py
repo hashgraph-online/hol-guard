@@ -43,6 +43,7 @@ from .script_cases import CREDENTIAL_STORE_CASES, SCRIPT_BLOCK_REASONS, STORE_CH
 from .session_folder import EDIT_CASE as SESSION_EDIT_CASE
 from .session_folder import SHELL_CASE as SESSION_SHELL_CASE
 from .session_folder import WORKFLOW_CASE
+from .shell_browser_fixtures import SHELL_BROWSER_BLOCK_REASONS
 from .supply_chain import CARGO_RESOLVE_CASE, PACKAGE_BLOCK_REASONS, PACKAGE_REVIEW, supply_chain_required_checks
 from .task_brief_cases import TASK_BRIEF_BLOCK_REASONS, TASK_BRIEF_ORACLE
 
@@ -80,6 +81,8 @@ def block_reasons(scenario: Scenario) -> frozenset[str]:
         return GUARD_STATE_BLOCK_REASONS
     if scenario.id in SCRIPT_BLOCK_REASONS:
         return SCRIPT_BLOCK_REASONS[scenario.id]
+    if scenario.id in SHELL_BROWSER_BLOCK_REASONS:
+        return SHELL_BROWSER_BLOCK_REASONS[scenario.id]
     if scenario.id in RUNTIME_BLOCK_REASONS:
         return RUNTIME_BLOCK_REASONS[scenario.id]
     if scenario.id in GIT_RULES_BLOCK_REASONS:

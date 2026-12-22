@@ -170,10 +170,7 @@ fn a_named_secret_is_hidden_and_plain_words_stay() {
         assert_eq!(shown.matches(MASK).count(), 1, "{shown}");
         assert!(!shown.contains("[redacted]"), "{shown}");
     }
-    for text in [
-        "Fix the checkout page",
-        "Review the code on the help page",
-    ] {
+    for text in ["Fix the checkout page", "Review the code on the help page"] {
         assert_eq!(shown_line(text).as_deref(), Some(text));
     }
     // The shared masks hide the word after "password" even when it is no value.

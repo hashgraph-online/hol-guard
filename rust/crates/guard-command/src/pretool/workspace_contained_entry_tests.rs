@@ -74,6 +74,20 @@ fn an_unproven_command_runs_contained_only_once_the_user_turns_entry_on() {
 }
 
 #[test]
+fn a_browser_driver_command_keeps_its_review_for_the_browser_rules() {
+    let ws = workspace("entry-browser-driver", true);
+    let on = guard_home("on-browser-driver", &["omp"]);
+    for command in [
+        "playwright-cli open http://127.0.0.1:3000",
+        "playwright-cli state-save auth.json",
+        "agent-browser connect 9222",
+    ] {
+        let result = decide("omp", command, &ws, &on);
+        assert_eq!(result.minimum_action, "review", "{command}");
+    }
+}
+
+#[test]
 fn entry_applies_only_to_the_harness_it_names() {
     let ws = workspace("entry-harness", true);
     let codex_only = guard_home("codex-only", &["codex"]);

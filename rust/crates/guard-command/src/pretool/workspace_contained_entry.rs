@@ -85,6 +85,19 @@ pub(in crate::pretool) struct Call<'a> {
     pub command_text: Option<&'a str>,
 }
 
+/// Whether the call is one command of a command-line browser driver. The browser rules judge what it
+/// does to the browser, and the browser runs outside the sandbox, so the sandbox would only hide
+/// the question the person has to answer.
+#[cfg(not(guard_source_bootstrap))]
+fn drives_a_browser(payload: &Value) -> bool {
+    crate::browser_cli_driver::cli_browser_call(payload).is_some()
+}
+
+#[cfg(guard_source_bootstrap)]
+fn drives_a_browser(_payload: &Value) -> bool {
+    false
+}
+
 /// Send a generic review into the sandbox when contained entry is on for
 /// this harness and nothing above keeps it.
 pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
@@ -98,6 +111,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         || result.action.sensitive_target
         || !crate::contained_entry::enabled(call.context.guard_home.map(Path::new), call.harness)
         || !host_eligible(call.harness, call.event, call.payload)
+        || drives_a_browser(call.payload)
     {
         return;
     }
