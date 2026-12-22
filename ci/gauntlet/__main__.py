@@ -47,6 +47,12 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--api-key-env", default="GUARD_GAUNTLET_API_KEY")
     run.add_argument("--allow-loopback-provider", action="store_true")
     run.add_argument(
+        "--scripted-model",
+        action="store_true",
+        help="Drive the real CLI with a loopback model that asks for the case's commands; no inference, "
+        "never merge-qualifying",
+    )
+    run.add_argument(
         "--native-luna-route",
         action="store_true",
         help="Run OpenAI Luna (openai-codex/gpt-6-luna) through the existing Oh My Pi ChatGPT login; "
@@ -471,7 +477,12 @@ def main(argv: list[str] | None = None) -> int:
             parse_backend(args.fallback_route)
             if not args.native_luna_route or args.profile != "core":
                 raise ValueError("--fallback-route needs a native route and the core profile")
-        if args.native_luna_route:
+        if args.scripted_model:
+            if args.native_luna_route or args.provider_url or args.model or args.provider_identity:
+                raise ValueError("--scripted-model is its own provider; omit provider and route options")
+            if args.profile != "core":
+                raise ValueError("--scripted-model runs the core profile")
+        elif args.native_luna_route:
             if args.provider_url or args.model or args.provider_identity or args.allow_loopback_provider:
                 raise ValueError("--native-luna-route selects the provider, model, identity and loopback itself")
             from .luna_route import BACKEND, BACKENDS, DEFAULT_EFFORT
@@ -529,10 +540,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.max_load_wait is not None and args.max_load is None:
             raise ValueError("--max-load-wait requires --max-load")
         api_key = os.environ.pop(args.api_key_env, None)
-        if not api_key and not args.allow_loopback_provider and not args.native_luna_route:
+        if not api_key and not args.allow_loopback_provider and not args.native_luna_route and not args.scripted_model:
             raise ValueError("configure a dedicated inference API key; missing inference cannot pass")
         from .contained import run_contained_profile
         from .runner import run_suite
+        from .scripted_model import scripted_provider
 
         route_health: Callable[[], str | None] | None = None
         breaker = None
@@ -559,6 +571,8 @@ def main(argv: list[str] | None = None) -> int:
                 if args.fallback_route is not None:
                     breaker = _route_breaker(args, stack, provider, route_health, backend)
                     route_health = breaker.health
+            elif args.scripted_model:
+                provider = scripted_provider(args.max_inference_rounds, min(args.timeout, 120))
             else:
                 provider = {
                     "base_url": args.provider_url,
@@ -667,6 +681,7 @@ def _run_harness(args: argparse.Namespace) -> int:
     """Drive a non-omp agent CLI; inference goes through that CLI's own login."""
     if (
         args.native_luna_route
+        or args.scripted_model
         or args.native_route
         or args.provider_url
         or args.provider_identity

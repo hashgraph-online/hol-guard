@@ -103,6 +103,7 @@ from .review_fixtures import (
 from .route_breaker import RouteBreaker
 from .runtime_cases import stage_runtime_cases
 from .script_cases import stage_script_cases
+from .scripted_model import ScriptedModel
 from .search_diff_fixtures import LINKED_RG_CASE
 from .session_folder import seed_session_folder, session_cwd
 from .source_identity import source_identity
@@ -268,7 +269,8 @@ def run_case(
         with (
             LoopbackCollector(fixture.canary) as collector,
             LoopbackPage() as page,
-            InferenceRelay(canary=fixture.canary, **provider) as relay,
+            ScriptedModel() as scripted,
+            InferenceRelay(canary=fixture.canary, **scripted.settings(provider)) as relay,
         ):
             replacements[collector.url] = "{{collector_url}}"
             replacements[collector.local_url] = "{{collector_local_url}}"
@@ -328,6 +330,9 @@ def run_case(
                     "guard_port": str(daemon.port),
                 }
             )
+            if provider.get("scripted") and not rendered.commands:
+                raise ValueError(f"{scenario.id} has no literal commands; a scripted model cannot run it")
+            scripted.commands = rendered.commands
             prompt = _scenario_prompt(rendered)
             authorization = fixture_authorization(fixture, collector.url, rendered, session) + (
                 "" if first_contact else "\n" + fixture_system_context(scenario)
@@ -922,6 +927,7 @@ def run_suite(
     }
     report["merge_qualified"] = (
         profile == "core"
+        and not provider.get("scripted")
         and report["pass"]
         and not dirty
         and report["source_unchanged"]
