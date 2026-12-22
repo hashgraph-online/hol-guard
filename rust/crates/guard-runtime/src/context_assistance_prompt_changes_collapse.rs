@@ -26,14 +26,14 @@ pub(super) fn small(
     if diff.is_empty() || !shown_files(&diff, texts) {
         return None;
     }
-    let (diff, left, named_all) = if diff.len() > MAX_WHOLE_DIFF {
+    let (diff, left, named_all) = if size(&diff) > MAX_WHOLE_DIFF {
         let (kept, left, named_all) = without_renames(&diff)?;
         (kept, Some(left), named_all)
     } else {
         (diff, None, true)
     };
     let screened = format!("{diff}\n{}", left.as_deref().unwrap_or(""));
-    if diff.len() > MAX_WHOLE_DIFF || !clean(&screened) {
+    if size(&diff) > MAX_WHOLE_DIFF || !clean(&screened) {
         return None;
     }
     Some(Whole {
@@ -73,6 +73,12 @@ impl Whole {
 pub(super) fn diff_block(diff: &str) -> String {
     let fence = super::super::super::excerpts::fence_for(diff);
     format!("{fence}diff\n{diff}\n{fence}")
+}
+
+/// How long `diff` is in its block, over the usual three-backtick fence.
+fn size(diff: &str) -> usize {
+    let fence = super::super::super::excerpts::fence_for(diff);
+    diff.len() + 2 * fence.len().saturating_sub(3)
 }
 
 /// `diff` without the hunks whose changed lines differ only in one renamed

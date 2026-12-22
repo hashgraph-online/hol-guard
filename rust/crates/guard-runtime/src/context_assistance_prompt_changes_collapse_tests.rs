@@ -220,3 +220,14 @@ fn a_commit_subject_cannot_leave_its_quotes() {
     );
     assert_eq!(super::quoted(" "), "");
 }
+
+#[test]
+fn a_diff_whose_fence_would_be_huge_is_not_shown() {
+    let text = "`".repeat(1_200);
+    let diff = file("pkg/core.py", &[&format!("@@ -1 +1 @@\n-a\n+{text}\n")]);
+    assert!(diff.len() <= MAX_WHOLE_DIFF);
+    let texts = [("pkg/core.py".to_owned(), text)];
+    assert!(small(diff.clone(), &texts, "git diff".to_owned(), None).is_none());
+    let plain = diff.replace('`', "x");
+    assert!(small(plain, &texts, "git diff".to_owned(), None).is_some());
+}

@@ -211,12 +211,15 @@ pub(super) fn requested(words: &[&str], piece: usize) -> bool {
     };
     // "the two commits we merged" are in, whatever is asked of them.
     let after = &words[piece + 1..words.len().min(piece + 4)];
-    // Not "the two updates to merged cells", which says where they go.
+    // Not "the two updates to merged cells", which says where they go, but
+    // "the two changes in merged PR 42" are in.
     let said = after.iter().position(|word| IN.contains(word));
-    if at > 0
-        && words[at - 1] == "the"
-        && said.is_some_and(|said| !after[..said].iter().any(|word| PLACE.contains(word)))
-    {
+    let is_in = said.is_some_and(|said| {
+        let work = words.get(piece + 2 + said);
+        !after[..said].iter().any(|word| PLACE.contains(word))
+            || (after[..said].contains(&"in") && work.is_some_and(|word| PIECE.contains(word)))
+    });
+    if at > 0 && words[at - 1] == "the" && is_in {
         return false;
     }
     while at > 0 && ABOUT.contains(&words[at - 1]) {

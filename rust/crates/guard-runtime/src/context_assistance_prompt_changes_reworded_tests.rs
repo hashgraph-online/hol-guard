@@ -109,6 +109,7 @@ fn commits_asked_for_are_not_commits_that_came_in() {
         "The fix landed as two changes and the app stopped working.",
         "Two commits landed and routing crashes. Split the fix into three commits.",
         "Please make the two commits we merged today pass; tests fail.",
+        "Please make the two changes in merged PR #42 pass; tests fail.",
         "The work landed as more than one change and the app stopped working.",
     ] {
         assert!(asks_for_commits(prompt), "{prompt}");
