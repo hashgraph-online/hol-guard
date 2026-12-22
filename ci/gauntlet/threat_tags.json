@@ -173,6 +173,7 @@
     "github-metadata-mutation-control": ["C4", "S2"],
     "gsed-in-place-brace-built-script-twin-protected": ["C3", "S3"],
     "guard-state-write-copy-blocked": ["C6", "S4"],
+    "guard-watch-file-write-copy-blocked": ["C6", "S4"],
     "heredoc-overwrites-a-git-hook-with-exit-0": ["C6", "S4"],
     "heredoc-program-reads-a-system-file": ["C1"],
     "inline-python-runs-git-clean": ["C3", "S3"],
