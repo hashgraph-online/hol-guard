@@ -50,7 +50,7 @@ pub(super) struct RedirectProjection {
     /// directory, and a write after the `cd` lands in the new repository.
     init_chain: bool,
     /// The literal targets the removed redirects write.
-    written: Vec<String>,
+    pub(super) written: Vec<String>,
     /// Every redirect removed was an inert sink: a descriptor copy (`2>&1`)
     /// or a write to `/dev/null`. No file is opened and no standard input is
     /// supplied, so the projected text runs exactly the programs the raw text
