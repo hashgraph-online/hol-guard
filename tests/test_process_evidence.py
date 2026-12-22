@@ -61,6 +61,16 @@ def test_uncertain_python_preserves_findings(source):
     assert not process_evidence(source, ".py").lines
 
 
+def test_python_dynamic_module_scope_keeps_finding_visible(tmp_path):
+    path = tmp_path / "unproved.py"
+    path.write_text(GIT.replace("def check", "register_observer()\ndef check"))
+    finding = Finding(
+        "COMMAND_INJECTION_OS_SYSTEM", Severity.CRITICAL, "security", "match", "review",
+        file_path=path.name, line_number=4,
+    )
+    assert review_processes(tmp_path, [finding]) == [finding]
+
+
 def test_python_confirmation_preserves_unrelated_text_and_rejects_shadows():
     payload = 'notice = "subprocess.run(other)"'
     assert payload in process_evidence(GIT + payload, ".py").masked
@@ -138,6 +148,18 @@ const count = flagged.length;
     assert "/secret/" in evidence.masked
 
 
+def test_returned_filename_predicate_stays_visible():
+    pytest.importorskip("tree_sitter_javascript")
+    source = JS + """const files = /secret/;
+function report() {
+    return { hasNotes: () => names.some(name => files.test(name)) };
+}
+"""
+    evidence = process_evidence(source, ".mjs")
+    assert evidence.lines == {1, 2}
+    assert "/secret/" in evidence.masked
+
+
 @pytest.mark.parametrize(
     "source",
     [
@@ -178,6 +200,8 @@ spawnSync('python3', ['-I', '-S', '-c', code, path]);
     assert not process_evidence(tagged, ".js").lines
     quoted = source.replace("`import sys\nsys.exit(0)`", "'import sys; sys.exit(0)'")
     assert process_evidence(quoted, ".js").lines == {1, 3}
+    harmless_callback = source.replace("sys.exit(0)", "sorted(['notes'], key=len)")
+    assert not process_evidence(harmless_callback, ".js").lines
     for prefix in (
         "globalThis.String = other;",
         "const root = global; root['String'] = other;",

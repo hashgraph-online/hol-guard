@@ -6,7 +6,7 @@ import ast
 from importlib import import_module
 from typing import Any
 
-from .process_evidence import ProcessEvidence, mask_python_spans
+from .process_evidence import ProcessEvidence
 
 
 def _walk(root: Any) -> list[Any]:
@@ -23,7 +23,7 @@ def _text(node: Any) -> str:
     return bytes(node.text).decode()
 
 
-def _fixed_python(ref: Any, nodes: list[Any], edits: dict[Any, str]) -> bool:
+def _fixed_python(ref: Any, nodes: list[Any]) -> bool:
     if ref.type != "identifier":
         return False
     definitions = [n for n in nodes if n.type == "variable_declarator" and _text(n.named_children[0]) == _text(ref)]
@@ -51,108 +51,35 @@ def _fixed_python(ref: Any, nodes: list[Any], edits: dict[Any, str]) -> bool:
     # Do not guess how the runtime decodes escapes or normalizes line endings.
     if "\\" in payload or "\r" in payload:
         return False
-    body = ast.parse(payload)
-    protected = {
-        "os",
-        "sys",
-        "stat",
-        "json",
-        "shutil",
-        "zipfile",
-        "eval",
-        "exec",
-        "compile",
-        "__import__",
-    }
-    protected.update(n.func.id for n in ast.walk(body) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name))
-    for node in ast.walk(body):
-        if isinstance(node, (ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Match)):
-            return False
-        if isinstance(node, (ast.Attribute, ast.Subscript)) and not isinstance(node.ctx, ast.Load):
-            return False
-        if isinstance(node, ast.Attribute) and node.attr.startswith("__"):
-            return False
-        if isinstance(node, ast.Name) and node.id in protected and not isinstance(node.ctx, ast.Load):
-            return False
-        if isinstance(node, ast.arg) and node.arg in protected:
-            return False
-        if isinstance(node, ast.ExceptHandler) and node.name in protected:
-            return False
-        if isinstance(node, ast.Import) and any(
-            a.name not in {"json", "os", "sys", "stat", "shutil", "zipfile"} or a.asname for a in node.names
-        ):
-            return False
-        if (
-            isinstance(node, ast.Call)
-            and ast.unparse(node.func)
-            not in {
-                "len",
-                "int",
-                "str",
-                "range",
-                "list",
-                "set",
-                "sorted",
-                "enumerate",
-                "zip",
-                "ValueError",
-                "os.open",
-                "os.close",
-                "os.fdopen",
-                "os.fstat",
-                "os.mkdir",
-                "os.stat",
-                "os.unlink",
-                "os.path.join",
-                "stat.S_ISREG",
-                "stat.S_ISDIR",
-                "stat.S_IMODE",
-                "shutil.copyfileobj",
-                "zipfile.ZipFile",
-                "json.dump",
-                "json.load",
-                "sys.exit",
-                "any",
-                "os.umask",
-                "os.dup",
-                "os.utime",
-                "os.getuid",
-                "os.makedirs",
-                "os.path.dirname",
-                "os.path.splitext",
-            }
-            and not (
-                isinstance(node.func, ast.Attribute)
-                and node.func.attr
-                in {
-                    "read",
-                    "write",
-                    "split",
-                    "append",
-                    "decode",
-                    "encode",
-                    "get",
-                    "infolist",
-                    "is_dir",
-                    "open",
-                    "items",
-                    "fileno",
-                    "lower",
-                    "flush",
-                }
-            )
-        ):
-            return False
-    calls = {
-        node.func: "serialize"
-        for node in ast.walk(body)
-        if isinstance(node, ast.Call) and ast.unparse(node.func) == "json.dump"
-    }
-    edits[literal] = raw[0] + mask_python_spans(payload, calls) + raw[-1]
-    return True
+    return _literal_python_body(ast.parse(payload))
 
 
-def _fixed_args(args: list[Any], nodes: list[Any], edits: dict[Any, str]) -> bool:
+def _literal_python_body(body: ast.Module) -> bool:
+    """Prove only a tiny literal program, not arbitrary Python call semantics."""
+    statements = body.body
+    if len(statements) == 1 and isinstance(statements[0], ast.Pass):
+        return True
+    if len(statements) != 2 or not isinstance(statements[0], ast.Import):
+        return False
+    source, statement = statements
+    if len(source.names) != 1 or source.names[0].name != "sys" or source.names[0].asname is not None:
+        return False
+    if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
+        return False
+    call = statement.value
+    return (
+        isinstance(call.func, ast.Attribute)
+        and isinstance(call.func.value, ast.Name)
+        and call.func.value.id == "sys"
+        and call.func.attr == "exit"
+        and not call.keywords
+        and len(call.args) == 1
+        and isinstance(call.args[0], ast.Constant)
+        and type(call.args[0].value) is int
+    )
+
+
+def _fixed_args(args: list[Any], nodes: list[Any]) -> bool:
     if len(args) < 2 or args[0].type != "string" or args[1].type != "array":
         return False
     program = _text(args[0])[1:-1]
@@ -165,7 +92,7 @@ def _fixed_args(args: list[Any], nodes: list[Any], edits: dict[Any, str]) -> boo
     if any(n.type != "string" or _text(n)[1:-1] != flag for n, flag in zip(elements, prefix, strict=False)):
         return False
     if program == "python3":
-        return _fixed_python(elements[3], nodes, edits)
+        return _fixed_python(elements[3], nodes)
     return len(elements) == len(prefix) + 1 and elements[-1].type == "identifier"
 
 
@@ -269,7 +196,7 @@ def _forwarded(call: Any, args: list[Any], nodes: list[Any], edits: dict[Any, st
             n.parent.type == "call_expression"
             and n.parent.named_children[0] == n
             and _checked_env(n.parent.named_children[-1].named_children, nodes, edits)
-            and _fixed_args(n.parent.named_children[-1].named_children, nodes, edits)
+            and _fixed_args(n.parent.named_children[-1].named_children, nodes)
             for n in uses
         )
     ):
@@ -339,12 +266,6 @@ def _filename_filter(regex: Any, nodes: list[Any]) -> bool:
     method = call.named_children[0]
     if method.type != "member_expression":
         return False
-    if _text(method).endswith(".some"):
-        return (
-            call.parent.type == "arrow_function"
-            and call.parent.parent.type == "pair"
-            and call.parent.parent.parent.parent.type == "return_statement"
-        )
     if not _text(method).endswith(".filter") or call.parent.type != "variable_declarator":
         return False
     result = call.parent.named_children[0]
@@ -458,7 +379,7 @@ def javascript_evidence(content: str) -> ProcessEvidence:
             if len(args) not in (2, 3):
                 return ProcessEvidence()
             if not (
-                (_checked_env(args, nodes, edits) and _fixed_args(args, nodes, edits))
+                (_checked_env(args, nodes, edits) and _fixed_args(args, nodes))
                 or _forwarded(call, args, nodes, edits)
             ):
                 return ProcessEvidence()
