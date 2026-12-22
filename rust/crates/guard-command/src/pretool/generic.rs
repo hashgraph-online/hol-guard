@@ -391,8 +391,7 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
     };
     let _entry = super::workspace_contained::entry::budget::open_call();
     let expired = || deadline.is_some_and(|limit| Instant::now() >= limit);
-    let refused = |job: &str| crate::native_command_controls::refused_in_foreground(job, context);
-    redirect_free::keep_blocks(evaluate(payload), payload, expired, refused, evaluate)
+    redirect_free::keep_blocks(evaluate(payload), payload, expired, evaluate)
 }
 
 fn evaluate_as_written(
@@ -1725,6 +1724,19 @@ fn evaluate_envelope(
                     cwd,
                     ..context
                 },
+            )
+        })
+        // A program that adds a worktree starts the hook a typed add is held
+        // for.
+        && !command_model.is_some_and(|model| {
+            super::workspace_contained::entry::program_adds_hooked_worktree(
+                model,
+                super::PathContext {
+                    home_dir,
+                    cwd,
+                    ..context
+                },
+                execution_environment,
             )
         })
         // The sandbox neither hides system files nor protects uncommitted
