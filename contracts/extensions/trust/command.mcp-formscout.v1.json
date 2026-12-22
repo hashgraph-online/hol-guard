@@ -1,5 +1,5 @@
 {
-  "extension": "command.mcp-formscout",
+  "extension": "mcp.formscout",
   "schemaVersion": "guard.extension-trust-binding.v1",
   "trustClass": "external"
 }
