@@ -18,7 +18,7 @@ fn controls() -> CompiledNativeCommandControls {
     CompiledNativeCommandControls::new(&binding).unwrap()
 }
 
-fn verdict(command: &str) -> (String, String) {
+pub(super) fn verdict(command: &str) -> (String, String) {
     let controls = controls();
     let result = crate::pretool::evaluate_pre_tool_envelope_with_context(
         "omp",

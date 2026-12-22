@@ -24,6 +24,8 @@ use serde_json::Value;
 #[path = "chain_literals_fixed_scan.rs"]
 mod scan;
 use scan::{binds, ends_statement, name_char, Kind, Scan};
+#[path = "chain_literals_spelled.rs"]
+mod spelled;
 
 const MAX_COMMAND_CHARS: usize = 32_768;
 /// A setting may be built from an earlier one: `D=/opt/x; T=$D/bin/rig`.
@@ -39,8 +41,9 @@ struct Setting {
     end: usize,
 }
 
-/// `raw`, or the verdict for the command with its fixed settings written out
-/// when only the settings kept it from being evaluated.
+/// `raw`, or the verdict for the command in its plain spelling (`spelled`)
+/// with its fixed settings written out, when only those kept it from being
+/// evaluated.
 pub(in crate::pretool) fn rejudge(
     raw: PreToolResultV1,
     payload: &Value,
@@ -55,7 +58,9 @@ pub(in crate::pretool) fn rejudge(
     else {
         return raw;
     };
-    let Some(written) = written_out(&command) else {
+    let spelled = spelled::plainly(&command);
+    let text = spelled.as_deref().unwrap_or(&command);
+    let Some(written) = written_out(text).or_else(|| spelled.clone()) else {
         return raw;
     };
     let projected = crate::pretool::generic::payload_with_command(payload, &command, &written);
@@ -103,7 +108,7 @@ fn one_pass(command: &str) -> Option<Option<String>> {
         return None;
     }
     let scan = Scan::read(command)?;
-    if scan.rebinds() {
+    if scan.rebinds() || !scan.dollar_quotes.is_empty() {
         return None;
     }
     // An already changed command still needs this validation when its final

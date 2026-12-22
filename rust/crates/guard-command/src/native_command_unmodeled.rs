@@ -95,6 +95,8 @@ mod pieces;
 mod quoted_angles;
 #[path = "native_command_unmodeled_quotes.rs"]
 mod quotes;
+#[path = "native_command_unmodeled_read_names.rs"]
+mod read_names;
 #[path = "native_command_unmodeled_redirections.rs"]
 mod redirections;
 #[path = "native_command_unmodeled_shapes.rs"]

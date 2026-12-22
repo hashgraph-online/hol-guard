@@ -46,6 +46,8 @@ pub(super) struct Scan {
     pub(super) nested: Vec<usize>,
     /// Where each heredoc body starts.
     pub(super) bodies: Vec<usize>,
+    /// Where each `$'…'` word starts and ends.
+    pub(super) dollar_quotes: Vec<(usize, usize)>,
 }
 
 pub(super) fn name_char(character: char) -> bool {
@@ -103,6 +105,7 @@ impl Scan {
         let mut kinds = Vec::with_capacity(chars.len());
         let mut nested = Vec::with_capacity(chars.len());
         let mut bodies = Vec::new();
+        let mut dollar_quotes = Vec::new();
         // An open double quote or parenthesis, innermost last.
         let mut open: Vec<char> = Vec::new();
         let mut at = 0;
@@ -142,7 +145,12 @@ impl Scan {
                         kind = Kind::Closed;
                         width = 2;
                     }
-                    '$' if !quoted && matches!(next, Some('\'' | '"')) => return None,
+                    '$' if !quoted && next == Some('\'') => {
+                        kind = Kind::Closed;
+                        width = dollar_quote_width(&chars[at..])?;
+                        dollar_quotes.push((at, at + width));
+                    }
+                    '$' if !quoted && next == Some('"') => return None,
                     // `$[T=3]` is arithmetic, and it assigns.
                     '$' if next == Some('[') => return None,
                     '$' if next == Some('{') => {
@@ -208,6 +216,7 @@ impl Scan {
             kinds,
             nested,
             bodies,
+            dollar_quotes,
         })
     }
 
@@ -360,6 +369,18 @@ impl Scan {
             }
         }
         open.iter().any(|words| statement_rebinds(words))
+    }
+}
+
+/// The length of the `$'…'` word `chars` starts with.
+fn dollar_quote_width(chars: &[char]) -> Option<usize> {
+    let mut at = 2;
+    loop {
+        match chars.get(at)? {
+            '\'' => return Some(at + 1),
+            '\\' => at += 2,
+            _ => at += 1,
+        }
     }
 }
 
