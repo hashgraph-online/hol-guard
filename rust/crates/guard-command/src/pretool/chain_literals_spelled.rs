@@ -148,7 +148,9 @@ impl Scan {
         let heredocs = extract_heredocs(command);
         // A delimiter after a line that ends in a backslash belongs to that
         // line, so such a body may go on past where the reader ends it.
+        // An operator split by a continued line opens one neither count sees.
         opened == heredocs.len()
+            && !command.contains("<\\\n")
             && !heredocs
                 .iter()
                 .any(|heredoc| !heredoc.quoted && heredoc.body.contains("\\\n"))
@@ -165,7 +167,11 @@ impl Scan {
         };
         let (mut test, mut pattern) = (false, false);
         for index in 0..at {
-            if !test && pair(index, "[[") && self.blank(index + 2) {
+            if pair(index, "[[") && self.blank(index + 2) {
+                if test {
+                    // A test inside a test: which `]]` ends which is not read.
+                    return true;
+                }
                 (test, pattern) = (true, false);
             } else if test && pair(index, "]]") && self.blank(index - 1) {
                 test = false;

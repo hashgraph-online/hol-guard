@@ -164,6 +164,8 @@ fn a_command_line_env_splits_is_read() {
         "env --unset -S hol-guard uninstall",
         "env -uS hol-guard uninstall",
         "env -uS -S 'hol-guard uninstall'",
+        "env /usr/bin/time -o -S hol-guard uninstall",
+        "env A=1 env -S 'hol-guard uninstall'",
     ] {
         let text = format!("for f in $D; do {line}; done");
         assert!(super::runs_guard_control(&text), "{text}");
@@ -173,6 +175,7 @@ fn a_command_line_env_splits_is_read() {
         "env -S 'hol-guard status'",
         "env python3 a.py -S 'hol-guard uninstall'",
         "grep -S 'hol-guard uninstall' notes.txt",
+        "echo { hol-guard uninstall",
     ] {
         let text = format!("for f in $D; do {line}; done");
         assert!(!super::runs_guard_control(&text), "{text}");

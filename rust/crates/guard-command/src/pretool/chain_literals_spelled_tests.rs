@@ -109,6 +109,8 @@ fn text_with_another_meaning_is_left() {
         r"echo $'\u0041'",
         "echo $'open",
         "echo `ls | grep py$`",
+        "cat <\\\n<EOF\nls | grep py$\nEOF",
+        "[[ $( [[ py =~ py ]] && echo py ) =~ py$ ]]",
     ] {
         assert_eq!(plainly(command), None, "{command}");
     }

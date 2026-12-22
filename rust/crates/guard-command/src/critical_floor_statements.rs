@@ -9,7 +9,7 @@ use crate::shell_structure::{
     extract_command_substitution_spans, extract_heredocs, mask_closed_heredoc_bodies,
 };
 
-/// Words before the command of a statement. A name before `{` is one as well.
+/// Words before the command of a statement. So is `f` in `function f {`.
 const LEADS: &[&str] = &[
     "do", "then", "else", "elif", "if", "while", "until", "!", "{", "coproc", "function",
 ];
@@ -430,6 +430,8 @@ fn with_split_strings(words: &[&String]) -> Vec<String> {
                 .map(|(_, value)| value)
         };
         let Some(value) = value.map(str::to_owned) else {
+            // The options of `env` end at its first operand.
+            after_env &= word.starts_with('-') && word != "--";
             after_env |= word.rsplit('/').next() == Some("env");
             kept.push(word);
             continue;
@@ -454,17 +456,15 @@ fn program_of<'a>(words: &'a [&'a String]) -> Option<(String, &'a [&'a String])>
                 Some((name, index)) if index.ends_with(']') => name,
                 _ => name,
             };
-            !name.is_empty()
-                && name
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+            !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
         })
     };
-    let mut rest = words;
+    let (mut rest, mut declares) = (words, false);
     loop {
         let (word, after) = rest.split_first()?;
         rest = after;
-        let opens = rest.first().is_some_and(|next| *next == "{");
+        let opens = declares && rest.first().is_some_and(|next| *next == "{");
+        declares = matches!(word.as_str(), "function" | "coproc");
         if opens || LEADS.contains(&word.as_str()) || setting(word) {
             continue;
         }
