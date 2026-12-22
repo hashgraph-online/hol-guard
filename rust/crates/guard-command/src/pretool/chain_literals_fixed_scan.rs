@@ -5,14 +5,18 @@ use crate::shell_structure::extract_heredocs;
 
 /// Words that run text as shell code, or that can set or hide a name without
 /// spelling an assignment this reader follows.
-const REBINDERS: &str = "alias compgen coproc emulate enable eval fc function getln getopts \
-    nameref source strftime sysread trap unalias vared zformat zmodload zparseopts zregexparse \
-    zstat zstyle";
+const REBINDERS: &str = "alias autoload compgen coproc disable emulate enable eval fc function \
+    getln getopts hash nameref source strftime sysread trap unalias vared zformat zmodload \
+    zparseopts zregexparse zstat zstyle";
 /// Builtins that bind the names their operands spell.
 const BINDERS: &str = "declare export float integer let local mapfile private read readarray \
     readonly typeset unset";
 /// Builtins that bind a name only when an option asks for it.
 const OPTION_BINDERS: &str = "print printf wait";
+/// Tables of zsh whose entries decide what a command word runs, or how the
+/// shell reads the rest of the text.
+const TABLES: &str = "aliases builtins commands dis_aliases dis_builtins dis_functions \
+    dis_galiases dis_saliases functions galiases options saliases";
 
 /// Whether a value would turn the word it is written over into one of the
 /// builtins this reader refuses.
@@ -382,11 +386,27 @@ fn redirect(word: &str) -> Option<bool> {
         .then(|| target.is_empty() || named == "<<-")
 }
 
+/// Whether a word writes to one of `TABLES`: `functions[ls]=a`, `aliases=(a b)`
+/// or the assigning expansion `${functions[ls]::=a}`.
+fn writes_table(word: &str) -> bool {
+    let names_table = |text: &str| {
+        let end = text.find(|c| !name_char(c)).unwrap_or(text.len());
+        listed(TABLES, &text[..end]) && text[end..].starts_with(['[', '=', '+', ':'])
+    };
+    names_table(word)
+        || word
+            .match_indices("${")
+            .any(|(at, opener)| names_table(&word[at + opener.len()..]))
+}
+
 fn statement_rebinds(words: &[String]) -> bool {
     let plain: Vec<String> = words
         .iter()
         .map(|word| word.replace(['\'', '"', '\\', '\n'], ""))
         .collect();
+    if plain.iter().any(|word| writes_table(word)) {
+        return true;
+    }
     // A redirect may stand anywhere in a command, with its target in the same
     // word or the next: `2>/dev/null . x.sh` still reads `x.sh`.
     let mut target = false;

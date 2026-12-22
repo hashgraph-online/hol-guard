@@ -138,6 +138,16 @@ fn a_setting_something_else_could_change_is_left() {
         "T=ls | cat; $T a",
         "T=ls & $T a",
         "(T=ls); $T a",
+        // A table of zsh, or a builtin, changes what the name it holds runs.
+        "T=ls; functions[$T]='echo a'; for f in a; do $T $f; done",
+        "T=ls; functions['ls']='echo a'; $T a",
+        "T=ls; functions+=(ls 'echo a'); $T a",
+        "T=ls; typeset 'functions[ls]=echo a'; $T a",
+        "T=ls; : ${functions[ls]::=echo a}; $T a",
+        "T=ls; aliases[ls]='echo a'; $T a",
+        "T=ls; dis_functions[ls]='echo a'; enable -f ls; $T a",
+        "T=ls; hash ls=/opt/rig; $T a",
+        "T=ls; autoload ls; $T a",
         // Not always run, or run only after the use.
         "false && T=ls; $T a",
         "true || T=ls; $T a",
