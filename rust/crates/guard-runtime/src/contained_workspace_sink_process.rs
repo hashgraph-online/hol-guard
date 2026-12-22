@@ -317,6 +317,9 @@ pub(super) fn run_backend(
     }
     let code = status.map_or(1, exit_code);
     let errors = if merge { &stdout_text } else { &stderr_text };
+    if box_start::boundary_refused(code, errors) {
+        return Err(box_start::boundary_failure());
+    }
     if box_start::never_started(code, errors) {
         return Err(box_start::failure());
     }

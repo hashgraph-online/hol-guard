@@ -70,9 +70,9 @@ fn settle_wasm_trap_option(
         let asked = with_command(payload, &help, Some(directory));
         let response = authority
             .authorize(&asked)
-            .ok_or_else(Failure::unauthorized)?;
+            .ok_or_else(|| Failure::unauthorized_at("node_probe_receipt_missing"))?;
         if !allowed(&response, transform(plan)) {
-            return Err(Failure::unauthorized());
+            return Err(Failure::unauthorized_at("node_probe_not_allowed"));
         }
     }
     let helper = ReadonlyPlan {

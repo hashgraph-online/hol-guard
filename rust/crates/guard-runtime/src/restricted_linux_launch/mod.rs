@@ -145,6 +145,9 @@ fn enter(digest: &str) -> plan::Result<()> {
     pipeline::enter(plan)
 }
 
+/// The launch helper's first line when it could not enforce the boundary.
+pub(crate) const REFUSED_LINE: &str = "HOL Guard could not enforce the validated Linux execution boundary. Execution was not started.";
+
 pub(crate) fn launch(digest: &str) -> i32 {
     #[cfg(target_os = "linux")]
     let result = enter(digest);
@@ -154,7 +157,7 @@ pub(crate) fn launch(digest: &str) -> i32 {
         Err("Unsupported Linux boundary.")
     };
     if let Err(reason) = result {
-        crate::runtime_output::stderr_line(format_args!("HOL Guard could not enforce the validated Linux execution boundary. Execution was not started."));
+        crate::runtime_output::stderr_line(format_args!("{REFUSED_LINE}"));
         // The reason is a fixed sentence, never a path or an argument, so it is safe to show.
         crate::runtime_output::stderr_line(format_args!("Boundary check failed: {reason}"));
     }
