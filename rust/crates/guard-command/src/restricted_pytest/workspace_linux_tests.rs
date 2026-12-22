@@ -651,3 +651,6 @@ fn the_self_check_refuses_a_box_on_the_host_network() {
     ])));
     assert!(!holds_no_host_network(&argv(&["bwrap", "--", "sh"])));
 }
+
+#[path = "workspace_linux_packages_tests.rs"]
+mod packages;

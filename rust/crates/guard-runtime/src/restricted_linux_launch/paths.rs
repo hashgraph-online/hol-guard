@@ -1,5 +1,6 @@
 //! Descriptor-rooted discovery without file reads, symlinks or hardlink aliases.
 use super::BoundaryResult as Result;
+use guard_command::restricted_pytest::venv_record::VenvRecords;
 use nix::dir::Dir;
 use nix::fcntl::{open, openat, AtFlags, OFlag};
 use nix::sys::stat::{fstatat, Mode};
@@ -140,7 +141,8 @@ pub(super) fn collect_with_candidates(
     limit: usize,
     deadline: Instant,
 ) -> Result<(Vec<Grant>, Candidates)> {
-    walk(root, limit, deadline, 0, limit, &[])
+    let mut records = VenvRecords::default();
+    walk(root, limit, deadline, 0, limit, &[], &mut records)
 }
 
 /// Discovery for a system library folder. A subtree that would push the walk past `limit` is
@@ -152,6 +154,7 @@ pub(super) fn collect_with_candidates(
 /// program loads from the plan's overall budget. Granting less never widens what the box can read. The workspace and
 /// the runtime folders a program needs still use `collect_with_candidates`, which fails when it
 /// cannot grant everything. A subtree holding a `required` path is never dropped.
+#[cfg(test)]
 pub(super) fn collect_system_with_candidates(
     root: &Path,
     limit: usize,
@@ -163,7 +166,16 @@ pub(super) fn collect_system_with_candidates(
     if depth == 0 || unit_limit == 0 {
         return Err("Invalid Linux workspace discovery boundary.");
     }
-    walk(root, limit, deadline, depth, unit_limit, required)
+    let mut records = VenvRecords::default();
+    walk(
+        root,
+        limit,
+        deadline,
+        depth,
+        unit_limit,
+        required,
+        &mut records,
+    )
 }
 
 /// A subtree that holds, or is, a path the run cannot start without (an executable image, its
@@ -172,14 +184,17 @@ fn needed(unit: &Path, required: &[PathBuf]) -> bool {
     required.iter().any(|path| path.starts_with(unit))
 }
 
+/// The walk behind the collectors. `records` holds the package files this
+/// launch has verified, so the roots share one bound.
 #[allow(clippy::unnecessary_cast)]
-fn walk(
+pub(super) fn walk(
     root: &Path,
     limit: usize,
     deadline: Instant,
     lenient_depth: usize,
     unit_limit: usize,
     required: &[PathBuf],
+    records: &mut VenvRecords,
 ) -> Result<(Vec<Grant>, Candidates)> {
     if !root.is_absolute() || limit == 0 || limit > MAX_ENTRIES {
         return Err("Invalid Linux workspace discovery boundary.");
@@ -207,7 +222,6 @@ fn walk(
     // Names read into a frame but not yet visited, across the whole stack.
     let mut buffered = stack[0].names.len();
     let mut visited = 0;
-    let mut records = guard_command::restricted_pytest::venv_record::VenvRecords::default();
     let mut grants = Vec::new();
     let mut candidates = Candidates::new();
     let mut inserted: Vec<(String, PathBuf)> = Vec::new();

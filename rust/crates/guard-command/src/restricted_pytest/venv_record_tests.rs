@@ -66,23 +66,54 @@ fn a_linked_file_its_record_lists_is_read() {
 }
 
 #[test]
-fn a_linked_file_without_a_matching_row_is_not_read() {
+fn a_linked_file_without_a_row_is_not_read() {
     let fixture = fixture();
     let unlisted = fixture.link("sample/notes.py", b"TOKEN\n");
-    let changed = fixture.link("sample/core.py", b"TOKEN\n");
     fixture.record(&[row("sample/core.py", b"VALUE = 1\n")]);
     assert!(!fixture.verifies(&unlisted));
-    assert!(!fixture.verifies(&changed));
     assert!(!venv_links_admissible(&fixture.workspace));
+    assert!(venv_links_hidden(&fixture.workspace));
+    assert!(withheld(&fixture).contains(&unlisted));
+}
+
+/// The hook only compares sizes; the launch hashes and keeps the file hidden.
+#[test]
+fn a_changed_file_of_the_same_size_stays_hidden() {
+    let fixture = fixture();
+    let changed = fixture.link("sample/core.py", b"VALUE = 2\n");
+    fixture.record(&[row("sample/core.py", b"VALUE = 1\n")]);
+    assert!(venv_links_admissible(&fixture.workspace));
+    assert!(venv_links_hidden(&fixture.workspace));
+    assert!(!fixture.verifies(&changed));
+    if cfg!(target_os = "linux") {
+        assert!(withheld(&fixture).contains(&changed));
+    }
 }
 
 #[test]
-fn a_credential_name_is_not_read_even_with_its_hash() {
+fn one_refused_name_keeps_the_environment_and_stays_hidden() {
     let fixture = fixture();
+    let module = fixture.link("sample/core.py", b"VALUE = 1\n");
     let secret = fixture.link("sample/credentials.json", b"{}\n");
-    fixture.record(&[row("sample/credentials.json", b"{}\n")]);
+    fixture.record(&[
+        row("sample/core.py", b"VALUE = 1\n"),
+        row("sample/credentials.json", b"{}\n"),
+    ]);
+    assert!(venv_links_admissible(&fixture.workspace));
+    assert!(fixture.verifies(&module));
     assert!(!fixture.verifies(&secret));
-    assert!(!venv_links_admissible(&fixture.workspace));
+    let hidden = withheld(&fixture);
+    assert!(hidden.contains(&secret));
+    if cfg!(target_os = "linux") {
+        assert!(!hidden.contains(&module));
+    }
+}
+
+fn withheld(fixture: &Fixture) -> Vec<PathBuf> {
+    super::super::profiles::workspace_profile::links::linked_protected_aliases(
+        &[&fixture.workspace],
+    )
+    .unwrap()
 }
 
 #[test]

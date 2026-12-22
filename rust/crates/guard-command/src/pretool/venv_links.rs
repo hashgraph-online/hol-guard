@@ -16,8 +16,11 @@ const PYTHON_TOOLS: [&str; 12] = [
     "py.test", "pytest", "pip", "pip3", "uv", "uvx", "activate", "tox", "nox", "poetry", "pdm",
     "hatch",
 ];
-/// The largest script or task file read for those names.
+/// The largest file read for those names, and the most files and bytes one
+/// command has read. Past a bound the command may use Python.
 const MAX_SCRIPT: u64 = 64 * 1024;
+const MAX_SCRIPTS: usize = 32;
+const MAX_SCRIPT_BYTES: u64 = 256 * 1024;
 
 /// Turns a sandbox requirement into the ordinary review.
 pub(super) fn review_result(
@@ -85,10 +88,53 @@ fn uses_environment(command: &str, cwd: &Path, environments: &[PathBuf]) -> bool
         files.extend(tasks.iter().map(|name| cwd.join(name)));
         files.push(cwd.join(word));
     }
-    files.iter().any(|file| {
-        script_text(file)
-            .is_some_and(|text| words(&text).any(|word| names_python(word, environments)))
-    })
+    let (mut read, mut bytes) = (0usize, 0u64);
+    for file in files {
+        let Ok(metadata) = std::fs::metadata(&file) else {
+            continue;
+        };
+        if !metadata.is_file() {
+            continue;
+        }
+        if metadata.len() > MAX_SCRIPT {
+            // A large data file is not run; a large script or task file is.
+            if is_script(&file) {
+                return true;
+            }
+            continue;
+        }
+        read += 1;
+        bytes += metadata.len();
+        if read > MAX_SCRIPTS || bytes > MAX_SCRIPT_BYTES {
+            return true;
+        }
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        if words(&text).any(|word| names_python(word, environments)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether `file` is one a command runs: a task file, a shell script or
+/// anything starting with `#!`.
+fn is_script(file: &Path) -> bool {
+    let name = file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    let extension = file.extension().and_then(|end| end.to_str()).unwrap_or("");
+    matches!(
+        name,
+        "Makefile" | "makefile" | "GNUmakefile" | "package.json" | "justfile" | "Justfile"
+    ) || name.starts_with("Taskfile.")
+        || matches!(extension, "sh" | "bash" | "zsh" | "mk")
+        || std::fs::File::open(file).is_ok_and(|mut opened| {
+            let mut start = [0u8; 2];
+            std::io::Read::read_exact(&mut opened, &mut start).is_ok() && &start == b"#!"
+        })
 }
 
 fn words(text: &str) -> impl Iterator<Item = &str> {
@@ -108,14 +154,6 @@ fn names_python(word: &str, environments: &[PathBuf]) -> bool {
                 && !name.starts_with('.')
                 && environment.join("bin").join(name).is_file())
     })
-}
-
-fn script_text(path: &Path) -> Option<String> {
-    let metadata = std::fs::metadata(path).ok()?;
-    if !metadata.is_file() || metadata.len() > MAX_SCRIPT {
-        return None;
-    }
-    std::fs::read_to_string(path).ok()
 }
 
 #[cfg(test)]

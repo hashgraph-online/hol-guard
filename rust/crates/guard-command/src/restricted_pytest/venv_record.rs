@@ -12,11 +12,11 @@
 //! reviews reading it (`venv_record_tests`), and the box cannot
 //! open one.
 //!
-//! The work is bounded per environment set, by file count and by bytes. The
-//! total is taken from metadata before anything is hashed, and bytes are
-//! counted again as they are read. Past either bound nothing more is
-//! admitted, and the command keeps its review. The bounds keep a first,
-//! uncached check near one second. Nothing is kept between launches.
+//! The hook asks from metadata alone: every linked file has a `RECORD` row
+//! of its size, within the bounds of one launch. The launch hashes. A file
+//! that does not match stays hidden, so nothing unverified is readable.
+//! Bytes are counted as they are read, and past a bound nothing more is
+//! admitted. Nothing is kept between launches.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
@@ -27,10 +27,10 @@ use base64::Engine;
 use regex::RegexSet;
 use sha2::{Digest, Sha256};
 
-/// The most linked package files one check reads.
-const MAX_FILES: usize = 1_500;
-/// The most bytes of linked package files one check reads.
-const MAX_BYTES: u64 = 24 * 1024 * 1024;
+/// The most linked package files one launch reads.
+const MAX_FILES: usize = 8_000;
+/// The most bytes of linked package files one launch reads.
+const MAX_BYTES: u64 = 128 * 1024 * 1024;
 /// The largest `RECORD` read.
 const MAX_RECORD: u64 = 4 * 1024 * 1024;
 /// The most `RECORD` bytes one check reads.
@@ -39,16 +39,19 @@ const MAX_RECORDS: u64 = 16 * 1024 * 1024;
 const MAX_ENTRIES: usize = 200_000;
 const PLACEHOLDER_ROOT: &str = "/w";
 
-/// The digests a site-packages folder's `RECORD` files list, by path there.
-type Listed = HashMap<PathBuf, Vec<u8>>;
+/// The digest and size each row of a site-packages folder's `RECORD` files
+/// lists, by path there.
+type Listed = HashMap<PathBuf, (Vec<u8>, Option<u64>)>;
 
-/// One check's bounds and the `RECORD` files it has read.
+/// One launch's bounds, the `RECORD` files it has read and the files it has
+/// verified.
 pub struct VenvRecords {
     files: usize,
     bytes: u64,
     records: u64,
     protected: Option<RegexSet>,
     sites: BTreeMap<PathBuf, Listed>,
+    verified: BTreeMap<PathBuf, (u64, u64)>,
 }
 
 impl Default for VenvRecords {
@@ -66,18 +69,33 @@ impl Default for VenvRecords {
             records: MAX_RECORDS,
             protected,
             sites: BTreeMap::new(),
+            verified: BTreeMap::new(),
         }
     }
 }
 
 impl VenvRecords {
     /// Whether the file `device`/`inode` at `path` holds the bytes its
-    /// package's `RECORD` lists for that name.
+    /// package's `RECORD` lists for that name. It is hashed once.
     pub fn verifies(&mut self, path: &Path, device: u64, inode: u64) -> bool {
-        self.check(path, device, inode).is_some()
+        if self.verified.get(path) == Some(&(device, inode)) {
+            return true;
+        }
+        let verified = self.check(path, device, inode).is_some();
+        if verified {
+            self.verified.insert(path.to_path_buf(), (device, inode));
+        }
+        verified
     }
 
-    fn check(&mut self, path: &Path, device: u64, inode: u64) -> Option<()> {
+    /// Whether the file [`Self::verifies`] admitted is the one at `path`.
+    pub fn verified(&self, path: &Path, device: u64, inode: u64) -> bool {
+        self.verified.get(path) == Some(&(device, inode))
+    }
+
+    /// The row of a real environment's `RECORD` for `path`, without reading
+    /// the file, and whether the name screens refuse to read it.
+    fn row(&mut self, path: &Path) -> Option<(&(Vec<u8>, Option<u64>), bool)> {
         let site = site_packages(path)?;
         // Only a folder of a real environment counts.
         let environment = site.ancestors().nth(3)?;
@@ -87,17 +105,24 @@ impl VenvRecords {
         let relative = path.strip_prefix(site).ok()?;
         let name = relative.file_name()?.to_str()?;
         let text = format!("{PLACEHOLDER_ROOT}/{}", relative.to_str()?);
-        if self.protected.as_ref()?.is_match(&text)
-            || guard_secure_fs::credential_named_path(Path::new(name))
-            || self.files == 0
-        {
-            return None;
-        }
+        let refused = self.protected.as_ref()?.is_match(&text)
+            || guard_secure_fs::credential_named_path(Path::new(name));
         if !self.sites.contains_key(site) {
             let listed = read_records(site, &mut self.records);
             self.sites.insert(site.to_path_buf(), listed);
         }
-        let expected = self.sites.get(site)?.get(relative)?;
+        Some((self.sites.get(site)?.get(relative)?, refused))
+    }
+
+    fn check(&mut self, path: &Path, device: u64, inode: u64) -> Option<()> {
+        if self.files == 0 {
+            return None;
+        }
+        let (expected, refused) = self.row(path)?;
+        if refused {
+            return None;
+        }
+        let expected = expected.0.clone();
         // The very file that was found, not whatever holds its name by now.
         let (file, metadata) = open_regular(path)?;
         if metadata.dev() != device || metadata.ino() != inode || metadata.len() > self.bytes {
@@ -121,11 +146,6 @@ impl VenvRecords {
         }
         (digest.finalize().as_slice() == expected.as_slice()).then_some(())
     }
-}
-
-/// Whether `path` is a file below some `lib/python*/site-packages`.
-pub fn in_site_packages(path: &Path) -> bool {
-    site_packages(path).is_some()
 }
 
 /// `withheld` with each name in a real environment's site-packages replaced
@@ -204,12 +224,12 @@ fn read_records(site: &Path, budget: &mut u64) -> Listed {
 /// The rows that name a file in site-packages, or `None` when one row names a
 /// path outside the environment. Console scripts are listed as `../../../bin`,
 /// so a row may climb as far as the environment; it admits nothing there.
-fn rows(text: &str) -> Option<Vec<(PathBuf, Vec<u8>)>> {
+fn rows(text: &str) -> Option<Vec<(PathBuf, (Vec<u8>, Option<u64>))>> {
     let mut found = Vec::new();
     for line in text.lines().filter(|line| !line.is_empty()) {
         // path,hash,size: the path alone may hold a comma, quoted.
         let mut fields = line.rsplitn(3, ',');
-        let (_, hash, path) = (fields.next()?, fields.next()?, fields.next()?);
+        let (size, hash, path) = (fields.next()?, fields.next()?, fields.next()?);
         let path = path
             .strip_prefix('"')
             .and_then(|quoted| quoted.strip_suffix('"'))
@@ -235,18 +255,52 @@ fn rows(text: &str) -> Option<Vec<(PathBuf, Vec<u8>)>> {
                 .ok()
         });
         if let (true, Some(digest)) = (inside, digest) {
-            found.push((path.to_path_buf(), digest));
+            found.push((path.to_path_buf(), (digest, size.parse().ok())));
         }
     }
     Some(found)
 }
 
-/// Whether every package file with a second name, in the environments at
-/// `workspace` and up to two folders below it, is one the box can read. The
-/// hook asks before choosing the box, so a command it could not run there
-/// gets its ordinary review instead.
+/// Whether the box can be expected to read the packages linked into the
+/// environments at `workspace` and up to two folders below it: each has a
+/// `RECORD` row of its size, within the bounds of one launch. A file the name
+/// screens refuse stays hidden and only needs its row. Nothing is hashed, so
+/// the hook can ask before choosing the box; the launch hashes, and hides
+/// what does not match.
 pub fn venv_links_admissible(workspace: &Path) -> bool {
-    let mut linked: Vec<(PathBuf, u64, u64)> = Vec::new();
+    let Some(linked) = linked_files(workspace) else {
+        return false;
+    };
+    let mut records = VenvRecords::default();
+    linked.iter().all(|file| {
+        records.row(&file.path).is_some_and(|((_, size), refused)| {
+            refused || size.is_none_or(|size| size == file.length)
+        })
+    })
+}
+
+/// Whether a launch hides any package file linked into the environments at
+/// `workspace`, hashing as the launch does.
+pub fn venv_links_hidden(workspace: &Path) -> bool {
+    let Some(linked) = linked_files(workspace) else {
+        return true;
+    };
+    let mut records = VenvRecords::default();
+    !linked
+        .iter()
+        .all(|file| records.verifies(&file.path, file.device, file.inode))
+}
+
+struct Linked {
+    path: PathBuf,
+    device: u64,
+    inode: u64,
+    length: u64,
+}
+
+/// The package files with a second name, or `None` past the bounds.
+fn linked_files(workspace: &Path) -> Option<Vec<Linked>> {
+    let mut linked = Vec::new();
     let (mut entries, mut bytes) = (0usize, 0u64);
     let mut pending: Vec<PathBuf> = Vec::new();
     for environment in environments(workspace) {
@@ -269,20 +323,19 @@ pub fn venv_links_admissible(workspace: &Path) -> bool {
                 pending.push(entry.path());
             } else if metadata.is_file() && metadata.nlink() > 1 {
                 bytes = bytes.saturating_add(metadata.len());
-                linked.push((entry.path(), metadata.dev(), metadata.ino()));
+                linked.push(Linked {
+                    path: entry.path(),
+                    device: metadata.dev(),
+                    inode: metadata.ino(),
+                    length: metadata.len(),
+                });
             }
             if entries > MAX_ENTRIES || linked.len() > MAX_FILES || bytes > MAX_BYTES {
-                return false;
+                return None;
             }
         }
     }
-    if linked.is_empty() {
-        return true;
-    }
-    let mut records = VenvRecords::default();
-    linked
-        .iter()
-        .all(|(path, device, inode)| records.verifies(path, *device, *inode))
+    Some(linked)
 }
 
 /// The folders holding a `pyvenv.cfg`: `workspace` and two levels below it.

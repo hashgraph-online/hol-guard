@@ -348,9 +348,11 @@ fn withheld(
     let mut unaccounted = Vec::new();
     for (id, (count, _)) in &ordinary {
         let seen = names.remove(id).unwrap_or_default();
-        let listed =
-            cfg!(target_os = "linux") && seen.iter().all(|name| records.verifies(name, id.0, id.1));
-        if (seen.len() as u64) < *count && !listed {
+        // Only a file with a name elsewhere is hashed.
+        if (seen.len() as u64) < *count
+            && !(cfg!(target_os = "linux")
+                && seen.iter().all(|name| records.verifies(name, id.0, id.1)))
+        {
             unaccounted.extend(seen);
         }
     }

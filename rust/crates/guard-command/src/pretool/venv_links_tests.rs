@@ -1,4 +1,6 @@
 use super::*;
+use base64::Engine;
+use sha2::Digest;
 
 fn project() -> (tempfile::TempDir, PathBuf, Vec<PathBuf>) {
     let directory = tempfile::tempdir().unwrap();
@@ -49,6 +51,29 @@ fn only_a_command_that_can_use_the_environment_asks_early() {
 }
 
 #[test]
+fn past_a_read_bound_a_command_may_use_python() {
+    let (_directory, root, environments) = project();
+    let large = "#\n".repeat(40 * 1024);
+    std::fs::write(root.join("large.sh"), &large).unwrap();
+    std::fs::write(root.join("large.log"), &large).unwrap();
+    assert!(uses_environment("./large.sh", &root, &environments));
+    assert!(!uses_environment(
+        "grep value large.log",
+        &root,
+        &environments
+    ));
+    let many: Vec<_> = (0..=MAX_SCRIPTS).map(|n| format!("part-{n}.txt")).collect();
+    for name in &many {
+        std::fs::write(root.join(name), "text\n").unwrap();
+    }
+    assert!(uses_environment(
+        &format!("cat {}", many.join(" ")),
+        &root,
+        &environments
+    ));
+}
+
+#[test]
 fn entry_turned_on_asks_first_for_python_that_cannot_read_its_packages() {
     use crate::contained_entry::{write, Gate};
     use crate::pretool::workspace_contained_tests::{controls, host, workspace};
@@ -89,6 +114,20 @@ fn entry_turned_on_asks_first_for_python_that_cannot_read_its_packages() {
     assert_eq!(python.reason, REASON);
     assert_eq!(
         decide("rg --no-ignore TODO").minimum_action,
+        "sandbox-required"
+    );
+    // The quiet neighbor: once its RECORD lists it, the package runs.
+    let digest = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(sha2::Sha256::digest("VALUE = 1\n"));
+    let record = ws.join(".venv/lib/python3.12/site-packages/sample-1.0.dist-info");
+    std::fs::create_dir_all(&record).unwrap();
+    std::fs::write(
+        record.join("RECORD"),
+        format!("sample/core.py,sha256={digest},10\n"),
+    )
+    .unwrap();
+    assert_eq!(
+        decide("python3 ../shared/tool.py").minimum_action,
         "sandbox-required"
     );
 }

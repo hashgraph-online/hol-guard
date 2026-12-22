@@ -1,5 +1,6 @@
 //! Native discovery and one owner-only fixed-plan snapshot for bubblewrap.
 use super::plan::{Result, DIRECTORY, FILENAME};
+use guard_command::restricted_pytest::venv_record::VenvRecords;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -107,20 +108,23 @@ fn index(
     candidates: &mut super::paths::Candidates,
     lenient_depth: usize,
     required: &[PathBuf],
+    records: &mut VenvRecords,
     deadline: Instant,
 ) -> Result<()> {
-    let (grants, discovered) = if lenient_depth > 0 {
-        super::paths::collect_system_with_candidates(
-            root,
-            ENTRY_LIMIT,
-            deadline,
-            lenient_depth,
-            SYSTEM_SUBTREE_LIMIT,
-            required,
-        )?
+    let unit_limit = if lenient_depth > 0 {
+        SYSTEM_SUBTREE_LIMIT
     } else {
-        super::paths::collect_with_candidates(root, ENTRY_LIMIT, deadline)?
+        ENTRY_LIMIT
     };
+    let (grants, discovered) = super::paths::walk(
+        root,
+        ENTRY_LIMIT,
+        deadline,
+        lenient_depth,
+        unit_limit,
+        required,
+        records,
+    )?;
     for (name, parents) in discovered {
         candidates.entry(name).or_default().extend(parents);
     }
@@ -212,12 +216,14 @@ pub(super) fn argv_with_system(
         .collect();
     let mut indexed = BTreeMap::new();
     let mut candidates = super::paths::Candidates::new();
+    let mut records_read = VenvRecords::default();
     index(
         &input.workspace,
         &mut indexed,
         &mut candidates,
         0,
         &[],
+        &mut records_read,
         deadline,
     )?;
     phase(3);
@@ -258,6 +264,7 @@ pub(super) fn argv_with_system(
             &mut candidates,
             lenient_depth,
             &required,
+            &mut records_read,
             deadline,
         )?;
         list_roots.push(root.clone());
@@ -361,10 +368,16 @@ pub(super) fn argv_with_system(
             Ok(json!([p, m.dev(), m.ino()]))
         })
         .collect::<Result<Vec<_>>>()?;
+    // The package files read under a second name, for the box to admit.
+    let linked: Vec<_> = indexed
+        .iter()
+        .filter(|(path, (device, inode))| records_read.verified(path, *device, *inode))
+        .map(|(path, _)| path)
+        .collect();
     let payload = json!({"schema":"guard-linux-readonly-plan.v2","mapping_records":records,"command":input.command,
         "read_roots":[],"read_files":indexed.keys().collect::<Vec<_>>(),"list_roots":list_roots,"write_roots":write_roots,
         "executables":images,"read_identities":indexed.iter().map(|(p,(d,i))|json!([p,d,i])).collect::<Vec<_>>(),
-        "write_identities":writes,"device_files":["/dev/null","/dev/random","/dev/urandom"]});
+        "write_identities":writes,"linked_files":linked,"device_files":["/dev/null","/dev/random","/dev/urandom"]});
     let raw =
         serde_json::to_vec(&payload).map_err(|_| "Linux execution plan could not be encoded.")?;
     let _validated = super::plan::parse(payload)?;

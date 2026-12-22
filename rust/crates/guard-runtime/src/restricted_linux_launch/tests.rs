@@ -141,6 +141,7 @@ fn original_python_kernel_plan_and_mount_contracts() {
                     identity,
                     input["device"].as_bool().unwrap(),
                     &evidence,
+                    false,
                 )
                 .map(|v| json!([v]))
             }
