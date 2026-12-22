@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -173,6 +174,7 @@ def _generation_count(state_dir: Path) -> str:
 def _fixture(executable: Path) -> Iterator[tuple[Path, Path]]:
     """Retire authenticated fixture residents before deleting their home."""
     from codex_plugin_scanner.guard import native_resident_client
+    from codex_plugin_scanner.guard.cli.update_retirement import retire_with_retry
     from codex_plugin_scanner.guard.config import resolve_guard_home
     from codex_plugin_scanner.guard.native_runtime import _isolated_environment
 
@@ -204,9 +206,16 @@ def _fixture(executable: Path) -> Iterator[tuple[Path, Path]]:
                 )
 
                 with patch.object(native_resident_client, "run_isolated_hook_process", observe):
-                    stopped = native_resident_client.retire_native_resident_for_update(
-                        executable=executable, guard_home=target, environment=environment
-                    )
+
+                    def retire(timeout_seconds: float, *, guard_home: Path = target) -> bool:
+                        return native_resident_client.retire_native_resident_for_update(
+                            executable=executable,
+                            guard_home=guard_home,
+                            environment=environment,
+                            timeout_seconds=timeout_seconds,
+                        )
+
+                    stopped = retire_with_retry(retire, sleep=time.sleep)
                 if not stopped:
                     after = _generation_count(state)
                     detail = "; ".join(observations) or "no matching stop result"

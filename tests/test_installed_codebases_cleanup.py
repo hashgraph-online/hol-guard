@@ -13,8 +13,8 @@ _FIXTURE = run_path(str(Path(__file__).resolve().parents[1] / "scripts/ci/check_
 ]
 
 
-@pytest.mark.parametrize("stopped", [True, False])
-def test_fixture_retires_resident_before_removing_state(monkeypatch, tmp_path, stopped):
+@pytest.mark.parametrize("retirement", [(True,), (False, True), (False, False, False)])
+def test_fixture_retires_resident_before_removing_state(monkeypatch, tmp_path, retirement):
     root = (tmp_path / "fixture").resolve()
     root.mkdir()
     home = root / "guard-home"
@@ -22,18 +22,20 @@ def test_fixture_retires_resident_before_removing_state(monkeypatch, tmp_path, s
     state.mkdir(parents=True)
     executable = tmp_path / "runtime"
     calls = []
+    delays = []
     monkeypatch.setattr("tempfile.mkdtemp", lambda **_: str(root))
+    monkeypatch.setattr("time.sleep", delays.append)
     monkeypatch.setattr(config, "resolve_guard_home", lambda: root / "default")
     monkeypatch.setattr(native_runtime, "_isolated_environment", lambda: {"HOME": str(root)})
     monkeypatch.setattr(native_resident_client, "close_native_resident_clients", lambda _: True)
 
-    def retire(*, executable, guard_home, environment):
+    def retire(*, executable, guard_home, environment, timeout_seconds):
         assert state.is_dir()
         assert guard_home == home
         assert environment == {"HOME": str(root)}
         assert executable.name == "runtime"
-        calls.append(guard_home)
-        return stopped
+        calls.append((guard_home, timeout_seconds))
+        return retirement[len(calls) - 1]
 
     monkeypatch.setattr(native_resident_client, "retire_native_resident_for_update", retire)
 
@@ -42,14 +44,15 @@ def test_fixture_retires_resident_before_removing_state(monkeypatch, tmp_path, s
             assert fixture_root == root and fixture_home == home
             assert Path.home().resolve() == root.resolve()
 
-    if stopped:
+    if retirement[-1]:
         run()
         assert not root.exists()
     else:
         with pytest.raises(RuntimeError, match="resident did not retire"):
             run()
         assert state.is_dir()
-    assert calls == [home]
+    assert calls == [(home, 6.0)] * len(retirement)
+    assert delays == [0.5] * (len(retirement) - 1)
 
 
 def test_fixture_never_stops_a_resident_outside_the_temporary_root(monkeypatch, tmp_path):
@@ -80,6 +83,7 @@ def test_fixture_failure_reports_only_bounded_native_stop_result(monkeypatch, tm
     generation.write_text("{}")
     executable = tmp_path / "runtime"
     monkeypatch.setattr("tempfile.mkdtemp", lambda **_: str(root))
+    monkeypatch.setattr("time.sleep", lambda _: None)
     monkeypatch.setattr(config, "resolve_guard_home", lambda: root / "default")
     monkeypatch.setattr(native_runtime, "_isolated_environment", lambda: {"HOME": str(root)})
     monkeypatch.setattr(native_resident_client, "close_native_resident_clients", lambda _: True)
@@ -109,9 +113,9 @@ def test_fixture_failure_reports_only_bounded_native_stop_result(monkeypatch, tm
     monkeypatch.setattr(native_resident_client, "retire_native_resident_for_update", retire)
     with pytest.raises(RuntimeError, match="resident did not retire") as exc, _FIXTURE(executable):
         pass
-    assert len(calls) == 1 and generation.exists()
+    assert len(calls) == 3 and generation.exists()
     assert "codebases; 1->1 generations" in str(exc.value)
-    assert "native_resident_client_retirement_failed" in str(exc.value)
+    assert str(exc.value).count("native_resident_client_retirement_failed") == 3
     assert str(root) not in str(exc.value)
     assert native_resident_client.run_isolated_hook_process is launch
     detail = _FIXTURE.__wrapped__.__globals__["_stop_diagnostics"](
