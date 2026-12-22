@@ -7541,6 +7541,10 @@
     "expectation": "allow",
     "sha256": "2aac6373bf56b1ad8d8873fb1823294881b487b011cd20321be7d3f088499e17"
    },
+   "omp-native-scratch-shell-script-outside-the-project": {
+    "expectation": "allow",
+    "sha256": "dd78bf835425fd410c58ab4a96402f6d5c16c982f1ea0629e989a4eab6560f00"
+   },
    "omp-native-shell-quoted-path-slug": {
     "expectation": "allow",
     "sha256": "ae9b08ce4765e3d0a29b801eac0d817e237ef7146195686aefd43c127c518321"
@@ -8678,6 +8682,10 @@
    {
     "sha256": "65f66d533211a3f986acec9550abc00bace71af65df665f2024511fa4a13649b",
     "reason": "fixture staging for new cases in broker_cases and contained_entry_cases, and scripted-lane helper changes, moved pinned function bodies; no verdict logic changed"
+   },
+   {
+    "sha256": "c512f7abb5df7af3545a669e30d200113f822e34254c36cba21f4e85e95d0a06",
+    "reason": "Bash lifecycle journal evidence imports the unchanged local authority verifier from the source-only fixture after retiring the installed transport; verification and verdict semantics are unchanged."
    }
   ]
  }
