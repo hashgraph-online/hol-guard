@@ -234,8 +234,22 @@ pub(super) fn rules(
     Ok(rules)
 }
 
-/// Loopback-only network on any port: bind, accept and connect on
-/// `localhost`. Every other address stays denied by default.
+/// A TCP socket may be bound, and nothing more. `pytest-rerunfailures` binds
+/// `127.0.0.1:0` while pytest configures whenever `pytest-xdist` is installed,
+/// and pytest stops with an internal error when that is refused. Any command
+/// can start pytest (`make test`), so every workspace and pytest box has it.
+///
+/// Despite its text the rule is not limited to loopback: macOS lets a socket
+/// bind any address of the machine under it, the wildcard ones too. It is safe
+/// because listening, accepting, receiving and connecting stay refused, so
+/// nothing reaches the socket and it reaches nothing. It can only hold a port
+/// until it closes.
+pub(super) const TCP_BIND_ONLY: &str = "(allow network-bind (local tcp \"localhost:*\"))";
+
+/// Bind, accept and connect on any port, with outbound limited to
+/// `localhost`. macOS does not limit the first two to loopback: a program that
+/// binds a wildcard address also accepts connections made to the machine's
+/// other addresses, and no filter on the peer changes that.
 pub(super) fn loopback_any_port() -> Vec<String> {
     vec![
         "(allow network-bind (local ip \"localhost:*\"))".to_owned(),

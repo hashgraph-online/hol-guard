@@ -82,6 +82,9 @@ mod workspace_profile_app_rg_tests;
 #[cfg(test)]
 #[path = "workspace_profile_approval_escape_tests.rs"]
 mod workspace_profile_approval_escape_tests;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "workspace_profile_bind_tests.rs"]
+mod workspace_profile_bind_tests;
 #[cfg(test)]
 #[path = "workspace_profile_credential_escape_tests.rs"]
 mod workspace_profile_credential_escape_tests;
@@ -371,6 +374,8 @@ fn compose_macos_profile(
     }
     if input.profile_version == "pytest-readonly-v2" {
         lines.extend(PYTEST_LOOPBACK_BIND.iter().map(|line| (*line).to_owned()));
+    } else if input.profile_version == "pytest-restricted-v1" {
+        lines.push(super::workspace_grant::TCP_BIND_ONLY.to_owned());
     }
     if readonly {
         lines.extend(denials(matches!(
