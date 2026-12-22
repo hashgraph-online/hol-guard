@@ -84,6 +84,7 @@ def _inline_reply(text: str, confidence: str = "exact") -> dict[str, object]:
         'dash -c "ssh web-1 uptime"',
         "bash -ec 'ssh web-1 uptime'",
         "bash -o pipefail -c ' ssh web-1 uptime '",
+        "bash --norc -euo pipefail -c 'ssh web-1 uptime'",
     ],
 )
 def test_a_reply_about_an_inline_shell_script_answers_the_shell_command(command: str) -> None:
@@ -99,6 +100,13 @@ def test_a_reply_about_an_inline_shell_script_answers_the_shell_command(command:
         "bash -c 'ssh web-1 uptime; rm -rf build'",
         "bash -c 'ssh web-1 uptime' extra",
         "bash 'ssh web-1 uptime'",
+        "bash -c 'rm -rf build' -c 'ssh web-1 uptime'",
+        "bash run.sh -c 'ssh web-1 uptime'",
+        "bash -- run.sh -c 'ssh web-1 uptime'",
+        "bash -s -- -c 'ssh web-1 uptime'",
+        "bash --rcfile run.sh -c 'ssh web-1 uptime'",
+        "bash -ce 'ssh web-1 uptime'",
+        "bash -c",
         "bash --rcfile-c 'ssh web-1 uptime'",
         "python3 -c 'ssh web-1 uptime'",
         "echo -c 'ssh web-1 uptime'",

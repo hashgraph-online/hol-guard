@@ -184,18 +184,34 @@ def _model_answers_command(model: dict[str, Any], command: str) -> bool:
         return True
     if model.get("confidence") != "exact":
         return False
+    script = _inline_script(command)
+    return script is not None and script.strip() == text
+
+
+def _inline_script(command: str) -> str | None:
+    """The script of ``sh [options] -c script``, or None for any other shape.
+
+    The first ``-c`` names the script and later words are its operands, so the
+    script must be the last word and nothing but options may come before it.
+    """
     try:
         words = shlex.split(command)
     except ValueError:
-        return False
-    return (
-        len(words) >= 3
-        and words[0].rsplit("/", 1)[-1] in _INLINE_SCRIPT_SHELLS
-        and words[-2].startswith("-")
-        and not words[-2].startswith("--")
-        and words[-2].endswith("c")
-        and words[-1].strip() == text
-    )
+        return None
+    if not words or words[0].rsplit("/", 1)[-1] not in _INLINE_SCRIPT_SHELLS:
+        return None
+    options = iter(words[1:])
+    for option in options:
+        if not option.startswith(("-", "+")) or option in {"-", "--"}:
+            return None
+        if option.startswith("--"):
+            continue
+        if "c" in option:
+            rest = list(options)
+            return rest[0] if option.startswith("-") and option.endswith("c") and len(rest) == 1 else None
+        if option[-1] in "oO":
+            next(options, None)
+    return None
 
 
 def _decode_pre_tool(payload: object, *, command: str) -> dict[str, Any] | None:
