@@ -5,7 +5,7 @@ use zeroize::Zeroizing;
 
 use super::*;
 use crate::browser_secrets::tests::{FakeKeychain, SITE, VALUE};
-use crate::browser_secrets::{add, mark_approved};
+use crate::browser_secrets::{add, entry, mark_approved};
 
 const LOGIN: Page<'static> = Page {
     url: "https://shop.example.test/login?next=%2F",
@@ -18,6 +18,10 @@ fn asked(arguments: Value) -> Option<Named> {
 
 fn fill_of(name: &str) -> Named {
     asked(json!({"text": format!("{{{{guard:{name}}}}}")})).unwrap()
+}
+
+fn secret(home: &std::path::Path, name: &str) -> Entry {
+    entry(home, name).unwrap().unwrap()
 }
 
 fn saved(names: &[&str]) -> tempfile::TempDir {
@@ -146,8 +150,7 @@ fn the_first_use_asks_and_an_approved_one_is_quiet_unless_it_does_more() {
     assert_eq!(
         standing(home.path(), &both, true, Some(LOGIN)),
         Fill::First {
-            names: vec!["shop-pin".to_owned()],
-            site: SITE.to_owned(),
+            secrets: vec![secret(home.path(), "shop-pin")],
         }
     );
 }
@@ -155,8 +158,24 @@ fn the_first_use_asks_and_an_approved_one_is_quiet_unless_it_does_more() {
 #[test]
 fn an_approval_for_another_site_leaves_the_secret_waiting() {
     let home = saved(&["shop-login"]);
-    let _ = mark_approved(home.path(), "shop-login", "https://other.example.test");
+    let other = Entry {
+        site: "https://other.example.test".to_owned(),
+        ..secret(home.path(), "shop-login")
+    };
+    let _ = mark_approved(home.path(), &other);
     assert!(standing(home.path(), &fill_of("shop-login"), true, Some(LOGIN)).asks_first());
+}
+
+#[test]
+fn only_text_the_tool_types_names_a_secret() {
+    // A field's name is not typed, so a placeholder there makes no fill.
+    assert!(asked(json!({"element": "{{guard:shop-login}}", "text": "hello"})).is_none());
+    // Other typed text makes it more than a fill, wherever the form lists it.
+    let mixed = json!({"fields": [
+        {"name": "{{guard:shop-login}}", "value": "me"},
+        {"name": "Password", "value": "{{guard:shop-login}}"},
+    ]});
+    assert!(asked(mixed).unwrap().more);
 }
 
 #[test]

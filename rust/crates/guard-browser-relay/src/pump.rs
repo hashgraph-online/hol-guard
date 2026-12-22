@@ -358,8 +358,11 @@ fn browser_loop(
                     // The driver hears a download finished only once Guard decided it.
                     Some((downloads, Seen::Completed(event))) => {
                         let to_client = to_client.clone();
+                        let fills = filling.map(|(fills, _)| Arc::clone(fills));
                         downloads.hand_over(event, move |text| {
-                            let _ = to_client.send(&Message::Text(text));
+                            // The page chose the file's name, so it may hold a saved secret too.
+                            let cleaned = fills.and_then(|fills| fills.clean_message(&text));
+                            let _ = to_client.send(&Message::Text(cleaned.unwrap_or(text)));
                         });
                         Ok(())
                     }

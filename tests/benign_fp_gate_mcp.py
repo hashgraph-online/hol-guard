@@ -560,6 +560,14 @@ def mcp_failure(case: McpCase, response: dict[str, Any], rows: list[dict[str, An
         if len(rows) != 1 or not rows[0].get("allow_scopes"):
             return f"expected the block to queue one per-call review row, got {rows}"
         return None
+    if case.expect == "refuse":
+        # A call no approval could carry out: refused, never forwarded, and no review row is queued.
+        forwarded = data.get("transportOutcome") not in (None, "not-forwarded")
+        if forwarded or data.get("guardPolicyAction") != "block":
+            return f"expected Guard to refuse the call, got {error}"
+        if is_setup or data.get("approvalRequests") or rows:
+            return f"a refused call must offer no approval, got {error} {rows}"
+        return None
     if case.expect != "setup":
         if is_setup or any(groups):
             return "a server with an admin decision must not be held as setup"

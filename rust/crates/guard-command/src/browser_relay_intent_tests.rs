@@ -180,3 +180,27 @@ fn a_relayed_special_address_adds_its_categories() {
         "{categories:?}"
     );
 }
+
+#[test]
+fn a_relayed_command_says_which_secret_it_moves() {
+    let secret = Some(guard_contracts::BrowserSecretKindV1::SignInDetails);
+    let signed_in = format!("https://{}:{}@shop.example.test/", "sam", "word");
+    for (arguments, kind) in [
+        (
+            json!({"method": "Fetch.continueWithAuth", "params": {}}),
+            secret,
+        ),
+        (
+            json!({"method": "Page.navigate", "params": {"url": signed_in}}),
+            secret,
+        ),
+        (
+            json!({"method": "Page.navigate", "params": {"url": "https://shop.example.test/"}}),
+            None,
+        ),
+    ] {
+        assert_eq!(relayed(arguments.clone(), None).unwrap().secret_kind, kind);
+        let facts = browser_risk_facts(&artifact(RELAY_SERVER_NAME, RELAY_TOOL, None), &arguments);
+        assert_eq!(facts.unwrap().secret_kind, kind);
+    }
+}

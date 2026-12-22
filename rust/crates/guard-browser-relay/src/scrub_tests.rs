@@ -58,3 +58,23 @@ fn a_value_of_digits_is_removed_when_a_script_returns_a_number() {
     }
     assert_eq!(cleaned("demo-word-42", &answer(json!(42))), None);
 }
+
+#[test]
+fn a_message_full_of_the_value_is_cleaned_in_one_pass() {
+    // Quadratic work over this many places would take minutes.
+    let value = "Synthetic-word-42";
+    let text = format!("{value} ").repeat(100_000);
+    let message = json!({"method": "Runtime.consoleAPICalled", "params": {"text": text}});
+    let cleaned = cleaned(value, &message.to_string()).unwrap();
+    let text = cleaned["params"]["text"].as_str().unwrap();
+    assert!(!text.contains(value));
+    assert_eq!(text.matches(NAME).count(), 100_000);
+}
+
+#[test]
+fn the_number_that_pairs_an_answer_with_its_request_stays() {
+    let message = json!({"id": 482_913, "result": {"id": 482_913, "text": "code 482913"}});
+    let cleaned = cleaned("482913", &message.to_string()).unwrap();
+    assert_eq!(cleaned["id"], 482_913);
+    assert!(!cleaned["result"].to_string().contains("482913"));
+}

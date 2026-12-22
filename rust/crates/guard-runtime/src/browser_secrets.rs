@@ -261,11 +261,15 @@ pub(crate) fn remove(
     })
 }
 
-/// Remembers that a person approved typing `name` on `site`.
-pub(crate) fn mark_approved(guard_home: &Path, name: &str, site: &str) -> Result<(), String> {
+/// Remembers that a person approved typing `secret` on its site. A secret saved under the same name
+/// since then is another one and still asks.
+pub(crate) fn mark_approved(guard_home: &Path, secret: &Entry) -> Result<(), String> {
     update(guard_home, |secrets| {
         for entry in secrets.iter_mut() {
-            if entry.name == name && entry.site == site {
+            if entry.name == secret.name
+                && entry.site == secret.site
+                && entry.added_at == secret.added_at
+            {
                 entry.approved = true;
             }
         }

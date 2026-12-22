@@ -741,10 +741,11 @@ fn intent_for(
             |key| arguments.values.get(key),
             crate::browser_step_kind::step_page(target, &artifact.metadata),
         ),
-        secret_kind: crate::browser_secret_kind::browser_secret_kind(
+        secret_kind: secret_kind(
+            is_relayed(server, operation),
             intent,
             operation,
-            |key| arguments.values.get(key),
+            &arguments.values,
             named_target,
         ),
     }
@@ -902,6 +903,21 @@ fn current_page_is_destination(intent: &BrowserIntentV1, operation: &str) -> boo
     name.starts_with("reload") || name.starts_with("wait_for")
 }
 
+/// The secret a driver tool's call or a relayed protocol command moves.
+fn secret_kind(
+    relayed: bool,
+    intent: BrowserIntentV1,
+    operation: &str,
+    values: &ArgumentValues<'_>,
+    url: Option<&str>,
+) -> Option<guard_contracts::BrowserSecretKindV1> {
+    if relayed {
+        let method = values.get("method").and_then(Value::as_str);
+        return crate::browser_secret_kind::protocol_secret_kind(method.unwrap_or_default(), url);
+    }
+    crate::browser_secret_kind::browser_secret_kind(intent, operation, |key| values.get(key), url)
+}
+
 pub(crate) fn browser_risk_facts(
     artifact: &BrowserMcpArtifactV1,
     raw_arguments: &Value,
@@ -945,16 +961,7 @@ pub(crate) fn browser_risk_facts(
             crate::browser_step_kind::step_page(target, &artifact.metadata),
         )
     };
-    let secret_kind = if relayed {
-        None
-    } else {
-        crate::browser_secret_kind::browser_secret_kind(
-            intent,
-            operation,
-            |key| values.get(key),
-            argument_target,
-        )
-    };
+    let secret_kind = secret_kind(relayed, intent, operation, &values, argument_target);
     let browser_change =
         crate::browser_change::call_changes_browser(relayed, &server, operation, |key| {
             values.get(key)

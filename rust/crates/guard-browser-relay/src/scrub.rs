@@ -91,22 +91,23 @@ impl Scrub {
             .is_some_and(|own| number(text) == Some(**own))
     }
 
-    /// Where `text` holds the value in one of its text forms, without overlaps.
+    /// Where `text` holds the value in one of its text forms, in order. Overlapping places are one.
     fn found(&self, text: &str) -> Vec<Range<usize>> {
-        let mut found: Vec<Range<usize>> = Vec::new();
-        for form in &self.texts {
-            for (start, form) in text.match_indices(form.as_str()) {
-                let range = start..start + form.len();
-                if found
-                    .iter()
-                    .all(|known| range.end <= known.start || known.end <= range.start)
-                {
-                    found.push(range);
-                }
+        let mut found: Vec<Range<usize>> = self
+            .texts
+            .iter()
+            .flat_map(|form| text.match_indices(form.as_str()))
+            .map(|(start, form)| start..start + form.len())
+            .collect();
+        found.sort_by_key(|range| range.start);
+        let mut apart: Vec<Range<usize>> = Vec::with_capacity(found.len());
+        for range in found {
+            match apart.last_mut() {
+                Some(last) if range.start < last.end => last.end = last.end.max(range.end),
+                _ => apart.push(range),
             }
         }
-        found.sort_by_key(|range| range.start);
-        found
+        apart
     }
 
     /// `text` with the value replaced, or `None` when it does not hold it.
@@ -139,10 +140,14 @@ impl Scrub {
             let Some(ranges) = escaped_ranges(now, &|plain| self.found(plain)) else {
                 break;
             };
-            let mut out = now.to_owned();
-            for range in ranges.into_iter().rev() {
-                out.replace_range(range, &self.placeholder);
+            let mut out = String::with_capacity(now.len());
+            let mut copied = 0;
+            for range in ranges {
+                out.push_str(&now[copied..range.start]);
+                out.push_str(&self.placeholder);
+                copied = range.end;
             }
+            out.push_str(&now[copied..]);
             cleaned = Some(out);
         }
         cleaned
@@ -164,7 +169,21 @@ pub(crate) fn clean_message(scrubs: &[Scrub], message: &str) -> Option<String> {
             scrub.clean(done.as_deref().unwrap_or(message)).or(done)
         });
     };
-    clean_value(&suspects, &mut value).then(|| value.to_string())
+    keeping_id(&mut value, |value| clean_value(&suspects, value)).then(|| value.to_string())
+}
+
+/// Runs `clean` on a message without its number id. The sender of the request chose that number
+/// and finds its answer by it, and it may equal a secret made of digits.
+pub(crate) fn keeping_id(message: &mut Value, clean: impl FnOnce(&mut Value) -> bool) -> bool {
+    let id = message
+        .as_object_mut()
+        .filter(|fields| fields.get("id").is_some_and(Value::is_number))
+        .and_then(|fields| fields.remove("id"));
+    let changed = clean(message);
+    if let (Some(id), Some(fields)) = (id, message.as_object_mut()) {
+        fields.insert("id".to_owned(), id);
+    }
+    changed
 }
 
 /// Replaces the secrets in every string and key of `value`. Whether it changed any.

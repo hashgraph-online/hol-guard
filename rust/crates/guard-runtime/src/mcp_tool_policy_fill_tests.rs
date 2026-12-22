@@ -2,6 +2,7 @@ use guard_contracts::{BrowserMcpArtifactV1, McpToolArgumentsV1};
 use serde_json::Map;
 
 use super::*;
+use crate::browser_secrets::Entry;
 use crate::mcp_tool_policy_flow::PassMemo;
 
 fn subject(id: &str) -> McpToolPolicySubjectV1 {
@@ -54,8 +55,12 @@ fn steer(
 
 fn first() -> Fill {
     Fill::First {
-        names: vec!["shop-login".to_owned()],
-        site: "https://shop.example.test".to_owned(),
+        secrets: vec![Entry {
+            name: "shop-login".to_owned(),
+            site: "https://shop.example.test".to_owned(),
+            approved: false,
+            added_at: "2026-12-01T00:00:00Z".to_owned(),
+        }],
     }
 }
 

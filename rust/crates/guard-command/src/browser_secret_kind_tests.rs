@@ -134,3 +134,13 @@ fn sign_in_details_in_an_address_and_a_prompt_answer_count() {
         None
     );
 }
+
+#[test]
+fn a_secret_at_the_end_of_a_long_form_counts() {
+    let mut fields = vec![json!({"name": "Nickname", "value": "a"}); 500];
+    fields.push(json!({"name": "Password", "value": "a"}));
+    assert_eq!(
+        kind("browser_fill_form", json!({"fields": fields})),
+        Some(Password)
+    );
+}

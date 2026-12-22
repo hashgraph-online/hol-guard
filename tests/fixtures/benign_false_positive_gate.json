@@ -104653,7 +104653,7 @@
         "ref": "e2",
         "text": "{{guard:shop-login}}"
       },
-      "expect": "block",
+      "expect": "refuse",
       "state": "site-grant",
       "page": "shop-login"
     },

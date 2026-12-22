@@ -393,7 +393,7 @@ holds the placeholder only.
 - Guard types it only into a password field, and removes the value from what the browser sends back.
   A script on the page can still read the field, as it can when you type there yourself.
 - While a filled password field is on the page, Guard holds a screenshot when the page shows the value,
-  or draws on a canvas or plays a video that Guard cannot read.
+  or has a canvas, a video or a large embedded image that Guard cannot read.
 
 ### Check a connection
 
