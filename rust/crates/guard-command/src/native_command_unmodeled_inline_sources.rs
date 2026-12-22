@@ -374,7 +374,7 @@ fn enters_directory(command: &str) -> bool {
 /// The word the shell runs, past the variables the command sets and the
 /// prefixes that run the word after them. Empty when the command only sets
 /// variables, `None` when its words cannot be split.
-fn run_word(command: &str) -> Option<&str> {
+pub(super) fn run_word(command: &str) -> Option<&str> {
     let mut prefixed = false;
     let word = split_unquoted(command, char::is_whitespace)?
         .into_iter()

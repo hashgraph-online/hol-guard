@@ -80,9 +80,72 @@ pub(super) fn listed_script(
     } else {
         crate::pretool::sole_launch_sources(&model, context).filter(|read| !read.is_empty())
     };
+    // What another program of the list writes is not in this text, so the
+    // script may not hold what was read here by the time it starts.
+    let replaceable = commands
+        .iter()
+        .any(|peer| !launches(peer, launch) && !leaves_files_alone(peer));
     Some(ListedScript {
-        unread: sources.is_none(),
+        unread: sources.is_none() || replaceable,
         sources: sources.unwrap_or_default(),
+    })
+}
+
+/// Whether the command is this launch, alone or behind a launcher such as
+/// `timeout 60`.
+fn launches(peer: &str, launch: &str) -> bool {
+    peer.trim() == launch.trim()
+        || crate::native_command_controls::behind_launcher_prefix(peer)
+            .is_some_and(|body| body.trim() == launch.trim())
+}
+
+/// Whether the command only moves the shell, sets variables, or prints. Any
+/// other program, an interpreter above all, can write a file it never names.
+/// Redirects are judged on their own, by `writes_a_named_file`.
+fn leaves_files_alone(peer: &str) -> bool {
+    // A substitution inside quotes stays part of the command that holds it.
+    if peer.contains("$(") || peer.contains('`') {
+        return false;
+    }
+    super::inline_sources::run_word(peer).is_some_and(|word| {
+        matches!(
+            word,
+            "" | "$"
+                | "for"
+                | "done"
+                | "fi"
+                | "cd"
+                | "pushd"
+                | "popd"
+                | "export"
+                | "unset"
+                | "set"
+                | "read"
+                | "wait"
+                | "exit"
+                | "break"
+                | "continue"
+                | "true"
+                | "false"
+                | ":"
+                | "["
+                | "[["
+                | "test"
+                | "echo"
+                | "printf"
+                | "sleep"
+                | "date"
+                | "pwd"
+                | "seq"
+                | "ls"
+                | "cat"
+                | "head"
+                | "tail"
+                | "grep"
+                | "wc"
+                | "cut"
+                | "tr"
+        )
     })
 }
 
@@ -117,10 +180,14 @@ fn may_write(peer: &str, script: &str) -> bool {
                 loadable::loadable_prefix(&words).is_some()
             })
         });
-    !reads
-        && words
-            .iter()
-            .any(|word| word.split('=').any(|part| file_name(part) == script))
+    !reads && words.iter().any(|word| names_the_file(word, script))
+}
+
+/// Whether a word names the file on its own, as the value of an option
+/// (`--output=run.sh`) or attached to a short one (`-sorun.sh`).
+fn names_the_file(word: &str, script: &str) -> bool {
+    word.split('=').any(|part| file_name(part) == script)
+        || (word.starts_with(['-', '\'', '"', '\\']) && file_name(word).ends_with(script))
 }
 
 /// The directory a list enters before it runs anything else, `Some(None)`
@@ -173,11 +240,13 @@ pub(super) fn entered_first(
         || rest.starts_with("||")
         || rest.starts_with([';', '\n']);
     let grouped = setup.contains(['(', '{', '`']);
+    // `cd a || cd ../b` enters the second only when the first fails.
+    let conditional = setup.contains("||");
     let detached = setup
         .replace("&&", "")
         .replace("||", "")
         .contains(['&', '|']);
-    (sequenced && !grouped && !detached)
+    (sequenced && !grouped && !conditional && !detached)
         .then(|| directory.and_then(|path| path.to_str().map(str::to_owned)))
         .flatten()
         .map(Some)
@@ -199,7 +268,8 @@ fn entered(target: &str, from: Option<PathBuf>, context: PathContext<'_>) -> Opt
         from?.join(&target)
     };
     let path = std::fs::canonicalize(path).ok()?;
-    path.is_dir().then_some(path)
+    // A directory that cannot be searched is found but not entered.
+    (path.is_dir() && std::fs::metadata(path.join(".")).is_ok()).then_some(path)
 }
 
 /// The path a word spells, when nothing in it but a leading `~/` expands.
