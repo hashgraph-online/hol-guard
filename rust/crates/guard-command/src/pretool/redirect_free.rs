@@ -493,7 +493,7 @@ fn copy_bodies(
 
 #[path = "wrapper_free.rs"]
 mod wrapper_free;
-pub(super) use wrapper_free::ungroup;
+pub(in crate::pretool) use wrapper_free::ungroup;
 
 #[cfg(test)]
 #[path = "redirect_free_tests.rs"]

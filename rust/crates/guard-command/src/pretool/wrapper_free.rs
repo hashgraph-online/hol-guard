@@ -23,7 +23,7 @@ pub(super) fn refused_alone(job: &str, evaluate: impl Fn(&str) -> PreToolResultV
 
 /// `command` with every group's brackets removed, and a final `&` dropped, or
 /// `None` when that changes nothing.
-pub(super) fn ungroup(command: &str) -> Option<String> {
+pub(in crate::pretool) fn ungroup(command: &str) -> Option<String> {
     let command = command.trim();
     let text = remove_groups(command).unwrap_or_else(|| command.to_owned());
     let text = without_final_ampersand(&text);

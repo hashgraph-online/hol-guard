@@ -57,6 +57,7 @@ mod omp_bash_cwd;
 mod read_decisions;
 #[path = "redirect_free.rs"]
 mod redirect_free;
+pub(super) use redirect_free::ungroup;
 
 /// Whether a tool input reads as sensitive only because its command text names
 /// a protected word: no sensitive path, URL, text or prompt value, and no

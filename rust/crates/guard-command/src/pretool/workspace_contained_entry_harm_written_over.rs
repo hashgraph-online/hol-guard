@@ -19,7 +19,7 @@ pub(in crate::pretool) fn overwrites_what_it_moved(text: &str, cwd: &Path) -> bo
         return false;
     }
     let text = super::quotes::without_heredoc_bodies(text);
-    let text = crate::pretool::redirect_free::ungroup(&text).unwrap_or(text);
+    let text = crate::pretool::generic::ungroup(&text).unwrap_or(text);
     let parts = split_top_level_commands(&text);
     let folders = [cwd.to_path_buf()];
     let mut moved: Vec<String> = Vec::new();
