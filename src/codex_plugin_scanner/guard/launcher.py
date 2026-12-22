@@ -1,4 +1,9 @@
-"""Helpers for launching Guard from managed harness surfaces."""
+"""Legacy launcher environment protocol for a compatible older native runtime.
+
+Current managed harness shims derive their environment in Rust. Keep this
+compatibility encoder until mixed-version diagnostic and rollback clients no
+longer use the old protocol.
+"""
 
 from __future__ import annotations
 

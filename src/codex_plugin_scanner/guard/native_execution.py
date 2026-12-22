@@ -13,8 +13,9 @@ import json
 import math
 import os
 import threading
+import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast, get_args
@@ -44,6 +45,7 @@ _MCP_STDIO_SESSION_RESULT_SCHEMA = "guard-mcp-stdio-session-result.v1"
 # Result envelopes that carry more than ``schema`` and ``result``.
 _RESULT_KEYS = {
     "contained_node_execute": frozenset({"schema", "result", "refusal"}),
+    "hook_protection_admission": frozenset({"schema", "request_id", "result"}),
     # Secret execution deliberately returns only child status and redacted
     # metadata. The secret value never crosses this bridge.
     "secret_execute": frozenset({"ok", "schema", "status", "redacted", "binding_digest"}),
@@ -93,8 +95,15 @@ def _resident_request(
     record_resilience: bool = True,
     status: NativeRuntimeStatus | None = None,
     diagnostic: bool = False,
+    idle_only: bool = False,
+    deadline_monotonic: float | None = None,
+    on_send: Callable[[], None] | None = None,
+    on_response: Callable[[], None] | None = None,
 ) -> dict[str, object] | None:
     """Envelope + transport shared by all contained-execution ops.
+
+    ``on_response`` marks a received frame before validation without exposing
+    response bytes; it is not called when the transport returns no frame.
 
     ``status`` is the caller's already-resolved runtime status; resolving it is
     a stat-heavy walk that a caller recording resident health needs too, so it
@@ -120,6 +129,15 @@ def _resident_request(
         "request": request,
         "deadline_budget_ms": max(1, int(timeout_seconds * 1000)),
     }
+    restart_deadline = (
+        deadline_monotonic
+        if operation in {"hook_adapter", "codex_live_input"} and "hook-adapter-restart-wait-v1" in features
+        else None
+    )
+    if restart_deadline is not None:
+        now_micros = time.time_ns() // 1_000
+        remaining = max(0.0, restart_deadline - time.monotonic())
+        envelope["deadline_at_unix_micros"] = now_micros + int(remaining * 1_000_000)
     try:
         payload = json.dumps(envelope).encode("utf-8")
     except (TypeError, ValueError):
@@ -127,7 +145,16 @@ def _resident_request(
     if len(payload) > max_request_bytes:
         return None
     environment = _isolated_environment()
-    response = native_resident_client_request(
+    send = native_resident_client_request
+    if restart_deadline is not None:
+        send = partial(send, deadline_monotonic=restart_deadline, native_restart_wait=True)
+    elif operation == "hook_review_pause" and deadline_monotonic is not None:
+        send = partial(send, deadline_monotonic=deadline_monotonic)
+    if idle_only:
+        send = partial(send, idle_only=True, deadline_monotonic=deadline_monotonic)
+    if on_send is not None:
+        on_send()
+    response = send(
         executable=status.identity.path,
         guard_home=guard_home,
         environment=environment,
@@ -139,6 +166,8 @@ def _resident_request(
         if record_resilience:
             native_record_resident_failure(status.identity.sha256, guard_home, reason=f"native_{operation}_transport")
         return None
+    if on_response is not None:
+        on_response()
     try:
         decoded = json.loads(response.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -149,7 +178,7 @@ def _resident_request(
         if record_resilience and not record_success:
             native_record_resident_failure(status.identity.sha256, guard_home, reason=f"native_{operation}_malformed")
         return None
-    if "schema" not in decoded:
+    if "schema" not in decoded and not diagnostic:
         record_native_resident_error_frame(decoded)
     if response_schema is not None and decoded.get("schema") != response_schema:
         if record_resilience:
@@ -168,7 +197,10 @@ def _resident_request(
         "hook_connector_facts": "guard-hook-connector-facts-result.v1",
         "hook_policy_fence_window": "guard-hook-policy-fence-window-result.v1",
         "hook_policy_admission": "guard-hook-policy-admission-result.v1",
+        "hook_protection_admission": "guard-hook-protection-admission-result.v1",
         "hook_review_binding": "guard-hook-review-binding-result.v1",
+        "hook_review_pause": "guard-hook-review-pause-result.v1",
+        "hook_review_pause_effect": "guard-hook-review-pause-effect-result.v1",
         "secret_execute": "guard.secret-exec-result.v1",
     }.get(operation)
     if operation == "hook_direct":
@@ -221,11 +253,15 @@ def _resident_request(
             "connector_setup_context",
             "guard_store",
             "hook_evidence_writer",
+            "hook_post_tool_single_evidence",
+            "hook_post_tool_evidence",
+            "hook_post_tool_resume",
             "local_mcp_grant_decide",
             "contributed_mcp_decide",
             "approval_proof_decide",
             "hook_decide",
             "hook_adapter",
+            "codex_live_input",
             "request_context_build",
             "claim_approval_reuse_decisions",
             "approval_reuse_diagnostic",
@@ -257,6 +293,7 @@ def _resident_request(
             "tool_action_request_identity",
             "verified_read_execute",
             "adapter_state_integrity",
+            "local_cli_reallow",
         }:
             accepted = frozenset({"ok", "error"})
         elif operation == "mcp_tool_policy_decide":

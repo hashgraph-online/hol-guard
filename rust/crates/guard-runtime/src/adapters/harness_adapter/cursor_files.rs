@@ -6,10 +6,76 @@ use std::fs;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
+use super::cursor::{self, SCRIPT_NAME};
 use super::{Ctx, Failure, Step};
 use crate::copilot_detect::universal_newlines;
+use crate::pyjson::PyVal;
 
 const SECRET_MAX_BYTES: usize = 4096;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum HookFormat {
+    Legacy,
+    Descriptor,
+}
+
+impl HookFormat {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Legacy => SCRIPT_NAME,
+            Self::Descriptor => crate::cursor_hook_descriptor::FILE_NAME,
+        }
+    }
+}
+
+pub(super) fn owns_legacy_script(bytes: &[u8]) -> bool {
+    std::str::from_utf8(bytes).is_ok_and(crate::cursor_hook_config::is_managed_script)
+}
+
+pub(super) fn script_path(ctx: &Ctx, format: HookFormat) -> PathBuf {
+    ctx.home.join(".cursor").join("hooks").join(format.name())
+}
+
+pub(super) fn managed_script_path(ctx: &Ctx, format: HookFormat) -> PathBuf {
+    cursor::managed_dir(ctx).join(format.name())
+}
+
+pub(super) fn registered_script_path(ctx: &Ctx, format: HookFormat) -> PathBuf {
+    let path = script_path(ctx, format);
+    match format {
+        HookFormat::Legacy => ctx.resolved(&path),
+        HookFormat::Descriptor => ctx.absolute(&path),
+    }
+}
+
+/// The format named by the installed state, or the on-disk format for a
+/// legacy install without that field.
+pub(super) fn installed_format(ctx: &Ctx) -> HookFormat {
+    let hooks = cursor::hooks_path(ctx);
+    let state = cursor::digest_path(ctx, &hooks, "hooks-", "state");
+    recorded_format(ctx, &state).unwrap_or_else(|| disk_format(ctx))
+}
+
+pub(super) fn disk_format(ctx: &Ctx) -> HookFormat {
+    if ctx
+        .absolute(&script_path(ctx, HookFormat::Descriptor))
+        .symlink_metadata()
+        .is_ok()
+    {
+        HookFormat::Descriptor
+    } else {
+        HookFormat::Legacy
+    }
+}
+
+pub(super) fn recorded_format(ctx: &Ctx, state: &Path) -> Option<HookFormat> {
+    let state = cursor::read_object(ctx, state)?;
+    let path = cursor::get(&state, "managed_hook_script_path").and_then(PyVal::as_str)?;
+    let path = ctx.absolute(Path::new(path));
+    [HookFormat::Descriptor, HookFormat::Legacy]
+        .into_iter()
+        .find(|format| path == ctx.absolute(&script_path(ctx, *format)))
+}
 
 pub(super) fn os(error: std::io::Error) -> Failure {
     Failure::Os(error.to_string())
@@ -64,8 +130,10 @@ pub(super) fn managed_script_name(path: &Path) -> bool {
         .components()
         .map(|part| part.as_os_str().to_string_lossy().to_lowercase())
         .collect();
-    let script = super::cursor::SCRIPT_NAME.to_lowercase();
-    if parts.last() != Some(&script) || parts.iter().any(|part| part == "..") || parts.len() < 3 {
+    let managed = parts.last().is_some_and(|name| {
+        name == SCRIPT_NAME || name == crate::cursor_hook_descriptor::FILE_NAME
+    });
+    if !managed || parts.iter().any(|part| part == "..") || parts.len() < 3 {
         return false;
     }
     let parents = &parts[parts.len() - 3..parts.len() - 1];
@@ -73,11 +141,11 @@ pub(super) fn managed_script_name(path: &Path) -> bool {
 }
 
 /// `_cursor_hook_path_contains_symlink`: an error counts as a link.
-fn contains_symlink(ctx: &Ctx, path: &Path) -> bool {
+fn contains_symlink(path: &Path, absolute: impl Fn(&Path) -> PathBuf) -> bool {
     let mut current = PathBuf::new();
     for part in path.components() {
         current.push(part);
-        match fs::symlink_metadata(ctx.absolute(&current)) {
+        match fs::symlink_metadata(absolute(&current)) {
             Ok(meta) if meta.file_type().is_symlink() => return true,
             Ok(_) => {}
             Err(error) if error.kind() == ErrorKind::NotFound || not_a_directory(&error) => {}
@@ -91,9 +159,32 @@ fn not_a_directory(error: &std::io::Error) -> bool {
     error.kind() == ErrorKind::NotADirectory
 }
 
-/// A live hook script Guard would run: managed name, no link, a file.
+/// A live hook script Guard would run.
 pub(super) fn live_script(ctx: &Ctx, path: &Path) -> bool {
-    managed_script_name(path) && !contains_symlink(ctx, path) && ctx.absolute(path).is_file()
+    if path
+        .file_name()
+        .and_then(|file| file.to_str())
+        .is_some_and(|file| file.eq_ignore_ascii_case(crate::cursor_hook_descriptor::FILE_NAME))
+    {
+        return crate::cursor_hook_descriptor::read(&ctx.absolute(path)).is_some();
+    }
+    live_legacy_script(path, |path| ctx.absolute(path))
+}
+
+fn live_legacy_script(path: &Path, absolute: impl Fn(&Path) -> PathBuf) -> bool {
+    managed_script_name(path) && !contains_symlink(path, &absolute) && absolute(path).is_file()
+}
+
+pub(crate) fn accepts_frozen_cursor_script(path: &Path, cwd: Option<&Path>) -> bool {
+    let legacy = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case(SCRIPT_NAME));
+    legacy
+        && live_legacy_script(path, |path| match cwd {
+            Some(cwd) if !path.is_absolute() => cwd.join(path),
+            _ => path.to_path_buf(),
+        })
 }
 
 /// `prune_empty_project_cursor_dir`: drop the emptied legacy project dirs.

@@ -13,6 +13,12 @@ use super::{
 };
 use crate::guard_store_cmd_vectors_tests::{build_database, dump, temp_home};
 
+#[path = "hook_evidence_writer_op_tests_contained.rs"]
+mod contained;
+#[path = "hook_evidence_writer_op_tests_edge.rs"]
+mod edge;
+pub(crate) use edge::valid_receipt;
+
 const VECTORS: &str = include_str!("../testdata/guard_store/command_activity_vectors.json");
 
 /// A Guard home holding the recorded schema and the named scenario's seed.
@@ -110,52 +116,6 @@ fn a_pre_event_without_a_guard_action_is_not_queued() {
     assert_eq!(answer["payload"]["queued"], json!(false));
     call(&home, json!({"action": "stop", "timeout_seconds": 10.0}));
     assert_eq!(activity_rows(&home).as_array().unwrap().len(), 0);
-}
-
-#[test]
-fn a_daemon_post_tool_failure_is_persisted_with_the_failed_phase() {
-    let home = store_home("writer-op-post-tool", "record_basic");
-    let queued = call(
-        &home,
-        json!({
-            "action": "submit_post_tool_activity",
-            "harness": "claude-code",
-            "event": "PostToolUseFailure",
-            "payload": {"tool_name": "Bash", "tool_input": {"command": "pwd"}},
-        }),
-    );
-    assert_eq!(queued["payload"]["queued"], json!(true));
-    assert_eq!(
-        call(&home, json!({"action": "stop", "timeout_seconds": 10.0}))["payload"]["drained"],
-        json!(true)
-    );
-    let rows = activity_rows(&home);
-    assert_eq!(rows.as_array().unwrap().len(), 1);
-    assert_eq!(rows[0]["hook_phase"], json!("post_failure"));
-    assert_eq!(rows[0]["execution_status"], json!("unpaired_post"));
-    assert_eq!(rows[0]["policy_action"], Value::Null);
-}
-
-#[test]
-fn a_receipt_the_validator_refuses_is_not_queued() {
-    let home = store_home("writer-op-receipt", "record_basic");
-    let answer = call(
-        &home,
-        json!({
-            "action": "submit_native_decision_receipt",
-            "receipt": {"not": "a receipt"},
-        }),
-    );
-    assert_eq!(answer["payload"]["queued"], json!(false));
-    let stats = call(&home, json!({"action": "stats"}))["payload"].clone();
-    assert_eq!(
-        stats["receipt_dropped"],
-        json!(1),
-        "a refused receipt is a dropped receipt"
-    );
-    assert_eq!(stats["dropped"], json!(1));
-    assert_eq!(stats["degraded"], json!(true));
-    call(&home, json!({"action": "stop", "timeout_seconds": 10.0}));
 }
 
 #[test]
@@ -371,6 +331,38 @@ fn a_start_builds_the_writer_before_any_submission() {
     assert_eq!(stopped["payload"]["drained"], json!(true));
 }
 
+#[test]
+fn the_drain_acknowledges_only_the_named_failure_without_waiting_or_starting_a_writer() {
+    use super::{
+        acknowledge_drained_fatal, canonical_home, drained_fatal, while_slot_busy, with_running,
+    };
+
+    let home = store_home("writer-op-drain-ack", "record_basic");
+    assert!(acknowledge_drained_fatal(&home, "old"));
+    assert!(drained_fatal(&home).is_none());
+    assert_eq!(
+        call(&home, json!({"action": "start"}))["payload"]["running"],
+        true
+    );
+    with_running(&canonical_home(&home), |resident| {
+        resident.fatal.record("native_guard_store_sqlite_corrupt");
+    })
+    .unwrap();
+    let fatal = drained_fatal(&home).unwrap();
+    let id = fatal["id"].as_str().unwrap();
+
+    assert!(acknowledge_drained_fatal(&home, "old"));
+    assert_eq!(drained_fatal(&home).as_ref(), Some(&fatal));
+    while_slot_busy(&home, || assert!(!acknowledge_drained_fatal(&home, id)));
+    assert_eq!(drained_fatal(&home).as_ref(), Some(&fatal));
+    assert!(acknowledge_drained_fatal(&home, id));
+    assert_eq!(drained_fatal(&home), Some(Value::Null));
+    assert_eq!(
+        call(&home, json!({"action": "stop", "timeout_seconds": 10.0}))["payload"]["drained"],
+        true
+    );
+}
+
 /// A home no writer was ever built for is idle, not faulty. A reader that
 /// treats a stopped writer as something to repair needs the two apart.
 #[test]
@@ -466,8 +458,9 @@ fn a_drain_with_nothing_to_record_still_reports_the_store_failure() {
         json!(false)
     );
 
-    let started = call(&home, json!({"action": "start"}));
-    assert_eq!(started["payload"]["running"], json!(true));
+    super::registry::install_unwatched_test_writer(&home, "guard");
+    let stats = call(&home, json!({"action": "stats"}));
+    assert_eq!(stats["payload"]["running"], json!(true));
     assert!(page(Some("guard")).get("store_fatal").is_none());
     {
         let slot = super::slot(&std::fs::canonicalize(&home).unwrap());

@@ -47,8 +47,8 @@
   {
    "event": "beforeShellExecution",
    "response": "{\"policy_action\":\"review\",\"reason\":\" \\udc00 \"}",
-   "stdout": "{\"permission\": \"ask\", \"user_message\": \"\\udc00\", \"agent_message\": \"\\udc00\"}\n",
-   "exit_code": 0
+   "stdout": "{\"permission\": \"deny\", \"user_message\": \"\\udc00\", \"agent_message\": \"\\udc00\"}\n",
+   "exit_code": 2
   },
   {
    "event": "beforeShellExecution",

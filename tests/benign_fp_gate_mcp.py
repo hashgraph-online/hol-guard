@@ -23,18 +23,17 @@ import tempfile
 import threading
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from ci.gauntlet.approval_rows import CONNECTOR_GROUP_ID, await_rows
 from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE
 from codex_plugin_scanner.guard.cli.commands_mcp_relay_launch import RELAY_COMMAND, relay_argv
 from codex_plugin_scanner.guard.local_cli_trust import utc_now
-from codex_plugin_scanner.guard.mcp_tool_calls import RUNTIME_TOOL_CALL_CONNECTOR_SETUP_REQUIRED
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher import provision_native_verifier_key_for_store
-from codex_plugin_scanner.guard.resident_evidence_client import ResidentEvidenceClient
 from codex_plugin_scanner.guard.runtime.local_cli_commands import LocalCliCommand
 from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity
 from codex_plugin_scanner.guard.runtime.local_mcp_stdio import McpCatalogResult
@@ -44,18 +43,22 @@ from tests.benign_fp_gate_browser import (
     BROWSER_SERVERS,
     PENDING_SAME_CALL,
     browser_server_command,
+    lead_case,
     row_counts,
     seed_call,
+    site_grant_cleared,
     start_page,
     unwired_state,
     validate_browser_fields,
     write_browser_servers,
 )
+from tests.benign_fp_gate_provider import lead_failures, provider_leads, provider_seeded, without_lead_rows
 
 if TYPE_CHECKING:
     from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
-    from tests.benign_fp_gate_fixture import BenignFixture
 
+RUNTIME_TOOL_CALL_CONNECTOR_SETUP_REQUIRED = "runtime_tool_call_connector_setup_required"
+SAVED_SECRET_NOT_READY = "browser_secret_not_ready"
 SERVERS = ("echo-mcp", "echo-ready")
 READY_SERVER = "echo-ready"
 READY_TOOL = "lookup"
@@ -97,6 +100,19 @@ for line in sys.stdin:
         result = {{}}
     print(json.dumps({{"jsonrpc": "2.0", "id": message.get("id"), "result": result}}), flush=True)
 """
+
+
+class McpFixture(Protocol):
+    """The three paths a real MCP replay needs, without the command gate's symlinks."""
+
+    @property
+    def home(self) -> Path: ...
+
+    @property
+    def worktree(self) -> Path: ...
+
+    @property
+    def guard_home(self) -> Path: ...
 
 
 @dataclass(frozen=True)
@@ -156,7 +172,7 @@ def write_server(home: Path) -> None:
     write_browser_servers(home)
 
 
-def _identity(case: McpCase, fixture: BenignFixture) -> McpServerIdentity:
+def _identity(case: McpCase, fixture: McpFixture) -> McpServerIdentity:
     command, *args = server_command(fixture.home, case.server)
     return build_mcp_server_identity(
         config_path=_config_path(fixture),
@@ -167,11 +183,11 @@ def _identity(case: McpCase, fixture: BenignFixture) -> McpServerIdentity:
     )
 
 
-def _config_path(fixture: BenignFixture) -> str:
+def _config_path(fixture: McpFixture) -> str:
     return str(fixture.home / ".codex" / "config.toml")
 
 
-def _relay_command(case: McpCase, fixture: BenignFixture) -> list[str]:
+def _relay_command(case: McpCase, fixture: McpFixture) -> list[str]:
     """The relay command an installer writes for ``case.server`` in the Codex config."""
     command, *args = server_command(fixture.home, case.server)
     options = argparse.Namespace(
@@ -195,31 +211,43 @@ def _relay_command(case: McpCase, fixture: BenignFixture) -> list[str]:
     return [binary, RELAY_COMMAND, sys.executable, *argv]
 
 
-def allow_ready_server(store: GuardStore, identity: McpServerIdentity) -> None:
-    """Record the local admin's allow for one tool of ``echo-ready`` through the store's grant API."""
-    cli = UnlistedCliIdentity(
-        cli_id=f"local-cli.mcp-{identity.identity_hash[:8]}",
-        name=READY_SERVER,
-        kind="executable",
-        identity_hash=identity.identity_hash,
-        example_label=READY_SERVER,
-    )
+def allow_ready_server(
+    store: GuardStore,
+    identity: McpServerIdentity,
+    *,
+    connection: UnlistedCliIdentity | None = None,
+) -> None:
+    """Record the local admin's exact allow and review with the store's grant API."""
     seen_at = utc_now()
-    store.record_local_cli_observation(
-        cli,
-        seen_at=seen_at,
-        surface="mcp",
-        server_identity_hash=identity.identity_hash,
-        server_command=identity.command,
-        server_args_hash=identity.args_hash,
-        help_status="ok",
-    )
+    if connection is None:
+        # The standalone fixture has no installed configured observation.
+        cli = UnlistedCliIdentity(
+            cli_id=f"local-cli.mcp-{identity.identity_hash[:8]}",
+            name=READY_SERVER,
+            kind="executable",
+            identity_hash=identity.identity_hash,
+            example_label=READY_SERVER,
+        )
+        store.record_local_cli_observation(
+            cli,
+            seen_at=seen_at,
+            surface="mcp",
+            server_identity_hash=identity.identity_hash,
+            server_command=identity.command,
+            server_args_hash=identity.args_hash,
+            help_status="ok",
+        )
+    else:
+        # A managed install already discovered this connection. Do not write
+        # the old unscoped server hash or replace the installed observation.
+        cli = connection
+        _assert_ready_connection_observation(store, identity, cli)
     definitions = tuple(_TOOLS)
     store.replace_local_cli_commands(
         cli.cli_id,
         tuple(LocalCliCommand(tool["name"], tool["name"], tool["name"], tool["description"]) for tool in definitions),
         mcp_catalog=McpCatalogResult(tools=definitions, complete=True),
-        identity_hash=identity.identity_hash,
+        identity_hash=cli.identity_hash,
         seen_at=seen_at,
     )
     store.upsert_local_cli_grant(
@@ -231,8 +259,37 @@ def allow_ready_server(store: GuardStore, identity: McpServerIdentity) -> None:
     )
 
 
+def _assert_ready_connection_observation(
+    store: GuardStore, server: McpServerIdentity, connection: UnlistedCliIdentity
+) -> None:
+    observed = store.find_local_mcp_observation(
+        server_identity_hash=connection.identity_hash,
+        command=server.command,
+        args_hash=server.args_hash,
+    )
+    assert observed is not None and connection.identity_hash != server.identity_hash
+    assert observed["cli_id"] == connection.cli_id
+    assert observed["identity_hash"] == connection.identity_hash
+    assert observed["server_identity_hash"] == server.identity_hash
+    assert observed["server_command"] == server.command
+    assert observed["server_args_hash"] == server.args_hash
+
+
+def assert_ready_connection_grant(
+    store: GuardStore, server: McpServerIdentity, connection: UnlistedCliIdentity
+) -> None:
+    """Validate the scoped existing grant without adding or changing it."""
+    _assert_ready_connection_observation(store, server, connection)
+    grant = store.read_local_cli_grant(connection.cli_id)
+    assert grant is not None
+    assert grant["identity_hash"] == connection.identity_hash and grant["state"] == "allowed"
+    states = store.read_local_cli_command_states(connection.cli_id)
+    assert states.get(READY_TOOL) == "allow" and states.get("summarize") == "review"
+
+
 def _messages(case: McpCase) -> list[dict[str, Any]]:
-    call = {"name": case.tool, "arguments": case.arguments}
+    """The session's messages; the case's call is the last, after the call a row leads with."""
+    calls = [*provider_leads(case), *(lead for lead in (lead_case(case),) if lead is not None), case]
     return [
         {
             "jsonrpc": "2.0",
@@ -246,12 +303,20 @@ def _messages(case: McpCase) -> list[dict[str, Any]]:
         },
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
-        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": call},
+        *(
+            {
+                "jsonrpc": "2.0",
+                "id": 3 + index,
+                "method": "tools/call",
+                "params": {"name": c.tool, "arguments": c.arguments},
+            }
+            for index, c in enumerate(calls)
+        ),
     ]
 
 
 def _session(
-    command: list[str], fixture: BenignFixture, messages: list[dict[str, Any]]
+    command: list[str], fixture: McpFixture, messages: list[dict[str, Any]]
 ) -> tuple[dict[int, Any], list[str]]:
     """Run one relay session: its responses by id and the defer codes it named on stderr.
 
@@ -264,7 +329,14 @@ def _session(
     wanted = {int(message["id"]) for message in messages if "id" in message}
     responses: dict[int, Any] = {}
     expired = threading.Event()
+    # The installed Windows command spawns a Python child relay, unlike
+    # the Unix execv path. Start the entire host in the existing Gauntlet
+    # kill-on-close Job Object before any descendants can be spawned.
+    from ci.gauntlet.windows_job import CREATE_SUSPENDED, KillOnCloseJob
+
+    job_context = KillOnCloseJob() if os.name == "nt" else nullcontext()
     with (
+        job_context as job,
         tempfile.TemporaryFile(mode="w+", encoding="utf-8") as stderr,
         subprocess.Popen(
             command,
@@ -273,13 +345,32 @@ def _session(
             stdout=subprocess.PIPE,
             stderr=stderr,
             text=True,
+            creationflags=CREATE_SUSPENDED if job is not None else 0,
         ) as session,
     ):
+        stop_lock = threading.Lock()
+
+        def stop() -> None:
+            with stop_lock:
+                if job is not None:
+                    job.terminate()
+                    # Close is also a kill-on-close fallback if termination
+                    # itself failed. The context exit is idempotent.
+                    job.__exit__()
+                with suppress(OSError):
+                    session.kill()
+
+        if job is not None:
+            try:
+                job.assign_and_resume(session)  # pyright: ignore[reportArgumentType]
+            except BaseException:
+                stop()
+                raise
         assert session.stdin is not None and session.stdout is not None
 
         def expire() -> None:
             expired.set()
-            session.kill()
+            stop()
 
         watchdog = threading.Timer(_SESSION_SECONDS, expire)
         watchdog.start()
@@ -295,15 +386,20 @@ def _session(
                         responses[answer["id"]] = answer
                     if message["id"] in responses:
                         break
-                if message["id"] not in responses:
+                if message["id"] not in responses or _warming(responses[message["id"]]):
+                    # A call the warming resident refused ends the session: a row's call sent after
+                    # its refused lead would be decided, and could file a review, on no page.
                     break
             session.stdin.close()
             exit_status = session.wait(timeout=_SESSION_SECONDS)
         except BaseException:
-            session.kill()
+            stop()
+            if expired.is_set():
+                raise TimeoutError(f"the MCP relay session did not finish within {_SESSION_SECONDS:.0f}s") from None
             raise
         finally:
             watchdog.cancel()
+            watchdog.join(timeout=1.0)
         stderr.seek(0)
         defers = [line.removeprefix(_DEFER_PREFIX).strip() for line in stderr if line.startswith(_DEFER_PREFIX)]
     if expired.is_set():
@@ -342,90 +438,48 @@ def review_posture(worker: HookWorker) -> Iterator[None]:
         _republish(worker)
 
 
-def _republish(worker: HookWorker) -> None:
+def _republish(worker: HookWorker, key: str = "policy_digest") -> None:
     publisher = worker.policy_snapshot_publisher
-    before = (publisher.current_snapshot_binding() or {}).get("policy_digest")
+    before = (publisher.current_snapshot_binding() or {}).get(key)
     publisher.request_publish()
     deadline = time.monotonic() + _DRAIN_SECONDS
     while time.monotonic() < deadline:
         binding = publisher.current_snapshot_binding() or {}
-        if binding.get("policy_digest") not in (None, before):
+        if binding.get(key) not in (None, before):
             return
         time.sleep(0.05)
 
 
-@contextmanager
-def evidence_drained(worker: HookWorker) -> Iterator[None]:
-    """Bind the gate's lane with its evidence drain, as a daemon host binds it.
-
-    The relay decides only on a lane whose evidence a drain records. The gate's
-    worker has no activity writer, so the lane it publishes names no drain and
-    the relay defers every call; a daemon host always runs one. Run the cases
-    with the resident's writer and its drain, then put the worker back.
-    """
-    publisher = worker.policy_snapshot_publisher
-    started = worker.activity_writer is None
-    if started:
-        # A daemon host records where its approval center listens; the relay
-        # links a setup block's inbox row there and defers without it.
-        now = utc_now()
-        worker.store.upsert_runtime_state(
-            session_id=_GATE_DAEMON_SESSION,
-            daemon_host="127.0.0.1",
-            daemon_port=4781,
-            started_at=now,
-            last_heartbeat_at=now,
-        )
-        worker.activity_writer = ResidentEvidenceClient(store=worker.store)
-        worker._start_direct_evidence_drain()  # pyright: ignore[reportPrivateUsage]
-        publisher.request_publish()
-    deadline = time.monotonic() + _DRAIN_SECONDS
-    while not getattr(publisher, "_direct_lane_evidence_bound", False) and time.monotonic() < deadline:
-        time.sleep(0.05)
-    try:
-        yield
-    finally:
-        if started:
-            worker._stop_direct_evidence_drain()  # pyright: ignore[reportPrivateUsage]
-            worker.activity_writer = None
-            worker.store.clear_runtime_state(session_id=_GATE_DAEMON_SESSION)
-            publisher.request_publish()
-
-
-def drain_report(worker: HookWorker) -> dict[str, object]:
-    """What the evidence drain did, named in a failing case's message."""
-    publisher = worker.policy_snapshot_publisher
-    drain = getattr(worker, "_direct_evidence_drain", None)
-    transport = getattr(publisher, "direct_evidence_transport", None)
-    return {
-        "drain": None
-        if drain is None
-        else {name: getattr(drain, name, None) for name in ("pages", "records", "failures", "last_failure")},
-        "transport": callable(transport) and transport() is not None,
-        "bound": getattr(publisher, "_direct_lane_evidence_bound", None),
-        # Which receipts the drain wrote, so a missing review row names its step.
-        "receipts": [
-            {key: receipt.get(key) for key in ("artifact_name", "policy_decision", "approval_source", "harness")}
-            for receipt in worker.store.list_receipts(limit=5)
-        ],
-    }
-
-
 def replay(
-    case: McpCase, fixture: BenignFixture, store: GuardStore
+    case: McpCase,
+    fixture: McpFixture,
+    worker: HookWorker,
+    *,
+    existing_ready_connection: UnlistedCliIdentity | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
     """Run one call through the relay: its answer, the approval rows it queued and the server's identity hash."""
+    store = worker.store
     unwired = unwired_state(case.state)
     if unwired is not None:
         return {"unwired_state": unwired}, [], ""
     provision_native_verifier_key_for_store(store)
     identity = _identity(case, fixture)
     if case.server == READY_SERVER:
-        allow_ready_server(store, identity)
+        if existing_ready_connection is None:
+            allow_ready_server(store, identity)
+        else:
+            assert_ready_connection_grant(store, identity, existing_ready_connection)
     command = _relay_command(case, fixture)
     before = row_counts(store)
-    with start_page(fixture.home, case.page):
-        seed, before = seed_call(case, store, before, lambda seeded: _decide(command, fixture, seeded))
+    regenerate = partial(_republish, worker, "generation")
+    with start_page(fixture.home, case.page), site_grant_cleared(case, store, regenerate), provider_seeded(case, store):
+        seed, before = seed_call(
+            case,
+            store,
+            before,
+            lambda seeded: _decide(command, fixture, seeded),
+            regenerate,
+        )
         if seed is not None:
             return seed, [], identity.identity_hash
         response = _decide(command, fixture, case)
@@ -436,27 +490,37 @@ def replay(
         retried=case.state == PENDING_SAME_CALL,
         changed_from=before,
     )
-    return response, rows, identity.identity_hash
+    return response, without_lead_rows(case, store, before, rows), identity.identity_hash
 
 
-def _decide(command: list[str], fixture: BenignFixture, case: McpCase) -> dict[str, Any]:
+def _decide(command: list[str], fixture: McpFixture, case: McpCase) -> dict[str, Any]:
     """One decided answer to the case's call.
 
     The first session reports the server's catalog; a call refused while the resident still records
-    it is sent again in a later session.
+    it is sent again in a later session. That holds for a row's lead call too: a lead navigation
+    refused while the resident warms never reaches the driver, so the session ends there and the
+    row's own call is sent only in a session whose lead was decided.
     """
     deadline = time.monotonic() + _WARM_SECONDS
     while True:
-        responses, defers = _session(command, fixture, _messages(case))
-        if 3 not in responses:
+        messages = _messages(case)
+        responses, defers = _session(command, fixture, messages)
+        calls = [int(message["id"]) for message in messages if message.get("method") == "tools/call"]
+        answered = [responses[call] for call in calls if call in responses]
+        warming = any(_warming(answer) for answer in answered)
+        if not warming and calls[-1] not in responses:
             raise RuntimeError("the MCP relay did not answer tools/call")
-        response = responses[3]
-        if not _warming(response) or time.monotonic() > deadline:
+        response = answered[-1] if answered else {}
+        if not warming or time.monotonic() > deadline:
             break
         time.sleep(0.25)
-    if _warming(response):
+    if warming:
         # Name why the relay never decided, so a failing case says more than the refusal.
         return {**response, "relay_defer": defers}
+    lead_errors = lead_failures(case, [responses.get(call, {}) for call in calls[:-1]])
+    if lead_errors:
+        # A refused lead call leaves the row's call on a page it never opened; name it.
+        return {**response, "lead_error": lead_errors}
     return response
 
 
@@ -468,6 +532,8 @@ def mcp_failure(case: McpCase, response: dict[str, Any], rows: list[dict[str, An
         return str(response["unwired_state"])
     if "relay_defer" in response:
         return f"the relay never decided the call: {response['relay_defer']}"
+    if "lead_error" in response:
+        return f"the row's lead call was refused: {response['lead_error']}"
     if case.expect == "allow":
         if "result" not in response or rows:
             return f"an allowed server was held: {response}"
@@ -480,6 +546,12 @@ def mcp_failure(case: McpCase, response: dict[str, Any], rows: list[dict[str, An
     is_setup = data.get("guardReasonCode") == RUNTIME_TOOL_CALL_CONNECTOR_SETUP_REQUIRED
     groups = [CONNECTOR_GROUP_ID.fullmatch(str(row["queue_group_id"])) for row in rows]
     if case.expect == "block":
+        if case.state == "site-blocked":  # a saved site block forwards nothing, offers no approval
+            held = data.get("approvalRequests") or any(row.get("allow_scopes") for row in rows)
+            forwarded = data.get("transportOutcome") not in (None, "not-forwarded")
+            if held or forwarded or data.get("guardPolicyAction") != "block":
+                return f"expected the saved site block to stop the call, got {error} {rows}"
+            return None
         # A baseline row for a call main answers with a policy block: never forwarded, not held as
         # setup, and the agent is told not to retry while one per-call review row is still queued.
         if is_setup or any(groups):
@@ -488,6 +560,16 @@ def mcp_failure(case: McpCase, response: dict[str, Any], rows: list[dict[str, An
             return f"expected a Guard policy block, got {error}"
         if len(rows) != 1 or not rows[0].get("allow_scopes"):
             return f"expected the block to queue one per-call review row, got {rows}"
+        return None
+    if case.expect == "refuse":
+        # A call no approval could carry out: refused, never forwarded, and no review row is queued.
+        forwarded = data.get("transportOutcome") not in (None, "not-forwarded")
+        if forwarded or data.get("guardPolicyAction") != "block":
+            return f"expected Guard to refuse the call, got {error}"
+        if data.get("guardReasonCode") != SAVED_SECRET_NOT_READY:
+            return f"expected the refusal of a saved secret outside a browser Guard started, got {error}"
+        if is_setup or data.get("approvalRequests") or rows:
+            return f"a refused call must offer no approval, got {error} {rows}"
         return None
     if case.expect != "setup":
         if is_setup or any(groups):

@@ -42,7 +42,6 @@ use crate::mcp_relay_authority::{
 };
 use crate::mcp_relay_catalog::{CatalogSnapshot, RelayCatalog};
 use crate::mcp_relay_decide::inline::Reply as InlineReply;
-use crate::mcp_relay_lane::RETRY_BUDGET;
 use crate::mcp_relay_launch::Launch;
 use crate::mcp_relay_package_eval::{evaluate_package_request, PackageEvalFacts};
 use crate::mcp_relay_pending::COMMIT_RESULT_SCHEMA;
@@ -83,6 +82,9 @@ pub(crate) struct RelayFacts {
     /// `None` when the random draw failed: the relay then sends no session
     /// rather than refusing every call.
     noise_session: Option<String>,
+    /// How many times the user had stopped every browser session when this relay started
+    /// (BPN-T070), sent on browser calls. `None` while the store cannot be read.
+    browser_stops: Option<i64>,
 }
 
 /// The process facts the proxy reads from its own environment.
@@ -421,7 +423,7 @@ fn send(resident: &Resident, payload: &[u8], deadline: Instant) -> Result<Vec<u8
 #[path = "mcp_relay_resident_authority.rs"]
 mod authority;
 #[path = "mcp_relay_resident_defer.rs"]
-mod defer;
+pub(crate) mod defer;
 #[path = "mcp_relay_resident_lane.rs"]
 mod lane;
 #[path = "mcp_relay_python_wire.rs"]
@@ -429,7 +431,7 @@ mod python_wire;
 #[path = "mcp_relay_resident_report.rs"]
 mod report;
 #[path = "mcp_relay_resident_request.rs"]
-mod request;
+pub(crate) mod request;
 use authority::committed;
 #[cfg(test)]
 use authority::{prepare, reply, Reply};

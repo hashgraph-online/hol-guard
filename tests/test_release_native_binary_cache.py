@@ -222,5 +222,6 @@ def test_publish_generates_once_for_prepared_binaries_and_before_fallback_compil
         assert commands == [verifier]
     else:
         assert commands[0] == ["python", "scripts/build_native_command_program.py", "--compiler", "source-compiler"]
-        assert commands[1][:2] == ["cargo", "build"]
-        assert commands[2:] == [verifier]
+        assert commands[1][:2] == ["python", "scripts/verify_agent_network_release.py"]
+        assert commands[2][:2] == ["cargo", "build"]
+        assert commands[3:] == [verifier]

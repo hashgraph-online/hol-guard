@@ -63,10 +63,17 @@ fn open(home: &Path) -> Step<Option<Reader>> {
 }
 
 /// `_managed_install_row`: the row with its manifest decoded.
-fn install(row: &Row) -> Step<Value> {
-    let manifest = serde_json::from_str::<Value>(text(row, "manifest_json"))
+pub(super) struct InstallRow {
+    pub(super) data: Value,
+    // Launch scans visit the original manifest order before reaching a bound.
+    pub(super) manifest_json: String,
+}
+
+fn install(row: &Row) -> Step<InstallRow> {
+    let manifest_json = text(row, "manifest_json").to_owned();
+    let manifest = serde_json::from_str::<Value>(&manifest_json)
         .map_err(|error| Failure::Runtime(format!("Guard managed install manifest: {error}")))?;
-    Ok(json!({
+    let data = json!({
         "harness": text(row, "harness"),
         "active": int(row, "active") != 0,
         "workspace": if is_null(row, "workspace") {
@@ -76,7 +83,11 @@ fn install(row: &Row) -> Step<Value> {
         },
         "manifest": manifest,
         "updated_at": text(row, "updated_at"),
-    }))
+    });
+    Ok(InstallRow {
+        data,
+        manifest_json,
+    })
 }
 
 const COLUMNS: &str = "select harness, active, workspace, manifest_json, updated_at \
@@ -84,6 +95,10 @@ const COLUMNS: &str = "select harness, active, workspace, manifest_json, updated
 
 /// `get_managed_install`: the harness's row, or `None`.
 pub(super) fn managed_install(home: &Path, harness: &str) -> Step<Option<Value>> {
+    Ok(managed_install_row(home, harness)?.map(|row| row.data))
+}
+
+pub(super) fn managed_install_row(home: &Path, harness: &str) -> Step<Option<InstallRow>> {
     let Some(connection) = open(home)? else {
         return Ok(None);
     };
@@ -103,6 +118,13 @@ pub(super) fn managed_install(home: &Path, harness: &str) -> Step<Option<Value>>
 
 /// `list_managed_installs`: every row, by harness.
 pub(super) fn managed_installs(home: &Path) -> Step<Vec<Value>> {
+    Ok(managed_install_rows(home)?
+        .into_iter()
+        .map(|row| row.data)
+        .collect())
+}
+
+pub(super) fn managed_install_rows(home: &Path) -> Step<Vec<InstallRow>> {
     let Some(connection) = open(home)? else {
         return Ok(Vec::new());
     };

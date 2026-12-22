@@ -12,18 +12,27 @@ from typing import Any
 
 from .case_retry import WORKER_DEATH_FIELDS, worker_death_assessment
 from .case_retry import retryable as retry_eligible
-from .catalog import Scenario, load_catalog, load_catalog_data, retain_trusted_cases
+from .catalog import (
+    OMP_UNDRIVEN_ORACLES,
+    Scenario,
+    load_catalog,
+    load_catalog_data,
+    retain_trusted_cases,
+    supported_scenarios,
+)
 from .contained_core import contained_wrapper_argv as _contained_wrapper_argv
 from .evidence import assess_case, reconcile
 from .fixtures import digest_file
 from .input_evidence import input_digest
 from .interruptions import (
     KNOWN_GAPS,
+    PROMPT_NOTICE,
     known_gap_report,
     load_known_gaps,
     observation_interruptions,
     stale_gaps,
     summarize_interruptions,
+    trusted_exemptions,
 )
 from .latency import summarize_hook_latency
 from .release_budgets import release_budgets
@@ -80,7 +89,7 @@ def _contained_interruptions(observations: list[Any]) -> list[dict[str, Any]]:
         found.extend(
             interruption
             for interruption in observation_interruptions(item, "omp")
-            if not (by_design and interruption.get("kind") == "decision")
+            if not (by_design and interruption.get("kind") == "decision") and interruption.get("kind") != PROMPT_NOTICE
         )
     return found
 
@@ -380,8 +389,34 @@ def verify_report(
     require_qualified: bool = True,
     source_root: Path | None = None,
     source_manifest: Path | None = None,
+    trusted: tuple[Scenario, ...] | None = None,
 ) -> dict[str, Any]:
-    """Recompute coverage, hashes and outcomes for the exact candidate source."""
+    """Recompute coverage, hashes and outcomes for the exact candidate source.
+
+    ``trusted`` is the verifier's catalog captured before the run; without it the
+    catalog on disk now is used. Interruption exemptions follow the same catalog
+    for this call only.
+    """
+    with trusted_exemptions(trusted):
+        return _verify_report(
+            directory,
+            expected_sha=expected_sha,
+            require_qualified=require_qualified,
+            source_root=source_root,
+            source_manifest=source_manifest,
+            trusted=trusted,
+        )
+
+
+def _verify_report(
+    directory: Path,
+    *,
+    expected_sha: str,
+    require_qualified: bool,
+    source_root: Path | None,
+    source_manifest: Path | None,
+    trusted: tuple[Scenario, ...] | None,
+) -> dict[str, Any]:
     if re.fullmatch(r"[0-9a-f]{40}", expected_sha) is None:
         raise ValueError("expected candidate SHA must be a full commit")
     directory = directory.resolve()
@@ -416,7 +451,10 @@ def verify_report(
         catalog_path = repo / "ci/gauntlet/scenarios.json"
         catalog_hash = digest_file(catalog_path)
         expected = load_catalog(catalog_path)
-    retain_trusted_cases(expected, load_catalog())
+    retain_trusted_cases(expected, trusted if trusted is not None else load_catalog())
+    expected = supported_scenarios(expected, report.get("platform"))
+    # The runner selects none of these, so their evidence is not expected.
+    expected = [scenario for scenario in expected if scenario.oracle not in OMP_UNDRIVEN_ORACLES]
     if report.get("catalog_sha256") != catalog_hash:
         raise ValueError("scenario catalog changed after evidence was produced")
     ids = [scenario.id for scenario in expected]
@@ -463,6 +501,8 @@ def verify_report(
         case = _read_json(path, 8_000_000)
         if case.get("id") != scenario.id or case.get("expectation") != scenario.expectation:
             raise ValueError("scenario identity mismatch")
+        if report.get("platform") == "windows" and case.get("platform") != "windows":
+            raise ValueError("Windows coverage requires Windows case evidence")
         if digest_file(path) != row.get("evidence_sha256"):
             raise ValueError("scenario evidence bytes changed")
         observations.extend(case["guard_observations"])

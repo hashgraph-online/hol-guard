@@ -59,6 +59,43 @@ fn a_watch_continues_only_when_every_package_runs_no_code() {
 }
 
 #[test]
+fn a_watch_continues_when_each_package_runs_no_code_or_is_widely_used() {
+    let popular = || {
+        let mut package = package(None);
+        package.insert(POPULAR_REGISTRY_PACKAGE_FIELD.to_owned(), Value::Bool(true));
+        package
+    };
+    for packages in [
+        vec![popular()],
+        vec![popular(), package(Some(Value::Bool(true)))],
+    ] {
+        assert_eq!(
+            settle("monitor", vec![], packages.clone()),
+            json!({"action": "allow", "reason": null}),
+            "{packages:?}"
+        );
+    }
+    let mut stringly = package(None);
+    stringly.insert(POPULAR_REGISTRY_PACKAGE_FIELD.to_owned(), json!("true"));
+    for packages in [vec![popular(), package(None)], vec![stringly]] {
+        assert_eq!(
+            settle("monitor", vec![], packages.clone()),
+            json!({"action": "review", "reason": null}),
+            "{packages:?}"
+        );
+    }
+    // A popular package never relaxes a stronger verdict.
+    assert_eq!(
+        settle("ask", vec![], vec![popular()]),
+        json!({"action": "review", "reason": null})
+    );
+    assert_eq!(
+        settle("warn", vec![], vec![popular()]),
+        json!({"action": "review", "reason": null})
+    );
+}
+
+#[test]
 fn a_block_carries_its_first_message() {
     let reasons = vec![
         reason("no_message", ""),

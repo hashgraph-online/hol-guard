@@ -44,12 +44,17 @@ pub(crate) struct RecoveryHost {
 /// A host for the `daemon-manage.v1` request `raw` (any op; the launch
 /// fields are what `start` uses).
 pub(crate) fn recovery_host(raw: Map<String, Value>) -> Result<RecoveryHost, String> {
-    let request: Request =
+    let mut request: Request =
         serde_json::from_value(Value::Object(raw)).map_err(|_| super::invalid())?;
     if request.schema != super::SCHEMA || !request.guard_home.is_absolute() {
         return Err(super::invalid());
     }
     let caller = super::caller_of(&request);
+    if request.launcher_environment.is_some() {
+        request.launcher_env =
+            super::launcher_environment::resolve(&request, &caller)?.into_owned();
+        request.launcher_environment = None;
+    }
     let current = request
         .launch
         .get("state")
@@ -290,7 +295,7 @@ impl RecoveryHost {
         if load_authenticated_daemon_state(home).is_some() && records::clear_state(home).is_err() {
             return Served::Raise("os");
         }
-        let mut request = super::ensure_of(&self.request);
+        let mut request = super::ensure_of(&self.request, &self.request.launcher_env);
         request.start_lock_held = self.locks.contains_key("start");
         if let Err(failure) = ensure::ensure(&self.caller, &request, within(remaining)) {
             return Served::Raise(match failure {

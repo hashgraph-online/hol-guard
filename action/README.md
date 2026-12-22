@@ -119,7 +119,8 @@ Mode notes:
 - `scan` and `lint` respect `profile`, `config`, and `baseline`.
 - `verify` respects `online` and writes a human-readable report for `format: text`.
 - `submit` writes the plugin-quality artifact to `output` when provided, otherwise `plugin-quality.json`. `registry_payload_output` remains dedicated to the separate HOL registry payload.
-- `online`, `submission_enabled`, and `upload_sarif` are the only common paths that intentionally reach beyond the runner after the scanner package itself has been installed. With `online: false` (the default), env-configured external analyzer credentials are removed from the scan environment, so runner- or organization-level `MCP_SCANNER_API_KEY` / `MCP_SCANNER_LLM_API_KEY` secrets cannot send repository content to external analyzers.
+- During installation with `install_source: pypi`, `scan`, `lint`, and `submit` may download the matching native runtime from GitHub Releases if it is missing. The Action verifies the download against the pinned wheel's manifest and continues with the pure wheel if setup is unavailable. This request downloads software; it does not send repository content. It is independent of `online` and `report_to_hol`, and is skipped when `PIP_NO_INDEX` or `UV_OFFLINE` is enabled. The `local` install path and `verify` mode do not use this setup.
+- With `online: false` (the default), env-configured external analyzer credentials are removed from the scan environment, so runner- or organization-level `MCP_SCANNER_API_KEY` / `MCP_SCANNER_LLM_API_KEY` secrets cannot send repository content to external analyzers. Opt-in CI reporting, submission, and SARIF upload are separate from installation and use their own settings.
 - `pr_comment_status` currently defaults to `skipped` in this Marketplace wrapper path.
 - The action does not read a token on its own, so it posts no PR comment by default. To enable the comment, pass the workflow token through the step's `env` and grant `pull-requests: write`:
 
@@ -216,6 +217,17 @@ Use this only inside `hashgraph-online/hol-guard`, where the action can install 
 ```
 
 The registry payload mirrors the submission metadata used by HOL ecosystem automation, so the same scan can feed trust scoring, registry ingestion, badges, or awesome-list processing without reparsing the terminal output.
+
+Treat submission fields as public. Use a short display name and a single line
+of plain text for the description. The scanner skips structured values, local
+paths and recognizable credential patterns. Check the exported JSON before
+publishing, since free text can still contain private information.
+
+Use a public HTTPS repository link without credentials, query parameters,
+fragments or encoded paths. If the supplied link fails validation, the payload
+keeps the score and leaves `pluginUrl` empty. Set `submission_plugin_url` to
+the public link before opening an issue. The scanner never substitutes a
+different destination for a rejected link.
 
 ### Score 80+ and auto-file an awesome-list submission issue
 

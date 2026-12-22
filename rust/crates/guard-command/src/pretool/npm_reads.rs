@@ -46,11 +46,14 @@ pub(super) fn safe_npm_read(arguments: &[String], context: super::PathContext<'_
 pub(in crate::pretool) fn read_only_neighbors(
     model: &crate::CanonicalCommandV1,
     manager: &str,
+    context: super::PathContext<'_>,
 ) -> bool {
     model.segments.iter().all(|segment| {
         segment.executable.as_deref().is_some_and(|executable| {
             let basename = super::executable_basename(executable);
             basename == manager
+                || (basename == "git"
+                    && super::npm_git_neighbors::git_read_neighbor(segment, context))
                 || matches!(
                     basename,
                     "cd" | "pwd"

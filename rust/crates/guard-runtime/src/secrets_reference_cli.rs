@@ -12,7 +12,7 @@ use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
-use crate::{secret_command, secret_exec, secret_store_platform};
+use crate::{secret_command, secret_exec, secret_store_platform, vault_run};
 
 #[cfg(test)]
 #[path = "secrets_reference_cli_tests.rs"]
@@ -20,9 +20,9 @@ mod tests;
 
 pub(crate) const COMMAND: &str = "secrets";
 
-const USAGE: &str = "usage: hol-guard secrets {metadata,set,delete,import-env,exec} ...";
+const USAGE: &str = "usage: hol-guard secrets {metadata,set,delete,import-env,exec,run} ...";
 
-const HELP: &str = "usage: hol-guard secrets {metadata,set,delete,import-env,exec} ...
+const HELP: &str = "usage: hol-guard secrets {metadata,set,delete,import-env,exec,run} ...
 
 Manage guarded secret references.
 
@@ -33,6 +33,16 @@ commands:
   delete REFERENCE             Delete a native secret reference
   import-env --file PATH       Import local dotenv keys directly into the native store
       --scope SCOPE            Scope for every imported key (default: default)
+  run [OPTIONS] -- PROGRAM [ARGS ...]
+                               Run a command using sealed Vault references without exposing
+                               plaintext secrets to agents or undeclared egress hosts:
+      --env-file PATH          Value-free .env.guard reference map (defaults to ./.env.guard)
+      --scope SCOPE            Vault scope for --keys (default: default)
+      --keys K1,K2             Comma-separated Vault key names to bind from --scope
+      --ref VAR=REFERENCE      Bind VAR to a guard-secret://native/... reference (repeatable)
+      --allow-host HOST        Allowed egress host for broker mode (repeatable, never widens Vault policy)
+      --direct-env             Opt-in direct env injection for non-HTTP secrets (redacts stdout/stderr)
+      --timeout SECONDS        Maximum child runtime in seconds (default: 120)
   exec REFERENCE PROGRAM [ARGS ...]
                                Run one child with a bound secret sink. Options go before PROGRAM:
       --sink {environment,stdin}
@@ -68,6 +78,7 @@ enum Action {
     Set { value_stdin: bool },
     ImportEnv { file: String, scope: String },
     Exec(Box<Exec>),
+    Run(Box<vault_run::RunOptions>),
 }
 
 #[derive(Debug, PartialEq)]
@@ -117,7 +128,109 @@ pub(crate) fn run(argv: &[String]) -> i32 {
     }
 }
 
+fn parse_run_args(argv: &[String], mut json: bool) -> Result<Parsed, String> {
+    let mut env_file: Option<String> = None;
+    let mut scope: Option<String> = None;
+    let mut keys: Vec<String> = Vec::new();
+    let mut refs: Vec<(String, String)> = Vec::new();
+    let mut allow_hosts: Vec<String> = Vec::new();
+    let mut direct_env = false;
+    let mut timeout_secs = vault_run::default_timeout_secs();
+    let mut words = argv.iter();
+    let mut program: Option<String> = None;
+    let mut args: Vec<String> = Vec::new();
+
+    while let Some(word) = words.next() {
+        if word == "--" {
+            program = words.next().cloned();
+            args.extend(words.cloned());
+            break;
+        }
+        if word == "-h" || word == "--help" {
+            return Ok(Parsed::Help);
+        }
+        if !word.starts_with('-') {
+            program = Some(word.clone());
+            args.extend(words.cloned());
+            break;
+        }
+        let (name, inline) = match word.split_once('=') {
+            Some((n, v)) if n.starts_with("--") => (n, Some(v.to_owned())),
+            _ => (word.as_str(), None),
+        };
+        let mut take_val = |flag: &str| -> Result<String, String> {
+            match inline.clone() {
+                Some(v) => Ok(v),
+                None => words
+                    .next()
+                    .cloned()
+                    .ok_or_else(|| format!("argument {flag}: expected one argument")),
+            }
+        };
+        match name {
+            "--json" if inline.is_none() => json = true,
+            "--direct-env" if inline.is_none() => direct_env = true,
+            "--env-file" => env_file = Some(take_val("--env-file")?),
+            "--scope" => scope = Some(take_val("--scope")?),
+            "--keys" => {
+                for item in take_val("--keys")?.split(',') {
+                    let trimmed = item.trim();
+                    if !trimmed.is_empty() {
+                        keys.push(trimmed.to_owned());
+                    }
+                }
+            }
+            "--ref" => {
+                let raw = take_val("--ref")?;
+                let (var, target) = raw
+                    .split_once('=')
+                    .ok_or_else(|| "argument --ref: expected VAR=guard-secret://...".to_owned())?;
+                refs.push((var.trim().to_owned(), target.trim().to_owned()));
+            }
+            "--allow-host" => allow_hosts.push(take_val("--allow-host")?),
+            "--timeout" => {
+                let raw = take_val("--timeout")?;
+                timeout_secs = raw
+                    .parse::<u64>()
+                    .map_err(|_| "argument --timeout: expected positive integer".to_owned())?;
+            }
+            _ => return Err(format!("unrecognized arguments: {word}")),
+        }
+    }
+    let Some(program) = program else {
+        return Err("the following arguments are required: program".to_owned());
+    };
+    Ok(Parsed::Run(Command {
+        json,
+        reference: String::new(),
+        action: Action::Run(Box::new(vault_run::RunOptions {
+            env_file,
+            scope,
+            keys,
+            refs,
+            allow_hosts,
+            direct_env,
+            timeout_secs,
+            program,
+            args,
+        })),
+    }))
+}
+
 fn parse(argv: &[String]) -> Result<Parsed, String> {
+    if let Some(pos) = argv.iter().position(|w| !w.starts_with('-')) {
+        if argv[pos] == "run" {
+            let mut json = false;
+            for pre in &argv[..pos] {
+                match pre.as_str() {
+                    "--json" => json = true,
+                    "-h" | "--help" => return Ok(Parsed::Help),
+                    other => return Err(format!("unrecognized arguments: {other}")),
+                }
+            }
+            return parse_run_args(&argv[pos + 1..], json);
+        }
+    }
     let mut words = argv.iter();
     let mut json = false;
     let mut value_stdin = false;
@@ -291,6 +404,12 @@ fn execute(command: &Command, terminal: bool) -> Value {
             let _request = exec_request(reference, exec);
             secret_exec::unavailable()
         }
+        Action::Run(options) => {
+            let guard_home = crate::runtime_output::failure_guard_home(&[])
+                .or_else(|| crate::vault_path_browse::user_home_dir().map(|h| h.join(".hol-guard")))
+                .unwrap_or_else(|| std::path::PathBuf::from(".hol-guard"));
+            vault_run::run_with_reader(&guard_home, &vault_run::PlatformSecretReader, options)
+        }
     }
 }
 
@@ -368,8 +487,8 @@ fn import_env(path: &Path, scope: &str) -> Value {
             previous.map(|secret| secret.expose().to_owned()),
         ));
     }
-    let mut written: Vec<(String, Option<String>)> = Vec::with_capacity(prepared.len());
-    for (key, _reference, account, value, previous) in &prepared {
+    let mut written: Vec<(String, Option<String>, String)> = Vec::with_capacity(prepared.len());
+    for (key, reference, account, value, previous) in &prepared {
         if secret_store_platform::write(account, value).is_err() {
             let mut recovery_failed = Vec::new();
             let mut restore =
@@ -382,16 +501,16 @@ fn import_env(path: &Path, scope: &str) -> Value {
                         recovery_failed.push(label.to_owned());
                     }
                 };
-            restore(account, previous, key);
-            for (written_account, written_previous) in written.iter().rev() {
-                restore(written_account, written_previous, written_account);
+            restore(account, previous, &reference.to_string());
+            for (written_account, written_previous, written_reference) in written.iter().rev() {
+                restore(written_account, written_previous, written_reference);
             }
             if !recovery_failed.is_empty() {
                 return json!({"ok": false, "error": "env_import_partial", "failed_key": key, "recovery_failed": recovery_failed});
             }
             return json!({"ok": false, "error": "env_import_failed", "failed_key": key});
         }
-        written.push((account.clone(), previous.clone()));
+        written.push((account.clone(), previous.clone(), reference.to_string()));
     }
     let imported: Vec<Value> = prepared
         .iter()
@@ -489,30 +608,72 @@ fn exec_request(reference: &str, exec: &Exec) -> Value {
 
 fn respond(answer: Value, json: bool, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     let Value::Object(answer) = answer else {
-        return refuse("secret_store_invalid_response", json, out, err);
+        return refuse_with_detail(
+            "secret_store_invalid_response",
+            &Value::Null,
+            json,
+            out,
+            err,
+        );
     };
     if answer.get("ok") != Some(&Value::Bool(true)) {
         let code = match answer.get("error") {
             Some(Value::String(code)) if !code.is_empty() => code.clone(),
             _ => "secret_store_failed".to_owned(),
         };
-        return refuse(&code, json, out, err);
+        // A partial import names the failed key and what recovery could not restore.
+        let mut detail = serde_json::Map::new();
+        for field in ["failed_key", "recovery_failed"] {
+            if let Some(value) = answer.get(field) {
+                detail.insert(field.to_owned(), value.clone());
+            }
+        }
+        return refuse_with_detail(&code, &Value::Object(detail), json, out, err);
     }
+    let child_exit = if !json && answer.contains_key("status") {
+        Some(
+            answer
+                .get("status")
+                .and_then(Value::as_i64)
+                .map(|status| i32::try_from(status).unwrap_or(1))
+                .unwrap_or(1),
+        )
+    } else {
+        None
+    };
     if json {
         let _ = writeln!(out, "{}", Value::Object(answer));
     } else {
         let _ = out.write_all(render(&answer).as_bytes());
     }
-    0
+    child_exit.unwrap_or(0)
 }
 
-fn refuse(code: &str, json: bool, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+fn refuse_with_detail(
+    code: &str,
+    detail: &Value,
+    json: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
     let message = "The native secret operation was refused.";
     if json {
-        let error = json!({"code": code, "message": message});
+        let mut error = json!({"code": code, "message": message});
+        if let (Some(detail), Some(error)) = (detail.as_object(), error.as_object_mut()) {
+            error.extend(detail.clone());
+        }
         let _ = writeln!(out, "{}", json!({"ok": false, "error": error}));
     } else {
         let _ = writeln!(err, "{code}: {message}");
+        if let Some(detail) = detail.as_object() {
+            for (field, value) in detail {
+                let shown = match value {
+                    Value::String(text) => text.clone(),
+                    other => other.to_string(),
+                };
+                let _ = writeln!(err, "{field}: {shown}");
+            }
+        }
     }
     2
 }

@@ -8,7 +8,9 @@
 //!
 //! The escape reading stays sound only when that second path opens nothing.
 //! Its first entry, `app/items/[slug`, must be missing; a program that fails to
-//! open it reads nothing at all. Anything this scan cannot resolve to one
+//! open it reads nothing at all. A route group escaped as `app/\(group\)`
+//! splits the same way, into `app/(group` and `)`, so its first entry is
+//! checked the same way. Anything this scan cannot resolve to one
 //! entry (no working folder, an option value, a home or variable prefix, a
 //! quote) keeps the review.
 
@@ -28,7 +30,7 @@ pub(in crate::pretool) fn escapes_hold(
     native_spellings_absent(text, cwd) && (!holds_escaped_word(text) || peers_create_nothing())
 }
 
-/// Whether `text` holds a word with a Git Bash bracket escape.
+/// Whether `text` holds a word with a Git Bash bracket or route group escape.
 fn holds_escaped_word(text: &str) -> bool {
     !every_escaped_word(text, |_, _| false)
 }
@@ -64,8 +66,15 @@ fn every_escaped_word(text: &str, mut each: impl FnMut(&[char], &[char]) -> bool
         }
         match value {
             '\'' | '"' => quote = Some(value),
-            _ if value.is_whitespace() => word_start = index + 1,
-            '\\' if chars.get(index + 1) == Some(&'[')
+            // cmd and PowerShell end a word at a redirect or a command
+            // separator too, so `a\(b\)>c/\[d\]` holds two words to check.
+            _ if ends_word(value) => word_start = index + 1,
+            // A route group always follows a folder; `\(` alone is `find`'s
+            // grouping, which names no path.
+            '\\' if (chars.get(index + 1) == Some(&'[')
+                || (chars.get(index + 1) == Some(&'(')
+                    && index > word_start
+                    && chars[index - 1] == '/'))
                 && crate::command_tokens::windows_backslash_escapes(&chars, index) =>
             {
                 if !each(&chars[word_start..index], &chars[index + 1..]) {
@@ -73,8 +82,11 @@ fn every_escaped_word(text: &str, mut each: impl FnMut(&[char], &[char]) -> bool
                 }
                 // Only the first entry of the Windows reading can be opened:
                 // with it missing, nothing after it is reached.
+                // The character that ends the word starts the next one, so
+                // the loop reads it again rather than skipping past it.
                 index = word_end(&chars, index);
-                word_start = index + 1;
+                word_start = index;
+                continue;
             }
             '\\' if quoted_escape(&chars, index) => index += 1,
             _ => {}
@@ -82,6 +94,12 @@ fn every_escaped_word(text: &str, mut each: impl FnMut(&[char], &[char]) -> bool
         index += 1;
     }
     true
+}
+
+/// Whether `value`, outside quotes, ends a word: whitespace, a redirect or a
+/// command separator.
+fn ends_word(value: char) -> bool {
+    value.is_whitespace() || matches!(value, '<' | '>' | '|' | '&' | ';')
 }
 
 /// Whether the backslash at `index`, outside quotes, makes the quote after it
@@ -101,7 +119,7 @@ fn word_end(chars: &[char], mut index: usize) -> usize {
             Some('"') if value == '\\' => index += 1,
             Some(closing) if value == closing => quote = None,
             Some(_) => {}
-            None if value.is_whitespace() => break,
+            None if ends_word(value) => break,
             None if value == '\\' && quoted_escape(chars, index) => index += 1,
             None if matches!(value, '\'' | '"') => quote = Some(value),
             None => {}
@@ -147,6 +165,8 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(root.path().join("app/items/[slug]")).unwrap();
         std::fs::create_dir_all(root.path().join("app/other/[id/]")).unwrap();
+        std::fs::create_dir_all(root.path().join("app/(group)/blog/[slug]")).unwrap();
+        std::fs::create_dir_all(root.path().join("app/(twin")).unwrap();
         root
     }
 
@@ -162,9 +182,33 @@ mod tests {
             "rg -n . notes.md",
             r#"rg -n "\"" app/items/\[slug\]/page.tsx"#,
             r#"rg -n . app/items/\[slug\]/"page name.tsx" app/items/\[slug\]/a.tsx"#,
+            r"nl app/\(group\)/blog/\[slug\]/page.tsx",
+            r"ls app/\(group\)",
+            r"find src \( -name '*.ts' -o -name '*.tsx' \) -print",
         ] {
             assert!(native_spellings_absent(text, cwd), "{text}");
         }
+    }
+
+    #[test]
+    fn standalone_find_groups_are_not_windows_path_components() {
+        let root = tree();
+        let cwd = root.path().to_str();
+        for text in [
+            r"find src \( -name '*.ts' -o -name '*.tsx' \) -print",
+            r"find . \( -name '*.py' -o -name '*.rst' \) -print",
+        ] {
+            assert!(native_spellings_absent(text, cwd), "{text}");
+            assert!(escapes_hold(text, cwd, || false), "{text}");
+        }
+        assert!(native_spellings_absent(
+            r"nl app/\(group\)/blog/\[slug\]/page.tsx",
+            cwd
+        ));
+        assert!(!native_spellings_absent(
+            r"find src \( -name x \) app/other/\[id\]/page.tsx",
+            cwd
+        ));
     }
 
     #[test]
@@ -183,6 +227,12 @@ mod tests {
             r#"rg -n . app/items/\[slug\]/"page name.tsx" app/other/\[id\]/page.tsx"#,
             r#"rg -n . app/items/\[slug\]/'a b'\"c app/other/\[id\]/page.tsx"#,
             r#"rg -n . app/items/\[slug\]/"a \" b" app/other/\[id\]/page.tsx"#,
+            r"ls app/\(twin\)",
+            r"nl app/\(twin\)/blog/\[slug\]/page.tsx",
+            r"cat ~/app/\(group\)/page.tsx",
+            r"cat app/\(group\)>app/other/\[id\]",
+            r"cat app/\(group\)/page.tsx>>app/other/\[id\]",
+            r"cat app/items/\[slug\]|cat app/other/\[id\]",
         ] {
             assert!(!native_spellings_absent(text, cwd), "{text}");
         }
@@ -197,6 +247,12 @@ mod tests {
         assert!(escapes_hold(escaped, cwd, || true));
         assert!(!escapes_hold(escaped, cwd, || false));
         assert!(escapes_hold("rg -n . notes.md", cwd, || false));
+        // `find`'s `\(` group names no path, so a peer cannot matter.
+        assert!(escapes_hold(
+            r"find . \( -name a -o -name b \) -print",
+            cwd,
+            || true
+        ));
         assert!(!escapes_hold(r"ls app/other/\[id\]", cwd, || true));
     }
 }

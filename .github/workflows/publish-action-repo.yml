@@ -145,6 +145,50 @@ jobs:
           done
           SHA256="$(python3 -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" "$WHEEL_PATH")"
           echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          echo "wheel_path=$WHEEL_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Compute hol-guard wheel SHA256
+        id: guard_sha256
+        env:
+          SCANNER_VERSION: ${{ steps.scanner_version.outputs.version }}
+          SCANNER_WHEEL_PATH: ${{ steps.scanner_sha256.outputs.wheel_path }}
+        run: |
+          # Newer plugin-scanner releases install their modules from this exact hol-guard
+          # release; the action pins the pure wheel's digest the same way it pins the scanner
+          # wheel. Older scanner releases carry their own modules and need no Guard digest,
+          # so the bundle gets the all-zero placeholder the action never reads for them.
+          GUARD_REQUIREMENT="$(
+            WHEEL_PATH="$SCANNER_WHEEL_PATH" python3 -P -c "import os, zipfile; wheel = zipfile.ZipFile(os.environ['WHEEL_PATH']); metadata = [n for n in wheel.namelist() if n.endswith('.dist-info/METADATA')]; lines = wheel.read(metadata[0]).decode('utf-8').splitlines() if len(metadata) == 1 else []; print('\\n'.join(line.split(':', 1)[1].strip() for line in lines if line.startswith('Requires-Dist:') and line.split(':', 1)[1].strip().startswith('hol-guard') and 'extra ==' not in line))"
+          )"
+          if [ -z "$GUARD_REQUIREMENT" ]; then
+            echo "plugin-scanner==${SCANNER_VERSION} does not require hol-guard; writing the placeholder digest."
+            echo "sha256=$(printf '0%.0s' {1..64})" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$GUARD_REQUIREMENT" != "hol-guard==${SCANNER_VERSION}" ]; then
+            echo "plugin-scanner==${SCANNER_VERSION} requires an unexpected hol-guard release: ${GUARD_REQUIREMENT}" >&2
+            exit 1
+          fi
+          DIST_DIR="${RUNNER_TEMP}/guard-wheel"
+          mkdir -p "$DIST_DIR"
+          WHEEL_PATH=""
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            rm -f "$DIST_DIR"/hol_guard-*.whl
+            if python3 -m pip download --disable-pip-version-check --no-input --only-binary=:all: --no-deps --platform any --dest "$DIST_DIR" "hol-guard==${SCANNER_VERSION}"; then
+              WHEEL_PATH="$(find "$DIST_DIR" -maxdepth 1 -name 'hol_guard-*-py3-none-any.whl' -print | sort | head -n1)"
+              if [ -n "$WHEEL_PATH" ]; then
+                break
+              fi
+            fi
+            if [ "$attempt" -eq 10 ]; then
+              echo "Could not download the hol-guard wheel for version ${SCANNER_VERSION} after waiting for PyPI propagation." >&2
+              exit 1
+            fi
+            echo "hol-guard==${SCANNER_VERSION} not on PyPI yet; retrying in 30s (attempt ${attempt}/10)..."
+            sleep 30
+          done
+          SHA256="$(python3 -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" "$WHEEL_PATH")"
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
 
       - name: Compute next action release tag
         id: version
@@ -191,6 +235,7 @@ jobs:
           cp "${GITHUB_WORKSPACE}/action/SECURITY.md" SECURITY.md
           printf '%s\n' "${{ steps.scanner_version.outputs.version }}" > scanner-version.txt
           printf '%s\n' "${{ steps.scanner_sha256.outputs.sha256 }}" > scanner-sha256.txt
+          printf '%s\n' "${{ steps.guard_sha256.outputs.sha256 }}" > guard-sha256.txt
           cp "${GITHUB_WORKSPACE}/action/cisco-version.txt" cisco-version.txt
           cp "${GITHUB_WORKSPACE}/action/pypi-attestations-version.txt" pypi-attestations-version.txt
           cp "${GITHUB_WORKSPACE}/action/pypi-attestations-requirements.txt" pypi-attestations-requirements.txt
@@ -218,7 +263,7 @@ jobs:
             fi
           fi
           bundle_changed=false
-          if [ -n "$(git status --short -- action.yml CONTRIBUTING.md SECURITY.md scanner-version.txt scanner-sha256.txt cisco-version.txt pypi-attestations-version.txt pypi-attestations-requirements.txt scanner-runtime-requirements.txt scanner-cisco-runtime-requirements.txt LICENSE)" ]; then
+          if [ -n "$(git status --short -- action.yml CONTRIBUTING.md SECURITY.md scanner-version.txt scanner-sha256.txt guard-sha256.txt cisco-version.txt pypi-attestations-version.txt pypi-attestations-requirements.txt scanner-runtime-requirements.txt scanner-cisco-runtime-requirements.txt LICENSE)" ]; then
             bundle_changed=true
           fi
           if [ "$bundle_changed" = true ] || [ "$readme_changed" = true ]; then
@@ -249,7 +294,7 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add action.yml README.md CONTRIBUTING.md SECURITY.md scanner-version.txt scanner-sha256.txt cisco-version.txt pypi-attestations-version.txt pypi-attestations-requirements.txt scanner-runtime-requirements.txt scanner-cisco-runtime-requirements.txt LICENSE
+          git add action.yml README.md CONTRIBUTING.md SECURITY.md scanner-version.txt scanner-sha256.txt guard-sha256.txt cisco-version.txt pypi-attestations-version.txt pypi-attestations-requirements.txt scanner-runtime-requirements.txt scanner-cisco-runtime-requirements.txt LICENSE
           git commit -m "chore: publish action bundle ${{ steps.version.outputs.tag }} (plugin-scanner ${{ steps.scanner_version.outputs.version }})"
 
       - name: Push action repository branch and tags

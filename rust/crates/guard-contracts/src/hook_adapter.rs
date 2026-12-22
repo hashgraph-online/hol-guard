@@ -13,12 +13,15 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::CodexLiveAllowPrecheckQueryV1;
+
 /// Schema discriminator for the request.
 pub const HOOK_ADAPTER_REQUEST_SCHEMA: &str = "guard-hook-adapter-request.v1";
 /// Schema discriminator for the result.
 pub const HOOK_ADAPTER_RESULT_SCHEMA: &str = "guard-hook-adapter-result.v1";
 /// Capability advertised by the runtime when this operation is available.
 pub const HOOK_ADAPTER_FEATURE: &str = "hook-adapter-v1";
+pub const HOOK_ADAPTER_CODEX_LIVE_PRECHECK_FEATURE: &str = "hook-adapter-codex-live-precheck-v1";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -51,6 +54,8 @@ pub enum HookAdapterQueryV1 {
     },
     /// The typed, redacted action envelope for one hook payload.
     ActionEnvelope(Box<ActionEnvelopeQueryV1>),
+    /// Rebuild and compare the live Codex action without returning its envelope.
+    CodexLivePrecheck(Box<CodexLivePrecheckAdapterQueryV1>),
     /// Redacted command text (secrets and absolute-path mentions).
     CommandDetail {
         text: String,
@@ -69,6 +74,13 @@ pub enum HookAdapterQueryV1 {
     ApplyPatchPaths { tool_input: Value },
     /// The approval request a paused native `PreToolUse` review queues.
     ReviewRequest(Box<ReviewRequestQueryV1>),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CodexLivePrecheckAdapterQueryV1 {
+    pub adapter: ActionEnvelopeQueryV1,
+    pub facts: CodexLiveAllowPrecheckQueryV1,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

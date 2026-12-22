@@ -14,7 +14,13 @@ from pathlib import Path
 from typing import Protocol
 
 from ..native_daemon_client import GuardDaemonRequestError
-from ..runtime.command_inspection import inspection_readiness, recovery_commands, unavailable_command_inspection
+from ..runtime.command_inspection import (
+    MAX_INSPECTION_COMMAND_BYTES,
+    exceeds_inspection_limit,
+    inspection_readiness,
+    recovery_commands,
+    unavailable_command_inspection,
+)
 
 # A freshly started runtime may need a moment before its first native answer.
 # Inspection has no side effects, so an unavailable answer is asked again
@@ -59,8 +65,14 @@ def inspect_through_daemon(
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> dict[str, object]:
-    """Return the daemon's inspection, or a typed unavailable result."""
+    """Return the daemon's inspection, or a typed unavailable result.
 
+    A command longer than the engine reads raises ``ValueError``: the daemon
+    would refuse it, and repairing the daemon would not help.
+    """
+
+    if exceeds_inspection_limit(command_text):
+        raise ValueError(f"Command text is longer than the {MAX_INSPECTION_COMMAND_BYTES:,} bytes Guard can inspect")
     request: dict[str, object] = {"command": command_text, "cwd": str(workspace), "home_dir": str(home)}
 
     def unavailable(code: str) -> dict[str, object]:
@@ -93,3 +105,29 @@ def inspect_through_daemon(
         except GuardDaemonRequestError:
             return unavailable("daemon_request_failed")
     return _with_readiness(payload, "native_review_unavailable", guard_home)
+
+
+def effect_reach(command_text: str) -> dict[str, object]:
+    """The effect classes the native runtime says a command can reach in enforced mode.
+
+    A label for ``command explain`` only; it never feeds a decision. An answer
+    the runtime does not give is reported as unavailable, never as "none".
+    """
+    from ..extension_builder.errors import BuilderError
+    from .extension_builder_cloud import native_pack_request
+
+    try:
+        reply = native_pack_request({"op": "reach", "command": command_text}, code="effect_reach")
+    except (BuilderError, OSError):
+        return {"status": "unavailable"}
+    classes = reply.get("classes")
+    programs = reply.get("programs")
+    if reply.get("ok") is not True or not isinstance(classes, list) or not isinstance(programs, list):
+        return {"status": "unavailable"}
+    return {
+        "status": "ok",
+        "mode": reply.get("mode"),
+        "classes": classes,
+        "programs": programs,
+        "per_request": reply.get("per_request") is True,
+    }

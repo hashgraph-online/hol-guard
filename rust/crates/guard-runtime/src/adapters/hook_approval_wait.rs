@@ -1,6 +1,6 @@
-//! `runner_authority` kind `hook_approval_wait`: whether a Grok or Muse
-//! `PreToolUse` review waits for its approval inside the hook, and how the
-//! answer is rewritten once that wait settles. `settle` returns the rewrite
+//! `runner_authority` kind `hook_approval_wait`: whether a Grok, Muse or
+//! Qoder `PreToolUse` review waits for its approval inside the hook, and how
+//! the answer is rewritten once that wait settles. `settle` returns the rewrite
 //! with the decision, so only one resident call runs after the wait (`wait_for_grok_live_approval`,
 //! `apply_grok_pretool_approval_wait` and `apply_muse_pretool_approval_wait`
 //! before they moved here).
@@ -31,6 +31,7 @@ const SINGLE_ID_KEYS: [&str; 3] = [
 enum Harness {
     Grok,
     Muse,
+    Qoder,
 }
 
 impl Harness {
@@ -38,6 +39,7 @@ impl Harness {
         match self {
             Self::Grok => "Grok",
             Self::Muse => "Muse",
+            Self::Qoder => "Qoder",
         }
     }
 }
@@ -47,6 +49,7 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
     let harness = match map.get("harness").and_then(Value::as_str) {
         Some("grok") => Harness::Grok,
         Some("muse") => Harness::Muse,
+        Some("qoder") => Harness::Qoder,
         _ => return Err(ERR_INVALID),
     };
     match map.get("op").and_then(Value::as_str) {
@@ -88,13 +91,14 @@ fn plan(map: &Map<String, Value>, harness: Harness) -> KindResult {
     let response = object(map, "response")?;
     let seconds = match harness {
         Harness::Grok => timeout.clamp(0, GROK_WAIT_MAX_SECONDS),
-        Harness::Muse => timeout,
+        // Muse and Qoder are already bounded by their hook's own deadline.
+        Harness::Muse | Harness::Qoder => timeout,
     };
     let compact = event.replace(['_', '-'], "").to_lowercase();
     let waits = compact == "pretooluse" && WAITABLE_ACTIONS.contains(&action) && seconds > 0;
     let ids = match harness {
         _ if !waits => Vec::new(),
-        Harness::Grok => grok_request_ids(response),
+        Harness::Grok | Harness::Qoder => grok_request_ids(response),
         Harness::Muse => muse_request_ids(response),
     };
     let seconds = if ids.is_empty() { 0 } else { seconds };
@@ -191,9 +195,9 @@ fn settle(map: &Map<String, Value>, harness: Harness) -> KindResult {
     }))
 }
 
-/// The edits that turn a waited review into an allow or a deny. A Grok allow
-/// spells `permissionDecision: "allow"`; Muse rejects a bare allow, so its
-/// allow drops the decision instead.
+/// The edits that turn a waited review into an allow or a deny. Grok and
+/// Qoder spell an allow `permissionDecision: "allow"`; Muse rejects a bare
+/// allow, so its allow drops the decision instead.
 fn edits(harness: Harness, allowed: bool) -> Value {
     if !allowed {
         return json!({
@@ -204,7 +208,7 @@ fn edits(harness: Harness, allowed: bool) -> Value {
         });
     }
     let (hook_set, hook_drop) = match harness {
-        Harness::Grok => (
+        Harness::Grok | Harness::Qoder => (
             json!([["permissionDecision", "allow"]]),
             json!(["permissionDecisionReason"]),
         ),

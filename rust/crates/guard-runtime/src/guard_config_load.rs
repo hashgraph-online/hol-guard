@@ -21,12 +21,15 @@ use crate::managed_policy::ManagedPolicy;
 use crate::managed_policy_floor::effective_managed_policy;
 use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource};
 use crate::package_authority_config as base;
+#[path = "guard_config_load_browser_cap.rs"]
+mod browser_cap;
 #[path = "context_assistance_update_preferences.rs"]
 pub(crate) mod cigar_updates;
 #[path = "context_assistance_config_snapshot.rs"]
 mod context_snapshot;
 #[path = "guard_config_python_view.rs"]
 mod python_view;
+pub(crate) use browser_cap::{browser_ask_cap, BROWSER_ASK_CAP, BROWSER_ASK_CAP_MAX};
 #[cfg(all(test, unix))]
 pub(crate) use context_snapshot::with_changed_reads;
 use python_view::python_view;
@@ -39,7 +42,8 @@ const MAX_WATCH_AUTO_REVERT_HOURS: i64 = 168;
 pub(crate) const AGENT_NETWORKS_ENABLED: &str = "experimental_agent_networks_enabled";
 
 pub(crate) fn network_alpha_eligible() -> bool {
-    option_env!("HOL_GUARD_PACKAGE_VERSION").is_some_and(is_canonical_alpha_version)
+    cfg!(feature = "agent_network_mls")
+        && option_env!("HOL_GUARD_PACKAGE_VERSION").is_some_and(is_canonical_alpha_version)
         && crate::BUILD_SHA.len() == 40
         && crate::BUILD_SHA
             .bytes()
@@ -84,11 +88,42 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
     }
     let request: LoadRequest =
         serde_json::from_slice(&bytes).map_err(|_| "guard_config_request_invalid".to_owned())?;
+    respond(&request)
+}
+
+/// The resident `guard_config_load` operation advertises this feature.
+pub(crate) const RESIDENT_FEATURE: &str = "guard-config-load-resident-v1";
+
+/// The `guard-config-load --stdin` answer, given inside the resident.
+///
+/// The dispatcher pins `guard_home` to the resident's own Guard home before
+/// this runs, so a resident only loads the configuration of the home it
+/// serves. The reads and trust checks are the one-shot command's own.
+pub(crate) fn evaluate_resident(request: &Value) -> Result<Vec<u8>, String> {
+    let size = serde_json::to_vec(request)
+        .map_err(|_| "guard_config_request_invalid".to_owned())?
+        .len();
+    if size as u64 > MAX_REQUEST_BYTES {
+        return Err("guard_config_request_too_large".to_owned());
+    }
+    let request =
+        LoadRequest::deserialize(request).map_err(|_| "guard_config_request_invalid".to_owned())?;
+    if request
+        .workspace
+        .as_ref()
+        .is_some_and(|path| !path.is_absolute())
+    {
+        return Err("guard_config_resident_workspace_not_absolute".to_owned());
+    }
+    respond(&request)
+}
+
+fn respond(request: &LoadRequest) -> Result<Vec<u8>, String> {
     if request.schema != SCHEMA {
         return Err("guard_config_request_invalid".to_owned());
     }
     // A load failure is data, not a crash: the caller maps it to its own error.
-    let response = match load(&request) {
+    let response = match load(request) {
         Ok(config) => json!({"ok": true, "config": python_view(config)}),
         Err(reason) => json!({"ok": false, "error": reason}),
     };
@@ -155,6 +190,9 @@ fn load_from_home(request: &LoadRequest, home: &Map<String, Value>) -> Result<Va
             home.get(AGENT_NETWORKS_ENABLED).and_then(Value::as_bool) == Some(true)
                 && agent_networks_allowed_by_managed_policy(request.managed.as_ref()),
         );
+    }
+    if let Some(cap) = browser_cap::setting(request.managed.as_ref(), home) {
+        value[BROWSER_ASK_CAP] = Value::from(cap);
     }
     // A person's own CIGAR "off" holds: project or managed settings can add one, never clear it.
     let mut cigar_off = harness::loaded_cigar(value.get("harness_cigar"));
@@ -384,7 +422,7 @@ pub(crate) fn blocked_request_mode(
 /// days and the receipt-detail and guard-event row limits, each limit
 /// defaulting to 250,000 when unset.
 pub(crate) fn evidence_retention(guard_home: &Path) -> Result<(i64, i64, i64), String> {
-    const DEFAULT_LIMIT: i64 = 250_000;
+    const DEFAULT_LIMIT: i64 = 50_000;
     let config = effective_config(guard_home, None, &ManagedPolicySource::native())?;
     let int = |key: &str| config.get(key).and_then(Value::as_i64);
     Ok((

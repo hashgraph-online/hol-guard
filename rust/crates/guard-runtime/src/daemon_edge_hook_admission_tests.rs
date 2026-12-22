@@ -70,6 +70,19 @@ fn deadlines_stay_inside_the_admission_window() {
 }
 
 #[test]
+fn qoder_tool_hooks_may_use_the_budget_their_bridge_hints() {
+    // The Qoder host waits 310 s for a hook that may carry an approval
+    // request and its bridge waits 5 s for the daemon, so the route has to
+    // admit the review for longer than the scheduler's own service estimate
+    // (MAX_SERVICE_SECONDS + SERIALIZATION_RESERVE_SECONDS = 2.85 s), or the
+    // daemon refuses a qoder tool hook before it starts.
+    let hinted = uses_hinted_tool_budget("qoder");
+    assert!(hinted);
+    assert!((expires_at(100.0, Some(5.0), false, false, hinted) - 104.35).abs() < 1e-9);
+    assert!(expires_at(100.0, Some(5.0), false, false, hinted) - 100.0 > 2.85);
+}
+
+#[test]
 fn omp_tool_hooks_may_use_their_whole_hinted_budget() {
     // The Oh My Pi extension hints 7.35 s for a tool hook; other routes stop at 3 s.
     assert!((expires_at(100.0, Some(7.35), false, false, true) - 106.7).abs() < 1e-9);
@@ -122,6 +135,19 @@ fn codex_tool_hooks_wait_as_long_as_their_bridge_does() {
     );
     assert!(hinted + LATE_ANSWER_GRACE.as_secs_f64() <= 100.0 + bridge);
     assert!((expires_at(100.0, Some(8.4), false, false, false) - 103.0).abs() < 1e-9);
+}
+
+#[test]
+fn grok_tool_hooks_wait_as_long_as_their_bridge_does() {
+    // Grok gives a PreToolUse hook 90 s and its bridge waits up to 17.5 s for
+    // the daemon and hints what is left. Stopping at 3 s denied parallel
+    // read_file and run_terminal_command bursts while Grok was still waiting.
+    let grok = uses_hinted_tool_budget("grok");
+    assert!(grok);
+    let expires = expires_at(100.0, Some(17.4), false, false, grok);
+    assert!((expires - 116.75).abs() < 1e-9);
+    assert!(expires + LATE_ANSWER_GRACE.as_secs_f64() <= 117.4 + 1e-9);
+    assert!((expires_at(100.0, None, true, false, grok) - 102.75).abs() < 1e-9);
 }
 
 #[test]

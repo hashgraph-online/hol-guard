@@ -207,3 +207,63 @@ fn text_answers_name_the_reference_and_state() {
         "Child exited with status 0.\ndone\n"
     );
 }
+
+#[test]
+fn run_parses_vault_flags_and_preserves_child_args() {
+    let parsed = command(&[
+        "run",
+        "--env-file",
+        ".env.guard",
+        "--allow-host",
+        "api.openai.com",
+        "--json",
+        "--",
+        "node",
+        "app.js",
+        "--json",
+    ]);
+    assert!(parsed.json);
+    let Action::Run(opts) = parsed.action else {
+        panic!("run parses");
+    };
+    assert_eq!(opts.env_file.as_deref(), Some(".env.guard"));
+    assert_eq!(opts.allow_hosts, vec!["api.openai.com"]);
+    assert_eq!(opts.program, "node");
+    assert_eq!(opts.args, words(&["app.js", "--json"]));
+}
+
+#[test]
+fn a_partial_import_refusal_keeps_its_value_free_details() {
+    let answer = json!({
+        "ok": false,
+        "error": "env_import_partial",
+        "failed_key": "API_TOKEN",
+        "recovery_failed": ["guard-secret://native/demo/API_TOKEN#value"]
+    });
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(respond(answer.clone(), true, &mut out, &mut err), 2);
+    let shown: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(shown["error"]["code"], json!("env_import_partial"));
+    assert_eq!(shown["error"]["failed_key"], json!("API_TOKEN"));
+    assert_eq!(
+        shown["error"]["recovery_failed"],
+        json!(["guard-secret://native/demo/API_TOKEN#value"])
+    );
+
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(respond(answer, false, &mut out, &mut err), 2);
+    assert!(out.is_empty());
+    let err = String::from_utf8(err).unwrap_or_default();
+    assert!(err.starts_with("env_import_partial: "), "{err}");
+    assert!(err.contains("failed_key: API_TOKEN"), "{err}");
+    assert!(err.contains("guard-secret://native/demo/API_TOKEN#value"), "{err}");
+
+    let answer = json!({"ok": false, "error": "secret_store_failed"});
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(respond(answer, true, &mut out, &mut err), 2);
+    let shown: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(
+        shown["error"],
+        json!({"code": "secret_store_failed", "message": "The native secret operation was refused."})
+    );
+}

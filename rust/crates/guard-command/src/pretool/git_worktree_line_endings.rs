@@ -17,8 +17,10 @@ use super::{config_facts, git_paths};
 /// macro that spells one keeps the review too.
 const ALWAYS_CONVERTING: [&[u8]; 3] = [b"crlf", b"ident", b"encoding"];
 
-/// Words that turn on text conversion, which writes CRLF when the configured
-/// line ending is CRLF.
+/// Attributes that turn on text conversion, which writes CRLF when the
+/// configured line ending is CRLF. Matched as attribute names, not anywhere
+/// in a source: Git for Windows ships a system attributes file whose
+/// `diff=astextplain` lines hold the letters `text` but set no conversion.
 const TEXT_WORDS: [&[u8]; 2] = [b"text", b"eol"];
 
 /// True only when the configuration and every attribute source the checkout
@@ -48,8 +50,8 @@ pub(super) fn checkout_writes_blob_bytes(
     let mentions = |bytes: &[u8]| {
         ALWAYS_CONVERTING
             .iter()
-            .chain(if crlf_output { &TEXT_WORDS[..] } else { &[] })
             .any(|word| contains_ignoring_case(bytes, word))
+            || (crlf_output && names_attribute(bytes, &TEXT_WORDS))
     };
     attribute_sources_free(
         base,
@@ -84,6 +86,23 @@ fn writes_crlf(facts: &ConfigFacts) -> bool {
     }
 }
 
+/// Whether any blank-separated word of `bytes`, read as an attribute
+/// (`text`, `-text`, `!text`, `text=auto`), names one of `names`. Every word
+/// counts, so a macro definition, a pattern or a comment that spells one
+/// counts too; a word inside another attribute's value does not.
+fn names_attribute(bytes: &[u8], names: &[&[u8]]) -> bool {
+    bytes
+        .split(u8::is_ascii_whitespace)
+        .map(|word| {
+            let word = word
+                .strip_prefix(b"-")
+                .or_else(|| word.strip_prefix(b"!"))
+                .unwrap_or(word);
+            word.split(|byte| *byte == b'=').next().unwrap_or(word)
+        })
+        .any(|name| names.iter().any(|wanted| name.eq_ignore_ascii_case(wanted)))
+}
+
 fn contains_ignoring_case(bytes: &[u8], word: &[u8]) -> bool {
     bytes
         .windows(word.len())
@@ -92,7 +111,35 @@ fn contains_ignoring_case(bytes: &[u8], word: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{forces_text_conversion, writes_crlf, ConfigFacts};
+    use super::{forces_text_conversion, names_attribute, writes_crlf, ConfigFacts, TEXT_WORDS};
+
+    #[test]
+    fn text_conversion_is_read_from_attribute_names_only() {
+        for source in [
+            "*.doc\tdiff=astextplain\n*.PDF\tdiff=astextplain\r\n",
+            "# plain notes\n*.md diff=markdown\n",
+            "",
+        ] {
+            assert!(
+                !names_attribute(source.as_bytes(), &TEXT_WORDS),
+                "{source:?}"
+            );
+        }
+        for source in [
+            "*.ts text\n",
+            "*.ts\t-text\n",
+            "*.ts !eol\n",
+            "* text=auto\r\n",
+            "*.sh eol=lf\n",
+            "[attr]lines TEXT\n",
+            "# text\n",
+        ] {
+            assert!(
+                names_attribute(source.as_bytes(), &TEXT_WORDS),
+                "{source:?}"
+            );
+        }
+    }
 
     fn facts(autocrlf: Option<&str>, eol: Option<&str>) -> ConfigFacts {
         ConfigFacts {

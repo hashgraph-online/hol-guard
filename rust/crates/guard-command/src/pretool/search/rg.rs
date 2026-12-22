@@ -1,6 +1,7 @@
 //! Proof for `rg` arguments: every path it may read, the ignore files that
 //! could re-include hidden ones, and the options that change either.
 
+use super::super::search_scope::rg_note_tree_proven;
 use super::{
     names_only, options, rg_whitelist, short_search_option, sibling, tree, unsafe_search_value,
     ReadContext, SearchValueRole,
@@ -58,6 +59,9 @@ pub(super) fn safe_rg_segment(
             .filter(|other| other.span != segment.span)
             .all(super::grep::creates_nothing);
     safe_rg_arguments_inner(&segment.arguments, context, false, true, absent)
+        || super::rg_widened::widened_names_listing(&segment.arguments, context, |kept| {
+            safe_rg_arguments_inner(kept, context, false, true, absent)
+        })
 }
 
 /// A review reason for a lone `rg` held back only because an ignore file
@@ -194,6 +198,8 @@ fn rg_arguments_pass(
     let mut pattern_option_seen = false;
     let mut options_enabled = true;
     let mut paths_only = false;
+    // A content search rooted only at a parent outside the repository.
+    let mut parent_content_root = false;
     let mut config_disabled = false;
     let mut roots: Vec<&str> = Vec::new();
     let mut unproven_roots: Vec<&str> = Vec::new();
@@ -359,14 +365,16 @@ fn rg_arguments_pass(
             // A broad search of only parent directories traverses unrelated
             // sibling projects. Named sibling paths still use canonical
             // provenance checks; `rg pattern ../` reviews above the repo root.
+            // A `--files` listing reads no contents, so `..` there owes only
+            // the names-only proof an absolute parent path owes. `--files`
+            // may follow the operand, so the refusal waits for the end.
             let directories: Vec<_> = argument
                 .split('/')
                 .filter(|part| !part.is_empty() && *part != ".")
                 .collect();
             let only_parents = !directories.is_empty() && directories.iter().all(|p| *p == "..");
-            if only_parents && !tree::parent_root_inside_repository(argument, context) {
-                return false;
-            }
+            parent_content_root |=
+                only_parents && !tree::parent_root_inside_repository(argument, context);
             roots.push(argument);
             // A shell glob that lexically could reach a hidden or credential
             // path is still proven when every expansion is an ordinary file,
@@ -395,6 +403,9 @@ fn rg_arguments_pass(
             }
             pattern_supplied = true;
         }
+    }
+    if parent_content_root && !paths_only {
+        return false;
     }
     // `rg` takes the first positional as the pattern only when no `-e` or
     // `-f` supplies one, wherever that option appears: in `rg .env -e KEY`,
@@ -428,13 +439,12 @@ fn rg_arguments_pass(
             && !proven_absent_root(argument, context, allow_absent)
             && !tree::safe_recursive_search_target(argument, context)
             && !tree::safe_literal_bracket_search_target(argument, context)
+            && !rg_note_tree_proven(argument, &narrowing_globs(arguments), context)
             && (!argument.contains(['*', '?', '['])
                 || tree::glob_may_name_an_option(argument, context)
                 || !tree::safe_glob_search_operand(argument, context))
         {
-            // A glob that could name a credential file keeps its review:
-            // `auth.*provider` matches nothing now, but which files it
-            // selects is the question the screen above refused to answer.
+            // A glob that could name a credential file keeps its review.
             if allow_absent
                 && !guard_secure_fs::credential_named_path(std::path::Path::new(argument))
                 && super::grep::unmatched_glob(argument, context)
@@ -461,10 +471,21 @@ fn rg_arguments_pass(
     // arguments, so `--pre`, `--hidden` or `--no-ignore` there would undo
     // every check above. A stdin filter walks no files, so the config's
     // file options have nothing to act on.
+    // A root that only climbs is read as the directory it climbs to, the way
+    // the names-only proof reads it.
+    let folded_roots: Vec<String> = walked_roots
+        .iter()
+        .map(|root| {
+            names_only::folded_climb(root, context)
+                .and_then(|path| path.to_str().map(str::to_owned))
+                .unwrap_or_else(|| (*root).to_owned())
+        })
+        .collect();
+    let folded_roots: Vec<&str> = folded_roots.iter().map(String::as_str).collect();
     let scope: &[&str] = if walked_roots.is_empty() {
         &["."]
     } else {
-        &walked_roots
+        &folded_roots
     };
     // An option that takes a value and gets none (`rg PATTERN src -r`) is a
     // usage error: rg exits before it opens anything. That holds only for the
@@ -488,6 +509,7 @@ fn rg_arguments_pass(
                 &unscreened_globs,
                 context.home_dir,
                 context.cwd,
+                paths_only && super::rg_widened::screens_every_glob(arguments, &unscreened_globs),
             ))
 }
 
@@ -510,7 +532,9 @@ fn names_only_globs_proven(arguments: &[String], roots: &[&str], context: ReadCo
     let Some(expanded) = roots
         .iter()
         .map(|root| {
-            tree::expanded_operand(root, context).and_then(|path| path.to_str().map(str::to_owned))
+            names_only::folded_climb(root, context)
+                .or_else(|| tree::expanded_operand(root, context))
+                .and_then(|path| path.to_str().map(str::to_owned))
         })
         .collect::<Option<Vec<String>>>()
     else {
@@ -522,6 +546,7 @@ fn names_only_globs_proven(arguments: &[String], roots: &[&str], context: ReadCo
         &globs,
         context.home_dir,
         context.cwd,
+        super::rg_widened::names_only_listing(arguments),
     )
 }
 
@@ -551,7 +576,7 @@ fn narrowing_globs(arguments: &[String]) -> Vec<&str> {
 }
 
 /// Every `-g`, `--glob` or `--iglob` value that selects rather than excludes.
-fn inclusion_globs(arguments: &[String]) -> Vec<&str> {
+pub(super) fn inclusion_globs(arguments: &[String]) -> Vec<&str> {
     parsed_inclusion_globs(arguments).0
 }
 

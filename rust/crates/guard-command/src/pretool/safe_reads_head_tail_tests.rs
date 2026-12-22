@@ -90,6 +90,9 @@ fn the_operand_count_has_the_cat_bound() {
     // Reading standard input names no operand at all.
     assert!(!safe_head_tail_stdin_arguments(&arguments("Cargo.toml")));
     assert!(safe_head_tail_stdin_arguments(&arguments("-n 3")));
+    // `-` names standard input, and that spelling stays unproven in both modes.
+    assert!(!safe_head_tail_stdin_arguments(&arguments("-- -")));
+    assert!(!safe_head_tail_stdin_arguments(&arguments("-n 3 -- -")));
 }
 
 #[test]

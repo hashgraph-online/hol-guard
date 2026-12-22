@@ -56,7 +56,7 @@ fn arithmetic_that_could_name_or_feed_a_program_keeps_its_block() {
         "n=$(grep -n -A2 main src/main.rs | cut -d: -f1); echo $((n))",
         "n=$(grep -n main src/*.rs | cut -d: -f1); echo $((n))",
         "n=$(rg -n main src | cut -d: -f1); echo $((n))",
-        "f=src/main.rs; n=$(grep -n main $f | cut -d: -f1); echo $((n))",
+        "f=$1; n=$(grep -n main $f | cut -d: -f1); echo $((n))",
         "n=$(grep -n main src/main.rs | cut -d: -f2); echo $((n))",
         // `wc` reads a word starting with `+` as a file name, and its output
         // then carries that name.

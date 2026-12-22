@@ -26,6 +26,9 @@
 - Agent connected with `hol-guard install`:
 - `hol-guard extensions validate --browser <profile> --gate-rows <rows>` result:
 - `hol-guard browser explain` for one privileged tool and one routine tool:
+- Card preview for one dangerous and one benign call (`hol-guard browser explain --driver <profile> --tool <tool> --args '<json>' --card`). Paste both cards; check that each headline says what the step does and the Always allow button names the step and the site (a call with no site reads "Always allow this step"):
+  - Dangerous:
+  - Benign:
 
 ### Checklist
 

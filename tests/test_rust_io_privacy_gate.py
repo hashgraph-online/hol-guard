@@ -52,7 +52,7 @@ def test_artifact_validator_rejects_raw_content_and_private_material(artifact: o
 
 def test_static_gate_rejects_new_command_field_in_serializer(tmp_path: Path) -> None:
     paths = {relative for relative, _name, _class_name in MODULE._SERIALIZERS} | {
-        "src/codex_plugin_scanner/guard/native_route_receipt.py"
+        "ci/native_runtime/post_tool_review.py"
     }
     for relative in paths:
         source = ROOT / relative

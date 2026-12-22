@@ -273,3 +273,30 @@ fn a_listed_agent_roster_is_proven_after_it_runs() {
 fn output_proven(payload: &Value) -> bool {
     bounded_task_metadata_output(payload, "claude-code")
 }
+
+#[test]
+fn claude_code_context_window_stamp_keeps_session_tools_proven() {
+    // Claude Code now adds the model's context size beside the turn, effort
+    // and model on every hook. It names nothing the tool reads or runs.
+    let stamp = json!({
+        "hook_event_name":"PreToolUse", "session_id":"session", "tool_use_id":"call",
+        "transcript_path":"/project/transcript.jsonl", "cwd":"/project",
+        "permission_mode":"bypassPermissions", "prompt_id":"prompt",
+        "effort":{"level":"medium"}, "model":"example-model",
+        "context_window":{"context_window_size":200000}
+    });
+    let todos = json!({"todos":[{"content":"Task", "status":"pending"}]});
+    for (tool, input) in [
+        ("ReadNotifications", json!({})),
+        ("ListAgents", json!({"cursor":"page-2"})),
+        ("TodoWrite", todos),
+    ] {
+        let mut payload = stamp.clone();
+        payload["tool_name"] = json!(tool);
+        payload["tool_input"] = input.clone();
+        assert_eq!(evaluate(payload.clone()).minimum_action, "allow", "{tool}");
+        // The stamp opens no door: a stray command beside it keeps review.
+        payload["command"] = json!("echo unsafe");
+        assert_ne!(evaluate(payload).minimum_action, "allow", "{tool}");
+    }
+}

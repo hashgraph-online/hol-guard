@@ -193,3 +193,101 @@ fn a_labelled_sentence_past_the_line_bound_keeps_its_match() {
     let _ = found(&many, true);
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
 }
+
+/// A Markdown plan longer than the cut bound, written as one JSON string the
+/// way a tool result echoes a file, with `item` as one of its checklist lines.
+fn plan_as_json(item: &str) -> String {
+    let mut lines = vec![
+        "# Release lane plan".to_owned(),
+        String::new(),
+        "## Checklist".to_owned(),
+        "- [ ] Check that `PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}` in the publish workflow still names the repository setting.".to_owned(),
+    ];
+    for step in 1..=40 {
+        lines.push(format!(
+            "- [ ] Step {step}: run the lane for batch {step}, copy the summary into the board, and note any case that needs a second run."
+        ));
+        if step == 20 {
+            lines.push(item.to_owned());
+        }
+    }
+    let content = lines.join("\\n");
+    assert!(content.len() > 4096);
+    format!("{{\"type\":\"create\",\"filePath\":\"docs/plan.md\",\"content\":\"{content}\\n\"}}")
+}
+
+#[test]
+fn a_document_written_as_one_json_string_is_cut_on_its_own_lines() {
+    for item in [
+        "- [ ] The setup wizard prints `Password: none.` on a fresh machine; record the screen.",
+        "- [ ] Set `TOKEN: ${{ secrets.TOKEN }}`, then the job reads it.",
+        "- [ ] Confirm `API_TOKEN=` stays empty in the sample settings file.",
+    ] {
+        let text = plan_as_json(item);
+        assert!(found(&text, false).is_empty(), "{item}");
+        assert!(found(&text, true).is_empty(), "{item}");
+    }
+}
+
+#[test]
+fn a_document_written_as_one_json_string_keeps_its_live_values() {
+    let value = live_value();
+    for item in [
+        format!("- [ ] Set `API_TOKEN={value}` in the shell."),
+        format!("- [ ] Set `NPM_TOKEN: {value}` in the workflow."),
+        // A document line longer than the bound keeps its plain judgment.
+        format!(
+            "- [ ] {}Set `API_TOKEN=${{{{ secrets.API_TOKEN }}}}` in the shell.",
+            "word ".repeat(1000)
+        ),
+    ] {
+        let text = plan_as_json(&item);
+        assert!(
+            !found(&text, false).is_empty(),
+            "{}",
+            &item[item.len() - 40..]
+        );
+    }
+}
+
+#[test]
+fn a_value_joined_past_the_line_of_its_span_keeps_the_match() {
+    let value = live_value();
+    for text in [
+        format!("const line = `API_TOKEN=sentinel-` \n  + '{value}';\n"),
+        plan_as_json(&format!(
+            "- [ ] Set `API_TOKEN=sentinel-` \\n  + '{value}';"
+        )),
+    ] {
+        assert!(!found(&text, false).is_empty(), "{}", &text[..20]);
+    }
+}
+
+#[test]
+fn a_table_cell_after_a_code_span_keeps_the_cut() {
+    // A table pipe or a quoted word later on the line is not part of the
+    // value; only an operator that opens the next line continues it.
+    for row in [
+        "| `TOKEN=${{ secrets.TOKEN }}` | Publish workflow |",
+        "| `TOKEN: ${{ secrets.TOKEN }}` | 'publish' job | \"release\" lane |",
+        "`TOKEN=${{ secrets.TOKEN }}` | Publish workflow |",
+        "Set `TOKEN=${{ secrets.TOKEN }}` \"in\" the publish workflow",
+    ] {
+        let line = format!("{row}\n");
+        assert!(found(&line, false).is_empty(), "{row}");
+        let text = plan_as_json(row);
+        assert!(found(&text, false).is_empty(), "{row}");
+        assert!(found(&text, true).is_empty(), "{row}");
+    }
+}
+
+#[test]
+fn a_live_value_joined_after_a_code_span_keeps_the_match() {
+    let live = live_value();
+    for row in [
+        format!("Set `TOKEN={live}` | Publish workflow |"),
+        format!("| `TOKEN={live}` | 'publish' job |"),
+    ] {
+        assert!(!found(&format!("{row}\n"), false).is_empty(), "{row}");
+    }
+}

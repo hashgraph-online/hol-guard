@@ -241,6 +241,36 @@ fn answers_a_token_read_itself_and_reports_the_activity() {
 }
 
 #[test]
+fn answers_the_effect_session_summary_itself() {
+    let edge = spawn_configured_edge();
+    let response = exchange(
+        edge.address,
+        &format!("GET /v1/effects/sessions HTTP/1.1\r\nHost: x\r\nX-Guard-Token: {TOKEN}\r\n\r\n"),
+    );
+    assert!(response.starts_with("HTTP/1.0 200 OK\r\n"), "{response}");
+    assert!(
+        response.contains(r#""schema":"guard-effects-cli.v1""#),
+        "{response}"
+    );
+    assert!(response.contains(r#""sessions":[]"#), "{response}");
+}
+
+#[test]
+fn answers_the_stored_effect_policy_itself() {
+    let edge = spawn_configured_edge();
+    let response = exchange(
+        edge.address,
+        &format!("GET /v1/effects/policy HTTP/1.1\r\nHost: x\r\nX-Guard-Token: {TOKEN}\r\n\r\n"),
+    );
+    assert!(response.starts_with("HTTP/1.0 200 OK\r\n"), "{response}");
+    assert!(
+        response.contains(r#""schema":"guard-effects-policy.v1""#),
+        "{response}"
+    );
+    assert!(response.contains(r#""state":"none""#), "{response}");
+}
+
+#[test]
 fn answers_a_dashboard_session_with_the_daemon_cors_headers() {
     let edge = spawn_configured_edge();
     let claims = json!({

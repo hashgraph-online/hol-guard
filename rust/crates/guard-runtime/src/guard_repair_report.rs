@@ -22,7 +22,7 @@ mod reconcile;
 #[path = "guard_repair_steps.rs"]
 mod steps;
 
-use reconcile::reconcile;
+pub(crate) use reconcile::reconcile;
 use steps::*;
 
 const COMMAND: &str = "guard-repair-report";

@@ -805,9 +805,6 @@ name = "deranged"
 version = "0.5.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7cd812cc2bc1d69d4764bd80df88b4317eaef9e773c75226407d9bc0876b211c"
-dependencies = [
- "powerfmt",
-]
 
 [[package]]
 name = "digest"
@@ -1291,10 +1288,13 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
+ "guard-runtime-windows-process",
  "httparse",
+ "rustix",
  "serde_json",
  "sha1",
  "sha2 0.10.9",
+ "zeroize",
 ]
 
 [[package]]
@@ -1336,12 +1336,14 @@ dependencies = [
  "guard-contained-process",
  "guard-contracts",
  "guard-hook-payload",
+ "guard-runtime-pyjson",
  "guard-runtime-windows-process",
  "guard-scanner",
  "guard-secure-fs",
  "hex",
  "hmac 0.12.1",
  "idna",
+ "jsonschema",
  "libc",
  "mailparse",
  "nix",
@@ -1356,8 +1358,10 @@ dependencies = [
  "rustix",
  "rustls",
  "ruzstd",
+ "security-framework",
  "serde",
  "serde_json",
+ "sha1",
  "sha2 0.10.9",
  "tempfile",
  "time",
@@ -1368,6 +1372,8 @@ dependencies = [
  "unicode-normalization",
  "ureq",
  "url",
+ "webpki-root-certs",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -1378,6 +1384,7 @@ dependencies = [
  "base64ct",
  "caseless",
  "fancy-regex 0.19.2",
+ "flate2",
  "fs2",
  "getrandom 0.3.4",
  "guard-contracts",
@@ -1388,6 +1395,7 @@ dependencies = [
  "hex",
  "hmac 0.12.1",
  "idna",
+ "jsonschema",
  "libc",
  "mailparse",
  "nix",
@@ -1399,8 +1407,10 @@ dependencies = [
  "rsa",
  "rusqlite",
  "rustix",
+ "ruzstd",
  "serde",
  "serde_json",
+ "sha1",
  "sha2 0.10.9",
  "tempfile",
  "toml 0.9.12+spec-1.1.0",
@@ -1461,11 +1471,38 @@ dependencies = [
 name = "guard-contracts"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "hex",
  "hmac 0.12.1",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "guard-egress-broker"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "getrandom 0.3.4",
+ "guard-contracts",
+ "hex",
+ "hmac 0.12.1",
+ "idna",
+ "libc",
+ "nix",
+ "rcgen",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "stringprep",
+ "tempfile",
+ "time",
+ "url",
+ "webpki-roots",
+ "zeroize",
 ]
 
 [[package]]
@@ -1678,6 +1715,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "guard-undo-journal"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "hex",
+ "nix",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
 name = "guard-yanez-pulse"
 version = "0.1.0"
 dependencies = [
@@ -1807,9 +1858,9 @@ dependencies = [
 
 [[package]]
 name = "hol-cigar"
-version = "0.14.3-alpha.10"
+version = "0.14.3-alpha.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4229d42a64c13db4b983a4c3daba4e45e1fc31226204ccb7f3f9ba2f4766fbb1"
+checksum = "1c342d4f37b2800abeb0ca5c5eafaa2ba3b87c4a8752c5629f80b34fd54d2096"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.3",
@@ -1822,6 +1873,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "tiktoken-rs",
+ "time",
  "zeroize",
 ]
 
@@ -1860,6 +1912,7 @@ dependencies = [
  "guard-contained-process",
  "guard-context-assistance",
  "guard-contracts",
+ "guard-egress-broker",
  "guard-google-identity",
  "guard-hook-core",
  "guard-plugin-kit",
@@ -1874,6 +1927,7 @@ dependencies = [
  "guard-seatbelt",
  "guard-secure-fs",
  "guard-swarm",
+ "guard-undo-journal",
  "guard-yanez-pulse",
  "hex",
  "hmac 0.12.1",
@@ -1888,6 +1942,7 @@ dependencies = [
  "pbkdf2",
  "pep440_rs",
  "percent-encoding",
+ "rcgen",
  "regex",
  "ring",
  "roxmltree 0.21.1",
@@ -1905,6 +1960,7 @@ dependencies = [
  "sha2 0.10.9",
  "sysinfo",
  "tempfile",
+ "time",
  "toml 0.8.23",
  "toml_edit 0.22.27",
  "tree-sitter",
@@ -3628,9 +3684,9 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -3648,18 +3704,18 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3668,10 +3724,11 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.151"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash",
  "indexmap",
  "itoa",
  "memchr",
@@ -3850,6 +3907,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2b2231b7c3057d5e4ad0156fb3dc807d900806020c5ffa3ee6ff2c8c76fb8520"
 
 [[package]]
+name = "stringprep"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7b4df3d392d81bd458a8a621b8bffbd2302a12ffe288a9d931670948749463b1"
+dependencies = [
+ "unicode-bidi",
+ "unicode-normalization",
+ "unicode-properties",
+]
+
+[[package]]
 name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3990,22 +4058,33 @@ dependencies = [
 
 [[package]]
 name = "time"
-version = "0.3.47"
+version = "0.3.53"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "743bd48c283afc0388f9b8827b976905fb217ad9e647fae3a379a9283c4def2c"
+checksum = "18dfaaeddcb932337b5e7866ee7d0ce9b76d2fd092997146f187ec09b4558a50"
 dependencies = [
  "deranged",
  "num-conv",
  "powerfmt",
  "serde_core",
  "time-core",
+ "time-macros",
 ]
 
 [[package]]
 name = "time-core"
-version = "0.1.8"
+version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7694e1cfe791f8d31026952abf09c69ca6f6fa4e1a1229e18988f06a04a12dca"
+checksum = "9e1c906769ad99c88eaa54e728060edef082f8e358ff32030cb7c7d315e81109"
+
+[[package]]
+name = "time-macros"
+version = "0.2.31"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c431b87111666e491a90baa837f914fb45cd5dc3c268591b0220ff5057f2085f"
+dependencies = [
+ "num-conv",
+ "time-core",
+]
 
 [[package]]
 name = "tinystr"
@@ -4242,6 +4321,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "unicode-bidi"
+version = "0.3.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c1cb5db39152898a79168971543b1cb5020dff7fe43c8dc468b0885f5e29df5"
+
+[[package]]
 name = "unicode-ident"
 version = "1.0.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4255,6 +4340,12 @@ checksum = "5fd4f6878c9cb28d874b009da9e8d183b5abc80117c40bbd187a1fde336be6e8"
 dependencies = [
  "tinyvec",
 ]
+
+[[package]]
+name = "unicode-properties"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833"
 
 [[package]]
 name = "unicode-width"
@@ -4436,6 +4527,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "23f0c9c52aa7cd7d77769a4cfe2a9adb1b331f489a41d912ce14513d5ab995c6"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "webpki-root-certs"
+version = "1.0.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "58ec80e73fd8baf57bf0d9615554c75348bda990d6d5bbeab964dd068319fecb"
+dependencies = [
+ "rustls-pki-types",
 ]
 
 [[package]]

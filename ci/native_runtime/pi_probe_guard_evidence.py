@@ -9,8 +9,8 @@ request on that lane, carrying the daemon's exact proof in its reply.
 
 A bridged hook is answered by the live resident directly or handed to the
 daemon, which must route it to the native resident. The resident's own
-per-harness answer count, carried to the daemon on each evidence drain page,
-plus the daemon's native route count must equal the case count, with no
+per-harness answer count, read directly from the serving resident, plus the
+daemon's native route count must equal the case count, with no
 other daemon route.
 
 With no reachable review service the extension must fail every hook closed.
@@ -30,8 +30,10 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from ci.native_runtime.direct_counter_observation import resident_counter_snapshot
     from ci.native_runtime.probe_daemon_calls import ProbeError
 except ModuleNotFoundError:  # Run directly as a script from its own directory.
+    from direct_counter_observation import resident_counter_snapshot  # type: ignore[no-redef]
     from probe_daemon_calls import ProbeError  # type: ignore[no-redef]
 
 TEXT_LIMIT = 12_000
@@ -224,16 +226,19 @@ def assert_bridge_routes(counts: Mapping[str, int], expected: int) -> dict[str, 
 def wait_for_bridge_native_routes(daemon: Any, expected: int, *, timeout_seconds: float = 10.0) -> dict[str, int]:
     worker = getattr(getattr(daemon, "_server", None), "hook_worker", None)
     metrics = getattr(getattr(worker, "metrics", None), "snapshot", None)
-    counters = getattr(getattr(worker, "hook_counters", None), "snapshot", None)
-    if not callable(metrics) or not callable(counters):
-        raise ProbeError("installed daemon did not expose hook route metrics and resident counters")
+    if not callable(metrics):
+        raise ProbeError("installed daemon did not expose hook route metrics")
     deadline = time.monotonic() + timeout_seconds
     last: dict[str, int] = {}
     while time.monotonic() < deadline:
-        last = bridge_route_counts(metrics(), counters())
-        if last["daemon_other"] or last["resident_direct"] + last["native_resident"] >= expected:
-            return assert_bridge_routes(last, expected)
-        time.sleep(0.02)
+        counters = resident_counter_snapshot(worker, deadline_monotonic=deadline)
+        if counters is not None:
+            last = bridge_route_counts(metrics(), counters)
+            if last["daemon_other"] or last["resident_direct"] + last["native_resident"] >= expected:
+                return assert_bridge_routes(last, expected)
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(0.02, remaining))
     raise ProbeError(f"timed out waiting for native bridge route evidence: {last}")
 
 

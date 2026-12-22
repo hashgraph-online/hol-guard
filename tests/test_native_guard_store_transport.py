@@ -277,6 +277,31 @@ def test_the_request_digest_never_covers_the_policy_integrity_key() -> None:
     assert "integrity_key_b64" not in native_guard_store._digest_material(keyed)["args"]
     assert keyed["args"]["integrity_key_b64"] == "c2VjcmV0"
 
+    wrapped = {
+        **request,
+        "method": "hook_review_pause_effect",
+        "args": {
+            "action": "saved_decision",
+            "method": "record_native_review_admission",
+            "args": {"integrity_key_id": "key-1", "integrity_key_b64": "c2VjcmV0"},
+        },
+    }
+    wrapped_other_key = {
+        **wrapped,
+        "args": {
+            **wrapped["args"],
+            "args": {"integrity_key_id": "key-1", "integrity_key_b64": "ZGlmZmVyZW50"},
+        },
+    }
+    wrapped_material = native_guard_store._digest_material(wrapped)
+    wrapped_digest = native_guard_store._canonical_request_sha256(wrapped_material)
+    other_wrapped_digest = native_guard_store._canonical_request_sha256(
+        native_guard_store._digest_material(wrapped_other_key)
+    )
+    assert wrapped_digest == other_wrapped_digest
+    assert "integrity_key_b64" not in wrapped_material["args"]["args"]
+    assert wrapped["args"]["args"]["integrity_key_b64"] == "c2VjcmV0"
+
 
 def test_a_store_call_resolves_the_runtime_status_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, Any] = {}

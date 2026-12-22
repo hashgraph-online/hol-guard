@@ -1,4 +1,4 @@
-import { HiMiniAdjustmentsHorizontal, HiMiniArrowLeft, HiMiniCog6Tooth } from "react-icons/hi2";
+import { HiMiniAdjustmentsHorizontal, HiMiniCog6Tooth } from "react-icons/hi2";
 
 import { BrandHero, BrandHeroBadge, BrandHeroFacts } from "../brand-hero";
 import { followExtensionsLink } from "../integrations/integrations-route";
@@ -60,30 +60,17 @@ export function DensityControl(props: { density: BrowserAreaDensity; onSelect: (
   );
 }
 
-/** Setup lives in Settings > Browser; the page keeps one quiet way there. */
+/** Setup lives in Settings > Browser; the page keeps one quiet way there, styled like the other header actions. */
 export function BrowserSettingsAction() {
   return (
     <a
       href={BROWSER_SETTINGS_HREF}
       data-testid="browser-settings-action"
       onClick={(event) => followExtensionsLink(event, BROWSER_SETTINGS_HREF)}
-      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-brand-dark/15 bg-white px-4 text-sm font-semibold text-brand-dark transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40"
+      className="guard-extensions-chip gap-1.5"
     >
       <HiMiniCog6Tooth className="size-4" aria-hidden="true" />
       Browser settings
-    </a>
-  );
-}
-
-export function BackToExtensions() {
-  return (
-    <a
-      href="/extensions"
-      onClick={(event) => followExtensionsLink(event, "/extensions")}
-      className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-brand-blue"
-    >
-      <HiMiniArrowLeft className="size-4" aria-hidden="true" />
-      Extensions
     </a>
   );
 }

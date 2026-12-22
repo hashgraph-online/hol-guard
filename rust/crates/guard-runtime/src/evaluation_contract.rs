@@ -55,6 +55,13 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
         _ => return Err(ERR_INVALID),
     };
     Ok(match checked {
+        Ok(())
+            if args.get("op").and_then(Value::as_str) == Some("profile")
+                && args.get("probe").and_then(Value::as_str)
+                    == Some(crate::evaluation_evidence_archive::FEATURE) =>
+        {
+            json!({"ok": true, "feature": crate::evaluation_evidence_archive::FEATURE})
+        }
         Ok(()) => json!({"ok": true}),
         Err(message) => json!({"error": message}),
     })

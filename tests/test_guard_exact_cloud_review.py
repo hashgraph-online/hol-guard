@@ -13,7 +13,6 @@ import pytest
 
 from codex_plugin_scanner.cli import _build_parser, _resolve_legacy_args, main
 from codex_plugin_scanner.guard.cli import commands_dispatch_cloud_review as cloud_review_dispatch
-from codex_plugin_scanner.guard.codex_live_decision import resolve_codex_live_allow_authority
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.native_command_capability import CommandCapabilityUnavailableError
 from codex_plugin_scanner.guard.review_contracts import (
@@ -160,9 +159,7 @@ def test_exact_cloud_review_resolves_one_request_without_policy_or_memory(tmp_pa
     resolved_at = resolution.resolved_request["resolved_at"]
     assert isinstance(resolved_at, str)
     assert target_row is not None
-    authority = resolve_codex_live_allow_authority(
-        store, request=target_row, request_id=target.request_id, now=resolved_at
-    )
+    authority = store.codex_live_allow_authority(target_row, now=resolved_at)
     assert authority is not None
     assert authority["request_id"] == target.request_id
     assert authority["source"] == "approval-gate-once"
@@ -573,8 +570,8 @@ def test_cloud_review_enable_reports_retained_capability_when_requeue_retry_fail
     assert exact_cloud_review_operations(store) == (EXACT_CLOUD_REVIEW_OPERATION,)
 
 
-def test_unavailable_replay_check_rejects_the_exact_job(monkeypatch: pytest.MonkeyPatch) -> None:
-    job = {
+def test_unavailable_replay_check_rejects_the_exact_job(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    job: dict[str, object] = {
         "operation": EXACT_CLOUD_REVIEW_OPERATION,
         "protocolVersion": 2,
         "id": "exact-job-1",
@@ -612,7 +609,7 @@ def test_unavailable_replay_check_rejects_the_exact_job(monkeypatch: pytest.Monk
 
     with pytest.raises(CommandCapabilityError, match="native_command_capability_unavailable"):
         authorize_command_queue_job(
-            object(),
+            GuardStore(tmp_path),
             job,
             schema_versions=COMMAND_OPERATION_SCHEMA_VERSIONS,
             now="2026-10-26T12:00:00+00:00",

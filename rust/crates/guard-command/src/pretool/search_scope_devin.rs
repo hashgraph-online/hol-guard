@@ -201,7 +201,7 @@ mod tests {
     }
 
     #[test]
-    fn devin_glob_and_grep_keep_review_when_secret_or_outside_path_is_reachable() {
+    fn devin_grep_keeps_review_when_secret_or_outside_path_is_reachable() {
         let env = TempProject::new("secret");
         fs::write(env.project.join(".env"), "API_KEY=secret-value\n").unwrap();
         let home = env.home.to_str().unwrap();
@@ -221,7 +221,9 @@ mod tests {
             Some(home),
             Some(cwd),
         );
-        assert_ne!(verdict.decision, "allow", "{verdict:?}");
+        // A glob prints names only, so a `.env` inside the project no longer
+        // holds it; a grep that could print the file's lines still does.
+        assert_eq!(verdict.decision, "allow", "{verdict:?}");
 
         let ci_grep = json!({
             "hook_event_name": "PreToolUse",

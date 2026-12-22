@@ -73,6 +73,62 @@ fn an_empty_store_reports_nothing() {
 }
 
 #[test]
+fn status_projection_reads_one_snapshot_and_omits_inventory_items() {
+    assert!(crate::guard_store_op::method_is_snapshot_for_test(
+        "fleet_posture_state"
+    ));
+    let connection = store();
+    let status = || {
+        call(
+            &connection,
+            state_method,
+            json!({"status_projection": true}),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        status(),
+        json!({
+            "opted_out": false,
+            "full_inventory_requested": false,
+            "last_sent_status": null,
+        })
+    );
+    put(&connection, SETTINGS_KEY, r#"{"enabled": false}"#);
+    put(&connection, FORCE_FULL_KEY, r#"{"source": "example"}"#);
+    put(&connection, LAST_SENT_KEY, "{}");
+    assert_eq!(status()["last_sent_status"], Value::Null);
+    put(
+        &connection,
+        LAST_SENT_KEY,
+        r#"{
+            "sentAt": "sent-at", "mode": "full", "inventoryDigest": "digest",
+            "inventoryItemsTracked": 7, "payloadBytes": 123, "items": {"synthetic": "unprojected"},
+            "tools": {"codex": "protected"},
+            "summary": {"client": {"version": "0.1.0"}, "policy": {"status": "active", "appliedBundleVersion": 4}}
+        }"#,
+    );
+    let before_read = connection.total_changes();
+    assert_eq!(
+        status(),
+        json!({
+            "opted_out": true,
+            "full_inventory_requested": true,
+            "last_sent_status": {
+                "sent_at": "sent-at", "inventory_mode": "full", "inventory_digest": "digest",
+                "inventory_items_tracked": 7, "payload_bytes": 123, "client_version": "0.1.0",
+                "tools": {"codex": "protected"}, "policy_status": "active", "policy_bundle_version": 4
+            }
+        })
+    );
+    assert_eq!(
+        state(&connection)["last_sent"]["items"]["synthetic"],
+        "unprojected"
+    );
+    assert_eq!(connection.total_changes(), before_read);
+}
+
+#[test]
 fn only_an_explicit_false_opts_out() {
     let connection = store();
     for (payload, opted_out) in [

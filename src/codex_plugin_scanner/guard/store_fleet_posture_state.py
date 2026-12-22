@@ -29,21 +29,25 @@ class _NativeStore(Protocol):
 class StoreFleetPostureStateMixin:
     """Settings, full-inventory request and last-sent rows, kept by the native store."""
 
-    def fleet_posture_state(self: _NativeStore) -> dict[str, Any]:
+    def fleet_posture_state(self: _NativeStore, *, status_projection: bool = False) -> dict[str, Any]:
         """The opt-out, a pending full-inventory request and the last accepted snapshot.
 
-        ``last_sent`` is the stored object, possibly empty, or ``None``.
+        ``last_sent`` is the stored object, possibly empty, or ``None``. A
+        supporting runtime returns only ``last_sent_status`` when the passive
+        CLI requests the display projection.
         """
 
-        answer = self._native_store_call("fleet_posture_state", {})
+        args = {"status_projection": True} if status_projection else {}
+        answer = self._native_store_call("fleet_posture_state", args)
         if not isinstance(answer, dict):
             raise RuntimeError("native fleet posture state returned no answer")
-        last_sent = answer.get("last_sent")
-        return {
+        state = {
             "opted_out": answer.get("opted_out") is True,
             "full_inventory_requested": answer.get("full_inventory_requested") is True,
-            "last_sent": dict(last_sent) if isinstance(last_sent, dict) else None,
         }
+        key = "last_sent_status" if status_projection and "last_sent_status" in answer else "last_sent"
+        last_sent = answer.get(key)
+        return {**state, key: dict(last_sent) if isinstance(last_sent, dict) else None}
 
     def set_fleet_posture_reporting(self: _NativeStore, *, enabled: bool, now: str) -> dict[str, object]:
         """Store the opt-out choice and return the new settings record."""

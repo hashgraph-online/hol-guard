@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -14,8 +14,6 @@ from typing import TYPE_CHECKING, Any, cast
 from .native_policy_snapshot_constants import (
     _PUBLISH_RETRY_SECONDS,
     _PUBLISH_TIMEOUT_SECONDS,
-    _RENEWAL_JITTER_MAX_SECONDS,
-    _RENEWAL_LEAD_SECONDS,
     POLICY_SNAPSHOT_UNRECOVERABLE_ERRORS,
     NativePolicySnapshotError,
 )
@@ -134,9 +132,11 @@ class NativePolicySnapshotPublisher(
         self._wall_clock = wall_clock or time.time
         self._monotonic_clock = monotonic_clock or time.monotonic
         self._condition = threading.Condition()
+        self._direct_evidence_publish_lock = threading.Lock()
         self._publish_event = threading.Event()
         # Set once on close; also cancels the publisher thread's native helpers.
         self._close_event = threading.Event()
+        self._close_complete = threading.Event()
         self._started = False
         self._thread: threading.Thread | None = None
         self._snapshot: dict[str, object] | None = None
@@ -159,6 +159,7 @@ class NativePolicySnapshotPublisher(
         self._retry_not_before_monotonic: float | None = None
         self._failure_count = 0
         self._init_resident_recovery()
+        self._workspace_registration_owner = os.urandom(16).hex()
         self._workspace_paths: set[Path] = set()
         self._pending_workspace_paths: set[Path] = set()
         # Pending workspaces the current ACK already covers. They compile with
@@ -205,8 +206,26 @@ class NativePolicySnapshotPublisher(
     def close(self, *, timeout_seconds: float = 1.0, deadline_monotonic: float | None = None) -> bool:
         return self.close_contained(timeout_seconds=timeout_seconds, deadline_monotonic=deadline_monotonic)
 
+    def quiesce_direct_evidence(self, stop: Callable[..., bool], *, deadline_monotonic: float) -> bool:
+        """Withdraw the lane and let the last admitted publication finish before draining."""
+
+        windows = os.name == "nt"
+        if not windows:
+            self.enable_direct_evidence_drain(False)
+        remaining = max(0.0, deadline_monotonic - time.monotonic())
+        if not self._direct_evidence_publish_lock.acquire(timeout=remaining):
+            return False
+        try:
+            if windows and not self._quiesce_windows_evidence_ack(deadline_monotonic=deadline_monotonic):
+                return False
+            return stop(timeout_seconds=max(0.0, deadline_monotonic - time.monotonic()))
+        finally:
+            self._direct_evidence_publish_lock.release()
+
     def close_contained(self, *, timeout_seconds: float = 1.0, deadline_monotonic: float | None = None) -> bool:
         """Retain publication ownership until the publisher thread exits."""
+        if self._close_complete.is_set():
+            return True
         deadline = self._monotonic_clock() + max(0.0, timeout_seconds)
         if deadline_monotonic is not None:
             deadline = min(deadline, deadline_monotonic)
@@ -221,10 +240,12 @@ class NativePolicySnapshotPublisher(
         if not self._condition.acquire(timeout=remaining()):
             return False
         try:
-            self._acked = False
+            retired = self._retire_publisher_ack(time.monotonic() + remaining())
             self._condition.notify_all()
         finally:
             self._condition.release()
+        if not retired:
+            return False
         thread = self._thread
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=remaining())
@@ -242,6 +263,7 @@ class NativePolicySnapshotPublisher(
                 if not publishers:
                     api._PUBLISHERS.pop(api._publisher_key(self.guard_home), None)
             self._thread = None
+            self._close_complete.set()
             return True
         finally:
             api._PUBLISHER_LOCK.release()
@@ -260,10 +282,17 @@ class NativePolicySnapshotPublisher(
             self._condition.notify_all()
         self._publish_event.set()
 
-    def request_control_binding_refresh(self, rejected_generation: int | None) -> None:
-        """Coalesce rejected admission refreshes without withdrawing a newer ACK."""
+    def request_control_binding_refresh(
+        self, rejected_generation: int | None, *, deadline: float | None = None
+    ) -> None:
+        """Coalesce rejected admission refreshes without withdrawing a newer ACK.
+
+        An expired hook must not withdraw an acknowledged snapshot that it can
+        no longer use. Check the caller's absolute deadline while holding the
+        publisher condition immediately before changing readiness.
+        """
         with self._condition:
-            if self._closed or not self._acked:
+            if self._closed or not self._acked or (deadline is not None and self._monotonic_clock() >= deadline):
                 return
             generation = self._snapshot.get("generation") if self._snapshot is not None else None
             if rejected_generation is not None and isinstance(generation, int) and generation > rejected_generation:
@@ -367,29 +396,17 @@ class NativePolicySnapshotPublisher(
         self._condition.notify_all()
         self._publish_event.set()
 
-    @staticmethod
-    def _renewal_jitter_seconds(snapshot: Mapping[str, object], remaining_seconds: float) -> float:
-        digest = snapshot.get("policy_digest")
-        generation = snapshot.get("generation")
-        if not isinstance(digest, str) or not isinstance(generation, int) or remaining_seconds <= 0:
-            return 0.0
-        seed = hashlib.sha256(f"{generation}:{digest}".encode("ascii")).digest()
-        fraction = int.from_bytes(seed[:4], "big") / float(1 << 32)
-        return min(_RENEWAL_JITTER_MAX_SECONDS, remaining_seconds * 0.05) * fraction
-
-    def _schedule_renewal_locked(self, snapshot: Mapping[str, object]) -> None:
-        expires_at_ms = snapshot.get("expires_at_ms")
-        if not isinstance(expires_at_ms, int):
-            self._renewal_due_monotonic = self._monotonic_clock()
-            return
-        remaining_seconds = expires_at_ms / 1_000 - self._wall_clock()
-        if remaining_seconds <= 0:
-            self._renewal_due_monotonic = self._monotonic_clock()
-            return
-        lead_seconds = min(_RENEWAL_LEAD_SECONDS, max(1.0, remaining_seconds * 0.1))
-        jitter_seconds = self._renewal_jitter_seconds(snapshot, remaining_seconds)
-        due_in = max(0.0, remaining_seconds - lead_seconds - jitter_seconds)
-        self._renewal_due_monotonic = self._monotonic_clock() + due_in
+    def _schedule_renewal_locked(self, snapshot: Mapping[str, object], *, renewal_due_at_ms: int | None = None) -> None:
+        now = self._wall_clock()
+        if renewal_due_at_ms is None:
+            # An unavailable helper leaves a short transport retry, bounded
+            # by the lifetime of the acknowledged snapshot.
+            expires_at_ms = snapshot.get("expires_at_ms")
+            expires = expires_at_ms / 1_000 if type(expires_at_ms) is int else now
+            due = min(expires, now + max(1.0, self._poll_interval_seconds))
+        else:
+            due = renewal_due_at_ms / 1_000
+        self._renewal_due_monotonic = self._monotonic_clock() + max(0.0, due - now)
 
     def is_ready(self) -> bool:
         with self._condition:
@@ -408,7 +425,7 @@ class NativePolicySnapshotPublisher(
                 return None
             return cast(dict[str, object], json.loads(json.dumps(self._snapshot)))
 
-    def current_snapshot_binding(self) -> dict[str, object] | None:
+    def current_snapshot_binding(self, *, readiness_workspace: Path | None = None) -> dict[str, object] | None:
         """Return the small immutable request binding for the hot hook path.
 
         The resident owns the authenticated full snapshot after publication.
@@ -428,7 +445,26 @@ class NativePolicySnapshotPublisher(
             }
             if "command_extensions" in snapshot:
                 binding["command_extensions_bound"] = True
+            if readiness_workspace is not None:
+                candidate = self._resolved_workspace(readiness_workspace)
+                target = (snapshot.get("generation"), snapshot.get("policy_digest"))
+                proof = self._workspace_readiness_proof(candidate, target)
+                if proof is not None:
+                    binding["direct_lane_proof"] = proof
             return binding_with_harness_postures(binding, self._harness_postures)
+
+    def current_workspace_readiness_binding(self, workspace: Path | None) -> dict[str, object] | None:
+        return self.current_snapshot_binding(readiness_workspace=workspace)
+
+    def _workspace_readiness_proof(
+        self, candidate: Path | None, target: tuple[object, object]
+    ) -> dict[str, object] | None:
+        if candidate not in self._workspace_paths or candidate in self._pending_workspace_paths:
+            return None
+        publication = self._workspace_readiness_publication(target)
+        if publication is None:
+            return None
+        return {"generation": target[0], "policy_digest": target[1], "publication": publication}
 
     def current_runtime_status(self) -> Any | None:
         """Return the verified runtime status bound to the acknowledged snapshot."""

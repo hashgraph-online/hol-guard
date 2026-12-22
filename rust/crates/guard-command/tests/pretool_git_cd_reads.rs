@@ -374,6 +374,9 @@ fn proven_git_reads_before_a_cd_into_a_sibling_repository_are_allowed() {
              && cd {other} && git log --oneline -5 && git status --short | head"
         ),
         format!("git status && cd {other} && git log -1"),
+        // A read before `;` writes nothing either: the `cd` runs whether or
+        // not it succeeds, and the reads after it are judged where it lands.
+        format!("git status; cd {other} && git log -1"),
     ] {
         let result = decide(&space, &space.repository, &command);
         assert_eq!(
@@ -387,7 +390,6 @@ fn proven_git_reads_before_a_cd_into_a_sibling_repository_are_allowed() {
         format!("git config core.hooksPath hooks && cd {other} && git log -1"),
         format!("git commit --allow-empty -m wip && cd {other} && git log -1"),
         format!("git -c core.pager=less log -1 && cd {other} && git log -1"),
-        format!("git status; cd {other} && git log -1"),
         format!("git status && cd {other} && git config core.fsmonitor true && git status"),
     ] {
         let result = decide(&space, &space.repository, &command);

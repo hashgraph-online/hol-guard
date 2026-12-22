@@ -184,7 +184,7 @@ fn keeps_redirects_that_can_execute_hide_input_or_reach_sensitive_paths_unprojec
         "echo hi > ../outside.txt",
         "echo hi > /etc/hosts",
         "echo hi > \"$HOME/notes.txt\"",
-        "echo hi >&2",
+        "echo hi >&-",
         "echo hi 3> notes.txt",
         "echo $(id) > notes.txt",
         "fd -X rm {} > /tmp/out.log",

@@ -316,6 +316,8 @@ export type GuardTemporaryMcpGrantTarget =
   | "category"
   | "server"
   | "session-site"
+  | "own-browser-session"
+  | "own-browser"
   | "site-verb"
   | "site-category"
   | "site"
@@ -684,6 +686,7 @@ export type GuardRuntimeSnapshot = {
   thread_count?: number;
   cloud_user_profile?: GuardCloudUserProfile | null;
   cloud_workspace_id?: string | null;
+  oauth_storage_health?: { configured: boolean; state: "healthy" | "degraded" | "not_configured" };
   sync_configured: boolean;
   cloud_state: "local_only" | "paired_waiting" | "paired_active";
   cloud_state_label: string;
@@ -1075,6 +1078,8 @@ export type GuardSettings = {
   blocked_request_mode?: "safe-alternative" | "ask";
   approval_browser_delay_seconds: number;
   approval_browser_immediate_severity: RiskSignalV2Severity;
+  /** Browser approvals one session may ask for in ten minutes. Absent while the default applies. */
+  browser_ask_cap?: number;
   telemetry: boolean;
   sync: boolean;
   receipt_redaction_level: "full" | "partial" | "none";
@@ -1304,6 +1309,7 @@ export type GuardUpdateStatus = {
   update_suppressed?: boolean;
   retry_command?: string;
   update_attempt_message?: string;
+  update_attempt_started_at?: string;
   release_channel: "stable" | "alpha";
   update_mode: "automatic" | "ask" | "off";
 };
@@ -1312,6 +1318,7 @@ export type GuardUpdateReconnectOptions = {
   expectedPreviousVersion?: string | null;
   expectedLatestVersion?: string | null;
   sawUpdateInProgress?: boolean;
+  scheduledStartedAt?: string;
   authorization?: GuardDaemonReconnectAuthorization | null;
 };
 
@@ -1328,6 +1335,7 @@ export type GuardDaemonReconnectAuthorization = {
 
 export type GuardUpdateScheduleResult = {
   scheduled: boolean;
+  started_at?: string;
   message?: string;
   error?: string;
 };
@@ -1355,7 +1363,28 @@ export type GuardBrowserVerbV1 =
   | "permission"
   | "tab_control"
   | "attach"
+  | "extension_manage"
+  | "profile_manage"
+  | "authenticator_manage"
+  | "app_install"
+  | "record"
+  | "emulate"
+  | "delegate"
+  | "delegate_read"
   | "other";
+
+/** `BrowserStepKindV1`: a high-stakes step that gets its own card even on a granted site. */
+export type GuardBrowserStepKindV1 =
+  | "pay"
+  | "delete"
+  | "send"
+  | "sign_in"
+  | "grant_access"
+  | "security_setting"
+  | "install";
+
+/** `BrowserPlaceV1`: where the browser runs. */
+export type GuardBrowserPlaceV1 = "this_computer" | "provider";
 
 export type GuardBrowserSurfaceV1 =
   | "cookies"
@@ -1391,16 +1420,68 @@ export type GuardBrowserQuietOfferV1 = {
   reason_label: string;
 };
 
+export type GuardBrowserSiteAddressFlagV1 =
+  | "international"
+  | "mixed_script"
+  | "ip_address"
+  | "local_network"
+  | "right_to_left_override"
+  | "sign_in_details";
+
+/** An address that is not an ordinary web page. */
+export type GuardBrowserAddressClassV1 = "local_file" | "inline_data" | "script" | "browser_settings";
+
+export type GuardBrowserCardStepV1 = {
+  kind: GuardBrowserStepKindV1;
+  /** The name the agent gave the element. The agent writes it, so the card quotes it as theirs. */
+  agent_named: string | null;
+};
+
+/** One file an upload sends. `strict` marks a secret-shaped file or one outside the workspace. */
+export type GuardBrowserCardFileV1 = {
+  name: string;
+  size?: number;
+  strict?: "secret_shaped" | "outside_workspace";
+};
+
+export type GuardBrowserSecretKindV1 = "password" | "one_time_code" | "payment" | "sign_in_details";
+
+/** A secret the step types or sends. The card names it and never holds it (BPN-T075). */
+export type GuardBrowserCardSecretV1 = {
+  kind: GuardBrowserSecretKindV1;
+  /** Names of the saved secrets Guard would type. */
+  saved: string[];
+  /** Guard has no earlier approval of this kind of secret on this site. */
+  first_here: boolean;
+};
+
 export type GuardBrowserCardV1 = {
   headline: string;
   verb: GuardBrowserVerbV1;
-  site: { origin: string | null; first_visit_in_task: boolean; left_granted_site: boolean };
+  site: {
+    origin: string | null;
+    first_visit_in_task: boolean;
+    left_granted_site: boolean;
+    /** The registrable domain when it is shorter than the host; absent otherwise. */
+    registrable_domain?: string | null;
+    address_flags?: GuardBrowserSiteAddressFlagV1[];
+    /** The known site this one imitates; absent when it imitates none. */
+    looks_like?: string | null;
+    /** The kind of address when it is not an ordinary web page; absent for a web page. */
+    address_class?: GuardBrowserAddressClassV1 | null;
+    /** The page address with query values redacted, when it says more than the origin. */
+    address?: string | null;
+  };
   profile_line: GuardBrowserProfileLineV1;
   detail: {
     element_preview: string | null;
-    input_kind: "text" | "key" | "file" | "script" | null;
+    input_kind: "text" | "key" | "file" | "script" | "instruction" | null;
     input_length: number | null;
     input_masked: boolean;
+    /** Files an upload sends, listed by Core (BPN-T064): workspace-relative name, size, strict mark. */
+    files?: GuardBrowserCardFileV1[];
+    more_files?: number;
+    more_strict_files?: number;
   };
   risk_chips: GuardBrowserSurfaceV1[];
   provider_findings: GuardBrowserProviderFindingV1[];
@@ -1408,4 +1489,16 @@ export type GuardBrowserCardV1 = {
   more_provider_findings?: number;
   choices: string[];
   steps: string[];
+  /** The high-stakes step this card asks about, or null for a routine step. */
+  step?: GuardBrowserCardStepV1 | null;
+  /** The secret this step types or sends, or null when it moves none. */
+  secret?: GuardBrowserCardSecretV1 | null;
+  /** What happens if the person allows the step, and what Guard still checks later. */
+  if_you_allow?: string | null;
+  /** The Always allow button, naming what the saved answer covers. */
+  always_allow_label?: string | null;
+  /** The person's last request, masked and shortened by Core. Absent when the agent tool passes none. */
+  user_request?: string | null;
+  /** The setup carries a value that turns off the browser's own permission prompt. */
+  skips_browser_prompt?: boolean;
 };

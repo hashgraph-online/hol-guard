@@ -1,4 +1,6 @@
 //! Portable bounded argv admission for contained Node, Vitest and inline runs.
+#[path = "contained_argv_preflight.rs"]
+mod preflight;
 #[cfg(test)]
 #[path = "contained_argv_tests.rs"]
 mod tests;
@@ -427,6 +429,9 @@ pub fn bun_runs_runner_entry(command: &[String]) -> bool {
     bun_runner_entry_launch(command)
 }
 
+/// The interpreter flags in front of a contained Python run: the isolation
+/// flags, and `-u`, which only stops Python buffering its own output. Each may
+/// appear once; any other flag ends the run's admission.
 pub fn python_runtime_args(command: &[String]) -> Option<Vec<String>> {
     let mut flags = 0;
     let mut index = 1;
@@ -435,6 +440,7 @@ pub fn python_runtime_args(command: &[String]) -> Option<Vec<String>> {
             "-I" => 1,
             "-S" => 2,
             "-IS" | "-SI" => 3,
+            "-u" => 4,
             _ => break,
         };
         if flags & bits != 0 {
@@ -1250,23 +1256,7 @@ pub fn evaluate(operation: &str, input: &Value) -> Option<Value> {
             let (core, seconds) = crate::contained_run_prefix::run_prefix_peel(&command);
             Ok(json!({ "core": core, "seconds": seconds }))
         }
-        "command_prefix_split" => {
-            let drop_data = input
-                .get("drop_data")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let (core_index, assignments, dropped_data) =
-                crate::contained_prefix::command_prefix_split(&command, drop_data);
-            let assignments: Vec<Value> = assignments
-                .into_iter()
-                .map(|(name, value)| json!([name, value]))
-                .collect();
-            Ok(json!({
-                "core_index": core_index,
-                "assignments": assignments,
-                "dropped_data": dropped_data,
-            }))
-        }
+        "command_prefix_split" => Ok(preflight::split_reply(input, &command)),
         _ => unreachable!(),
     };
     Some(match result {

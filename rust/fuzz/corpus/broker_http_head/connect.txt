@@ -1,0 +1,4 @@
+CONNECT code.example.test:443 HTTP/1.1
+Host: code.example.test:443
+Proxy-Authorization: Basic c2Vzc2lvbjp0b2tlbg==
+

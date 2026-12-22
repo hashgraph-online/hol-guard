@@ -190,33 +190,65 @@ impl Held {
 /// Take `path` before `deadline`: `Busy` when another holder keeps it,
 /// `Unavailable` when the lock file cannot be opened.
 fn hold(path: &Path, deadline: Instant) -> Result<Held, Minted> {
+    if Instant::now() >= deadline {
+        return Err(Minted::Busy);
+    }
     let lock = lock_options().open(path).map_err(|_| Minted::Unavailable)?;
-    while fs2::FileExt::try_lock_exclusive(&lock).is_err() {
-        if Instant::now() >= deadline {
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
             return Err(Minted::Busy);
         }
-        std::thread::sleep(MINT_LOCK_RETRY);
+        if fs2::FileExt::try_lock_exclusive(&lock).is_ok() {
+            return Ok(Held(lock));
+        }
+        std::thread::sleep(MINT_LOCK_RETRY.min(remaining));
     }
-    Ok(Held(lock))
 }
 
 /// Read the key under the mint lock, minting one only when none is stored and
 /// native controls are not armed.
 pub(crate) fn mint_once(guard_home: &Path) -> Minted {
-    with_mint_lock(guard_home, |home, deadline, _| locked_mint(home, deadline))
+    mint_once_until(guard_home, Instant::now() + MINT_LOCK_BUDGET)
+}
+
+pub(crate) fn mint_once_until(guard_home: &Path, deadline: Instant) -> Minted {
+    with_mint_lock(guard_home, deadline, |home, deadline, _| {
+        locked_mint(home, deadline)
+    })
 }
 
 /// The mint for the Linux store that mirrors the desktop keyring.
 #[cfg(target_os = "linux")]
 fn mint_once_mirrored(guard_home: &Path) -> Minted {
-    with_mint_lock(guard_home, |home, deadline, held| {
+    mint_once_mirrored_until(
+        guard_home,
+        Instant::now() + MINT_LOCK_BUDGET + KEYRING_BUDGET,
+    )
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn mint_once_mirrored_until(guard_home: &Path, deadline: Instant) -> Minted {
+    let lock_deadline = deadline.min(Instant::now() + MINT_LOCK_BUDGET);
+    with_mint_lock(guard_home, lock_deadline, |home, lock_deadline, held| {
         let primary = keyring_linux::SecretServiceKeyring {
             service_name: KEYRING_SERVICE_NAME.to_owned(),
-            deadline: Instant::now() + KEYRING_BUDGET,
+            deadline: deadline.min(Instant::now() + KEYRING_BUDGET),
             mint_lock: held.keep(),
         };
-        locked_mint_mirrored(home, deadline, &primary)
+        locked_mint_mirrored(home, lock_deadline, &primary)
     })
+}
+
+/// Read with the same one-second, no-unlock budget as Python's mirrored store.
+#[cfg(target_os = "linux")]
+pub(super) fn read_mirrored_key(key_ref: &str, deadline: Instant) -> Result<Option<String>, ()> {
+    let primary = keyring_linux::SecretServiceKeyring {
+        service_name: KEYRING_SERVICE_NAME.to_owned(),
+        deadline: deadline.min(Instant::now() + Duration::from_secs(1)),
+        mint_lock: None,
+    };
+    primary.read_unique(key_ref)
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -224,11 +256,17 @@ fn mint_once_mirrored(_guard_home: &Path) -> Minted {
     Minted::Unavailable
 }
 
-fn with_mint_lock(guard_home: &Path, mint: impl FnOnce(&Path, Instant, &Held) -> Minted) -> Minted {
+fn with_mint_lock(
+    guard_home: &Path,
+    deadline: Instant,
+    mint: impl FnOnce(&Path, Instant, &Held) -> Minted,
+) -> Minted {
+    if Instant::now() >= deadline {
+        return Minted::Busy;
+    }
     let Some(home) = resolved_home(guard_home) else {
         return Minted::Unavailable;
     };
-    let deadline = Instant::now() + MINT_LOCK_BUDGET;
     match hold(&home.join(MINT_LOCK_FILE_NAME), deadline) {
         Ok(held) => mint(&home, deadline, &held),
         Err(state) => state,
@@ -250,14 +288,16 @@ fn locked_mint_mirrored(home: &Path, deadline: Instant, primary: &dyn mirrored::
 /// holds for it, so a fresh home never gets two `key.bin` files, one of which
 /// would leave the other's secrets unreadable.
 ///
-/// A `key.bin` that exists but holds no key is a damaged vault Python refuses
-/// to read. It is left as it is and the mint answers `unavailable`, since
-/// replacing it would orphan every secret encrypted under the lost key.
+/// A damaged `key.bin` yields a terminal `busy` reply. The compatibility
+/// caller must leave it in place because other secrets may depend on it.
 fn store_ready(
     home: &Path,
     store: &mut EncryptedFileSecretStore,
     deadline: Instant,
 ) -> Result<(), Minted> {
+    if Instant::now() >= deadline {
+        return Err(Minted::Busy);
+    }
     let secrets = home.join(SECRETS_DIRECTORY);
     fs::create_dir_all(&secrets).map_err(|_| Minted::Unavailable)?;
     #[cfg(unix)]
@@ -268,12 +308,18 @@ fn store_ready(
     }
     let _init = hold(&secrets.join(KEY_INIT_LOCK_FILE_NAME), deadline)?;
     match fs::read(secrets.join(STORE_KEY_FILE_NAME)) {
-        Ok(bytes) if bytes.trim_ascii().is_empty() => return Err(Minted::Unavailable),
+        Ok(bytes) if bytes.trim_ascii().is_empty() => return Err(Minted::Busy),
         Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(_) => return Err(Minted::Unavailable),
+        Err(_) => return Err(Minted::Busy),
     }
-    store.ensure_ready().map_err(|_| Minted::Unavailable)
+    store.ensure_ready_with_key_init_lock().map_err(|error| {
+        if error.kind() == std::io::ErrorKind::InvalidData {
+            Minted::Busy
+        } else {
+            Minted::Unavailable
+        }
+    })
 }
 
 fn locked_mint(home: &Path, deadline: Instant) -> Minted {
@@ -287,6 +333,13 @@ fn locked_mint(home: &Path, deadline: Instant) -> Minted {
     }
     if armed(home) {
         return Minted::Armed;
+    }
+    if !store.entry_is_absent(&key_ref) {
+        // An existing unreadable entry must not trigger a compatibility mint.
+        return Minted::Busy;
+    }
+    if Instant::now() >= deadline {
+        return Minted::Busy;
     }
     let Some(key) = fresh_key() else {
         return Minted::Unavailable;

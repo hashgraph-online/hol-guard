@@ -16,11 +16,14 @@ pub(super) use directory_copies::{creation_chain, mkdir_chain, removal_chain};
 use crate::CanonicalCommandV1;
 use std::path::{Component, Path, PathBuf};
 
-/// Segments that print, filter or copy a file. None changes directory,
-/// renames a file or creates a link.
+/// Segments that print, filter or copy a file, or set a limit or a
+/// file-creation mask on the shell itself. None changes directory, renames a
+/// file or creates a link. `ulimit` and `umask` still need their own proof,
+/// which takes only a mask that keeps group and other write bits off, so a
+/// file a later step creates is never more open than it would be alone.
 const CHAIN_PEERS: &[&str] = &[
     "cat", "cmp", "cp", "cut", "diff", "echo", "grep", "head", "jq", "ls", "nl", "printf", "rg",
-    "sort", "tail", "tr", "true", "uniq", "wc",
+    "sort", "tail", "tr", "true", "false", ":", "ulimit", "umask", "uniq", "wc",
 ];
 
 /// Scratch editors that may also share a chain. Each segment is still proven
@@ -28,7 +31,7 @@ const CHAIN_PEERS: &[&str] = &[
 /// or as an inert in-place edit of one file the proof names. Neither changes
 /// directory or creates a link, and an in-place edit replaces only the file
 /// it was given, so no segment can swap another leaf for a symlink.
-const EDIT_PEERS: &[&str] = &["awk", "sed"];
+pub(super) const EDIT_PEERS: &[&str] = &["awk", "sed"];
 
 /// Every segment is a plain peer spelled by name, with no wrapper, no
 /// environment assignment and no path override.
@@ -71,7 +74,7 @@ const GH_READERS: &[(&str, &[&str])] = &[
 
 /// `gh api ...` or one of [`GH_READERS`]. `gh` takes no global option before
 /// its command, so the first two words name it.
-fn gh_read(segment: &crate::CommandSegmentV1) -> bool {
+pub(in crate::pretool) fn gh_read(segment: &crate::CommandSegmentV1) -> bool {
     match segment.arguments.as_slice() {
         [command, ..] if command == "api" => true,
         [command, subcommand, ..] => GH_READERS
@@ -81,15 +84,16 @@ fn gh_read(segment: &crate::CommandSegmentV1) -> bool {
     }
 }
 
-/// Plain peers beside Git object reads, GitHub CLI reads or a `base64`
-/// decode. This is the
-/// guard for a temporary file a chain writes or reads; [`peers_only`] stays
-/// the guard for copies and workspace writes, so `cat a | base64 -d > run.sh`
-/// keeps its review. `base64` is held to `base64_reads.rs`, which never admits
-/// its output-file option.
+/// Plain peers beside Git object reads, GitHub CLI reads, a `tar` listing or
+/// a `base64` decode. This is the guard for a temporary file a chain writes or
+/// reads; [`peers_only`] stays the guard for copies and workspace writes, so
+/// `cat a | base64 -d > run.sh` keeps its review. `base64` is held to
+/// `base64_reads.rs`, which never admits its output-file option.
 pub(super) fn temporary_peers(model: &CanonicalCommandV1) -> bool {
     peers_only(model)
         || plain_chain(model, &["base64"])
+        || (plain_chain(model, super::archive_listing::tar_listing::NAMES)
+            && super::archive_listing::tar_listing::only_lists(model))
         || (plain_chain(model, &["git"])
             && model.segments.iter().all(|segment| {
                 segment.executable.as_deref() != Some("git")
@@ -100,11 +104,15 @@ pub(super) fn temporary_peers(model: &CanonicalCommandV1) -> bool {
                             .iter()
                             .any(|argument| argument.starts_with("--output")))
             }))
-        || (plain_chain(model, &["gh"])
+        || (plain_chain(model, &["gh", "sed"])
             && model
                 .segments
                 .iter()
-                .all(|segment| segment.executable.as_deref() != Some("gh") || gh_read(segment)))
+                .all(|segment| match segment.executable.as_deref() {
+                    Some("gh") => gh_read(segment),
+                    Some("sed") => super::segment_proof::stdin_filter_segment(segment),
+                    _ => true,
+                }))
 }
 
 /// Like [`peers_only`], but `extra` names may also appear in the chain.
@@ -479,3 +487,7 @@ fn private_scratch_parent(_argument: &str, _home_dir: Option<&str>) -> bool {
 #[cfg(all(test, windows))]
 #[path = "chain_temporary_windows_tests.rs"]
 mod windows_tests;
+
+#[cfg(test)]
+#[path = "chain_temporary_sed_tests.rs"]
+mod sed_tests;

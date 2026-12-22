@@ -1,7 +1,8 @@
 //! The one command making a rename the note lists whole: from the project
-//! root, a `perl` rewrite of each file holding the old name, then its tests.
+//! root, a `sed` rewrite of each file holding the old name, then its tests.
 //! Codex makes edits with apply_patch and is told to, so it never ran that
 //! command; it gets the same rename as a patch it can apply as it stands.
+use super::super::super::ending::WHOLE_RENAME;
 use super::super::{Asked, Entry, File, Kind};
 use std::path::Path;
 
@@ -28,7 +29,7 @@ impl Rewrite {
     /// The rewrite of `old` in `holders`, the files holding it, when it
     /// changes exactly the lines the list names. None when a changelog holds
     /// it, since a released entry keeps the name it shipped with, or when a
-    /// line holds it where the list and `perl` read words apart. Holders from
+    /// line holds it where the list and `sed` read words apart. Holders from
     /// `read` on are files Guard keeps out of the context.
     pub(super) fn new(old: &str, new: &str, holders: &[&File], read: usize) -> Option<Self> {
         let apart = |file: &&File| {
@@ -79,7 +80,7 @@ impl Rewrite {
     /// The note's block: a title and the command, which goes to `root`,
     /// writes the new name for each whole-word old one in those files and
     /// then runs their tests, or the tests the map lists when none of them
-    /// is a test. None on Windows, where the shell may lack `perl`, or for a
+    /// is a test. None on Windows, where the shell may lack `sed`, or for a
     /// name or path a shell would read as more than itself.
     pub(in super::super) fn block(
         &self,
@@ -110,7 +111,11 @@ impl Rewrite {
             return None;
         }
         let run = !tests.is_empty() && tests.iter().all(|path| path.ends_with(".py"));
-        if let Some(within) = &asked.patches {
+        // A patch too long to show still leaves the command: Codex, given
+        // neither, edited the lines it was shown by hand and stopped early.
+        if let Some((within, patch)) =
+            (asked.patches.as_ref()).and_then(|within| Some((within, self.patch(within)?)))
+        {
             // Tests run from the root, where their imports resolve as at the root.
             let cd = if within.as_os_str().is_empty() {
                 String::new()
@@ -133,14 +138,11 @@ every file holding it, with `{}` in its place; paths are from {from}. Pass it to
 apply_patch as it stands instead of searching or opening the files{then}:",
                 self.old, self.new
             );
-            return Some((title, self.patch(within)?));
+            return Some((title, patch));
         }
         // A word as the lists read one: `-` and `_` join, so `x-old` is not `old`.
         let (old, new) = (&self.old, &self.new);
-        let mut line = format!(
-            "cd {root} && perl -pi -e 's/(?<![\\w-]){old}(?![\\w-])/{new}/g' {}",
-            self.files.join(" ")
-        );
+        let mut line = format!("cd {root} && {} {}", sed(old, new), self.files.join(" "));
         if run {
             line.push_str(&format!(" && python -m pytest -q {}", tests.join(" ")));
         }
@@ -150,7 +152,7 @@ apply_patch as it stands instead of searching or opening the files{then}:",
             ""
         };
         let title = format!(
-            "One command makes this whole rename: it writes `{new}` in place of every `{old}` \
+            "{WHOLE_RENAME}: it writes `{new}` in place of every `{old}` \
 written as a whole word, in each file holding it{then}. Run it instead of opening and editing \
 each file, then check its output:"
         );
@@ -158,9 +160,31 @@ each file, then check its output:"
     }
 }
 
+/// The `sed` edit writing `new` for each whole-word `old` in place. Guard
+/// reads `sed` substitutions over named files without a sandbox, where an
+/// inline `perl` script has to be contained or reviewed. The expression runs
+/// twice: a match takes the character after the name, so in `old(old)` the
+/// first pass cannot see the second name's start.
+pub(in super::super) fn sed(old: &str, new: &str) -> String {
+    let in_place = if bsd_sed() { "sed -i ''" } else { "sed -i" };
+    let edit = format!("'s/(^|[^[:alnum:]_-]){old}([^[:alnum:]_-]|$)/\\1{new}\\2/g'");
+    format!("{in_place} -E -e {edit} -e {edit}")
+}
+
+/// Whether the `sed` a shell runs here is the macOS one, which needs an
+/// empty backup suffix that GNU `sed` reads as a file: on macOS, unless a
+/// `sed` outside `/usr/bin` comes first on PATH, as a GNU one installed
+/// over it does.
+fn bsd_sed() -> bool {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    cfg!(target_os = "macos")
+        && (std::env::split_paths(&path).find(|dir| dir.join("sed").is_file()))
+            .is_none_or(|dir| dir == Path::new("/usr/bin"))
+}
+
 /// Whether each `name` in `line` stands alone the same way for the list and
-/// for `perl`, which reads a file's bytes: no letter past ASCII touches it,
-/// which the list reads as part of a name and `perl` as a break, and no
+/// for `sed`, which reads a file's bytes: no letter past ASCII touches it,
+/// which the list reads as part of a name and `sed` as a break, and no
 /// string part before it builds a longer name, as `f"{prefix}_evict"` or
 /// `prefix + "_evict"` do.
 fn alone(line: &str, name: &str) -> bool {
@@ -172,12 +196,12 @@ fn alone(line: &str, name: &str) -> bool {
         !([before, after].iter()).any(|c| c.is_some_and(|c| !c.is_ascii()))
             && before != Some('}')
             && !joined
-            // `.. _cache algorithm:` is a link label `perl` would rewrite.
+            // `.. _cache algorithm:` is a link label `sed` would rewrite.
             && line[..at].trim() != ".."
     })
 }
 
-/// `line` with `new` for each `old` written as a word the way the `perl`
+/// `line` with `new` for each `old` written as a word the way the `sed`
 /// command reads one (no letter, digit, `_` or `-` either side), or None
 /// when the line holds no such word.
 fn swap(line: &str, old: &str, new: &str) -> Option<String> {

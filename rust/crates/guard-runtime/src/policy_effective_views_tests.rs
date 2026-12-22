@@ -187,6 +187,14 @@ fn publish_returns_the_composed_policy_and_views() {
     assert_eq!(response["policy"]["protection_posture"], json!("protected"));
     assert_eq!(response["views"]["blocked_request_mode"], json!("ask"));
     assert!(response["views"]["mcp_relay_harnesses"]["codex"].is_object());
+    let mut effective = response["policy"].as_object().unwrap().clone();
+    assert_eq!(effective.remove("mode"), Some(json!("enforce")));
+    effective.remove("harness_postures");
+    let effective = serde_json::from_value(Value::Object(effective)).unwrap();
+    assert_eq!(
+        response["config_digest"],
+        guard_policy_snapshot::config_digest(&effective).unwrap()
+    );
     for refused in [
         json!({"schema": super::super::SCHEMA, "op": "publish", "guard_config": false, "configs": [config(json!({}))]}),
         json!({"schema": super::super::SCHEMA, "op": "publish", "guard_config": true, "configs": []}),

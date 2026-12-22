@@ -35,7 +35,7 @@ fn bounded_omp_list_part_read_target(
 ) -> bool {
     match bounded_selector_path(value, home_dir, cwd) {
         BoundedSelectorPath::Base(base)
-        | BoundedSelectorPath::RawFile(base)
+        | BoundedSelectorPath::FileView(base)
         | BoundedSelectorPath::RawWindow(base) => {
             return bounded_existing_file_read_target(&base, home_dir, cwd);
         }
@@ -67,9 +67,14 @@ fn omp_read_list(value: &str, home_dir: Option<&str>, cwd: Option<&str>) -> Opti
         let Some(candidate) = verified_selector_candidate(path, home_dir, cwd) else {
             return false;
         };
+        // A list too long to look up as one path names no entry; OMP's own
+        // lookup of the whole input fails the same way, so it splits the list.
         matches!(
             std::fs::symlink_metadata(candidate),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound
+            Err(error) if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidFilename
+            )
         )
     };
     if !literal_missing(value) || selector_bases(value).any(|base| !literal_missing(base)) {
@@ -103,16 +108,15 @@ fn selector_bases(value: &str) -> impl Iterator<Item = &str> {
     .take(2)
 }
 
-/// Whether `value` is OMP's `path:N-M` (or `path:raw`) form for an existing
-/// bounded file. `read` and `grep` both narrow to that file's lines, so the
-/// form reads no more than the bare file would. A bare path is not a match.
+/// OMP grep strips the display selectors `:raw` and `:conflicts` and searches
+/// the same file. A line window narrows the search further.
 pub(in crate::pretool) fn bounded_omp_file_selector_target(
     value: &str,
     home_dir: Option<&str>,
     cwd: Option<&str>,
 ) -> bool {
     match bounded_selector_path(value, home_dir, cwd) {
-        BoundedSelectorPath::Base(base) | BoundedSelectorPath::RawFile(base) => {
+        BoundedSelectorPath::Base(base) | BoundedSelectorPath::FileView(base) => {
             bounded_existing_file_read_target(&base, home_dir, cwd)
         }
         BoundedSelectorPath::RawWindow(_)
@@ -126,6 +130,15 @@ pub(in crate::pretool) fn bounded_omp_selector_requires_review(
     home_dir: Option<&str>,
     cwd: Option<&str>,
 ) -> bool {
+    // The exact-file proof already ran. Never let a failed conflict scan
+    // fall through to a generic read of the literal, often absent, name.
+    if value.split(';').any(|part| {
+        part.trim_end()
+            .rsplit_once(':')
+            .is_some_and(|(_, tail)| tail.eq_ignore_ascii_case("conflicts"))
+    }) {
+        return true;
+    }
     matches!(
         bounded_selector_path(value, home_dir, cwd),
         BoundedSelectorPath::Unsupported
@@ -144,7 +157,7 @@ pub(in crate::pretool) fn bounded_omp_directory_read_target(
         BoundedSelectorPath::Base(base) => {
             return bounded_omp_directory_read_target_without_selector(&base, home_dir, cwd);
         }
-        BoundedSelectorPath::RawFile(_)
+        BoundedSelectorPath::FileView(_)
         | BoundedSelectorPath::RawWindow(_)
         | BoundedSelectorPath::Unsupported => return false,
         BoundedSelectorPath::NotSelector => {}
@@ -158,7 +171,7 @@ pub(in crate::pretool) use tools::bounded_directory_read_tool_target;
 
 #[path = "omp_line_selectors.rs"]
 mod line_selectors;
-use line_selectors::line_selector;
+pub(in crate::pretool) use line_selectors::line_selector;
 
 fn bounded_omp_directory_read_target_without_selector(
     value: &str,
@@ -209,9 +222,9 @@ enum BoundedSelectorPath {
     NotSelector,
     Unsupported,
     Base(String),
-    /// Bare `:raw` returns the same file's bytes without line formatting, so
-    /// it carries the plain file-read proof but never a directory listing.
-    RawFile(String),
+    /// `:raw` returns unformatted bytes. `:conflicts` scans those bytes for
+    /// merge markers. Neither view authorizes a directory listing.
+    FileView(String),
     /// `:N-M:raw` or `:raw:N-M`: a line window of one file without line
     /// formatting. Only `read` takes this compound; OMP's `grep` rejects it.
     RawWindow(String),
@@ -219,7 +232,7 @@ enum BoundedSelectorPath {
 
 /// OMP peels a selector only after proving that the complete input is not a
 /// literal filesystem path. The native proof accepts OMP's line windows
-/// (`line_selector`), a bare file `:raw`, and the two-chunk compound of one
+/// (`line_selector`), file views, and the two-chunk compound of one
 /// line window plus `raw` in either order, each of which reads no more than
 /// the bare path. Other compounds, time selectors and binary views remain on
 /// the normal review path.
@@ -301,8 +314,10 @@ fn bounded_selector_path(
     if let Some(file) = compound.then(|| raw_window_path(base, selector)).flatten() {
         return BoundedSelectorPath::RawWindow(file);
     }
-    if selector.eq_ignore_ascii_case("raw") && !compound {
-        return BoundedSelectorPath::RawFile(base.to_owned());
+    if !compound
+        && (selector.eq_ignore_ascii_case("raw") || selector.eq_ignore_ascii_case("conflicts"))
+    {
+        return BoundedSelectorPath::FileView(base.to_owned());
     }
     if !line_selector(selector) {
         return if selector_like {

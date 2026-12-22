@@ -86,8 +86,13 @@ def test_wrappers_send_the_recorded_wire_arguments(
 ) -> None:
     store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
     captured: list[tuple[str, object]] = []
+    real_call = store_review_event_outbox.native_guard_store_call
 
-    def capture(**kwargs: Any) -> tuple[object, None]:
+    def capture(**kwargs: Any) -> tuple[object, int | None]:
+        # Other stores can read activation state on a background thread.
+        # Do not record those calls or return this fixture's staged reply to them.
+        if kwargs["prerequisite_store"] is not store:
+            return real_call(**kwargs)
         captured.append((kwargs["method"], json.loads(json.dumps(kwargs["args"]))))
         if step["error"] is not None:
             native_guard_store._raise_for_code(

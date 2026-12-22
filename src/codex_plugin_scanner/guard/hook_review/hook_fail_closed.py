@@ -1,32 +1,23 @@
-"""Hook responses the daemon renders itself.
+"""Route hook rendering to Rust and deliver fixed envelopes during an outage.
 
-Rust renders every real hook response. This module keeps only the fixed,
-deny-only payloads used when the resident cannot render one. It never computes
-an allow and never mirrors Rust decision logic. Which envelope each harness and
-event gets is declared once in ``guard/contracts/hook-fail-closed-envelopes.v1.json``,
-and a Rust test holds every envelope there to the deny shape the Rust renderer
-gives the same harness; this module only fills in the reason. When the
-resident already reached a blocking verdict, that deny carries the verdict's
-own reason and reason code, so a render that misses its deadline still tells
-the user why.
+Only Rust interprets a verdict or removes approval links. If both native
+renderers miss the deadline, the deny contains no verdict-derived text.
 """
 
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, Final
 
+from ..native_hook_availability import standalone_fail_closed_verdict, standalone_queue_failure
 from ..native_hook_decision import NativeHookDecisionError, native_review_response
 from ..native_hook_render import (
-    native_render_accepted_allow,
+    native_render_cli,
     native_render_fail_closed_response,
     native_render_fail_closed_verdict,
-    native_render_pre_tool,
-    native_render_recording_only_pre_tool,
 )
 
 ENVELOPES_CONTRACT_PATH: Final = (
@@ -43,7 +34,7 @@ def _load_contract() -> dict[str, Any]:
     envelopes = document.get("envelopes")
     if not isinstance(envelopes, dict) or any(
         not isinstance(envelopes.get(kind), dict) or not isinstance(envelopes[kind].get("*"), dict)
-        for kind in _ENVELOPE_KINDS
+        for kind in (*_ENVELOPE_KINDS, "package_block")
     ):
         raise ValueError("hook_fail_closed_envelopes_contract_invalid: envelopes")
     for key in ("defaults", "events", "event_prefixes"):
@@ -56,10 +47,25 @@ def _load_contract() -> dict[str, Any]:
 
 
 _CONTRACT: Final = _load_contract()
+LIBRARY_REFUSALS: Final[dict[str, Any]] = _CONTRACT["library_refusals"]
+WORKSPACE_STEPS: Final[dict[str, Any]] = _CONTRACT["workspace_steps"]
+EVIDENCE_DELIVERY: Final[dict[str, Any]] = json.loads(
+    ENVELOPES_CONTRACT_PATH.with_name("hook-evidence-delivery.v1.json").read_text(encoding="utf-8")
+)
+PAUSE_DELIVERY: Final[dict[str, Any]] = _CONTRACT["review_pause_delivery"]
+OFFLINE_AVAILABILITY: Final[dict[str, Any]] = json.loads(
+    ENVELOPES_CONTRACT_PATH.with_name("hook-offline-availability.v1.json").read_text(encoding="utf-8")
+)
+CURSOR_FROZEN: Final[dict[str, tuple[str, int]]] = {
+    name: (output, code) for name, (output, code) in _CONTRACT["cursor_frozen"].items()
+}
 _DEFAULTS: Final = _CONTRACT["defaults"]
 _EVENT_KINDS: Final = _CONTRACT["events"]
 _EVENT_PREFIX_KINDS: Final = _CONTRACT["event_prefixes"]
 _ENVELOPES: Final = _CONTRACT["envelopes"]
+CLI_FAILURE_DELIVERY: Final = _CONTRACT["cli_failure_delivery"]
+CLI_BRIDGE_OUTAGE: Final[dict[str, str]] = _CONTRACT["cli_bridge_outage"]
+CLI_DOCUMENT_PAUSE_STATUS: Final[dict[str, dict[str, int]]] = _CONTRACT["cli_document_pause_status"]
 
 RENDER_UNAVAILABLE_REASON_CODE: Final = str(_DEFAULTS["reason_code"])
 RENDER_UNAVAILABLE_REASON: Final = str(_DEFAULTS["reason"])
@@ -90,6 +96,22 @@ def _envelope(kind: str, harness: str, **values: str) -> dict[str, object]:
     return filled
 
 
+def kept_for_retry(harness: str, *, guard_home: Path | None = None, deadline: float | None = None) -> dict[str, object]:
+    """Render a scalar pending result without repeating the store operation.
+
+    Validation callers omit the home so they never re-enter the resident.
+    """
+    retry = _CONTRACT["kept_for_retry"]
+    expected = _envelope("pre_tool", harness, **retry)
+    if guard_home is not None:
+        rendered = native_render_fail_closed_response(
+            harness, "PreToolUse", **retry, guard_home=guard_home, deadline=deadline
+        )
+        if rendered is not None and rendered == expected:
+            return rendered
+    return expected
+
+
 def fail_closed_pre_tool(
     harness: str,
     *,
@@ -115,112 +137,26 @@ def fail_closed_pre_tool(
     return _envelope("pre_tool", harness, reason=reason, reason_code=reason_code)
 
 
-_ALLOW_FLOORS = ("allow", "warn")
+def package_block(harness: str, reason: str | None, reason_code: str) -> dict[str, object]:
+    """Deliver the fixed package denial without another resident call."""
+    message = reason if reason and reason.strip() else _CONTRACT["package_block_reason"]
+    return _envelope("package_block", harness, reason=message, reason_code=reason_code)
 
 
-def _verdict_text(verdict: Mapping[str, object], key: str) -> str | None:
-    value = verdict.get(key)
-    return value.strip() if isinstance(value, str) and value.strip() else None
+def render_review_queue_failure(harness: str, *, guard_home: Path, deadline: float | None) -> dict[str, object]:
+    """Ask Rust for the queue-write denial, or emit only the fixed outage envelope."""
 
-
-def _verdict_deny(
-    harness: str,
-    verdict: Mapping[str, object],
-    *,
-    guard_home: Path | None = None,
-    deadline: float | None = None,
-) -> dict[str, object]:
-    """Fixed deny for a verdict the resident reached but could not render.
-
-    A blocking verdict keeps its own reason and reason code. An allow keeps the
-    generic unavailable code, because the action is denied here only because
-    its rendered allow never arrived. A verdict counts as an allow only on the
-    terms the renderer uses: an allow decision over an allow or warn floor.
-    """
-
-    rendered = (
-        native_render_fail_closed_verdict(
-            harness,
-            verdict,
-            guard_home=guard_home,
-            deadline=deadline,
-        )
-        if guard_home is not None
-        else None
-    )
-    if rendered is not None:
-        return rendered
-    if verdict.get("decision") == "allow" and verdict.get("minimum_action") in _ALLOW_FLOORS:
-        return fail_closed_pre_tool(
-            harness,
-            reason=RENDER_UNAVAILABLE_REASON,
-            guard_home=guard_home,
-            deadline=deadline,
-        )
-    return fail_closed_pre_tool(
+    rendered = native_render_cli(
+        "review_queue_failed",
         harness,
-        reason=_verdict_text(verdict, "reason") or RENDER_UNAVAILABLE_REASON,
-        reason_code=_verdict_text(verdict, "reason_code") or RENDER_UNAVAILABLE_REASON_CODE,
+        {"verdict": {}},  # Earlier residents require the field.
         guard_home=guard_home,
         deadline=deadline,
     )
-
-
-def _without_raw_url(reason: str, url: str) -> str:
-    """``reason`` without ``url`` and without the separator that introduced it.
-
-    ``native_review_link::without_raw_url`` in Rust, which the resident uses for
-    the same text: removing the URL from "...approve it here: {url}." would
-    otherwise leave the agent reading "...approve it here: .".
-    """
-
-    joined = re.sub(r":\s*\.(?=\s|$)", ".", reason.replace(url, "").strip()).rstrip()
-    if joined.endswith("."):
-        joined = joined[:-1].rstrip(" \t\r\n:;,") + "."
-    return joined.rstrip(" :;,")
-
-
-def _without_approval_url(verdict: Mapping[str, object], url: object) -> Mapping[str, object]:
-    """``verdict`` with a raw approval URL removed from its reason.
-
-    A fixed deny carries no signed link, so a URL the resident never reproduced
-    or signed is not left in the text the agent reads. Only the literal URL is
-    removed; the reason is otherwise the resident's own.
-    """
-
-    reason = _verdict_text(verdict, "reason")
-    if not isinstance(url, str) or not url or reason is None or url not in reason:
-        return verdict
-    return {**verdict, "reason": _without_raw_url(reason, url) or RENDER_UNAVAILABLE_REASON}
-
-
-def _deadline_kwargs(deadline: float | None) -> dict[str, float]:
-    return {} if deadline is None else {"deadline": deadline}
-
-
-def render_pre_tool(
-    harness: str, verdict: Mapping[str, object], *, guard_home: Path | None = None, deadline: float | None = None
-) -> dict[str, object]:
-    """Resident-rendered PreToolUse response, or a fixed deny when it cannot render."""
-
-    rendered = native_render_pre_tool(harness, verdict, guard_home=guard_home, **_deadline_kwargs(deadline))
-    return rendered or _verdict_deny(harness, verdict, guard_home=guard_home, deadline=deadline)
-
-
-def render_accepted_allow(
-    harness: str, allowed: Mapping[str, object], *, guard_home: Path | None = None, deadline: float | None = None
-) -> dict[str, object]:
-    """Render an allow that rests on a saved or local approval.
-
-    Only a reply the resident actually rendered is marked as an accepted reuse.
-    When the resident cannot render, the fixed deny carries no reuse status, so
-    the activity record never says an approval was accepted for a blocked action.
-    """
-
-    rendered = native_render_accepted_allow(harness, allowed, guard_home=guard_home, **_deadline_kwargs(deadline))
-    if rendered is None:
-        return fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
-    return rendered
+    if rendered is not None and rendered[0] == "document" and rendered[1] is not None:
+        return rendered[1]
+    response = standalone_queue_failure(harness, deadline=deadline)
+    return response if response is not None else _envelope("pre_tool", harness, **_CONTRACT["review_queue_failed"])
 
 
 def render_pre_tool_review(
@@ -254,62 +190,36 @@ def render_pre_tool_review(
         if rendered is not None:
             return rendered
     approval_url = None if approval is None else approval.get("approval_url")
-    return _verdict_deny(
-        harness,
-        _without_approval_url(verdict, approval_url),
-        guard_home=guard_home,
-        deadline=deadline,
+    url = approval_url if isinstance(approval_url, str) else None
+    rendered = native_render_fail_closed_verdict(
+        harness, verdict, approval_url=url, guard_home=guard_home, deadline=deadline
     )
+    if rendered is None:
+        rendered = standalone_fail_closed_verdict(harness, verdict, approval_url=url, deadline=deadline)
+    return rendered if rendered is not None else fail_closed_pre_tool(harness)
 
 
-def render_silent_review_block(
-    harness: str, inputs: Mapping[str, Any], *, guard_home: Path, deadline: float | None = None
-) -> dict[str, object]:
-    """Resident-composed silent review block, or the fixed deny ``render_pre_tool`` gives it.
-
-    The fixed deny keeps the never-prompted mode and the resume handle a bound retry watches.
-    """
-
-    with suppress(NativeHookDecisionError):
-        return native_review_response("silent_review_block", inputs, guard_home=guard_home, deadline=deadline)
-    response = fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
-    response.update(prompted=False, blocked_request_mode="safe-alternative")
-    request_id = inputs.get("request_id")
-    if inputs.get("retry_reuses_approval") and isinstance(request_id, str) and request_id:
-        response["approval_resume"] = {"request_id": request_id, "poll_path": f"/v1/requests/{request_id}"}
-    return response
-
-
-def render_recording_only_pre_tool(
-    harness: str,
-    *,
-    reason_code: str,
-    reason: str,
-    guard_home: Path | None = None,
-    deadline: float | None = None,
-    fallback: dict[str, object] | None = None,
-) -> dict[str, object]:
-    """Resident-rendered Watch continue, or a fixed deny when it cannot render."""
-
-    rendered = native_render_recording_only_pre_tool(
-        harness,
-        reason_code=reason_code,
-        reason=reason,
-        guard_home=guard_home,
-        **_deadline_kwargs(deadline),
-    )
-    return rendered or fallback or fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
-
-
-def _event_kind(event_name: str) -> str:
+def _event_row(event_name: str, events: Mapping[str, Any], prefixes: Mapping[str, Any], default: object) -> Any:
     compact = event_name.strip().lower().replace("_", "").replace("-", "")
-    kind = _EVENT_KINDS.get(compact)
-    if kind is not None:
-        return str(kind)
-    for prefix, prefix_kind in _EVENT_PREFIX_KINDS.items():
-        if compact.startswith(prefix):
-            return str(prefix_kind)
-    return "lifecycle"
+    if compact in events:
+        return events[compact]
+    return next((row for prefix, row in prefixes.items() if compact.startswith(prefix)), default)
+
+
+def fail_closed_event_kind(event_name: str) -> str:
+    return str(_event_row(event_name, _EVENT_KINDS, _EVENT_PREFIX_KINDS, "lifecycle"))
+
+
+def offline_document_delivery(event_name: str, response: Mapping[str, object]) -> str:
+    """Read the bundled delivery instruction without another resident request."""
+    plan = CLI_FAILURE_DELIVERY["documents"]
+    row = _event_row(event_name, plan["events"], plan["prefixes"], plan["default"])
+    return str(row[int(bool(response))])
+
+
+def failure_reason(kind: str, reason: str, prompt_reason: str) -> str:
+    fields = {"reason": reason, "prompt_reason": prompt_reason}
+    return fields[CLI_FAILURE_DELIVERY["reason_fields"][kind]]
 
 
 def fail_closed_response(
@@ -319,6 +229,7 @@ def fail_closed_response(
     reason: str = RENDER_UNAVAILABLE_REASON,
     reason_code: str = RENDER_UNAVAILABLE_REASON_CODE,
     prompt_reason: str | None = None,
+    missing_worker: bool = False,
     guard_home: Path | None = None,
     deadline: float | None = None,
 ) -> dict[str, object]:
@@ -330,19 +241,25 @@ def fail_closed_response(
     or the posture, and nothing here ever authorizes an action.
     """
 
+    if missing_worker:
+        template = OFFLINE_AVAILABILITY["structured"].get(event_name, {}).get(canonical_harness(harness))
+        if isinstance(template, dict):
+            document = _fill(template, {"$reason": reason, "$reason_code": reason_code})
+            assert isinstance(document, dict)
+            return document
     if guard_home is not None:
         from ..hook_failure_bridge import native_hook_failure_document
 
         decoded = native_hook_failure_document(
             canonical_harness(harness),
             event_name,
-            (prompt_reason or PROMPT_UNAVAILABLE_REASON if _event_kind(event_name) == "prompt" else reason),
+            reason,
+            prompt_reason=prompt_reason or PROMPT_UNAVAILABLE_REASON,
             reason_code=reason_code,
             deadline=deadline,
         )
         if decoded is not None:
             return decoded
-    kind = _event_kind(event_name)
-    if kind == "prompt":
-        reason = prompt_reason or PROMPT_UNAVAILABLE_REASON
+    kind = fail_closed_event_kind(event_name)
+    reason = failure_reason(kind, reason, prompt_reason or PROMPT_UNAVAILABLE_REASON)
     return _envelope(kind, harness, reason=reason, reason_code=reason_code, event_name=event_name)

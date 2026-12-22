@@ -246,3 +246,24 @@ fn a_substituted_launch_counts_the_programs_its_script_runs() {
         );
     }
 }
+
+#[test]
+fn a_quoted_trailer_address_after_a_substitution_reaches_review() {
+    let (home, project) = scripted_context();
+    let open = binding_with_layers(serde_json::json!([]));
+    for command in [
+        "git commit --amend --no-edit -m \"$(git log -1 --format=%B)\n\nCo-Authored-By: A Model <noreply@example.com>\"",
+        "git commit --amend -m \"$(git log -1 --format=%B) Co-Authored-By: A Model <noreply@example.com>\"",
+    ] {
+        let result = evaluate_in(&open, command, home.path(), &project);
+        assert_ne!(result.reason_code, FAILED, "{command}");
+        assert_eq!(result.minimum_action, "review", "{command} {}", result.reason_code);
+    }
+    for command in [
+        "git commit -m \"$(git log -1 --format=%B)\" < /etc/hosts > out",
+        "git commit -m \"$(git log -1 --format=%B)\" \"x\"> out",
+    ] {
+        let result = evaluate_in(&open, command, home.path(), &project);
+        assert_ne!(result.minimum_action, "allow", "{command}");
+    }
+}

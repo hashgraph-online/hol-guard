@@ -1,7 +1,7 @@
 # Secret Management Outcome Remediation PRD
 
 **Status** Remediation required before the secret-management outcome can be called complete
-**Date** 2026-11-30
+**Date** 2026-12-04
 **Owner** HOL Guard runtime, extensions, browser, dashboard, and qualification owners
 
 ## 1. Decision summary
@@ -50,10 +50,12 @@ Three reviewed slices have since landed, while the end-to-end claim remains inte
 | --- | --- | --- |
 | Resident execution scaffold | PR #9034, merged at `d0e1052d3e107ac07673775b21593e9da28b913f`. `secret_broker::materialize` resolves only inside the resident path after approval payload validation. `ApprovedExecutionBinding` is resident-constructed. Environment and stdin are the only advertised v1 sinks. The resident response is metadata-only. | The public `hol-guard secrets exec` route still returns `secret_execution_binding_unavailable`. The execution feature is not advertised until the saved-decision path supports Allow once and Always allow. Child network isolation, provider resolution, browser delivery, and public CLI wiring remain open. |
 | Browser input contract | PR #9061, merged at `549d3fdd0cc17bcc210e0a651a7d2772a7c9e017`. `BrowserSecretInputRequestV1` validates lower-case digests, HTTPS origins, optional ports, one-use state, resident-clock expiry, and bounded purpose text. | No browser driver or CDP sink consumes the contract yet. No value is resolved or injected, and no browser E2E collector is qualified. |
-| Dependency security | PR #9067 pins the Pi continuation fixture's transitive `cross-spawn` dependency to the patched `7.1.0` release. | This is a fixture supply-chain fix and does not qualify secret delivery. |
+| Dependency security | PR #9067 pinned the Pi continuation fixture's transitive `cross-spawn` dependency to `7.1.0`; PR #9388 moves it to the patched `7.1.1` release. | This is a fixture supply-chain fix and does not qualify secret delivery. |
 | Device-protected native payloads | PR #9161, merged at `ea37f7d9c08cf1dbe7a86ace583d88580e8adcfd`. Native secret records now use an authenticated AES-256-GCM envelope with a fresh data key stored in a separate OS credential item. Associated data binds the envelope to the reference account. Windows Credential Manager payloads use bounded generation-scoped chunks when a single item is too small. | The slice proves storage protection and fail-closed tamper handling in focused Rust coverage and CI. It does not make `secrets exec`, provider resolve, browser input, egress isolation, or real inference available. |
 
-The requested inference qualification was reattempted against source head `1d89faf9cb384209b155f38436ffa07a20bdc7ee`. Oh My Pi, Codex, and Claude Code all stopped at the same Guard preflight with `NativeRuntimeStatus(mode='auto', available=False, compatible=False, reason='native_unavailable')`, before a model turn. The result is unavailable evidence, never a pass. The current host's debug runtime is version-mismatched and the Gauntlet release path rejects force-mode overrides, so no harness has been qualified.
+| Secret-provider contribution tooling | PR #9106, merged at `d8d2c241a283eb24292ff27b94b41f27afaeecf1`. The default-off generator creates a synthetic manifest with bounded transport, capabilities, delivery, and privacy declarations. The validator delegates to native conformance and the contributor guide includes a value-free workflow. | This is an authoring and validation surface only. No external provider is connected to the resident broker, and provider values are not available to agents or browsers. |
+
+The requested inference qualification was reattempted against source head `1d89faf9cb384209b155f38436ffa07a20bdc7ee`. Oh My Pi, Codex, and Claude Code all stopped at the same Guard preflight with `NativeRuntimeStatus(mode='auto', available=False, compatible=False, reason='native_unavailable')`, before a model turn. The result is unavailable evidence, never a pass. A later local native build was also unavailable because the host linker rejected the installed SDK metadata, so no harness has been qualified at the current source head.
 
 ## 3. Goals
 

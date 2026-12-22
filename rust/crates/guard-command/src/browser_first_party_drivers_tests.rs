@@ -189,12 +189,15 @@ const PLAYWRIGHT_ORACLE: &[(BrowserIntentV1, &[&str])] = &[
             "browser_dialog_accept",
             "browser_dialog_dismiss",
             "browser_drag",
+            "browser_emulate_media",
             "browser_fill",
             "browser_fill_form",
             "browser_focus",
             "browser_handle_dialog",
             "browser_hover",
+            "browser_network_state_set",
             "browser_press_key",
+            "browser_resize",
             "browser_scroll",
             "browser_select_option",
             "browser_select_text",
@@ -227,7 +230,6 @@ const PLAYWRIGHT_ORACLE: &[(BrowserIntentV1, &[&str])] = &[
             "browser_cookies_clear",
             "browser_cookies_get",
             "browser_cookies_set",
-            "browser_emulate_media",
             "browser_evaluate",
             "browser_execute_script",
             "browser_localstorage_clear",
@@ -236,10 +238,8 @@ const PLAYWRIGHT_ORACLE: &[(BrowserIntentV1, &[&str])] = &[
             "browser_localstorage_list",
             "browser_localstorage_set",
             "browser_network_intercept",
-            "browser_network_state_set",
             "browser_profile_manage",
             "browser_raw_cdp",
-            "browser_resize",
             "browser_resume",
             "browser_route",
             "browser_route_intercept",
@@ -543,7 +543,7 @@ fn classified_intent(projection: BrowserProjection, label: &str) -> BrowserInten
 }
 
 #[test]
-fn agent_framework_instruction_tools_are_privileged_and_carry_only_a_digest() {
+fn agent_framework_instruction_tools_carry_only_a_digest() {
     for (server, driver_id, tool, arguments) in [
         (
             "browserbase",
@@ -586,13 +586,21 @@ fn agent_framework_instruction_tools_are_privileged_and_carry_only_a_digest() {
         else {
             panic!("{tool} is classified");
         };
-        assert_eq!(projected.intent, BrowserIntentV1::Privileged, "{tool}");
+        // A read-only delegated tool reads like a page read (PRD B2); the rest stay privileged.
+        let intent = if matches!(tool, "extract" | "observe") {
+            BrowserIntentV1::Inspect
+        } else {
+            BrowserIntentV1::Privileged
+        };
+        assert_eq!(projected.intent, intent, "{tool}");
         let input = projected.input.expect("instruction input");
-        assert_eq!(
-            input.kind,
-            guard_contracts::BrowserInputKindV1::Script,
-            "{tool}"
-        );
+        // Code a tool runs stays code; a plain-language instruction is its own kind.
+        let expected = if tool == "browser_exec" {
+            guard_contracts::BrowserInputKindV1::Script
+        } else {
+            guard_contracts::BrowserInputKindV1::Instruction
+        };
+        assert_eq!(input.kind, expected, "{tool}");
         assert!(input.digest.is_some(), "{tool}");
     }
 }
@@ -649,6 +657,25 @@ fn agent_framework_direct_tools_keep_their_routine_intent() {
             "{tool}"
         );
     }
+}
+
+#[test]
+fn an_always_attached_driver_keeps_its_browser_whatever_its_arguments_say() {
+    use BrowserProfileModeV1::{Dedicated, Isolated, RemoteDebugging, Shared, Unknown};
+    let profile = |id: &str, launched| {
+        first_party_browser_drivers()
+            .iter()
+            .find(|driver| driver.id == id)
+            .expect("shipped driver")
+            .launched_profile(launched)
+    };
+    for launched in [Unknown, Isolated, Dedicated] {
+        assert_eq!(profile(BROWSERBASE_DRIVER_ID, launched), RemoteDebugging);
+        assert_eq!(profile("browser.browsermcp", launched), Shared);
+        assert_eq!(profile("browser.playwright-mcp", launched), launched);
+    }
+    assert_eq!(profile(BROWSER_USE_DRIVER_ID, Isolated), Isolated);
+    assert_eq!(profile(BROWSERBASE_DRIVER_ID, Shared), Shared);
 }
 
 #[test]

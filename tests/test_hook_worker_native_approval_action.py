@@ -13,7 +13,7 @@ from codex_plugin_scanner.guard.store import GuardStore
 def _edge(
     *, requires_approval: bool, recording_only_response: bool = False, local_cli_rule_blocked: bool | None = None
 ) -> dict[str, Any]:
-    edge = {
+    edge: dict[str, Any] = {
         "event_name": "PreToolUse",
         "harness": "codex",
         "result": {"decision": "deny", "minimum_action": "review"},
@@ -29,7 +29,7 @@ def _edge(
             "blocked": local_cli_rule_blocked,
             "harness_response": {"policy_action": "blocked-by-extension"},
         }
-        if requires_approval and local_cli_rule_blocked:
+        if local_cli_rule_blocked:
             edge["harness_response"] = {"policy_action": "blocked-by-extension"}
     return edge
 
@@ -70,9 +70,7 @@ def _watch_review(worker: HookWorker, guard_home: Path) -> dict[str, object]:
     return response
 
 
-def test_review_action_does_not_get_reclassified_from_minimum_action(
-    tmp_path: Path, monkeypatch: Any
-) -> None:
+def test_review_action_does_not_get_reclassified_from_minimum_action(tmp_path: Path, monkeypatch: Any) -> None:
     worker = HookWorker(store=GuardStore(tmp_path / "guard"), start_native_policy=False)
     monkeypatch.setattr(
         native_module,
@@ -136,6 +134,18 @@ def test_rust_custom_rule_classification_selects_the_block_response(tmp_path: Pa
     )
     try:
         assert _review(worker, tmp_path / "guard") == {"policy_action": "blocked-by-extension"}
+    finally:
+        worker.close()
+
+
+def test_watch_forwards_the_legacy_rule_response_without_the_outer_note(tmp_path: Path, monkeypatch: Any) -> None:
+    worker = HookWorker(store=GuardStore(tmp_path / "guard"), start_native_policy=False)
+    edge = _edge(requires_approval=False, local_cli_rule_blocked=True)
+    edge["harness_response"] = {"continue": True, "note": "staged"}
+    edge["local_cli_rule"]["harness_response"] = {"continue": True}
+    monkeypatch.setattr(native_module, "native_or_daemon_edge", lambda *_args, **_kwargs: (edge, False))
+    try:
+        assert _watch_review(worker, tmp_path / "guard") == {"continue": True}
     finally:
         worker.close()
 

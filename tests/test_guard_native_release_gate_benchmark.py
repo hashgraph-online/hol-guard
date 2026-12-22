@@ -83,6 +83,7 @@ def _gate_with_warm_hook_delay(
     capsys: pytest.CaptureFixture[str],
     delay_seconds: float,
     browser_added_ms: float = 0.0,
+    decide_p95_ms: float = 0.5,
 ) -> tuple[int, str]:
     """Run the enforced gate over the real warm measurement with a fake hook route."""
 
@@ -109,6 +110,7 @@ def _gate_with_warm_hook_delay(
     monkeypatch.setattr(benchmark, "native_hook_route", lambda: "native_resident")
     monkeypatch.setattr(benchmark, "_validated_runtime", lambda path: path)
     monkeypatch.setattr(benchmark, "_run_benchmarks", fake_run_benchmarks)
+    monkeypatch.setattr(benchmark, "_bench_provider_decide", lambda *, runtime, iterations: decide_p95_ms)
     argv = ["bench", "--runtime", str(tmp_path / "runtime"), "--warm-iterations", "10", "--cold-iterations", "2"]
     monkeypatch.setattr(sys, "argv", [*argv, "--enforce"])
     exit_code = benchmark.main()
@@ -228,3 +230,59 @@ def test_enforced_gate_passes_a_browser_path_within_five_ms(
 
     assert exit_code == 0
     assert "PERFORMANCE GATE" not in stderr
+
+
+def test_enforced_gate_fails_when_the_provider_decide_step_is_over_two_ms(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    exit_code, stderr = _gate_with_warm_hook_delay(tmp_path, monkeypatch, capsys, 0.0, decide_p95_ms=2.5)
+
+    assert exit_code == 1
+    assert "PERFORMANCE GATE: provider decide p95 exceeds 2ms" in stderr
+
+
+def test_enforced_gate_passes_a_provider_decide_step_within_two_ms(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    exit_code, stderr = _gate_with_warm_hook_delay(tmp_path, monkeypatch, capsys, 0.0, decide_p95_ms=1.5)
+
+    assert exit_code == 0
+    assert "PERFORMANCE GATE" not in stderr
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stdout"),
+    [
+        (0, '{"iterations": 399, "decide_p95_ms": 0.1}'),
+        (0, '{"iterations": 400, "decide_p95_ms": true}'),
+        (0, '{"iterations": 400}'),
+        (1, '{"iterations": 400, "decide_p95_ms": 0.1}'),
+    ],
+)
+def test_provider_decide_bench_rejects_a_failed_or_partial_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int, stdout: str
+) -> None:
+    def fake_process(command: tuple[str, ...], **_kwargs: object) -> SimpleNamespace:
+        assert command[1:] == ("provider-decide-bench", "--iterations", "400")
+        return SimpleNamespace(returncode=returncode, timed_out=False, containment_failed=False, stdout=stdout)
+
+    monkeypatch.setattr(benchmark, "run_isolated_hook_process", fake_process)
+    with pytest.raises(RuntimeError, match="provider decide benchmark"):
+        benchmark._bench_provider_decide(runtime=tmp_path / "runtime", iterations=400)
+
+
+def test_provider_decide_bench_reads_the_runtime_p95(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    answer = '{"schema": "hol-guard-provider-decide-bench.v1", "iterations": 400, "decide_p95_ms": 0.042}'
+    monkeypatch.setattr(
+        benchmark,
+        "run_isolated_hook_process",
+        lambda command, **_kwargs: SimpleNamespace(
+            returncode=0, timed_out=False, containment_failed=False, stdout=answer
+        ),
+    )
+
+    assert benchmark._bench_provider_decide(runtime=tmp_path / "runtime", iterations=400) == 0.042

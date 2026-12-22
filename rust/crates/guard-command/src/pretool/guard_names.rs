@@ -6,10 +6,19 @@
 //! `scripts/hol-guard.wxs` or a remote `https://host/org/hol-guard.git` is the
 //! user's work, not Guard. For those programs an argument names Guard only
 //! when it reaches Guard's state directory, an installed Guard program or the
-//! desktop application. Other programs keep the plain name screen.
+//! desktop application. `gh` is judged the same way. Other programs keep the
+//! plain name screen.
+
+mod from_start;
+pub(super) use from_start::names_guard_from_start;
 
 /// Programs whose arguments are judged by [`names_guard_location`].
-const LOCATION_PROGRAMS: &[&str] = &["git", "cd", "pushd"];
+///
+/// `gh` takes repository names, branches, titles and the files it reads a
+/// pull request or release body from, such as `--body-file
+/// /tmp/hol-guard-pr-body.md`. Those name Guard only when they reach its
+/// state or an installed Guard program, the same as a Git path does.
+const LOCATION_PROGRAMS: &[&str] = &["git", "gh", "cd", "pushd"];
 
 /// Executable and package names Guard installs.
 const GUARD_PROGRAMS: &[&str] = &[
@@ -66,8 +75,25 @@ const PROGRAM_SUFFIXES: &[&str] = &[".exe", ".cmd", ".bat", ".ps1", ".app"];
 
 /// Whether `program`'s arguments are judged by where they point rather than
 /// by the plain name screen.
+///
+/// `gh alias` and `gh config` store text gh may later run as a shell command
+/// (`alias set --shell`, `config set pager` or `editor`), whatever its spelling,
+/// so their arguments keep the plain name screen.
 pub(super) fn judged_by_location(segment: &crate::CommandSegmentV1) -> bool {
-    LOCATION_PROGRAMS.contains(&crate::command_compatibility::basename(segment).as_str())
+    let program = crate::command_compatibility::basename(segment);
+    if !LOCATION_PROGRAMS.contains(&program.as_str()) {
+        return false;
+    }
+    program != "gh" || !stores_shell_text(&segment.arguments)
+}
+
+fn stores_shell_text(arguments: &[String]) -> bool {
+    let Some(start) = crate::github_command_capabilities::global_options_end(arguments) else {
+        return true;
+    };
+    arguments
+        .get(start)
+        .is_none_or(|command| matches!(command.as_str(), "alias" | "config"))
 }
 
 /// Where the steps before a segment may have left the shell's directory.
@@ -152,15 +178,54 @@ pub(super) fn names_guard_location(argument: &str, moved: &Moved) -> bool {
     if names_guard_state(&lowered) {
         return true;
     }
-    // `--work-tree=bin/hol-guard` is judged by the path after the `=`.
-    let lowered = match lowered.split_once('=') {
-        Some((option, value)) if option.starts_with('-') => value.to_owned(),
+    // Shell text is judged as written, before any join with a directory an
+    // earlier `cd` entered: a title such as `fix: retry` after `cd
+    // hol-guard-pr-12` is not a path below the checkout.
+    let value = option_value(&lowered);
+    if [lowered.as_str(), value]
+        .iter()
+        .any(|text| text.starts_with('!') || text.chars().any(char::is_whitespace))
+    {
+        // The desktop application's folder, `HOL Guard.app`, has a space of
+        // its own, so the path is still judged where it points.
+        return ["hol-guard", "plugin-guard"]
+            .iter()
+            .any(|needle| lowered.contains(needle))
+            || path_names_guard(value, moved);
+    }
+    path_names_guard(value, moved)
+}
+
+/// Whether an argument no shell reads reaches Guard's state, an installed
+/// Guard program or the desktop application, judged only where it points.
+pub(super) fn names_guard_literal(argument: &str, moved: &Moved) -> bool {
+    let lowered = argument.to_ascii_lowercase().replace('\\', "/");
+    names_guard_state(&lowered) || path_names_guard(option_value(&lowered), moved)
+}
+
+/// `--work-tree=bin/hol-guard` is judged by the path after the `=`, and a
+/// `gh api -F body=@notes/hol-guard.md` field by the file after the `=@`.
+fn option_value(lowered: &str) -> &str {
+    if let Some((_, path)) = lowered.split_once("=@") {
+        return path;
+    }
+    match lowered.split_once('=') {
+        Some((option, value)) if option.starts_with('-') => value,
         _ => lowered,
-    };
-    if remote_url(&lowered) {
+    }
+}
+
+/// Whether a path without shell text reaches Guard's state, an installed
+/// Guard program or the desktop application, in every directory an earlier
+/// change may have left the shell in.
+fn path_names_guard(lowered: &str, moved: &Moved) -> bool {
+    if names_guard_state(lowered) {
+        return true;
+    }
+    if remote_url(lowered) {
         return false;
     }
-    let components = components(&lowered);
+    let components = components(lowered);
     if components.contains(&"hol guard.app")
         || components
             .windows(2)
@@ -168,22 +233,17 @@ pub(super) fn names_guard_location(argument: &str, moved: &Moved) -> bool {
     {
         return true;
     }
-    if relative(&lowered) {
+    if relative(lowered) {
         if moved
             .bases
             .iter()
-            .any(|base| names_guard_location(&format!("{base}/{lowered}"), &Moved::default()))
+            .any(|base| path_names_guard(&format!("{base}/{lowered}"), &Moved::default()))
         {
             return true;
         }
         if moved.unknown && components.iter().any(|component| guard_program(component)) {
             return true;
         }
-    }
-    if lowered.starts_with('!') || lowered.chars().any(char::is_whitespace) {
-        return ["hol-guard", "plugin-guard"]
-            .iter()
-            .any(|needle| lowered.contains(needle));
     }
     components
         .windows(2)

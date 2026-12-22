@@ -149,6 +149,12 @@ fn oh_my_pi_hashline_edits_get_the_file_write_proof() {
         patch(&["[~/.ssh/config]\nPUT >$:\n+Host *\n"]),
         patch(&["[~/project/.env#0AC4]\nPUT >$:\n+EXTRA=1\n"]),
         patch(&["[~/project/AGENTS.md#0AC4]\nPUT >$:\n+more rules\n"]),
+        // No session directory proof, including mixed workspace edits.
+        patch(&["[local://checks.md#0063]\nPUT 1.=1:\n+- [x] tests\n"]),
+        patch(&["[local://plans/next.md]\nPUT >$:\n+step\n", put_a]),
+        patch(&["[local://../outside.md#0AC4]\nPUT >$:\n+x\n"]),
+        patch(&["[local://.hidden.md#0AC4]\nPUT >$:\n+x\n"]),
+        patch(&["[local://checks.md#0063]\nPUT 1.=1:\n+x\n[.env#0AC4]\nPUT >$:\n+EXTRA=1\n"]),
         "*** Begin Patch\n*** Update File: src/a.ts\n@@\n-export const a = 1;\n+export const a = 3;\n*** End Patch\n".to_owned(),
     ] {
         let result = evaluate("omp", &input);

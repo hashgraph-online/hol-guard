@@ -423,6 +423,28 @@ fn cursor_is_routed_only_by_its_shell_probe_and_never_on_windows() {
     assert_eq!(kept(&windows), "platform_has_no_sink");
 }
 
+/// OpenCode runs the original command unless Guard's plugin rewrites it, so
+/// only a call the plugin marks is routed; any other keeps its review.
+#[test]
+fn opencode_is_routed_only_for_a_call_its_plugin_rewrites() {
+    let bash = with(
+        pytest_inputs("macos", "opencode"),
+        "tool_name",
+        json!("bash"),
+    );
+    assert_eq!(kept(&bash), "harness_not_routed");
+    let marked = with(bash, "bridge", json!(true));
+    assert_eq!(sink(&marked).0.as_deref(), Some("pytest-readonly-v2"));
+    let linux = with(
+        with(workspace_inputs("linux", "opencode"), "bridge", json!(true)),
+        "tool_name",
+        json!("bash"),
+    );
+    assert_eq!(sink(&linux).0.as_deref(), Some("workspace-contained-v1"));
+    let windows = with(marked, "platform", json!("windows"));
+    assert_eq!(kept(&windows), "platform_has_no_sink");
+}
+
 #[test]
 fn the_receipt_stands_for_every_unroutable_shape() {
     let base = pytest_inputs("macos", "claude-code");

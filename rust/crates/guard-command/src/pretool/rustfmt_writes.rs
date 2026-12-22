@@ -6,7 +6,9 @@
 //! a file that declares any out-of-line module stays reviewed, because its
 //! children would be rewritten without that proof. The rustup proxy that
 //! starts rustfmt must only be able to pick an official toolchain. rustfmt's
-//! own configuration files select formatting options and run no code.
+//! own configuration files select formatting options and run no code. With
+//! `--check` nothing is written, so `rustfmt_check_children` decides which
+//! children it may read instead.
 
 use std::io::Read;
 
@@ -19,10 +21,12 @@ pub(super) fn safe_rustfmt_arguments(
     context: super::PathContext<'_>,
 ) -> bool {
     let mut targets = Vec::new();
+    let mut check_only = false;
     let mut index = 0;
     while let Some(argument) = arguments.get(index) {
         match argument.as_str() {
-            "--check" | "-l" | "--files-with-diff" | "-q" | "--quiet" => {}
+            "--check" => check_only = true,
+            "-l" | "--files-with-diff" | "-q" | "--quiet" => {}
             "--edition" => {
                 index += 1;
                 if !arguments
@@ -57,11 +61,37 @@ pub(super) fn safe_rustfmt_arguments(
                     context.home_dir,
                     context.cwd,
                 )
-                && source_without_child_modules(target, context.cwd)
+                && source_without_child_modules(target, context.cwd, check_only)
         })
 }
 
-fn source_without_child_modules(target: &str, cwd: Option<&str>) -> bool {
+/// `rustfmt --check` as the first step of a chain. Nothing runs before it, so
+/// the files its proof screened are the files it reads, and it writes none of
+/// them. A rewrite (no `--check`) still has to be the whole command.
+pub(super) fn leading_check(
+    model: &crate::CanonicalCommandV1,
+    segment: &crate::CommandSegmentV1,
+) -> bool {
+    segment.pipeline_index == 0
+        && model
+            .segments
+            .first()
+            .is_some_and(|first| first.span == segment.span)
+        // A piped next stage starts with the check and could swap the file it reads.
+        && model
+            .segments
+            .get(1)
+            .is_none_or(|next| next.pipeline_index == 0)
+        && segment
+            .arguments
+            .iter()
+            .any(|argument| argument == "--check")
+}
+
+/// An in-place format refuses any out-of-line child, which it would rewrite
+/// without a write proof. `--check` writes nothing, so its children only need
+/// to be local, plain Rust sources it may read.
+fn source_without_child_modules(target: &str, cwd: Option<&str>, check_only: bool) -> bool {
     let path = std::path::Path::new(target);
     let path = if path.is_absolute() {
         path.to_path_buf()
@@ -80,13 +110,15 @@ fn source_without_child_modules(target: &str, cwd: Option<&str>) -> bool {
     crate::pretool::regular_file::open_regular(&path)
         .and_then(|file| file.take(MAX_SOURCE_BYTES + 1).read_to_string(&mut source))
         .is_ok_and(|read| read as u64 <= MAX_SOURCE_BYTES)
-        && !declares_out_of_line_module(&source)
+        && (!declares_out_of_line_module(&source)
+            || (check_only
+                && super::rustfmt_check_children::check_reads_only_local_children(&path)))
 }
 
 /// Rust permits comments anywhere ordinary whitespace is permitted.
 /// Skip comments conservatively, including nested block comments. An
 /// unterminated block is untrusted, so callers refuse formatting.
-fn skip_trivia(source: &str, mut offset: usize) -> Option<usize> {
+pub(super) fn skip_trivia(source: &str, mut offset: usize) -> Option<usize> {
     loop {
         let remaining = source.get(offset..)?;
         if remaining.starts_with("//") {

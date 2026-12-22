@@ -126,3 +126,35 @@ fn rustfmt_after_a_cd_outside_the_workspace_or_with_an_unproven_target_stays_rev
     .unwrap();
     assert!(!fixture.proven(&command, true), "{command}");
 }
+
+/// `path` as an agent writes it: on Windows without the `\\?\` prefix a
+/// resolved path carries and with forward slashes. Elsewhere it is unchanged.
+fn agent_spelling(path: &str) -> String {
+    path.strip_prefix(r"\\?\")
+        .unwrap_or(path)
+        .replace('\\', "/")
+}
+
+/// On Windows the resolved workspace starts `\\?\`, which no `cd` an agent
+/// writes carries; the folder is compared in the same resolved form, so the
+/// proof holds for the spelling agents use and still refuses other folders.
+#[test]
+fn rustfmt_after_a_cd_spelled_as_agents_write_paths_keeps_the_workspace_boundary() {
+    let fixture = Fixture::new();
+    let project = shell_word(&agent_spelling(&fixture.project));
+    let other = shell_word(&agent_spelling(&fixture.other));
+    let home = shell_word(&agent_spelling(&fixture.home));
+    for command in [
+        format!("cd {project}/src && rustfmt --edition 2021 --check lib.rs"),
+        format!("cd {project}/src && rustfmt --edition 2021 lib.rs"),
+    ] {
+        assert!(fixture.proven(&command, true), "{command}");
+    }
+    for command in [
+        format!("cd {other}/src && rustfmt lib.rs"),
+        format!("cd {home} && rustfmt notes.rs"),
+        format!("cd {project}/src && rustfmt notes.txt"),
+    ] {
+        assert!(!fixture.proven(&command, true), "{command}");
+    }
+}

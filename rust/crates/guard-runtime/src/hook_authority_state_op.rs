@@ -158,7 +158,7 @@ pub(crate) fn evaluate_within(
 
 mod local_question;
 mod transaction;
-pub(crate) use local_question::{save_locked_question, QuestionWrite};
+pub(crate) use local_question::{save_locked_question, save_vault_question, QuestionWrite};
 
 /// `_hook_authority_state_is_fresh`: `saved_at` is not in the future and no
 /// older than `max_age_seconds`. An unreadable timestamp is never fresh.
@@ -357,7 +357,14 @@ fn unkeyed_notice_present(
 }
 
 /// The store, opened for the direct lane with its write lock held.
-fn begin_direct(store_path: &std::path::Path) -> Result<Connection, DirectNoticeDefer> {
+fn begin_direct(
+    store_path: &std::path::Path,
+) -> Result<(crate::hook_evidence_store_gate::StorageGateHold, Connection), DirectNoticeDefer> {
+    let home = store_path
+        .parent()
+        .ok_or(DirectNoticeDefer::StoreUnavailable)?;
+    let gate = crate::hook_evidence_store_gate::hold_storage_gate(home, Duration::ZERO)
+        .map_err(|_| DirectNoticeDefer::StoreUnavailable)?;
     let connection = Connection::open_with_flags(store_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
         .map_err(|_| DirectNoticeDefer::StoreUnavailable)?;
     // A held write lock sends the hook to the daemon, which waits for it.
@@ -367,7 +374,7 @@ fn begin_direct(store_path: &std::path::Path) -> Result<Connection, DirectNotice
     connection
         .execute_batch("BEGIN IMMEDIATE")
         .map_err(|_| DirectNoticeDefer::StoreUnavailable)?;
-    Ok(connection)
+    Ok((gate, connection))
 }
 
 fn direct_notice_transaction(
@@ -378,7 +385,7 @@ fn direct_notice_transaction(
     tool_name: Option<&str>,
     event: Option<PromptEvent<'_>>,
 ) -> Result<Option<Map<String, Value>>, DirectNoticeDefer> {
-    let connection = begin_direct(store_path)?;
+    let (_gate, connection) = begin_direct(store_path)?;
     let foreign_key = std::cell::Cell::new(false);
     let env = Env {
         connection: &connection,
@@ -444,7 +451,7 @@ fn required(value: &Option<String>) -> Result<&str, &'static str> {
 }
 
 mod claude_lifecycle;
-pub(crate) use claude_lifecycle::claude_turn_stop_direct;
+pub(crate) use claude_lifecycle::{claude_turn_stop_direct, evaluate_local_claude_lifecycle};
 pub(crate) mod direct_record;
 mod dispatch;
 mod flows;

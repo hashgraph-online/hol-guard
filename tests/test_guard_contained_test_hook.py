@@ -56,12 +56,21 @@ def required_profile() -> dict[str, object]:
 def test_execution_authority_uses_the_prepared_test_working_directory(tmp_path, monkeypatch):
     import argparse
 
+    from codex_plugin_scanner.guard import native_payload_facts
     from codex_plugin_scanner.guard.cli import commands_dispatch_local as cli
     from codex_plugin_scanner.guard.cli import commands_hook_native_authority as authority
 
     target = tmp_path / "selected"
     target.mkdir()
     calls = []
+    projected = {"path": "/caller/bin"}
+    projection_deadlines = []
+
+    def project(*, deadline):
+        projection_deadlines.append(deadline)
+        return projected
+
+    monkeypatch.setattr(native_payload_facts, "current_hook_execution_environment", project)
     original = {**payload(), "cwd": str(tmp_path)}
     monkeypatch.setattr(sink, "read_contained_test_request", lambda *args, **kwargs: original)
     monkeypatch.setattr(
@@ -82,6 +91,8 @@ def test_execution_authority_uses_the_prepared_test_working_directory(tmp_path, 
         == 0
     )
     assert [call["workspace"] for call in calls] == [tmp_path.resolve(), target.resolve()]
+    assert [call["deadline"] for call in calls] == projection_deadlines
+    assert all(call["payload"]["guard_execution_environment"] == projected for call in calls)
 
 
 def test_snapshot_cannot_substitute_its_original_hook_working_directory(tmp_path):

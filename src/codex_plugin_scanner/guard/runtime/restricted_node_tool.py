@@ -173,6 +173,7 @@ class _ToolRoute(NamedTuple):
     expected_entry: str | None
     entries: tuple[str, ...]
     build: bool
+    directory: str | None = None
 
 
 def _native_route(
@@ -202,8 +203,10 @@ def _native_route(
     kind = reply.get("kind")
     name, mode, entry = reply.get("name"), reply.get("mode"), reply.get("expected_entry")
     entries, arguments, runtime = reply.get("entries"), reply.get("arguments"), reply.get("runtime_arguments")
+    directory = reply.get("directory")
     if (
         kind == "tool"
+        and (directory is None or isinstance(directory, str))
         and isinstance(name, str)
         and mode in {"report", "build"}
         and (entry is None or isinstance(entry, str))
@@ -213,7 +216,7 @@ def _native_route(
         and isinstance(runtime, list)
         and all(isinstance(value, str) for value in (*entries, *arguments, *runtime))
     ):
-        return _ToolRoute(name, tuple(arguments), tuple(runtime), entry, tuple(entries), mode == "build")
+        return _ToolRoute(name, tuple(arguments), tuple(runtime), entry, tuple(entries), mode == "build", directory)
     raise RestrictedPytestError(
         PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
         "Native restricted execution preparation is unavailable (node_tool_route); execution was not started.",
@@ -244,6 +247,12 @@ def _prepare_windows_route(command: Sequence[str], *, workspace: Path, cwd: Path
     argv = _normalized_command(command)
     route = _native_route(argv, workspace=workspace, cwd=cwd)
     expected_entry = None if route.expected_entry is None else Path(route.expected_entry)
+    # `bunx --cwd app tsc` names the directory the run starts in. The route
+    # reads it the same way the admission did; joining it here and letting
+    # the native plan resolve it is what the Unix plan does, so a directory
+    # that resolves outside the workspace is refused there, not trusted here.
+    if route.directory is not None:
+        cwd = cwd / route.directory
     return _prepare_windows_tool(
         route.name,
         route.arguments,

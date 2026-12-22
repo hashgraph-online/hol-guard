@@ -7,7 +7,7 @@
 //! read the command, so the launch looked like a script nobody had opened and
 //! blocked outright, with no approval left to give it, while the same write
 //! alone, and the same launch alone, each reached review.
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::pretool::PathContext;
 
@@ -124,8 +124,10 @@ fn written_just_before(steps: &[Step], path: &str) -> Option<(bool, usize)> {
 }
 
 /// Whether a step before the write cannot leave a file at the script's path:
-/// another heredoc write the command spells, or `mkdir`, which makes only
-/// directories. The absent-file proof is read before anything runs, so any
+/// another heredoc write the command spells, `mkdir`, which makes only
+/// directories, or a `cd` into a plain directory, which only moves the shell.
+/// A relative script path after a `cd` is still refused by [`absent`], which
+/// cannot tell where the shell will be by then. The absent-file proof is read before anything runs, so any
 /// other step, such as `cp old.py g.py && chmod 444 g.py`, could place a file
 /// the write then fails over, and the launch would run that file instead.
 ///
@@ -138,15 +140,21 @@ fn prepares_nothing(step: &Step) -> bool {
     let Some((program, rest)) = step.words.split_first() else {
         return false;
     };
-    program == "mkdir"
-        && rest
+    match program.as_str() {
+        "mkdir" => rest
             .iter()
-            .all(|word| matches!(word.as_str(), "-p" | "--parents" | "-v") || plain_path(word))
+            .all(|word| matches!(word.as_str(), "-p" | "--parents" | "-v") || plain_path(word)),
+        "cd" => matches!(rest, [directory] if plain_path(directory)),
+        _ => false,
+    }
 }
 
 /// Whether nothing stands at `path` yet. A relative path is read from the
 /// hook's working directory, so a text that changes directory keeps the
-/// failure.
+/// failure. So does a path that leads into `/proc` or `/dev`, written there
+/// (`/proc/self/cwd/g.py`), climbing there (`/tmp/../proc/self/cwd/g.py`) or
+/// through a symbolic link on the way: those name a different file once a
+/// `cd` has run, and the hook would check the wrong one.
 fn absent(path: &str, moves: bool, context: PathContext<'_>) -> bool {
     let full = if Path::new(path).is_absolute() {
         PathBuf::from(path)
@@ -156,7 +164,57 @@ fn absent(path: &str, moves: bool, context: PathContext<'_>) -> bool {
             _ => return false,
         }
     };
+    if leads_into_process_dir(&full) {
+        return false;
+    }
     std::fs::symlink_metadata(full).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// Whether `path` lies under `/proc` or `/dev`, where what it names can
+/// depend on the process reading it (`/proc/self/cwd`, `/dev/fd/3`).
+fn process_relative(path: &Path) -> bool {
+    let mut components = path.components();
+    matches!(components.next(), Some(Component::RootDir))
+        && matches!(
+            components.next(),
+            Some(Component::Normal(first)) if first == "proc" || first == "dev"
+        )
+}
+
+/// Whether the absolute `path`, read one component at a time as the kernel
+/// reads it (following each existing symbolic link and taking `..` from
+/// where that leaves), passes through `/proc` or `/dev`. A chain of links
+/// too long to follow counts as passing through.
+fn leads_into_process_dir(path: &Path) -> bool {
+    let mut hops = 0;
+    resolved(path, &mut hops).is_none()
+}
+
+/// `path` with its existing symbolic links followed, or `None` once it
+/// passes through `/proc` or `/dev` or follows more than 40 links.
+fn resolved(path: &Path, hops: &mut u8) -> Option<PathBuf> {
+    let mut built = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::ParentDir => {
+                built.pop();
+            }
+            Component::CurDir => {}
+            other => built.push(other.as_os_str()),
+        }
+        if process_relative(&built) {
+            return None;
+        }
+        if let Ok(target) = std::fs::read_link(&built) {
+            *hops += 1;
+            if *hops > 40 {
+                return None;
+            }
+            built.pop();
+            built = resolved(&built.join(target), hops)?;
+        }
+    }
+    Some(built)
 }
 
 /// The steps of the text, or `None` when it holds a heredoc this reader does

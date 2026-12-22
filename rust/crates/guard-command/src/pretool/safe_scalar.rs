@@ -2,6 +2,9 @@
 /// bound the shell secret-read walk already treats as a pure delay.
 pub(super) const MAX_SAFE_SLEEP_SECONDS: f64 = 3600.0;
 
+#[path = "fanout_process_ids.rs"]
+pub(super) mod process_ids;
+
 #[path = "process_probes.rs"]
 mod process_probes;
 #[cfg(all(test, unix))]
@@ -44,6 +47,9 @@ pub(super) fn psql_environment(
                     && (!cfg!(windows) || unset(&["APPDATA"]))
             }),
         routing_unset: unset(&PSQL_ROUTING_VARIABLES),
+        tar_options_unset: unset(&super::archive_listing::tar_listing::STEERING_VARIABLES),
+        decompressor_options_unset: unset(&super::decompress_reads::STEERING_VARIABLES),
+        unzip_options_unset: unset(&["UNZIP", "UNZIPOPT"]),
     }
 }
 
@@ -123,7 +129,7 @@ pub(super) fn bounded_total_sleep(model: &crate::CanonicalCommandV1) -> bool {
 /// and matching flags plus exactly one literal pattern. `-l` and `-a` print
 /// the matched process names or command lines, the same view `ps aux` gives.
 /// `-P 4120` keeps only the children of a parent id, and with it the pattern
-/// may be left out, as `pgrep -P 4120` lists every child.
+/// may be left out, as `pgrep -P 4120` lists every child. `-d,` joins the ids.
 pub(super) fn safe_pgrep_arguments(arguments: &[String]) -> bool {
     let mut patterns = 0_usize;
     let mut parents = false;
@@ -142,6 +148,16 @@ pub(super) fn safe_pgrep_arguments(arguments: &[String]) -> bool {
                 return false;
             }
             parents = true;
+        } else if let Some(value) = argument.strip_prefix("-d") {
+            let value = if value.is_empty() {
+                index += 1;
+                arguments.get(index - 1).map_or("", String::as_str)
+            } else {
+                value
+            };
+            if !crate::read_only_fanout::process::id_separator(value) {
+                return false;
+            }
         } else if let Some(flags) = argument.strip_prefix('-') {
             if flags.is_empty()
                 || !flags.bytes().all(|flag| {
@@ -304,6 +320,18 @@ pub(super) fn node_syntax_check_arguments(
         }
         _ => false,
     }
+}
+
+/// A lone `node --help` (or `-h`) prints Node's option list and exits
+/// without reading a script or a project file. Unlike `--version`, Node
+/// answers it from JavaScript after its bootstrap, so a `--require` or
+/// `--import` preload inherited through `NODE_OPTIONS` runs first; the call
+/// is admitted only when no inherited Node or npm variable can load code.
+/// Guard's own read-only Node sandbox asks about this probe before every
+/// contained Vitest, Node test or Node tool run.
+pub(super) fn node_help_arguments(arguments: &[String], context: super::PathContext<'_>) -> bool {
+    context.npm_config_inert
+        && matches!(arguments, [flag] if matches!(flag.as_str(), "--help" | "-h"))
 }
 
 #[cfg(test)]

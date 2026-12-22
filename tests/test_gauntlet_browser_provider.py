@@ -68,6 +68,7 @@ def test_each_provider_case_runs_its_presets_script() -> None:
         "browser-task-caution-storm": "caution",
         "browser-blocked-provider-danger": "danger",
         "browser-blocked-provider-danger-enforced": "danger",
+        "browser-blocked-provider-danger-lapsed": "danger-lapsing",
     }.items():
         assert provider_script(_SCENARIOS[case_id]) == script
 

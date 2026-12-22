@@ -19,7 +19,10 @@ from typing import cast
 
 
 def rule_findings(
-    coverage: dict[str, object], results: Sequence[tuple[str, object]]
+    coverage: dict[str, object],
+    results: Sequence[tuple[str, object]],
+    *,
+    snapshot_sources: list[str | None] | None = None,
 ) -> tuple[list[dict[str, object]], dict[str, object]]:
     """The well-formed findings of each ``(detector, result)`` and the coverage with each detector added.
 
@@ -30,7 +33,9 @@ def rule_findings(
     from .native_runner_authority import NativeRunnerAuthorityError
 
     try:
-        return _checked(coverage, results) or _not_run(coverage, [detector for detector, _ in results])
+        return _checked(coverage, results, snapshot_sources=snapshot_sources) or _not_run(
+            coverage, [detector for detector, _ in results]
+        )
     except NativeRunnerAuthorityError as error:
         if str(error) not in _TOO_LARGE_CODES or len(results) < 2:
             return _not_run(coverage, [detector for detector, _ in results])
@@ -60,7 +65,10 @@ _TOO_LARGE_CODES = frozenset(
 
 
 def _checked(
-    coverage: dict[str, object], results: Sequence[tuple[str, object]]
+    coverage: dict[str, object],
+    results: Sequence[tuple[str, object]],
+    *,
+    snapshot_sources: list[str | None] | None = None,
 ) -> tuple[list[dict[str, object]], dict[str, object]] | None:
     """The native check of ``results``, or ``None`` for an answer it cannot read.
 
@@ -69,7 +77,9 @@ def _checked(
 
     from .native_runner_authority import native_runner_authority
 
-    request = {"coverage": coverage, "results": [[detector, result] for detector, result in results]}
+    request: dict[str, object] = {"coverage": coverage, "results": [[detector, result] for detector, result in results]}
+    if snapshot_sources is not None:
+        request["snapshot_sources"] = snapshot_sources
     answer = native_runner_authority("workspace_rule_findings", request)
     findings, merged = answer.get("findings"), answer.get("coverage")
     if isinstance(findings, list) and isinstance(merged, dict):

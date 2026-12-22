@@ -1,6 +1,7 @@
 import type { GuardTemporaryMcpGrantDuration, GuardTemporaryMcpGrantTarget } from "./guard-types";
 import {
   browserCapabilityLabel,
+  browserCategoryReadsOnly,
   temporaryMcpDurationLabel,
   temporaryMcpDurationsFor,
   temporaryMcpExpiryLabel,
@@ -20,7 +21,7 @@ type Props = {
 };
 
 const EXCLUSION_COPY =
-  "Privileged browser access, file transfer, secrets, command execution, destructive actions, and shared-profile access still require review.";
+  "Privileged browser access, file transfer, secrets, command execution, destructive actions, and new sites in your own browser still require review.";
 
 function targetDescription(target: GuardTemporaryMcpGrantTarget, category: string): string {
   const capability = browserCapabilityLabel(category);
@@ -35,7 +36,14 @@ function targetDescription(target: GuardTemporaryMcpGrantTarget, category: strin
       return "Routine calls on this site from this browser driver. High-risk calls stay blocked.";
     case "site-group":
       return "Routine calls on this site and the sites grouped with it, from this browser driver.";
+    case "own-browser-session":
+      return "This agent may use your own browser until its session ends, or for 8 hours. Each new site still asks once.";
+    case "own-browser":
+      return "This agent tool may use your own browser until you remove it. Each new site still asks once a session.";
     case "session-site":
+      if (browserCategoryReadsOnly(category)) {
+        return "Opening and reading this site in the current browser session only. Clicking and typing there ask first.";
+      }
       return "Routine calls on this site in the current browser session only.";
     case "site-verb":
       return "This one action on this site, from this browser driver in this kind of browser profile, until you remove it. Secrets, payments and every other action still ask.";
@@ -44,9 +52,16 @@ function targetDescription(target: GuardTemporaryMcpGrantTarget, category: strin
   }
 }
 
-function expiryNote(duration: GuardTemporaryMcpGrantDuration, expiry: string | null): string | null {
+function expiryNote(
+  target: GuardTemporaryMcpGrantTarget,
+  duration: GuardTemporaryMcpGrantDuration,
+  expiry: string | null,
+): string | null {
   if (duration === "always") return "Stays until you remove it in Guard. A new driver version asks again.";
   if (expiry === null) return null;
+  if (duration === "session" && target === "own-browser-session") {
+    return `Covers this agent session only and ends by ${expiry} at the latest. The Guard service sets the final expiry.`;
+  }
   if (duration === "session") {
     return `Covers this browser session only and ends by ${expiry} at the latest. The Guard service sets the final expiry.`;
   }
@@ -54,8 +69,12 @@ function expiryNote(duration: GuardTemporaryMcpGrantDuration, expiry: string | n
 }
 
 export function TemporaryMcpApprovalControls(props: Props) {
-  const expiry = expiryNote(props.duration, temporaryMcpExpiryLabel(props.duration));
-  const durations = temporaryMcpDurationsFor(props.options, props.target);
+  const expiry = expiryNote(props.target, props.duration, temporaryMcpExpiryLabel(props.duration, undefined, props.target));
+  const lasting = temporaryMcpDurationsFor(props.options, props.target);
+  // "Once" stays on the card for a target that has only a longer choice: it files no grant.
+  const durations = lasting.includes("once") || !props.options.allowed_durations.includes("once")
+    ? lasting
+    : (["once", ...lasting] as const);
   const durationColumns = durations.length > 4 ? "sm:grid-cols-5" : "sm:grid-cols-4";
   const descriptionId = "temporary-mcp-boundary";
   return (

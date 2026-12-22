@@ -18,14 +18,16 @@ pub(super) fn regenerated_only(arguments: &[String]) -> bool {
 /// with the name test that bounds the walk, or the bare root when it has
 /// none. `find . -name '*.py' -exec sed -i` then reads as `sed -i ./*.py`, an
 /// edit the wipe screen lets through, and `find . -type f -exec sed -i` as an
-/// edit of the whole root, which it does not.
+/// edit of the whole root, which it does not. With no plain name test, a
+/// parenthesized choice of names gives one glob per name.
 pub(super) fn found_targets(segment: &crate::CommandSegmentV1) -> Option<Vec<String>> {
     if segment.executable.as_deref() != Some("find") {
         return None;
     }
     let arguments = &segment.arguments;
     let (walk, name) = match crate::find_regenerated_removal(arguments) {
-        Some(removal) => (removal.walk, Some(removal.name)),
+        // A cache root is itself the target, not a parent of the name.
+        Some(removal) => (removal.walk, (!removal.cache_roots).then_some(removal.name)),
         None => {
             crate::find_exec_sed(arguments)?;
             let at = arguments.iter().position(|word| word == "-exec")?;
@@ -33,17 +35,22 @@ pub(super) fn found_targets(segment: &crate::CommandSegmentV1) -> Option<Vec<Str
         }
     };
     let shape = crate::read_only_fanout::find_shape(walk)?;
-    let name = name.or_else(|| shape.patterns.first().copied());
-    Some(
-        shape
-            .roots
-            .iter()
-            .map(|root| match name {
-                Some(name) => format!("{}/{name}", root.trim_end_matches('/')),
-                None => root.clone(),
-            })
-            .collect(),
-    )
+    // A parenthesized choice bounds the walk only through every one of its
+    // names: `\( -name '*.py' -o -name '*' \)` still reaches each file.
+    let names: Vec<&str> = match name.or_else(|| shape.patterns.first().copied()) {
+        Some(name) => vec![name],
+        None => shape.name_groups.first().cloned().unwrap_or_default(),
+    };
+    let mut targets = Vec::new();
+    for root in shape.roots {
+        if names.is_empty() {
+            targets.push(root.clone());
+            continue;
+        }
+        let root = root.trim_end_matches('/');
+        targets.extend(names.iter().map(|name| format!("{root}/{name}")));
+    }
+    Some(targets)
 }
 
 /// Whether a `find ... -delete` walk could start outside `workspace`: a root
@@ -226,10 +233,12 @@ fn kept_or_nested(
             base => format!("{base}/"),
         };
         // `find` tests the roots too, so a root named like a cache is
-        // removed whole.
+        // removed whole: whatever is under it, and the root itself when it
+        // is a file that only carries a cache name.
         let last = base.rsplit('/').next().unwrap_or(base);
         if is_cache_name(last) {
             kept.push(format!(":(glob,icase){prefix}**"));
+            kept.push(format!(":(literal){base}"));
         }
         for name in crate::parser_find_removal::CACHE_DIRECTORIES {
             kept.push(format!(":(glob,icase){prefix}**/{name}"));

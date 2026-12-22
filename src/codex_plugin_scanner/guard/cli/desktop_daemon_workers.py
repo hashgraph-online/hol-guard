@@ -23,6 +23,8 @@ before ready is a library call. They wait for it before opening the store.
 
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
 import threading
 from collections.abc import Callable, Sequence
@@ -30,6 +32,8 @@ from contextlib import suppress
 from pathlib import Path
 
 _FAST_PATH_COMMANDS = frozenset({"daemon-workers", "library-serve", "library-call"})
+_LIBRARY_FRAMING_ENV = "HOL_GUARD_LIBRARY_EVIDENCE_FRAMING"
+_LIBRARY_RELAY_FEATURE = "native-hook-library-evidence-relay-v1"
 _bundle_check: threading.Thread | None = None
 _runtime_status: threading.Thread | None = None
 # The status probe has its own deadlines; this only bounds a wait on a stuck one.
@@ -136,6 +140,41 @@ def _child(command: str) -> Callable[[Path], int]:
     return serve_library_calls if command == "library-serve" else run_library_call
 
 
+def _start_legacy_library_relay(tokens: Sequence[str], guard_home: Path) -> int | None:
+    """Put the current Rust evidence drain between an older daemon and its library."""
+    if os.environ.get(_LIBRARY_FRAMING_ENV) == "1" or sys.orig_argv[-4:] != list(tokens):
+        return None
+    from ..native_runtime import native_runtime_status
+
+    status = native_runtime_status()
+    if (
+        not status.available
+        or not status.compatible
+        or status.identity is None
+        or status.capabilities is None
+        or _LIBRARY_RELAY_FEATURE not in status.capabilities.features
+    ):
+        return None
+    binary = str(status.identity.path)
+    argv = [
+        binary,
+        "hook-library-evidence-relay",
+        "--guard-home",
+        str(guard_home),
+        "--",
+        sys.executable,
+        *sys.orig_argv[1:-4],
+    ]
+    try:
+        if os.name == "nt":
+            return subprocess.run(argv, check=False).returncode
+        os.execv(binary, argv)
+    except OSError:
+        # The peer has received no bytes. Its original library wire remains usable.
+        return None
+    return None
+
+
 def run_daemon_workers_cli(argv: Sequence[str]) -> int:
     """Run the daemon child the launch names, for the guard home it names."""
 
@@ -143,12 +182,15 @@ def run_daemon_workers_cli(argv: Sequence[str]) -> int:
     if not is_daemon_workers_fast_path_argv(tokens):
         print("Guard daemon children require --guard-home.", file=sys.stderr)
         return 2
-    _start_runtime_status()
-
     from ..config import resolve_guard_home
     from ..native_context import bind_context_digest_home
 
     guard_home: Path = resolve_guard_home(tokens[3])
+    if tokens[1] == "library-serve":
+        relayed = _start_legacy_library_relay(tokens, guard_home)
+        if relayed is not None:
+            return relayed
+    _start_runtime_status()
     # The command router binds this for every subcommand; the child's digest
     # calls resolve against the same home.
     bind_context_digest_home(guard_home)

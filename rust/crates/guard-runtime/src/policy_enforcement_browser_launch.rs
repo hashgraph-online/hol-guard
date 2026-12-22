@@ -24,27 +24,18 @@
 //! is not in any file the hook reads. The hook decides on the entries the files declare under that
 //! server name, and when they declare none it keeps the review.
 
-use std::fs::File;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use guard_command::hook_adapter_browser::{server_launch, LaunchLookup, ServerLaunch};
 use serde_json::{Map, Value};
 
-/// The largest configuration file the hook reads. A bigger one keeps the review.
-const MAX_CONFIG_BYTES: u64 = 16 * 1024 * 1024;
+#[path = "policy_enforcement_browser_launch_files.rs"]
+mod files;
+use files::{bounded_text, json_object};
 
-/// Environment names that point a browser server at an existing browser or profile.
-/// `CONFIG` names a driver configuration file, which can set any of the others.
-const ATTACH_ENV_PARTS: [&str; 7] = [
-    "CDP",
-    "ENDPOINT",
-    "DEBUGGING",
-    "USER_DATA",
-    "PROFILE",
-    "EXTENSION",
-    "CONFIG",
-];
+#[path = "policy_enforcement_browser_launch_env.rs"]
+mod env;
+pub(super) use env::names as env_names;
 
 #[cfg(test)]
 thread_local! {
@@ -87,6 +78,55 @@ pub(super) fn server_launches(
     cwd: Option<&str>,
     home_dir: Option<&str>,
 ) -> Option<Vec<ServerLaunch>> {
+    let entries = declared_entries(harness, lookup, cwd, home_dir)?;
+    entries.iter().map(local_launch).collect()
+}
+
+/// Whether every entry `harness`'s configuration declares for `server` is a readable local launch
+/// wrapped in this runtime's own relay (BP-T065), so the relay sees each call to it and decides it
+/// with the page it confirms. Each relay must decide with `guard_home`, the home whose grants and
+/// blocks the hook read: a relay told another home would apply another policy. `false` whenever
+/// [`server_launches`] finds no launch.
+pub(super) fn server_relayed(
+    harness: &str,
+    lookup: LaunchLookup<'_>,
+    cwd: Option<&str>,
+    home_dir: Option<&str>,
+    guard_home: &Path,
+) -> bool {
+    let Ok(guard_home) = std::fs::canonicalize(guard_home) else {
+        return false;
+    };
+    declared_entries(harness, lookup, cwd, home_dir).is_some_and(|entries| {
+        entries.iter().all(|entry| {
+            let args: Option<Vec<String>> = match entry.get("args") {
+                Some(Value::Array(items)) => items
+                    .iter()
+                    .map(|item| item.as_str().map(str::to_owned))
+                    .collect(),
+                _ => None,
+            };
+            let command = entry.get("command").and_then(Value::as_str);
+            matches!(
+                (command, args),
+                (Some(command), Some(args)) if matches!(
+                    relayed_launch(command, &args),
+                    Relayed::Launch(relay)
+                        if std::fs::canonicalize(&relay.guard_home).is_ok_and(|home| home == guard_home)
+                )
+            ) && local_launch(entry).is_some()
+        })
+    })
+}
+
+/// Every entry that declares the server, or `None` when the lookup cannot read them all or finds
+/// none.
+pub(super) fn declared_entries(
+    harness: &str,
+    lookup: LaunchLookup<'_>,
+    cwd: Option<&str>,
+    home_dir: Option<&str>,
+) -> Option<Vec<Map<String, Value>>> {
     let home = home(home_dir)?;
     let cwd = Path::new(cwd?);
     if !cwd.is_absolute() {
@@ -113,10 +153,22 @@ pub(super) fn server_launches(
         }
         _ => return None,
     };
-    if entries.is_empty() {
-        return None;
+    (!entries.is_empty()).then_some(entries)
+}
+
+/// Every server entry `harness` reads in a session at `cwd`, from the user's settings and from
+/// the project's. `None` when one of those files cannot be read.
+pub(crate) fn every_entry(
+    harness: &str,
+    home: &Path,
+    cwd: &Path,
+) -> Option<Vec<Map<String, Value>>> {
+    match harness {
+        "claude-code" => claude_code_entries(home, cwd, &Select::Every),
+        "codex" => codex_entries(home, cwd, &Select::Every),
+        "cursor" => cursor_entries(home, cwd, &Select::Every),
+        _ => None,
     }
-    entries.iter().map(local_launch).collect()
 }
 
 /// A local command launch, or `None` for a remote server, an unreadable entry, a command that
@@ -143,45 +195,62 @@ fn local_launch(entry: &Map<String, Value>) -> Option<ServerLaunch> {
             .collect::<Option<Vec<_>>>()?,
         Some(_) => return None,
     };
-    if args.iter().any(|arg| arg.contains('$') || config_arg(arg)) {
+    // Guard's own installer wraps a server in its relay; the relay launches the command and
+    // arguments it names, so the hook reads that launch.
+    let (command, args, relayed_env) = match relayed_launch(command, &args) {
+        Relayed::Not => (command.to_owned(), args, Vec::new()),
+        Relayed::Launch(relay) => (relay.command, relay.args, relay.server_env_keys),
+        Relayed::Unreadable => return None,
+    };
+    if command.contains('$') || args.iter().any(|arg| arg.contains('$') || config_arg(arg)) {
         return None;
     }
-    match entry.get("env") {
-        None => {}
-        Some(Value::Object(env)) => {
-            let unreadable = env.iter().any(|(name, value)| {
-                attach_env(name) || value.as_str().is_none_or(|text| text.contains('$'))
-            });
-            if unreadable {
-                return None;
-            }
-        }
-        Some(_) => return None,
+    if !env::keeps_profile(entry, &relayed_env, &args) {
+        return None;
     }
-    // Codex passes the variables `env_vars` names through from its own environment.
-    match entry.get("env_vars") {
-        None => {}
-        Some(Value::Array(names)) => {
-            if names
-                .iter()
-                .any(|name| name.as_str().is_none_or(attach_env))
-            {
-                return None;
-            }
-        }
-        Some(_) => return None,
+    server_launch(&command, &args)
+}
+
+/// Whether an entry's launch is Guard's own relay, and the launch it wraps.
+pub(crate) enum Relayed {
+    /// Not a relay launch: the entry's own command runs.
+    Not,
+    /// Guard's relay, which launches this server.
+    Launch(Box<crate::mcp_relay_args::RelayArgs>),
+    /// This runtime's `mcp-relay` with arguments it would refuse.
+    Unreadable,
+}
+
+/// [`Relayed::Launch`] only when `command` is this runtime's own executable and its first
+/// argument is the `mcp-relay` subcommand. Any other path, including another copy of the
+/// runtime, is a wrapper the hook cannot see into and stays [`Relayed::Not`], so the package
+/// check keeps its review.
+pub(crate) fn relayed_launch(command: &str, args: &[String]) -> Relayed {
+    if args.first().map(String::as_str) != Some("mcp-relay") || !own_executable(command) {
+        return Relayed::Not;
     }
-    server_launch(command, &args)
+    match crate::mcp_relay_args::parse(&args[1..]) {
+        Ok(relay) => Relayed::Launch(Box::new(relay)),
+        Err(_) => Relayed::Unreadable,
+    }
+}
+
+/// Whether `command` resolves to the executable this process runs from.
+fn own_executable(command: &str) -> bool {
+    let command = Path::new(command);
+    if !command.is_absolute() {
+        return false;
+    }
+    let own = std::env::current_exe().and_then(std::fs::canonicalize);
+    matches!(
+        (own, std::fs::canonicalize(command)),
+        (Ok(own), Ok(named)) if own == named
+    )
 }
 
 /// A `--config` argument, alone or as `--config=<path>`.
 fn config_arg(arg: &str) -> bool {
     arg == "--config" || arg.starts_with("--config=")
-}
-
-fn attach_env(name: &str) -> bool {
-    let upper = name.to_ascii_uppercase();
-    ATTACH_ENV_PARTS.iter().any(|part| upper.contains(part))
 }
 
 /// Every Claude Code entry that declares `server`: each `.mcp.json` from the session directory
@@ -315,6 +384,8 @@ enum Select<'a> {
     Name(&'a str),
     /// Every entry whose name, with its dashes turned into underscores, is this token.
     Token(String),
+    /// Every entry.
+    Every,
     /// Every entry whose command and arguments, joined by spaces, are this command line.
     Command(&'a str),
 }
@@ -333,7 +404,7 @@ fn push_entries(
         let selected = match select {
             Select::Name(server) => name == server,
             Select::Token(token) => name.replace('-', "_") == *token,
-            Select::Command(_) => true,
+            Select::Every | Select::Command(_) => true,
         };
         if !selected {
             continue;
@@ -369,34 +440,6 @@ fn same_launch(entry: &Map<String, Value>, command: &str) -> Option<bool> {
         Some(_) => return None,
     }
     Some(words.into_iter().eq(command.split_whitespace()))
-}
-
-/// The JSON object a configuration file holds: `Some(None)` when the file does not exist, `None`
-/// when it exists but cannot be read as a JSON object within the size bound.
-fn json_object(path: &Path) -> Option<Option<Map<String, Value>>> {
-    let Some(text) = bounded_text(path)? else {
-        return Some(None);
-    };
-    match serde_json::from_str(&text).ok()? {
-        Value::Object(map) => Some(Some(map)),
-        _ => None,
-    }
-}
-
-fn bounded_text(path: &Path) -> Option<Option<String>> {
-    let file = match File::open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(None),
-        Err(_) => return None,
-    };
-    let mut text = String::new();
-    file.take(MAX_CONFIG_BYTES + 1)
-        .read_to_string(&mut text)
-        .ok()?;
-    if text.len() as u64 > MAX_CONFIG_BYTES {
-        return None;
-    }
-    Some(Some(text))
 }
 
 #[cfg(test)]

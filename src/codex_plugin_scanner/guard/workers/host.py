@@ -91,8 +91,10 @@ class WorkerHost:
         self.store = store
         self.home_dir = home_dir
         self.stop = threading.Event()
+        self._policy_wake = threading.Event()
         self._command_queue: Any = None
         self._cloud_review_sync: Any = None
+        self._review_store_identity: tuple[int, int] | None = None
         self._lock = threading.Lock()
         self._threads: list[threading.Thread] = []
         self._hook_worker: Any = None
@@ -132,9 +134,25 @@ class WorkerHost:
         return running, sync_running
 
     def answer_refresh_request(self) -> None:
-        """Answers a request handler's refresh request left in the store."""
+        """Pick up a queue refresh and Review outbox writes from other processes."""
 
-        nonce = self.store.take_worker_refresh_request()
+        sync = self._cloud_review_sync
+        wake = sync.wake_signal if sync is not None else None
+        observed_wake_generation = wake.generation() if wake is not None else None
+        identity = None
+        if wake is not None:
+            with contextlib.suppress(OSError):
+                stat = self.store.path.stat()
+                identity = (stat.st_dev, stat.st_ino)
+        nonce, outbox_generation = self.store.take_worker_refresh_state()
+        if wake is not None and outbox_generation is not None:
+            store_replaced = identity is not None and self._review_store_identity != identity
+            # A local write may already have published a newer generation while the poll ran.
+            accepted = wake.notify_if_outbox_changed(
+                outbox_generation, observed_wake_generation=observed_wake_generation, store_replaced=store_replaced
+            )
+            if accepted and identity is not None:
+                self._review_store_identity = identity
         if nonce is None:
             return
         running, sync_running = self.refresh_queues()
@@ -178,6 +196,20 @@ class WorkerHost:
         if not self._installed_authority_admitted:
             self._loop("installed-authority", self._admit_installed_release, _INSTALLED_AUTHORITY_RETRY_SECONDS)
 
+    def _start_policy_watcher(self) -> None:
+        from ..runtime.cloud_policy_revision import start_policy_watcher
+        from ..runtime.cloud_policy_watch import watch_unleased_policy
+
+        self._threads.append(start_policy_watcher(self.store, self._policy_wake, self.stop, self._record))
+        watch = threading.Thread(
+            target=watch_unleased_policy,
+            args=(self.store, self.stop, self._record),
+            name="guard-worker-policy-watch",
+            daemon=True,
+        )
+        watch.start()
+        self._threads.append(watch)
+
     def start_background_workers(self) -> None:
         """Starts the workers no hook waits on.
 
@@ -205,6 +237,7 @@ class WorkerHost:
         )
         attention.start()
         self._attention = attention
+        self._start_policy_watcher()
         self._loop("attention", lambda: self._schedule_attention(attention), _ATTENTION_POLL_SECONDS)
         with self._lock:
             self._command_queue = start_command_queue_worker(self.store, self._command_queue)
@@ -291,7 +324,6 @@ class WorkerHost:
     def _build_hook_worker(self) -> Any:
         from ..hook_review.hook_worker import HookWorker
         from ..resident_evidence_client import ResidentEvidenceClient
-        from ..resident_evidence_dispatch import ResidentEvidenceDispatch
 
         try:
             # Direct answers are bound only while their evidence has a writer,
@@ -300,10 +332,9 @@ class WorkerHost:
                 store=self.store,
                 home_dir=self.home_dir,
                 activity_writer=ResidentEvidenceClient(store=self.store),
-                evidence_dispatch=ResidentEvidenceDispatch(),
-                capture_writer=None,
                 wait_for_native_policy=False,
                 start_native_policy=False,
+                daemon_origin=True,
             )
         except Exception:
             _LOGGER.exception("Guard worker host could not build the native policy publisher")
@@ -380,6 +411,7 @@ class WorkerHost:
         from ..runtime.cloud_review_sync import stop_cloud_sync_sync_worker
 
         self.stop.set()
+        self._policy_wake.set()
         attention = getattr(self, "_attention", None)
         if attention is not None:
             attention.stop()

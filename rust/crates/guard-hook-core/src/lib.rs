@@ -17,6 +17,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 mod file_mutation_output;
+mod image_source;
 mod output_instructions;
 mod secret_output_lines;
 mod source_slice;
@@ -619,7 +620,16 @@ fn review_source(
         && source_missing(candidate, cwd, home)
         && source_missing(&target, cwd, home)
     {
-        return review_presented_output(request, source);
+        // A missing config cannot authenticate a captured configuration
+        // presentation. Keep the output withheld rather than granting it
+        // the generic error-output exception.
+        if [candidate, target.as_str()].iter().any(|value| {
+            let path = Path::new(value);
+            repository_git_config_path(path) || repository_git_pointer_path(path)
+        }) {
+            return inconclusive_source();
+        }
+        return review_presented_output(request, source, None);
     }
     let allow_external =
         matches!(request.harness.as_str(), "pi" | "omp") && request.source_ref_external_allowed;
@@ -646,13 +656,38 @@ fn review_source(
         Ok(read) => read,
         Err(_) => return inconclusive_source(),
     };
-    if read.bytes.contains(&0) {
+    let text = match std::str::from_utf8(&read.bytes) {
+        Ok(text) if !read.bytes.contains(&0) => text,
+        _ => {
+            let repository_file = [path.as_path(), Path::new(candidate), Path::new(&target)]
+                .iter()
+                .any(|path| repository_git_config_path(path) || repository_git_pointer_path(path));
+            // An image's note is reviewed and the image itself withheld with
+            // its own reason, which Watch passes on and enforcement keeps.
+            if !repository_file && image_source::is_raster_image(&read.bytes) {
+                return image_source::review_image_note(request, source);
+            }
+            return inconclusive_source();
+        }
+    };
+    let git_config = repository_git_config_path(&path)
+        || repository_git_config_path(Path::new(candidate))
+        || repository_git_config_path(Path::new(&target));
+    // The path allowance checked a separate read. Apply the same config
+    // screen to the exact bytes returned by the bounded source read.
+    if git_config && !guard_command::pretool::repository_git_config_text_free(text) {
+        return HookReviewResponseV1::deny(
+            "source_secret_match",
+            "HOL Guard blocked this output because it contains sensitive content.",
+        );
+    }
+    let raw_output_matches = output_equivalent(text, &source.output_sha256, source.output_chars);
+    let git_pointer = [path.as_path(), Path::new(candidate), Path::new(&target)]
+        .iter()
+        .any(|path| repository_git_pointer_path(path));
+    if git_pointer && (!raw_output_matches || !worktree_pointer_text(text)) {
         return inconclusive_source();
     }
-    let Ok(text) = std::str::from_utf8(&read.bytes) else {
-        return inconclusive_source();
-    };
-    let raw_output_matches = output_equivalent(text, &source.output_sha256, source.output_chars);
     let scan = scan_text(
         text,
         local_samples_should_be_unsuppressed(&source.path),
@@ -684,7 +719,11 @@ fn review_source(
         }
         // Hosts may add line anchors or headers. Scan the entire presentation
         // independently, but never promote a partial excerpt to original output.
-        return review_presented_output(request, source);
+        return review_presented_output(
+            request,
+            source,
+            git_config.then_some((text, path.as_path())),
+        );
     }
     if let Some(response) = output_instructions::injected_instructions(request, text) {
         return response;
@@ -700,7 +739,8 @@ fn review_source(
 /// that `git worktree add` put under the temporary directory. PreToolUse
 /// admits that read with the same proof. The file is still read and scanned
 /// in full afterwards, so a manifest that holds a credential keeps its
-/// refusal.
+/// refusal. An agent's plan and memory notes below the home directory
+/// (`~/.codex/plans/run-1/cohort.sql`) count too.
 fn repository_hidden_document(
     value: &str,
     request: &NativeHookRequestV1,
@@ -709,12 +749,38 @@ fn repository_hidden_document(
 ) -> Option<std::path::PathBuf> {
     let resolved = guard_secure_fs::resolve_candidate(value.trim(), Some(cwd), home).ok()?;
     let canonical = std::fs::canonicalize(resolved).ok()?;
-    guard_command::pretool::proven_repository_hidden_document(
+    // An agent's own plan and memory notes, which PreToolUse admits reading
+    // under the same screens. The bytes are still scanned in full below.
+    (guard_command::pretool::proven_repository_hidden_document(
         &canonical,
         Some(&request.home_dir),
         request.cwd.as_deref(),
-    )
+    ) || guard_command::pretool::proven_agent_notes_document(&canonical, Some(&request.home_dir)))
     .then_some(canonical)
+}
+
+fn repository_git_pointer_path(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case(".git"))
+}
+
+fn worktree_pointer_text(text: &str) -> bool {
+    let line = text.strip_suffix('\n').unwrap_or(text);
+    text.len() <= 1024
+        && line
+            .strip_prefix("gitdir: ")
+            .is_some_and(|path| !path.is_empty() && !path.contains(['\n', '\r', '\0']))
+}
+
+/// The special repository configuration allowance is content-dependent,
+/// even when a symlink or a different spelling was used to name the source.
+fn repository_git_config_path(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("config"))
+        && path
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|name| name.eq_ignore_ascii_case(".git"))
 }
 
 /// Review the text the host presented on its own. Only complete output whose
@@ -723,6 +789,7 @@ fn repository_hidden_document(
 fn review_presented_output(
     request: &NativeHookRequestV1,
     source: &HookSourceFileRefV1,
+    git_config: Option<(&str, &Path)>,
 ) -> HookReviewResponseV1 {
     let output = extract_payload_output(&request.payload);
     let excerpt_truncated = request
@@ -737,6 +804,25 @@ fn review_presented_output(
         || sha256_text(&output.text) != source.output_sha256
     {
         return inconclusive_source();
+    }
+    // A generic inline scan cannot establish that a different config
+    // presentation is credential-free. Accept the normal numbered rows and
+    // headers only when the shown config lines match the screened source.
+    if let Some((file, path)) = git_config {
+        let workspace = request
+            .cwd
+            .as_deref()
+            .and_then(|cwd| std::fs::canonicalize(cwd).ok());
+        if !guard_command::pretool::repository_git_config_text_free(&output.text)
+            || !source_slice::config_presentation_matches(
+                &output.text,
+                file,
+                path,
+                workspace.as_deref(),
+            )
+        {
+            return inconclusive_source();
+        }
     }
     review_inline(request)
 }
@@ -944,7 +1030,7 @@ pub fn review_post_tool(request: &NativeHookRequestV1) -> HookReviewResponseV1 {
 }
 
 /// Validate the approval-bound effect that a Guard hook worker may emit for an
-/// Agent Network. The worker never receives or returns plaintext through this
+/// Agent Cluster. The worker never receives or returns plaintext through this
 /// boundary. Callers persist the returned effect digest with the normal local
 /// receipt before submitting the opaque MLS envelope.
 pub fn review_agent_network_effect(effect: &AgentNetworkHookEffectV1) -> HookReviewResponseV1 {
@@ -959,7 +1045,7 @@ pub fn review_agent_network_effect(effect: &AgentNetworkHookEffectV1) -> HookRev
     if binding.validate().is_err() {
         return HookReviewResponseV1::deny(
             "agent_network_binding_invalid",
-            "HOL Guard could not verify the Agent Network approval binding.",
+            "HOL Guard could not verify the Agent Cluster approval binding.",
         );
     }
     if binding.content_class.eq_ignore_ascii_case("plaintext")
@@ -967,7 +1053,7 @@ pub fn review_agent_network_effect(effect: &AgentNetworkHookEffectV1) -> HookRev
     {
         return HookReviewResponseV1::deny(
             "agent_network_plaintext_forbidden",
-            "HOL Guard only permits encrypted Agent Network effects.",
+            "HOL Guard only permits encrypted Agent Cluster effects.",
         );
     }
     HookReviewResponseV1::allow("agent_network_effect_bound")

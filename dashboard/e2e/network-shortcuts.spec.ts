@@ -1,0 +1,236 @@
+import { expect, test, type Page } from "@playwright/test";
+import { openNetwork } from "./network-enrollment-fixtures";
+
+const device = "device:" + "a".repeat(64);
+
+async function markStaleBuild(page: Page) {
+  await page.evaluate(() => {
+    document.querySelector('meta[name="guard-dashboard-build"]')?.remove();
+    const meta = document.createElement("meta");
+    meta.name = "guard-dashboard-build";
+    meta.content = "old";
+    document.head.prepend(meta);
+    document.body.dataset.oldPickerDocument = "true";
+  });
+}
+
+for (const stale of [false, true]) test(`Agents opens the selected Cluster’s app picker (stale build: ${stale})`, async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const { openTab, stopTools } = await openNetwork(page);
+  stopTools();
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ headers: { "X-Guard-Dashboard-Build": "new" }, json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 3,
+    local_networks: [
+      { network_id: "alpha", display_name: "Studio", mls_epoch: 1, device_enrollment_ref: device },
+      { network_id: "beta", display_name: "Studio", mls_epoch: 2, device_enrollment_ref: "device:" + "b".repeat(64) },
+      { network_id: "gamma", display_name: "Pending", mls_epoch_update_required: true, device_enrollment_ref: device },
+    ],
+  } }));
+  await page.reload();
+  await openTab("Agents");
+  const saves: unknown[] = [];
+  let failReadback = stale;
+  await page.route("**/v1/agent-network/agents", route => {
+    if (route.request().method() === "POST") saves.push(route.request().postDataJSON());
+    else if (failReadback && saves.length) {
+      failReadback = false;
+      return route.fulfill({ status: 503, json: {} });
+    }
+    const item = { network_id: "beta", agent_id: "local-test", state: "local", provider: "cursor",
+      display_name: "This device", fingerprint_prefix: "" };
+    return route.fulfill({ json: route.request().method() === "POST" ? item : {
+      items: saves.length ? [item] : [], recovery_required: false,
+    } });
+  });
+  await expect(page.getByRole("button", { name: "Add an agent to Studio · alpha" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add an agent to Pending" })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  if (stale) await markStaleBuild(page);
+  const waitForReload = stale ? page.waitForRequest(request => request.isNavigationRequest() &&
+    new URL(request.url()).pathname === "/clusters/beta") : null;
+  await page.getByRole("button", { name: "Add an agent to Studio · beta" }).press("Enter");
+  if (waitForReload) {
+    await waitForReload;
+    await expect(page.locator("body")).not.toHaveAttribute("data-old-picker-document", "true");
+  }
+  await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeFocused();
+  await expect(page).toHaveURL(/\/clusters\/beta(?:#|$)/);
+  expect(saves).toEqual([]);
+  await page.getByRole("button", { name: "Show all apps" }).press("Enter");
+  const cursor = page.getByRole("button", { name: "Add Cursor", exact: true });
+  await expect(cursor).toBeEnabled();
+  await cursor.press("Enter");
+  const saved = page.getByText(/Cursor added on this device/);
+  if (stale) {
+    const retry = page.getByRole("button", { name: "Retry app list" });
+    await expect(retry).toBeVisible();
+    await expect(saved).toHaveCount(0);
+    await retry.press("Enter");
+  }
+  await expect(saved).toBeVisible();
+  await expect(page.getByText("Added here", { exact: true })).toBeVisible();
+  expect(saves).toEqual([{ network_id: "beta", device_ref: "device:" + "b".repeat(64), local_app: "cursor" }]);
+});
+
+test("leaving a loading Cluster does not refocus its picker on a later visit", async ({ page }) => {
+  const { openTab } = await openNetwork(page);
+  let holdMembership = false;
+  let releaseMembership!: () => void;
+  const membership = new Promise<void>(resolve => { releaseMembership = resolve; });
+  await page.route("**/v1/agent-network/status", async route => {
+    if (holdMembership && new URL(route.request().frame().url()).pathname === "/clusters/alpha") {
+      await membership;
+    }
+    return route.fulfill({ headers: { "X-Guard-Dashboard-Build": "new" }, json: {
+      enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 1,
+      local_networks: [{ network_id: "alpha", display_name: "Labs", mls_epoch: 1, device_enrollment_ref: device }],
+    } });
+  });
+  const saves: unknown[] = [];
+  await page.route("**/v1/agent-network/agents", route => {
+    if (route.request().method() === "POST") saves.push(route.request().postDataJSON());
+    return route.fulfill({ json: { items: [], recovery_required: false } });
+  });
+  await page.reload();
+  await openTab("Agents");
+  const shortcut = page.getByRole("button", { name: "Add an agent to Labs" });
+  await expect(shortcut).toBeVisible();
+  holdMembership = true;
+  await markStaleBuild(page);
+  const newDocument = page.waitForRequest(request => request.isNavigationRequest() &&
+    new URL(request.url()).pathname === "/clusters/alpha");
+  await shortcut.press("Enter");
+  await newDocument;
+  await expect(page.locator("body")).not.toHaveAttribute("data-old-picker-document", "true");
+  await expect(page).toHaveURL(/\/clusters\/alpha(?:#|$)/);
+  await expect(page.getByText("Checking membership…")).toBeVisible();
+
+  await page.getByRole("button", { name: "All Clusters", exact: true }).click();
+  await expect(page).toHaveURL(/\/clusters(?:#|$)/);
+  holdMembership = false;
+  releaseMembership();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/clusters\/alpha(?:#|$)/);
+  await expect(page.getByRole("button", { name: "Overview · Labs" })).toBeVisible();
+  const agents = page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Agents", exact: true });
+  await agents.press("Enter");
+  await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeVisible();
+  await expect(agents).toBeFocused();
+  expect(saves).toEqual([]);
+});
+
+async function openPicker(page: Page, pauseOnLoad = false) {
+  await openNetwork(page);
+  let paused = false;
+  await page.route("**/v1/agent-network/status", async route => {
+    if (pauseOnLoad && !paused) {
+      paused = true;
+      await page.clock.pauseAt(new Date("2026-01-01T00:01:00Z"));
+    }
+    return route.fulfill({ json: {
+      enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 1,
+      local_networks: [{ network_id: "alpha", display_name: "Labs", mls_epoch: 1, device_enrollment_ref: device }],
+    } });
+  });
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/v1/swarm", async route => {
+    await delayed;
+    await route.fulfill({ json: {
+      schema: "guard-swarm-snapshot.v1", epoch: "one", observed_at_ms: 1, agents: [],
+      adapters: ["codex", "cursor"].map(id => ({ id, label: id, installed: true, launch_supported: true, detail: "" })),
+      discovery: { state: "ready", limited: false, detail: "" },
+    } });
+  });
+  const pending = page.waitForRequest("**/v1/swarm");
+  await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
+  await page.getByRole("button", { name: "Add an agent" }).click();
+  await pending;
+  const add = page.getByRole("button", { name: "Add Codex", exact: true });
+  await expect(add).toBeEnabled();
+  await expect(page.getByText(/Cloud registration isn’t active/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add Cursor", exact: true })).toHaveCount(0);
+  return { add, release };
+}
+
+test("a successful save waits for an app-list match without posting again", async ({ page }) => {
+  const { add, release } = await openPicker(page);
+  release();
+  const saves: unknown[] = [];
+  let readbacks = 0;
+  let visibleInRoster = false;
+  const item = { network_id: "alpha", agent_id: "local-test", state: "local", provider: "codex",
+    display_name: "This device", fingerprint_prefix: "" };
+  await page.route("**/v1/agent-network/agents", route => {
+    if (route.request().method() === "POST") {
+      saves.push(route.request().postDataJSON());
+      return route.fulfill({ status: 201, json: item });
+    }
+    if (saves.length) readbacks++;
+    return route.fulfill({ json: { items: visibleInRoster ? [item] : [], recovery_required: false } });
+  });
+
+  await add.press("Enter");
+  await expect.poll(() => readbacks).toBe(1);
+  await expect(page.getByText(/Waiting for the app list to confirm Codex/)).toBeVisible();
+  await expect(add).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Add Cursor", exact: true })).toBeEnabled();
+  await expect(page.getByText(/Codex added on this device/)).toHaveCount(0);
+  const retry = page.getByRole("button", { name: "Retry app list" });
+  await expect(retry).toBeEnabled();
+  visibleInRoster = true;
+  await retry.press("Enter");
+  await expect(page.getByText(/Codex added on this device/)).toBeVisible();
+  await expect(page.getByText("Added here", { exact: true })).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  expect(readbacks).toBe(2);
+  expect(saves).toEqual([{ network_id: "alpha", device_ref: device, local_app: "codex" }]);
+});
+
+test("joining cannot pull focus back to Overview during an app save", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+  const { add, release } = await openPicker(page, true);
+  const saves: unknown[] = [];
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const item = { network_id: "alpha", agent_id: "local-test", state: "local", provider: "codex",
+    display_name: "This device", fingerprint_prefix: "" };
+  await page.route("**/v1/agent-network/agents", async route => {
+    if (route.request().method() === "POST") {
+      await pending;
+      saves.push(route.request().postDataJSON());
+      return route.fulfill({ status: 201, json: item });
+    }
+    return route.fulfill({ json: { items: saves.length ? [item] : [], recovery_required: false } });
+  });
+  const heading = page.getByRole("heading", { name: "Codex", exact: true });
+  try {
+    // Switch sections before the delayed Overview announcement, then hold the save through it.
+    await page.clock.runFor(40);
+    await add.press("Enter");
+    await expect(add).toBeDisabled();
+    await page.clock.runFor(200);
+    finish();
+    await expect(heading).toBeFocused();
+    await expect(page.getByText("Added here", { exact: true })).toBeVisible();
+    expect(saves).toEqual([{ network_id: "alpha", device_ref: device, local_app: "codex" }]);
+  } finally {
+    finish();
+    release();
+  }
+  await expect(page.getByRole("button", { name: "Add Cursor", exact: true })).toBeVisible();
+  await expect(heading).toBeFocused();
+});
+
+test("shortcuts keep keyboard focus when discovery completes", async ({ page }) => {
+  const { add, release } = await openPicker(page);
+  await add.focus();
+  release();
+  await expect(page.getByRole("button", { name: "Add Cursor", exact: true })).toBeVisible();
+  await expect(add).toBeFocused();
+  const more = page.getByRole("button", { name: "Show all apps" });
+  await more.press("Enter");
+  await expect(page.getByRole("button", { name: "Add Grok CLI" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Add Muse Code" })).toBeEnabled();
+  await expect(add).toHaveCount(1);
+});

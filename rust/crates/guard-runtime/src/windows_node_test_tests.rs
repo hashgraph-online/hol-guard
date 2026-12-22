@@ -193,14 +193,28 @@ fn bun_on_an_installed_runner_entry_plans_node_on_that_entry() {
     assert!(mismatched.get("value").is_none(), "{mismatched}");
 }
 
+const TSX: [&str; 3] = [
+    "tsx/package.json",
+    "tsx/dist/cli.mjs",
+    "tsx/dist/loader.mjs",
+];
+
 #[test]
-fn tsx_test_runs_start_the_installed_tsx_launcher() {
-    let (directory, workspace, app) = project(&["tsx/package.json", "tsx/dist/cli.mjs"]);
+fn tsx_test_runs_import_the_installed_loader_instead_of_the_launcher() {
+    // tsx's launcher spawns a second Node the plan never names; the run has
+    // Node import tsx's loader itself, as the Unix planner does.
+    let (directory, workspace, app) = project(&TSX);
     fake_node(directory.path());
     fs::write(app.join("a.test.ts"), "// fixture").unwrap();
     for call in [
         &["npx", "tsx", "--test", "a.test.ts"][..],
         &["tsx", "--test", "a.test.ts"][..],
+        &[
+            "node",
+            "node_modules/tsx/dist/cli.mjs",
+            "--test",
+            "a.test.ts",
+        ][..],
     ] {
         let response = plan_for(&workspace, &app, directory.path(), call);
         assert_eq!(
@@ -209,17 +223,60 @@ fn tsx_test_runs_start_the_installed_tsx_launcher() {
         );
         let command: Vec<String> =
             serde_json::from_value(response["value"]["command"].clone()).expect("plan");
+        assert_eq!(command[1], "--import", "{command:?}");
         assert!(
-            command[1].ends_with("node_modules/tsx/dist/cli.mjs"),
+            command[2].starts_with("file:///")
+                && command[2].ends_with("node_modules/tsx/dist/loader.mjs"),
             "{command:?}"
         );
-        assert_eq!(&command[2..], ["--test", "a.test.ts"], "{call:?}");
+        assert!(
+            crate::windows_node_test::tsx_loader_import(&command[2]).is_some(),
+            "{command:?}"
+        );
+        assert_eq!(&command[3..], ["--test", "a.test.ts"], "{call:?}");
+        assert!(!command.iter().any(|word| word.ends_with("cli.mjs")));
+    }
+}
+
+#[test]
+fn a_tsx_install_without_its_loader_has_no_plan() {
+    let (directory, workspace, app) = project(&["tsx/package.json", "tsx/dist/cli.mjs"]);
+    fake_node(directory.path());
+    fs::write(app.join("a.test.ts"), "// fixture").unwrap();
+    let response = plan_for(
+        &workspace,
+        &app,
+        directory.path(),
+        &["npx", "tsx", "--test", "a.test.ts"],
+    );
+    assert_eq!(response["reason_code"], MISSING, "{response}");
+}
+
+#[test]
+fn only_an_installed_tsx_loader_url_is_imported() {
+    let (_directory, _workspace, app) = project(&TSX);
+    let modules = app.join("node_modules");
+    let other = modules.join("other/dist/loader.mjs");
+    fs::create_dir_all(other.parent().unwrap()).unwrap();
+    fs::write(&other, "// fixture").unwrap();
+    let loader = modules.join("tsx/dist/loader.mjs");
+    let url = |path: &Path| url::Url::from_file_path(path).unwrap().to_string();
+    assert!(tsx_loader_import(&url(&loader)).is_some());
+    for refused in [
+        url(&other),
+        url(&modules.join("tsx/dist/cli.mjs")),
+        url(&modules.join("tsx/dist/missing.mjs")),
+        format!("{}?x=1", url(&loader)),
+        loader.to_string_lossy().into_owned(),
+        "data:text/javascript,0".to_owned(),
+    ] {
+        assert!(tsx_loader_import(&refused).is_none(), "{refused}");
     }
 }
 
 #[test]
 fn a_tsx_test_path_outside_the_workspace_has_no_plan() {
-    let (directory, workspace, app) = project(&["tsx/package.json", "tsx/dist/cli.mjs"]);
+    let (directory, workspace, app) = project(&TSX);
     fake_node(directory.path());
     fs::write(workspace.join("outside.test.ts"), "// fixture").unwrap();
     let missing = plan_for(

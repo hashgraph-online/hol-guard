@@ -85,7 +85,8 @@ read. Thirty-four hold no authority of their own, in these readings:
   `_rewrite_grok_decision` carry its answer; `apply_approval_resolution` applies
   the resident's own resolution plan; `pause_native_pre_tool_for_approval` blocks
   while a review is pending and allows only on a saved approval the store
-  matched.
+  matched; for a contained sink's receipt-only ask it keeps the `review` the
+  native verdict named on a denied answer and never turns it into an allow.
 - **Labels rather than enforces** — the workspace scan findings carry a `warn`
   in a record field beside their severity and lifecycle state, which no hook
   reads; `_request_recommended_scope`'s string is a key into the row's

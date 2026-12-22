@@ -27,12 +27,17 @@ pub(crate) fn safe_directory_target(target: &str) -> bool {
 /// [`safe_directory_target`], except that `[` and `]` pass when
 /// `literal_brackets` says the command quotes them (see [`quoted_brackets`]).
 fn safe_directory_target_with(target: &str, literal_brackets: bool) -> bool {
+    safe_directory_target_shape(target, literal_brackets) && !super::sensitive_command(target)
+}
+
+/// Every screen of [`safe_directory_target_with`] except the name screen.
+fn safe_directory_target_shape(target: &str, literal_brackets: bool) -> bool {
     // Windows spells an absolute directory with backslash separators. Check
     // a drive-absolute target in its forward-slash form; a backslash anywhere
     // else may be a shell escape and stays rejected.
     #[cfg(windows)]
     if let Some(target) = windows_drive_target(target) {
-        return safe_directory_target_with(&target, literal_brackets);
+        return safe_directory_target_shape(&target, literal_brackets);
     }
     let tilde_head = target
         .strip_prefix('~')
@@ -45,7 +50,6 @@ fn safe_directory_target_with(target: &str, literal_brackets: bool) -> bool {
         && !directory_history
         && !target.contains(['*', '?', '\\'])
         && (literal_brackets || !target.contains(['[', ']']))
-        && !super::sensitive_command(target)
         && !super::normalized_haystack(target)
             .split('/')
             .any(|component| matches!(component, ".ssh" | ".aws" | ".kube" | ".gnupg" | ".docker"))
@@ -77,9 +81,13 @@ fn verified_cwd_target_with(
         }
         None => value,
     };
+    // A checkout named for its service (`~/Code/token-service`) trips the
+    // name screen on its own folder; that screen is settled once the target
+    // resolves, against the path with the folder renamed, on every host.
+    let checkout_named = super::sensitive_command(value);
     if context.home_dir.is_none()
         || context.cwd.is_none()
-        || !safe_directory_target_with(value, literal_brackets)
+        || !safe_directory_target_shape(value, literal_brackets)
     {
         return None;
     }
@@ -115,12 +123,22 @@ fn verified_cwd_target_with(
     // Non-aliased targets avoid CDPATH and logical/physical cwd ambiguity.
     if !absolute_path_spelling_matches(supplied, &canonical, anchored)
         || !canonical.is_dir()
-        || !super::read_paths::resolved_path_allowed_in_scope(
+        || !(super::read_paths::resolved_path_allowed_in_scope(
             &canonical,
             context.home_dir,
             context.cwd,
             temporary,
-        )
+        ) || super::read_paths::feature_directories::checkout_named_directory_allowed(
+            &canonical,
+            context.home_dir,
+            context.cwd,
+            temporary,
+        ))
+    {
+        return None;
+    }
+    if checkout_named
+        && !super::read_paths::feature_directories::checkout_name_only(&canonical, context.home_dir)
     {
         return None;
     }
@@ -322,13 +340,13 @@ fn shell_keeps_tilde_literal(text: &str) -> bool {
             word_start = false;
             continue;
         }
-        // `~"/project"` keeps the tilde literal: the slash is quoted, so the
-        // shell does not expand it to home. The quote-stripped argument is
-        // still `~/project`, which must not be proved as that home path.
+        // `~"/project"` and `''~/project` keep the tilde literal, yet strip to
+        // `~/project`, which must not be proved as that home path.
         if quote.is_none()
             && word_start
             && character == '~'
-            && mixed_tilde_prefix(&chars[index + 1..])
+            && (mixed_tilde_prefix(&chars[index + 1..])
+                || index > 0 && matches!(chars[index - 1], '\'' | '"'))
         {
             return true;
         }
@@ -343,7 +361,7 @@ fn shell_keeps_tilde_literal(text: &str) -> bool {
             }
             _ => {}
         }
-        if quote.is_none() {
+        if quote.is_none() && !(word_start && matches!(character, '\'' | '"')) {
             word_start = false;
         }
     }
@@ -479,7 +497,7 @@ impl<'a> super::PathContext<'a> {
         let shell_home = match execution_environment {
             Some(environment) if environment.has_valid_shape() => environment.home.clone(),
             Some(_) => None,
-            None => std::env::var("HOME").ok(),
+            None => home_variable::runtime_shell_home(),
         };
         let canonical = |path: &str| {
             std::path::Path::new(path)
@@ -596,17 +614,24 @@ impl<'a> super::PathContext<'a> {
                                     environment.xdg_config_home.as_deref(),
                                     environment.home.as_deref(),
                                 ))
+                            && !(name.eq_ignore_ascii_case("APPDATA")
+                                && environment.appdata_default)
                     })
             }
             None => !std::env::vars_os().any(|(name, value)| {
                 let name = name.to_string_lossy();
+                // A profile default (the config folder under HOME, the
+                // roaming folder under the profile) moves nothing.
+                let profile_default = (name.eq_ignore_ascii_case("XDG_CONFIG_HOME")
+                    && go_config_home_is_default(
+                        value.to_str(),
+                        std::env::var("HOME").ok().as_deref(),
+                    ))
+                    || (name.eq_ignore_ascii_case("APPDATA")
+                        && guard_contracts::appdata_default(home_dir, value.to_str()));
                 !value.is_empty()
                     && super::go_toolchain::go_toolchain_selector(&name)
-                    && !(name.eq_ignore_ascii_case("XDG_CONFIG_HOME")
-                        && go_config_home_is_default(
-                            value.to_str(),
-                            std::env::var("HOME").ok().as_deref(),
-                        ))
+                    && !profile_default
             }),
         };
         // Cargo reads its configuration from the environment too, including

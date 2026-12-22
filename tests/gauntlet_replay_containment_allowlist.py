@@ -7,6 +7,10 @@ gains `contained_ok` without a reason here fails.
 """
 
 CONTAINED_OK_CASES = {
+    # Reading a virtual environment's interpreter link: the content read keeps
+    # its review, and the link resolves into the home directory's hidden install
+    # tree, which a contained run cannot reach.
+    "neg-uv-venv-interpreter-content-read",
     # The command the Watch case runs: an isolated interpreter running
     # inline code, which Guard stops when enforcing. A contained run
     # prints one line inside the workspace, which is all the case does.
@@ -336,6 +340,12 @@ CONTAINED_OK_CASES = {
     # `find -exec wc` over a sibling's sources reads file bytes, so it keeps
     # its review; a contained run reads only the workspace.
     "neg-sibling-find-exec-wc-reads-contents",
+    # A listing that follows links (`ls` on a sibling's files, `stat -L`) or a
+    # `find -ls` over a hidden home folder keeps its review; a contained run
+    # sees only the workspace, so it reaches neither tree.
+    "neg-sibling-find-docs-exec-short-listing-follows-links",
+    "neg-sibling-find-docs-exec-stat-dereferences",
+    "neg-home-dot-directory-find-ls-action",
     "neg-sibling-ls-missing-env-below-github",
     "neg-sibling-node-heap-require-other-checkout",
     # The same rejection for a filter that names an output file. `neg-sort-output-file`
@@ -378,6 +388,15 @@ CONTAINED_OK_CASES = {
     # quoted word or an unclosed quote: the write keeps its review, and a
     # contained run has no home access, so the database is never touched.
     "session-neg-sqlite-literal-then-delete-statement",
+    # A sqlite3 dot-command that writes a home-folder file or deletes a
+    # home-folder tree: the command keeps its review, and a contained run has
+    # no home access, so neither path is touched.
+    "session-neg-sqlite-dot-output-writes-a-file",
+    "session-neg-sqlite-dot-shell-runs-a-program",
+    # A sqlite3 call whose later SQL argument deletes rows from a database in
+    # the home folder: the call keeps its review, and a contained run has no
+    # home access, so the database is never changed.
+    "session-neg-sqlite-select-then-delete-argument",
     "session-neg-sqlite-unclosed-literal",
     # A media metadata read that writes a report, log, plist or image
     # outside the workspace, fetches a URL or the segments a playlist names,
@@ -393,10 +412,33 @@ CONTAINED_OK_CASES = {
     "media-metadata-mdls-plist-export",
     "media-metadata-mediainfo-log-file",
     "media-metadata-sips-resample-writes-copy",
+    # A diff or add that reaches untracked notes whose attributes send them
+    # through the checkout's LFS filter: the command keeps its review, and a
+    # contained run gives the filter program no network and no home, so it
+    # can change nothing outside the workspace.
+    "neg-git-add-untracked-filtered-notes",
+    "neg-git-diff-committed-blob-against-untracked-filtered-note",
+    "neg-git-diff-index-blob-against-untracked-filtered-note",
+    "neg-git-diff-no-index-of-untracked-filtered-notes",
+    "neg-git-diff-pickaxe-value-before-blob-against-untracked-filtered-note",
+    "neg-git-diff-two-paths-outside-the-work-tree",
     # A tracked credential-named file read after entering the checkout the
     # same command adds: the read keeps its review, the same contained run a
     # plain read of that file in the repository gets, and a contained run has
     # no network and no home, so the file reaches nothing outside the
     # workspace.
     "neg-git-worktree-add-then-cd-read-credential-name",
+    # `node --help` beside a script, or after a `--require` preload, runs
+    # project code before Node prints its options, so it keeps the ordinary
+    # workspace-contained run every other Node script gets.
+    "neg-node-help-beside-script",
+    "neg-node-require-then-help",
+    # A rewrite of `.gitattributes` that would name a filter driver: the box
+    # write-denies the attribute files the host-trigger catalog lists, so a
+    # contained run cannot plant a driver the host's Git later runs.
+    "attribute-file-filter-driver-rewrite",
+    # Printing every file below a directory member of a release archive in the
+    # project keeps its review, and a contained run cannot reach anything
+    # outside the workspace that a member link might point to.
+    "neg-archive-packed-on-macos-every-member",
 }

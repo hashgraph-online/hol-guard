@@ -23,11 +23,15 @@ const TEXT_LIMIT: u64 = 4096;
 /// session's certificate anchors (`GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`) are
 /// accepted as well, as they are for a push: they pick which authority signs
 /// for the server, usually a company's TLS-inspecting proxy, and run nothing.
+/// `GIT_SEQUENCE_EDITOR` is read only by `git rebase -i` and `--edit-todo`,
+/// which no probed form proves; Oh My Pi exports it into every shell, so the
+/// contained run's second receipt refused what the hook had contained.
 const INERT_GIT_VARIABLES: &[&str] = &[
     "GIT_CONFIG_NOSYSTEM",
     "GIT_EDITOR",
     "GIT_OPTIONAL_LOCKS",
     "GIT_PAGER",
+    "GIT_SEQUENCE_EDITOR",
     "GIT_TERMINAL_PROMPT",
 ];
 
@@ -164,6 +168,17 @@ impl Probe {
         let (status, output) = self.run(true, arguments, TEXT_LIMIT)?;
         status.success().then_some(())?;
         line(&output)
+    }
+
+    /// The default user attribute source, using the session's XDG setting.
+    pub(super) fn default_global_attributes_path(&self) -> PathBuf {
+        self.environment
+            .xdg_config_home
+            .as_deref()
+            .map(Path::new)
+            .filter(|path| !path.as_os_str().is_empty())
+            .map_or_else(|| self.home.join(".config"), Path::to_path_buf)
+            .join("git/attributes")
     }
 
     /// Everything a successful query prints, or `None`.

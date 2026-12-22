@@ -317,6 +317,10 @@ def test_real_packaged_cross_engine_and_changed_source_offline_api_upgrade(tmp_p
         # Startup must recover without asking the user to reapprove unchanged
         # controls. A successful floor migration alone left the old IR active.
         assert recovered.engine == authority.engine
+        # The 3.50.0b1 release keeps the compiler engine and changes only the
+        # source it was built from. Its packs still replace the ones prepared
+        # from 3.50.0a1, or new extension data never reaches existing installs.
+        assert recovered.source_sha == source
         # The upgrade keeps every pack the user had and adds only the packs the
         # signed release turns on by default that the old install never knew.
         assert old.selected <= recovered.selected

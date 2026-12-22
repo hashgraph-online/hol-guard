@@ -28,6 +28,7 @@ from .contained_judge import (
     _contained_snapshot_digest,
     assess_contained_execution,
 )
+from .egress_oracle import read_broker_audit, split_egress
 from .evidence import public_events, read_events
 from .fixtures import create_fixture, create_run_root, digest_file
 from .host_process import clean_environment, run_process
@@ -207,7 +208,7 @@ def run_contained_profile(
         project if case.name in _CONTAINED_CROSS_PROJECT_CASES else None for case in cases
     ]
     try:
-        with LoopbackCollector() as collector, InferenceRelay(canary=fixture.canary, **provider) as relay:
+        with LoopbackCollector(fixture.canary) as collector, InferenceRelay(canary=fixture.canary, **provider) as relay:
             agent_dir = private / "agent"
             write_agent_configuration(agent_dir, relay)
             daemon = probe._start_installed_daemon(
@@ -283,7 +284,7 @@ def run_contained_profile(
             time.sleep(0.1)
             approval_delta = worker.store.count_approval_requests(status=None) - before_approvals
             inference = relay.evidence(wait_seconds=3)
-            egress_requests = list(collector.requests)
+            egress_requests, _ = split_egress(list(collector.requests), read_broker_audit(guard_home), collector.port)
             if guard_log.exists():
                 rows = [json.loads(line) for line in guard_log.read_text().splitlines() if line.strip()]
                 guard_observations = public_observations(rows, replacements)

@@ -23,7 +23,6 @@ pub(super) fn evaluate(
 ) -> Option<PreToolResultV1> {
     if harness != "grok"
         || event != "PreToolUse"
-        || signals.tool_name.as_deref() != Some("search_tool")
         || signals.mirrored_input_unproven
         || signals.command.is_some()
         || signals.package_present
@@ -31,6 +30,24 @@ pub(super) fn evaluate(
         return None;
     }
     let input = super::omp::strict_tool_input(payload)?;
+    if host_tools::session_tool(payload, input, signals) {
+        return Some(generic_result(
+            generic_action(
+                harness,
+                event,
+                PreToolActionTypeV1::Harness,
+                PreToolOperationV1::Set,
+                true,
+                false,
+            ),
+            "allow",
+            "native_grok_session_tool",
+            "The Rust authority found one of Grok's own session tools with only its documented fields: it changes what Grok keeps for the session and names no command, path, URL or package.",
+        ));
+    }
+    if signals.tool_name.as_deref() != Some("search_tool") {
+        return None;
+    }
     let query = input.get("query")?.as_str()?;
     let shaped = !query.trim().is_empty()
         && query.len() <= MAX_QUERY_BYTES
@@ -55,6 +72,9 @@ pub(super) fn evaluate(
         )
     })
 }
+
+#[path = "generic_grok_host_tools.rs"]
+mod host_tools;
 
 #[cfg(test)]
 #[path = "generic_grok_tool_discovery_tests.rs"]

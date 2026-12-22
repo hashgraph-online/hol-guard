@@ -12,6 +12,8 @@
 //!   inspection, an unlisted method privileged);
 //! - its destination is `params.url`, read only for the commands that take a destination
 //!   (`Page.navigate`, `Target.createTarget`), as the relay and the CDP projection read it;
+//! - a page load that sends a form to another site carries `params.method`, and is an interaction
+//!   with its destination, not a read of it (BPN-T059);
 //! - its sensitive surfaces add the verb table's to the generic screens, so a cookie read stays a
 //!   cookie read;
 //! - its profile is always a remote-debugging profile, because the relay attaches to a browser's
@@ -59,6 +61,10 @@ pub(crate) fn relayed_call<'a>(
         url_bearing,
         destination: url,
         site: None,
+        sends_form: crate::browser_action_project::sends_form(
+            method,
+            params.and_then(Value::as_object),
+        ),
     };
     let action = relay_action(&command, &RelayContext::default());
     Some(RelayedCall {

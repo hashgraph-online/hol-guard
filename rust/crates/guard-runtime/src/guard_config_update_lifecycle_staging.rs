@@ -13,6 +13,8 @@ fn temporary(name: &str) -> Option<LifecycleFile> {
         LifecycleFile::CatalogCache,
         LifecycleFile::CatalogKey,
         LifecycleFile::CatalogFeed,
+        #[cfg(feature = "agent_network_mls")]
+        LifecycleFile::NetworkEpoch,
     ] {
         let prefix = format!(".{}.", kind.name());
         let Some(rest) = name

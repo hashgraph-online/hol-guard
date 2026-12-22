@@ -191,6 +191,7 @@ fn an_rg_glob_walk_stops_where_the_hook_deadline_leaves_its_reserve() {
             &["*.ts*"],
             Some(home),
             Some(cwd),
+            false,
         )
     };
     clear_include_scope_budget();

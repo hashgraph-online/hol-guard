@@ -182,6 +182,14 @@ fn identity(value: &Value) -> Result<()> {
 /// Policy/readiness callers must authenticate the stored stamp, not a response
 /// summary or a content-addressed metadata path.
 pub fn validate(home: &Path, local: &Value) -> Result<Value> {
+    validate_with_clock(home, local, &now)
+}
+
+fn validate_with_clock(
+    home: &Path,
+    local: &Value,
+    read_clock: &impl Fn() -> Result<u64>,
+) -> Result<Value> {
     let root = cache::directory(home)?;
     let lock = cache::lock_file(&root.join("cache.lock"))?;
     fs2::FileExt::lock_exclusive(&lock)?;
@@ -202,7 +210,7 @@ pub fn validate(home: &Path, local: &Value) -> Result<Value> {
         return Err(Error::Invalid);
     }
     let observed = micros(&receipt["observedAt"])?;
-    let current_time = now()?;
+    let current_time = read_clock()?;
     if observed > current_time.saturating_add(SERVER_CLOCK_SKEW) {
         return Err(Error::Invalid);
     }
@@ -214,16 +222,23 @@ pub fn validate(home: &Path, local: &Value) -> Result<Value> {
     Ok(receipt.clone())
 }
 pub fn evaluate(request: &Value) -> Result<Value> {
+    evaluate_with_clock(request, &now)
+}
+
+pub(super) fn evaluate_with_clock(
+    request: &Value,
+    read_clock: &impl Fn() -> Result<u64>,
+) -> Result<Value> {
     let home = Path::new(request["guard_home"].as_str().ok_or(Error::Invalid)?);
     if request["action"] == "completion_read" {
-        return validate(home, request);
+        return validate_with_clock(home, request, read_clock);
     }
     let root = cache::directory(home)?;
     let lock = cache::lock_file(&root.join("cache.lock"))?;
     fs2::FileExt::lock_exclusive(&lock)?;
     let key = key(&root)?;
     let record = current(request, &root)?;
-    let mut challenges = pending(&root, &key, now()?)?;
+    let mut challenges = pending(&root, &key, read_clock()?)?;
     if request["action"] == "completion_begin" {
         let origin = request["origin"].as_str().ok_or(Error::Invalid)?;
         let url = url::Url::parse(origin).map_err(|_| Error::Invalid)?;
@@ -244,7 +259,7 @@ pub fn evaluate(request: &Value) -> Result<Value> {
         let mut nonce = [0; 32];
         getrandom::fill(&mut nonce).map_err(|_| Error::Unavailable)?;
         let nonce = hex::encode(nonce);
-        let pending = json!({"nonce":nonce,"started":now()?,"origin":origin,
+        let pending = json!({"nonce":nonce,"started":read_clock()?,"origin":origin,
             "credential":request["credential_binding"],"identity":request["identity"],
             "token":request["token"],"observation":record["observation"]});
         challenges.push(pending);
@@ -269,7 +284,7 @@ pub fn evaluate(request: &Value) -> Result<Value> {
     let pending = &challenges[index];
     let manifest = &record["manifest"];
     let started = pending["started"].as_u64().ok_or(Error::Invalid)?;
-    let current_time = now()?;
+    let current_time = read_clock()?;
     let observed = micros(&receipt["observedAt"])?;
     if current_time
         .checked_sub(started)

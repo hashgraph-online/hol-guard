@@ -57,6 +57,29 @@ const LAUNCH: &str =
 const READ: &str = "curl -s http://127.0.0.1:9333/json/version";
 
 #[test]
+fn browser_port_writes_wait_for_completed_store_recovery() {
+    let home = tempfile::tempdir().unwrap();
+    let marker = home.path().join("guard.db.quarantine-pending");
+    let session = hex_digest("session");
+    std::fs::write(&marker, []).unwrap();
+
+    assert!(!record(home.path(), HARNESS, &session, &[9333], NOW));
+    assert!(!home.path().join(STORE_FILE_NAME).exists());
+    for command in [LAUNCH, READ] {
+        let decision = run(home.path(), &bash("session-a", command), "allow");
+        assert_eq!(decision.minimum_action, "review");
+        assert_eq!(decision.reason_code, DEBUG_PORT_REVIEW);
+    }
+
+    std::fs::remove_file(marker).unwrap();
+    assert!(record(home.path(), HARNESS, &session, &[9333], NOW));
+    assert_eq!(
+        recorded_ports(home.path(), HARNESS, &session, NOW),
+        Some(vec![9333])
+    );
+}
+
+#[test]
 fn a_recorded_debugging_port_is_held_for_review() {
     let home = tempfile::tempdir().unwrap();
     let launch = run(home.path(), &bash("session-a", LAUNCH), "allow");
@@ -461,4 +484,40 @@ fn end(session: &str) -> serde_json::Map<String, Value> {
         .as_object()
         .unwrap()
         .clone()
+}
+
+fn cursor_mcp_navigate(tool_input: Value, launch: &str) -> Value {
+    json!({
+        "conversation_id": "conversation-a",
+        "hook_event_name": "beforeMCPExecution",
+        "tool_name": "browser_navigate",
+        "tool_input": tool_input,
+        "command": launch,
+    })
+}
+
+#[test]
+fn a_cursor_mcp_call_is_read_by_its_arguments_not_its_servers_launch_line() {
+    let home = tempfile::tempdir().unwrap();
+    let launch = "npx @playwright/mcp --headless";
+    let url = "http://127.0.0.1:9222/json/version";
+    for tool_input in [json!({"url": url}), json!(format!("{{\"url\":\"{url}\"}}"))] {
+        let payload = cursor_mcp_navigate(tool_input, launch);
+        let reached = apply(home.path(), "cursor", &payload, NOW, result("allow"));
+        assert_eq!(reached.reason_code, DEBUG_PORT_REVIEW);
+        assert_eq!(reached.reason, CONVENTIONAL_PORT_REASON);
+    }
+    // A bridge-relabelled call reads the same way.
+    let mut relabelled = cursor_mcp_navigate(json!({"url": url}), launch);
+    relabelled["hook_event_name"] = json!("PreToolUse");
+    relabelled["cursor_source_hook_event"] = json!("beforeMCPExecution");
+    let reached = apply(home.path(), "cursor", &relabelled, NOW, result("allow"));
+    assert_eq!(reached.reason, CONVENTIONAL_PORT_REASON);
+    // A loopback endpoint in the launch line is not where this call goes.
+    let attached = cursor_mcp_navigate(
+        json!({"url": "http://127.0.0.1:5173/"}),
+        "npx @playwright/mcp --cdp-endpoint http://127.0.0.1:9222",
+    );
+    let kept = apply(home.path(), "cursor", &attached, NOW, result("allow"));
+    assert_eq!(kept.minimum_action, "allow");
 }

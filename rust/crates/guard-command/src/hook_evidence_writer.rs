@@ -959,6 +959,17 @@ fn _command_activity_record_from_json(value: &Map<String, Value>) -> Option<Comm
 // Stats + the writer (`:56-517`).
 // ---------------------------------------------------------------------------
 
+/// One consistent reading of a writer's progress: see
+/// [`RuntimeHookEvidenceWriter::settlement`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RuntimeHookEvidenceSettlement {
+    /// Which writer this reading is from: unique within the process.
+    pub writer: u64,
+    pub settled: bool,
+    pub accepted: u64,
+    pub dropped: u64,
+}
+
 /// `RuntimeHookEvidenceWriterStats` TypedDict (:57-73).
 #[derive(Debug, Clone, Default)]
 pub struct RuntimeHookEvidenceWriterStats {
@@ -1009,6 +1020,10 @@ struct EvidenceState {
     degraded: bool,
     /// `_drain_deadline` (monotonic).
     drain_deadline: Option<Instant>,
+    /// Set when the drain deadline skipped a record. Its journal key may be
+    /// shared with a record that was stored, so this keeps the writer from
+    /// reporting itself settled.
+    skipped: bool,
     /// Set once the worker has left its loop, so a stop can wait for the
     /// thread to finish without joining it past its own drain deadline.
     exited: bool,
@@ -1039,6 +1054,9 @@ pub struct RuntimeHookEvidenceWriter {
     condition: Arc<(Mutex<EvidenceState>, Condvar)>,
     correlation_key: Mutex<Option<InstallationCorrelationKey>>,
     thread: Mutex<Option<JoinHandle<()>>>,
+    /// Unique among the writers this process created, so a writer that
+    /// replaces a stopped one is never taken for it.
+    instance: u64,
 }
 
 #[allow(dead_code)]
@@ -1082,158 +1100,14 @@ impl RuntimeHookEvidenceWriter {
             condition: Arc::new((Mutex::new(EvidenceState::default()), Condvar::new())),
             correlation_key: Mutex::new(correlation_key),
             thread: Mutex::new(None),
+            instance: {
+                static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            },
         };
         writer._recover_journal();
         writer._spawn_thread();
         Ok(writer)
-    }
-
-    /// `submit_command_activity` (:137-177).
-    #[allow(clippy::too_many_arguments)]
-    pub fn submit_command_activity(
-        &self,
-        harness: &str,
-        event: &str,
-        payload: &Map<String, Value>,
-        succeeded: bool,
-        policy_action: Option<&str>,
-        receipt_id: Option<&str>,
-        prompted: bool,
-        approval_reuse_status: &str,
-    ) -> bool {
-        if event == "PreToolUse" && !is_guard_action(&json!(policy_action)) {
-            return false;
-        }
-        let snapshot = payload.clone();
-        let mut encoded = Vec::new();
-        let Ok(correlation_probe) = (|| -> Result<Option<CorrelationHandle>, io::Error> {
-            write_canonical_json_with_limit(
-                &Value::Object(snapshot.clone()),
-                &mut encoded,
-                self.max_bytes,
-                "payload too large",
-            )
-            .map_err(|_| {
-                io::Error::new(io::ErrorKind::InvalidData, "payload not JSON-encodable")
-            })?;
-            let correlation = self._derive_correlation(harness, event, &snapshot)?;
-            Ok(correlation)
-        })() else {
-            self.lock_state().dropped += 1;
-            return false;
-        };
-        let invocation_preview = self
-            .deps
-            .correlation
-            .build_invocation_preview_from_payload(&snapshot)
-            .ok()
-            .flatten();
-        let activity = CommandActivityRecord {
-            record_id: uuid4_hex(),
-            harness: harness.to_string(),
-            event: event.to_string(),
-            correlation: correlation_probe,
-            has_command: _payload_has_command(&snapshot),
-            succeeded,
-            payload_bytes: encoded.len(),
-            attempts: 0,
-            policy_action: policy_action.map(str::to_string),
-            occurred_at: Some(utc_now_iso()),
-            receipt_id: receipt_id.map(str::to_string),
-            prompted,
-            approval_reuse_status: approval_reuse_status.to_string(),
-            invocation_preview,
-        };
-        // `_CommandActivityRecord.from_json(json.loads(record.serialized()))
-        // is None: return False` (:179-180). The writer admits a record only
-        // when its own serialized form parses back, so metadata the journal
-        // would refuse on recovery -- an approval reuse that claims both a
-        // prompt and an accepted reuse, a malformed receipt id, a policy
-        // action on a post event -- is refused here, while the caller is
-        // still there to see the submission did not take.
-        let round_trip = serde_json::from_slice::<Value>(&activity.serialized());
-        let Ok(Value::Object(parsed)) = round_trip else {
-            return false;
-        };
-        if _command_activity_record_from_json(&parsed).is_none() {
-            return false;
-        }
-        let record = EvidenceRecord::CommandActivity(activity);
-        let mut state = self.lock_state();
-        if state.stopping
-            || state.records.len() >= self.max_records
-            || state.queued_bytes + record.payload_bytes() > self.max_bytes
-        {
-            state.dropped += 1;
-            state.degraded = true;
-            return false;
-        }
-        state.queued_bytes += record.payload_bytes();
-        state.records.push_back(record);
-        state.accepted += 1;
-        self.condition.1.notify_one();
-        true
-    }
-
-    /// `submit_composio_discovery` (:178-236).
-    pub fn submit_composio_discovery(
-        &self,
-        harness: &str,
-        tool_name: &str,
-        payload: &Map<String, Value>,
-    ) -> bool {
-        let Some(source) = self.deps.composio.observed_mcp_tool(harness, tool_name) else {
-            return false;
-        };
-        let tool_response = payload.get("tool_response").cloned().unwrap_or(Value::Null);
-        let Some(actions) = self
-            .deps
-            .composio
-            .composio_discovered_actions(tool_name, &tool_response)
-        else {
-            return false;
-        };
-        let proposals = self
-            .deps
-            .composio
-            .composio_workflow_proposals(tool_name, &tool_response)
-            .unwrap_or_default();
-        let record = EvidenceRecord::McpDiscovery(McpDiscoveryRecord {
-            record_id: uuid4_hex(),
-            // The record carries the canonical names the lookup resolved, not
-            // the caller's spelling: replay re-runs that same lookup and drops
-            // a record whose stored harness does not match what it returns.
-            harness: source.harness.clone(),
-            tool_name: source.qualified_name.clone(),
-            occurred_at: utc_now_iso(),
-            actions,
-            proposals,
-            payload_bytes: 0,
-            attempts: 0,
-        });
-        let record = match &record {
-            EvidenceRecord::McpDiscovery(inner) => {
-                EvidenceRecord::McpDiscovery(McpDiscoveryRecord {
-                    payload_bytes: inner.serialized().len(),
-                    ..inner.clone()
-                })
-            }
-            _ => unreachable!(),
-        };
-        let mut state = self.lock_state();
-        if state.stopping
-            || state.records.len() >= self.max_records
-            || state.queued_bytes + record.payload_bytes() > self.max_bytes
-        {
-            state.dropped += 1;
-            state.degraded = true;
-            return false;
-        }
-        state.queued_bytes += record.payload_bytes();
-        state.records.push_back(record);
-        state.accepted += 1;
-        self.condition.1.notify_one();
-        true
     }
 
     /// `submit_native_decision_receipt` (:237-270).
@@ -1294,49 +1168,21 @@ impl RuntimeHookEvidenceWriter {
         true
     }
 
-    /// `_derive_correlation` (:271-286) — cached install key with single
-    /// reload retry on `(OSError, ValueError)`.
-    fn _derive_correlation(
-        &self,
-        harness: &str,
-        event: &str,
-        payload: &Map<String, Value>,
-    ) -> Result<Option<CorrelationHandle>, io::Error> {
-        let mut key_guard = self
-            .correlation_key
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if key_guard.is_none() {
-            *key_guard = self
-                .deps
-                .correlation
-                .load_or_create_installation_correlation_key()?;
-        }
-        let key_ref = key_guard.as_ref().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::NotFound, "correlation key unavailable")
-        })?;
-        match self
-            .deps
-            .correlation
-            .derive_proven_request_correlation(harness, event, payload, key_ref)
-        {
-            Ok(handle) => Ok(handle),
-            Err(err)
-                if err.kind() == io::ErrorKind::InvalidInput
-                    || err.kind() == io::ErrorKind::Other =>
-            {
-                *key_guard = self
-                    .deps
-                    .correlation
-                    .load_or_create_installation_correlation_key()?;
-                let key_ref = key_guard.as_ref().ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::NotFound, "correlation key unavailable")
-                })?;
-                self.deps
-                    .correlation
-                    .derive_proven_request_correlation(harness, event, payload, key_ref)
-            }
-            Err(err) => Err(err),
+    /// Whether every record this writer accepted is stored or dropped (none
+    /// is queued, popped for a batch, journaled awaiting the store, or being
+    /// written), read under one lock with the accepted and dropped counts. A
+    /// record submitted before a settled reading has been stored, or counted
+    /// in its `dropped`.
+    pub fn settlement(&self) -> RuntimeHookEvidenceSettlement {
+        let state = self.lock_state();
+        RuntimeHookEvidenceSettlement {
+            writer: self.instance,
+            settled: state.records.is_empty()
+                && state.durable.is_empty()
+                && !state.in_flight
+                && !state.skipped,
+            accepted: state.accepted,
+            dropped: state.dropped,
         }
     }
 
@@ -1648,7 +1494,8 @@ impl EvidenceWorker {
                 if !ready {
                     continue;
                 }
-                self.lock_state().in_flight = true;
+                // `next_batch` marked the whole batch in flight; it stays so
+                // until every record in it is settled below.
                 {
                     let mut state = self.lock_state();
                     if state.stopping
@@ -1657,7 +1504,7 @@ impl EvidenceWorker {
                             .is_some_and(|deadline| Instant::now() >= deadline)
                     {
                         state.degraded = true;
-                        state.in_flight = false;
+                        state.skipped = true;
                         continue;
                     }
                 }
@@ -1747,7 +1594,6 @@ impl EvidenceWorker {
                         }
                     }
                 }
-                state.in_flight = false;
             }
             self.settle_journal_batch(&settled);
             self.lock_state().in_flight = false;
@@ -1834,6 +1680,9 @@ impl EvidenceWorker {
         while let Some(record) = waiting.pop_back() {
             state.records.push_front(record);
         }
+        // A popped batch is in no queue and not yet journaled; mark it in
+        // flight under the same lock, so `settlement` never misses it.
+        state.in_flight |= !batch.is_empty();
         batch
     }
 
@@ -2010,9 +1859,16 @@ mod preview;
 #[path = "hook_evidence_guard_event.rs"]
 mod guard_event;
 
-pub use guard_event::{GuardEventRecord, POLICY_SOURCE_FENCE_WINDOW_EVENT};
+pub use guard_event::{
+    GuardEventRecord, CONTAINED_RUN_FAILED_EVENT, CONTAINED_RUN_FINISHED_EVENT,
+    POLICY_SOURCE_FENCE_WINDOW_EVENT,
+};
 
 pub use preview::{
     build_invocation_preview, build_invocation_preview_from_payload, checked_command_from_payload,
     INVOCATION_PREVIEW_MAX_CHARS,
 };
+
+#[path = "hook_evidence_submission.rs"]
+mod submission;
+pub use submission::EvidenceSubmission;

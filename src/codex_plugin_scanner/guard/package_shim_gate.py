@@ -98,9 +98,16 @@ def package_shim_command_requires_external_archive_binding(
 def _parse_shim_package_intent(raw_command: str, *, workspace: Path | None = None, guard_home: Path | None = None):
     """Route shim package-intent parsing through the resident native authority.
 
-    ``parse_package_intent`` is resident-sole-authority, so this helper only
-    binds the selected guard home and returns its result.
+    The shim may bypass Guard only on an explicit authoritative no-intent
+    answer. An unavailable or malformed resident raises into the generated
+    shim's protected fallback rather than becoming a host-launch permission.
     """
-    from codex_plugin_scanner.guard.runtime.package_intent_parser import parse_package_intent
+    from .config import resolve_guard_home
+    from .native_package_authority import package_intent_parse_native
 
-    return parse_package_intent(raw_command, workspace=workspace, guard_home=guard_home)
+    return package_intent_parse_native(
+        raw_command,
+        workspace=workspace,
+        guard_home=guard_home if guard_home is not None else resolve_guard_home(),
+        require_answer=True,
+    )

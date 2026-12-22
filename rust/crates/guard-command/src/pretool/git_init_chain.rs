@@ -118,6 +118,10 @@ fn proven(
     execution_environment: Option<&GuardExecutionEnvironmentV1>,
 ) -> Option<Vec<usize>> {
     let git = shape(model)?;
+    // Every Git step after the `cd` looks `git` up again from the new directory.
+    if !super::git_init_target::lookups_survive_cd("git", execution_environment) {
+        return None;
+    }
     // Directly in the shared temporary root, another user could create the
     // directory first and plant a hook there before the commit runs.
     let target = Path::new(super::git_init_target::target(

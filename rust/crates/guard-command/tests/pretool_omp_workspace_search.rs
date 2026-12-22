@@ -148,6 +148,19 @@ fn globs_list_names_below_the_workspace() {
             assert_eq!(result.reason_code, "native_omp_directory_listing");
         }
     }
+    // A result limit only stops the host early; "a million names" means all
+    // of them, not a wider walk. A limit that is not a whole count still
+    // gets the full proof.
+    for limit in [json!(20), json!(100_001), json!(1_000_000), json!(u64::MAX)] {
+        let input = json!({"path": ".", "hidden": true, "gitignore": false, "limit": limit});
+        let result = omp(&f, "app", "glob", input);
+        assert!(allowed(&result), "{limit}: {}", result.reason_code);
+        assert_eq!(result.reason_code, "native_omp_directory_listing");
+    }
+    for limit in [json!(-1), json!(1.5), json!("1000000")] {
+        let input = json!({"path": ".", "hidden": true, "gitignore": false, "limit": limit});
+        assert!(!allowed(&omp(&f, "app", "glob", input)), "{limit}");
+    }
     // A walk from home or a credential directory stays on review.
     for path in ["**/*.sh", "*.sh", "**/*{notes,deploy}*"] {
         assert!(
@@ -259,11 +272,25 @@ fn globs_list_a_linked_worktree_of_a_workspace_repository() {
         );
     }
     // A checkout that is not a worktree of the session's repository keeps
-    // the stricter walk, which a key fixture below the prefix fails.
-    assert!(!allowed(&glob(&copy)));
+    // the stricter walk: a key fixture below the prefix holds a selector
+    // that can name it, never one that cannot.
+    assert!(allowed(&glob(&copy)));
+    let keys = format!("{}/tests/**/*.key", copy.display());
+    assert!(!allowed(&omp(
+        &f,
+        "org",
+        "glob",
+        json!({"path": keys, "gitignore": true})
+    )));
     // So does a worktree whose admin entry does not name it back.
     write(admin.join("gitdir"), &format!("{}/.git\n", copy.display()));
-    assert!(!allowed(&glob(&worktree)));
+    let keys = format!("{}/tests/**/*.key", worktree.display());
+    assert!(!allowed(&omp(
+        &f,
+        "org",
+        "glob",
+        json!({"path": keys, "gitignore": true})
+    )));
 }
 
 #[test]
@@ -314,5 +341,41 @@ fn one_level_globs_list_only_the_directory_they_name() {
         json!({"path": path, "gitignore": false, "pattern": "*"}),
     ] {
         assert!(!allowed(&omp(&f, "app", "glob", input.clone())), "{input}");
+    }
+}
+
+/// The host stats a `;` list as one path before it splits it. A list longer
+/// than the system allows for one name fails that lookup with a name-too-long
+/// error instead of not-found; it still names no entry, so each part gets
+/// its own proof.
+#[test]
+fn lists_too_long_to_look_up_whole_split_into_their_parts() {
+    let f = fixture();
+    let names: Vec<String> = (0..12)
+        .map(|n| format!("report-interval-metrics-{n:02}.test.ts"))
+        .collect();
+    for name in &names {
+        write(f.home.join("app").join(name), "synthetic fixture\n");
+    }
+    let list = names.join("; ");
+    assert!(list.len() > 255, "one path component must exceed NAME_MAX");
+    for tool in ["grep", "read"] {
+        let input = if tool == "grep" {
+            json!({"pattern": "buildReport|report-v2", "path": list})
+        } else {
+            json!({"path": list})
+        };
+        let result = omp(&f, "app", tool, input);
+        assert!(allowed(&result), "{tool}: {}", result.reason_code);
+    }
+    // A part that names a protected file still reviews the whole list.
+    let with_env = format!("{list}; .env");
+    for tool in ["grep", "read"] {
+        let input = if tool == "grep" {
+            json!({"pattern": "KEY", "path": with_env})
+        } else {
+            json!({"path": with_env})
+        };
+        assert!(!allowed(&omp(&f, "app", tool, input)), "{tool}");
     }
 }

@@ -3,6 +3,7 @@
 //! The runtime owns transport encoding and its response-size limit. This
 //! crate owns request digests, validation, key authority and policy verdicts.
 
+mod organization_effect_rules;
 mod policy_bundle_crypto;
 mod policy_bundle_decisions;
 mod policy_bundle_delivery;
@@ -47,6 +48,13 @@ mod policy_bundle_v2_ack;
 
 pub use policy_bundle_op::evaluate_policy_bundle_authority_request as evaluate;
 pub use policy_bundle_op::{evaluate_with_payload_hasher, PayloadHasher};
+
+/// Signed organization rules that release a held effect on an unattended host.
+pub mod organization_rules {
+    pub use crate::organization_effect_rules::{
+        class_is_relaxable, release, RuleRelease, MAX_DOCUMENT_BYTES, SCHEMA,
+    };
+}
 
 /// Timestamp semantics shared with runtime callers.
 pub mod time {

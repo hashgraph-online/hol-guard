@@ -40,8 +40,6 @@ if TYPE_CHECKING:
     from .store import GuardStore
 
 _LOGGER = logging.getLogger(__name__)
-PACKAGE_REVIEW_REASON = "native_package_review"
-LAUNCH_REVIEW_REASON = "native_command_review_required"
 _PACKAGE_REVIEW_PLAN_FEATURE = "package-review-plan-v1"
 _TIMEOUT_SECONDS = 2.0
 # The hook payload rides in the request whole, so it takes the bound of the
@@ -161,6 +159,7 @@ _UNSETTLED = PackageReviewOutcome(None)
 def native_package_review_response(
     store: object,
     *,
+    review_reason: str | None,
     harness: str,
     payload: Mapping[str, object],
     native_result: Mapping[str, object],
@@ -171,12 +170,7 @@ def native_package_review_response(
 ) -> PackageReviewOutcome:
     """Send the evaluated package review to the resident for settlement."""
 
-    review_reason = native_result.get("reason_code")
-    if (
-        workspace is None
-        or review_reason not in (PACKAGE_REVIEW_REASON, LAUNCH_REVIEW_REASON)
-        or native_result.get("minimum_action") != "review"
-    ):
+    if workspace is None or review_reason is None:
         return _UNSETTLED
     try:
         plan = package_review_plan(
@@ -184,7 +178,7 @@ def native_package_review_response(
             harness=harness,
             workspace=workspace,
             guard_home=guard_home,
-            review_reason=str(review_reason),
+            review_reason=review_reason,
             home_dir=home_dir,
             deadline=deadline,
         )
@@ -206,6 +200,13 @@ def native_package_review_response(
         return _UNSETTLED
 
     action, reason = evaluation.review_settlement
+    # An evaluator block is final. Deliver the packaged Rust response
+    # without sending the verdict again or opening a saved-policy lookup.
+    if action == "block" or getattr(evaluation, "decision", None) == "block":
+        from .hook_review.hook_fail_closed import package_block
+
+        return PackageReviewOutcome(package_block(harness, reason if action == "block" else None, review_reason))
+
     request: dict[str, object] = {
         "verdict": dict(native_result),
         "settlement": {"action": action, "reason": reason},
@@ -254,25 +255,7 @@ def native_package_review_response(
             return PackageReviewOutcome(response, approval)
 
     # Keep the original review queued when settlement is unavailable.
-    # An explicit evaluator block must still stop without a review card.
-    if action != "block":
-        return PackageReviewOutcome(None, fallback_approval)
-
-    from .hook_review.hook_fail_closed import fail_closed_pre_tool
-
-    response = (
-        fail_closed_pre_tool(
-            harness,
-            reason=reason,
-            reason_code=str(review_reason),
-            guard_home=guard_home,
-            deadline=deadline,
-        )
-        if reason
-        else fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
-    )
-    response["prompted"] = False
-    return PackageReviewOutcome(response)
+    return PackageReviewOutcome(None, fallback_approval)
 
 
 def _settle(

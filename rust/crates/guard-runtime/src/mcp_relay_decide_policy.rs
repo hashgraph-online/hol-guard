@@ -33,6 +33,8 @@ const POLICY_FAILED: &str = "mcp_relay_policy_failed";
 /// what its last pass kept (`provider_noise_session.rs`). Nothing is written
 /// here: only the decide path writes it, once the call is answered with a
 /// review.
+/// A session handoff the hook recorded for the call is the one exception:
+/// asking for it claims it for this relay (`relay_session_handoff.rs`).
 pub(super) fn run_policy(
     subject: &guard_contracts::McpToolPolicySubjectV1,
     saved: Option<&store::Saved<'_>>,
@@ -40,9 +42,10 @@ pub(super) fn run_policy(
     catalog: &crate::contributed_mcp_decision_op::Catalog<'_>,
     page_url: Option<&str>,
     page_script_hashes: &[String],
+    fill: Option<&crate::browser_fill::Fill>,
 ) -> Result<(Decision, Option<NoiseCall>), &'static str> {
     let mut observations: Vec<McpToolPolicyObservationV1> = Vec::new();
-    let memo = PassMemo::with_catalog(subject, catalog);
+    let memo = PassMemo::with_catalog(subject, catalog).with_fill(fill);
     for _ in 0..MAX_POLICY_ROUNDS {
         memo.reset_noise();
         let ctx = Ctx {
@@ -59,7 +62,14 @@ pub(super) fn run_policy(
             Ok(Pass::Final(decision)) => return Ok((*decision, memo.into_noise())),
             Ok(Pass::Claimed { .. }) | Err(Stop::Fail(_)) => return Err(POLICY_FAILED),
             Err(Stop::Need(need)) => {
-                let scope = crate::browser_grant_scope::answer(connection, None, &need);
+                let scope =
+                    crate::browser_grant_scope::answer(connection, None, &need).or_else(|| {
+                        let home = Some(std::path::Path::new(catalog.guard_home))
+                            .filter(|home| !home.as_os_str().is_empty());
+                        crate::browser_agent_site_grants::answer(connection, home, &need)
+                            .or_else(|| crate::relay_session_handoff::answer(home, &need))
+                            .or_else(|| crate::relay_approved_call::answer(home, &need))
+                    });
                 let result = match scope
                     .map(Ok)
                     .or_else(|| provider::answer(connection, &need))
@@ -134,14 +144,14 @@ mod tests {
             controls: None,
         };
         assert_eq!(
-            super::run_policy(&subject, None, None, &active, None, &[])
+            super::run_policy(&subject, None, None, &active, None, &[], None)
                 .unwrap()
                 .0
                 .to_value()["action"],
             "block"
         );
         assert_ne!(
-            super::run_policy(&subject, None, None, &inactive, None, &[])
+            super::run_policy(&subject, None, None, &inactive, None, &[], None)
                 .unwrap()
                 .0
                 .to_value()["action"],

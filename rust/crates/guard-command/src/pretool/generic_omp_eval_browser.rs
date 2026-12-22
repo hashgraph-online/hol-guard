@@ -39,6 +39,8 @@ const MAX_DEPTH: usize = 12;
 
 #[path = "generic_omp_eval_browser_flow.rs"]
 mod flow;
+#[path = "generic_omp_eval_inventory.rs"]
+mod inventory;
 #[path = "generic_omp_eval_browser_lex.rs"]
 mod lex;
 #[path = "generic_omp_eval_browser_page.rs"]

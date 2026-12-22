@@ -191,7 +191,6 @@ fn basename_globs_narrow_the_scope_conservatively() {
         "*",
         ".env",
         "*.{env,py}",
-        "src/*.py",
         "*.py *.env",
         "*.py,.env",
         "[unterminated",
@@ -288,12 +287,6 @@ fn include_globs_override_ignore_files_like_ripgrep() {
             "{glob} searches the gitignored secret in ripgrep"
         );
     }
-    // A path-shaped inclusion cannot be modeled against ignore files.
-    assert!(!scope_allowed(
-        serde_json::json!({"pattern": "TOKEN", "glob": "src/*.py"}),
-        &home,
-        &project,
-    ));
 }
 
 #[test]

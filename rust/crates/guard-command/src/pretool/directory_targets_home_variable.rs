@@ -117,6 +117,24 @@ pub(crate) fn home_expands_to_one_word(home_dir: Option<&str>) -> bool {
     })
 }
 
+/// The home the shell expands `~` to when no environment was stamped: the
+/// runtime's HOME. Git for Windows' shell sets HOME from the user profile
+/// folder when it starts without one, so on Windows an absent HOME means `~`
+/// is USERPROFILE.
+pub(crate) fn runtime_shell_home() -> Option<String> {
+    shell_home_from(|name| std::env::var(name).ok())
+}
+
+pub(crate) fn shell_home_from(variable: impl Fn(&str) -> Option<String>) -> Option<String> {
+    variable("HOME").or_else(|| {
+        if cfg!(windows) {
+            variable("USERPROFILE")
+        } else {
+            None
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

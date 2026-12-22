@@ -40,6 +40,12 @@
 //! adds deeper inside one of them is caught only by the turn's recorded
 //! `writable_roots`.
 //!
+//! A workspace-write sandbox writes the folder the turn started in, and a
+//! call may run in a folder below it, as a test in one package of a larger
+//! repository does. The check then asks about the turn's folder: asked about
+//! the call's own, it would find that folder's parent writable and refuse
+//! every such call, which reaches nothing the turn could not already reach.
+//!
 //! The hook payload does not say which sandbox the turn uses, so the turn's
 //! `turn_context` record is read from the session transcript Codex names
 //! in `transcript_path`, matched by `turn_id`. Codex keeps that file under
@@ -47,11 +53,12 @@
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::{first, resolved_workspace, routed_response, shell_join, text, Contained};
 use crate::codex_sandbox_check::{
-    CHECK_COMMAND, PYTEST_PROFILE, REFUSED, SHARED_TMP_CHECK, WORKSPACE_PROFILE,
+    complete_home_paths, CHECK_COMMAND, PYTEST_PROFILE, REFUSED, SHARED_TMP_CHECK,
+    WORKSPACE_PROFILE,
 };
 use crate::pyjson::{PyVal, SurrogateMapped};
 
@@ -117,35 +124,37 @@ const CONTAINED_PROFILES: &[&str] = &[
     "vitest-readonly-v1",
 ];
 
-/// The sandbox of the turn this hook call belongs to. On macOS and Linux
+/// The sandbox of the turn this hook call belongs to, and the folder it lets
+/// the turn write. On macOS and Linux
 /// Guard's sink cannot start inside Codex's sandbox; elsewhere Guard's
 /// rewrite stands.
-pub(super) fn launching_turn(payload: &PyVal) -> Turn {
+pub(super) fn launching_turn(payload: &PyVal) -> (Turn, Option<String>) {
     if !cfg!(any(target_os = "macos", target_os = "linux")) {
-        return Turn::Unknown;
+        return (Turn::Unknown, None);
     }
     turn(payload)
 }
 
-/// The sandbox the payload's transcript records for its turn.
-pub(super) fn turn(payload: &PyVal) -> Turn {
+/// The sandbox the payload's transcript records for its turn, and the folder
+/// that turn may write.
+fn turn(payload: &PyVal) -> (Turn, Option<String>) {
     let (Some(transcript), Some(turn_id)) = (
         text(payload, "transcript_path"),
         text(payload, "turn_id").filter(|turn_id| !turn_id.is_empty()),
     ) else {
-        return Turn::Unknown;
+        return (Turn::Unknown, None);
     };
     if escalated(payload) {
-        return Turn::Unknown;
+        return (Turn::Unknown, None);
     }
     let Some(tail) = transcript_tail(Path::new(transcript)) else {
-        return Turn::Unknown;
+        return (Turn::Unknown, None);
     };
     tail.lines()
         .rev()
         .filter(|line| line.contains("turn_context") && line.contains(turn_id))
         .find_map(|line| turn_policy(line, turn_id))
-        .unwrap_or(Turn::Unknown)
+        .unwrap_or((Turn::Unknown, None))
 }
 
 /// A call that asks Codex to run it outside the sandbox. It keeps Guard's
@@ -184,8 +193,8 @@ fn transcript_tail(path: &Path) -> Option<String> {
 }
 
 /// The sandbox of one transcript line, when it is the `turn_context` of
-/// `turn_id`.
-fn turn_policy(line: &str, turn_id: &str) -> Option<Turn> {
+/// `turn_id`, and the folder a workspace-write turn started in.
+fn turn_policy(line: &str, turn_id: &str) -> Option<(Turn, Option<String>)> {
     let record: serde_json::Value = serde_json::from_str(line).ok()?;
     if record.get("type")?.as_str()? != "turn_context" {
         return None;
@@ -195,7 +204,7 @@ fn turn_policy(line: &str, turn_id: &str) -> Option<Turn> {
         return None;
     }
     let Some(policy) = context.get("sandbox_policy") else {
-        return Some(Turn::Unknown);
+        return Some((Turn::Unknown, None));
     };
     let network = policy.get("network_access");
     let networked = network.is_some_and(|value| value != &serde_json::Value::Bool(false));
@@ -204,12 +213,36 @@ fn turn_policy(line: &str, turn_id: &str) -> Option<Turn> {
         roots.is_some_and(|roots| roots.as_array().is_none_or(|roots| !roots.is_empty()));
     let excluded = |key: &str| policy.get(key) == Some(&serde_json::Value::Bool(true));
     let shared_tmp = !(excluded("exclude_slash_tmp") && excluded("exclude_tmpdir_env_var"));
-    match policy.get("type").and_then(serde_json::Value::as_str) {
-        Some("read-only" | "workspace-write") if networked || extra_roots => Some(Turn::Wider),
-        Some("read-only") => Some(Turn::ReadOnly),
-        Some("workspace-write") if shared_tmp => Some(Turn::SharedTmp),
-        Some("workspace-write") => Some(Turn::WorkspaceWrite),
-        _ => Some(Turn::Unknown),
+    let turn = match policy.get("type").and_then(serde_json::Value::as_str) {
+        Some("read-only" | "workspace-write") if networked || extra_roots => Turn::Wider,
+        Some("read-only") => Turn::ReadOnly,
+        Some("workspace-write") if shared_tmp => Turn::SharedTmp,
+        Some("workspace-write") => Turn::WorkspaceWrite,
+        _ => Turn::Unknown,
+    };
+    let root = matches!(turn, Turn::SharedTmp | Turn::WorkspaceWrite)
+        .then(|| context.get("cwd")?.as_str().map(str::to_owned))
+        .flatten();
+    Some((turn, root))
+}
+
+/// The folder the check asks about for a call in `cwd`: the turn's own
+/// folder `root` when the call runs below it. A turn that started in the
+/// home directory, or above it, may write home, so the check keeps asking
+/// about the call's folder there and refuses. An empty `homes` means the
+/// home could not be fully named, which is treated the same way.
+fn sandbox_workspace(cwd: String, root: Option<&str>, homes: &[PathBuf]) -> String {
+    let Some(root) = root
+        .filter(|root| Path::new(root).is_absolute())
+        .and_then(resolved_workspace)
+    else {
+        return cwd;
+    };
+    let writes_home = homes.is_empty() || homes.iter().any(|home| home.starts_with(&root));
+    if Path::new(&cwd).starts_with(&root) && !writes_home {
+        root
+    } else {
+        cwd
     }
 }
 
@@ -218,9 +251,10 @@ fn turn_policy(line: &str, turn_id: &str) -> Option<Turn> {
 pub(super) fn checked(
     original: &PyVal,
     payload: &SurrogateMapped,
-    profile: Option<&str>,
+    profile: &str,
+    root: Option<&str>,
 ) -> Contained {
-    let check = check_line(original, &payload.value, profile);
+    let check = check_line(original, &payload.value, profile, root);
     match check {
         Some((check, command)) => {
             let command = format!("{check} || exit {REFUSED}\n{command}");
@@ -234,17 +268,19 @@ pub(super) fn checked(
 fn check_line<'a>(
     original: &'a PyVal,
     payload: &PyVal,
-    profile: Option<&str>,
+    profile: &str,
+    root: Option<&str>,
 ) -> Option<(String, &'a str)> {
     let command = original.get("command")?.as_str()?;
     let workspace = resolved_workspace(first(payload, &["cwd", "workspace"])?.as_str()?)?;
+    let workspace = sandbox_workspace(workspace, root, &complete_home_paths().unwrap_or_default());
     let executable = std::env::current_exe().ok()?;
     executable.is_file().then_some(())?;
     let check = [
         executable.to_str()?,
         CHECK_COMMAND,
         "--profile",
-        profile?,
+        profile,
         "--workspace",
         workspace.as_str(),
     ];

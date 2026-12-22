@@ -110,12 +110,15 @@ def _browser_intent(value: object) -> dict[str, object] | None:
         "intent": _text(value.get("intent")),
         "operation": _text(value.get("operation")),
         "target_origin": _text(value.get("target_origin")),
+        "origin_source": _text(value.get("origin_source")),
         "target_path_prefix": _text(value.get("target_path_prefix")),
         "profile_mode": _text(value.get("profile_mode")),
         "mcp_server_identity_hash": _text(value.get("mcp_server_identity_hash")),
         "mcp_tool_identity_hash": _text(value.get("mcp_tool_identity_hash")),
         "mcp_schema_hash": _text(value.get("mcp_schema_hash")),
         "sensitive_surface_flags": [str(flag) for flag in flags] if isinstance(flags, (list, tuple)) else None,
+        "step_kind": _text(value.get("step_kind")),
+        "secret_kind": _text(value.get("secret_kind")),
     }
 
 

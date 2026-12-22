@@ -3,9 +3,10 @@
 //! A commit walk reads history and writes nothing. It still honors
 //! `pager.rev-list`, and walking a partial clone can fetch from its promisor,
 //! so the configuration probe clears the read before it is proven. Only
-//! options that select, order or count commits are listed. Object walks
-//! (`--objects`, `--filter`, `--missing`), output formats (`--pretty`,
-//! `--format`, `--header`, which can verify signatures), `--stdin`, bisection
+//! options that select, order or count commits are listed, with a commit
+//! format written on the command line (`--format='%h %s'`); see
+//! [`super::git_format_value::commit_format`]. Object walks (`--objects`,
+//! `--filter`, `--missing`), `--header`, a format alias, `--stdin`, bisection
 //! and anything else keep their review.
 
 /// Options that take no value.
@@ -82,8 +83,17 @@ fn digits(value: &str) -> bool {
 pub(super) fn read_form(rest: &[String]) -> bool {
     let mut arguments = rest.iter();
     while let Some(argument) = arguments.next() {
-        // `--` starts pathspecs, which this proof does not screen.
-        if argument == "--" || argument.is_empty() {
+        // `--` starts pathspecs. They only choose which commits are
+        // counted or named, never print a file, and each must pass the
+        // screen names-only `git log` uses.
+        if argument == "--" {
+            let pathspecs: Vec<&String> = arguments.collect();
+            return !pathspecs.is_empty()
+                && pathspecs
+                    .iter()
+                    .all(|pathspec| super::git_reads::log_names::listed_pathspec(pathspec));
+        }
+        if argument.is_empty() {
             return false;
         }
         if !argument.starts_with('-') {
@@ -108,6 +118,7 @@ pub(super) fn read_form(rest: &[String]) -> bool {
         }
         let proven = match argument.split_once('=') {
             Some((name, value)) if COUNTS.contains(&name) => digits(value),
+            Some(("--format" | "--pretty", value)) => super::git_format_value::commit_format(value),
             Some((name, value)) if SELECTORS.contains(&name) => {
                 !value.is_empty() && !value.chars().any(char::is_control)
             }
@@ -142,6 +153,13 @@ mod tests {
             "--max-count=20 --abbrev-commit --abbrev=12 HEAD",
             "--since=2.weeks --count --all",
             "--branches=feature/* --not --remotes",
+            "--format=%H HEAD",
+            "--format=tformat:%h -3 HEAD",
+            "--pretty=oneline -5 HEAD",
+            "--count HEAD -- src",
+            "--count HEAD -- README.md",
+            "--count HEAD..origin/main -- docs/ bun.lock",
+            "-n 5 HEAD -- src/*.rs",
         ] {
             assert!(read_form(&args(rest)), "{rest}");
         }
@@ -152,11 +170,14 @@ mod tests {
         for rest in [
             "--objects HEAD",
             "--objects-edge HEAD",
+            "--pretty=format:%G? HEAD",
             "--filter=blob:none --objects HEAD",
             "--missing=print HEAD",
             "--stdin",
-            "--pretty=format:%G? HEAD",
-            "--format=%H HEAD",
+            "--format mine HEAD",
+            "--format=mine HEAD",
+            "--pretty HEAD",
+            "--format= HEAD",
             "--header HEAD",
             "--bisect HEAD",
             "--use-bitmap-index --count HEAD",
@@ -167,8 +188,16 @@ mod tests {
             "--max-count=x HEAD",
             "--since= HEAD",
             "--output=commits.txt HEAD",
-            "--count HEAD -- src",
             "-x HEAD",
+            "--count HEAD --",
+            "--count HEAD -- .env",
+            "--count HEAD -- src/.env.local",
+            "--count HEAD -- ../outside",
+            "--count HEAD -- /etc/hosts",
+            "--count HEAD -- :(attr:x)src",
+            "--count HEAD -- ~/notes",
+            "--count HEAD -- keys/id_rsa",
+            "--count HEAD -- -x",
         ] {
             assert!(!read_form(&args(rest)), "{rest}");
         }

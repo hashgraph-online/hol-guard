@@ -6,6 +6,7 @@ pub mod repository_scanner;
 pub mod secret_detection;
 pub mod staged_scanner;
 
+mod angle_placeholder;
 mod case_label;
 mod code_cursor;
 mod code_expression;
@@ -24,15 +25,21 @@ mod label_sentence;
 mod line_view;
 mod masked_value;
 mod match_spans;
+mod number_token;
 mod path_segment;
 mod payment_key;
 mod prose_answer_value;
 mod punctuation_value;
 mod reference_value;
+mod reserved_host_query;
 mod result_pass;
+mod search_hit_location;
 mod self_named_value;
+mod source_annotation;
+mod status_value;
 mod string_wrapped_line;
 mod type_alias;
+mod typed_parameter;
 mod url_credential;
 mod wiped_read;
 
@@ -45,8 +52,19 @@ mod shell_reference_tests;
 mod empty_assignment_tests;
 
 #[cfg(test)]
+#[path = "angle_placeholder_tests.rs"]
+mod angle_placeholder_tests;
+#[cfg(test)]
 #[path = "placeholder_value_tests.rs"]
 mod placeholder_value_tests;
+
+#[cfg(test)]
+#[path = "typed_parameter_tests.rs"]
+mod typed_parameter_tests;
+
+#[cfg(test)]
+#[path = "source_annotation_tests.rs"]
+mod source_annotation_tests;
 
 pub use match_spans::scan_match_spans;
 pub use payment_key::holds_live_payment_key;
@@ -421,11 +439,18 @@ fn is_sample(
                 assignment_flagged(text, suppress_samples, documentation_sample_context)
             })
             || guard_link::is_guard_link(matched, preceding)
+            || reserved_host_query::is_reserved_host_query(matched, preceding)
             || code_value::is_block_header(matched, line.feed_line_before())
             || type_alias::is_type_alias(matched, line.feed_line_before(), rest_of_line)
+            || source_annotation::is_annotation(matched, line)
+            || typed_parameter::is_typed_parameter(matched, rest_of_line)
             || self_named_value::is_self_named(matched, rest_of_line)
+            || (!continued && status_value::is_status_value(matched))
+            || (!continued
+                && number_token::is_number_token(matched, line.line_before(), rest_of_line))
             || result_pass::is_result_pass(matched)
             || finding_location::is_finding_location(matched, preceding, rest_of_line)
+            || search_hit_location::is_search_hit_prefix(matched, preceding, rest_of_line)
             || format_placeholder::is_format_placeholder(matched, line)
             || case_label::is_case_outcome(matched, rest_of_line)
             || (!continued && label_sentence::is_sentence_for_label(matched, preceding))
@@ -591,7 +616,9 @@ fn candidate_counts(
 /// `line` is the byte range of the match's line. The cut reads the whole line
 /// for each match, so a line longer than `code_span_value::MAX_CUT_LINE` is
 /// not cut at all: its matches keep the judgment of the full line, and one
-/// long crafted line cannot make the scan quadratic.
+/// long crafted line cannot make the scan quadratic. A long line that is a
+/// document written as one JSON string is cut on the document's own line,
+/// between the escaped breaks around the match.
 fn span_cut(
     index: usize,
     text: &str,
@@ -601,14 +628,19 @@ fn span_cut(
     suppress_samples: bool,
     documentation_sample_context: bool,
 ) -> Option<bool> {
-    if line.len() > code_span_value::MAX_CUT_LINE {
-        return None;
-    }
+    let line = if line.len() > code_span_value::MAX_CUT_LINE {
+        code_span_value::escaped_line(text, line, matched.range())?
+    } else {
+        line
+    };
     let line_start = line.start;
     let line = &text[line];
     let start = matched.start() - line_start;
     let value_from = start + matched.as_str().find([':', '='])? + 1;
     let close = code_span_value::span_close(line, start, value_from)?;
+    if code_span_value::continues_past(text, line_start + close) {
+        return None;
+    }
     let kept = &line[..close];
     // Only this match is judged again on the cut line. Earlier spans on the
     // same line were judged on their own pass, and judging them again here

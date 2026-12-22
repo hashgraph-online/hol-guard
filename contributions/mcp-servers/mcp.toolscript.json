@@ -1,0 +1,31 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.toolscript",
+  "version": "1.0.0",
+  "name": "ToolScript MCP",
+  "description": "Reviews ToolScript programs that can call connected MCP servers. ToolScript enforces its own policy on each nested call.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.yeeyon",
+    "displayName": "yeeyon",
+    "url": "https://github.com/yeeyon"
+  },
+  "icon": { "kind": "none" },
+  "homepage": "https://github.com/yeeyon/toolscript-mcp",
+  "license": "MIT",
+  "launch": { "kind": "package-launcher", "command": "npx", "package": "toolscript-mcp@1.1.1" },
+  "riskClasses": ["external-flow-code-execution", "local-file-write"],
+  "tools": [
+    { "name": "search_tools", "state": "inherit" },
+    { "name": "run_code", "state": "review" }
+  ],
+  "referenceUrls": [
+    "https://github.com/yeeyon/toolscript-mcp/blob/v1.1.1/src/core/tools.ts",
+    "https://www.npmjs.com/package/toolscript-mcp"
+  ],
+  "saferAlternatives": [
+    "Use search_tools to inspect the catalog before running a program.",
+    "Review the program and restrict downstream tools with ToolScript's allow, deny and ask rules."
+  ]
+}

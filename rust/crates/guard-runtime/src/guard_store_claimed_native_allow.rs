@@ -26,12 +26,13 @@ use guard_contracts::{
     ClaimEvidenceBindingV1, PolicyDecisionLookupRequestV1, POLICY_DECISION_LOOKUP_REQUEST_SCHEMA,
 };
 use rusqlite::Connection;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::claim_reuse::{claim_approval_reuse_decisions_then, ClaimEvidence};
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{StoreError, StoreResult};
 use crate::guard_store_exact_cloud_apply::integrity_material;
+use crate::hook_review_pause_op::PauseContinuation;
 use crate::local_store_read::STORE_FILE_NAME;
 use crate::policy_decision_lookup_op::{computed_workspace_policy_key, evaluate_non_consuming};
 use crate::resident_transport::constant_time_eq;
@@ -166,7 +167,15 @@ fn settle_with(
             )
         },
         true,
-        &mut |_| {
+        &mut |locked| {
+            if args.raw("pause_plan").is_some()
+                && !matches!(
+                    crate::guard_store_native_review_consume::matching_block(locked, args),
+                    Ok(Value::Bool(false))
+                )
+            {
+                return Ok(None);
+            }
             let late =
                 crate::guard_store_native_review_consume::past_spend_deadline(args).unwrap_or(true);
             Ok((!late).then_some(()))
@@ -182,24 +191,76 @@ fn settle_with(
 /// `"blocked"`, `"allowed"` or `null`, as `settle_native_review_reuse` does.
 ///
 /// A claiming retry may carry `spend_before_ms`. One that reaches the store
-/// after that time claims and spends nothing: an approval it would have used
-/// answers `"pending"` and stays for the next retry, because the harness has
-/// stopped waiting for this one.
+/// after that time claims and spends nothing. A non-spending live completion
+/// can request its pause disposition with the same lookup.
 pub(crate) fn settle_review(
     connection: &Connection,
     guard_home: &str,
     args: &Args<'_>,
 ) -> StoreResult<Value> {
+    let Some(raw_plan) = args.raw("pause_plan") else {
+        return settle_review_outcome(connection, guard_home, args);
+    };
+    if args.flag("claim_saved_approval")? || args.raw("spend_before_ms").is_some() {
+        return Err(StoreError::Invalid("native_hook_review_pause_plan_invalid"));
+    }
+    let plan = PauseContinuation::from_wire(raw_plan)?;
+    Ok(plan.preview(settle_review_outcome(connection, guard_home, args)?))
+}
+
+/// The worker defers the claim until it verifies the final binding. Direct
+/// callers that claim here may only spend the exact local approval. Never
+/// substitute an unrelated inbox approval if that claim disappears.
+pub(crate) fn select_review(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+) -> StoreResult<Value> {
+    let invalid = || StoreError::Invalid("native_hook_review_pause_plan_invalid");
+    let plan = PauseContinuation::from_wire(args.raw("pause_plan").ok_or_else(invalid)?)?;
+    let claim = args.flag("claim_saved_approval")?;
+    if !claim && args.raw("spend_before_ms").is_some() {
+        return Err(invalid());
+    }
+    if plan.action(true) != "reuse" {
+        return Ok(plan.preview(Value::Null));
+    }
     use crate::guard_store_native_review_consume as consume;
-    if consume::matching_block(connection, args)? == Value::Bool(true) {
+    let normalized = normalized_args(args)?;
+    let args = Args(&normalized);
+    if consume::matching_block(connection, &args)? == Value::Bool(true) {
+        return Ok(plan.preview(json!("blocked")));
+    }
+    let late = claim && consume::past_spend_deadline(&args)?;
+    if !late && claimed_allow(connection, guard_home, &args, claim)? {
+        return Ok(plan.preview(json!("allowed")));
+    }
+    let pending = claim
+        && consume::past_spend_deadline(&args)?
+        && claimed_allow(connection, guard_home, &args, false)?;
+    if consume::matching_block(connection, &args)? == Value::Bool(true) {
+        return Ok(plan.preview(json!("blocked")));
+    }
+    Ok(plan.preview(json!(pending.then_some("pending"))))
+}
+
+fn settle_review_outcome(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+) -> StoreResult<Value> {
+    let normalized = normalized_args(args)?;
+    let args = Args(&normalized);
+    use crate::guard_store_native_review_consume as consume;
+    if consume::matching_block(connection, &args)? == Value::Bool(true) {
         return Ok(json!("blocked"));
     }
     let claim = args.flag("claim_saved_approval")?;
-    if !(claim && consume::past_spend_deadline(args)?) {
+    if !(claim && consume::past_spend_deadline(&args)?) {
         // A claimed allow that cannot be read is no allow; the approve-once
         // spend still runs, as it did when the daemon asked for each step on
         // its own.
-        if claimed_allow(connection, guard_home, args, claim)? {
+        if claimed_allow(connection, guard_home, &args, claim)? {
             return Ok(json!("allowed"));
         }
         if !claim {
@@ -209,10 +270,10 @@ pub(crate) fn settle_review(
         // so does the answer-by time: a spend that waited out the deadline
         // for the write lock spends nothing.
         connection.execute_batch("BEGIN IMMEDIATE")?;
-        let settled = if consume::past_spend_deadline(args).unwrap_or(true) {
+        let settled = if consume::past_spend_deadline(&args).unwrap_or(true) {
             Ok(None)
         } else {
-            consume::settled(connection, args, true).map(Some)
+            consume::settled(connection, &args, true).map(Some)
         };
         connection.execute_batch(if matches!(settled, Ok(Some(_))) {
             "COMMIT"
@@ -225,9 +286,9 @@ pub(crate) fn settle_review(
     }
     // Late: only read. Either approval stays for the next retry, unless a
     // Keep blocked was resolved while this retry was being answered.
-    let waiting = claimed_allow(connection, guard_home, args, false)?
-        || consume::unspent_allow(connection, args)? == Value::Bool(true);
-    if consume::matching_block(connection, args)? == Value::Bool(true) {
+    let waiting = claimed_allow(connection, guard_home, &args, false)?
+        || consume::unspent_allow(connection, &args)? == Value::Bool(true);
+    if consume::matching_block(connection, &args)? == Value::Bool(true) {
         return Ok(json!("blocked"));
     }
     Ok(if waiting {
@@ -235,6 +296,50 @@ pub(crate) fn settle_review(
     } else {
         Value::Null
     })
+}
+
+/// A reviewed response only needs a final spend if the caller can claim and
+/// the resident actually granted an approval. A distinct method prevents an
+/// older store from treating missing review evidence as an authorized spend.
+pub(crate) fn finish_review(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+) -> StoreResult<Value> {
+    let status = args
+        .raw("final_review")
+        .and_then(|review| review.get("approval_reuse_status"));
+    if !args.flag("claim_saved_approval")? || !crate::native_admitted_call::accepted(status) {
+        return Ok(json!("unchanged"));
+    }
+    let outcome = settle_review_outcome(connection, guard_home, args)?;
+    if outcome == "pending" && args.flag("render_expired_retry")? {
+        return crate::hook_review_pause_op::pending_response(args);
+    }
+    Ok(outcome)
+}
+
+/// Normalize the raw hook payload used by the daemon retry adapter into the
+/// same identity fields the established claimed-review owner consumes.
+fn normalized_args(args: &Args<'_>) -> StoreResult<Map<String, Value>> {
+    let mut normalized = args.0.clone();
+    let Some(payload) = args.raw("payload") else {
+        return Ok(normalized);
+    };
+    let harness = args.str("harness")?;
+    let facts = crate::hook_payload_facts_op::review_facts(
+        payload
+            .as_object()
+            .ok_or(StoreError::Invalid("native_hook_payload_facts_invalid"))?,
+        harness,
+        None,
+    );
+    let identity = args.str("identity")?;
+    normalized.insert("artifact_id".to_owned(), json!(facts.artifact_id));
+    normalized.insert("artifact_name".to_owned(), json!(facts.tool_name));
+    normalized.insert("launch_target".to_owned(), json!(facts.launch_target));
+    normalized.insert("artifact_hash".to_owned(), json!(identity));
+    Ok(normalized)
 }
 
 /// `settle_with`, with a failure read as no claimed allow and any transaction

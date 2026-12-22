@@ -137,3 +137,76 @@ fn a_malformed_request_is_refused() {
         assert!(dispatch(&request).is_err());
     }
 }
+
+#[test]
+fn preview_batch_preserves_order_and_single_plan_compatibility() {
+    let target = json!("codex");
+    let single = dispatch_preview(&json!({
+        "action": "connect", "dry_run": true,
+        "auto_detected": false, "targets": [target],
+    }))
+    .unwrap();
+    assert!(single["plan_json"]
+        .as_str()
+        .unwrap()
+        .starts_with(r#"{"dry_run":true,"setup_plans":"#));
+    let doc: Value = serde_json::from_str(single["plan_json"].as_str().unwrap()).unwrap();
+    assert_eq!(doc["setup_plan"], doc["setup_plans"][0]);
+    assert_eq!(doc["steps"], contract("codex")["setup_steps"]);
+    assert!(doc["workspace"].is_null());
+    assert_eq!(doc["auto_detected"], false);
+    assert_eq!(
+        doc["dry_run_effect"],
+        "No app config was changed and Guard Cloud was not connected. Run hol-guard apps connect codex without --dry-run to finish setup."
+    );
+
+    let two = dispatch_preview(&json!({
+        "action": "connect", "dry_run": true,  "auto_detected": true,
+        "targets": [target, "claude-code"],
+    }))
+    .unwrap();
+    let doc: Value = serde_json::from_str(two["plan_json"].as_str().unwrap()).unwrap();
+    assert_eq!(doc["setup_plans"][0]["harness"], "codex");
+    assert_eq!(doc["setup_plans"][1]["harness"], "claude-code");
+    assert!(doc["setup_plans"][1]["settings_target"].is_null());
+    assert!(doc.get("setup_plan").is_none());
+    assert!(doc.get("harness").is_none());
+}
+
+#[test]
+fn preview_selects_repair_and_disconnect_without_changing_host_facts() {
+    let result = dispatch_preview(&json!({
+        "action": "repair", "dry_run": true,
+        "targets": ["cursor"],
+    }))
+    .unwrap();
+    let plan: Value = serde_json::from_str(result["plan_json"].as_str().unwrap()).unwrap();
+    assert_eq!(plan["steps"], contract("cursor")["repair_steps"]);
+    assert!(plan["cursor_action"].is_null());
+    let result = dispatch_preview(&json!({
+        "action": "uninstall", "dry_run": false, "targets": ["paseo"],
+    }))
+    .unwrap();
+    let plan: Value = serde_json::from_str(result["plan_json"].as_str().unwrap()).unwrap();
+    assert_eq!(plan["confirmation_phrase"], "disconnect-paseo");
+    assert_eq!(plan["steps"][0]["requires_confirmation"], true);
+    assert_eq!(
+        plan["steps"][0]["body"],
+        "Remove Paseo's receipt and launcher. Shared native provider protection remains installed."
+    );
+    assert!(plan.get("dry_run_effect").is_none());
+}
+
+#[test]
+fn preview_rejects_malformed_read_only_requests() {
+    for request in [
+        json!({"action": "connect", "dry_run": true, "targets": []}),
+        json!({"action": "connect", "dry_run": true, "targets": [{"harness": "cursor"}]}),
+        json!({"action": "connect", "dry_run": true, "targets": [
+            {"harness": "codex", "cursor_action": {}}
+        ]}),
+        json!({"action": "repair", "dry_run": true, "targets": ["codex"], "auto_detected": false}),
+    ] {
+        assert_eq!(dispatch_preview(&request), Err(ERR_INVALID));
+    }
+}

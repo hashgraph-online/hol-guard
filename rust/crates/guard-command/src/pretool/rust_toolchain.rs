@@ -52,8 +52,8 @@ pub(super) fn safe_cargo_probe(arguments: &[String], context: super::PathContext
     registry_query(arguments) && registry_is_official(context)
 }
 
-/// `cargo locate-project` or `cargo metadata --no-deps`: the two questions
-/// Cargo answers from the workspace's own manifests.
+/// `cargo locate-project`, `cargo pkgid` or `cargo metadata --no-deps`: the
+/// questions Cargo answers from the workspace's own manifests.
 ///
 /// `locate-project` prints the path of the `Cargo.toml` Cargo would read from
 /// here and exits. `metadata --no-deps` prints the workspace's own packages as
@@ -63,10 +63,18 @@ pub(super) fn safe_cargo_probe(arguments: &[String], context: super::PathContext
 /// release script all ask one of these before doing anything, and sending the
 /// question to review teaches nothing about the build that may follow.
 ///
+/// `pkgid` names the package the directory holds as the lockfile already
+/// records it. It loads the workspace's manifests and reads `Cargo.lock`; it
+/// never resolves. With no lockfile Cargo stops with "a Cargo.lock must exist
+/// for this command", and with one it prints the id without touching the
+/// lockfile or the network, so it is the same local question. Only the bare
+/// form is read: a package spec or `-p` selects among the lockfile's entries
+/// and keeps the review.
+///
 /// `metadata` without `--no-deps` is the same command with the resolve behind
 /// it: it reads the index, may fetch what the lockfile does not pin and writes
-/// the lockfile back. `cargo tree` and `cargo pkgid` resolve for the same
-/// reason. All three keep their review.
+/// the lockfile back. `cargo tree` resolves for the same reason. Both keep
+/// their review.
 ///
 /// An `[alias]` entry cannot turn either word into another subcommand: Cargo
 /// ignores an alias that shadows a built-in command, and both are built in.
@@ -80,9 +88,10 @@ fn manifest_query(arguments: &[String]) -> bool {
     let Some((subcommand, rest)) = arguments.split_first() else {
         return false;
     };
-    let metadata = match subcommand.as_str() {
-        "locate-project" => false,
-        "metadata" => true,
+    let (metadata, locate) = match subcommand.as_str() {
+        "locate-project" => (false, true),
+        "pkgid" => (false, false),
+        "metadata" => (true, false),
         _ => return false,
     };
     let mut no_deps = false;
@@ -90,7 +99,7 @@ fn manifest_query(arguments: &[String]) -> bool {
     while let Some(argument) = words.next() {
         match argument.as_str() {
             "--no-deps" if metadata => no_deps = true,
-            "--workspace" if !metadata => {}
+            "--workspace" if locate => {}
             "--offline" | "--frozen" | "--locked" | "--quiet" | "-q" => {}
             "--format-version" if metadata => {
                 if words.next().is_none_or(|value| value != "1") {
@@ -102,7 +111,7 @@ fn manifest_query(arguments: &[String]) -> bool {
                     return false;
                 }
             }
-            "--message-format" if !metadata => {
+            "--message-format" if locate => {
                 if words
                     .next()
                     .is_none_or(|value| !matches!(value.as_str(), "plain" | "json"))
@@ -110,7 +119,7 @@ fn manifest_query(arguments: &[String]) -> bool {
                     return false;
                 }
             }
-            value if !metadata && value.starts_with("--message-format=") => {
+            value if locate && value.starts_with("--message-format=") => {
                 if !matches!(&value["--message-format=".len()..], "plain" | "json") {
                     return false;
                 }

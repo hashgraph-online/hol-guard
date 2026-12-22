@@ -14,11 +14,15 @@ use guard_command::browser_action_project::{
     project_screened_browser_action, BrowserProjection, BrowserProjectionContext,
     BrowserUnclassifiedReason,
 };
+use guard_command::browser_card::browser_card;
 use guard_command::browser_driver_compile::CompiledBrowserDriverV1;
 use guard_command::browser_driver_match::{BrowserDriverMatch, BrowserDriverMatchKind};
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 use guard_command::mcp_tool_policy::evaluate_tool_policy;
-use guard_contracts::{BrowserMcpArtifactV1, McpToolArgumentsV1, McpToolPolicyRequestV1};
+use guard_contracts::{
+    BrowserActionV2, BrowserCardRequestV1, BrowserMcpArtifactV1, McpToolArgumentsV1,
+    McpToolPolicyRequestV1,
+};
 
 use crate::mcp_tool_policy_grants::{grant_category, normalized_browser_intent, risks_allow_grant};
 
@@ -46,6 +50,9 @@ struct Request {
     /// Omitted means no arguments; an explicit `null` or any other non-object is refused.
     #[serde(default = "no_arguments")]
     arguments: Value,
+    /// Also answer with the approval card the call would get (BPN-T053).
+    #[serde(default)]
+    card: bool,
 }
 
 fn no_arguments() -> Value {
@@ -138,7 +145,7 @@ fn explain(drivers: &[CompiledBrowserDriverV1], request: &Request) -> Value {
     let category = intent.as_ref().and_then(grant_category);
     let grant_eligible =
         category.is_some_and(|category| risks_allow_grant(category, &policy.risk_categories));
-    json!({
+    let mut answer = json!({
         "ok": true,
         "driver": {"id": driver.id, "name": driver.name, "server": server},
         "tool": tool,
@@ -154,7 +161,27 @@ fn explain(drivers: &[CompiledBrowserDriverV1], request: &Request) -> Value {
         },
         "riskCategories": policy.risk_categories,
         "grant": {"eligible": grant_eligible, "category": category},
-    })
+    });
+    if request.card {
+        answer["card"] = action.and_then(preview_card).unwrap_or(Value::Null);
+    }
+    answer
+}
+
+/// The card a first call to this site would show, with no provider connected. Saved site history
+/// and provider rows are device facts, so the preview leaves them out.
+fn preview_card(action: &BrowserActionV2) -> Option<Value> {
+    let request = BrowserCardRequestV1 {
+        action: action.clone(),
+        agent: "The agent".to_owned(),
+        first_visit_in_task: false,
+        left_granted_site: false,
+        saved_secrets: Vec::new(),
+        first_secret_here: false,
+        lookalike_of: None,
+        provider_findings: Vec::new(),
+    };
+    serde_json::to_value(browser_card(&request).ok()?).ok()
 }
 
 fn refusal(code: &str, message: &str) -> Value {

@@ -43,6 +43,8 @@ use super::{rank, rule_floor, CompiledNativeCommandControls};
 use crate::pretool::generic::workspace_redirects;
 use crate::CanonicalCommandV1;
 
+#[path = "native_command_unmodeled_bound.rs"]
+mod bound;
 #[path = "native_command_unmodeled_case.rs"]
 mod case_labels;
 #[path = "native_command_unmodeled_compound.rs"]
@@ -58,18 +60,39 @@ mod fd_exec;
 mod find_exec;
 #[path = "native_command_unmodeled_functions.rs"]
 mod functions;
+#[path = "native_command_unmodeled_here_string.rs"]
+mod here_string;
 #[path = "native_command_unmodeled_heredoc.rs"]
 mod heredoc;
 #[path = "native_command_unmodeled_heredoc_lead.rs"]
 mod heredoc_lead;
 #[path = "native_command_unmodeled_home.rs"]
 mod home;
+#[path = "native_command_unmodeled_inline_shell.rs"]
+mod inline_shell;
+#[path = "native_command_unmodeled_inner.rs"]
+mod inner;
 #[path = "native_command_unmodeled_kubernetes.rs"]
 mod kubernetes;
 #[path = "native_command_link_makers.rs"]
 mod link_makers;
+#[path = "native_command_unmodeled_literal_redirects.rs"]
+mod literal_redirects;
+#[path = "native_command_unmodeled_nested.rs"]
+mod nested;
+#[cfg(test)]
+#[path = "native_command_unmodeled_nested_tests.rs"]
+mod nested_tests;
 #[path = "native_command_unmodeled_operands.rs"]
 mod operands;
+#[path = "native_command_unmodeled_own.rs"]
+mod own;
+#[path = "native_command_unmodeled_parameter_input.rs"]
+mod parameter_input;
+#[path = "native_command_unmodeled_pieces.rs"]
+mod pieces;
+#[path = "native_command_unmodeled_quoted_angles.rs"]
+mod quoted_angles;
 #[path = "native_command_unmodeled_quotes.rs"]
 mod quotes;
 #[path = "native_command_unmodeled_redirections.rs"]
@@ -82,6 +105,8 @@ mod stdin_python;
 mod substituted_producers;
 #[path = "native_command_unmodeled_substitution.rs"]
 mod substitution;
+#[path = "native_command_unmodeled_substitution_operands.rs"]
+mod substitution_operands;
 #[path = "native_command_unmodeled_version_query.rs"]
 mod version_query;
 #[path = "native_command_unmodeled_written.rs"]
@@ -91,9 +116,14 @@ mod xargs;
 use case_labels::without_case_labels;
 use fd_exec::{fd_exec_programs, text_outside_fd_exec_arguments};
 use find_exec::{find_exec_programs, text_outside_exec_arguments, EXEC_ACTIONS};
-use link_makers::creates_links;
+use link_makers::link_precedes_a_write;
+pub(crate) use link_makers::may_leave_a_link;
+use literal_redirects::{bare_literal_redirects_only, literal_redirects_only};
 use operands::text_in_command_positions;
-pub(crate) use prefix::{launcher_body, prefix_reads_a_program_file, Handover};
+pub(crate) use prefix::{
+    behind_launcher_prefix, launcher_body, prefix_reads_a_program_file, Handover,
+};
+use quoted_angles::plain_after_heredocs;
 use redirections::without_redirections;
 pub(crate) use shapes::python_is_builtin_only;
 use shapes::{data_heredocs, without_lookups, without_plain_awk};
@@ -209,6 +239,45 @@ impl CompiledNativeCommandControls {
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> Result<(NativeCommandObservationBatchV1, Option<&'static str>), &'static str> {
+        // Blank and comment lines before the first command run nothing, and no
+        // quote or heredoc can be open before it, so the command is the text
+        // after them. Kept, a leading `# note` line made a heredoc into
+        // `ssh web-1` fail evaluation outright: no rule matched, so a disabled
+        // permission for the remote login did not block it.
+        let source = &command.normalized_text;
+        let stripped = inner::without_leading_comments(source);
+        if stripped.len() < source.len() {
+            if let Ok(bare) = crate::parse_command(&crate::CommandModelRequestV1 {
+                command: stripped.to_owned(),
+                dialect: command.dialect.clone(),
+                transport: command.transport.clone(),
+                extraction_provenance: command.extraction_provenance.clone(),
+            }) {
+                return self.observe_command(&bare, deadline, context, environment);
+            }
+        }
+        let (mut batch, floor) = self.observe_whole(command, deadline, context, environment)?;
+        // Each command of a script of several, and each one written inside
+        // another, keeps the rules that own it too.
+        let bound = bound::with_bound_programs(source);
+        if floor.is_some() || !bound.is_empty() || nested::may_hold_a_command(source) {
+            let (observed, piece_floor) =
+                self.piece_observations(command, bound, deadline, context, environment);
+            pieces::merge(&mut batch, observed);
+            return Ok((batch, pieces::stronger(floor, piece_floor)));
+        }
+        Ok((batch, floor))
+    }
+
+    /// `observe_command` for `command` read as one text, without the commands
+    /// a script holds.
+    pub(super) fn observe_whole(
+        &self,
+        command: &CanonicalCommandV1,
+        deadline: Option<Instant>,
+        context: crate::pretool::PathContext<'_>,
+        environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    ) -> Result<(NativeCommandObservationBatchV1, Option<&'static str>), &'static str> {
         match self.program.observe_in_with_dispatch(
             command,
             &self.active_extensions,
@@ -219,12 +288,39 @@ impl CompiledNativeCommandControls {
         ) {
             // An escape-free `$'word'` is the word `'word'`, so the floor is
             // read from that spelling (see `shell_plain_ansi_c`).
-            Err(error) if UNMODELED_ERRORS.contains(&error) => self
-                .unmodeled_floor(&with_plain_ansi_c_words(command), context)
-                .map(|floor| (NativeCommandObservationBatchV1::default(), Some(floor)))
+            Err(error) if UNMODELED_ERRORS.contains(&error) => with_plain_ansi_c_words(command)
+                .and_then(|plain| self.unmodeled_floor(&plain, context))
+                .map(|floor| {
+                    // The rules that own the program behind a leading
+                    // `nohup` or around a heredoc still apply on top of the
+                    // floor. A check of
+                    // that program that fails or runs out of time keeps the
+                    // floor and records why, so the caller settles the
+                    // failure on top of it (see `inner_failure`).
+                    let batch = self
+                        .inner_program_observations(command, deadline, context, environment)
+                        .unwrap_or_else(|error| NativeCommandObservationBatchV1 {
+                            evaluation_error: Some(error.to_owned()),
+                            ..NativeCommandObservationBatchV1::default()
+                        });
+                    (batch, Some(floor))
+                })
+                .or_else(|| self.inline_shell_observations(command, deadline, context, environment))
                 .ok_or(error),
             observed => observed.map(|batch| (batch, None)),
         }
+    }
+
+    /// Whether a managed or locked-down policy is bound, under which a command
+    /// that fails evaluation keeps its block and is never made reviewable.
+    pub(super) fn binding_settles_failures(&self) -> bool {
+        self.global_block
+            || self.binding.managed_revision != 0
+            || self
+                .binding
+                .layers
+                .iter()
+                .any(|layer| layer.global_lockdown || layer.kind != "local-admin")
     }
 
     /// The strongest floor of every active extension that could own part of
@@ -235,17 +331,7 @@ impl CompiledNativeCommandControls {
         command: &CanonicalCommandV1,
         context: crate::pretool::PathContext<'_>,
     ) -> Option<&'static str> {
-        if self.global_block
-            || self.binding.managed_revision != 0
-            || self
-                .binding
-                .layers
-                .iter()
-                .any(|layer| layer.global_lockdown || layer.kind != "local-admin")
-        {
-            return None;
-        }
-        if !reviewable_structure(command, context) {
+        if self.binding_settles_failures() || !reviewable_structure(command, context) {
             return None;
         }
         // A lookup such as `command -v doctl` only prints a path: it never
@@ -311,8 +397,9 @@ impl CompiledNativeCommandControls {
         // of a file read beside one that could not be, and this floor starts
         // at `review` and only rises.
         let sourced_bounded = sources_files && sourced.is_some();
-        if shell.contains("$'")
-            || shell.contains("$\"")
+        // A `$` inside single quotes, as in `grep -l 'x$'`, opens no quote
+        // (see `opens_dollar_quote`).
+        if crate::shell_plain_ansi_c::opens_dollar_quote(shell)
             // Reading `$((...))` as arithmetic rather than a program holds
             // only while every name it reads is bound to a number: a name
             // bound by `read`, `for` or another name may hold a subscript
@@ -332,6 +419,9 @@ impl CompiledNativeCommandControls {
             return None;
         }
         let mut named = named_words(text);
+        // Code the launch loads before its own text, which names no program
+        // here: every active extension may own what it starts.
+        let mut startup_unproven = false;
         for source in sourced.iter().flatten() {
             // The owners come from the same reading that bounded them. A
             // program named only in a comment or in a wrapper nothing calls
@@ -444,11 +534,21 @@ impl CompiledNativeCommandControls {
                 // words `named` already holds. The file was not there to read
                 // yet, which is all that made it look unopened.
                 None if written::runs_only_scripts_it_wrote(text, context) => {}
-                None => named.extend(
-                    compound::listed_inline_sources(&bare, sourced_bounded, context)?
-                        .iter()
-                        .flat_map(|source| named_words(source)),
-                ),
+                None => {
+                    let listed = compound::listed_inline_sources(
+                        &bare,
+                        Some(shell),
+                        sourced_bounded,
+                        context,
+                    )?;
+                    startup_unproven |= listed.startup_unproven;
+                    named.extend(
+                        listed
+                            .programs
+                            .iter()
+                            .flat_map(|source| named_words(source)),
+                    );
+                }
             }
         }
         // The programs read out of an `xargs`, a `find -exec` or an
@@ -523,9 +623,15 @@ impl CompiledNativeCommandControls {
             let extension = &self.program.extensions[index];
             let compatibility = compatibility_executables(&extension.extension_id);
             let extension_names = self.program.extension_names(index, compatibility);
-            let owns = extension_names
-                .as_ref()
-                .is_none_or(|names| names.is_empty() || !names.is_disjoint(&named));
+            // Code the text does not show may start any program, so the
+            // catalog's own floors do not apply to it: a default would block
+            // every launch that carries one. What the user turned off still
+            // does, for the program it covers is out of reach however it is
+            // started.
+            let owns = (startup_unproven && self.disabled_by_the_user(index))
+                || extension_names
+                    .as_ref()
+                    .is_none_or(|names| names.is_empty() || !names.is_disjoint(&named));
             if !owns
                 || spelled_out
                     && kubernetes::secret_read_out_of_reach(&extension.extension_id, &bare)
@@ -582,18 +688,23 @@ impl CompiledNativeCommandControls {
             })
     }
 
-    /// The floor the extension would apply to its strongest rule, as an
-    /// uncertain observation owned by it would take.
-    fn extension_floor(&self, index: usize) -> &'static str {
+    /// The user turned the extension off, or one of its permissions.
+    fn disabled_by_the_user(&self, index: usize) -> bool {
         let extension = &self.program.extensions[index];
-        if self.blocked_extensions.contains(&extension.extension_id)
+        self.blocked_extensions.contains(&extension.extension_id)
             || extension
                 .permissions
                 .iter()
                 .any(|permission| self.blocked_permissions.contains(&permission.permission_id))
-        {
+    }
+
+    /// The floor the extension would apply to its strongest rule, as an
+    /// uncertain observation owned by it would take.
+    fn extension_floor(&self, index: usize) -> &'static str {
+        if self.disabled_by_the_user(index) {
             return "block";
         }
+        let extension = &self.program.extensions[index];
         self.program
             .extension_rules(index)
             .map(|rule| {
@@ -818,6 +929,12 @@ fn reviewable_structure(
     if command.path_overridden || command.confidence != "uncertain" {
         return false;
     }
+    // A file read from a name the text binds starts nothing (`parameter_input`).
+    if let Some(text) = parameter_input::without_bound_parameter_input(&command.normalized_text) {
+        let mut read = command.clone();
+        read.normalized_text = text;
+        return reviewable_structure(&read, context);
+    }
     // The parser's scan stops at the first construct it cannot model, so which
     // reason a command carries depends on where that construct sits in the
     // text: `echo "${ pwd; }"` is a substitution, while the same brace behind a
@@ -888,12 +1005,17 @@ fn reviewable_structure(
         }
         Some("command_redirect_not_yet_supported") => {
             let text = without_lookups(normalized);
+            // A `<` or `>` in a double-quoted word is text, such as the
+            // address of a commit trailer (`quoted_angles`), not a redirect.
+            let text = quoted_angles::with_quoted_angles_inert(&text).unwrap_or(text);
             // `;2>&1 python3 evil.py` has no segments: the redirect is the
             // uncertainty. Reviewing it would hide the interpreter.
             !glued_redirect_runs_interpreter(&text)
                 && (heredoc::input_heredoc(&text)
+                    || here_string::input_here_string(&text)
                     || literal_redirects_only(&text)
-                    || data_heredocs(&text).is_some_and(|(shell, _)| plain_after_heredocs(&shell)))
+                    || data_heredocs(&text).is_some_and(|(shell, _)| plain_after_heredocs(&shell))
+                    || heredoc_after_plain_commands(&text))
         }
         // A scheduling or buffering prefix runs the program this text already
         // names, as this user and in this directory. `nice cargo build` and
@@ -926,7 +1048,7 @@ fn reviewable_structure(
             let literal = unquoted_literal(&expansion::as_bare_parameters(normalized));
             expansion::expansions_are_inert(normalized)
                 && !expansion_builds_a_word(normalized)
-                && (!moves_data(&literal) || literal_redirects_only(normalized))
+                && (!moves_data(&literal) || bare_literal_redirects_only(normalized))
         }
         // A lookup in a substitution is the only one that does not run a
         // program, so a command whose substitutions are all lookups reads
@@ -935,13 +1057,24 @@ fn reviewable_structure(
         // Any other substitution is read as the words it prints when every
         // command it runs is named in its text (see `substitution`).
         Some("command_substitution_not_yet_supported") => {
-            let looked =
-                substitution::with_plain_backticks(&without_lookups(&command.normalized_text));
+            let original = without_lookups(&command.normalized_text);
+            let looked = substitution::with_plain_backticks(&original);
             bounded_substitutions(&looked)
                 .or_else(|| {
                     reviewable_substitutions(&looked).filter(|bounded| {
-                        plain_sequence(&bounded.text) || interpreter_free(&bounded.text)
+                        plain_sequence(&bounded.text)
+                            || interpreter_free(&bounded.text)
+                            || (local_listing_only(bounded)
+                                && inline_programs_only(&bounded.text, context))
                     })
+                })
+                .or_else(|| {
+                    // Only a fully read, literal inline source may hide a
+                    // template backtick from the shell substitution scan.
+                    // The ordinary quote reader remains strict elsewhere.
+                    let inline = quotes::read_inline_node_quotes(&original)?;
+                    reviewable_substitutions(&inline)
+                        .filter(|bounded| inline_programs_only(&bounded.text, context))
                 })
                 .or_else(|| {
                     // Not `looked`: quotes in a heredoc body do not hide a
@@ -955,6 +1088,9 @@ fn reviewable_structure(
                 })
                 .is_some_and(|bounded| {
                     let text = bounded.text;
+                    // A `<` or `>` in a double-quoted word is text, such as
+                    // the address of a commit trailer (`quoted_angles`).
+                    let text = quoted_angles::with_quoted_angles_inert(&text).unwrap_or(text);
                     !text.contains("$(")
                         && !text.contains('`')
                         && !text.contains("<<")
@@ -989,34 +1125,30 @@ fn sourcing_names_its_files(
     crate::pretool::sourcing_bounded_sources(command, context).is_some()
 }
 
-/// A command with its heredocs removed that moves no data, or only to
-/// literal paths.
-fn plain_after_heredocs(shell: &str) -> bool {
-    !moves_data(&unquoted_literal(shell)) || literal_redirects_only(shell)
-}
-
-/// Every redirect names a literal path or is a quoted heredoc fed to `cat`,
-/// or to `python3 -` as a builtin-only program, and
-/// the rest substitutes nothing and, when a redirect names a file other than
-/// `/dev/null`, makes no link that redirect could follow. A plain home target
-/// such as `~/pr.json` names the literal path the shell expands it to (see
-/// `home`).
-fn literal_redirects_only(text: &str) -> bool {
-    let homed = home::with_plain_home_targets(text);
-    let text = homed.as_deref().unwrap_or(text);
-    workspace_redirects::project_naming_files(text).is_some_and(|(projected, names_files)| {
-        // `2>&1>log` keeps the descriptor copy in the projected text. That
-        // copy is not a file write, so it does not by itself move data.
-        let projected = projected.replace("2>&1", " ").replace("2>/dev/null", " ");
-        // The projection removed every redirect the shell would act on, or it
-        // reported nothing to project. An angle bracket still standing in it is
-        // quoted or escaped text the shell passes through as an argument: the
-        // `<address>` of a commit trailer, an HTML tag, a comparison. Reading
-        // those as data movement blocked an ordinary heredoc file write
-        // outright, with no approval left to give it.
-        let literal = unquoted_literal(&projected).replace(['<', '>'], " ");
-        !(moves_data(&literal) || (names_files && creates_links(&literal)))
-    })
+/// A script of several commands, each of which reviews on its own: a plain
+/// command that moves no data, or only to literal paths, or an OpenSSH login
+/// fed by a heredoc whose body cannot expand anything locally (see
+/// `heredoc::input_heredoc`). The heredoc reader reads only the first line,
+/// so a cleanup line before `ssh web-1 'bash -s' <<'R' … R` had no floor to
+/// reach and blocked outright with no approval left to give, while the
+/// remote login alone reviewed.
+///
+/// Only `ssh` is read this way. Its body runs on the remote host, under the
+/// rules that own the login. A heredoc fed to a local program, such as
+/// `sh <<'E'` or `sudo bash <<'E'`, keeps the outright refusal: the checks
+/// that refuse those alone read the start of the text, which a line before
+/// them would move.
+fn heredoc_after_plain_commands(text: &str) -> bool {
+    let pieces = pieces::top_level_pieces(text);
+    pieces.len() >= 2
+        && pieces.iter().any(|piece| piece.contains("<<"))
+        && pieces.iter().all(|piece| {
+            if piece.contains("<<") {
+                piece.starts_with("ssh ") && heredoc::input_heredoc(piece)
+            } else {
+                plain_after_heredocs(piece)
+            }
+        })
 }
 
 /// A backgrounded pipeline stays out of the review floor. The pipe check
@@ -1101,6 +1233,7 @@ fn moves_data(literal: &str) -> bool {
                 .filter(|piece| {
                     !declares_substituted_output(piece)
                         && !export_settings::exports_literal_settings(piece)
+                        && !shown_settings::shows_its_settings(piece)
                 })
                 .collect(),
         )
@@ -1159,6 +1292,9 @@ fn declares_substituted_output(piece: &str) -> bool {
 /// chain only reaches review: the user still sees and approves it.
 fn keeps_substituted_output(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, value)| {
+        if substitution::holds_a_stored_login(name, value) {
+            return true;
+        }
         value.trim_matches('"') == substitution::OUTPUT
             && crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(
                 name,
@@ -1215,6 +1351,34 @@ fn interpreter_free(text: &str) -> bool {
         .chain(substitution::LAUNCHERS)
         .chain(&["trap", ".", "alias"])
         .any(|name| commanded.contains(*name))
+}
+
+/// Whether every program the substitutions run only lists or trims local
+/// text. A substitution that reaches the network or reads an arbitrary file
+/// keeps the refusal beside an interpreter loop, so the inline-program reading
+/// below is for plain listings such as `find … | sort -V | tail -1`.
+fn local_listing_only(bounded: &substitution::BoundedSubstitutions) -> bool {
+    const LISTING: &[&str] = &[
+        "find", "ls", "sort", "uniq", "head", "tail", "basename", "dirname", "wc", "tr", "cut",
+        "pwd", "date", "readlink", "realpath", "printf", "echo",
+    ];
+    // The commands the output reaches also sit in `programs`; they run
+    // whatever the text names and are read by the floor like any other.
+    let mut run = bounded.programs.difference(&bounded.receivers).peekable();
+    run.peek().is_some() && run.all(|program| LISTING.contains(&program.as_str()))
+}
+
+/// A loop or conditional whose every interpreter launch runs a program
+/// spelled in this text, such as `node -e '...' "$p"`, read the way the floor
+/// reads the same loop over a plain list (see
+/// `compound::listed_inline_sources`). The program's own words name the
+/// owners, so a substitution feeding the loop's values is no more opaque
+/// than a variable doing so, which already reaches review. A launch that
+/// runs a script file, or any text that changes directory or sources a
+/// file, keeps the refusal.
+fn inline_programs_only(text: &str, context: crate::pretool::PathContext<'_>) -> bool {
+    let bare = without_redirections(&shell_text(text));
+    compound::listed_inline_sources(&bare, None, false, context).is_some()
 }
 
 /// Every word the shell could read as a program name or keyword token, with
@@ -1643,6 +1807,8 @@ fn glues_a_word(character: char) -> bool {
 
 fn synthesizes_program(literal: &str, sourced: bool) -> bool {
     let plain = expansion::as_plain_parameters(literal);
+    let read = substitution_operands::as_operands(&plain);
+    let plain = read.unwrap_or(plain);
     let masked = mask_double_quoted_separators(&without_case_labels(&plain));
     let mut words = command_words(&masked).filter(|word| !is_assignment(word));
     words.any(|word| {
@@ -1891,12 +2057,27 @@ mod sourced_tests;
 #[path = "native_command_unmodeled_bounded_tests.rs"]
 mod bounded_tests;
 
+#[cfg(test)]
+#[path = "native_command_unmodeled_env_here_string_tests.rs"]
+mod env_here_string_tests;
+
 #[path = "native_command_unmodeled_export_settings.rs"]
 mod export_settings;
+
+#[path = "native_command_unmodeled_shown_settings.rs"]
+mod shown_settings;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_fed_program_tests.rs"]
+mod fed_program_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_heredoc_lead_tests.rs"]
 mod heredoc_lead_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_heredoc_quoted_tests.rs"]
+mod heredoc_quoted_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_locate_read_tests.rs"]
@@ -1941,6 +2122,10 @@ mod expansion_tests;
 mod expansion_copy_tests;
 
 #[cfg(test)]
+#[path = "native_command_unmodeled_ordinary_shapes_tests.rs"]
+mod ordinary_shapes_tests;
+
+#[cfg(test)]
 #[path = "native_command_unmodeled_clock_tests.rs"]
 mod clock_tests;
 
@@ -1955,6 +2140,9 @@ mod quoted_angle_tests;
 #[path = "native_command_unmodeled_substitution_tests.rs"]
 mod substitution_tests;
 
+#[cfg(test)]
+#[path = "native_command_unmodeled_parameter_input_tests.rs"]
+mod parameter_input_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_substitution_loop_tests.rs"]
 mod substitution_loop_tests;
@@ -1982,9 +2170,21 @@ mod heredoc_substitution_tests;
 #[path = "native_command_unmodeled_home_program_tests.rs"]
 mod home_program_tests;
 
-/// `command` with each escape-free ANSI-C word written single-quoted.
-fn with_plain_ansi_c_words(command: &CanonicalCommandV1) -> CanonicalCommandV1 {
+#[cfg(test)]
+#[path = "native_command_unmodeled_derived_binding_tests.rs"]
+mod derived_binding_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_quoted_dollar_tests.rs"]
+mod quoted_dollar_tests;
+
+/// `command` with each escape-free ANSI-C word written single-quoted, and
+/// each `${NAME:-$(...)}` written as the substitution it holds (see
+/// `substitution::with_default_substitutions_plain`).
+fn with_plain_ansi_c_words(command: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
     let mut plain = command.clone();
-    plain.normalized_text = crate::shell_plain_ansi_c::with_plain_ansi_c(&command.normalized_text);
-    plain
+    plain.normalized_text = substitution::with_default_substitutions_plain(
+        &crate::shell_plain_ansi_c::with_plain_ansi_c(&command.normalized_text),
+    )?;
+    Some(plain)
 }

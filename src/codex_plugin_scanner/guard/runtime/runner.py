@@ -54,7 +54,6 @@ from ..policy_bundle_decisions import build_policy_bundle_decisions as _material
 from ..policy_bundle_delivery import (
     effective_policy_bundle_acknowledgement,
     is_failed_policy_bundle_acknowledgement,
-    reportable_policy_bundle_acknowledgement,
 )
 from ..policy_bundle_parser import (
     policy_bundle_acceptance_checkpoint,
@@ -125,7 +124,12 @@ from .managed_controls_sync import (
 from .managed_controls_sync import (
     managed_controls_runtime_sync_posture as _managed_controls_runtime_sync_posture,
 )
-from .policy_bundle_failure_ack import cached_bundle_failure_acknowledgement, failed_acknowledgement
+from .policy_receipt_identity import (
+    clear_policy_bundle_authority_reporting_failure as _clear_policy_bundle_authority_reporting_failure,
+)
+from .policy_receipt_identity import (
+    validated_policy_bundle_acknowledgement as _validated_policy_bundle_acknowledgement,
+)
 from .runner_package_coverage import cloud_package_manager_coverage as _cloud_package_manager_coverage
 from .sync_retry_delay import parse_retry_after_value
 from .workspace_assessment_sync import (
@@ -190,6 +194,7 @@ def _guard_sync_auth_lock(store: GuardStore):
 
 
 _LOGGER = logging.getLogger(__name__)
+_RETRYABLE_ACTIVATION_ERRORS = ("policy_bundle_activation_contended", NATIVE_UNAVAILABLE_REJECTION)
 _GUARD_SYNC_USER_AGENT = f"hol-guard/{__version__}"
 _SYNC_HTTP_TIMEOUT_SECONDS = 20
 _SYNC_HTTP_RETRY_TIMEOUT_SECONDS = 120
@@ -496,6 +501,7 @@ def sync_receipts(
     effective_policy_bundle: dict[str, object] | None = None
     retain_existing_policy_authority = False
     activation_last_error: dict[str, object] = {}
+    previous_activation_error: dict[str, object] = {}
     # The bundle Cloud is told failed when authority is cleared below.
     failed_policy_bundle: object = None
     failed_policy_bundle_reason: str | None = None
@@ -620,7 +626,8 @@ def sync_receipts(
         if not activation_last_error:
             stored_last_error = trust_rows.policy_bundle_last_error
             if isinstance(stored_last_error, dict):
-                activation_last_error = stored_last_error
+                # A stored diagnostic is not the outcome of this refresh.
+                previous_activation_error = stored_last_error
     cloud_exception_items: list[dict[str, object]] = []
     remote_policies_stored = 0
     remote_policy_sync_blocked = False
@@ -690,7 +697,8 @@ def sync_receipts(
                     store.record_policy_bundle_rejection(activation_last_error, now=now)
                     effective_policy_bundle = None
                     retain_existing_policy_authority = True
-    if effective_policy_bundle is None and activation_last_error.get("reason") == NATIVE_UNAVAILABLE_REJECTION:
+    diagnostic = activation_last_error or previous_activation_error
+    if effective_policy_bundle is None and diagnostic.get("reason") == NATIVE_UNAVAILABLE_REJECTION:
         # The resident could not decide. Do not activate anything new, but a
         # transient outage must not also erase the previously verified policy.
         retain_existing_policy_authority = True
@@ -699,12 +707,13 @@ def sync_receipts(
             _clear_policy_bundle_authority_reporting_failure(
                 store,
                 now,
-                policy_bundle_last_error=activation_last_error,
+                policy_bundle_last_error=diagnostic,
                 managed_controls_publish=managed_controls_publish,
+                runtime_device_id=delivery_device_id,
                 device_id=device_id,
                 device_name=device_name,
                 policy_bundle=failed_policy_bundle,
-                reason=failed_policy_bundle_reason or _optional_string(activation_last_error.get("reason")),
+                reason=failed_policy_bundle_reason or _optional_string(diagnostic.get("reason")),
             )
             _reset_cloud_receipt_redaction_authority(store, synced_at=now)
     else:
@@ -720,7 +729,11 @@ def sync_receipts(
                 )
             )
             policy_bundle_ack = effective_policy_bundle_acknowledgement(
-                device_id=device_id,
+                device_id=(
+                    delivery_device_id
+                    if effective_policy_bundle.get("contractVersion") == POLICY_BUNDLE_V2_CONTRACT
+                    else device_id
+                ),
                 device_name=device_name,
                 effective_policy_bundle=effective_policy_bundle,
                 validated_policy_bundle=validated_policy_bundle,
@@ -742,6 +755,7 @@ def sync_receipts(
                     now,
                     policy_bundle_last_error=activation_last_error,
                     managed_controls_publish=managed_controls_publish,
+                    runtime_device_id=delivery_device_id,
                     device_id=device_id,
                     device_name=device_name,
                     policy_bundle=failed_policy_bundle or rejected_policy_bundle,
@@ -767,6 +781,10 @@ def sync_receipts(
                     negotiated_capabilities=effective_managed_capabilities,
                     now=now,
                 )
+                # A verified cached activation recovers a transient error.
+                # Keep permanent diagnostics and any fresh candidate rejection.
+                if previous_activation_error.get("reason") in _RETRYABLE_ACTIVATION_ERRORS:
+                    previous_activation_error = {}
                 activated, activation_rejection_reason = activate_with_reason(
                     store.apply_policy_bundle_authority,
                     list(remote_decisions),
@@ -780,7 +798,7 @@ def sync_receipts(
                     policy_bundle_ack=policy_bundle_ack,
                     policy_bundle_checkpoint=_policy_bundle_acceptance_checkpoint(effective_policy_bundle),
                     update_last_good=update_last_good,
-                    policy_bundle_last_error=activation_last_error,
+                    policy_bundle_last_error=activation_last_error or previous_activation_error,
                     managed_controls_policy=effective_managed_controls,
                     managed_controls_negotiated_capabilities=effective_managed_capabilities,
                     managed_controls_delivery=validated_policy_bundle_delivery,
@@ -876,6 +894,8 @@ def sync_receipts(
         _LOGGER.warning("Guard sync skipped %d receipt(s) too large to upload.", upload_answer.receipts_skipped)
     if remote_policy_sync_blocked:
         summary["remote_policy_sync_blocked"] = True
+    if activation_last_error.get("reason") in _RETRYABLE_ACTIVATION_ERRORS:
+        summary["remote_policy_sync_retryable"] = True
     if review_verification_keys_rejection is not None:
         summary["review_verification_keys_rejected"] = review_verification_keys_rejection
     summary["guard_events_v1"] = sync_guard_events(store, auth_context=resolved_auth_context)
@@ -1730,6 +1750,7 @@ def _persist_recovered_oauth_binding(store: GuardStore, credentials: dict[str, o
         refresh_token=refresh_token,
         access_token=_optional_string(credentials.get("access_token")),
         access_token_expires_at=_optional_string(credentials.get("access_token_expires_at")),
+        cloud_user_profile=_extract_dict_field(credentials, "cloud_user_profile"),
     )
     return True
 
@@ -2274,62 +2295,6 @@ def _stored_policy_bundle_acknowledgement(store: GuardStore) -> object:
     return None if is_failed_policy_bundle_acknowledgement(stored) else stored
 
 
-def _clear_policy_bundle_authority_reporting_failure(
-    store: GuardStore,
-    now: str,
-    *,
-    policy_bundle_last_error: dict[str, object],
-    managed_controls_publish: Callable[[ExtensionControlAuthorityView, Callable[[], None]], object] | None,
-    device_id: str,
-    device_name: str,
-    policy_bundle: object,
-    reason: str | None,
-) -> None:
-    """Clear remote authority and leave a ``failed`` acknowledgement for Cloud."""
-
-    store.clear_policy_bundle_authority(
-        now,
-        policy_bundle_last_error=policy_bundle_last_error,
-        managed_controls_publish=managed_controls_publish,
-        policy_bundle_ack=lambda stored: failed_acknowledgement(
-            stored,
-            policy_bundle=policy_bundle,
-            reason=reason,
-            device_id=device_id,
-            device_name=device_name,
-            synced_at=now,
-        ),
-    )
-
-
-def _validated_policy_bundle_acknowledgement(
-    store: GuardStore,
-    *,
-    device_id: str,
-    device_name: str,
-) -> dict[str, object] | None:
-    acknowledgement = store.get_sync_payload("policy_bundle_ack")
-    if not isinstance(acknowledgement, dict):
-        return None
-    # A cached bundle that no longer validates is reported as failed, never as
-    # the applied state Guard stopped enforcing.
-    failure = cached_bundle_failure_acknowledgement(
-        store,
-        acknowledgement=acknowledgement,
-        device_id=device_id,
-        device_name=device_name,
-        validate=lambda guard_store, policy_bundle: cached_policy_bundle_validation(guard_store, policy_bundle),
-    )
-    if failure is not None:
-        return failure or None
-    return reportable_policy_bundle_acknowledgement(
-        acknowledgement,
-        device_id=device_id,
-        device_name=device_name,
-        validated_bundle=lambda: validated_synced_policy_bundle(store),
-    )
-
-
 def _sync_context_acknowledgement(sync_context: dict[str, object]) -> dict[str, object] | None:
     for key in ("policyBundleAcknowledgementV2", "policyBundleAcknowledgement"):
         value = sync_context.get(key)
@@ -2486,6 +2451,9 @@ def _receipt_sync_context(
     sync_health = "healthy" if runtime_synced_at is not None else "degraded"
     policy_bundle_ack = _validated_policy_bundle_acknowledgement(
         store,
+        validate=lambda guard_store, policy_bundle: cached_policy_bundle_validation(guard_store, policy_bundle),
+        validated_bundle=lambda: validated_synced_policy_bundle(store),
+        runtime_device_id=runtime_summary_device_id(runtime_summary, resolved_device_id),
         device_id=resolved_device_id,
         device_name=resolved_device_name,
     )

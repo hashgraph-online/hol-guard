@@ -269,9 +269,16 @@ fn a_provider_outage_decides_as_guard_would_alone_unless_a_fresh_check_is_requir
 }
 
 #[test]
+fn a_stale_danger_answer_holds_the_call_for_a_fresh_check() {
+    let held = run(&connected(V::Danger), SITE, EXPIRES, GuardAction::Allow);
+    assert_eq!(held.action, GuardAction::Review);
+    assert_eq!(held.source, PROVIDER_FRESH_CHECK_SOURCE);
+}
+
+#[test]
 fn stale_answers_other_sites_private_origins_and_old_manifests_change_nothing() {
     unchanged(
-        &run(&connected(V::Danger), SITE, EXPIRES, GuardAction::Allow),
+        &run(&connected(V::Caution), SITE, EXPIRES, GuardAction::Allow),
         GuardAction::Allow,
     );
     unchanged(

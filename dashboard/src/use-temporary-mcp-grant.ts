@@ -15,10 +15,11 @@ import type {
 } from "./guard-types";
 import {
   buildTemporaryMcpResolutionFields,
-  defaultTemporaryMcpDuration,
   defaultTemporaryMcpTarget,
+  durableSiteGrantFields,
   temporaryMcpAllowButtonLabel,
   temporaryMcpApprovalOptions,
+  temporaryMcpDurationForPick,
   validTemporaryMcpSelection,
 } from "./temporary-mcp-approval";
 
@@ -37,26 +38,38 @@ export function useTemporaryMcpGrant(
   const [target, setTarget] = useState<GuardTemporaryMcpGrantTarget>(() =>
     options ? defaultTemporaryMcpTarget(options) : "exact",
   );
-  const [duration, setDuration] = useState<GuardTemporaryMcpGrantDuration>(() =>
-    options ? defaultTemporaryMcpDuration(options) : "once",
-  );
+  const [duration, setDuration] = useState<GuardTemporaryMcpGrantDuration>("once");
 
   useEffect(() => {
     setTarget(options ? defaultTemporaryMcpTarget(options) : "exact");
-    setDuration(options ? defaultTemporaryMcpDuration(options) : "once");
+    setDuration("once");
   }, [subjectKey]);
+
+  // The card starts on Allow once, also when no target it offers takes "once". Only a target the
+  // reviewer picks brings a longer duration with it, so the Allow button never widens on its own.
+  const pickTarget = (picked: GuardTemporaryMcpGrantTarget) => {
+    setTarget(picked);
+    setDuration(temporaryMcpDurationForPick(options, picked, duration));
+  };
 
   // A refreshed card may stop offering the current pick; fall back to its defaults.
   const selection = validTemporaryMcpSelection(options, target, duration);
+  // A duration is picked for the target on screen, which may have replaced the one picked before.
+  const pickDuration = (picked: GuardTemporaryMcpGrantDuration) => {
+    setTarget(selection.target);
+    setDuration(picked);
+  };
   const fields = buildTemporaryMcpResolutionFields(options, selection.target, selection.duration, suppressed);
   const granting = Object.keys(fields).length > 0;
   return {
     options,
     target: selection.target,
     duration: selection.duration,
-    setTarget,
-    setDuration,
+    setTarget: pickTarget,
+    setDuration: pickDuration,
     fields,
+    /** What the Always choice files: the durable site grant, or null for the exact call only. */
+    alwaysFields: durableSiteGrantFields(options),
     allowLabel: granting ? temporaryMcpAllowButtonLabel(selection.duration) : null,
   };
 }

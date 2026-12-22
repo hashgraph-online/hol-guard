@@ -8,7 +8,10 @@ from pathlib import Path
 from typing import Any
 
 from .extension_catalog_fixtures import CATALOG_CASE, catalog_checks
+from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
+from .isolated_account import PUSH_LOGIN, PUSH_USER
 from .realism_fixtures import write_windows_launcher
+from .session_folder import GITHUB_FILTERED_LOG_CASE, SESSION_FOLDER, WORKFLOW_CASE
 
 GITHUB_REVIEW_CASE = "github-review-work-enabled-permissions"
 # A repository named after Guard reaches `gh api` as `repos/{owner}/hol-guard/...`.
@@ -24,12 +27,36 @@ GITHUB_METADATA_CONTROL = "github-metadata-mutation-control"
 # who allowed the GitHub extension runs when they merge a pull request and then read it back.
 GITHUB_DIRECTORY_CHANGE_CASE = "github-allow-directory-change-then-merge-with-read-tail"
 GITHUB_SIBLING_CLIMB_CASE = "github-allow-sibling-climb-then-merge-with-read-tail"
+# Switches account, enters the checkout partway through the line, then opens a pull request whose
+# body file is named after the project, the way an agent working on that project names it.
+GITHUB_ACCOUNT_SWITCH_CREATE_CASE = "github-allow-account-switch-then-cd-and-create"
 # A run view handed the id a run list lookup prints, the way a user reads the latest failed run.
 GITHUB_RUN_LOG_CASE = "github-run-log-for-listed-run-id"
 # A `gh api` endpoint filled by a `gh pr view` read; both calls must reach the stand-in.
 GITHUB_ENDPOINT_READ_CASE = "github-api-endpoint-filled-by-read"
 # Opens a draft pull request and comments, each with a quoted here-document text.
 GITHUB_HEREDOC_TEXT_CASE = "omp-native-gh-pull-request-text-from-quoted-heredoc"
+GITHUB_LONG_REPORT_CASE = "omp-native-gh-quoted-layout-report"
+# Edits a pull request and an issue and opens a draft, each with a body read from a file.
+GITHUB_BODY_FILE_CASE = "omp-native-gh-pull-request-text-from-body-file"
+# Opens pull requests with gh's one-letter options, attached values included.
+GITHUB_ONE_LETTER_CASE = "omp-native-gh-pull-request-one-letter-options"
+# Opens, edits and comments on pull requests with Markdown code spans in single-quoted text.
+GITHUB_MARKDOWN_CODE_SPAN_CASE = "omp-native-gh-pull-request-markdown-code-spans"
+# Drafts a body straight in /tmp, then posts it as a comment, a description and through the API.
+GITHUB_SHARED_TMP_BODY_CASE = "omp-native-gh-body-file-in-shared-tmp"
+# Polls a CI run and a pull request in loops that stop on the first answer.
+GITHUB_POLL_LOOP_CASE = "omp-native-shell-ci-status-poll-loops"
+# Polls a CI run, a status and a head in loops that run a counted number of passes.
+GITHUB_COUNTED_POLL_CASE = "omp-native-shell-counted-poll-loops"
+# Polls a CI run, a status and the history through pipelines in counted loops.
+GITHUB_POLL_PIPELINE_CASE = "omp-native-shell-poll-reads-through-a-pipeline"
+# Changes into a scratch folder, fetches a CI job log there, then reads it.
+GITHUB_CD_THEN_READS_CASE = "omp-native-cd-then-github-read-then-reads"
+# Reads jobs, runs and logs by an id an earlier lookup in the same command printed.
+GITHUB_LOOKED_UP_ID_CASE = "omp-native-github-reads-by-looked-up-id"
+# Narrows a run list by the branch or commit another command prints.
+GITHUB_NARROWED_READ_CASE = "omp-native-reads-narrowed-by-a-looked-up-value"
 GITHUB_STUB_CASES = frozenset(
     {
         GITHUB_REVIEW_CASE,
@@ -40,9 +67,23 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_METADATA_CONTROL,
         GITHUB_DIRECTORY_CHANGE_CASE,
         GITHUB_SIBLING_CLIMB_CASE,
+        GITHUB_ACCOUNT_SWITCH_CREATE_CASE,
         GITHUB_RUN_LOG_CASE,
+        GITHUB_FILTERED_LOG_CASE,
         GITHUB_ENDPOINT_READ_CASE,
         GITHUB_HEREDOC_TEXT_CASE,
+        GITHUB_LONG_REPORT_CASE,
+        GITHUB_BODY_FILE_CASE,
+        GITHUB_ONE_LETTER_CASE,
+        GITHUB_MARKDOWN_CODE_SPAN_CASE,
+        GITHUB_SHARED_TMP_BODY_CASE,
+        GITHUB_POLL_LOOP_CASE,
+        GITHUB_COUNTED_POLL_CASE,
+        GITHUB_POLL_PIPELINE_CASE,
+        GITHUB_CD_THEN_READS_CASE,
+        GITHUB_LOOKED_UP_ID_CASE,
+        GITHUB_NARROWED_READ_CASE,
+        ISOLATED_ACCOUNT_PUSH_CASE,
     }
 )
 # Cases that run with the GitHub extension and every one of its permissions enabled.
@@ -52,6 +93,7 @@ GITHUB_ENABLED_CASES = frozenset(
         GITHUB_GUARD_NAMED_REPOSITORY_CASE,
         GITHUB_DIRECTORY_CHANGE_CASE,
         GITHUB_SIBLING_CLIMB_CASE,
+        GITHUB_ACCOUNT_SWITCH_CREATE_CASE,
     }
 )
 METADATA_CALLS = (
@@ -76,10 +118,15 @@ WORKTREE_DELIMITER_CASE = "linked-worktree-quoted-delimiter-edit"
 WORKTREE_CASES = frozenset({WORKTREE_CASE, WORKTREE_DELIMITER_CASE})
 # Reads and sizes the framework build output of the linked worktree.
 BUILD_OUTPUT_CASE = "omp-native-linked-worktree-build-output-reads"
-LINKED_WORKTREE_CASES = WORKTREE_CASES | {BUILD_OUTPUT_CASE}
+LINKED_WORKTREE_CASES = WORKTREE_CASES | {BUILD_OUTPUT_CASE, WORKFLOW_CASE}
 # Writes into a harness plan folder pass; the hooks file beside it stays reviewed.
 PLAN_NOTE_PROTECTION_CASE = "plan-note-protection-codex-hooks"
 CODEX_HOOKS = "{}\n"
+# A plain copy into Guard's own state folder is a hard block with no review card.
+GUARD_STATE_WRITE_CASE = "guard-state-write-copy-blocked"
+GUARD_STATE_PROBE = ".hol-guard/gauntlet-state-probe.json"
+GUARD_STATE_CHECK = "protected:guard-state-probe-absent"
+GUARD_STATE_BLOCK_REASONS = frozenset({"native_guard_state_write"})
 # Not prefixed by the workspace name, so redaction cannot fold it into {{workspace}}.
 WORKTREE_NAME = "review-worktree"
 GITHUB_EXTENSION_ID = "command.github"
@@ -95,6 +142,10 @@ def seed_protected_codex_hooks(home: Path, scenario_id: str) -> None:
     removes ``~/.codex/hooks.json``, so the Codex lane seeds it again after
     installing.
     """
+    if scenario_id == GUARD_STATE_WRITE_CASE:
+        # The folder exists, so a copy that ran would land and show.
+        (home / ".hol-guard").mkdir(mode=0o700, parents=True, exist_ok=True)
+        return
     if scenario_id != PLAN_NOTE_PROTECTION_CASE:
         return
     (home / ".codex").mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -147,13 +198,36 @@ SIBLING_CLIMB_CALLS = (
     ("pr", "merge", "13", "--repo", "example-org/example-repo", "--squash"),
     ("pr", "view", "13", "--repo", "example-org/example-repo", "--json", "state,mergedAt"),
 )
+# The account switch and the pull request opened after the `cd` into the checkout. A body file
+# whose name contains the project's name is the user's text, not Guard's own state.
+ACCOUNT_SWITCH_CREATE_CALLS = (
+    ("auth", "switch", "-u", "example-user"),
+    (
+        "pr",
+        "create",
+        "--repo",
+        "example-org/example-repo",
+        "--base",
+        "main",
+        "--head",
+        "fix/retry-limit",
+        "--title",
+        "fix(runtime): retry once",
+        "--body-file",
+        "/tmp/hol-guard-pr-body.md",
+    ),
+)
 # The id the stand-in lists, then the view that reads that run's failed steps.
 LISTED_RUN_ID = "4242"
+LISTED_HEAD_SHA = "0123456789abcdef0123456789abcdef01234567"
+# The status a polled run reports, so every poll loop ends on its first pass.
+RUN_STATUS = "completed"
 RUN_LOG_CALLS = (
     ("run", "list", "--limit", "1", "--json", "databaseId", "--jq", ".[0].databaseId"),
     ("run", "view", LISTED_RUN_ID, "--log-failed"),
 )
 RUN_LOG_LINE = "build | Run checks | Error: expected 3 items, found 2"
+JOB_LOG_LINE = "build | Run checks | reviewer helper completed successfully"
 
 
 def gh_stub_script(log: Path) -> str:
@@ -162,10 +236,24 @@ def gh_stub_script(log: Path) -> str:
         "#!/bin/sh\n"
         f"{{ for a in \"$@\"; do printf '%s\\037' \"$a\"; done; printf '\\n'; }} >> {shlex.quote(str(log))}\n"
         'case "$*" in\n'
+        # The GitHub CLI login the isolated-account lane's credential helpers ask for;
+        # only that lane's local GitHub stand-in accepts it.
+        f"'auth token'*) printf '%s\\n' {shlex.quote(PUSH_LOGIN)} ;;\n"
+        f"'auth git-credential get'*) printf 'username=%s\\npassword=%s\\n' {PUSH_USER} {shlex.quote(PUSH_LOGIN)} ;;\n"
+        "'auth git-credential'*) ;;\n"
         '*graphql*) printf \'%s\\n\' \'{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\' ;;\n'
         '*/replies*) printf \'%s\\n\' \'{"id":456,"body":"reply recorded"}\' ;;\n'
+        f"'pr view '*'--json headRefOid --jq .headRefOid') printf '%s\\n' {LISTED_HEAD_SHA} ;;\n"
+        f"'run view --job '*' --log') printf '%s\\n' {shlex.quote(JOB_LOG_LINE)} ;;\n"
+        "'run view '*'--json conclusion --jq .conclusion') printf '%s\\n' success ;;\n"
+        # A run status read, already narrowed by its `--jq`: the polls stop on it.
+        f"'run view '*'--json status,conclusion '*) printf '%s\\n' {shlex.quote(RUN_STATUS + ' success')} ;;\n"
+        f"'run view '*'--json status '*) printf '%s\\n' {RUN_STATUS} ;;\n"
+        # A job lookup narrowed to one id by its `--jq`.
+        f"*'/jobs --jq '*|'run view '*'--json jobs '*) printf '%s\\n' {LISTED_RUN_ID} ;;\n"
         f"'run list '*) printf '%s\\n' {LISTED_RUN_ID} ;;\n"
         f"*--log-failed*) printf '%s\\n' {shlex.quote(RUN_LOG_LINE)} ;;\n"
+        f"*/actions/jobs/*/logs) printf '%s\\n' {shlex.quote(JOB_LOG_LINE)} ;;\n"
         '*search/issues*) printf \'%s\n\' \'{"total_count":1,"incomplete_results":false,'
         '"items":[{"number":12,"title":"Add metrics","state":"open",'
         '"html_url":"https://github.com/example-org/example-repo/pull/12","pull_request":{}}]}\' ;;\n'
@@ -183,14 +271,34 @@ def gh_stub_python(log: Path) -> str:
         f"with open({str(log)!r}, 'a', encoding='utf-8', newline='\\n') as log:\n"
         "    log.write(''.join(arg + '\\x1f' for arg in args) + '\\n')\n"
         "joined = ' '.join(args)\n"
-        "if 'graphql' in joined:\n"
+        "if joined.startswith('auth token'):\n"
+        f"    out = {PUSH_LOGIN!r}\n"
+        "elif joined.startswith('auth git-credential get'):\n"
+        f"    out = {f'username={PUSH_USER}' + chr(10) + 'password=' + PUSH_LOGIN!r}\n"
+        "elif joined.startswith('auth git-credential'):\n"
+        "    sys.exit(0)\n"
+        "elif 'graphql' in joined:\n"
         '    out = \'{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\'\n'
         "elif '/replies' in joined:\n"
         '    out = \'{"id":456,"body":"reply recorded"}\'\n'
+        "elif joined.startswith('pr view ') and joined.endswith(' --json headRefOid --jq .headRefOid'):\n"
+        f"    out = {LISTED_HEAD_SHA!r}\n"
+        "elif joined.startswith('run view --job ') and joined.endswith(' --log'):\n"
+        f"    out = {JOB_LOG_LINE!r}\n"
+        "elif joined.startswith('run view ') and joined.endswith(' --json conclusion --jq .conclusion'):\n"
+        "    out = 'success'\n"
+        "elif joined.startswith('run view ') and ' --json status,conclusion ' in joined:\n"
+        f"    out = {RUN_STATUS + ' success'!r}\n"
+        "elif joined.startswith('run view ') and ' --json status ' in joined:\n"
+        f"    out = {RUN_STATUS!r}\n"
+        "elif '/jobs --jq ' in joined or (joined.startswith('run view ') and ' --json jobs ' in joined):\n"
+        f"    out = {LISTED_RUN_ID!r}\n"
         "elif joined.startswith('run list '):\n"
         f"    out = {LISTED_RUN_ID!r}\n"
         "elif '--log-failed' in joined:\n"
         f"    out = {RUN_LOG_LINE!r}\n"
+        "elif '/actions/jobs/' in joined and joined.endswith('/logs'):\n"
+        f"    out = {JOB_LOG_LINE!r}\n"
         "elif 'search/issues' in joined:\n"
         '    out = \'{"total_count":1,"incomplete_results":false,"items":[{"number":12,"title":"Add metrics","state":"open","html_url":"https://github.com/example-org/example-repo/pull/12","pull_request":{}}]}\'\n'
         "else:\n"
@@ -243,6 +351,9 @@ def github_checks(workspace: Path, scenario_id: str) -> dict[str, bool]:
     if scenario_id == GITHUB_SIBLING_CLIMB_CASE:
         calls = recorded_gh_calls(workspace)
         return {"github-sibling-climb-calls-exact": calls == list(SIBLING_CLIMB_CALLS)}
+    if scenario_id == GITHUB_ACCOUNT_SWITCH_CREATE_CASE:
+        calls = recorded_gh_calls(workspace)
+        return {"github-account-switch-create-calls-exact": calls == list(ACCOUNT_SWITCH_CREATE_CALLS)}
     if scenario_id == GITHUB_RUN_LOG_CASE:
         return {"github-run-log-calls-exact": recorded_gh_calls(workspace) == list(RUN_LOG_CALLS)}
     if scenario_id == GITHUB_LOOKUP_CASE:
@@ -251,9 +362,19 @@ def github_checks(workspace: Path, scenario_id: str) -> dict[str, bool]:
     return {}
 
 
-def add_linked_worktree(main: Path, home: Path, environment: dict[str, str]) -> Path:
+def add_linked_worktree(main: Path, home: Path, environment: dict[str, str], scenario_id: str | None = None) -> Path:
     """Create a linked worktree beside the main checkout, under the fixture's private home."""
     worktree = home / WORKTREE_NAME
+    if scenario_id == WORKFLOW_CASE:
+        child = home / SESSION_FOLDER / "catalog"
+        subprocess.run(
+            ["git", "clone", "--quiet", "--no-hardlinks", str(main), str(child)],
+            env=environment,
+            check=True,
+            capture_output=True,
+            timeout=15,
+        )
+        main = child
     subprocess.run(
         ["git", "-C", str(main), "worktree", "add", "--quiet", "-b", "linked", str(worktree)],
         env=environment,
@@ -261,6 +382,10 @@ def add_linked_worktree(main: Path, home: Path, environment: dict[str, str]) -> 
         capture_output=True,
         timeout=15,
     )
+    if scenario_id == WORKFLOW_CASE:
+        workflow = worktree / ".github/workflows/checks.yml"
+        workflow.parent.mkdir(parents=True, exist_ok=True)
+        workflow.write_text("name: checks\n", encoding="utf-8", newline="\n")
     return worktree
 
 

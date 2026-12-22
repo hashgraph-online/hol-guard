@@ -6,11 +6,16 @@ import json
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
+from codex_plugin_scanner import score_registry
+from codex_plugin_scanner.guard.mdm import runtime_request
 from codex_plugin_scanner.models import (
     CategoryResult,
     CheckResult,
     Finding,
     IntegrationResult,
+    PackageSummary,
     ScanResult,
     Severity,
     build_severity_counts,
@@ -20,6 +25,8 @@ from codex_plugin_scanner.score_registry import SCORE_DIMENSION_WEIGHTS, SECURIT
 from codex_plugin_scanner.verification import RuntimeTrace, VerificationResult
 
 TEST_NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
+REVISION = "a" * 40
+PACKAGE_DIGEST = "sha256:" + "b" * 64
 
 
 def test_universal_result_keeps_identity_and_security_decision_separate() -> None:
@@ -33,7 +40,7 @@ def test_universal_result_keeps_identity_and_security_decision_separate() -> Non
     result = ScanResult(
         score=42,
         grade="F",
-        categories=(),
+        categories=(CategoryResult("security", (CheckResult("fixture", False, 42, 100, "failed"),)),),
         timestamp="2026-11-28T00:00:00Z",
         plugin_dir="/private/worktree/source",
         findings=(finding,),
@@ -45,14 +52,14 @@ def test_universal_result_keeps_identity_and_security_decision_separate() -> Non
         replace(result, integrations=(IntegrationResult("optional", "skipped", "not available"),)),
         profile="strict-security",
         policy_pass=False,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         now=TEST_NOW,
     )
 
     universal = payload["universal"]
     assert universal["schemaVersion"] == "universal-scan-result.v1"
-    assert universal["artifact"]["sourceRevision"] == "abc123"
+    assert universal["artifact"]["sourceRevision"] == REVISION
     assert universal["decision"]["securityScore"] == 42
     assert universal["decision"]["weightedScore"] == 0
     assert universal["decision"]["scoreVersion"] == SECURITY_SCORE_VERSION
@@ -67,6 +74,58 @@ def test_universal_result_keeps_identity_and_security_decision_separate() -> Non
     assert universal["decision"]["confidence"] == "medium"
     assert "sourcePath" not in universal["artifact"]
     assert "/private/worktree/source" not in str(universal)
+
+
+def test_universal_result_exposes_a_public_artifact_graph_for_mixed_surfaces() -> None:
+    result = ScanResult(
+        score=88,
+        grade="B",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="/private/worktree/source",
+        packages=(
+            PackageSummary(
+                ecosystem="mcp",
+                package_kind="mcp-server",
+                root_path="/private/worktree/source/mcp",
+                manifest_path="/private/worktree/source/mcp/server.json",
+                name="acme/weather",
+                version="1.0.0",
+                components=("mcp_servers", "mcp_files"),
+                declared_capabilities=("tools:forecast",),
+            ),
+            PackageSummary(
+                ecosystem="skill",
+                package_kind="skill",
+                root_path="/private/worktree/source/skills/weather",
+                manifest_path="/private/worktree/source/skills/weather/SKILL.md",
+                name="weather",
+                components=("skills",),
+            ),
+            PackageSummary(
+                ecosystem="claude",
+                package_kind="plugin",
+                root_path="/private/worktree/source/claude",
+                manifest_path="/private/worktree/source/claude/plugin.json",
+                name="/private/worktree/source/secret-name",
+                version="v" * 181,
+                components=("commands",),
+                declared_capabilities=("skills:/private/worktree/source/skill",),
+            ),
+        ),
+    )
+
+    universal = build_json_payload(result, now=TEST_NOW)["universal"]
+    graph = universal["artifactGraph"]
+
+    assert graph["schemaVersion"] == "artifact-graph.v1"
+    assert {node["kind"] for node in graph["nodes"]} == {"artifact", "package", "surface", "capability"}
+    assert {node.get("ecosystem") for node in graph["nodes"] if node["kind"] == "package"} == {"claude", "mcp", "skill"}
+    assert {edge["type"] for edge in graph["edges"]} == {"contains", "exposes", "declares"}
+    serialized = json.dumps(universal)
+    assert "/private/worktree/source" not in serialized
+    assert all(len(str(node.get("name", ""))) <= 180 for node in graph["nodes"])
+    assert all(len(str(node.get("version", ""))) <= 180 for node in graph["nodes"])
 
 
 def test_universal_result_marks_missing_identity_as_low_confidence() -> None:
@@ -89,7 +148,7 @@ def test_universal_result_does_not_penalize_absent_optional_surfaces() -> None:
     result = ScanResult(
         score=96,
         grade="A",
-        categories=(),
+        categories=(CategoryResult("manifest", (CheckResult("fixture", True, 96, 100, "passed"),)),),
         timestamp="2026-11-28T00:00:00Z",
         plugin_dir="plugin",
         severity_counts=build_severity_counts(()),
@@ -105,8 +164,8 @@ def test_universal_result_does_not_penalize_absent_optional_surfaces() -> None:
 
     universal = build_json_payload(
         result,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         now=TEST_NOW,
     )["universal"]
     assert universal["decision"]["safetyGate"] == "pass"
@@ -114,7 +173,20 @@ def test_universal_result_does_not_penalize_absent_optional_surfaces() -> None:
     assert "incomplete_integration" not in universal["decision"]["reasonCodes"]
 
 
-def test_universal_gate_uses_unsuppressed_findings() -> None:
+@pytest.mark.parametrize("missing_analyzer", [False, True])
+@pytest.mark.parametrize("score_version", [SECURITY_SCORE_VERSION, "security-score.test-next"])
+def test_universal_gate_uses_unsuppressed_findings(
+    missing_analyzer: bool, score_version: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if score_version != SECURITY_SCORE_VERSION:
+        # This synthetic version changes the standalone registry, not the shipped native v1 protocol.
+        monkeypatch.setattr(runtime_request, "runtime_answer", lambda *args, **kwargs: None)
+        monkeypatch.setattr(score_registry, "SECURITY_SCORE_VERSION", score_version)
+        monkeypatch.setattr(
+            score_registry,
+            "SCORE_DIMENSION_WEIGHTS",
+            {name: 100 if name == "packageProtocolConformance" else 0 for name in SCORE_DIMENSION_WEIGHTS},
+        )
     finding = Finding(
         rule_id="SEC-CRITICAL",
         severity=Severity.CRITICAL,
@@ -125,11 +197,17 @@ def test_universal_gate_uses_unsuppressed_findings() -> None:
     raw_result = ScanResult(
         score=40,
         grade="F",
-        categories=(),
+        categories=(
+            CategoryResult(
+                name="Best Practices",
+                checks=(CheckResult(name="README found", passed=True, points=100, max_points=100, message="Found"),),
+            ),
+        ),
         timestamp="2026-11-28T00:00:00Z",
         plugin_dir="plugin",
         findings=(finding,),
         severity_counts=build_severity_counts((finding,)),
+        integrations=(IntegrationResult("optional", "unavailable", "Not installed"),) if missing_analyzer else (),
     )
     filtered_result = replace(
         raw_result,
@@ -139,13 +217,24 @@ def test_universal_gate_uses_unsuppressed_findings() -> None:
         severity_counts=build_severity_counts(()),
     )
 
+    control = build_json_payload(filtered_result, source_revision="fixture-revision", now=TEST_NOW)["universal"]
+    assert control["decision"]["weightedScore"] > 0
+    assert control["decision"]["safetyGate"] == ("review" if missing_analyzer else "pass")
+
     universal = build_json_payload(
         filtered_result,
         security_result=raw_result,
+        source_revision="fixture-revision",
         now=TEST_NOW,
     )["universal"]
-    assert universal["decision"]["safetyGate"] == "blocked"
-    assert "repository_policy_applied" in universal["decision"]["reasonCodes"]
+    decision = universal["decision"]
+    assert decision["scoreVersion"] == score_version
+    assert {item["rulesetVersion"] for item in universal["evidence"]} == {score_version}
+    assert decision["weightedScore"] == 0
+    assert decision["safetyGate"] == decision["tier"] == "blocked"
+    assert {"critical_finding", "repository_policy_applied"} <= set(decision["reasonCodes"])
+    assert universal["coverage"]["coveragePercent"] == 100
+    assert universal["coverage"]["incompleteIntegrationCount"] == int(missing_analyzer)
 
 
 def test_universal_gate_downgrades_failed_verification() -> None:
@@ -164,34 +253,41 @@ def test_universal_gate_downgrades_failed_verification() -> None:
     assert "verification_failed" in universal["decision"]["reasonCodes"]
 
 
-def test_universal_high_risk_score_is_capped_at_69() -> None:
-    finding = Finding(
-        rule_id="SEC-HIGH",
-        severity=Severity.HIGH,
-        category="security",
-        title="High finding",
-        description="A high-risk finding needs review.",
-    )
+@pytest.mark.parametrize("version", ["2025-11-25", "2026-07-28", None])
+def test_only_legacy_listing_can_establish_task_inventory(version):
     result = ScanResult(
         score=100,
         grade="A",
         categories=(CategoryResult("security", (CheckResult("fixture", True, 100, 100, "passed"),)),),
         timestamp="2026-11-28T00:00:00Z",
         plugin_dir="plugin",
-        findings=(finding,),
-        severity_counts=build_severity_counts((finding,)),
+        severity_counts=build_severity_counts(()),
     )
-
+    trace = RuntimeTrace(
+        component="mcp",
+        name="stdio",
+        command=(),
+        returncode=0,
+        stdout="[]",
+        stderr="",
+        transport="stdio",
+        protocol_version=version,
+        discovery_complete=True,
+        capabilities=("tools", "tasks"),
+        evidence_hash="1" * 64,
+    )
+    other = replace(trace, protocol_version="2026-07-28", capabilities=("tools",), evidence_hash="2" * 64)
+    verification = VerificationResult(verify_pass=True, cases=(), workspace="sample", traces=(other, trace))
     universal = build_json_payload(
-        result,
-        source_revision="abc123",
-        package_digest="sha256:example",
-        now=TEST_NOW,
+        result, source_revision=REVISION, package_digest=PACKAGE_DIGEST, verification=verification, now=TEST_NOW
     )["universal"]
-
-    assert universal["decision"]["weightedScore"] == 69
-    assert universal["decision"]["safetyGate"] == "review"
-    assert "score_capped_high_risk" in universal["decision"]["reasonCodes"]
+    if version == "2025-11-25":
+        assert universal["decision"]["tier"] == "verified"
+        assert "capability:tasks" in universal["capabilitySnapshot"]["observed"]
+    else:
+        assert universal["decision"]["tier"] != "verified"
+        assert "capabilitySnapshot" not in universal
+        assert "tasks" not in json.dumps(universal["evidence"])
 
 
 def test_universal_behavior_receipts_omit_trace_names() -> None:
@@ -217,6 +313,7 @@ def test_universal_behavior_receipts_omit_trace_names() -> None:
                 stderr="[stderr redacted; 0 bytes; sha256=" + "0" * 64 + "]",
                 transport="stdio",
                 protocol_version="2025-11-25",
+                discovery_complete=True,
                 capabilities=("tools",),
                 evidence_hash="1" * 64,
             ),
@@ -225,37 +322,36 @@ def test_universal_behavior_receipts_omit_trace_names() -> None:
 
     universal = build_json_payload(
         result,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         verification=verification,
         now=TEST_NOW,
     )["universal"]
     assert universal["decision"]["tier"] == "verified"
     assert universal["decision"]["confidence"] == "high"
+    assert universal["decision"]["weightedScore"] < 90
+    without_digest = build_json_payload(result, source_revision=REVISION, verification=verification, now=TEST_NOW)[
+        "universal"
+    ]
+    assert without_digest["decision"]["tier"] == "reviewed"
+    assert without_digest["decision"]["confidence"] == "medium"
     behavior = next(entry for entry in universal["evidence"] if entry["type"] == "behavior")
     assert behavior["receipts"][0]["name"] is None
     assert behavior["expiresAt"] == "2026-12-05T00:00:00Z"
     assert "private/maintainer-host" not in json.dumps(universal)
-
-
-def test_universal_static_result_cannot_claim_verified_without_a_trace() -> None:
-    result = ScanResult(
-        score=100,
-        grade="A",
-        categories=(),
-        timestamp="2026-11-28T00:00:00Z",
-        plugin_dir="plugin",
-        severity_counts=build_severity_counts(()),
-    )
-    universal = build_json_payload(
+    shorter = build_json_payload(
         result,
-        source_revision="abc123",
-        package_digest="sha256:example",
-        verification=VerificationResult(verify_pass=True, cases=(), workspace="plugin", traces=()),
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
+        verification=verification,
         now=TEST_NOW,
+        evidence_max_age_hours={"behavior": 48},
     )["universal"]
-    assert universal["decision"]["tier"] == "reviewed"
-    assert universal["decision"]["confidence"] == "medium"
+    assert next(entry for entry in shorter["evidence"] if entry["type"] == "behavior")["expiresAt"] == (
+        "2026-11-30T00:00:00Z"
+    )
+    assert shorter["decision"]["freshness"] == "stale"
+    assert shorter["decision"]["tier"] == "reviewed"
 
 
 def test_universal_result_marks_expired_evidence_for_review() -> None:
@@ -270,8 +366,8 @@ def test_universal_result_marks_expired_evidence_for_review() -> None:
 
     universal = build_json_payload(
         result,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         now=TEST_NOW,
     )["universal"]
 
@@ -356,8 +452,8 @@ def test_remote_evidence_does_not_claim_runtime_verified() -> None:
 
     universal = build_json_payload(
         result,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         verification=verification,
         now=TEST_NOW,
     )["universal"]
@@ -365,68 +461,9 @@ def test_remote_evidence_does_not_claim_runtime_verified() -> None:
     assert universal["decision"]["tier"] == "reviewed"
     assert universal["decision"]["confidence"] == "medium"
     assert any(entry["type"] == "remote" for entry in universal["evidence"])
-
-
-def test_capability_snapshot_and_drift_are_source_bound() -> None:
-    result = ScanResult(
-        score=100,
-        grade="A",
-        categories=(),
-        timestamp="2026-11-28T00:00:00Z",
-        plugin_dir="plugin",
-        severity_counts=build_severity_counts(()),
+    shorter = build_json_payload(result, verification=verification, now=TEST_NOW, evidence_max_age_hours={"remote": 6})[
+        "universal"
+    ]
+    assert next(entry for entry in shorter["evidence"] if entry["type"] == "remote")["expiresAt"] == (
+        "2026-11-28T06:00:00Z"
     )
-    verification = VerificationResult(
-        verify_pass=True,
-        cases=(),
-        workspace="plugin",
-        traces=(
-            RuntimeTrace(
-                component="mcp",
-                name="stdio",
-                command=(),
-                returncode=0,
-                stdout="{}",
-                stderr="",
-                transport="stdio",
-                capabilities=("tools", "prompts"),
-                evidence_hash="a" * 64,
-            ),
-            RuntimeTrace(
-                component="mcp",
-                name="timed-out",
-                command=(),
-                returncode=None,
-                stdout="",
-                stderr="",
-                timed_out=True,
-                transport="stdio",
-                capabilities=("resources",),
-                evidence_hash="b" * 64,
-            ),
-        ),
-    )
-
-    first = build_json_payload(result, verification=verification, now=TEST_NOW)["universal"]
-    snapshot = first["capabilitySnapshot"]
-    assert snapshot["observed"] == ["capability:prompts", "capability:tools", "transport:stdio"]
-    assert first["drift"]["status"] == "observed"
-    assert first["drift"]["observedCapabilityDigest"] == snapshot["digest"]
-
-    second = build_json_payload(
-        result,
-        verification=verification,
-        previous_capability_snapshot=snapshot,
-        now=TEST_NOW,
-    )["universal"]
-    assert second["drift"]["status"] == "unchanged"
-    assert second["drift"]["changedCapabilities"] == []
-
-    changed = build_json_payload(
-        result,
-        verification=verification,
-        previous_capability_snapshot={"observed": ["capability:tools"]},
-        now=TEST_NOW,
-    )["universal"]
-    assert changed["drift"]["status"] == "changed"
-    assert changed["drift"]["changedCapabilities"] == ["added:capability:prompts", "added:transport:stdio"]

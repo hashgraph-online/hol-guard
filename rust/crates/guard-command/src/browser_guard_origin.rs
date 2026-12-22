@@ -161,6 +161,11 @@ fn candidate_window(guard_home: &Path) -> Vec<u16> {
         .collect()
 }
 
+/// The Guard home this call or process answers for, as the daemon port checks resolve it.
+pub(crate) fn current_guard_home() -> Option<PathBuf> {
+    current_daemon_inputs().0
+}
+
 fn process_guard_home() -> Option<PathBuf> {
     if let Some(home) = PROCESS_GUARD_HOME.get() {
         return Some(home.clone());

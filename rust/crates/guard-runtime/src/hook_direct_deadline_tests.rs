@@ -49,6 +49,9 @@ fn claude_request(lane: &Lane, budget_ms: u64, session: &str) -> HookDirectReque
         deadline_at_unix_micros: None,
         emergency_safe_only: false,
         lifecycle_only: false,
+        include_worker_route: false,
+        include_worker_continuation: false,
+        via_daemon: false,
         payload,
     }
 }

@@ -40,6 +40,7 @@ pub(super) fn project(
     request: &McpRelayDecideRequestV1,
     artifact: &McpToolCallArtifactV1,
 ) -> Result<Projection, &'static str> {
+    let arguments = crate::browser_grant_scope::arguments_map(&request.arguments);
     let projected = crate::mcp_proxy_projection::call_projection(&McpCallProjectionQueryV1 {
         tool_name: request.build.tool_name.clone(),
         params: request.params.clone(),
@@ -50,7 +51,14 @@ pub(super) fn project(
             artifact: BrowserMcpArtifactV1 {
                 name: artifact.name.clone(),
                 command: artifact.command.clone(),
-                metadata: artifact.metadata.clone(),
+                metadata: super::page::with_granted_site(
+                    crate::browser_page_scope::with_step_page(
+                        &artifact.metadata,
+                        &arguments,
+                        request.browser_page.as_ref().map(|page| page.url.as_str()),
+                    ),
+                    request.browser_page.as_ref(),
+                ),
             },
             arguments: request.arguments.clone(),
             risk_categories: None,
@@ -59,7 +67,6 @@ pub(super) fn project(
     })
     .map_err(|_| ASK_PROJECTION)?;
     let mut found = projection(&projected).ok_or(ASK_PROJECTION)?;
-    let arguments = crate::browser_grant_scope::arguments_map(&request.arguments);
     scope_intent(
         &mut found,
         &request.guard_home,
@@ -70,32 +77,22 @@ pub(super) fn project(
             request.noise_session.as_deref(),
         ),
     );
-    if request
-        .browser_page
-        .as_ref()
-        .is_some_and(|page| page.left_granted_site)
-    {
-        mark_left_granted_site(&mut found);
+    if let (Some(page), Some(intent)) = (&request.browser_page, found.browser_intent.as_mut()) {
+        page.mark_intent(intent);
+    }
+    if let Some(intent) = found.browser_intent.as_mut() {
+        // The names sit in the server's identity, as `build_artifact` files them.
+        let names = artifact
+            .metadata
+            .get("mcp_server_identity")
+            .and_then(|server| server.get("env_keys"))
+            .and_then(Value::as_array);
+        crate::browser_own_gate::file_skips_prompt(
+            intent,
+            names.into_iter().flatten().filter_map(Value::as_str),
+        );
     }
     Ok(found)
-}
-
-/// BP-T062: the call acts on a page on a site other than the one a grant
-/// last covered in this session, so its card says "Outside the site you
-/// allowed". Only an intent whose site came from that page is marked.
-fn mark_left_granted_site(projection: &mut Projection) {
-    let Some(intent) = projection
-        .browser_intent
-        .as_mut()
-        .and_then(Value::as_object_mut)
-    else {
-        return;
-    };
-    if intent.get("origin_source").and_then(Value::as_str)
-        == Some(crate::browser_page_scope::PAGE_ORIGIN_SOURCE)
-    {
-        intent.insert("left_granted_site".to_owned(), Value::Bool(true));
-    }
 }
 
 /// BP-T065: file the intent with the facts its site grants key on, the
@@ -122,6 +119,7 @@ pub(crate) fn scope_intent(
             page_url,
         );
         crate::browser_grant_scope::with_session(&mut scoped, session);
+        crate::browser_own_gate::file_gate(home, harness, &mut scoped);
         scoped
     });
 }

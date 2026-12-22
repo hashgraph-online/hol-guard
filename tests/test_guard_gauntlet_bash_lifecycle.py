@@ -250,7 +250,7 @@ def test_bash_lifecycle_ignores_completed_operations_for_other_artifacts():
 
 @pytest.mark.parametrize("tamper_table", ["guard_bash_operations", "guard_bash_invocations"])
 def test_bash_lifecycle_evidence_verifies_native_journal_integrity(tmp_path: Path, tamper_table: str):
-    from codex_plugin_scanner.guard.local_authority_integrity import sign_local_authority_payload
+    from ci.gauntlet.local_authority_fixture import sign_local_authority_payload
     from codex_plugin_scanner.guard.native_policy_snapshot_codec import (
         derive_native_policy_verifier_key,
         native_policy_verifier_key_id,

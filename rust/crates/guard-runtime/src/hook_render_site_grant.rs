@@ -14,29 +14,69 @@ use guard_contracts::PolicyDecisionLookupRequestV1;
 use rusqlite::{params, OptionalExtension};
 use serde_json::Value;
 
+use crate::hook_direct::saved_decision::review_request::browser::HookLaunch;
 use crate::hook_direct::saved_decision::site_grant::{
-    blocks, covers, granted, site_selectors, SiteSelectors,
+    blocks, covers, granted, relay, site_selectors, SiteSelectors,
 };
 use crate::local_store_read::open_read_only_cached;
 
 /// The site selectors the hook in `inputs` may be answered under, most specific first.
-pub(super) fn selectors(harness: &str, inputs: &Object, guard_home: &str) -> SiteSelectors {
+/// `home_dir` is the harness home the direct lane was bound to, the same home the direct path
+/// reads the launch from.
+pub(super) fn selectors(
+    harness: &str,
+    inputs: &Object,
+    guard_home: &str,
+    home_dir: Option<&str>,
+) -> SiteSelectors {
     let (Some(payload), Some(review)) = (
         inputs.get("payload").and_then(Value::as_object),
         inputs.get("review").and_then(Value::as_object),
     ) else {
         return SiteSelectors::default();
     };
-    site_selectors(harness, payload, guard_home, review)
+    // The edge reports the session's workspace. The launch is read from the harness home the
+    // lane was bound to, not this process's own `HOME`, which may differ; with no bound lane the
+    // lookup falls back to this process's home.
+    let launch = HookLaunch {
+        workspace: inputs.get("workspace").and_then(Value::as_str),
+        home_dir,
+    };
+    let mut selectors = site_selectors(harness, payload, guard_home, launch, review);
+    // A grant the same agent was given for this site on another route counts too (BPN-T059).
+    let elsewhere = crate::browser_agent_site_grants::elsewhere_in(
+        Path::new(guard_home),
+        harness,
+        &selectors.grant,
+    );
+    selectors.grant.extend(elsewhere);
+    selectors
 }
 
-/// Whether a grant is saved under any of `selectors`. An unreadable store reads as none, so the
-/// review stands.
-pub(super) fn saved(store: &Path, harness: &str, selectors: &[String]) -> bool {
+/// The harness home whose launch the selectors read: the home the lane was bound to, else the
+/// home the hook reported to the daemon, which the review it answers was read under. A daemon
+/// whose own home differs from the hook's binds no lane, and reading this process's home then
+/// misses the launch, so the call would carry the shared-profile risk its review never had.
+pub(super) fn launch_home(bound: Option<String>, inputs: &Object) -> Option<String> {
+    bound.or_else(|| {
+        inputs
+            .get("home_dir")
+            .and_then(Value::as_str)
+            .filter(|home| !home.is_empty())
+            .map(str::to_owned)
+    })
+}
+
+/// Whether a grant is saved under any of `selectors`, or the relay decides the call. An
+/// unreadable store reads as none, so the review stands.
+pub(super) fn saved(store: &Path, harness: &str, selectors: &SiteSelectors) -> bool {
+    if selectors.relay {
+        return true;
+    }
     let Ok(Some(connection)) = open_read_only_cached(store) else {
         return false;
     };
-    selectors.iter().any(|selector| {
+    selectors.grant.iter().any(|selector| {
         connection
             .query_row(
                 "select 1 from policy_decisions where harness in (?1, '*') and scope = 'artifact' \
@@ -59,18 +99,29 @@ pub(super) fn answer(
     selectors: &SiteSelectors,
     evaluate: impl Fn(&PolicyDecisionLookupRequestV1) -> Result<Value, String>,
 ) -> Option<(Object, &'static str)> {
+    if selectors.relay {
+        selectors.remember_grant();
+        return Some((relay::deferred(verdict), "accepted"));
+    }
     if !unblocked(lookup, &selectors.deny, &evaluate) {
         return None;
     }
+    let mut gate = crate::browser_own_gate::Gate::default();
     for selector in &selectors.grant {
+        if !gate.reads(selector) {
+            continue;
+        }
         lookup.artifact_id = Some(selector.clone());
         lookup.artifact_hash = None;
         let Ok(found) = evaluate(lookup) else {
             continue;
         };
-        if covers(&found, selector) {
-            return unblocked(lookup, &selectors.deny, &evaluate)
-                .then(|| (granted(verdict), "accepted"));
+        if covers(&found, selector) && gate.answered_by(selector) {
+            if !unblocked(lookup, &selectors.deny, &evaluate) {
+                return None;
+            }
+            selectors.remember_grant();
+            return Some((granted(verdict), "accepted"));
         }
     }
     None

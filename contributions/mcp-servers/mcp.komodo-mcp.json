@@ -1,0 +1,306 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.komodo-mcp",
+  "version": "1.0.0",
+  "name": "komodo-mcp",
+  "description": "Inspect and operate Komodo resources through the native komodo-mcp stdio executable. This opt-in entry preserves host policy for routine inventory and diagnostics. It requests review for previews, operation reviews, changes, terminal commands and unknown tools. Docker and HTTP launches remain under the host policy.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.enthouan",
+    "displayName": "Antoine Ménard",
+    "url": "https://github.com/enthouan"
+  },
+  "icon": {
+    "kind": "none"
+  },
+  "homepage": "https://komodo-mcp.com/",
+  "license": "GPL-3.0-or-later",
+  "launch": {
+    "kind": "direct-command",
+    "command": "komodo-mcp"
+  },
+  "riskClasses": [
+    "external-network-read",
+    "external-configuration-change",
+    "external-command-execution",
+    "external-content-deletion"
+  ],
+  "tools": [
+    {
+      "name": "diagnose_swarm_service",
+      "state": "inherit"
+    },
+    {
+      "name": "export_resources_toml",
+      "state": "inherit"
+    },
+    {
+      "name": "find_resources_by_tag",
+      "state": "inherit"
+    },
+    {
+      "name": "fleet_health",
+      "state": "inherit"
+    },
+    {
+      "name": "get_action",
+      "state": "inherit"
+    },
+    {
+      "name": "get_alerter",
+      "state": "inherit"
+    },
+    {
+      "name": "get_build",
+      "state": "inherit"
+    },
+    {
+      "name": "get_builder",
+      "state": "inherit"
+    },
+    {
+      "name": "get_container",
+      "state": "inherit"
+    },
+    {
+      "name": "get_container_logs",
+      "state": "inherit"
+    },
+    {
+      "name": "get_deployment",
+      "state": "inherit"
+    },
+    {
+      "name": "get_deployment_logs",
+      "state": "inherit"
+    },
+    {
+      "name": "get_effective_permission",
+      "state": "inherit"
+    },
+    {
+      "name": "get_image",
+      "state": "inherit"
+    },
+    {
+      "name": "get_image_history",
+      "state": "inherit"
+    },
+    {
+      "name": "get_network",
+      "state": "inherit"
+    },
+    {
+      "name": "get_procedure",
+      "state": "inherit"
+    },
+    {
+      "name": "get_repo",
+      "state": "inherit"
+    },
+    {
+      "name": "get_resource_sync",
+      "state": "inherit"
+    },
+    {
+      "name": "get_resource_sync_pending",
+      "state": "inherit"
+    },
+    {
+      "name": "get_schedule",
+      "state": "inherit"
+    },
+    {
+      "name": "get_server",
+      "state": "inherit"
+    },
+    {
+      "name": "get_stack",
+      "state": "inherit"
+    },
+    {
+      "name": "get_stack_logs",
+      "state": "inherit"
+    },
+    {
+      "name": "get_swarm",
+      "state": "inherit"
+    },
+    {
+      "name": "get_swarm_node",
+      "state": "inherit"
+    },
+    {
+      "name": "get_swarm_service",
+      "state": "inherit"
+    },
+    {
+      "name": "get_swarm_service_logs",
+      "state": "inherit"
+    },
+    {
+      "name": "get_swarm_task",
+      "state": "inherit"
+    },
+    {
+      "name": "get_update",
+      "state": "inherit"
+    },
+    {
+      "name": "get_user",
+      "state": "inherit"
+    },
+    {
+      "name": "get_user_group",
+      "state": "inherit"
+    },
+    {
+      "name": "get_variable",
+      "state": "inherit"
+    },
+    {
+      "name": "get_volume",
+      "state": "inherit"
+    },
+    {
+      "name": "list_actions",
+      "state": "inherit"
+    },
+    {
+      "name": "list_alerters",
+      "state": "inherit"
+    },
+    {
+      "name": "list_alerts",
+      "state": "inherit"
+    },
+    {
+      "name": "list_builders",
+      "state": "inherit"
+    },
+    {
+      "name": "list_builds",
+      "state": "inherit"
+    },
+    {
+      "name": "list_containers",
+      "state": "inherit"
+    },
+    {
+      "name": "list_core_secret_names",
+      "state": "inherit"
+    },
+    {
+      "name": "list_deployments",
+      "state": "inherit"
+    },
+    {
+      "name": "list_direct_permissions",
+      "state": "inherit"
+    },
+    {
+      "name": "list_images",
+      "state": "inherit"
+    },
+    {
+      "name": "list_networks",
+      "state": "inherit"
+    },
+    {
+      "name": "list_procedures",
+      "state": "inherit"
+    },
+    {
+      "name": "list_repos",
+      "state": "inherit"
+    },
+    {
+      "name": "list_resource_syncs",
+      "state": "inherit"
+    },
+    {
+      "name": "list_schedules",
+      "state": "inherit"
+    },
+    {
+      "name": "list_servers",
+      "state": "inherit"
+    },
+    {
+      "name": "list_stacks",
+      "state": "inherit"
+    },
+    {
+      "name": "list_swarm_nodes",
+      "state": "inherit"
+    },
+    {
+      "name": "list_swarm_services",
+      "state": "inherit"
+    },
+    {
+      "name": "list_swarm_tasks",
+      "state": "inherit"
+    },
+    {
+      "name": "list_swarms",
+      "state": "inherit"
+    },
+    {
+      "name": "list_updates",
+      "state": "inherit"
+    },
+    {
+      "name": "list_user_groups",
+      "state": "inherit"
+    },
+    {
+      "name": "list_users",
+      "state": "inherit"
+    },
+    {
+      "name": "list_variables",
+      "state": "inherit"
+    },
+    {
+      "name": "list_volumes",
+      "state": "inherit"
+    },
+    {
+      "name": "observe_deployment_scale",
+      "state": "inherit"
+    },
+    {
+      "name": "reconcile_operation",
+      "state": "inherit"
+    },
+    {
+      "name": "stack_diagnose",
+      "state": "inherit"
+    },
+    {
+      "name": "wait_for_resource_sync_update",
+      "state": "inherit"
+    },
+    {
+      "name": "wait_for_update",
+      "state": "inherit"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/enthouan/komodo-mcp/blob/86e4b161bc2ce462e0fea2c3375dda71a3a98b9d/docs/tool-catalog.json",
+    "https://github.com/enthouan/komodo-mcp/blob/main/docs/reference/building.md",
+    "https://komodo-mcp.com/reference/tools/",
+    "https://komodo-mcp.com/guides/security/"
+  ],
+  "saferAlternatives": [
+    "Keep Komodo MCP in its default read-only mode for diagnostics. Use list_stacks, get_stack and stack_diagnose before considering a restart or deployment.",
+    "Verify the target, scope and previewed changes before applying a configuration edit, access change, deletion or prune. Guard approval does not grant permissions in Komodo.",
+    "Use a scoped diagnostic tool instead of execute_terminal. If an operation loses its response, inspect the update or call reconcile_operation before retrying."
+  ]
+}

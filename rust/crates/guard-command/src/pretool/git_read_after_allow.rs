@@ -19,8 +19,8 @@
 //! Two things an allowed step could still change reach a later read: Git's
 //! configuration, which a `git config` write rewrites outright, and a tracked
 //! file a configuration include names, which a checkout or reset can replace.
-//! The first ends the run here, since only steps on [`CONFIG_STABLE_STEPS`]
-//! carry it. The second needs a probe of the repository, which the Git floor
+//! The first ends the run here, since only Git steps that write no
+//! configuration carry it. The second needs a probe of the repository, which the Git floor
 //! runs when it asks whether the Allow settles its order check, through
 //! [`allow_settles_read_order`].
 
@@ -70,8 +70,8 @@ pub(super) const CONFIG_STABLE_STEPS: &[&str] = &[
 /// own, takes no leading Git option beyond one that routes or shapes its
 /// output (so `--git-dir` and `-c` cannot repoint it, and a `-C` must name
 /// the checkout the steps before it worked in), and every earlier step is
-/// covered and either benign or a Git step on [`CONFIG_STABLE_STEPS`]
-/// working in that same checkout. Any other step, such as an allowed `ln` or `git
+/// covered and either benign or a Git step that writes no configuration
+/// ([`preserves_configuration`]) working in that same checkout. Any other step, such as an allowed `ln` or `git
 /// config`, could repoint the directory the read runs in or the program it
 /// starts, so it ends the run.
 pub(crate) fn git_reads_after_allowed_steps(
@@ -220,7 +220,7 @@ fn routed_checkout(
         .flatten()
 }
 
-/// The checkout a Git step on [`CONFIG_STABLE_STEPS`] works in, resolving the
+/// The checkout a Git step that writes no configuration works in, resolving the
 /// subcommand the way Git does rather than reading the first word: `git -C
 /// <dir> pull` is the same step as `git pull`, pointed at a checkout this
 /// names, and the caller compares that checkout with the read's own.
@@ -228,10 +228,7 @@ fn config_stable_route(
     segment: &crate::CommandSegmentV1,
     context: PathContext<'_>,
 ) -> Option<std::path::PathBuf> {
-    let index = crate::command_compatibility::git_command_index(&segment.arguments)?;
-    let operation =
-        crate::command_compatibility::canonical_git_subcommand(segment.arguments.get(index)?);
-    super::git_step_preserves::config_stable_step(operation, &segment.arguments[index + 1..])
+    super::git_step_preserves::preserves_configuration(&segment.arguments)
         .then(|| routed_checkout(segment, context))
         .flatten()
 }

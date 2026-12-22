@@ -17,12 +17,12 @@ use std::time::Instant;
 #[path = "edge_identity.rs"]
 mod edge_identity;
 use edge_identity::{
-    canonical_identity_digest, request_id_is_safe, request_payload_identity, MAX_EVENT_BYTES,
-    MAX_HARNESS_BYTES, MAX_PATH_BYTES,
+    canonical_identity_digest, request_id_is_safe, MAX_EVENT_BYTES, MAX_HARNESS_BYTES,
+    MAX_PATH_BYTES,
 };
 pub(crate) use edge_identity::{
-    policy_generation_matches, review_anchor_digest, session_identity_keys, stable_policy_identity,
-    REQUEST_BINDING_FEATURE,
+    policy_generation_matches, request_payload_identity, review_anchor_digest,
+    session_identity_keys, stable_policy_identity, REQUEST_BINDING_FEATURE,
 };
 #[path = "edge_containment.rs"]
 mod edge_containment;
@@ -36,7 +36,10 @@ mod edge_result_check;
 pub(crate) use edge_result_check::standalone_receipt;
 #[path = "edge_snapshot.rs"]
 mod edge_snapshot;
-pub(crate) use edge_snapshot::evaluate_envelope_with_snapshot;
+pub(crate) use edge_snapshot::{
+    evaluate_envelope_with_snapshot, evaluate_envelope_with_store,
+    evaluate_envelope_with_store_deferred_handoff,
+};
 #[path = "edge_cursor_probe.rs"]
 mod cursor_probe;
 pub(crate) use cursor_probe::evaluate_cursor_probe;
@@ -220,7 +223,7 @@ fn payload_event(payload: &Value) -> Result<Option<String>, String> {
     Ok(extracted)
 }
 
-fn authoritative_event(envelope: &GuardHookEnvelopeV2) -> Result<String, String> {
+pub(crate) fn authoritative_event(envelope: &GuardHookEnvelopeV2) -> Result<String, String> {
     let declared = canonical_event(&envelope.event)?;
     if let Some(extracted) = payload_event(&envelope.raw_payload)? {
         if extracted != declared {
@@ -285,13 +288,13 @@ fn validate_envelope_shape(envelope: &GuardHookEnvelopeV2) -> Result<(), String>
     Ok(())
 }
 
-/// `lease` is held until the verdict and its evidence are settled, and
-/// released before any prompt context lookup waits on CIGAR.
+/// Hold `lease` through verdict/evidence settlement; release before waiting on CIGAR.
 fn evaluate_validated_envelope<Lease>(
-    envelope: GuardHookEnvelopeV2,
+    mut envelope: GuardHookEnvelopeV2,
     policy_snapshot: Option<&AdmittedPolicySnapshot>,
     origin_store: Option<&crate::policy_store::PolicySnapshotStore>,
     lease: Lease,
+    deliver_pretool_handoff: bool,
 ) -> Result<Vec<u8>, String> {
     let started = Instant::now();
     let harness = canonical_harness(&envelope.harness)?;
@@ -310,12 +313,12 @@ fn evaluate_validated_envelope<Lease>(
         review_anchor_digest: Some(&anchor_digest),
     };
     if kind == GuardHookPayloadKindV2::EncryptedPayloadRef {
-        return Err("native_hook_encrypted_payload_unsupported".to_owned());
+        envelope.raw_payload = crate::edge_payload_reference::hydrate(&event_name, &envelope)?;
     }
     let (mut result, mut receipt) = match event_name.as_str() {
         "PreToolUse" | "UserPromptSubmit" => {
             let evaluated =
-                evaluate_pre_tool_chain(&envelope, &harness, &event_name, policy_snapshot)?;
+                evaluate_pre_tool_chain(&mut envelope, &harness, &event_name, policy_snapshot)?;
             let call = (event_name.as_str(), harness.as_str());
             let evaluated =
                 crate::edge_session_cascade::apply(&envelope, policy_snapshot, call, evaluated);
@@ -441,12 +444,12 @@ fn evaluate_validated_envelope<Lease>(
     let mut edge = GuardHookEdgeResultV2 {
         exact_command_block: None,
         review_evidence,
-        // Every edge carries its route so no hook asks again; only PreToolUse is routed.
         containment_route: Some(edge_route(&event_name, &result, recording_only)),
         containment_rewrite: None,
         local_cli_rule,
         receipt_recorded: false,
         activity_recorded: false,
+        post_tool_discovery_recorded: false,
         transition_hook_observation: crate::transition_hook_observation::observe(
             &envelope.raw_payload,
             &receipt_value,
@@ -468,29 +471,29 @@ fn evaluate_validated_envelope<Lease>(
     edge_result_check::check(&edge)?;
     // After the check, so a refused edge leaves no sink snapshot behind.
     edge_containment::attach(&envelope, &mut edge);
+    if deliver_pretool_handoff && crate::edge_receipt::may_deliver_handoff(&envelope, &edge) {
+        if let (Some(store), Some(reply)) = (origin_store, edge.harness_response.as_mut()) {
+            let cwd = envelope
+                .source
+                .cwd
+                .as_deref()
+                .or_else(|| envelope.raw_payload.get("cwd").and_then(Value::as_str));
+            crate::context_assistance_prompt::deliver_pretool_handoff(
+                reply,
+                &envelope.raw_payload,
+                &edge.harness,
+                store,
+                cwd,
+                envelope.recording_only,
+            );
+        }
+    }
     crate::edge_receipt::encode(&envelope, origin_store, edge, started)
 }
-
-/// Evaluate a resident hook envelope against the already-installed in-memory
-/// policy snapshot. No request can install, replace, or downgrade policy.
-pub(crate) fn evaluate_envelope_with_store(
-    envelope: GuardHookEnvelopeV2,
-    policy_store: &crate::policy_store::PolicySnapshotStore,
-) -> Result<Vec<u8>, String> {
-    validate_envelope_shape(&envelope)?;
-    let snapshot = policy_store.validate_request_snapshot(
-        &envelope.policy_snapshot,
-        &envelope.source.guard_home,
-        envelope.policy_generation,
-    )?;
-    let lease = policy_store.command_authority_lease(snapshot.snapshot())?;
-    evaluate_validated_envelope(envelope, Some(snapshot.as_ref()), Some(policy_store), lease)
-}
-
-#[cfg(test)]
-#[path = "edge_tests.rs"]
-pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "edge_request_binding_tests.rs"]
 mod request_binding_tests;
+#[cfg(test)]
+#[path = "edge_tests.rs"]
+pub(crate) mod tests;

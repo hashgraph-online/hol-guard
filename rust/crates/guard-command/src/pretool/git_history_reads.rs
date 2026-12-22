@@ -336,9 +336,30 @@ pub(super) fn refreshes_the_index(subcommand: &str, rest: &[String]) -> bool {
 /// `git range-diff` prints commit headers from two ranges; it is listed with
 /// them so a configured verification program cannot be reached through a
 /// spelling nobody has read Git's source for.
+/// `verify-commit` / `verify-tag` read-only signature checks: only raw/verbose
+/// flags and at least one non-empty revision operand.
+pub(crate) fn verify_read_form(rest: &[String]) -> bool {
+    let mut operands = 0usize;
+    let mut options = true;
+    for argument in rest {
+        if options && argument == "--" {
+            options = false;
+        } else if options && argument.starts_with('-') {
+            if !matches!(argument.as_str(), "--raw" | "-v" | "--verbose") {
+                return false;
+            }
+        } else if argument.is_empty() {
+            return false;
+        } else {
+            operands += 1;
+        }
+    }
+    operands > 0
+}
+
 pub(super) fn verifies_signatures(subcommand: &str) -> bool {
     matches!(
         subcommand,
-        "log" | "whatchanged" | "range-diff" | "show" | "reflog"
+        "log" | "whatchanged" | "range-diff" | "show" | "reflog" | "verify-commit" | "verify-tag"
     )
 }

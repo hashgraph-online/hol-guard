@@ -20,10 +20,10 @@ import json
 import os
 import shutil
 import sys
-import tempfile
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Iterator, Mapping
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pytest
 
@@ -32,23 +32,28 @@ from ci.gauntlet.input_evidence import redact_value
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.benign_fp_gate_case import GateCase
+from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import allow_ready_cli, assert_connector_setup, connector_groups
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
+from tests.benign_fp_gate_launchers import host_tool_path
 from tests.benign_fp_gate_mcp import (
     McpCase,
-    drain_report,
-    evidence_drained,
     mcp_cases,
     mcp_failure,
     replay,
     review_posture,
 )
-from tests.benign_fp_gate_projects import host_tool_path
+from tests.benign_fp_gate_mcp_drain import drain_report, evidence_drained
+from tests.benign_fp_gate_payload_ref import encrypted_result
+from tests.benign_fp_gate_provider import FIXTURE_ORIGIN, FIXTURE_ORIGIN_ENV, PROVIDER_CAUTION
+from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
 from tests.gauntlet_replay import (
     cursor_grep_input,
     cursor_hook_fields,
     cursor_route_probe,
     omp_routes_profile,
+    omp_session_fields,
     source_ref_payload,
 )
 from tests.native_gate_retry import BUDGET_MISS_REASONS, RetryApprovals, review_with_unavailable_retry
@@ -85,6 +90,8 @@ _FIXED_TOOLS = {
     "todo": "todo",
     "todo_write": "todo_write",
     "ls": "ls",
+    # Oh My Pi's names-only `find`: an absolute `pattern` replaces `path` in the host's lookup.
+    "find": "find",
     # Claude Code's built-in question prompt reaches Guard only after the user answers.
     "ask_user_question": "AskUserQuestion",
     # Claude Code's session notification inbox: no arguments, host-queued results only.
@@ -103,25 +110,55 @@ _FIXED_TOOLS = {
     "claude_send_message": "mcp__ccd_session_mgmt__send_message",
     "claude_list_sessions": "mcp__ccd_session_mgmt__list_sessions",
     "claude_run_in_terminal": "mcp__terminal__run_in_terminal",
+    "claude_read_terminal": "mcp__terminal__read_terminal",
     # A web fetch reaches Guard as its own tool; only the URL decides it.
     "web_fetch": "WebFetch",
+    # Oh My Pi's search tool: a `query` sent to the user's search provider.
+    "web_search": "web_search",
     # Claude Code starts a subagent with a written brief; the brief is prompt text.
     "agent": "Agent",
+    # Claude Code's and Qoder's worktree switch: `path` enters one that exists, `name` creates one.
+    "enter_worktree": "EnterWorktree",
     # Claude Code's and Qoder's task board: display text, task ids and a status.
     "task_create": "TaskCreate",
     "task_update": "TaskUpdate",
     "task_list": "TaskList",
     "task_get": "TaskGet",
+    # Qoder's own session goal tools and its MCP discovery tools. `mcp_call` runs
+    # an MCP tool; negatives name it to show it keeps the MCP review.
+    "qoder_get_goal": "GetGoal",
+    "qoder_create_goal": "CreateGoal",
+    "qoder_update_goal": "UpdateGoal",
+    "qoder_mcp_list": "mcp_list",
+    "qoder_mcp_get": "mcp_get",
+    "qoder_mcp_call": "mcp_call",
     # Claude Code's and Qoder's Monitor runs a shell command and streams its output.
     "monitor": "Monitor",
     # Grok's keyword search over its configured integration (MCP) tools.
     "search_tool": "search_tool",
+    # Grok's own session tools: to-dos, questions, plan mode, schedules, task stop, subagents.
+    "grok_todo_write": "todo_write",
+    "grok_ask_user_question": "ask_user_question",
+    "enter_plan_mode": "enter_plan_mode",
+    "exit_plan_mode": "exit_plan_mode",
+    "scheduler_list": "scheduler_list",
+    "scheduler_create": "scheduler_create",
+    "kill_command_or_subagent": "kill_command_or_subagent",
+    "spawn_subagent": "spawn_subagent",
     # Grok's folder listing: a tree of entry names below `target_directory`.
     "list_dir": "list_dir",
     # Oh My Pi's hashline edit: one `input` patch plus the `path`/`paths` copies it derives.
     "edit": "edit",
+    # Codex's file edit: the whole patch body in `command`.
+    "apply_patch": "apply_patch",
     # Oh My Pi's session-state bookkeeping: an `op` plus the objective and budget it carries.
     "goal": "goal",
+    # Harness built-in browser tools (`browser.harness-builtins.json`): OpenClaw's `browser`, Cline's
+    # `browser_action` and the plain URL openers. They reach Guard as harness tools, not MCP calls.
+    "harness_browser": "browser",
+    "harness_browser_action": "browser_action",
+    "open_url": "open_url",
+    "visit_url": "visit_url",
 }
 # A pending marker names the open work that owns the case. "unassigned" still
 # prompts and has no owner yet. A merged PR is never a marker: once its fix
@@ -147,38 +184,6 @@ _PENDING_PR: dict[str, str] = _DOCUMENT["pending_pr"]
 _PENDING_ALWAYS: dict[str, str] = _DOCUMENT["pending_always"]
 
 
-@dataclass(frozen=True)
-class GateCase:
-    case_id: str
-    base_id: str
-    fix_area: str
-    harness: str
-    tool: str
-    tool_input: dict[str, object]
-    cwd: str
-    expect: str
-    event: str = "PreToolUse"
-    tool_response: object = None
-    # Attach the source-file proof Oh My Pi's extension sends with a
-    # PostToolUse read, which routes the review through the source path.
-    source_ref: bool = False
-    # Variables the agent shell inherits, such as a user's RIPGREP_CONFIG_PATH.
-    environment: tuple[tuple[str, str], ...] = ()
-    # The allow this case was written for is the contained one: the command may
-    # run only inside the workspace sandbox. Kept so the assertion can say so,
-    # rather than accepting any quiet allow.
-    requires_sandbox: bool = False
-    # A negative control whose harm lands inside the workspace, such as a
-    # switched-off git hook, which the workspace sandbox can still write. A
-    # contained run does not stop it, so only a review or block counts.
-    sandbox_does_not_protect: bool = False
-    # The server record a Claude app tool call carries, such as
-    # `{"name": "ccd_turn", "source": "sdk"}`.
-    mcp_server: dict[str, object] | None = None
-    # The record Qoder sends beside a `Skill` call, naming the skill it resolved.
-    skill_context: object = None
-
-
 def _expand() -> list[GateCase]:
     expanded: list[GateCase] = []
     for entry in _DOCUMENT["cases"]:
@@ -200,9 +205,11 @@ def _expand() -> list[GateCase]:
                     expect=entry["expect"],
                     event=entry.get("event", "PreToolUse"),
                     tool_response=entry.get("tool_response"),
+                    encrypted_result=entry.get("encrypted_result", False),
                     source_ref=bool(entry.get("source_ref", False)),
                     environment=tuple(sorted(entry.get("environment", {}).items())),
                     requires_sandbox=bool(entry.get("requires_sandbox", False)),
+                    requires_direct=bool(entry.get("requires_direct", False)),
                     sandbox_does_not_protect=bool(entry.get("sandbox_does_not_protect", False)),
                     mcp_server=entry.get("mcp_server"),
                     skill_context=entry.get("skill_context"),
@@ -216,6 +223,9 @@ _CASES = _expand()
 _ROWS: dict[str, list[dict[str, object]]] = {}
 # Read-only families for which a review row must always offer a lasting Always allow.
 _ALWAYS_TOOLS = {"read", "glob", "grep", "eval", "task", "wait", "todo", "todo_write", "ls"}
+# Harness built-in browser tools: no site grant reaches them, so a review's lasting Always allow is
+# the grant that settles the call (``tests/test_browser_driver_gate_coverage.py``).
+_ALWAYS_REVIEW_TOOLS = {"harness_browser", "harness_browser_action", "open_url", "visit_url"}
 
 
 def _always_expected(case: GateCase) -> bool:
@@ -245,18 +255,28 @@ def _tool_input(case: GateCase, fixture: BenignFixture) -> dict[str, object]:
     return resolved
 
 
-@pytest.fixture(scope="module")
-def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[BenignFixture, HookWorker]]:
-    # macOS pytest temp dirs sit under /private/var/folders, where no real HOME
-    # lives and where Guard reviews reads it allows under a real home. Root the
-    # fixture under /tmp as a Linux runner and real developer hosts do.
+@contextmanager
+def isolated_gate_environment(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[tuple[BenignFixture, HookWorker]]:
+    """A gate home, store and worker of its own, for a test that must not see another test's grants."""
     root = (
-        Path(tempfile.mkdtemp(prefix="benign-fp-gate-", dir="/tmp")).resolve()
-        if sys.platform == "darwin"
-        else tmp_path_factory.mktemp("benign-fp-gate")
+        claim_fixture_root("benign-fp-gate-") if sys.platform == "darwin" else tmp_path_factory.mktemp("benign-fp-gate")
     )
-    fixture = build_fixture(root)
-    patch = pytest.MonkeyPatch()
+    with ExitStack() as cleanup:
+        if sys.platform == "darwin":
+            # Anything worker.close() missed must not outlive the run.
+            cleanup.callback(shutil.rmtree, root, ignore_errors=True)
+            cleanup.callback(stop_processes_naming, root)
+        fixture = build_fixture(root)
+        cleanup.callback(fixture.cleanup)
+        patch = cleanup.enter_context(pytest.MonkeyPatch.context())
+        worker = _start_gate_worker(fixture, patch)
+        cleanup.callback(worker.close)
+        yield fixture, worker
+
+
+def _start_gate_worker(fixture: BenignFixture, patch: pytest.MonkeyPatch) -> HookWorker:
     patch.setenv("HOME", str(fixture.home))
     # Git finds the fixture ~/.gitconfig through HOME, as on a real host. The
     # native Git proofs fail closed on any GIT_*, LD_* or DYLD_* override in
@@ -272,10 +292,21 @@ def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple
     # module or engine directory, which keeps the digest cases on review.
     for name in list(os.environ):
         upper = name.upper()
-        if (
-            upper.startswith(("GIT_", "LD_", "DYLD_", "NPM_CONFIG_", "NODE_", "PIP_", "CARGO_", "OPENSSL_"))
-            or upper == "RIPGREP_CONFIG_PATH"
-        ):
+        if upper.startswith(
+            ("GIT_", "LD_", "DYLD_", "NPM_CONFIG_", "NODE_", "PIP_", "CARGO_", "OPENSSL_")
+        ) or upper in {
+            "RIPGREP_CONFIG_PATH",
+            "TAR_OPTIONS",
+            "TAR_READER_OPTIONS",
+            "TAPE",
+            "GZIP",
+            "BZIP",
+            "BZIP2",
+            "XZ_OPT",
+            "XZ_DEFAULTS",
+            "UNZIP",
+            "UNZIPOPT",
+        }:
             patch.delenv(name)
     patch.setenv("XDG_CONFIG_HOME", str(fixture.home / ".config"))
     # Hosted runners and devcontainers export CARGO_HOME at the place Cargo
@@ -284,6 +315,10 @@ def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple
     # which this fixture has moved.
     patch.setenv("CARGO_HOME", str(fixture.home / ".cargo"))
     patch.setenv("HOL_GUARD_NATIVE", "force")
+    # The resident serves the fixture providers only when it starts with this set. They stay inert
+    # until a ``provider-caution-verified`` row writes their connection, and the decision path only
+    # reads cached answers, so the origin is never contacted.
+    patch.setenv(FIXTURE_ORIGIN_ENV, FIXTURE_ORIGIN)
     binary = os.environ.get("HOL_GUARD_NATIVE_BINARY")
     if not binary:
         pytest.fail("HOL_GUARD_NATIVE_BINARY must name the compiled native runtime")
@@ -294,30 +329,48 @@ def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple
     store = GuardStore(fixture.guard_home)
     allow_ready_cli(store, fixture.home)
     # Deliberately no prepare_workspace_policy/register_workspace: first contact.
-    worker = HookWorker(store=store, workspace=fixture.worktree)
-    try:
-        yield fixture, worker
-    finally:
-        worker.close()
-        patch.undo()
-        fixture.cleanup()
-        if sys.platform == "darwin":
-            shutil.rmtree(root, ignore_errors=True)
+    return HookWorker(store=store, workspace=fixture.worktree)
+
+
+@pytest.fixture(scope="module")
+def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[BenignFixture, HookWorker]]:
+    with isolated_gate_environment(tmp_path_factory) as environment:
+        yield environment
+
+
+def _prompt_payload(case: GateCase, fixture: BenignFixture) -> dict[str, object]:
+    """A submitted prompt: the text the user typed, with no tool around it.
+
+    A prompt the scan stops leaves no approval row, so the user has nothing to
+    approve; an ``allow`` prompt case must reach the agent quietly.
+    """
+    return {
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": case.tool_input["prompt"],
+        "session_id": GATE_SESSION,
+        "cwd": str(fixture.cwd(case.cwd)),
+        "guard_execution_environment": collect_hook_execution_environment(),
+    }
 
 
 def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple[dict[str, object], int]:
     before = worker.store.count_approval_requests(status=None)
     approvals = RetryApprovals(worker.store)
 
-    payload: dict[str, object] = {
-        "hook_event_name": case.event,
-        "tool_name": _tool_name(case),
-        "tool_input": _tool_input(case, fixture),
-        "session_id": "benign-fp-gate",
-        "tool_call_id": case.case_id,
-        "cwd": str(fixture.cwd(case.cwd)),
-        "guard_execution_environment": collect_hook_execution_environment(),
-    }
+    payload: dict[str, object] = (
+        _prompt_payload(case, fixture)
+        if case.tool == "prompt"
+        else {
+            "hook_event_name": case.event,
+            "tool_name": _tool_name(case),
+            "tool_input": _tool_input(case, fixture),
+            "session_id": GATE_SESSION,
+            "tool_call_id": case.case_id,
+            "cwd": str(fixture.cwd(case.cwd)),
+            "guard_execution_environment": collect_hook_execution_environment(),
+        }
+    )
+    payload.update(omp_session_fields(case.case_id, fixture.home))
     if case.tool_response is not None:
         payload["tool_response"] = case.tool_response
     if case.mcp_server is not None:
@@ -341,26 +394,38 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
     # The baseline stays from before the first attempt, so an added row is never hidden. A
     # retried case then drops the rows the interrupted attempt queued, which say nothing about
     # the answer being judged.
-    # Hooks answer from local state: a review that reaches for a remote host fails the case.
-    with outbound_network_attempts() as attempts:
-        result = review_with_unavailable_retry(
-            case.case_id,
-            lambda deadline: worker.review_http_payload(
-                payload=payload,
-                params={},
-                default_harness=case.harness,
-                home_dir=fixture.home,
-                guard_home=fixture.guard_home,
-                workspace=fixture.cwd(case.cwd),
-                deadline=deadline,
-            ),
-            on_retry=approvals.mark_retry,
+    # Claude's PostToolUse output carries no reason code for a silent warning.
+    # Capture the native receipt from the final attempt to check that warning.
+    receipt: Mapping[str, object] | None = None
+    handle_receipt = worker._record_native_decision_receipt
+
+    def capture_receipt(value: object) -> Mapping[str, object] | None:
+        nonlocal receipt
+        receipt = handle_receipt(value)
+        return receipt
+
+    def review_attempt(deadline: float | None) -> dict[str, object]:
+        nonlocal receipt
+        receipt = None
+        return worker.review_http_payload(
+            payload=wire_payload,
+            params={},
+            default_harness=case.harness,
+            home_dir=fixture.home,
+            guard_home=fixture.guard_home,
+            workspace=fixture.cwd(case.cwd),
+            deadline=deadline,
         )
+
+    # Hooks answer from local state: a review that reaches for a remote host fails the case.
+    with outbound_network_attempts() as attempts, pytest.MonkeyPatch.context() as patch:
+        patch.setattr(worker, "_record_native_decision_receipt", capture_receipt)
+        directory = TemporaryDirectory(prefix="hol-guard-hook-payload-") if case.encrypted_result else nullcontext()
+        with directory as root:
+            wire_payload = encrypted_result(payload, root) if root is not None else payload
+            result = review_with_unavailable_retry(case.case_id, review_attempt, on_retry=approvals.mark_retry)
     assert not attempts, f"{case.case_id}: hook review used the network: {attempts}"
-    # Claude's PostToolUse output carries no reason code, so a silent policy
-    # warning is visible only in the native receipt the review just wrote.
-    receipt = worker._last_native_decision_receipt
-    if "reason_code" not in result and isinstance(receipt, dict) and isinstance(receipt.get("reason_code"), str):
+    if "reason_code" not in result and receipt is not None and isinstance(receipt.get("reason_code"), str):
         result = {**result, "reason_code": receipt["reason_code"]}
     _ROWS[case.case_id] = approvals.rows()
     routed = _harness_route(case, result, payload, fixture)
@@ -510,7 +575,12 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
         assert case.case_id not in _PENDING_FIX, "setup cases cannot be pending_fix"
         assert _decision(result) != "allow", f"connector was allowed without setup: {description}"
         assert_connector_setup(
-            _ROWS.get(case.case_id, []), result, description, home=fixture.home, guard_home=fixture.guard_home
+            _ROWS.get(case.case_id, []),
+            result,
+            description,
+            harness=case.harness,
+            home=fixture.home,
+            guard_home=fixture.guard_home,
         )
         return
     if case.expect == "review":
@@ -518,6 +588,8 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
         assert approvals > 0, f"review case did not create an approval row: {description}"
         assert _decision(result) != "allow", f"review case was allowed: {description}"
         assert _reason(result) not in BUDGET_MISS_REASONS, f"native review unavailable: {description}"
+        if case.tool in _ALWAYS_REVIEW_TOOLS:
+            assert not always_gap(_ROWS.get(case.case_id, [])), f"browser review offers no Always allow: {description}"
         return
     gap = always_gap(_ROWS.get(case.case_id, [])) if _always_expected(case) else []
     if case.expect == "allow_or_review":
@@ -537,6 +609,8 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
         # containment the case exists to pin.
         if case.requires_sandbox:
             assert _contained(result), f"benign work was allowed uncontained: {description}"
+        if case.requires_direct:
+            assert not _contained(result), f"proven read unexpectedly needed containment: {description}"
     if case.case_id in _PENDING_ALWAYS:
         if gap:
             pytest.xfail(f"{_PENDING_ALWAYS[case.case_id]}: review row without Always: {description}")
@@ -723,8 +797,11 @@ def test_mcp_connectors_are_set_up_before_they_are_reviewed(
 ) -> None:
     """A stdio MCP server the admin never decided on is held as setup; one they decided on is not."""
     fixture, worker = gate_environment
-    with review_posture(worker), evidence_drained(worker):
-        response, rows, identity = replay(case, fixture, worker.store)
+    # A provider row runs under the default posture, where an ordinary navigation is forwarded, so
+    # only the provider's own answer can hold it.
+    posture = nullcontext() if case.state == PROVIDER_CAUTION else review_posture(worker)
+    with posture, evidence_drained(worker):
+        response, rows, identity = replay(case, fixture, worker)
         failure = mcp_failure(case, response, rows, identity)
         report = {**drain_report(worker), "error": response.get("error")} if failure else None
     assert failure is None, f"{failure}: {case.case_id} {report}"
@@ -736,7 +813,16 @@ def test_pending_fix_entries_name_real_benign_cases() -> None:
 
 
 def test_every_harness_and_tool_family_is_exercised() -> None:
-    assert {case.harness for case in _CASES} == {"codex", "zcode", "claude-code", "omp", "cursor", "muse", "grok", "qoder"}
+    assert {case.harness for case in _CASES} == {
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "muse",
+        "grok",
+        "qoder",
+    }
     omp_tools = {_tool_name(case) for case in _CASES if case.harness == "omp"}
     assert {"bash", "read", "glob", "grep", "eval", "task", "wait"} <= omp_tools
     assert sum(case.expect == "not_allow" for case in _CASES) >= 6

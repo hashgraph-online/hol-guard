@@ -210,7 +210,11 @@ pub(super) fn memoized_cleared(
     prove: impl FnOnce() -> bool,
 ) -> bool {
     let (spent, files) = clearance.charged();
-    let key = format!("{key}\0{spent}\0{files}\0{}", clearance.expression());
+    let key = format!(
+        "{key}\0{spent}\0{files}\0{}\0{}",
+        clearance.stops_at_binary(),
+        clearance.expression()
+    );
     let (proven, spent, files) = memoized_charged(key, || {
         let proven = prove();
         let (spent, files) = clearance.charged();

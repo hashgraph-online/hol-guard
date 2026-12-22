@@ -32,10 +32,13 @@ pub(super) fn run(
             create_bundle_directory(root, Path::new(&plan.workspace))?;
         }
     }
-    let private = readonly::private_root()?;
+    // Scratch setup is profile preparation; its removal is teardown on every exit.
+    let teardown = clock::Deferred::new(Stage::Teardown);
+    let private = clock::time(Stage::Profile, readonly::private_root)?;
     signals.clean_up(private.path.clone());
-    let images = Images::create()?;
+    let images = clock::time(Stage::Profile, Images::create)?;
     signals.clean_up(images.path.clone());
+    let _teardown_on_exit = teardown.begin_on_drop();
     // The approved workspace stays in scope, so a build planned in another
     // directory cannot shed the original project's denies.
     let mut contexts = vec![path_text(workspace)?];

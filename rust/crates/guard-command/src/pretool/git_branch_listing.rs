@@ -1,7 +1,9 @@
 //! Closed grammar for a `git branch` invocation that only lists branches.
 //!
 //! Anything that can create, delete, rename, copy, retarget, edit or format
-//! with executable atoms is outside this grammar and stays reviewed.
+//! with executable atoms is outside this grammar and stays reviewed. A
+//! `--format` that expands only ref and object fields prints the listing
+//! differently and is still a listing.
 
 /// `arguments` are the tokens after the `branch` subcommand.
 pub(crate) fn is_listing(arguments: &[String]) -> bool {
@@ -23,9 +25,22 @@ pub(crate) fn is_listing(arguments: &[String]) -> bool {
                 }
                 index += 1;
             }
+            "--format" => {
+                if !arguments
+                    .get(index)
+                    .is_some_and(|value| super::git_format_value::ref_format(value))
+                {
+                    return false;
+                }
+                index += 1;
+            }
             value => {
                 if let Some(flags) = bundled_listing_flags(value) {
                     listing |= flags.contains('l');
+                } else if let Some(format) = value.strip_prefix("--format=") {
+                    if !super::git_format_value::ref_format(format) {
+                        return false;
+                    }
                 } else if let Some(key) = value.strip_prefix("--sort=") {
                     if !bounded_sort_key(key) {
                         return false;
@@ -121,6 +136,10 @@ mod tests {
             "--contains HEAD~1",
             "--merged=origin/main",
             "--list --abbrev=8",
+            "--format=%(refname:short)",
+            "-a --format=%(refname:short)%(upstream:short)",
+            "--list --format %(refname)",
+            "--format %(refname:short) --sort=-committerdate",
         ] {
             assert!(listing(command), "{command}");
         }
@@ -146,8 +165,12 @@ mod tests {
             "--unset-upstream",
             "--edit-description",
             "--track",
-            "--format=%(refname)",
-            "--list --format %(refname)",
+            "--format=%(signature)",
+            "--format %(describe)",
+            "--format=%(refname)%(*Signature:grade)",
+            "--format",
+            "--format=",
+            "--format=%(refname) new-feature",
             "--sort=%(refname)",
             "--sort=$(id)",
             "--contains",

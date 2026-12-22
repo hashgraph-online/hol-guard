@@ -11,6 +11,8 @@ use std::time::Instant;
 pub(super) mod check;
 #[path = "context_assistance_prompt_map_rewrite.rs"]
 mod rewrite;
+#[path = "context_assistance_prompt_map_rename_share.rs"]
+mod share;
 pub(super) use rewrite::within;
 use rewrite::Rewrite;
 
@@ -62,8 +64,9 @@ pub(super) fn blocks(
             let found = spelled.and_then(|word| {
                 let new = renamed_to(&asked.renames, word);
                 let counted = (asked.exact.iter()).find(|(held, _)| held == word);
-                let word = (Some(word.as_str()), new, counted.map(|(_, count)| *count));
-                every_line(files, &kept, item, word, until)
+                let spelled = (Some(word.as_str()), new, counted.map(|(_, count)| *count));
+                let listed = every_line(files, &kept, item, spelled, until);
+                listed.map(|found| share::unread::added(found, files, &kept, asked, word))
             });
             found.or_else(|| every_line(files, &kept, item, (None, None, None), until))
         })
@@ -222,7 +225,6 @@ fn every_line(
     let mut entries = Vec::new();
     let mut longer = Vec::new();
     let mut length = 0;
-    let mut whole = true;
     let mut fits = |entry: String, entries: &mut Vec<String>, count: usize| {
         let fit = count < MAX_RENAME_LINES && length + entry.len() <= MAX_RENAME_CHARS;
         if fit {
@@ -235,6 +237,7 @@ fn every_line(
     let mut building = Vec::new();
     let mut extended: Vec<String> = Vec::new();
     let mut holders: Vec<&File> = Vec::new();
+    let mut pending = Vec::new();
     for file in files {
         let found = naming(file, &item.text, exact, until)?;
         written = written.or(found.written);
@@ -242,10 +245,7 @@ fn every_line(
         if !found.lines.is_empty() {
             holders.push(file);
         }
-        for number in found.lines {
-            let count = entries.len();
-            whole &= fits(line_entry(file, number), &mut entries, count);
-        }
+        pending.push((file, found.lines));
         others.extend(
             found
                 .longer
@@ -264,6 +264,13 @@ fn every_line(
             }
         }
     }
+    let (mut whole, mut listed) = share::shared(
+        pending,
+        MAX_RENAME_LINES,
+        line_entry,
+        &mut entries,
+        &mut fits,
+    );
     // A kept-out file's lines go by number alone, never with their text.
     let read = holders.len();
     for file in kept {
@@ -273,7 +280,9 @@ fn every_line(
         if !found.lines.is_empty() {
             holders.push(file);
             let count = entries.len();
-            whole &= fits(kept_entry(file, &found.lines), &mut entries, count);
+            let fit = fits(kept_entry(file, &found.lines), &mut entries, count);
+            whole &= fit;
+            listed += usize::from(fit);
         }
         if !found.longer.is_empty() {
             others.push(kept_entry(file, &found.longer));
@@ -297,23 +306,25 @@ fn every_line(
     let name = written?;
     // `spelled` also counts the files holding a longer name, as `lru_cache`
     // holds `cache`, which no list of `_cache` reads all of.
-    whole &= match counted {
+    // Every file holding it was read, whether or not each line fit.
+    let complete = match counted {
         Some(count) => count == holders.len(),
         None => longer_fit && item.spelled == Some(holding),
     };
-    let title = if whole {
-        format!("Every line naming `{name}`; no other project file holds it:")
-    } else {
-        format!("Lines naming `{name}` in the files read; other files may hold it too:")
+    whole &= complete;
+    // Every holder read and no longer name built, which one rewrite breaks;
+    // lines need not fit, as a list cut short left 200 calls unrenamed.
+    let rewrite = (complete && building.is_empty()).then_some(exact.zip(new));
+    let rewrite = rewrite
+        .flatten()
+        .and_then(|(old, new)| Rewrite::new(old, new, &holders, read));
+    // Not told the list was cut short, Codex edited only the lines listed.
+    let title = match counted.filter(|count| *count > listed) {
+        _ if whole => format!("Every line naming `{name}`; no other project file holds it:"),
+        Some(count) => share::unread::partial_title(&name, listed, count, new.is_some()),
+        None if complete => format!("Some lines naming `{name}`; these files name it on more lines, and no other project file holds it:"),
+        None => format!("Lines naming `{name}` in the files read; other files may hold it too:"),
     };
-    // Only for a list that is whole and builds no longer name, which one
-    // replacement would break.
-    let rewrite = if whole && building.is_empty() {
-        exact.zip(new)
-    } else {
-        None
-    };
-    let rewrite = rewrite.and_then(|(old, new)| Rewrite::new(old, new, &holders, read));
     let mut blocks = vec![(title, entries)];
     // `f"_get_default_module{choose_async('_async')}"` also calls
     // `_get_default_module_async`, which renaming only the first breaks.

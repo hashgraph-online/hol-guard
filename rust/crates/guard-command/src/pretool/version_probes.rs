@@ -68,6 +68,16 @@ pub(crate) fn safe_version_probe(basename: &str, arguments: &[String]) -> bool {
 /// A segment that is only a lone version query. The probe runs no project
 /// file, so a verified `cd` before it changes nothing it does. `node` and
 /// `python` use the interpreter proof in `safe_scalar`.
+/// `npx -v` or `npx --version` alone. `npx` is npm's own launcher; a lone
+/// version flag prints npm's banner from the same option pass as `npm -v`,
+/// before any package is resolved. A second word can name a package, so it
+/// never matches. Node itself starts first, so a caller must also show that
+/// no `NODE_OPTIONS` or npm setting in the environment can load code
+/// (`PathContext::npm_config_inert`).
+pub(super) fn npx_version_probe(arguments: &[String]) -> bool {
+    matches!(arguments, [flag] if flag == "-v" || flag == "--version")
+}
+
 pub(super) fn lone_probe_segment(segment: &crate::CommandSegmentV1) -> bool {
     segment.executable.as_deref().is_some_and(|executable| {
         safe_version_probe(executable, &segment.arguments)
@@ -78,7 +88,11 @@ pub(super) fn lone_probe_segment(segment: &crate::CommandSegmentV1) -> bool {
 fn single_flag_probe(basename: &str, flag: &str) -> bool {
     let long = flag == "--version";
     match basename {
-        "uv" | "pip" | "pip3" | "ruff" => long || flag == "-V",
+        "pip" | "pip3" | "ruff" => long || flag == "-V",
+        // A lone `-v` is uv's verbose flag with no command named, so uv
+        // prints its usage and exits before it reads a project or settings
+        // file. It is the same inspection agents mean by `-V`.
+        "uv" => long || flag == "-V" || flag == "-v",
         "npm" | "bun" | "deno" | "docker" => long || flag == "-v",
         "gh" | "jq" | "rg" | "fd" | "tsc" | "black" | "mypy" | "pipx" => long,
         "curl" | "wget" | "ssh" => long || flag == "-V",
@@ -105,10 +119,27 @@ fn single_flag_probe(basename: &str, flag: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::safe_version_probe;
+    use super::{npx_version_probe, safe_version_probe};
 
     fn args(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).to_owned()).collect()
+    }
+
+    #[test]
+    fn npx_version_probe_is_a_lone_version_flag() {
+        assert!(npx_version_probe(&args(&["-v"])));
+        assert!(npx_version_probe(&args(&["--version"])));
+        for words in [
+            vec![],
+            vec!["-v", "left-pad"],
+            vec!["--no-install", "-v"],
+            vec!["-V"],
+        ] {
+            assert!(!npx_version_probe(&args(&words)), "{words:?}");
+        }
+        // The context-free table never admits npx: the caller must also
+        // show that the environment cannot load code into Node.
+        assert!(!safe_version_probe("npx", &args(&["-v"])));
     }
 
     #[test]
@@ -117,6 +148,7 @@ mod tests {
             ("uv", "--version"),
             ("uv", "-V"),
             ("npm", "-v"),
+            ("uv", "-v"),
             ("bun", "--version"),
             ("deno", "--version"),
             ("helm", "version"),
@@ -199,6 +231,8 @@ mod tests {
             ("go", vec!["--version"]),
             ("rg", vec!["-V"]),
             ("npm", vec![]),
+            ("uv", vec!["add", "-v"]),
+            ("uv", vec!["-vv"]),
             // The banner is printed by the startup that reads the option
             // files, so it can carry what those files set.
             ("mysql", vec!["--version"]),

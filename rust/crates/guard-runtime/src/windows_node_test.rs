@@ -9,8 +9,8 @@
 //! written.
 //!
 //! Only the direct runner spellings are planned here, Bun's own `bun test`,
-//! and a `tsx --test` run, which starts tsx's own launcher on the paths it
-//! names. Bun handed an installed runner entry is planned as Node on that
+//! and a `tsx --test` run, which Node runs with tsx's loader imported on
+//! the paths it names. Bun handed an installed runner entry is planned as Node on that
 //! entry. A package script is not planned here: the sink reads the script's
 //! words from the manifest and plans the runner they spell. Any other Bun run
 //! keeps the review prompt on Windows, as does a pnpm store or a linked
@@ -97,8 +97,8 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
     }
     let tsx = tsx_test_call(&argv)?;
     let (tool, arguments) = match &tsx {
-        // tsx's own launcher takes the call's words as they were written:
-        // Node's test-runner flags, then the script or paths it names.
+        // Node behind tsx's loader takes the call's words as they were
+        // written: its test-runner flags, then the script or paths it names.
         Some(call) => {
             let mut tail = call.flags.clone();
             tail.extend(call.script.clone());
@@ -171,9 +171,16 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
             return Err(missing());
         }
     }
+    // A tsx test run never starts tsx's launcher, which would spawn a second
+    // Node outside the plan: Node imports tsx's loader itself, as the Unix
+    // planner has it, and runs the named paths as its own test runner.
+    let loader = match &tsx {
+        Some(_) => Some(tsx_loader(&entry).ok_or_else(missing)?),
+        None => None,
+    };
     let staged = dependencies(&workspace, &cwd)?;
     if staged_entry(
-        &entry,
+        loader.as_ref().unwrap_or(&entry),
         &staged,
         cwd.strip_prefix(&workspace).unwrap_or(&cwd),
     )
@@ -190,9 +197,17 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
         .ok_or_else(|| error(UNAVAILABLE, "The Guard runtime path is unavailable."))?;
     let mut planned = vec![node.to_string_lossy().into_owned()];
     planned.extend(runtime);
-    // Forward slashes, as the hook's own `node <dir>/node_modules/<entry>`
-    // recognition reads them when the sink authorizes the plan again.
-    planned.push(entry.to_string_lossy().replace('\\', "/"));
+    if let Some(loader) = &loader {
+        // A `file:` URL, as the Unix plan spells it, so the sink authorizes
+        // the same words again on either platform.
+        let uri = url::Url::from_file_path(loader)
+            .map_err(|_| error(UNAVAILABLE, "The tsx loader path is unavailable."))?;
+        planned.extend(["--import".to_owned(), uri.into()]);
+    } else {
+        // Forward slashes, as the hook's own `node <dir>/node_modules/<entry>`
+        // recognition reads them when the sink authorizes the plan again.
+        planned.push(entry.to_string_lossy().replace('\\', "/"));
+    }
     // Mocha reads a watch mode out of a `.mocharc` the call never names, and a
     // watching run never finishes inside the sink; its command line wins.
     if tool == "mocha" {
@@ -217,6 +232,33 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
             "privileged-operation",
         ],
     }))
+}
+
+/// tsx's loader beside the launcher `entry` names, inside the same package.
+fn tsx_loader(entry: &Path) -> Option<PathBuf> {
+    let dist = entry.parent()?;
+    let package = dist.parent()?;
+    canonical(&dist.join("loader.mjs")).filter(|path| path.is_file() && path.starts_with(package))
+}
+
+/// The installed tsx loader a contained run's `--import` names: a `file:` URL
+/// to `node_modules/tsx/dist/loader.mjs`, and nothing else.
+pub(crate) fn tsx_loader_import(value: &str) -> Option<PathBuf> {
+    let url = url::Url::parse(value).ok()?;
+    if url.scheme() != "file" || url.query().is_some() || url.fragment().is_some() {
+        return None;
+    }
+    let path = canonical(&url.to_file_path().ok()?).filter(|path| path.is_file())?;
+    let dist = path.parent()?;
+    let package = dist.parent()?;
+    let named = |path: &Path, name: &str| path.file_name().is_some_and(|value| value == name);
+    (named(&path, "loader.mjs")
+        && named(dist, "dist")
+        && named(package, "tsx")
+        && package
+            .parent()
+            .is_some_and(|modules| named(modules, "node_modules")))
+    .then_some(path)
 }
 
 /// Resident `prepare_vitest` on Windows.

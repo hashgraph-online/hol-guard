@@ -9,15 +9,22 @@
 //! model in the parent does.
 //!
 //! The literal directory before the first wildcard is the root of the walk.
-//! It must be a bounded directory read. Its components may be hidden, as in
-//! `~/.nvm/versions/node/v25.2.1/lib/node_modules/*/package.json`: every word
-//! the walk produces still has to clear the literal read proof, which owns
-//! the rules for dot directories below home (credential stores, a tool's own
-//! configuration, the harness homes), so the glob reads exactly what the same
-//! reads written out one by one would. Wildcard components follow the
-//! parent's model: only `*` and `?`, ASCII case ignored, a non-ASCII entry
+//! It must be a bounded directory read, or a directory below a hidden home
+//! entry that a name-only listing may print (`ls ~/.nvm/versions/node`), so
+//! `~/.nvm/versions/node/*/lib/node_modules/npm/package.json` walks from the
+//! version directory as `ls` would list it. Its components may be hidden, as
+//! in `~/.nvm/versions/node/v25.2.1/lib/node_modules/*/package.json`: every
+//! word the walk produces still has to clear the literal read proof, which
+//! owns the rules for dot directories below home (credential stores, a tool's
+//! own configuration, the harness homes), so the glob reads exactly what the
+//! same reads written out one by one would. A credential store refuses its
+//! listing as well, so a walk never starts inside one. Wildcard components
+//! follow the parent's model: only `*` and `?`, ASCII case ignored, a non-ASCII entry
 //! the pattern could match under some locale screened as a match, and a
-//! hidden entry a pattern would match sends the read to review. A matched directory name is checked like a
+//! hidden entry a pattern would match sends the read to review. A component
+//! with another word after it only continues through a directory, so a
+//! regular file there, hidden or not, is skipped rather than refused. A
+//! matched directory name is checked like a
 //! matched file name: a glob character in it would re-expand the word when it
 //! passes through an unquoted `$f`, so it keeps the review too, and a space
 //! splits the word into fields that must each read on their own. The one
@@ -49,6 +56,11 @@ pub(super) fn directory_glob_matches(
     {
         return None;
     }
+    // `C:` alone names the drive's current directory, not its root, so the
+    // walk needs a literal directory under the drive before a wildcard.
+    if first_wildcard < 2 && drive(components[0]) {
+        return None;
+    }
     let bare = first_wildcard == 0;
     let root = match components[..first_wildcard].join("/") {
         // `/*/x` walks the filesystem root.
@@ -56,7 +68,9 @@ pub(super) fn directory_glob_matches(
         root if root.is_empty() => ".".to_owned(),
         root => root,
     };
-    if !super::super::bounded_read_target(&root, context.home_dir, context.cwd, true) {
+    if !super::super::bounded_read_target(&root, context.home_dir, context.cwd, true)
+        && !listed_hidden_home_root(&root, context)
+    {
         return None;
     }
     let prefix = |word: &str, name: &str| match (bare, word) {
@@ -96,6 +110,16 @@ pub(super) fn directory_glob_matches(
                 if !super::may_name(component, name) {
                     continue;
                 }
+                // A word follows this component, so the shell continues only
+                // through a directory, or a link that may lead to one:
+                // `*/notes.md` never expands through a file named `.seen`.
+                if !last
+                    && std::fs::symlink_metadata(path.join(name)).is_ok_and(|metadata| {
+                        !metadata.is_dir() && !metadata.file_type().is_symlink()
+                    })
+                {
+                    continue;
+                }
                 if name.starts_with('.')
                     || name.contains(['*', '?', '\\'])
                     || (name.contains(['[', ']']) && !bracket_directory(component, last))
@@ -131,6 +155,35 @@ pub(super) fn directory_glob_matches(
         .collect()
 }
 
+/// A walk root below a hidden home folder that a name-only listing may print,
+/// such as `~/.nvm/versions/node`. The hidden folder itself is no root: a
+/// wildcard right below `~/.config` ranges over every tool's settings. The
+/// Claude Code and Codex homes are no root either; their globs take the
+/// harness note proof.
+fn listed_hidden_home_root(root: &str, context: super::super::super::PathContext<'_>) -> bool {
+    // `~` is the shell's HOME, so the root is the folder checked here only
+    // while that is the home this proof reads.
+    if root.starts_with('~') && !context.shell_home_matches {
+        return false;
+    }
+    let (Some(home), Some(path)) = (context.home_dir, super::directory_path(root, context)) else {
+        return false;
+    };
+    let (Ok(home), Ok(path)) = (std::fs::canonicalize(home), std::fs::canonicalize(path)) else {
+        return false;
+    };
+    let Ok(below) = path.strip_prefix(&home) else {
+        return false;
+    };
+    let mut components = below.components().map(|part| part.as_os_str().to_str());
+    let (Some(Some(first)), Some(Some(_))) = (components.next(), components.next()) else {
+        return false;
+    };
+    first.starts_with('.')
+        && !crate::pretool::read_paths::harness_notes::HARNESS_HOMES.contains(&first)
+        && crate::pretool::read_paths::home_hidden_directory(root, context.home_dir, context.cwd)
+}
+
 /// A Next.js route keeps a dynamic segment in a directory such as `[id]`.
 /// The shell passes an expanded word on without expanding it again, so a
 /// reader opens that directory by name. An unquoted `$f` would expand the
@@ -157,10 +210,22 @@ fn literal_read(word: &str, context: super::super::super::PathContext<'_>) -> bo
 }
 
 /// A literal component of the walk's root: the leading empty component of an
-/// absolute path, a leading `~` or `.`, or a plain name, which may be hidden.
-/// `..` never qualifies, since its rest is not a plain name.
+/// absolute path, a leading `~` or `.`, the drive of a Windows path, or a
+/// plain name, which may be hidden. `..` never qualifies, since its rest is
+/// not a plain name.
 fn root_component(index: usize, component: &str) -> bool {
-    (index == 0 && (component.is_empty() || component == "~" || component == "."))
+    (index == 0
+        && (component.is_empty() || component == "~" || component == "." || drive(component)))
         || (!component.contains(['*', '?'])
             && super::plain_component(component.strip_prefix('.').unwrap_or(component)))
+}
+
+/// A drive such as `C:` opening a Windows path. A `~/` there expands to the
+/// home's drive spelling (`C:/Users/dev/.nvm/.../*/package.json`), and every
+/// word the walk produces still clears the literal read proof. Only Windows
+/// reads `C:` as a drive; elsewhere it is a relative directory name and the
+/// review stays.
+fn drive(component: &str) -> bool {
+    let bytes = component.as_bytes();
+    cfg!(windows) && bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
 }

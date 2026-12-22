@@ -26,6 +26,22 @@ struct Outcome<'a> {
 }
 
 impl PreToolActivity {
+    pub(super) fn from_parts(
+        harness: &str,
+        payload: &Map<String, Value>,
+        response: &Map<String, Value>,
+        receipt_id: &Option<String>,
+        settled: bool,
+    ) -> Self {
+        Self {
+            harness: harness.to_owned(),
+            payload: payload.clone(),
+            response: response.clone(),
+            receipt_id: receipt_id.clone(),
+            settled,
+        }
+    }
+
     fn outcome(&self) -> Result<Outcome<'_>, WriterError> {
         let invalid = || {
             WriterError(
@@ -54,26 +70,33 @@ impl PreToolActivity {
     }
 
     pub(super) fn submit(&self, guard_home: &Path, source: &str) -> Result<Value, WriterError> {
-        let outcome = self.outcome()?;
         let (queued, reported) = with_writer(guard_home, source, |resident| {
-            let queued = resident.writer.submit_command_activity(
-                &self.harness,
-                "PreToolUse",
-                &self.payload,
-                outcome.succeeded,
-                outcome.policy_action,
-                if self.settled {
-                    self.receipt_id.as_deref()
-                } else {
-                    None
-                },
-                outcome.prompted,
-                outcome.approval_reuse_status,
-            );
+            let queued = self.submit_to_writer(resident.writer.as_ref());
             (queued, signals(resident))
         })
         .map_err(|error| WriterError("writer_unavailable", error.to_string()))?;
-        Ok(queued_payload(queued, reported))
+        Ok(queued_payload(queued?, reported))
+    }
+
+    pub(super) fn submit_to_writer(
+        &self,
+        writer: &guard_command::hook_evidence_writer::RuntimeHookEvidenceWriter,
+    ) -> Result<bool, WriterError> {
+        let outcome = self.outcome()?;
+        Ok(writer.submit_command_activity(
+            &self.harness,
+            "PreToolUse",
+            &self.payload,
+            outcome.succeeded,
+            outcome.policy_action,
+            if self.settled {
+                self.receipt_id.as_deref()
+            } else {
+                None
+            },
+            outcome.prompted,
+            outcome.approval_reuse_status,
+        ))
     }
 }
 

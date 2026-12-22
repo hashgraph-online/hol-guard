@@ -14,8 +14,21 @@
 //! answer to its page probe. A URL-bearing command is decided on its destination, and no page.
 //! The relay has no prompt to raise, so a call that would raise one is held and its review waits
 //! in the Guard inbox.
+//!
+//! When Guard started the browser, its page gate also asks about every top-level page load
+//! (BPN-T058). A load an allowed call in flight names goes on. Any other is decided as the driver's
+//! own open-page call (`browser_driver_page_load.rs`), so a link, a script, a timer or a redirect
+//! to a site the session has not opened waits for a review. A form sent to another site acts on
+//! that site, so it is decided as an action there, and a site that may only be read never covers it.
+
+use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use guard_browser_relay::command::{CommandFacts, RelayDecider, RelayDecision};
+use guard_browser_relay::downloads::Download;
+use guard_browser_relay::page_gate::PageLoad;
+use guard_browser_relay::targets::origin;
+use guard_command::browser_download_ledger::DownloadRecord;
 use guard_command::browser_guard_origin::is_guard_origin;
 use guard_command::browser_relay_action::{
     relay_action, relay_verdict, RelayCommand, RelayContext, RelayVerdict, RELAY_TOOL,
@@ -24,13 +37,30 @@ use guard_command::mcp_tool_signals::GUARD_ORIGIN_SUMMARY;
 use guard_contracts::McpCatalogCursorV1;
 use serde_json::{json, Map, Value};
 
+use crate::browser_driver_page_load::PageLoads;
+use crate::browser_live::relay::SessionHold;
+use crate::browser_read_sites::same_site;
+use crate::browser_relay_call_cover::{self as call_cover, CallAnswer, CallLedger, Coverage};
 use crate::mcp_relay_authority::{RelayAuthority, ToolCallVerdict};
 use crate::mcp_relay_catalog::RelayCatalog;
+
+#[path = "browser_relay_decider_ask.rs"]
+mod asking;
+use asking::ask;
 
 /// The hold reason when the authority answered without a message of its own.
 const HELD: &str = "Guard held this command";
 /// The hold reason for a call that needs an approval the relay cannot ask for inline.
 const NEEDS_APPROVAL: &str = "Guard needs an approval for this command; review it in HOL Guard";
+
+/// The hold reason for a command no browser tool call asked for.
+const NO_CALL: &str =
+    "Guard allows this browser command only while an allowed browser tool call is running";
+
+/// The hold reason for a page load before the driver listed the tool that opens pages.
+const NO_TOOLS: &str = "Guard has not seen this browser driver's tools yet";
+/// A downloaded file whose content contradicts its name, such as a program named as a document.
+const MISMATCH: &str = "The downloaded file's content does not match its name, so Guard deleted it";
 
 /// Decides relayed commands through a relay authority.
 pub(crate) struct AuthorityDecider<A> {
@@ -38,6 +68,19 @@ pub(crate) struct AuthorityDecider<A> {
     catalog: RelayCatalog,
     guard_origins: Vec<String>,
     next_id: u64,
+    /// Managed mode: the MCP relay in this process opens covers for the calls it allowed
+    /// (`browser_relay_cover.rs`).
+    covered: bool,
+    /// Guard started the browser: the tool calls in flight cover the commands they cause
+    /// (`browser_relay_call_cover.rs`).
+    calls: Option<CallLedger>,
+    /// Guard started the browser: its page loads are decided on the driver's own server.
+    pages: Option<PageLoads<A>>,
+    /// The Guard home whose download ledger records each file handed to the driver (BPN-T063).
+    download_ledger: Option<PathBuf>,
+    /// The stop or pause of this process's browser session. It holds every command, those an
+    /// allowed call covers included (BPN-T069).
+    session: Option<SessionHold>,
 }
 
 impl<A: RelayAuthority> AuthorityDecider<A> {
@@ -53,34 +96,147 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
             catalog,
             guard_origins,
             next_id: 0,
+            covered: false,
+            calls: None,
+            pages: None,
+            download_ledger: None,
+            session: None,
         }
+    }
+
+    /// Holds every command while the user has the session stopped or paused.
+    pub(crate) fn held_by(mut self, session: SessionHold) -> Self {
+        self.session = Some(session);
+        self
+    }
+
+    /// Why no command may go on now: it acts on Guard's own page, or the session is held.
+    fn refused(&mut self, facts: &CommandFacts) -> Option<RelayDecision> {
+        if let Some(reason) = self.guard_page(facts) {
+            return Some(hold(&reason));
+        }
+        self.session.as_mut()?.line().map(hold)
+    }
+
+    /// Decides page loads through `pages`.
+    pub(crate) fn page_loads(mut self, pages: PageLoads<A>) -> Self {
+        self.pages = Some(pages);
+        self
+    }
+
+    /// Record each download handed to the driver in `guard_home`'s ledger, so a later shell card
+    /// says where the file came from.
+    pub(crate) fn recording_downloads(mut self, guard_home: PathBuf) -> Self {
+        self.download_ledger = Some(guard_home);
+        self
+    }
+
+    /// Whether the MCP relay in this process covers the commands its allowed calls cause.
+    pub(crate) fn covered(mut self, coverage: Coverage) -> Self {
+        self.covered = coverage == Coverage::Named;
+        self.calls = matches!(coverage, Coverage::Started(_)).then(|| call_cover::shared().clone());
+        self
+    }
+
+    /// The decision the calls in flight settle, when Guard started the browser. `None` leaves the
+    /// command to the resident.
+    fn call_decision(&self, facts: &CommandFacts) -> Option<RelayDecision> {
+        let calls = self.calls.as_ref()?;
+        match call_cover::lock(calls).answer(facts, Instant::now()) {
+            CallAnswer::Forward => Some(RelayDecision::Forward),
+            CallAnswer::Idle => Some(hold(NO_CALL)),
+            CallAnswer::Ask => None,
+        }
+    }
+
+    /// The command goes to exactly the destination of a call the MCP relay in this process
+    /// allowed and has in flight, and spends that call's cover.
+    fn takes_cover(&self, facts: &CommandFacts) -> bool {
+        self.covered
+            && facts.url_bearing
+            && facts
+                .destination
+                .as_deref()
+                .is_some_and(crate::browser_relay_cover::take)
+    }
+
+    /// The command names no destination, acts on exactly the page of a call the MCP relay in
+    /// this process allowed and has in flight, and is routine with no sensitive surface (what a
+    /// `session-site` grant could cover), and spends that call's page cover.
+    fn takes_page_cover(&self, facts: &CommandFacts) -> bool {
+        self.covered
+            && !facts.url_bearing
+            && matches!(
+                self.verdict(facts),
+                RelayVerdict::Review {
+                    site_grantable: true,
+                    ..
+                }
+            )
+            && facts
+                .site
+                .as_deref()
+                .is_some_and(crate::browser_relay_cover::take_page)
+    }
+
+    fn is_configured_guard(&self, target: &str) -> bool {
+        origin(target).is_some_and(|target| {
+            self.guard_origins
+                .iter()
+                .any(|guard| origin(guard).as_ref() == Some(&target))
+        })
     }
 
     fn guard_page(&self, facts: &CommandFacts) -> Option<String> {
         // Guard's approval center may answer on several loopback ports and spellings, so the
         // tracked site and a destination are also read the way a browser reads them.
-        let on_guard = [facts.site.as_deref(), facts.destination.as_deref()]
+        // A command that names an object or a node has no site of its own, so the page its
+        // session shows is read too.
+        let on_guard = [&facts.site, &facts.destination, &facts.page_site]
             .into_iter()
             .flatten()
-            .any(is_guard_origin);
+            .any(|target| is_guard_origin(target) || self.is_configured_guard(target));
         if on_guard {
             return Some(GUARD_ORIGIN_SUMMARY.to_owned());
         }
+        match self.verdict(facts) {
+            RelayVerdict::Block { reason } => Some(reason),
+            RelayVerdict::Review { .. } => None,
+        }
+    }
+
+    /// Decides a command as a call of the protocol relay's own tool. `form` is the HTTP method of
+    /// a page load that sends a form to another site.
+    fn ask_protocol(&mut self, facts: &CommandFacts, form: Option<&str>) -> RelayDecision {
+        self.ask_call(facts, call_params(facts, form))
+    }
+
+    fn ask_call(&mut self, facts: &CommandFacts, call: Map<String, Value>) -> RelayDecision {
+        self.next_id += 1;
+        ask(
+            &mut self.authority,
+            &self.catalog,
+            self.next_id,
+            call,
+            page_report(page_before(facts), &facts.script_hashes),
+            page_after(facts),
+        )
+    }
+
+    fn verdict(&self, facts: &CommandFacts) -> RelayVerdict {
         let origins: Vec<&str> = self.guard_origins.iter().map(String::as_str).collect();
         let command = RelayCommand {
             method: &facts.method,
             url_bearing: facts.url_bearing,
             destination: facts.destination.as_deref(),
             site: facts.site.as_deref(),
+            sends_form: false,
         };
         let context = RelayContext {
             session_ref_digest: None,
             guard_origins: &origins,
         };
-        match relay_verdict(&relay_action(&command, &context)) {
-            RelayVerdict::Block { reason } => Some(reason),
-            RelayVerdict::Review { .. } => None,
-        }
+        relay_verdict(&relay_action(&command, &context))
     }
 }
 
@@ -110,11 +266,14 @@ fn relay_catalog() -> RelayCatalog {
 
 /// The `tools/call` params for one command. Only a URL-bearing command's bounded destination is
 /// passed as a parameter: the projection reads no other. Every command also carries the digest
-/// of its params.
-fn call_params(facts: &CommandFacts) -> Map<String, Value> {
+/// of its params. `form` is the HTTP method of a page load that sends a form to another site.
+fn call_params(facts: &CommandFacts, form: Option<&str>) -> Map<String, Value> {
     let mut params = Map::new();
     if let (true, Some(url)) = (facts.url_bearing, facts.destination.as_deref()) {
         params.insert("url".to_owned(), Value::String(url.to_owned()));
+    }
+    if let Some(form) = form {
+        params.insert("method".to_owned(), Value::String(form.to_owned()));
     }
     let mut arguments = Map::new();
     arguments.insert("method".to_owned(), Value::String(facts.method.clone()));
@@ -179,54 +338,118 @@ fn held(response: &Value) -> RelayDecision {
 
 impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
     fn decide(&mut self, facts: &CommandFacts) -> RelayDecision {
-        if let Some(reason) = self.guard_page(facts) {
-            return hold(&reason);
+        if let Some(refused) = self.refused(facts) {
+            return refused;
         }
-        self.next_id += 1;
-        let params = call_params(facts);
-        let message = json!({
-            "jsonrpc": "2.0",
-            "id": self.next_id,
-            "method": "tools/call",
-            "params": Value::Object(params.clone()),
-        });
-        let before = page_report(page_before(facts), &facts.script_hashes);
-        self.authority.page_probed(before.as_ref());
-        let mut probed = false;
-        loop {
-            let verdict = match self
-                .authority
-                .decide(&message, &params, None, &self.catalog)
-            {
-                ToolCallVerdict::Claim(ticket) => self.authority.claim(ticket),
-                verdict => verdict,
-            };
-            let decision = match verdict {
-                ToolCallVerdict::Forward(ticket) => {
-                    let mut answered = page_report(page_after(facts), &[])
-                        .unwrap_or_else(|| json!({"result": {"content": []}}));
-                    answered["jsonrpc"] = json!("2.0");
-                    answered["id"] = json!(self.next_id);
-                    self.authority.complete(ticket, answered);
-                    RelayDecision::Forward
-                }
-                ToolCallVerdict::Respond(response) => held(&response),
-                // One confirmation per command, as one page probe per MCP call: the relay's
-                // tracked site is the confirmation, so a second request for one decided nothing.
-                ToolCallVerdict::ConfirmPage(_) if !probed && before.is_some() => {
-                    probed = true;
-                    self.authority.page_probed(before.as_ref());
-                    continue;
-                }
-                ToolCallVerdict::ConfirmPage(_) | ToolCallVerdict::Claim(_) => hold(HELD),
-                ToolCallVerdict::Elicit(_) => hold(NEEDS_APPROVAL),
-            };
-            self.authority.settle();
+        if self.takes_cover(facts) || self.takes_page_cover(facts) {
+            return RelayDecision::Forward;
+        }
+        if let Some(decision) = self.call_decision(facts) {
             return decision;
         }
+        self.ask_protocol(facts, None)
+    }
+
+    fn page_load(&mut self, load: &PageLoad) -> RelayDecision {
+        let facts = load.facts();
+        let decision = self.decide_load(load, &facts);
+        // The call in flight now reports on the page it was allowed to move to.
+        if decision == RelayDecision::Forward {
+            if let (Some(calls), Some(site)) = (self.calls.as_ref(), facts.site.as_deref()) {
+                call_cover::lock(calls).arrive(site);
+            }
+        }
+        decision
+    }
+
+    /// BPN-T062: a held download is asked about as the download command on its source site, so
+    /// Always allow covers that kind of file from that site and no temporary grant covers any.
+    fn download(&mut self, download: &Download) -> RelayDecision {
+        if download.mismatch {
+            return hold(MISMATCH);
+        }
+        let facts = crate::browser_relay_download::download_facts(download);
+        if let Some(refused) = self.refused(&facts) {
+            return refused;
+        }
+        // The card names the kind of file. Its name and size stay off the call: the approval
+        // binds the call, and Always allow covers one kind of file from one site.
+        let mut call = call_params(&facts, None);
+        let params = call
+            .get_mut("arguments")
+            .and_then(|arguments| arguments.get_mut("params"))
+            .and_then(Value::as_object_mut);
+        if let Some(params) = params {
+            let kind = download.kind.label().to_owned();
+            params.insert("kind".to_owned(), Value::String(kind));
+        }
+        self.ask_call(&facts, call)
+    }
+
+    fn downloaded(&mut self, download: &Download, path: &Path) {
+        let Some(guard_home) = self.download_ledger.as_deref() else {
+            return;
+        };
+        let record = DownloadRecord {
+            path: path.to_path_buf(),
+            name: download.name.clone(),
+            site: download.site.clone(),
+            kind: download.kind.label().to_owned(),
+            size: download.size,
+            by_name: false,
+        };
+        // The ledger only adds a line to a later shell card; a write that fails leaves the
+        // download as it is.
+        let _ = guard_command::browser_download_ledger::record(guard_home, &record);
     }
 }
 
+impl<A: RelayAuthority> AuthorityDecider<A> {
+    fn decide_load(&mut self, load: &PageLoad, facts: &CommandFacts) -> RelayDecision {
+        if let Some(refused) = self.refused(facts) {
+            return refused;
+        }
+        // A form send is an action on the site it goes to. Within one site it reads like any page
+        // of it only while an allowed action on the page that sent it is in flight; a page that
+        // sends one on its own, or a read-only grant, is asked about as an action.
+        let acted = |source: &str| {
+            same_site(source, &load.url)
+                && self
+                    .calls
+                    .as_ref()
+                    .is_some_and(|calls| call_cover::lock(calls).acts_on(source, Instant::now()))
+        };
+        if load.method != "GET" && !load.source.as_deref().is_some_and(acted) {
+            return self.ask_protocol(facts, Some(&load.method));
+        }
+        // With no call in flight the page moved on its own, which is asked about like any other.
+        if self.call_decision(facts) == Some(RelayDecision::Forward) {
+            return RelayDecision::Forward;
+        }
+        let Some(url) = facts.destination.as_deref() else {
+            return hold(HELD);
+        };
+        self.next_id += 1;
+        let Some(pages) = self.pages.as_mut() else {
+            return hold(HELD);
+        };
+        let params = pages.call_params(url);
+        let Some((authority, catalog)) = pages.authority() else {
+            return hold(NO_TOOLS);
+        };
+        ask(authority, catalog, self.next_id, params, None, Some(url))
+    }
+}
+
+#[cfg(test)]
+#[path = "browser_relay_decider_call_tests.rs"]
+mod call_tests;
+#[cfg(test)]
+#[path = "browser_relay_decider_download_tests.rs"]
+mod download_tests;
+#[cfg(test)]
+#[path = "browser_relay_decider_page_tests.rs"]
+mod page_tests;
 #[cfg(test)]
 #[path = "browser_relay_decider_tests.rs"]
 mod tests;

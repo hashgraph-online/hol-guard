@@ -4,10 +4,64 @@
 use std::path::Path;
 
 use super::{extension, Language, NODE_EXTENSIONS, NODE_VALUE_OPTIONS, PYTHON_VALUE_OPTIONS};
+use crate::pretool::PathContext;
 use crate::CommandSegmentV1;
 
+/// Whether a step can change the directory of the steps after it, spelled as
+/// itself or behind `builtin` or `command`. `command -v cd` only looks it up.
+pub(super) fn changes_directory(segment: &CommandSegmentV1) -> bool {
+    let Some(executable) = segment.executable.as_deref() else {
+        return false;
+    };
+    let mut wrapped = false;
+    for word in std::iter::once(executable).chain(segment.arguments.iter().map(String::as_str)) {
+        if wrapped && word.starts_with('-') {
+            if !word.starts_with("--") && word.contains(['v', 'V']) {
+                return false;
+            }
+        } else if matches!(word, "builtin" | "command") {
+            wrapped = true;
+        } else {
+            return matches!(
+                crate::pretool::executable_basename(word),
+                "cd" | "pushd" | "popd"
+            );
+        }
+    }
+    false
+}
+
+/// Whether `prior` is one step alone, a `cd` into the directory the hook
+/// already runs in. Imports still resolve there, under whichever spelling of
+/// that directory the command used, and a `cd` that fails stays there too. Any
+/// step after it could move the shell again, so none is accepted. Only an
+/// absolute target counts: `CDPATH` can send a relative one somewhere else. So
+/// does only a target without `..`, which the shell takes off by name and the
+/// file system by link, and without a character the shell could expand.
+pub(super) fn enters_own_directory(prior: &[CommandSegmentV1], context: PathContext<'_>) -> bool {
+    let [step] = prior else {
+        return false;
+    };
+    let [target] = step.arguments.as_slice() else {
+        return false;
+    };
+    let expands = target.contains(['$', '`', '*', '?', '[', '{', '~', '\\']);
+    let target = Path::new(target);
+    step.executable.as_deref() == Some("cd")
+        && step.environment_names.is_empty()
+        && !expands
+        && target.is_absolute()
+        && !target
+            .components()
+            .any(|part| part == std::path::Component::ParentDir)
+        && std::fs::canonicalize(target)
+            .ok()
+            .zip(context.cwd.and_then(|cwd| std::fs::canonicalize(cwd).ok()))
+            .is_some_and(|(entered, cwd)| entered == cwd)
+}
+
 /// `deno eval` options that take the next word as their value.
-const DENO_EVAL_VALUE_OPTIONS: &[&str] = &[
+pub(super) const DENO_EVAL_VALUE_OPTIONS: &[&str] = &[
     "--ext",
     "--import-map",
     "--config",
@@ -19,6 +73,24 @@ const DENO_EVAL_VALUE_OPTIONS: &[&str] = &[
     "-L",
     "--log-level",
 ];
+
+fn is_python(name: &str) -> bool {
+    name.strip_prefix("python").is_some_and(|version| {
+        version
+            .split('.')
+            .all(|part| part.bytes().all(|byte| byte.is_ascii_digit()))
+    })
+}
+
+/// Whether `option` takes the next word as its value when passed to the
+/// interpreter `name`, so that word is not a flag or the program.
+pub(super) fn option_takes_value(name: &str, option: &str) -> bool {
+    if is_python(name) {
+        return PYTHON_VALUE_OPTIONS.contains(&option);
+    }
+    matches!(name, "node" | "nodejs" | "bun" | "tsx" | "deno")
+        && NODE_VALUE_OPTIONS.contains(&option)
+}
 
 /// The program an interpreter runs.
 pub(super) enum Program<'a> {
@@ -57,12 +129,7 @@ fn interpreter_program<'a>(
 ) -> Option<(Language, Program<'a>)> {
     let name = super::super::executable_basename(executable);
     let name = name.strip_suffix(".exe").unwrap_or(name);
-    let python = name.strip_prefix("python").is_some_and(|version| {
-        version
-            .split('.')
-            .all(|part| part.bytes().all(|byte| byte.is_ascii_digit()))
-    });
-    if python {
+    if is_python(name) {
         let program = program(arguments, PYTHON_VALUE_OPTIONS, &["-c"], &["-m"])?;
         return Some((Language::Python, program));
     }

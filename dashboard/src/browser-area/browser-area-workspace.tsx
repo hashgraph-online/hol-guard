@@ -1,21 +1,30 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { WorkspacePageHeader } from "../workspace-page-header";
+import {
+  BROWSER_DRIVER_CONTRIBUTE_HREF,
+  ExtensionPromoteActions,
+  ExtensionsAreaNav,
+} from "../protection-center/extensions-area";
 import { ExtensionsLoadError, ExtensionsLoadingState } from "../protection-center/protection-workspace-states";
 import { BrowserProtectionApiError, fetchBrowserArea, type BrowserAreaData } from "./browser-area-api";
-import { BackToExtensions, BrowserHero, BrowserSettingsAction, DensityControl } from "./browser-area-chrome";
+import { BrowserHero, BrowserSettingsAction, DensityControl } from "./browser-area-chrome";
 import { BrowserChangePanel, useBrowserChange, type ChangeRequest } from "./browser-area-change";
 import { browserErrorMessage, browserHeroSummary, siteSections, type BrowserAreaDensity } from "./browser-area-model";
+import { ConnectionsSection } from "./browser-area-connections-section";
+import { AskAgainStatus, ExpiredAsksSection, useAskAgain } from "./browser-area-asks";
 import { GrantsSection, SessionsSection } from "./browser-area-live-sections";
+import { LiveStripSection, useLiveStrip } from "./browser-area-live-strip";
 import { SitesSection } from "./browser-area-site-sections";
 
 type Load = { kind: "loading" } | { kind: "error"; code: string } | { kind: "ready"; data: BrowserAreaData };
 
 /**
- * The Browser page of the Protection Center, for daily use: live sessions and their profile
- * posture, live grants, and what Guard remembers per site. Setup (providers, driver profiles) is
- * in Settings > Browser. Every change goes through a daemon preview and a one-use proof; the
- * density only changes what is shown.
+ * The Browser page of the Protection Center, for daily use: live activity with Pause and Stop,
+ * sessions and their profile posture, live grants, and what Guard remembers per site. Setup
+ * (providers, driver profiles, the ask limit) is in Settings > Browser. Pause, Continue and Stop
+ * act at once; every other change goes through a daemon preview and a one-use proof. The density
+ * only changes what is shown.
  */
 export function BrowserAreaWorkspace() {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
@@ -23,6 +32,8 @@ export function BrowserAreaWorkspace() {
   const [density, setDensity] = useState<BrowserAreaDensity>("simple");
   const reload = useCallback(() => setAttempt((value) => value + 1), []);
   const change = useBrowserChange(reload);
+  const asks = useAskAgain(reload);
+  const strip = useLiveStrip(reload);
 
   useEffect(() => {
     let live = true;
@@ -39,19 +50,25 @@ export function BrowserAreaWorkspace() {
   const onChange = useCallback((request: ChangeRequest) => void start(request), [start]);
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      <BackToExtensions />
+    <div className="w-full space-y-6" data-testid="browser-area-workspace">
       <WorkspacePageHeader
+        eyebrow="On this device"
         title="Browser"
         description="What agents do in a browser, and what Guard remembers for each site."
+        navigation={<ExtensionsAreaNav active="browser" />}
         actions={
           <>
             <BrowserSettingsAction />
-            <DensityControl density={density} onSelect={setDensity} />
+            <ExtensionPromoteActions
+              contributeHref={BROWSER_DRIVER_CONTRIBUTE_HREF}
+              contributeLabel="Contribute a driver profile"
+            />
           </>
         }
       />
       <BrowserChangePanel change={change} />
+      <AskAgainStatus announcement={asks.announcement} />
+      <LiveStripSection state={strip} busy={change.busy} onChange={onChange} />
       {load.kind === "loading" ? (
         <ExtensionsLoadingState label="Loading browser protection" />
       ) : load.kind === "error" ? (
@@ -59,8 +76,23 @@ export function BrowserAreaWorkspace() {
       ) : (
         <>
           <BrowserHero summary={browserHeroSummary(load.data)} />
+          <div className="flex justify-end">
+            <DensityControl density={density} onSelect={setDensity} />
+          </div>
           <div className="space-y-10">
             <SessionsSection sessions={load.data.sessions} density={density} />
+            <ConnectionsSection
+              connections={load.data.connections}
+              loadError={load.data.connectionsError}
+              density={density}
+            />
+            <ExpiredAsksSection
+              asks={load.data.expiredAsks}
+              density={density}
+              state={asks}
+              loadError={load.data.expiredAsksError}
+              onRetry={reload}
+            />
             <GrantsSection grants={load.data.grants} density={density} busy={change.busy} onChange={onChange} />
             <SitesSection
               sections={siteSections(load.data)}

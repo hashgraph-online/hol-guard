@@ -26,16 +26,23 @@ DATA_ONLY_PROVIDERS = {
     "native-gates",
 }
 LANE_GATED = {
+    "python-focused",
     "coverage",
     "compatibility",
     "scheduling-sensitive",
     "dashboard",
     "dashboard-integration-wheel",
     "dashboard-integration",
+    "linux-installed-discovery",
+    "linux-installed-doctor-reliability",
+    "mcp-installed-retirement",
+    "gauntlet-scripted",
+    "gauntlet-box-overhead",
     "cisco-full",
     "pi-exact-continuation",
     "cross-platform",
     "windows-native-runtime",
+    "windows-installed-discovery",
     "windows-shim-admin",
     "windows-packaged-daemon",
     "macos-native-runtime",
@@ -44,6 +51,7 @@ LANE_GATED = {
 }
 CONTRACT_PROVIDERS = {"ci-contract-tests"}
 PYTHON_PROVIDERS = {
+    "PYTHON_FOCUSED_RESULT": "python-focused",
     "NATIVE_WORKSPACE_RESULT": "native-workspace",
     "QUALITY_RESULT": "quality",
     "NATIVE_PRODUCER_RESULT": "native-command-evaluators",
@@ -95,6 +103,8 @@ def _passes(gate: dict, needs: dict, data_only: bool, **overrides: str) -> bool:
 def _expected_provider_result(provider: str, result: str, data_only: bool) -> bool:
     if result == "success":
         return True
+    if provider == "python-focused" and result == "skipped":
+        return True
     return data_only and provider in DATA_ONLY_PROVIDERS | LANE_GATED and result == "skipped"
 
 
@@ -110,9 +120,9 @@ def test_only_the_duplicate_aggregate_is_retired_and_its_step_is_literal(gate: d
         "Check out the merge freeze policy from the base revision",
     ]
     moved = gate["steps"][1]
-    # Digest of the complete former step (name, env and run), before consolidation.
+    # Digest of the complete dependency verification step (name, env and run).
     assert hashlib.sha256(json.dumps(moved, sort_keys=True).encode()).hexdigest() == (
-        "bbd5a2504e8018b7e23787378577cf15b1d81d3d60ccf93fb550353808996129"
+        "38c8c2f0e263051afd1969d175606a399fcc7a2a66b64479d4be3ac19afa18e6"
     )
     for name, job in PYTHON_PROVIDERS.items():
         assert moved["env"][name] == "${{ needs." + job + ".result }}"
@@ -172,14 +182,95 @@ def test_ci_contract_plan_allows_coverage_to_skip(gate: dict) -> None:
     needs = _results(False)
     needs["coverage"]["result"] = "skipped"
     needs["ci-contract-tests"]["result"] = "success"
-    assert _passes(gate, needs, False, PLAN_PLATFORM_REQUIRED="false")
+    assert _passes(gate, needs, False, PLAN_PLATFORM_REQUIRED="false", PLAN_CONTRACT_ONLY="true")
 
 
 def test_ci_contract_plan_requires_contract_tests(gate: dict) -> None:
     needs = _results(False)
     needs["coverage"]["result"] = "skipped"
     needs["ci-contract-tests"]["result"] = "failure"
-    assert not _passes(gate, needs, False, PLAN_PLATFORM_REQUIRED="false")
+    assert not _passes(gate, needs, False, PLAN_PLATFORM_REQUIRED="false", PLAN_CONTRACT_ONLY="true")
+
+
+def test_python_plan_allows_platform_and_contract_provider_skips(gate: dict) -> None:
+    needs = _results(False)
+    needs["python-focused"]["result"] = "success"
+    for provider in (
+        "native-runtime-test-archive",
+        "native-workspace",
+        "native-command-evaluators",
+        "native-offline-previous",
+        "native-offline-upgrade",
+        "native-gates",
+        "coverage",
+        "compatibility",
+        "scheduling-sensitive",
+        "cisco-full",
+        "pi-exact-continuation",
+        "dashboard",
+        "dashboard-integration-wheel",
+        "dashboard-integration",
+        "linux-installed-discovery",
+        "linux-installed-doctor-reliability",
+        "mcp-installed-retirement",
+        "gauntlet-scripted",
+        "gauntlet-box-overhead",
+        "ci-contract-tests",
+    ):
+        needs[provider]["result"] = "skipped"
+    assert _passes(
+        gate,
+        needs,
+        False,
+        PLAN_PLATFORM_REQUIRED="false",
+        PLAN_CONTRACT_ONLY="false",
+    )
+
+
+@pytest.mark.parametrize(
+    "provider",
+    [
+        "linux-installed-discovery",
+        "linux-installed-doctor-reliability",
+        "windows-installed-discovery",
+        "mcp-installed-retirement",
+    ],
+)
+@pytest.mark.parametrize("result", ["skipped", "failure", "cancelled", None])
+def test_full_plan_requires_installed_smokes(gate: dict, provider: str, result: str | None) -> None:
+    needs = _results(False)
+    if result is None:
+        needs.pop(provider)
+    else:
+        needs[provider]["result"] = result
+    assert not _passes(gate, needs, False)
+
+
+@pytest.mark.parametrize(
+    "provider",
+    [
+        "linux-installed-discovery",
+        "linux-installed-doctor-reliability",
+        "windows-installed-discovery",
+        "mcp-installed-retirement",
+    ],
+)
+def test_python_plan_can_skip_installed_smokes(gate: dict, provider: str) -> None:
+    needs = _results(False)
+    needs[provider]["result"] = "skipped"
+    assert _passes(gate, needs, False, PLAN_PLATFORM_REQUIRED="false")
+
+
+def test_data_only_plan_allows_python_focused_to_skip(gate: dict) -> None:
+    needs = _results(True)
+    needs["python-focused"]["result"] = "skipped"
+    assert _passes(
+        gate,
+        needs,
+        True,
+        PLAN_PLATFORM_REQUIRED="false",
+        PLAN_CONTRACT_ONLY="false",
+    )
 
 
 def test_ci_contract_plan_allows_optional_native_and_behavioral_jobs_to_skip(gate: dict) -> None:
@@ -196,12 +287,24 @@ def test_ci_contract_plan_allows_optional_native_and_behavioral_jobs_to_skip(gat
         "dashboard",
         "dashboard-integration-wheel",
         "dashboard-integration",
+        "linux-installed-discovery",
+        "linux-installed-doctor-reliability",
+        "mcp-installed-retirement",
+        "gauntlet-scripted",
+        "gauntlet-box-overhead",
         "cisco-full",
         "pi-exact-continuation",
     ):
         needs[provider]["result"] = "skipped"
     needs["ci-contract-tests"]["result"] = "success"
-    assert _passes(gate, needs, False, PLAN_PLATFORM_REQUIRED="false", PLAN_SHARD_COUNT="")
+    assert _passes(
+        gate,
+        needs,
+        False,
+        PLAN_PLATFORM_REQUIRED="false",
+        PLAN_CONTRACT_ONLY="true",
+        PLAN_SHARD_COUNT="",
+    )
 
 
 @pytest.mark.parametrize("event", ["push", "merge_group", "workflow_dispatch"])
@@ -209,3 +312,40 @@ def test_a_skipped_off_pr_planner_still_allows_successful_providers(gate: dict, 
     needs = _results(False)
     needs["plan"]["result"] = "skipped"
     assert _passes(gate, needs, False, EVENT_NAME=event)
+
+
+@pytest.mark.parametrize(
+    ("event", "cancelled", "current", "previous", "expected"),
+    [
+        ("push", False, "success", "success", True),
+        ("pull_request", False, "success", "success", True),
+        ("push", True, "success", "success", False),
+        ("push", False, "failure", "success", False),
+        ("push", False, "success", "failure", False),
+        ("push", False, "skipped", "success", False),
+        ("pull_request", False, "success", "skipped", False),
+        ("pull_request", False, "cancelled", "success", False),
+        ("push", False, "success", "cancelled", False),
+    ],
+)
+def test_offline_upgrade_checks_the_direct_producers_not_the_pr_only_planner(
+    event: str, cancelled: bool, current: str, previous: str, expected: bool
+) -> None:
+    jobs = WORKFLOW["jobs"]
+    job = jobs["native-offline-upgrade"]
+    producers = {"native-command-evaluators": current, "native-offline-previous": previous}
+    assert set(job["needs"]) == set(producers)
+    assert jobs["plan"]["if"] == "github.event_name == 'pull_request'"
+    results = {"plan": "skipped" if event == "push" else "success", **producers}
+
+    # Evaluate only the deliberately narrow conjunction used here. This
+    # checks the YAML policy, not GitHub's implicit transitive scheduling.
+    condition = " ".join(job["if"].split())
+    assert condition.startswith("${{ ") and condition.endswith(" }}")
+    status, *checks = condition[4:-3].split(" && ")
+    assert status == "!cancelled()"
+    matching = [re.fullmatch(r"needs\.([\w-]+)\.result == 'success'", check) for check in checks]
+    assert all(matching)
+    checked = [match.group(1) for match in matching if match is not None]
+    assert len(checked) == len(producers) and set(checked) == set(producers)
+    assert (not cancelled and all(results[name] == "success" for name in checked)) is expected

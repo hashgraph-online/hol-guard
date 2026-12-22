@@ -257,16 +257,13 @@ fn reserve_continuation_slot() -> bool {
     false
 }
 
-/// Only a resume retry sends a continuation; the other resume calls are
-/// store reads and writes that stay on the evaluation workers.
+/// A local decision can send just like an explicit retry.
 fn is_codex_resume_retry(request: &[u8]) -> bool {
     crate::strict_json_value(request).is_ok_and(|value| {
-        value.get("operation").and_then(serde_json::Value::as_str) == Some("codex_request_resume")
-            && value
-                .get("request")
-                .and_then(|request| request.get("call"))
-                .and_then(serde_json::Value::as_str)
-                == Some("retry")
+        value["operation"] == "codex_request_resume"
+            && value["request"]["call"]
+                .as_str()
+                .is_some_and(crate::codex_request_resume_live::may_send)
     })
 }
 

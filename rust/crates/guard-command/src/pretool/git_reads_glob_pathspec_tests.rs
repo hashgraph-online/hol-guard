@@ -19,6 +19,15 @@ fn a_glob_pathspec_narrows_a_tracked_read() {
         "diff HEAD~1 -- *.rs",
         "log --patch -1 -- *migration*",
         "diff main...HEAD -- ci/gauntlet/*.ts",
+        "show --stat HEAD -- app/**/*.rs",
+        "diff HEAD~1 -- app/**/*.rs",
+        "show HEAD -- app/*",
+        "diff HEAD -- **",
+        "show HEAD -- app/*/*.rs",
+        "log -p -- src/*",
+        "diff -- src/*",
+        "show HEAD -- src/*",
+        "status -- src/*",
     ] {
         assert!(proven(text), "{text}");
     }
@@ -39,6 +48,14 @@ fn a_glob_that_could_reach_a_secret_keeps_its_review() {
         "show HEAD -- *.md ~/x",
         "show HEAD -- /etc/*.conf",
         "show HEAD *.md",
+        "show HEAD -- **/.env",
+        "show HEAD -- */.env*",
+        "show HEAD -- **/id_rsa*",
+        "diff HEAD -- .ssh/**",
+        "show HEAD -- app/**/*.pem",
+        "show HEAD -- **/*.*",
+        "diff HEAD -- */.aws/*",
+        "show HEAD -- **/credentials*",
     ] {
         assert!(!proven(text), "{text}");
     }

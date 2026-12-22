@@ -5,7 +5,7 @@ use std::path::Path;
 
 use super::cwd;
 #[path = "workspace_contained_glob.rs"]
-mod glob;
+pub(in crate::pretool) mod glob;
 
 #[cfg(unix)]
 fn linked_file(path: &Path, workspace: &Path) -> bool {

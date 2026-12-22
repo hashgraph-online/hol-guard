@@ -81,7 +81,7 @@ pub(super) fn since_start(
     let git = git.or_else(|| Git::find(root, home))?;
     let parent = newest(&git, prompt, until);
     let since = match (&parent, &base) {
-        (Some(parent), _) => Since::Newest(parent),
+        (Some((parent, count)), _) => Since::Newest(parent, *count),
         (None, Some(base)) => Since::Start(base),
         (None, None) => Since::Nothing,
     };
@@ -168,14 +168,27 @@ fn started(session: &Session, git: &Git, until: Instant) -> Option<String> {
     Some(head.to_owned())
 }
 
-/// The newest commit's parent, for a prompt about someone else's change or
-/// a failure.
-fn newest(git: &Git, prompt: &str, until: Instant) -> Option<String> {
+/// The newest commit's parent, or the parent of the newest few for a prompt
+/// about several commits, for a prompt about someone else's change or a
+/// failure.
+fn newest(git: &Git, prompt: &str, until: Instant) -> Option<(String, usize)> {
     if !about_others(prompt) {
         return None;
     }
-    let parent = git.run(&["rev-parse", "--verify", "--quiet", "HEAD^"], until)?;
-    Some(parent.trim().to_owned()).filter(|parent| commit_id(parent))
+    let several = newest::several(prompt);
+    let count = newest::log_count(several);
+    // A signature check would run the repository's configured program.
+    let log = git.run(
+        &[
+            "log",
+            "--no-show-signature",
+            "--first-parent",
+            &count,
+            "--format=%H %ct",
+        ],
+        until,
+    )?;
+    newest::base(&log, several).filter(|(parent, _)| commit_id(parent))
 }
 
 fn recorded(session: &Session) -> Option<String> {
@@ -460,8 +473,12 @@ mod fix;
 pub(super) mod grep;
 #[path = "context_assistance_prompt_changes_labels.rs"]
 mod labels;
+#[path = "context_assistance_prompt_changes_newest.rs"]
+mod newest;
 #[path = "context_assistance_prompt_changes_removed.rs"]
 pub(super) mod removed;
+#[path = "context_assistance_prompt_changes_reworded.rs"]
+mod reworded;
 #[path = "context_assistance_prompt_changes_used.rs"]
 pub(super) mod used;
 

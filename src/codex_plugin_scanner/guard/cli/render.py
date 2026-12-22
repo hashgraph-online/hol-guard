@@ -22,6 +22,7 @@ from ..protection_coverage import PROTECTION_NOT_IN_EFFECT_DETAIL, protection_is
 from ..redaction import redact_text
 from ..value_coercion import coerce_int as _coerce_int
 from .claude_settings_target import render_settings_target
+from .doctor_native_lifecycle import carry_redacted_lifecycle_note
 from .doctor_readiness import doctor_runtime_readiness
 from .protect_inline_approval import human_protect_guidance
 from .protect_output import (
@@ -36,6 +37,7 @@ from .render_doctor_readiness import build_doctor_harness_table, protection_proo
 from .render_resident_lifecycle import print_resident_lifecycle_note
 from .render_skill_scan import skill_scan_rows, skill_scan_title
 from .render_uninstall import render_self_uninstall
+from .run_presentation_native import RunPresentationUnavailableError, native_run_presentation
 from .update_repair_notes import render_protection_repair_failures
 
 try:
@@ -384,6 +386,10 @@ def emit_guard_payload(
         safe_box=not unicode_console,
     )
     renderer = _RENDERERS.get(command, _render_fallback)
+    if command == "doctor":
+        carry_redacted_lifecycle_note(
+            payload, redacted_payload, lambda text: str(_redact_payload(text, command=command))
+        )
     renderer(console, redacted_payload)
 
 
@@ -1171,30 +1177,51 @@ def _render_run(console: Console, payload: dict[str, object]) -> None:
     authority_error = payload.get("authority_error")
     has_authority_error = isinstance(authority_error, str) and bool(authority_error.strip())
     artifacts = _coerce_dict_list(payload.get("artifacts"))
-    visible_artifacts = (
-        [] if has_authority_error else [artifact for artifact in artifacts if _run_artifact_should_be_visible(artifact)]
-    )
-    summarized_artifacts = _summarize_run_artifacts(visible_artifacts)
-    title = (
-        "Launch refused: inconsistent decision" if has_authority_error else _run_title(blocked=blocked, dry_run=dry_run)
-    )
+    try:
+        presentation = native_run_presentation(payload, artifacts)
+    except RunPresentationUnavailableError:
+        # The authority outcome is already final. Preserve the sanitized guidance.
+        presentation = None
+    if presentation is None:
+        visible_artifacts = (
+            []
+            if has_authority_error
+            else [artifact for artifact in artifacts if _run_artifact_should_be_visible(artifact)]
+        )
+        summarized_artifacts = _summarize_run_artifacts(visible_artifacts)
+        title = (
+            "Launch refused: inconsistent decision"
+            if has_authority_error
+            else _run_title(blocked=blocked, dry_run=dry_run)
+        )
+        authority_message = payload.get("authority_error_message")
+        outcome = (
+            str(authority_message)
+            if has_authority_error and isinstance(authority_message, str) and authority_message.strip()
+            else _run_outcome_text(blocked=blocked, dry_run=dry_run, launched=launched)
+        )
+        needs_review = (
+            sum(1 for artifact in visible_artifacts if _artifact_needs_review(artifact))
+            if blocked and not has_authority_error
+            else None
+        )
+        steps = _build_run_steps(payload, blocked=blocked, dry_run=dry_run)
+    else:
+        summarized_artifacts = presentation.artifacts
+        title = presentation.title
+        outcome = presentation.outcome
+        needs_review = presentation.needs_review
+        steps = presentation.steps
     border_style = "red" if blocked else "green"
     body = Table.grid(padding=(0, 1))
     approval_delivery = payload.get("approval_delivery")
     body.add_row("Harness", f"[bold]{payload.get('harness', 'unknown')}[/bold]")
     body.add_row("Mode", "dry run" if dry_run else "launch")
-    authority_message = payload.get("authority_error_message")
-    outcome = (
-        str(authority_message)
-        if has_authority_error and isinstance(authority_message, str) and authority_message.strip()
-        else _run_outcome_text(blocked=blocked, dry_run=dry_run, launched=launched)
-    )
     body.add_row("Outcome", outcome)
     if has_authority_error:
         body.add_row("Authority error", str(authority_error))
     body.add_row("Artifacts", str(len(summarized_artifacts)))
-    if blocked and not has_authority_error:
-        needs_review = sum(1 for artifact in visible_artifacts if _artifact_needs_review(artifact))
+    if needs_review is not None:
         body.add_row("Needs review", str(needs_review))
     body.add_row("Receipts", str(payload.get("receipts_recorded", 0)))
     if isinstance(approval_delivery, dict) and approval_delivery.get("summary"):
@@ -1208,7 +1235,6 @@ def _render_run(console: Console, payload: dict[str, object]) -> None:
     console.print(Panel(body, title=title, border_style=border_style))
     if summarized_artifacts:
         console.print(_build_run_artifact_table(summarized_artifacts))
-    steps = _build_run_steps(payload, blocked=blocked, dry_run=dry_run)
     if steps:
         console.print(_build_steps_panel(steps))
     approval_requests = _coerce_dict_list(payload.get("approval_requests"))
@@ -2249,6 +2275,21 @@ def _build_consumer_summary_table(payload: dict[str, object]) -> Table:
         body.add_row("Categories", ", ".join(categories))
     if packages:
         body.add_row("Packages", str(len(packages)))
+    context = payload.get("scanner_context")
+    if isinstance(context, dict) and context.get("schema_version") == "guard.local-scan-context.v1":
+        labels = _coerce_string_list(context.get("declared"))
+        preview = ", ".join(labels[:5]) or "No public labels reported"
+        if len(labels) > 5:
+            preview += f"\n+{len(labels) - 5} more in JSON"
+        body.add_row("Declared", Text(preview))
+        source = context.get("source")
+        if isinstance(source, dict) and source.get("binding") == "git-snapshot":
+            body.add_row("Git snapshot", Text(str(source.get("source_revision"))[:64]))
+            body.add_row("Snapshot SHA-256", Text(str(source.get("package_digest"))[:64]))
+        body.add_row("Scan profile", Text(str(context.get("profile") or "unknown")))
+        body.add_row("Cisco policy", Text(str(context.get("cisco_policy") or "unknown")))
+        body.add_row("At scan time", Text(str(context.get("freshness") or "unknown")))
+        body.add_row("Evidence expires", Text(str(context.get("expires_at") or "unknown")))
     if isinstance(recommendation, dict):
         body.add_row("Recommended action", _action_text(str(recommendation.get("action", "review"))))
         body.add_row("Reason", str(recommendation.get("reason") or "No recommendation detail provided."))

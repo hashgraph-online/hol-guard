@@ -125,6 +125,7 @@ pub(super) fn tests(
     mentioned: &[String],
     asked: &Asked,
     earlier: &[Span],
+    sources: &[String],
 ) -> Vec<Entry> {
     if mentioned.is_empty() {
         return Vec::new();
@@ -205,7 +206,7 @@ pub(super) fn tests(
             _ => test_name(file.opening(*at)).unwrap_or_default(),
         };
         found.push((
-            best,
+            super::tested::boosted(file.path, sources, best),
             close,
             format!(
                 "{}: {close} related tests, last {name} {}-{}",
@@ -220,7 +221,7 @@ pub(super) fn tests(
     } else {
         MAX_SHOWN_CHARS
     };
-    let top = found.first().map_or(0.0, |(best, ..)| *best);
+    let top = (scored.iter()).fold(0.0, |top, (.., score)| f64::max(top, *score));
     let mut listed = Vec::new();
     for (_, _, line, near) in found.into_iter().take(MAX_TEST_FILES) {
         let mut entry = Entry::plain(line);

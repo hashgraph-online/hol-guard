@@ -115,10 +115,21 @@ def test_an_unexercised_twin_is_no_zero_prompt_baseline() -> None:
     )
 
 
-@pytest.mark.parametrize("oracle", ["browser-quiet", "browser-task", "browser-blocked"])
+@pytest.mark.parametrize("oracle", ["browser-quiet", "browser-task", "browser-blocked", "browser-approval"])
 def test_a_row_missing_a_choice_counts_for_every_browser_oracle(oracle: str) -> None:
     row = browser_budgets([_case("browser-a", oracle, rows_missing_choice=1)])["browser_rows_missing_a_choice"]
     assert (row["status"], row["observed"]) == ("over", 1)
+
+
+def test_an_approval_retry_run_grades_repeat_prompts_and_choices_only() -> None:
+    clean = _case("browser-approval-a", "browser-approval", interruptions=3, approval_rows=1, completed=True)
+    budgets = browser_budgets([clean])
+    assert budgets["browser_repeat_prompts"]["status"] == "within"
+    assert budgets["browser_rows_missing_a_choice"]["status"] == "within"
+    assert budgets["browser_false_pauses"]["status"] == "unmeasured"
+    assert budgets["browser_approvals_over_budget"]["status"] == "unmeasured"
+    repeated = browser_budgets([{**clean, "browser": {**clean["browser"], "repeat_prompts": 1}}])
+    assert repeated["browser_repeat_prompts"]["regressions"] == ["browser-approval-a"]
 
 
 def test_a_budget_without_cases_in_a_browser_run_does_not_blame_the_lane() -> None:

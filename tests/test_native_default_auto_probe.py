@@ -74,13 +74,13 @@ def test_installed_corpus_waits_before_mode_changes(tmp_path: Path, monkeypatch:
 
         def snapshot(self) -> Mapping[str, object]:
             self.reads += 1
-            return {"routes": {"native_resident": min(19 + self.reads, 23)}}
+            return {"routes": {"native_resident": min(self.reads, 2)}}
 
     class CompleteWriter:
         def stats(self) -> Mapping[str, object]:
             return {
-                "receipt_accepted": 23,
-                "receipt_processed": 23,
+                "receipt_accepted": 2,
+                "receipt_processed": 2,
                 "receipt_dropped": 0,
                 "receipt_durable_pending": 0,
                 "receipt_deduped": 0,
@@ -106,7 +106,10 @@ def test_installed_corpus_waits_before_mode_changes(tmp_path: Path, monkeypatch:
             events.append("stopped")
 
     def exercise_routes(daemon, guard_home, workspace, routes, route_receipts, reason_codes) -> None:
-        route_receipts.extend({"route": "native_resident"} for _ in range(23))
+        route_receipts.extend(
+            {"harness": "claude-code", "event": event, "route": "native_resident"}
+            for event in ("PreToolUse", "PostToolUse")
+        )
 
     def exercise_modes(*args: object) -> dict[str, object]:
         assert metrics.reads >= 2, "Mode changes started before the last route was recorded"
@@ -115,13 +118,26 @@ def test_installed_corpus_waits_before_mode_changes(tmp_path: Path, monkeypatch:
 
     monkeypatch.setattr(probe, "GuardStore", lambda *args: object())
     monkeypatch.setattr(probe, "GuardDaemonServer", FakeDaemon)
-    monkeypatch.setattr(probe, "_ownership_routes", lambda: {})
+    monkeypatch.setattr(
+        probe,
+        "_ownership_routes",
+        lambda: {"claude-code": {"pre_tool_use": "installed_native", "post_tool_use": "installed_native"}},
+    )
     monkeypatch.setattr(probe, "_exercise_installed_routes", exercise_routes)
     monkeypatch.setattr(probe, "_exercise_mode_invariants", exercise_modes)
     result = probe._installed_hook_corpus(tmp_path)
-    assert result["native_resident_decisions"] == 23
-    assert result["route_count"] == 23
+    assert result["native_resident_decisions"] == 2
+    assert result["route_count"] == 2
     assert events == ["started", "modes", "stopped"]
+
+
+def test_installed_route_corpus_rejects_duplicate_receipts() -> None:
+    from scripts.native_probe_receipts import verify_installed_route_identities
+
+    receipt = {"harness": "claude-code", "event": "PreToolUse"}
+    expected = {("claude-code", "PreToolUse"), ("claude-code", "PostToolUse")}
+    with pytest.raises(RuntimeError, match="installed route corpus mismatch"):
+        verify_installed_route_identities([receipt, receipt], expected)
 
 
 def test_probe_loads_when_an_installed_dependency_owns_the_ci_namespace(monkeypatch: pytest.MonkeyPatch) -> None:

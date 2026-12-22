@@ -6,11 +6,11 @@ import pytest
 
 from codex_plugin_scanner.guard.approvals import apply_approval_resolution
 from codex_plugin_scanner.guard.config import GuardConfig
-from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_artifact, build_tool_call_hash, evaluate_tool_call
 from codex_plugin_scanner.guard.models import GuardApprovalRequest
 from codex_plugin_scanner.guard.runtime.mcp_protection import build_mcp_server_identity
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.temporary_mcp_approvals import temporary_mcp_offer_hints
+from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_artifact, build_tool_call_hash, evaluate_tool_call
 
 ORIGIN = "https://docs.example.test"
 

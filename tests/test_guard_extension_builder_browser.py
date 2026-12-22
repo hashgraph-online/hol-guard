@@ -106,10 +106,8 @@ def test_browser_generate_text_output_names_skipped_tools(
     status = cli.main(["guard", "extensions", "generate", *generate_args(tmp_path, output)])
     text = capsys.readouterr().out
     assert status == 0, text
-    assert "page_navigate: Navigate (navigate)" in text
-    assert "Drafted 2 benign gate rows in" in text
-    assert "Skipped BadName" in text
-    assert "Skipped page_extra: a profile holds at most 256 tools." in text
+    assert "Drafted a browser driver profile and benign gate rows." in text
+    assert "A browser profile item was omitted. Use --json for bounded diagnostics." in text
 
 
 def test_browser_generate_text_output_escapes_rejected_names(
@@ -123,9 +121,8 @@ def test_browser_generate_text_output_escapes_rejected_names(
     text = capsys.readouterr().out
     assert status == 0, text
     assert "\x1b" not in text
-    assert "Skipped Bad?[2K?Name" in text
+    assert "A browser profile item was omitted. Use --json for bounded diagnostics." in text
     assert "x" * 81 not in text
-    assert "...: Guard tool names are at most 64 characters" in text
 
 
 def test_browser_generate_refuses_a_reply_without_profile_text(

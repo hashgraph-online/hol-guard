@@ -6,10 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.aibom_detection import (
-    discover_codex_skill_artifacts,
-    extend_codex_runtime_inventory,
-)
+from codex_plugin_scanner.guard.aibom_detection import discover_codex_skill_artifacts
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.models import GuardArtifact, HarnessDetection
@@ -76,35 +73,6 @@ def test_discover_codex_skill_artifacts_applies_enablement(tmp_path: Path) -> No
 
     assert by_name["global-skill"].metadata["enabled"] is False
     assert by_name["project-skill"].metadata["enabled"] is True
-
-
-def test_extend_codex_runtime_inventory_replaces_workspace_skills(tmp_path: Path) -> None:
-    home = tmp_path / "home"
-    workspace = tmp_path / "workspace"
-    home.mkdir()
-    workspace.mkdir()
-
-    global_skill = home / ".codex" / "skills" / "only-global"
-    global_skill.mkdir(parents=True)
-    (global_skill / "SKILL.md").write_text("# only\n", encoding="utf-8")
-
-    detection = HarnessDetection(
-        harness="codex",
-        installed=True,
-        command_available=True,
-        config_paths=(),
-        artifacts=(),
-        warnings=(),
-    )
-    extended = extend_codex_runtime_inventory(
-        detection,
-        home_dir=home,
-        workspace_dir=workspace,
-    )
-
-    assert len(extended.artifacts) == 1
-    assert extended.artifacts[0].name == "only-global"
-    assert extended.artifacts[0].source_scope == "global"
 
 
 def test_disabled_codex_skill_is_inventory_only_during_launch(tmp_path: Path) -> None:

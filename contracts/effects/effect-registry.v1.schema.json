@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hol.org/schemas/guard/effects/effect-registry.v1.schema.json",
+  "title": "HOL Guard effect class registry",
+  "description": "The built-in effect catalog: every class the broker, the box and the explain command can name. Ids are unique, and the reserved class unknown is present. Contributed classes are compiled on top and may only tighten a built-in class.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "classes"],
+  "properties": {
+    "schemaVersion": {"const": "guard.effect-registry.v1"},
+    "classes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 512,
+      "items": {"$ref": "https://hol.org/schemas/guard/effects/effect-class.v1.schema.json"},
+      "contains": {"type": "object", "properties": {"id": {"const": "unknown"}}, "required": ["id"]},
+      "minContains": 1,
+      "maxContains": 1
+    }
+  }
+}

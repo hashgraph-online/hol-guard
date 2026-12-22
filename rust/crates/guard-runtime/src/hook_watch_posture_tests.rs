@@ -1,15 +1,30 @@
 use super::*;
 use crate::policy_store::tests::{fixture_directory, signed_snapshot, test_root};
-use guard_policy_snapshot::policy_digest;
+use guard_policy_snapshot::{canonical_json_bytes, generation_floor_mac, policy_digest};
 use serde_json::json;
 use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
+#[path = "hook_watch_posture_resident_confirmation_tests.rs"]
+mod resident_confirmation;
+#[path = "hook_watch_posture_vault_tests.rs"]
+mod vault;
+
 const KEY: [u8; 32] = [7; 32];
 
 fn private_file(path: &Path, bytes: &[u8]) {
+    #[cfg(windows)]
+    {
+        use std::io::Write;
+
+        let state_base = path.parent().unwrap();
+        let private_root = crate::resident_state::private_root_for_state_base(state_base).unwrap();
+        let mut file = crate::resident_state::private_file(path, false, &private_root).unwrap();
+        file.write_all(bytes).unwrap();
+    }
+    #[cfg(not(windows))]
     fs::write(path, bytes).unwrap();
     #[cfg(unix)]
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
@@ -74,7 +89,7 @@ fn snapshot_in_mode(home: &Path, mode: &str) -> PolicySnapshotV3 {
 /// posture sidecar beside it.
 fn guard_home(label: &str, snapshot: &PolicySnapshotV3, sidecar: Option<&[u8]>) -> PathBuf {
     let home = test_root(&format!("watch-{label}"));
-    write_posture_state(&home, snapshot, sidecar);
+    write_posture_state(&home, snapshot, &KEY, sidecar);
     home
 }
 
@@ -88,29 +103,137 @@ pub(crate) fn sign_postures(home: &Path, mode: &str, postures: &[(&str, &str)]) 
         &snapshot.policy_digest,
         postures,
     ));
-    write_posture_state(home, &snapshot, Some(&signed));
+    write_posture_state(home, &snapshot, &KEY, Some(&signed));
 }
 
-fn write_posture_state(home: &Path, snapshot: &PolicySnapshotV3, sidecar: Option<&[u8]>) {
+fn write_posture_state(
+    home: &Path,
+    snapshot: &PolicySnapshotV3,
+    key: &[u8; 32],
+    sidecar: Option<&[u8]>,
+) {
     let state = home.join(STATE_DIRECTORY);
     fixture_directory(&state);
     #[cfg(unix)]
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
-    private_file(&state.join("policy-verifier.key"), &KEY);
+    private_file(&state.join("policy-verifier.key"), key);
     let record = json!({
         "schema": AUTHORITY_SCHEMA,
         "generation_floor": snapshot.generation,
         "policy_digest": snapshot.policy_digest,
-        "floor_mac": "0".repeat(64),
+        "floor_mac": generation_floor_mac(snapshot.generation, &snapshot.policy_digest, key),
         "snapshot": snapshot,
     });
     private_file(
         &state.join(AUTHORITY_FILE_NAME),
-        &serde_json::to_vec(&record).unwrap(),
+        &canonical_json_bytes(&record).unwrap(),
     );
     if let Some(bytes) = sidecar {
         private_file(&state.join(SIDECAR_FILE_NAME), bytes);
     }
+}
+
+#[test]
+fn legacy_publication_retires_posture_changes_before_the_write() {
+    let home = test_root("plan-posture-retirement");
+    let snapshot = snapshot_in_mode(&home, OBSERVE_MODE);
+    let sidecar = sidecar(snapshot.generation, &snapshot.policy_digest, &[]);
+    let sidecar_bytes = sidecar_json(&sidecar);
+    let state_base = home.join(STATE_DIRECTORY);
+    write_posture_state(&home, &snapshot, &KEY, Some(&sidecar_bytes));
+
+    let mut request = json!({
+        "guard_home": home,
+        "postures": {
+            "harness_postures": {},
+            "harness_watch_ends_at_us": {},
+            "watch_ends_at_us": sidecar.watch_ends_at_us,
+        },
+    });
+    let plan = |request: &Value| plan_posture_retirement(&serde_json::to_vec(request).unwrap());
+    assert_eq!(
+        plan(&request).unwrap(),
+        json!({"retire_after_generation": null})
+    );
+    request["postures"]["watch_ends_at_us"] = json!(1);
+    assert_eq!(
+        plan(&request).unwrap(),
+        json!({"retire_after_generation": snapshot.generation})
+    );
+    assert_eq!(
+        fs::read(state_base.join(SIDECAR_FILE_NAME)).unwrap(),
+        sidecar_bytes
+    );
+    request["guard_home"] = json!("relative-guard-home");
+    assert_eq!(
+        plan(&request).unwrap_err(),
+        "native_policy_snapshot_posture_home_invalid"
+    );
+}
+
+#[test]
+fn commits_postures_only_for_the_persisted_ack() {
+    let home = test_root("commit-postures");
+    let snapshot = snapshot_in_mode(&home, OBSERVE_MODE);
+    write_posture_state(&home, &snapshot, &KEY, None);
+    let state_base = home.join(STATE_DIRECTORY);
+    // Old publishers leave a sidecar with the directory's inherited ACL on Windows.
+    fs::write(state_base.join(SIDECAR_FILE_NAME), b"{}").unwrap();
+    let mut request = json!({
+        "guard_home": home,
+        "generation": snapshot.generation,
+        "policy_digest": snapshot.policy_digest,
+        "postures": {
+            "harness_postures": {"claude-code": "protected"},
+            "harness_watch_ends_at_us": {},
+            "watch_ends_at_us": null,
+        },
+    });
+    let response = commit_posture_command(&serde_json::to_vec(&request).unwrap()).unwrap();
+    assert_eq!(
+        response,
+        json!({"harness_postures": {"claude-code": "protected"}})
+    );
+    let sidecar = read_sidecar(&home, &state_base).unwrap();
+    assert!(sidecar_authentic(&sidecar, &snapshot, &KEY));
+    assert!(!harness_in_watch(&home, "claude-code"));
+    assert!(harness_in_watch(&home, "cursor"));
+
+    request["postures"]["harness_postures"] = json!({});
+    assert_eq!(
+        commit_posture_command(&serde_json::to_vec(&request).unwrap()).unwrap_err(),
+        "native_policy_snapshot_posture_requires_new_generation"
+    );
+    request["generation"] = json!(snapshot.generation - 1);
+    assert_eq!(
+        commit_posture_command(&serde_json::to_vec(&request).unwrap()).unwrap_err(),
+        "native_policy_snapshot_posture_ack_changed"
+    );
+    assert!(!harness_in_watch(&home, "claude-code"));
+}
+
+#[cfg(windows)]
+#[test]
+fn reads_the_signed_postures_from_an_inherited_windows_sidecar() {
+    let home = test_root("legacy-posture-acl");
+    let snapshot = snapshot_in_mode(&home, OBSERVE_MODE);
+    write_posture_state(&home, &snapshot, &KEY, None);
+    let path = home.join(STATE_DIRECTORY).join(SIDECAR_FILE_NAME);
+    let bytes = sidecar_json(&sidecar(
+        snapshot.generation,
+        &snapshot.policy_digest,
+        &[("claude-code", "protected")],
+    ));
+    fs::write(&path, &bytes).unwrap();
+    assert!(read_private_file(&path, SIDECAR_MAX_BYTES, "harness_postures", &home).is_err());
+    assert_eq!(
+        acked_binding(&home, &KEY).unwrap()["harness_postures"],
+        json!({"claude-code": "protected"})
+    );
+    assert_eq!(
+        read_private_file(&path, SIDECAR_MAX_BYTES, "harness_postures", &home).unwrap(),
+        Some(bytes)
+    );
 }
 
 #[test]
@@ -151,6 +274,51 @@ fn a_signed_watch_override_proves_watch_for_that_harness_only() {
     assert!(!harness_in_watch(&home, "cursor"));
     // No override: the enforcing snapshot mode decides.
     assert!(!harness_in_watch(&home, "codex"));
+}
+
+#[test]
+fn the_acked_binding_includes_only_postures_signed_for_that_snapshot() {
+    let probe = test_root("acked-binding-probe");
+    let snapshot = snapshot_in_mode(&probe, "enforce");
+    let signed = sidecar(
+        snapshot.generation,
+        &snapshot.policy_digest,
+        &[("codex", "extra_careful")],
+    );
+    let home = guard_home("acked-binding", &snapshot, Some(&sidecar_json(&signed)));
+    let request = serde_json::to_vec(&json!({"guard_home": home, "verifier_key": KEY})).unwrap();
+    assert_eq!(
+        acked_binding_command(request.clone()).unwrap(),
+        json!({
+            "generation": snapshot.generation,
+            "policy_digest": snapshot.policy_digest,
+            "runtime_identity": snapshot.runtime_identity,
+            "mode": "enforce",
+            "harness_postures": {"codex": "extra_careful"},
+        })
+    );
+    let mut stale = signed;
+    stale.generation -= 1;
+    private_file(
+        &home.join(STATE_DIRECTORY).join(SIDECAR_FILE_NAME),
+        &sidecar_json(&stale),
+    );
+    let binding = acked_binding_command(request.clone()).unwrap();
+    assert_eq!(binding["generation"], snapshot.generation);
+    assert!(binding.get("harness_postures").is_none());
+    assert!(acked_binding(&home, &[0; 32]).is_none());
+
+    let authority = home.join(STATE_DIRECTORY).join(AUTHORITY_FILE_NAME);
+    let mut record: Value = serde_json::from_slice(&fs::read(&authority).unwrap()).unwrap();
+    record["floor_mac"] = "0".repeat(64).into();
+    private_file(&authority, &canonical_json_bytes(&record).unwrap());
+    assert_eq!(acked_binding_command(request).unwrap(), Value::Null);
+
+    let mut expired = snapshot;
+    expired.expires_at_ms = 1;
+    expired.integrity.mac = integrity_mac(&expired, &KEY).unwrap();
+    let expired_home = guard_home("acked-binding-expired", &expired, None);
+    assert!(acked_binding(&expired_home, &KEY).is_none());
 }
 
 #[test]

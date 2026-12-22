@@ -17,7 +17,6 @@ from . import native_policy_snapshot_constants as _constants
 from . import native_policy_snapshot_contract as _contract
 from . import native_policy_snapshot_generation as _generation
 from . import native_policy_snapshot_policy as _policy
-from . import native_policy_snapshot_storage as _storage
 from . import native_policy_snapshot_windows_acl as _windows_acl
 from . import native_policy_snapshot_windows_atomic as _windows_atomic
 from . import native_policy_snapshot_windows_io as _windows_io
@@ -47,7 +46,6 @@ provision_native_policy_verifier_key = _windows_key.provision_native_policy_veri
 
 _snapshot_integrity_mac_v3 = _contract._snapshot_integrity_mac_v3
 _strict_json_loads_v3 = _codec._strict_json_loads_v3
-_read_v3_snapshot_file = _storage._read_v3_snapshot_file
 _windows_read_snapshot_bytes = _windows_atomic._windows_read_snapshot_bytes
 _windows_read_private_file = _windows_atomic._windows_read_private_file
 _windows_dll = _windows_support._windows_dll

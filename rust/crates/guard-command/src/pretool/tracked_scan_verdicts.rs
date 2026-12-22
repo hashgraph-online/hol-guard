@@ -55,11 +55,26 @@ fn scan_bytes(bytes: &[u8], rendered: &[u8]) -> Tracked {
     if names::secret_object(&text) || names::private_jwk(&text) {
         return Tracked::SecretManifest;
     }
-    if super::clean(&text, rendered) {
+    // A YAML or TOML escape can spell a credential past the detector, so
+    // text outside JSON that holds one must also be clean once decoded.
+    let escaped = text.contains('\\') && serde_json::from_str::<serde_json::Value>(&text).is_err();
+    if super::clean(&text, rendered)
+        && (!escaped || super::clean(&super::unescaped(&text), rendered))
+    {
         Tracked::Clean
     } else {
         Tracked::Unproven
     }
+}
+
+/// Whether text outside JSON spells a credential only once its YAML and TOML
+/// escapes are decoded, as `"\x67hp_..."` would. The written file is held to
+/// both readings, plain and under its own `name`, which can make the detector
+/// stricter (`.env`), so the decoded body is scanned the same way.
+pub(in crate::pretool) fn escaped_credential(text: &str, name: &str) -> bool {
+    text.contains('\\')
+        && serde_json::from_str::<serde_json::Value>(text).is_err()
+        && !super::clean(&super::unescaped(text), name.as_bytes())
 }
 
 #[cfg(test)]

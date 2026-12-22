@@ -73,6 +73,21 @@ fn glob_operands_inside_a_sibling_repository_are_allowed() {
 }
 
 #[test]
+fn a_plain_note_beside_the_repositories_reads_as_cat_reads_it() {
+    let layout = layout("sibling-glob-plain-note");
+    let cwd = layout.org.join("app-portal");
+    write(layout.org.join("plain-notes/todo.md"), "fixture\n");
+    let org = layout.org.display().to_string();
+    for command in [
+        format!("cat {org}/*/todo.md"),
+        format!("grep -n fixture {org}/plain-notes/todo.md"),
+        format!("grep -n fixture {org}/*/todo.md"),
+    ] {
+        assert_decision(&cwd, &layout.home, &command, true);
+    }
+}
+
+#[test]
 fn globs_outside_a_repository_or_matching_sensitive_files_stay_reviewed() {
     let layout = layout("sibling-glob-negative");
     let cwd = layout.org.join("app-portal");
@@ -80,6 +95,10 @@ fn globs_outside_a_repository_or_matching_sensitive_files_stay_reviewed() {
     write(sibling.join("config/credentials.txt"), "TOKEN=fixture\n");
     write(sibling.join("src/server.pem"), "fixture\n");
     write(layout.org.join("plain-notes/todo.md"), "fixture\n");
+    write(
+        layout.org.join("plain-notes/credentials.txt"),
+        "TOKEN=fixture\n",
+    );
     let org = layout.org.display().to_string();
     let sibling = sibling.display().to_string();
     for command in [
@@ -88,8 +107,9 @@ fn globs_outside_a_repository_or_matching_sensitive_files_stay_reviewed() {
         format!("grep -n fixture {sibling}/src/*.pem"),
         format!("rg -n fixture {sibling}/src/*.pem"),
         format!("grep -n fixture {sibling}/.git/*"),
-        // The match lies in a directory beside the repositories, not in one.
-        format!("grep -n fixture {org}/*/todo.md"),
+        // A plain note beside the repositories is read as `cat` reads it, but
+        // a credential name there keeps the review.
+        format!("grep -n fixture {org}/*/credentials.txt"),
         "grep -n fixture ~/*".to_owned(),
         "rg -n fixture /*".to_owned(),
     ] {

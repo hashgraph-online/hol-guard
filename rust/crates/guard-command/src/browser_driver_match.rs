@@ -30,6 +30,25 @@ pub struct BrowserToolCallIdentity<'a> {
     pub package: Option<&'a str>,
 }
 
+impl<'a> BrowserToolCallIdentity<'a> {
+    /// A call a hook or a filed intent names by server and tool. Cursor's
+    /// `beforeMCPExecution` names no server, so Guard names it by the package
+    /// its launch command runs (`@playwright/mcp`). The server name is
+    /// therefore also tried as a package, the way a recorded launch would be.
+    pub fn named(
+        harness_tool_name: &'a str,
+        mcp_server_name: Option<&'a str>,
+        mcp_tool_name: Option<&'a str>,
+    ) -> Self {
+        Self {
+            harness_tool_name,
+            mcp_server_name,
+            mcp_tool_name,
+            package: mcp_server_name,
+        }
+    }
+}
+
 /// Which identity selected the driver.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BrowserDriverMatchKind {

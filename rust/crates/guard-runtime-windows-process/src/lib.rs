@@ -32,6 +32,8 @@ mod registry;
 #[cfg(windows)]
 mod secure_storage;
 #[cfg(windows)]
+mod socket_io;
+#[cfg(windows)]
 mod trusted_directories;
 #[cfg(all(test, windows))]
 #[path = "../../../test_support/unique_nanos.rs"]
@@ -40,30 +42,34 @@ mod unique_nanos;
 mod windows;
 
 #[cfg(windows)]
-pub use windows::ManagedChild;
-#[cfg(windows)]
 pub use windows::{
     attach_suspended_process, capture_managed_child, capture_owned_child, capture_pipes,
-    disinherit_standard_handles, CaptureCommand, CapturePipes, CapturedOutput, ChildJobGuard,
-    ChildTree, ChildTreeOptions, InheritWindow, ResourceLimits, CHILD_TREE_CREATION_FLAGS,
+    disinherit_standard_handles, spawn_contained_file_child, spawn_contained_output_child,
+    CaptureCommand, CapturePipes, CapturedOutput, ChildJobGuard, ChildTree, ChildTreeOptions,
+    InheritWindow, ResourceLimits, CHILD_TREE_CREATION_FLAGS,
 };
+#[cfg(windows)]
+pub use windows::{spawn_owned_browser_child, ManagedChild};
 
 #[cfg(windows)]
 pub use windows::{
     bind_directory, bind_private_directory, bind_readonly_directory, create_private_directory,
-    create_private_file, delete_private_file_handle, directory_file_id, handle_file_id,
-    handle_final_path, is_single_link_file, is_single_link_handle, link_stat,
+    create_private_file, delete_private_file_handle, directory_file_id, exact_handle_file_id,
+    handle_file_id, handle_final_path, is_single_link_file, is_single_link_handle, link_stat,
     links_stay_in_package_stores, mark_handle_for_delete, open_bound_executable_file,
     open_bound_regular_file, open_bound_replaceable_file, open_private_directory,
     open_private_file, open_skill_directory, path_is_within, path_stat, process_ids,
-    process_liveness, process_parent_ids, process_start_marker, regular_file_id,
-    remove_file_if_same, rename_into_directory, rename_no_replace, running_process_image_path,
-    running_process_start_marker, runs_emulated, terminate_process, terminate_process_verified,
-    wait_for_process_exit, FileId, PackageStores, PathStat, PrivateDirectoryBinding, ProcessQuery,
+    process_is_gone_or_replaced, process_liveness, process_parent_ids, process_start_marker,
+    regular_file_id, remove_file_if_same, rename_into_directory, rename_no_replace,
+    running_process_image_path, running_process_start_marker, runs_emulated, terminate_process,
+    terminate_process_verified, wait_for_process_exit, wait_for_process_exit_or_replacement,
+    FileId, PackageStores, PathStat, PrivateDirectoryBinding, ProcessQuery,
 };
 
 #[cfg(windows)]
 pub use boot_environment::{boot_identifier, tick_count_ms};
+#[cfg(windows)]
+pub use socket_io::cancel_socket_io;
 
 #[cfg(windows)]
 pub use console_input::with_raw_console_input;
