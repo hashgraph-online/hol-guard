@@ -30,10 +30,9 @@
 //! under the roots is withheld.
 //!
 //! The indexes Git derives for its object store (`.git/objects/info/packs` and
-//! the commit graph) are the exception. A plain local `git clone` links them
-//! into the new repository, so the source has names outside the roots. One
-//! that reads as an index holds no secret, so it stays readable. Every name of
-//! it inside the roots is write-protected instead.
+//! the commit graph) are the exception: a plain local `git clone` links them
+//! into the new repository. One that reads as an index holds no secret, so it
+//! stays readable, and every name of it inside the roots is write-protected.
 //!
 //! Package trees and a `.git` folder's `objects` are entered too, since a
 //! protected name there may have a second name anywhere. Package managers and
