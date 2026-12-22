@@ -62,7 +62,7 @@ pub(super) fn allowed_executables(
     #[cfg(target_os = "linux")]
     if allowed
         .iter()
-        .any(|path| super::image_owner::others_can_write(path))
+        .any(|path| super::image_owner::others_can_write(path, workspace))
     {
         return Err(RestrictedPytestError::new(
             PYTEST_INVALID_COMMAND_REASON_CODE,

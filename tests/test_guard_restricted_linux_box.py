@@ -193,12 +193,23 @@ def test_an_interpreter_behind_a_linked_folder_runs(capfd: pytest.CaptureFixture
         assert result == 0 and "1 passed" in output.out, output.out + output.err
 
 
-@pytest.mark.parametrize("problem", ["writable by others", "outside approved folders", "link loop"])
-def test_an_interpreter_the_box_must_not_run_is_refused(problem: str) -> None:
+@pytest.mark.parametrize(
+    ("problem", "message"),
+    [
+        ("writable by others", "can be changed by another user"),
+        ("outside approved folders", "outside the workspace and trusted runtime roots"),
+        ("link loop", ""),
+    ],
+)
+def test_an_interpreter_the_box_must_not_run_is_refused(problem: str, message: str) -> None:
     _require_the_box()
     name = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    # The writable file sits in an approved folder, so only its permissions refuse it.
+    managed = Path.home() / ".local" / "share" / "uv" / "python"
+    managed.mkdir(parents=True, exist_ok=True)
     with (
         tempfile.TemporaryDirectory(prefix=".guard-box-", dir=Path.cwd()) as project_text,
+        tempfile.TemporaryDirectory(prefix="guard-box-", dir=managed) as approved,
         tempfile.TemporaryDirectory(prefix="guard-box-") as elsewhere,
     ):
         project = Path(project_text).resolve()
@@ -207,12 +218,11 @@ def test_an_interpreter_the_box_must_not_run_is_refused(problem: str) -> None:
         if problem == "link loop":
             launcher.symlink_to(launcher)
         else:
-            folder = project if problem == "writable by others" else Path(elsewhere)
-            image = folder / name
+            image = Path(approved if problem == "writable by others" else elsewhere) / name
             shutil.copy2(Path(sys.executable).resolve(), image)
             image.chmod(0o757 if problem == "writable by others" else 0o755)
             launcher.symlink_to(image)
-        with pytest.raises(RestrictedPytestError):
+        with pytest.raises(RestrictedPytestError, match=message):
             run_restricted_pytest(
                 [str(launcher), "-m", "pytest"],
                 workspace=Path.cwd().resolve(),

@@ -3,22 +3,28 @@
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-/// Links are followed, so this judges the real file. Group write is accepted
-/// for root's group and the caller's own: a umask of 002 builds interpreters so.
-pub(super) fn others_can_write(path: &Path) -> bool {
-    let (user, group) = (
-        nix::unistd::getuid().as_raw(),
-        nix::unistd::getgid().as_raw(),
-    );
-    std::fs::metadata(path).is_ok_and(|metadata| {
-        metadata.is_file() && foreign(metadata.uid(), metadata.gid(), metadata.mode(), user, group)
+/// Links are followed, so this judges the real file. A file inside the
+/// workspace is exempt: the agent can already write there. Group write is
+/// accepted for root's group and the caller's own: a umask of 002 builds
+/// interpreters so.
+pub(super) fn others_can_write(path: &Path, workspace: &Path) -> bool {
+    let Ok(real) = path.canonicalize() else {
+        return false;
+    };
+    if workspace
+        .canonicalize()
+        .is_ok_and(|workspace| real.starts_with(workspace))
+    {
+        return false;
+    }
+    let group = nix::unistd::getgid().as_raw();
+    std::fs::metadata(real).is_ok_and(|metadata| {
+        metadata.is_file() && open_to_others(metadata.gid(), metadata.mode(), group)
     })
 }
 
-fn foreign(owner: u32, owner_group: u32, mode: u32, user: u32, group: u32) -> bool {
-    (owner != 0 && owner != user)
-        || mode & 0o002 != 0
-        || (mode & 0o020 != 0 && owner_group != 0 && owner_group != group)
+fn open_to_others(owner_group: u32, mode: u32, group: u32) -> bool {
+    mode & 0o002 != 0 || (mode & 0o020 != 0 && owner_group != 0 && owner_group != group)
 }
 
 #[cfg(test)]
@@ -27,38 +33,45 @@ mod tests {
     use std::os::unix::fs::{symlink, PermissionsExt};
 
     #[test]
-    fn only_root_and_the_caller_may_be_able_to_write_an_image() {
-        assert!(!foreign(0, 0, 0o755, 1000, 1000));
-        assert!(!foreign(1000, 1000, 0o775, 1000, 1000));
-        assert!(foreign(1001, 1001, 0o755, 1000, 1000));
-        assert!(foreign(1000, 1001, 0o775, 1000, 1000));
-        assert!(foreign(0, 0, 0o757, 1000, 1000));
+    fn world_and_foreign_group_write_are_refused() {
+        assert!(open_to_others(0, 0o757, 1000));
+        assert!(open_to_others(1001, 0o775, 1000));
     }
 
     #[test]
     fn the_common_install_layouts_stay_runnable() {
-        // Homebrew, uv, pyenv and conda install as the caller; a shared
-        // conda or a distribution package installs as root.
-        for (owner, group, mode) in [
-            (1000, 1000, 0o555),
-            (1000, 1000, 0o755),
-            (1000, 1000, 0o775),
-            (0, 0, 0o755),
-            (0, 50, 0o755),
+        // Own installs (Homebrew, uv, pyenv with a umask of 002, conda), and
+        // ones an administrator or a distribution package installed.
+        for (owner_group, mode) in [
+            (1000, 0o555),
+            (1000, 0o755),
+            (1000, 0o775),
+            (0, 0o755),
+            (0, 0o775),
+            (1001, 0o755),
         ] {
-            assert!(!foreign(owner, group, mode, 1000, 1000), "{owner} {mode:o}");
+            assert!(!open_to_others(owner_group, mode, 1000), "{mode:o}");
         }
     }
 
     #[test]
-    fn a_link_is_judged_by_the_file_it_reaches() {
+    fn a_link_is_judged_by_where_the_real_file_is() {
         let base = tempfile::tempdir().unwrap();
-        let (real, link) = (base.path().join("real"), base.path().join("link"));
-        std::fs::write(&real, b"image").unwrap();
-        symlink(&real, &link).unwrap();
-        for (mode, refused) in [(0o755, false), (0o757, true)] {
-            std::fs::set_permissions(&real, std::fs::Permissions::from_mode(mode)).unwrap();
-            assert_eq!(others_can_write(&link), refused, "{mode:o}");
+        let [workspace, outside] = ["workspace", "outside"].map(|name| {
+            let folder = base.path().join(name);
+            std::fs::create_dir(&folder).unwrap();
+            folder
+        });
+        for folder in [&workspace, &outside] {
+            let real = folder.join("real");
+            std::fs::write(&real, b"image").unwrap();
+            std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o757)).unwrap();
         }
+        let link = workspace.join("link");
+        symlink(outside.join("real"), &link).unwrap();
+        assert!(others_can_write(&link, &workspace));
+        assert!(!others_can_write(&workspace.join("real"), &workspace));
+        std::fs::set_permissions(&link, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(!others_can_write(&link, &workspace));
     }
 }
