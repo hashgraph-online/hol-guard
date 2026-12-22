@@ -346,6 +346,37 @@ fn a_durable_verb_site_allow_covers_the_same_verb_and_profile_only() {
 }
 
 #[test]
+fn own_browser_durable_site_grants_leave_other_pending_calls_to_the_live_gate() {
+    let row = |id, intent| (id, "codex", "require-reapproval", intent);
+    for profile in ["shared", "remote-debugging"] {
+        let own = |session, filed_gate| {
+            session_intent(
+                session,
+                &[CATEGORY, "browser_shared_profile"],
+                json!({"verb": "navigate", "profile_mode": profile, "own_browser_gate": filed_gate}),
+            )
+        };
+        let home = seeded(
+            "own-durable-site",
+            vec![
+                row("v-source", own('5', "open")),
+                row("v-closed-session", own('6', "closed")),
+                row("v-filed-open", own('5', "open")),
+            ],
+        );
+        let reply = grant_with_expiry(&home, "v-source", "site-verb", Value::Null).unwrap();
+        assert_eq!(reply["result"]["resolved"], json!(true), "{profile}");
+        assert!(covered(&reply).is_empty(), "{profile}");
+        assert_eq!(
+            pending(&home),
+            ["v-closed-session", "v-filed-open"],
+            "{profile}"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+}
+
+#[test]
 fn a_site_grant_filed_under_a_retired_driver_identity_covers_nothing_else() {
     let home = seeded("site-retired", requests());
     // A changed schema for a seen tool moves the driver to a new identity.
