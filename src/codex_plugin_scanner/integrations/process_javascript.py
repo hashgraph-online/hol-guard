@@ -369,6 +369,37 @@ def javascript_evidence(content: str) -> ProcessEvidence:
             "shorthand_property_identifier_pattern",
         }:
             continue
+        # A finding identifies a line, not a particular call. A checked spawn
+        # cannot account for another process API on that line. Keep process
+        # access direct so aliases and computed module loaders cannot escape.
+        if node.type in _REFERENCES and _text(node) == "process":
+            member = node.parent
+            if (
+                member.type != "member_expression"
+                or member.child_by_field_name("object") != node
+                or _text(member)
+                not in {
+                    "process.argv",
+                    "process.env",
+                    "process.exit",
+                    "process.exitCode",
+                    "process.getuid",
+                    "process.on",
+                    "process.platform",
+                    "process.removeListener",
+                }
+            ):
+                return ProcessEvidence()
+        if node.type == "property_identifier" and _text(node) in {
+            "exec",
+            "execSync",
+            "execFile",
+            "execFileSync",
+            "fork",
+            "spawn",
+            "spawnSync",
+        }:
+            return ProcessEvidence()
         if "\\" in _text(node) or _text(node) in {
             "globalThis",
             "global",

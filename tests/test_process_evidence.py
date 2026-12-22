@@ -112,8 +112,10 @@ def test_review_only_matching_file_and_line(tmp_path):
         GIT + "#" * 131072,
     ],
 )
-def test_uncertain_python_preserves_findings(source):
-    assert not process_evidence(source, ".py").lines
+def test_uncertain_python_preserves_findings(source, tmp_path):
+    path = tmp_path / "check.py"
+    path.write_text(source)
+    assert not process_evidence(source, ".py", root=tmp_path, path=path).lines
 
 
 INDEX_CHECK = """import os, subprocess, json
@@ -132,8 +134,11 @@ if __name__ == '__main__':
 """
 
 
-def test_git_check_inside_local_file_utility():
-    evidence = process_evidence(INDEX_CHECK, ".py")
+def test_git_check_inside_local_file_utility(tmp_path):
+    path = tmp_path / "index.py"
+    path.write_text(INDEX_CHECK)
+    assert not process_evidence(INDEX_CHECK, ".py").lines
+    evidence = process_evidence(INDEX_CHECK, ".py", root=tmp_path, path=path)
     assert evidence.lines == {5}
     assert "json.loads" in evidence.masked
     assert "os.environ" not in evidence.masked
@@ -157,8 +162,31 @@ def test_git_check_inside_local_file_utility():
         "def lookup(root, args):\n    return None",
     ],
 )
-def test_uncertain_file_utility_retains_process_finding(extra):
-    assert not process_evidence(INDEX_CHECK + extra + "\n", ".py").lines
+def test_uncertain_file_utility_retains_process_finding(extra, tmp_path):
+    path = tmp_path / "index.py"
+    source = INDEX_CHECK + extra + "\n"
+    path.write_text(source)
+    assert not process_evidence(source, ".py", root=tmp_path, path=path).lines
+
+
+@pytest.mark.parametrize(
+    ("name", "caller"),
+    [
+        ("other.py", "from wrap import check\ncheck('.', supplied_args)"),
+        ("launch", "#!/usr/bin/python3\nimport wrap"),
+        ("start.sh", "python -c 'from wrap import check'"),
+        ("config.json", "importlib.import_module(name)"),
+        ("large.txt", "x" * 524289),
+    ],
+)
+def test_wrapper_requires_complete_package_scope(tmp_path, name, caller):
+    path = tmp_path / "wrap.py"
+    path.write_text(GIT)
+    assert process_evidence(GIT, ".py", root=tmp_path, path=path).lines == {3}
+    nested = tmp_path / "scripts"
+    nested.mkdir()
+    (nested / name).write_text(caller)
+    assert not process_evidence(GIT, ".py", root=tmp_path, path=path).lines
 
 
 def test_python_dynamic_module_scope_keeps_finding_visible(tmp_path):
@@ -176,9 +204,11 @@ def test_python_dynamic_module_scope_keeps_finding_visible(tmp_path):
     assert review_processes(tmp_path, [finding]) == [finding]
 
 
-def test_python_confirmation_preserves_unrelated_text_and_rejects_shadows():
+def test_python_confirmation_preserves_unrelated_text_and_rejects_shadows(tmp_path):
     payload = 'notice = "subprocess.run(other)"'
-    assert payload in process_evidence(GIT + payload, ".py").masked
+    path = tmp_path / "check.py"
+    path.write_text(GIT + payload)
+    assert payload in process_evidence(GIT + payload, ".py", root=tmp_path, path=path).masked
     source = """import os, subprocess
 KEEP = ('PATH',)
 def check():
@@ -299,6 +329,11 @@ function report() {
         JS.replace("stdio:", "shell:true, stdio:"),
         JS.replace("const run", "export const run"),
         JS + "function check({spawn}) {}",
+        JS + "const child = process['getBuiltinModule']('child_process'); child.exec(command);",
+        JS + "const proc = process; proc[key](moduleName);",
+        JS + "const {getBuiltinModule: load} = process;",
+        JS + "const p = {process};",
+        JS.replace("=> spawn", "=> (child_process.exec(input), spawn").replace("});", "}));"),
         JS.replace("=> spawn", "=> { ({program, args} = settings); return spawn").replace("});", "}); }"),
         JS.replace("=> spawn", "=> { inspect({args}); return spawn").replace("});", "}); }"),
         JS + "const base = { ...process.env }; function check({base}) { spawn('unzip', ['-tq', path], {env: base}); }",
@@ -403,6 +438,45 @@ spawnSync('python3', ['-I', '-S', '-c', code, path]);
         "len = eval; len(sys.argv[1])",
     ):
         assert not process_evidence(source.replace("sys.exit(0)", body), ".js").lines
+
+
+@pytest.mark.parametrize("case", ["matched", "different", "severity", "file_only", "limit", "partial", "failed"])
+def test_local_credential_match_retains_high_severity(tmp_path, case):
+    path = tmp_path / "check.py"
+    prefix = "# .env\n" * (4 if case == "limit" else 1)
+    path.write_text(prefix + GIT + "# json.dump(files, output)\n")
+    seen = []
+
+    class Analyzer:
+        async def analyze(self, content: str, metadata: dict[str, str]) -> list[object]:
+            seen.append(content)
+            rule = "credential_harvesting"
+            severity = "high"
+            if "\n" not in content:
+                if case == "failed":
+                    raise RuntimeError
+                if "json.dump" not in content or case == "file_only":
+                    return []
+                if case == "different":
+                    rule = "system_manipulation"
+                if case == "severity":
+                    severity = "medium"
+            return [SimpleNamespace(severity=severity, details={"raw_response": {"rule": rule}})]
+
+    findings, _, _, gaps = asyncio.run(
+        _scan_targets_multi(
+            tmp_path,
+            (StaticScanTarget(path, "probe", "source"),),
+            (("yara", Analyzer()),),
+            InputCoverage(skipped=case == "partial"),
+        )
+    )
+    assert len(findings) == 1 and findings[0].severity == Severity.HIGH
+    assert findings[0].line_number == (6 if case == "matched" else None)
+    assert ("line alone" in findings[0].description) == (case == "matched")
+    assert "json.dump" not in findings[0].description
+    assert len(seen) <= 6
+    assert bool(gaps) == (case == "failed")
 
 
 @pytest.mark.parametrize("case", ["partial", "remote", "independent", "confirmed", "failed", "late"])

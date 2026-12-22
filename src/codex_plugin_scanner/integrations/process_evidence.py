@@ -9,6 +9,7 @@ from pathlib import Path
 from ..models import Finding, Severity
 from ..path_support import read_text_file_within_root
 from .mcp_stdio import has_source_encoding
+from .process_package import standalone_script
 
 PROCESS_RULES = {
     ".py": "COMMAND_INJECTION_OS_SYSTEM",
@@ -262,7 +263,7 @@ def _proved_process_scope(
     return True
 
 
-def _python(content: str) -> ProcessEvidence:
+def _python(content: str, root: Path | None, path: Path | None) -> ProcessEvidence:
     if has_source_encoding(content):
         return ProcessEvidence()
     tree = ast.parse(content)
@@ -283,6 +284,10 @@ def _python(content: str) -> ProcessEvidence:
         and n.func.attr == "run"
     ]
     if not calls or len(calls) > 32 or not all(_git_process(n, nodes) for n in calls):
+        return ProcessEvidence()
+    if any(isinstance(c.args[0], ast.BinOp) for c in calls) and (
+        root is None or path is None or not standalone_script(root, path, content)
+    ):
         return ProcessEvidence()
     checked = {n.value for n in nodes if isinstance(n, ast.Attribute) and n.attr in {"PIPE", "DEVNULL"}}
     checked.update(c.func.value for c in calls if isinstance(c.func, ast.Attribute))
@@ -339,12 +344,14 @@ def _python(content: str) -> ProcessEvidence:
     return ProcessEvidence(lines, mask_python_spans(content, edits).removeprefix("#!/usr/bin/env python3\n"))
 
 
-def process_evidence(content: str, suffix: str) -> ProcessEvidence:
+def process_evidence(
+    content: str, suffix: str, *, root: Path | None = None, path: Path | None = None
+) -> ProcessEvidence:
     if not content or len(content) > LIMIT or suffix not in PROCESS_RULES:
         return ProcessEvidence()
     try:
         if suffix == ".py":
-            return _python(content)
+            return _python(content, root, path)
         from .process_javascript import javascript_evidence
 
         return javascript_evidence(content)
@@ -445,7 +452,9 @@ def review_processes(root: Path, findings: list[Finding]) -> list[Finding]:
                 try:
                     content = read_text_file_within_root(root, root / path, max_bytes=LIMIT)
                     cache[key] = (
-                        _dictionary_lookups(content) if lookup else process_evidence(content, Path(path).suffix).lines
+                        _dictionary_lookups(content)
+                        if lookup
+                        else process_evidence(content, Path(path).suffix, root=root, path=root / path).lines
                     )
                 except (OSError, ValueError):
                     cache[key] = set()
