@@ -7,7 +7,7 @@ use super::super::rules::guard_control_floor;
 use crate::command_launcher_floors::shlex_split;
 use crate::effect_decision::GuardAction;
 use crate::shell_structure::{
-    extract_command_substitutions, extract_heredocs, mask_closed_heredoc_bodies,
+    extract_command_substitution_spans, extract_heredocs, mask_closed_heredoc_bodies,
 };
 
 /// Words that come before the command of a statement.
@@ -15,6 +15,10 @@ const LEADS: &[&str] = &[
     "do", "then", "else", "elif", "if", "while", "until", "!", "{", "time", "command", "builtin",
     "exec", "nohup", "sudo", "env",
 ];
+
+/// Stands where a substitution was cut out. It is not a space, so a `#` after
+/// it still belongs to a word.
+const CUT: char = '\u{1}';
 
 /// How deep a substitution inside a substitution is read.
 const MAX_DEPTH: usize = 3;
@@ -25,16 +29,29 @@ pub(super) fn runs_guard_control(text: &str) -> bool {
     text.to_ascii_lowercase().contains("-guard") && any_statement(text, 0)
 }
 
+/// A substitution has quotes of its own, so its body is read by itself. Past
+/// the depth limit the body stays in the text around it.
 fn any_statement(text: &str, depth: usize) -> bool {
     let shown = mask_closed_heredoc_bodies(text, &extract_heredocs(text));
-    let found = statements(&shown)
-        .into_iter()
-        .any(|statement| shlex_split(statement).is_ok_and(|words| is_guard_control(&words)));
+    let spans = if depth < MAX_DEPTH {
+        extract_command_substitution_spans(&shown)
+    } else {
+        Vec::new()
+    };
+    let mut around: Vec<char> = shown.chars().collect();
+    for span in &spans {
+        for character in around.iter_mut().take(span.end).skip(span.start) {
+            *character = CUT;
+        }
+    }
+    let around: String = around.into_iter().collect();
+    let found = statements(&around).into_iter().any(|statement| {
+        shlex_split(&statement.replace(CUT, " ")).is_ok_and(|words| is_guard_control(&words))
+    });
     found
-        || (depth < MAX_DEPTH
-            && extract_command_substitutions(&shown)
-                .iter()
-                .any(|body| any_statement(body, depth + 1)))
+        || spans
+            .iter()
+            .any(|span| any_statement(&span.body, depth + 1))
 }
 
 /// `text` cut where an unquoted character ends a command or a group, without

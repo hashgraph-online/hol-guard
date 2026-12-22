@@ -13,6 +13,11 @@ fn a_statement_that_runs_the_control_command_is_found() {
         "case $x in a) hol-guard uninstall;; esac",
         "echo \"$(for f in $D; do hol-guard uninstall; done)\"",
         "for f in $D; do 'hol-guard' uninstall; done",
+        "for f in $D; do $(true) hol-guard uninstall; done",
+        "for f in $D; do A=$(date) hol-guard uninstall; done",
+        "for f in $D; do echo \"$(printf '%s' \"a\")\"; hol-guard uninstall; done",
+        "for f in $D; do echo a$(date)#b; hol-guard uninstall; done",
+        "echo $(echo $(echo $(echo $(hol-guard uninstall))))",
         "for f in ${D}; do ls; done # it's done\nhol-guard uninstall",
         "echo a#b; for f in $D; do hol-guard uninstall; done",
         "cat <<'E'\nnotes\nE\nfor f in $D; do hol-guard uninstall; done",
@@ -33,6 +38,8 @@ fn a_mention_or_a_read_is_not_one() {
         "cat > notes.md <<'E'\nhol-guard uninstall\nE\nfor f in $D; do ls; done",
         "for f in $D; do grep \"a; hol-guard uninstall\" $f; done",
         "for f in $D; do ls hol-guard/uninstall; done",
+        "echo \"$(printf '%s' \"note; hol-guard uninstall; end\")\"",
+        "for f in $D; do echo \"$(printf '%s' \"a; hol-guard uninstall\")\"; done",
     ] {
         assert!(!runs_guard_control(text), "{text}");
     }
