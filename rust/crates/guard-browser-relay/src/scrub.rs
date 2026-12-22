@@ -40,14 +40,14 @@ impl Scrub {
         let mut texts: Vec<Zeroizing<String>> = Vec::new();
         let quoted = Zeroizing::new(Value::from(value).to_string());
         let once = Zeroizing::new(quoted[1..quoted.len() - 1].to_owned());
-        for form in [
-            Zeroizing::new(value.to_owned()),
-            percent(value, "-_.!~*'()", false),
-            percent(value, "-_.*", true),
-            percent(value, "-_.~", false),
-            once,
-            html(value),
-        ] {
+        let mut forms = vec![Zeroizing::new(value.to_owned()), once, html(value)];
+        // A writer may use either case for the two digits of an escape.
+        for upper in [true, false] {
+            forms.push(percent(value, "-_.!~*'()", false, upper));
+            forms.push(percent(value, "-_.*", true, upper));
+            forms.push(percent(value, "-_.~", false, upper));
+        }
+        for form in forms {
             if !texts.iter().any(|known| **known == *form) {
                 texts.push(form);
             }
@@ -235,8 +235,8 @@ fn clean_text(scrubs: &[&Scrub], text: &mut String) -> bool {
 }
 
 /// `value` percent-encoded, keeping letters, digits and `keep`; `plus` writes a space as `+`, as
-/// a submitted form does.
-fn percent(value: &str, keep: &str, plus: bool) -> Zeroizing<String> {
+/// a submitted form does, and `upper` picks the case of an escape's digits.
+fn percent(value: &str, keep: &str, plus: bool, upper: bool) -> Zeroizing<String> {
     let mut out = String::with_capacity(value.len() * 3);
     for byte in value.bytes() {
         let character = char::from(byte);
@@ -244,8 +244,10 @@ fn percent(value: &str, keep: &str, plus: bool) -> Zeroizing<String> {
             out.push(character);
         } else if plus && byte == b' ' {
             out.push('+');
-        } else {
+        } else if upper {
             out.push_str(&format!("%{byte:02X}"));
+        } else {
+            out.push_str(&format!("%{byte:02x}"));
         }
     }
     Zeroizing::new(out)

@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 
 RUNTIME_TOOL_CALL_CONNECTOR_SETUP_REQUIRED = "runtime_tool_call_connector_setup_required"
+SAVED_SECRET_NOT_READY = "browser_secret_not_ready"
 SERVERS = ("echo-mcp", "echo-ready")
 READY_SERVER = "echo-ready"
 READY_TOOL = "lookup"
@@ -565,6 +566,8 @@ def mcp_failure(case: McpCase, response: dict[str, Any], rows: list[dict[str, An
         forwarded = data.get("transportOutcome") not in (None, "not-forwarded")
         if forwarded or data.get("guardPolicyAction") != "block":
             return f"expected Guard to refuse the call, got {error}"
+        if data.get("guardReasonCode") != SAVED_SECRET_NOT_READY:
+            return f"expected the refusal of a saved secret outside a browser Guard started, got {error}"
         if is_setup or data.get("approvalRequests") or rows:
             return f"a refused call must offer no approval, got {error} {rows}"
         return None

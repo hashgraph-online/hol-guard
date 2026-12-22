@@ -228,7 +228,9 @@ impl Fills {
             Some("typed") => return done(command),
             Some("site") => OTHER_SITE,
             Some("field") => NOT_MASKED,
-            _ => NOT_CONFIRMED,
+            Some("not typed") => NOT_CONFIRMED,
+            // The page may have typed it and answered too late, so the use stays spent.
+            _ => return refuse(NOT_CONFIRMED),
         };
         self.lock().give_back(&order);
         refuse(reason)

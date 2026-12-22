@@ -128,19 +128,25 @@ fn a_placeholder_typed_key_by_key_reaches_the_page_only_as_the_value() {
 #[test]
 fn nothing_is_typed_off_the_bound_site_or_outside_a_password_field() {
     let other = "https://other.example.com";
-    for (site, answer, says) in [
-        (other, Some(TYPED), "another site"),
-        ("https://app.example.com:8443", Some(TYPED), "another site"),
-        (SITE, Some("site"), "another site"),
-        (SITE, Some("field"), "password field"),
-        (SITE, Some("not typed"), "did not confirm"),
-        (SITE, Some("nonsense"), "did not confirm"),
-        (SITE, None, "did not confirm"),
+    for (site, answer, says, spent) in [
+        (other, Some(TYPED), "another site", 0),
+        (
+            "https://app.example.com:8443",
+            Some(TYPED),
+            "another site",
+            0,
+        ),
+        (SITE, Some("site"), "another site", 0),
+        (SITE, Some("field"), "password field", 0),
+        (SITE, Some("not typed"), "did not confirm", 0),
+        // The value may be in the page, so the use counts.
+        (SITE, Some("nonsense"), "did not confirm", 1),
+        (SITE, None, "did not confirm", 1),
     ] {
         let fills = open(1);
         let message = refused(&step(&fills, &insert(NAME), site, answer));
         assert!(message.contains(says), "{site} {answer:?}: {message}");
-        assert_eq!(fills.close("call")[0].times, 0);
+        assert_eq!(fills.close("call")[0].times, spent, "{site} {answer:?}");
     }
     let fills = open(1);
     refused(&fills.step(&insert(NAME), None, &|_, _| Some(TYPED.to_owned())));
@@ -151,6 +157,14 @@ fn a_fill_the_page_refused_can_be_tried_again() {
     let fills = open(1);
     refused(&step(&fills, &insert(NAME), SITE, Some("field")));
     typed(&step(&fills, &insert(NAME), SITE, Some(TYPED)));
+    assert_eq!(fills.close("call")[0].times, 1);
+}
+
+#[test]
+fn a_fill_with_no_answer_keeps_its_use() {
+    let fills = open(1);
+    refused(&step(&fills, &insert(NAME), SITE, None));
+    assert_eq!(step(&fills, &insert(NAME), SITE, Some(TYPED)), Step::Pass);
     assert_eq!(fills.close("call")[0].times, 1);
 }
 
@@ -201,6 +215,8 @@ fn the_value_is_removed_from_messages_in_every_form_it_takes() {
         VALUE.to_owned(),
         "Synthetic%20pass%2Bword%2F42".to_owned(),
         "Synthetic+pass%2Bword%2F42".to_owned(),
+        "Synthetic%20pass%2bword%2f42".to_owned(),
+        "Synthetic+pass%2bword%2f42".to_owned(),
         STANDARD.encode(format!("user:{VALUE}")),
         STANDARD.encode(format!("ab:{VALUE}\n")),
         STANDARD.encode(VALUE),

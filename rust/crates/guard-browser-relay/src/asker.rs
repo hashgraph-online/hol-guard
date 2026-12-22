@@ -44,13 +44,12 @@ impl Asker {
         if let Some(session) = session {
             question["sessionId"] = Value::from(session);
         }
-        let text = browser
+        // A late answer is still Guard's own, so its id stays known and never reaches the driver.
+        browser
             .send(&Message::Text(question.to_string()))
             .ok()
             .and_then(|()| answered.recv_timeout(ANSWER_WITHIN).ok())
-            .flatten();
-        // A late answer is still Guard's own, so its id stays known and never reaches the driver.
-        text
+            .flatten()
     }
 
     /// Whether `message` from the browser answers one of Guard's questions. It is then spent.

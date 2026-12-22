@@ -250,6 +250,7 @@ impl Pump {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn client_loop(
     reader: &mut Reader,
     to_client: &Writer,
