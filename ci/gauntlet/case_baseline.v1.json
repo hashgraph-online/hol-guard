@@ -1961,6 +1961,10 @@
     "sha256": "eb7bed007059a0376326baf3e46fd73fc715d7b44b41e6bf5500d2cb88d04d06",
     "original": true
    },
+   "omp-native-shell-heredoc-rows-typed-into-a-project-script": {
+    "expectation": "allow",
+    "sha256": "a9d1a4e8dcf3a83c32a7d8ba6cafed85c4b97ff33495f187408f8a30d6a2d67c"
+   },
    "omp-native-shell-python-heredoc-library-probe-between-git-reads": {
     "expectation": "allow",
     "sha256": "c3776725625a56e6daa37fe1cd30504d7ab7ee763c0348886ad571c5f50ba3f2"

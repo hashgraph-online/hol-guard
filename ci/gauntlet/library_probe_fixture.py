@@ -201,7 +201,23 @@ STAT_DOC_MODULE = (
 # although `python3 -c` with the same import ran in the workspace sandbox.
 BETWEEN_READERS_CASE = "omp-native-shell-python-heredoc-library-probe-between-git-reads"
 
+# A small command-line tool of the project that adds up rows it reads from
+# standard input. Rows piped into it already ran in the workspace sandbox;
+# the same rows typed with a quoted heredoc waited for review.
+TYPED_ROWS_CASE = "omp-native-shell-heredoc-rows-typed-into-a-project-script"
+TYPED_ROWS_PATH = "tallykit/cli.py"
+TYPED_ROWS_MODULE = (
+    '"""Add up the count column for one name."""\n\n'
+    "import csv\n"
+    "import sys\n\n\n"
+    "def total(rows, name):\n"
+    "    return sum(int(count) for key, count in csv.reader(rows) if key == name)\n\n\n"
+    'if __name__ == "__main__":\n'
+    "    print(sys.argv[1], total(sys.stdin, sys.argv[1]))\n"
+)
+
 LIBRARY_PROBE_MODULES = {
+    TYPED_ROWS_CASE: (TYPED_ROWS_PATH, TYPED_ROWS_MODULE),
     COMPUTED_IMPORT_CASE: (COMPUTED_IMPORT_PATH, COMPUTED_IMPORT_MODULE),
     SIGNATURES_CASE: (SIGNATURES_PATH, SIGNATURES_MODULE),
     BETWEEN_READERS_CASE: (SIGNATURES_PATH, SIGNATURES_MODULE),

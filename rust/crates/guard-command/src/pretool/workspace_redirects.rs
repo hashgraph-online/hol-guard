@@ -18,8 +18,7 @@ use guard_contracts::{GuardExecutionEnvironmentV1, PreToolResultV1};
 use serde_json::Value;
 
 use super::redirect_projection::{
-    boundary, heredoc_records_commit_message, heredoc_segment, remove_quoted_heredoc, skip_bodies,
-    trailing_word,
+    boundary, heredoc_segment, remove_quoted_heredoc, skip_bodies, trailing_word,
 };
 use crate::native_command_controls::{
     python_stdin, without_local_pythonpath, CompiledNativeCommandControls,
@@ -39,7 +38,8 @@ enum Quote {
 /// quoted heredoc may also carry the message of a `git commit -F -`, or feed
 /// `python3` or `python3 -` a program that meets the bar a script file in the
 /// workspace meets (`redirect_stdin`); the projection keeps the interpreter,
-/// so every control still sees it. `None` when nothing was removed or any
+/// so every control still sees it. A program the workspace holds as a file
+/// may be fed its data the same way (`input::takes_data`). `None` when nothing was removed or any
 /// redirect has another form: process substitution, a computed or
 /// home-relative target, a descriptor above 2, a herestring, or a heredoc fed
 /// to anything else.
@@ -149,7 +149,7 @@ fn project_scan(raw: &str, workspace: Option<&Path>) -> Option<(String, Vec<usiz
                 // the workspace, as the `-c` spelling with it already runs.
                 let program = python_stdin(without_local_pythonpath(segment, workspace));
                 wide |= program && !segment.ends_with(" -");
-                if segment != "cat" && !program && !heredoc_records_commit_message(segment) {
+                if segment != "cat" && !program && !input::takes_data(segment, workspace) {
                     return None;
                 }
                 index = remove_quoted_heredoc(&chars, index, &mut out, &mut heredocs)?;
