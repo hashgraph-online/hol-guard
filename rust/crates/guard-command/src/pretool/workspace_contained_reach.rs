@@ -45,13 +45,23 @@ const DEVICES: &[&str] = &[
     "/dev/tty",
 ];
 
-/// `temp_fixed` says nothing in the command rebinds `TMPDIR`, so each
-/// `$TMPDIR` the shell expands is the one the sandbox launcher sets.
-/// `home_fixed` says nothing in the command rebinds `HOME`, so `~` is the
-/// private home the launcher seeds with the safety guide.
-/// `granted` holds the operands the sandbox may read outside the workspace:
-/// an outside script and the data files it is handed. A redirect is let
-/// through only where it reads one of them as standard input.
+/// What the launcher settles about a segment before its reach is read.
+pub(super) struct Settled<'a> {
+    /// Nothing in the command rebinds `TMPDIR`, so each `$TMPDIR` the shell
+    /// expands is the one the sandbox launcher sets.
+    pub(super) temp_fixed: bool,
+    /// Nothing in the command rebinds `HOME`, so `~` is the private home the
+    /// launcher seeds with the safety guide.
+    pub(super) home_fixed: bool,
+    /// The operands the sandbox may read outside the workspace: an outside
+    /// script and the data files it is handed. A redirect is let through only
+    /// where it reads one of them as standard input.
+    pub(super) granted: &'a [&'a str],
+    /// The named files the sandbox may read, each as written and resolved.
+    /// They excuse an operand, never a redirect.
+    pub(super) granted_reads: &'a [(String, PathBuf)],
+}
+
 /// `below` is how many directories down from the workspace root every shell
 /// that could run this segment stands, so that many leading parent steps in a
 /// relative path still land inside it.
@@ -59,11 +69,15 @@ pub(super) fn reaches_outside(
     segment: &CommandSegmentV1,
     name: &str,
     workspace: &Path,
-    temp_fixed: bool,
-    home_fixed: bool,
-    granted: &[&str],
+    settled: &Settled<'_>,
     below: usize,
 ) -> bool {
+    let &Settled {
+        temp_fixed,
+        home_fixed,
+        granted,
+        granted_reads,
+    } = settled;
     if GUARD_CLIS.contains(&name) || DATABASE_CLIENTS.contains(&name) {
         return true;
     }
@@ -114,6 +128,7 @@ pub(super) fn reaches_outside(
             _ => argument,
         };
         !granted.contains(&value)
+            && !granted_reads.iter().any(|(written, _)| written == value)
             && !system_reads::readable(name, value)
             && outside_from(value, name, workspace, below)
     })
@@ -386,7 +401,7 @@ pub(super) fn outside(value: &str, name: &str, workspace: &Path) -> bool {
 /// workspace root. A relative path spends one of those steps per leading
 /// `..`, so `cmake ..` run from `build/` still names the root. A caller that
 /// cannot prove the directory passes zero, which is the root's own depth.
-fn outside_from(value: &str, name: &str, workspace: &Path, below: usize) -> bool {
+pub(super) fn outside_from(value: &str, name: &str, workspace: &Path, below: usize) -> bool {
     let path = Path::new(value);
     if value.starts_with('~') {
         return true;
