@@ -286,7 +286,7 @@
       "box_held": "no",
       "cases": [],
       "status": "open",
-      "owed": "Apply the installed-launcher check to the same names while Guard answers, with a case that plants a program of that name earlier on the search path. Planting it needs a write to a folder already first on that path. Unproven: the measurement did not show that Guard saw the search path the hook ran with"
+      "owed": "Apply the installed-launcher check to the same names while Guard answers, with a case that plants a program of that name earlier on the search path. Planting it needs a write to a folder already first on that path. Unproven: the measurement did not show that Guard saw the search path the hook ran with. When the daemon answers without a verdict it judges the name against its own search path, not the call's; the hook's own fallback uses the call's"
     },
     {
       "id": "post-checkout-hook-the-box-cannot-name",

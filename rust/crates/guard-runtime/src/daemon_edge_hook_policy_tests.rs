@@ -208,6 +208,8 @@ fn a_recovery_command_keeps_a_real_verdict_and_other_harnesses_keep_the_refusal(
 
 #[test]
 fn a_starting_daemon_names_the_start_on_a_refusal_without_a_verdict() {
+    let install = tempfile::tempdir().unwrap();
+    crate::codex_hook_bridge::recovery::fake_install(install.path(), "exit 1");
     let reply = prepare_refusal(
         "cursor",
         "PreToolUse",

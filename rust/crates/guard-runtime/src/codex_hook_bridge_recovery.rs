@@ -202,7 +202,7 @@ fn recovery_call(data: &str) -> Option<(Recovery, Option<PathBuf>)> {
             || Some(PathBuf::from(workdir)).filter(|path| path.is_absolute()),
             |cwd| Some(cwd.join(workdir)),
         ),
-        None => cwd.or_else(|| std::env::current_dir().ok()),
+        None => cwd.or_else(process_folder),
     };
     Some((found, workdir))
 }
@@ -213,6 +213,18 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
     static RUNTIME: std::cell::RefCell<Option<PathBuf>> =
         const { std::cell::RefCell::new(None) };
+    static FOLDER: std::cell::RefCell<Option<PathBuf>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Where a call that names no folder runs.
+fn process_folder() -> Option<PathBuf> {
+    // A test's own checkout may hold a built `hol-guard` of its own.
+    #[cfg(test)]
+    if let Some(path) = FOLDER.with(|path| path.borrow().clone()) {
+        return Some(path);
+    }
+    std::env::current_dir().ok()
 }
 
 /// A pip-shaped install under `prefix`, made the one this thread sees: its
@@ -232,6 +244,9 @@ pub(crate) fn fake_install(prefix: &Path, start: &str) -> Vec<String> {
     }
     SEARCH_PATH.with(|path| *path.borrow_mut() = Some(bin.to_string_lossy().into_owned()));
     RUNTIME.with(|path| *path.borrow_mut() = Some(packages.join("native/guard-runtime")));
+    let folder = prefix.join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    FOLDER.with(|path| *path.borrow_mut() = Some(folder));
     vec![
         bin.join("python").to_string_lossy().into_owned(),
         "-c".to_owned(),
