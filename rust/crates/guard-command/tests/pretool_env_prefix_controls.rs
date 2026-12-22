@@ -193,6 +193,29 @@ fn an_open_quote_is_named_instead_of_the_extension_controls() {
 }
 
 #[test]
+fn a_trailing_operator_is_named_instead_of_the_extension_controls() {
+    let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
+        "guard-trailing-operator-{}-{}",
+        std::process::id(),
+        crate::unique_nanos::unique_nanos()
+    ));
+    std::fs::create_dir_all(root.join("project")).unwrap();
+    let _cleanup = FixtureCleanup(root.clone());
+
+    for (command, operator) in [("git diff --check &&", "&&"), ("git status --short |", "|")] {
+        let result = evaluate(&root, command);
+        assert_ne!(result.minimum_action, "allow", "{command}");
+        assert!(
+            result.reason.contains(&format!(
+                "it ends with `{operator}` and no command after it"
+            )),
+            "{command}: {}",
+            result.reason
+        );
+    }
+}
+
+#[test]
 fn a_substituted_setting_is_named_with_a_safe_alternative() {
     let root = std::env::temp_dir()
         .canonicalize()
