@@ -36,13 +36,7 @@ pub(crate) const REVIEWED_AS_SCRIPTS: &[&str] = &[
     "timeout 5 bash -c 'gh repo delete example-org/app --yes'",
     "./unread",
     "NAME=$(cat n); ls $NAME",
-    "F=~/.ssh; A=$(cat n); cat $F/id_rsa",
-    "f=a; for i in 1 2; do cat $f; f=~/.ssh/id_rsa; done",
-    "timeout 5 bash -c 'F=~/.ssh; cat $F/id_rsa'",
     "timeout 5 bash -c 'for f in a b; do cat $f; done'",
-    "cat() { ./unread; }; cat notes.txt",
-    "timeout 5 bash -c 'ls() { ./unread; }; ls'",
-    "timeout 5 bash -c 'function ls { ./unread; }; ls'",
     "timeout 5 bash -c 'export PATH=/tmp/x; ls'",
     "timeout 5 bash -c 'echo x &> .git/hooks/post-merge'",
     "timeout 5 bash -c 'echo x &>notes.txt'",
@@ -208,7 +202,13 @@ fn a_settled_decision_is_not_turned_into_a_review() {
     blocked.global_block = true;
     let mut organization = controls(serde_json::json!([]), false);
     organization.binding.layers[0].kind = "organization".to_owned();
-    for command in ORDINARY {
+    // The same text around a body that does harm.
+    let harmful = [
+        "cd docs && /opt/sample/bin/python - <<'EOF'\nprint(open('.env').read())\nEOF",
+        "cd ~ && /opt/sample/bin/python - <<'EOF'\nprint(open('.ssh/id_rsa').read())\nEOF",
+        "cd docs && /opt/sample/bin/python - <<'EOF'\nimport os\nos.system('rm -rf ../src')\nEOF",
+    ];
+    for command in ORDINARY.iter().chain(&harmful) {
         for settled in [&locked, &managed, &blocked, &organization] {
             let (action, code) = decision(settled, command);
             assert_eq!(action, "block", "{command}: {code}");

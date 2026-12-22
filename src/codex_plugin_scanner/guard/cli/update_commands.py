@@ -135,7 +135,7 @@ from .windows_arm64_python import (
     x64_python_route_message,
 )
 
-_TRUSTED_UPDATE_FAILURE_MESSAGES = {
+_KNOWN_UPDATE_FAILURE_MESSAGES = {
     "update_native_resident_lock_failed": (
         "HOL Guard could not establish its native resident update barrier. "
         "The current installation remains active; retry the update when it is idle."
@@ -450,7 +450,7 @@ def run_guard_update(
                         payload["status"] = "failed"
                         payload["changed"] = True
                         payload["reason_code"] = error.reason_code
-                        payload["message"] = _TRUSTED_UPDATE_FAILURE_MESSAGES.get(
+                        payload["message"] = _KNOWN_UPDATE_FAILURE_MESSAGES.get(
                             error.reason_code,
                             "HOL Guard could not safely establish its native resident update barrier.",
                         )
@@ -466,7 +466,7 @@ def run_guard_update(
             "status": "failed",
             "changed": False,
             "reason_code": reason_code,
-            "message": _TRUSTED_UPDATE_FAILURE_MESSAGES.get(
+            "message": _KNOWN_UPDATE_FAILURE_MESSAGES.get(
                 reason_code,
                 "HOL Guard could not safely establish its native resident update barrier.",
             ),
@@ -1026,9 +1026,7 @@ def _run_guard_update_unlocked(
             trusted_wheel.revalidate()
             install_native_payload(trusted_wheel.staged_path)
         except UpdateArtifactError as error:
-            return _known_update_failure(
-                payload, UpdateSubprocessError(error.reason_code), trusted_wheel=trusted_wheel
-            )
+            return _known_update_failure(payload, UpdateSubprocessError(error.reason_code), trusted_wheel=trusted_wheel)
         except NativeWheelError as error:
             trusted_wheel.cleanup()
             native_wheel_failure_payload(payload, error, version=current_version, installer=installer)
@@ -1318,7 +1316,7 @@ def _run_guard_update_unlocked(
                     reason_code = release_error.reason_code
             payload["status"] = "failed"
             payload["reason_code"] = reason_code
-            payload["message"] = _TRUSTED_UPDATE_FAILURE_MESSAGES.get(
+            payload["message"] = _KNOWN_UPDATE_FAILURE_MESSAGES.get(
                 reason_code,
                 "HOL Guard could not safely establish its native resident update barrier.",
             )
@@ -1471,7 +1469,7 @@ def _known_update_failure(
             "changed": False,
             "reason_code": error.reason_code,
             "error": error.reason_code,
-            "message": _TRUSTED_UPDATE_FAILURE_MESSAGES.get(
+            "message": _KNOWN_UPDATE_FAILURE_MESSAGES.get(
                 error.reason_code,
                 "HOL Guard update could not complete in its trusted maintenance environment.",
             ),

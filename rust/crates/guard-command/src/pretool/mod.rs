@@ -314,6 +314,7 @@ mod install_script_writes;
 mod literal_secrets;
 mod literal_ssn_echo;
 mod literal_text_args;
+pub(crate) use literal_text_args::names_sensitive_path;
 mod lockfile_install;
 mod omp_file_url;
 mod omp_hashline_recovery;

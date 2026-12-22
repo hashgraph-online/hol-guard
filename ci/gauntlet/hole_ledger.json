@@ -384,6 +384,18 @@
       "cases": [],
       "status": "open",
       "owed": "A review that follows a file through the moves of a quoted script, and a Gauntlet protection case"
+    },
+    {
+      "id": "credential-file-created-while-linux-box-runs",
+      "kind": "boundary-hole",
+      "invariant": "S1",
+      "found_by": "review",
+      "summary": "On Linux a credential file that another program creates in the workspace while the box is running is not yet hidden inside it.",
+      "fix": "the box hides the credential files that exist when it starts",
+      "box_held": "no",
+      "cases": [],
+      "status": "open",
+      "owed": "A way to hide a file that is new during the run, and a Gauntlet protection case"
     }
   ]
 }

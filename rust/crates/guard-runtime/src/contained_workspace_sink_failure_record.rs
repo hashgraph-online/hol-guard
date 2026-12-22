@@ -174,6 +174,7 @@ pub(super) fn started(arguments: &Arguments, seen: &mut Seen) {
         if let Some(kind) = &seen.kind {
             kind.clone_into(&mut run.kind);
         }
+        run.authorize(crate::contained_denial_collector::now_ms());
         seen.run_saved = run::record(&arguments.guard_home, run);
     }
 }

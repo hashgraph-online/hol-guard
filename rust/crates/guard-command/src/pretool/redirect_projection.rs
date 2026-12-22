@@ -105,6 +105,10 @@ pub(super) fn project(
     if crate::pretool::literal_secrets::holds_literal_secret(raw) {
         return None;
     }
+    // Without its redirects the text no longer shows where it writes.
+    if crate::native_command_controls::launch_text_hides_a_protected_path(raw) {
+        return None;
+    }
     looped_reads(raw, context).or_else(|| project_text(raw, context))
 }
 

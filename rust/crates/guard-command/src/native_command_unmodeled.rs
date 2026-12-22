@@ -72,6 +72,7 @@ mod heredoc_lead;
 mod home;
 #[path = "native_command_unmodeled_inline_shell.rs"]
 mod inline_shell;
+pub(crate) use inline_shell::launch_text_hides_a_protected_path;
 #[path = "native_command_unmodeled_inner.rs"]
 mod inner;
 #[path = "native_command_unmodeled_job.rs"]

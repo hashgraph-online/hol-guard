@@ -64,6 +64,8 @@ mod collection_links;
 #[cfg(all(test, target_os = "macos"))]
 #[path = "git_folders_box_tests.rs"]
 mod git_folders_box_tests;
+#[path = "linux_system_links.rs"]
+mod linux_system_links;
 #[cfg(all(test, target_os = "macos"))]
 #[path = "mac_box_git_tests.rs"]
 mod mac_box_git_tests;
@@ -156,22 +158,6 @@ const MAC_FILES: &[&str] = &[
     "/private/etc/protocols",
     "/private/etc/resolv.conf",
     "/private/etc/services",
-];
-const LINUX_ROOTS: &[&str] = &[
-    "/lib",
-    "/lib64",
-    "/usr/lib",
-    "/usr/lib64",
-    "/usr/share",
-    "/usr/local/lib",
-];
-const LINUX_FILES: &[&str] = &[
-    "/etc/hosts",
-    "/etc/ld.so.cache",
-    "/etc/nsswitch.conf",
-    "/etc/protocols",
-    "/etc/resolv.conf",
-    "/etc/services",
 ];
 
 fn filter(paths: &[PathBuf], kind: &str) -> String {
@@ -431,8 +417,8 @@ fn bubblewrap_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> 
         ]
         .map(str::to_owned),
     );
-    let mut roots = existing(LINUX_ROOTS);
-    roots.extend(existing(LINUX_FILES));
+    let mut roots = existing(linux_system_links::ROOTS);
+    roots.extend(existing(linux_system_links::FILES));
     roots.extend(runtime_roots(
         &input.allowed_executables,
         &input.workspace,
@@ -459,16 +445,24 @@ fn bubblewrap_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> 
         private.clone(),
         private,
     ]);
-    for root in dedupe_parent_paths(&roots) {
+    let mounts = dedupe_parent_paths(&roots);
+    for root in &mounts {
         let root = root.to_string_lossy().into_owned();
         argv.extend(["--ro-bind".to_owned(), root.clone(), root]);
     }
+    let own = [&*input.workspace, &*input.private_root];
+    let allowed = &input.allowed_executables;
+    let command = linux_system_links::started(&input.command, allowed, &mounts, &own);
+    // A program in the workspace may itself be a link to the system's.
+    roots.extend(allowed.iter().cloned());
+    roots.extend(command.first().map(PathBuf::from));
+    argv.extend(linux_system_links::arguments(&roots, &mounts, &own));
     argv.extend([
         "--chdir".to_owned(),
         input.cwd.to_string_lossy().into_owned(),
         "--".to_owned(),
     ]);
-    argv.extend_from_slice(&input.command);
+    argv.extend(command);
     Ok(argv)
 }
 

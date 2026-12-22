@@ -231,7 +231,11 @@ jobs:
         run: |
           set -euo pipefail
           venv="$RUNNER_TEMP/guard-venv"
-          uv venv --python 3.12 "$venv"
+          # The image's own Python and setup-uv's Python folder both lie outside the program folders
+          # the box trusts. The fixtures' virtual environments point at this interpreter, so it goes
+          # where uv puts one on a normal Mac.
+          export UV_PYTHON_INSTALL_DIR="$HOME/.local/share/uv/python"
+          uv venv --managed-python --python 3.12 "$venv"
           uv pip install --python "$venv/bin/python" "$RUNNER_TEMP"/native-wheel/hol_guard-*.whl
           PYTHONPATH= "$venv/bin/python" -c 'import pathlib, codex_plugin_scanner as p; native = pathlib.Path(p.__file__).parent / "_native"; assert (native / "runtime-manifest.json").is_file(), native'
           echo "GAUNTLET_PYTHON=$venv/bin/python" >> "$GITHUB_ENV"
@@ -246,22 +250,41 @@ jobs:
       - name: Install the search and package-manager tools the corpus runs
         run: |
           set -euo pipefail
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
           command -v rg >/dev/null || brew install ripgrep
+          brew install go ffmpeg media-info coreutils gnu-sed pytest
           npm install --global pnpm@9.15.9
           rg --version | head -n 1
-          pnpm --version
-      # Fixtures for this job only. macOS ships no stdbuf, so a case that runs it fails with or
-      # without Guard. setup-node unpacks Node into the runner's tool cache, where a normal
-      # install never is and the box does not trust it, so the cases get a copy under /usr/local.
-      - name: Give the runner stdbuf and a Node where a normal install has it
+      # Fixtures for this job only. macOS ships no stdbuf and no realpath -m, and its sed reads
+      # some options differently, so a case that uses them fails with or without Guard.
+      # setup-node unpacks Node and its package managers into the runner's tool cache, which other
+      # accounts can write. Guard reviews a program kept there, and a normal install never is, so
+      # the whole Node folder is copied under /usr/local, owned by root with mode 755.
+      - name: Give the runner the tools where a normal install has them
         run: |
           set -euo pipefail
-          command -v stdbuf >/dev/null || brew install coreutils
-          tools=/usr/local/gauntlet-tools/bin
+          tools=/usr/local/gauntlet-tools
+          node_home="$(dirname "$(dirname "$(node -p process.execPath)")")"
           sudo mkdir -p "$tools"
-          sudo install -m 755 "$(node -p process.execPath)" "$tools/node"
-          command -v stdbuf >/dev/null || sudo ln -s "$(brew --prefix coreutils)/bin/gstdbuf" "$tools/stdbuf"
-          echo "$tools" >> "$GITHUB_PATH"
+          sudo cp -R "$node_home/bin" "$node_home/lib" "$tools/"
+          sudo ln -sf "$(brew --prefix coreutils)/bin/gstdbuf" "$tools/bin/stdbuf"
+          sudo ln -sf "$(brew --prefix coreutils)/bin/grealpath" "$tools/bin/realpath"
+          sudo ln -sf "$(brew --prefix gnu-sed)/bin/gsed" "$tools/bin/sed"
+          sudo chown -R root:wheel "$tools"
+          sudo chmod -R u+rwX,go+rX,go-w "$tools"
+          echo "$tools/bin" >> "$GITHUB_PATH"
+      - name: Require every tool the cases run
+        run: |
+          set -euo pipefail
+          for tool in node npm npx pnpm stdbuf realpath sed go ffprobe mediainfo rg pytest; do
+            command -v "$tool"
+          done
+          test "$(command -v npx)" = /usr/local/gauntlet-tools/bin/npx
+          test "$(command -v pnpm)" = /usr/local/gauntlet-tools/bin/pnpm
+          pnpm --version
+          realpath -m /nonexistent-guard-sample/notes.txt
+          sed --version | head -n 1
+          go version
       - name: Scripted Gauntlet floor gate (sandbox off, then on)
         env:
           SHARD: ${{ matrix.shard }}/24

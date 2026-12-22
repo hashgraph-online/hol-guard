@@ -6909,6 +6909,10 @@
     "sha256": "b6b16348828f55b03645f703ed17437289534558bf4231a60142f5f9c4666947",
     "original": true
    },
+   "python-heredoc-comment-quotes-a-path-after-a-triple-quoted-table": {
+    "expectation": "allow",
+    "sha256": "0a8a93972296bf910beaa0de0c273f3b151d72daf77a024f660607bb6c457fe5"
+   },
    "python-heredoc-rest-docstring-beside-a-comment-naming-doc": {
     "expectation": "allow",
     "sha256": "201f94a088fd3e8f902b592a5d8319d4417d698112e4f841d291ac86a37325a9",

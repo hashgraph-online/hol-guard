@@ -797,7 +797,7 @@ jobs:
     runs-on: ubuntu-24.04
     # On a slow runner, setup and collection can take more than four minutes
     # before replay, and a shard then needs more than ten to finish.
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
