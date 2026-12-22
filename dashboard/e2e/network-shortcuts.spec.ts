@@ -3,6 +3,17 @@ import { openNetwork } from "./network-enrollment-fixtures";
 
 const device = "device:" + "a".repeat(64);
 
+async function markStaleBuild(page: Page) {
+  await page.evaluate(() => {
+    document.querySelector('meta[name="guard-dashboard-build"]')?.remove();
+    const meta = document.createElement("meta");
+    meta.name = "guard-dashboard-build";
+    meta.content = "old";
+    document.head.prepend(meta);
+    document.body.dataset.oldPickerDocument = "true";
+  });
+}
+
 for (const stale of [false, true]) test(`Agents opens the selected Cluster’s app picker (stale build: ${stale})`, async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   const { openTab, stopTools } = await openNetwork(page);
@@ -29,16 +40,7 @@ for (const stale of [false, true]) test(`Agents opens the selected Cluster’s a
   await expect(page.getByRole("button", { name: "Add an agent to Studio · alpha" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add an agent to Pending" })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  if (stale) {
-    await page.evaluate(() => {
-      document.querySelector('meta[name="guard-dashboard-build"]')?.remove();
-      const meta = document.createElement("meta");
-      meta.name = "guard-dashboard-build";
-      meta.content = "old";
-      document.head.prepend(meta);
-      document.body.dataset.oldPickerDocument = "true";
-    });
-  }
+  if (stale) await markStaleBuild(page);
   const waitForReload = stale ? page.waitForRequest(request => request.isNavigationRequest() &&
     new URL(request.url()).pathname === "/clusters/beta") : null;
   await page.getByRole("button", { name: "Add an agent to Studio · beta" }).press("Enter");
@@ -53,6 +55,53 @@ for (const stale of [false, true]) test(`Agents opens the selected Cluster’s a
   await page.getByRole("button", { name: "Add Cursor", exact: true }).press("Enter");
   await expect(page.getByText("Added here", { exact: true })).toBeVisible();
   expect(saves).toEqual([{ network_id: "beta", device_ref: "device:" + "b".repeat(64), local_app: "cursor" }]);
+});
+
+test("leaving a loading Cluster does not refocus its picker on a later visit", async ({ page }) => {
+  const { openTab } = await openNetwork(page);
+  let holdMembership = false;
+  let releaseMembership!: () => void;
+  const membership = new Promise<void>(resolve => { releaseMembership = resolve; });
+  await page.route("**/v1/agent-network/status", async route => {
+    if (holdMembership && new URL(route.request().frame().url()).pathname === "/clusters/alpha") {
+      await membership;
+    }
+    return route.fulfill({ headers: { "X-Guard-Dashboard-Build": "new" }, json: {
+      enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 1,
+      local_networks: [{ network_id: "alpha", display_name: "Labs", mls_epoch: 1, device_enrollment_ref: device }],
+    } });
+  });
+  const saves: unknown[] = [];
+  await page.route("**/v1/agent-network/agents", route => {
+    if (route.request().method() === "POST") saves.push(route.request().postDataJSON());
+    return route.fulfill({ json: { items: [], recovery_required: false } });
+  });
+  await page.reload();
+  await openTab("Agents");
+  const shortcut = page.getByRole("button", { name: "Add an agent to Labs" });
+  await expect(shortcut).toBeVisible();
+  holdMembership = true;
+  await markStaleBuild(page);
+  const newDocument = page.waitForRequest(request => request.isNavigationRequest() &&
+    new URL(request.url()).pathname === "/clusters/alpha");
+  await shortcut.press("Enter");
+  await newDocument;
+  await expect(page.locator("body")).not.toHaveAttribute("data-old-picker-document", "true");
+  await expect(page).toHaveURL(/\/clusters\/alpha(?:#|$)/);
+  await expect(page.getByText("Checking membership…")).toBeVisible();
+
+  await page.getByRole("button", { name: "All Clusters", exact: true }).click();
+  await expect(page).toHaveURL(/\/clusters(?:#|$)/);
+  holdMembership = false;
+  releaseMembership();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/clusters\/alpha(?:#|$)/);
+  await expect(page.getByRole("button", { name: "Overview · Labs" })).toBeVisible();
+  const agents = page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Agents", exact: true });
+  await agents.press("Enter");
+  await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeVisible();
+  await expect(agents).toBeFocused();
+  expect(saves).toEqual([]);
 });
 
 async function openPicker(page: Page, pauseOnLoad = false) {

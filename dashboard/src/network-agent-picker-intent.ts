@@ -22,7 +22,13 @@ export function useClusterAgentPicker(
   }, [isCluster, route, showAgents]);
 
   useLayoutEffect(() => {
-    if (focusRoute !== route || !canFocus) return;
+    if (focusRoute === null) return;
+    if (focusRoute !== route) {
+      // The new route may already have supplied its own picker intent.
+      setFocusRoute(pending => pending === focusRoute ? null : pending);
+      return;
+    }
+    if (!canFocus) return;
     const heading = workspace.current?.querySelector<HTMLElement>("[data-local-agent-title], [data-enrollment-title]");
     if (!heading) return;
     heading.focus();

@@ -141,7 +141,12 @@ function useClusterAgentPicker(route, isCluster, canFocus, workspace, navigate, 
     setFocusRoute(route);
   }, [isCluster, route, showAgents]);
   reactExports.useLayoutEffect(() => {
-    if (focusRoute !== route || !canFocus) return;
+    if (focusRoute === null) return;
+    if (focusRoute !== route) {
+      setFocusRoute((pending) => pending === focusRoute ? null : pending);
+      return;
+    }
+    if (!canFocus) return;
     const heading = workspace.current?.querySelector("[data-local-agent-title], [data-enrollment-title]");
     if (!heading) return;
     heading.focus();
