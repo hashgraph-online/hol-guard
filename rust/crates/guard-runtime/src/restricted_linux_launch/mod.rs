@@ -10,6 +10,8 @@ mod mounts;
 #[cfg(target_os = "linux")]
 mod plan;
 mod socket;
+#[cfg(unix)]
+mod system_links;
 type BoundaryResult<T> = Result<T, &'static str>;
 #[cfg(target_os = "linux")]
 mod admission;

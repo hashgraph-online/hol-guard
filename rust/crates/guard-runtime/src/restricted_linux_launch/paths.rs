@@ -265,7 +265,9 @@ fn walk(
         if protected(&path, root)? {
             continue;
         }
-        if kind == libc::S_IFLNK || (kind == libc::S_IFREG && metadata.st_nlink == 1) {
+        if kind == libc::S_IFLNK
+            || (kind == libc::S_IFREG && super::system_links::grantable(&path, metadata.st_nlink))
+        {
             candidates
                 .entry(text.to_owned())
                 .or_default()
@@ -326,7 +328,8 @@ fn walk(
                 checkpoint = Some(mark);
             }
             stack.push(child_frame);
-        } else if kind == libc::S_IFREG && metadata.st_nlink == 1 {
+        } else if kind == libc::S_IFREG && super::system_links::grantable(&path, metadata.st_nlink)
+        {
             grants.push((path, metadata.st_dev as u64, metadata.st_ino as u64));
         }
     }
