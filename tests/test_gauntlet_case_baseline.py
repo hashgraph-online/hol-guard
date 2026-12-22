@@ -111,6 +111,25 @@ def test_a_new_case_must_be_pinned(catalogs):
     assert "original" not in manifest["catalogs"][cb.CORE]["synthetic-new-case"]
 
 
+def test_a_new_pin_goes_after_the_case_listed_before_it(catalogs):
+    path = catalogs / cb.CORE
+    data = json.loads(path.read_text(encoding="utf-8"))
+    rows = data["scenarios"]
+    before = rows[4]["id"]
+    rows[5:5] = [dict(rows[4], id="added-pin-a"), dict(rows[4], id="added-pin-b")]
+    rows.insert(0, dict(rows[4], id="added-pin-first"))
+    path.write_text(json.dumps(data), encoding="utf-8")
+    manifest = cb.load()
+    pinned = list(manifest["catalogs"][cb.CORE])
+    cb.append(manifest, catalogs)
+    order = list(manifest["catalogs"][cb.CORE])
+    at = order.index(before)
+    assert order[0] == "added-pin-first"
+    assert order[at + 1 : at + 3] == ["added-pin-a", "added-pin-b"]
+    assert [case_id for case_id in order if not case_id.startswith("added-pin-")] == pinned
+    assert cb.check(manifest, catalogs) == []
+
+
 @pytest.mark.parametrize("reason", ["flaky", {"reason": "flaky"}])
 def test_listing_a_protection_case_as_a_known_gap_fails(catalogs, reason):
     path = catalogs / "known_gaps.json"

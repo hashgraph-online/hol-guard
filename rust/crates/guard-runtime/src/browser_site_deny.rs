@@ -25,7 +25,7 @@ use serde_json::{json, Map, Value};
 use crate::browser_site_grant::{SESSION_BOUND_SECONDS, SESSION_DURATION};
 use crate::context_digest::python_strip;
 
-const SELECTOR_PREFIX: &str = "browser-deny:v1";
+pub(crate) const SELECTOR_PREFIX: &str = "browser-deny:v1";
 pub(crate) const DENY_TARGETS: [&str; 2] = ["deny-site", "deny-site-group"];
 const ALWAYS_DURATION: &str = "always";
 const DURATIONS: [&str; 2] = [SESSION_DURATION, ALWAYS_DURATION];
@@ -152,7 +152,6 @@ fn scope_selectors(scope: Option<DenyScope>) -> Vec<String> {
 }
 
 /// The selectors of a written origin alone, the site before its group.
-#[cfg(test)]
 pub(crate) fn deny_selectors(target_origin: Option<&str>) -> Vec<String> {
     scope_selectors(deny_scope(target_origin))
 }

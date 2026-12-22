@@ -98,6 +98,8 @@ Open **Extensions → Browser** (`/extensions/browser`) in the Guard dashboard. 
 holds a **Browser** link beside an **Extensions** link, and both pages show the same links, so either
 one is a click from the other. The page uses the same full-width layout as the Extensions list. It shows:
 
+- **Live activity.** What each agent is doing in a browser right now, and the button that ends it.
+  See [Watch and stop a session](#watch-and-stop-a-session).
 - **Sessions.** Active agent browser sessions and their posture.
 - **Sites.** The sites you allowed, the sites that still ask, and the sites you blocked. You can
   block a site that asks, or forget an allowed or blocked site.
@@ -129,6 +131,33 @@ density never changes a setting.
 Every change shows a preview first and asks you to confirm, and the confirmation is valid once.
 Forgetting a site removes its block and every grant on it. A site that is already blocked or already
 forgotten is left as it is.
+
+### Watch and stop a session
+
+**Live activity** has one row per agent session that used a browser. It names the agent, which
+browser it uses, the sites it reads, the sites it acts on, its last 20 steps and the approvals still
+waiting. A step is a verb such as "Opened" or "Clicked or typed", a site and a time. Guard never keeps page
+content or typed text for this list.
+
+**Stop** ends browser use for that session. Guard drops the connection of a browser started through
+[Protocol protection](#protocol-protection), refuses every later browser call of the session with one
+plain line, and removes its session grants. It cannot be undone: start a new session to use a browser
+again. **Pause** refuses the calls until you choose **Continue**.
+
+Guard also pauses a session on its own. When one session asks for more than five different browser
+approvals in ten minutes, the next one is not another card. The page shows that the session is paused,
+with three choices: **Continue**, **Stop the session**, or **Block the site** that caused most of the
+asks. Repeating a call that already waits for an answer does not count again. Change the number under
+**Settings → Browser → Too many asks**, or with `browser_ask_cap` (1 to 100, default 5) in Guard's own
+settings file or in a managed policy. Guard ignores the key in a project file.
+
+What this does not cover:
+
+- A browser driven by shell commands, such as a Playwright script, has no browser session to stop.
+- A browser call that names no session cannot be paused or stopped on its own.
+- When Guard's fast path is not running, the approval past the limit can still appear as a site card.
+  The session is paused from the next call.
+- Watch files no approvals, so nothing counts toward the limit there. Stop and Pause still hold in Watch.
 
 ## Connect a browser driver
 
@@ -289,6 +318,17 @@ hol-guard browser grants list
 ```bash
 hol-guard browser grants revoke <decision-id>
 ```
+
+```bash
+hol-guard browser stop <session>
+```
+
+```bash
+hol-guard browser stop --all
+```
+
+`browser stop` ends browser use for one session, or for all of them. `hol-guard browser status` lists the
+sessions. There is no command that continues a paused session: do that in the Browser area.
 
 A site is an origin (`https://shop.example.test`) or a registrable domain (`example.test`). Commands
 that change something show the preview and ask before applying; `--yes` skips the question and

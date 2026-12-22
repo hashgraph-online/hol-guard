@@ -271,10 +271,14 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 19: Live strip, stop, pause, ask ledger and cap
 
-- [ ] **BPN-T068** Per-session ask ledger on the MCP route (closes the open note). Evidence: ledger tests.
-- [ ] **BPN-T069** Ask cap (five in ten minutes by default, a policy key) and the pause card with Continue, Stop the session, Block the site. Evidence: storm case; the sixth ask is the pause card.
-- [ ] **BPN-T070** Stop and pause in the runtime and `hol-guard browser stop [--all]`: relay drops the connection, the hook route refuses further calls for the session with one plain line, session grants are removed. Evidence: stop-mid-task test.
-- [ ] **BPN-T071** Browser area strip: agent, browser kind, both lists, last 20 actions as verb, site and time, unanswered asks, Stop. No page content, no typed text. Evidence: dashboard tests.
+- [x] **BPN-T068** Per-session ask ledger on the MCP route (closes the open note). Evidence: ledger tests.
+  Landed: `browser_live` keeps one record per session with its asks, steps and sites, written on the relayed MCP route and the hook route and joined when both see the same session. An identical call inside the window is one ask.
+- [x] **BPN-T069** Ask cap (five in ten minutes by default, a policy key) and the pause card with Continue, Stop the session, Block the site. Evidence: storm case; the sixth ask is the pause card.
+  Landed: `browser_ask_cap` (1 to 100, default 5) in the settings, the managed policy and Settings > Browser; a project file cannot set it. The sixth different ask in ten minutes pauses the session instead of filing a card (`mcp_relay_decide_live_tests.rs`, `hook_direct_saved_live_tests.rs`). The pause card is in the Browser area, and Block the site goes through the preview and proof before the session continues.
+- [x] **BPN-T070** Stop and pause in the runtime and `hol-guard browser stop [--all]`: relay drops the connection, the hook route refuses further calls for the session with one plain line, session grants are removed. Evidence: stop-mid-task test.
+  Landed: the relay checks the stop record while it serves and drops the connection (`stop.rs`), both routes refuse later calls with one plain line, and the session's grants are removed. A stop is final for that session. Tests stop a session in the middle of a task on each route. A browser driven by shell commands is not covered until BPN item D1.
+- [x] **BPN-T071** Browser area strip: agent, browser kind, both lists, last 20 actions as verb, site and time, unanswered asks, Stop. No page content, no typed text. Evidence: dashboard tests.
+  Landed: **Live activity** in the Browser area, polled each second while the page is visible, from `GET /v1/browser/live`. The record holds a fixed verb, a site and a time only. Dashboard unit tests and the Browser page test cover the strip, Stop and the pause card.
 
 ### Desktop 1: Session strip and stop in Desktop
 

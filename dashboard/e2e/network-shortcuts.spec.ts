@@ -3,11 +3,22 @@ import { openNetwork } from "./network-enrollment-fixtures";
 
 const device = "device:" + "a".repeat(64);
 
-test("Agents opens the selected Cluster’s app picker even when Cloud is unavailable", async ({ page }) => {
+async function markStaleBuild(page: Page) {
+  await page.evaluate(() => {
+    document.querySelector('meta[name="guard-dashboard-build"]')?.remove();
+    const meta = document.createElement("meta");
+    meta.name = "guard-dashboard-build";
+    meta.content = "old";
+    document.head.prepend(meta);
+    document.body.dataset.oldPickerDocument = "true";
+  });
+}
+
+for (const stale of [false, true]) test(`Agents opens the selected Cluster’s app picker (stale build: ${stale})`, async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   const { openTab, stopTools } = await openNetwork(page);
   stopTools();
-  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ headers: { "X-Guard-Dashboard-Build": "new" }, json: {
     enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 3,
     local_networks: [
       { network_id: "alpha", display_name: "Studio", mls_epoch: 1, device_enrollment_ref: device },
@@ -29,9 +40,16 @@ test("Agents opens the selected Cluster’s app picker even when Cloud is unavai
   await expect(page.getByRole("button", { name: "Add an agent to Studio · alpha" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add an agent to Pending" })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  if (stale) await markStaleBuild(page);
+  const waitForReload = stale ? page.waitForRequest(request => request.isNavigationRequest() &&
+    new URL(request.url()).pathname === "/clusters/beta") : null;
   await page.getByRole("button", { name: "Add an agent to Studio · beta" }).press("Enter");
+  if (waitForReload) {
+    await waitForReload;
+    await expect(page.locator("body")).not.toHaveAttribute("data-old-picker-document", "true");
+  }
   await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeFocused();
-  await expect(page).toHaveURL(/\/clusters\/beta/);
+  await expect(page).toHaveURL(/\/clusters\/beta(?:#|$)/);
   expect(saves).toEqual([]);
   await page.getByRole("button", { name: "Show all apps" }).press("Enter");
   const cursor = page.getByRole("button", { name: "Add Cursor", exact: true });
@@ -41,27 +59,51 @@ test("Agents opens the selected Cluster’s app picker even when Cloud is unavai
   expect(saves).toEqual([{ network_id: "beta", device_ref: "device:" + "b".repeat(64), local_app: "cursor" }]);
 });
 
-test("a dashboard update preserves the app picker across a full navigation", async ({ page }) => {
+test("leaving a loading Cluster does not refocus its picker on a later visit", async ({ page }) => {
   const { openTab } = await openNetwork(page);
-  await page.route("**/v1/agent-network/status", route => route.fulfill({
-    headers: { "X-Guard-Dashboard-Build": "new" },
-    json: { enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 1,
-      local_networks: [{ network_id: "alpha", display_name: "Labs", device_enrollment_ref: device }] },
-  }));
+  let holdMembership = false;
+  let releaseMembership!: () => void;
+  const membership = new Promise<void>(resolve => { releaseMembership = resolve; });
+  await page.route("**/v1/agent-network/status", async route => {
+    if (holdMembership && new URL(route.request().frame().url()).pathname === "/clusters/alpha") {
+      await membership;
+    }
+    return route.fulfill({ headers: { "X-Guard-Dashboard-Build": "new" }, json: {
+      enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 1,
+      local_networks: [{ network_id: "alpha", display_name: "Labs", mls_epoch: 1, device_enrollment_ref: device }],
+    } });
+  });
+  const saves: unknown[] = [];
+  await page.route("**/v1/agent-network/agents", route => {
+    if (route.request().method() === "POST") saves.push(route.request().postDataJSON());
+    return route.fulfill({ json: { items: [], recovery_required: false } });
+  });
   await page.reload();
   await openTab("Agents");
-  await page.evaluate(() => {
-    const meta = document.createElement("meta");
-    meta.name = "guard-dashboard-build";
-    meta.content = "old";
-    document.head.prepend(meta);
-  });
-  const loaded = page.waitForEvent("load", { timeout: 7000 });
-  await page.getByRole("button", { name: "Add an agent to Labs" }).click();
-  await loaded;
-  await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeFocused();
-  await page.reload();
-  await expect(page.getByRole("region", { name: "Cluster overview" })).toBeVisible();
+  const shortcut = page.getByRole("button", { name: "Add an agent to Labs" });
+  await expect(shortcut).toBeVisible();
+  holdMembership = true;
+  await markStaleBuild(page);
+  const newDocument = page.waitForRequest(request => request.isNavigationRequest() &&
+    new URL(request.url()).pathname === "/clusters/alpha");
+  await shortcut.press("Enter");
+  await newDocument;
+  await expect(page.locator("body")).not.toHaveAttribute("data-old-picker-document", "true");
+  await expect(page).toHaveURL(/\/clusters\/alpha(?:#|$)/);
+  await expect(page.getByText("Checking membership…")).toBeVisible();
+
+  await page.getByRole("button", { name: "All Clusters", exact: true }).click();
+  await expect(page).toHaveURL(/\/clusters(?:#|$)/);
+  holdMembership = false;
+  releaseMembership();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/clusters\/alpha(?:#|$)/);
+  await expect(page.getByRole("button", { name: "Overview · Labs" })).toBeVisible();
+  const agents = page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Agents", exact: true });
+  await agents.press("Enter");
+  await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeVisible();
+  await expect(agents).toBeFocused();
+  expect(saves).toEqual([]);
 });
 
 async function openPicker(page: Page, pauseOnLoad = false) {

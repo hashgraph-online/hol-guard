@@ -384,6 +384,7 @@ pub mod pretool_omp_yield_reports;
 pub mod pretool_opencode_contained;
 pub mod pretool_outside_cd_read_chain;
 pub mod pretool_outside_script;
+pub mod pretool_outside_script_data;
 pub mod pretool_outside_shell_script;
 pub mod pretool_outside_workspace_files;
 pub mod pretool_package_directory_flags;
@@ -493,6 +494,7 @@ pub mod pretool_temporary_writes;
 pub mod pretool_temporary_writes_windows;
 pub mod pretool_test_run_name_filters;
 pub mod pretool_test_symlink_predicate;
+pub mod pretool_trailing_operator_reason;
 pub mod pretool_unmatched_read_globs;
 #[path = "pretool_venv_interpreter_metadata.rs"]
 pub mod pretool_venv_interpreter_metadata;

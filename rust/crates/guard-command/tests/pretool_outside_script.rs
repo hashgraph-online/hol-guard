@@ -169,8 +169,9 @@ fn hidden_linked_and_multi_file_scripts_keep_their_review() {
         format!("python3 {}", main.display()),
         format!("python3 {}", notes.display()),
         format!("python3 {parent}"),
-        // A second outside path is not the script, so nothing grants it.
-        format!("python3 {} {}", real.display(), notes.display()),
+        // A data operand is granted only as a plain file the screen passes.
+        format!("python3 {} {}", real.display(), hidden.display()),
+        format!("python3 {} {}", real.display(), link.display()),
         format!("python3 {} > {}", real.display(), notes.display()),
         format!("python3 {}/missing.py", fixture.scratch.display()),
     ] {

@@ -69,6 +69,7 @@ fn resolved(action: GuardAction, source: &str) -> Resolved {
         redaction_level: None,
         opened: None,
         noise: None,
+        live: None,
     }
 }
 
