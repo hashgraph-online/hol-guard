@@ -41154,6 +41154,10 @@ function useTemporaryMcpGrant(item, subjectKey, suppressed) {
     setDuration(temporaryMcpDurationForPick(options, picked, duration));
   };
   const selection = validTemporaryMcpSelection(options, target2, duration);
+  const pickDuration = (picked) => {
+    setTarget(selection.target);
+    setDuration(picked);
+  };
   const fields2 = buildTemporaryMcpResolutionFields(options, selection.target, selection.duration, suppressed);
   const granting = Object.keys(fields2).length > 0;
   return {
@@ -41161,7 +41165,7 @@ function useTemporaryMcpGrant(item, subjectKey, suppressed) {
     target: selection.target,
     duration: selection.duration,
     setTarget: pickTarget,
-    setDuration,
+    setDuration: pickDuration,
     fields: fields2,
     /** What the Always choice files: the durable site grant, or null for the exact call only. */
     alwaysFields: durableSiteGrantFields(options),

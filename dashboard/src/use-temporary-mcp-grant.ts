@@ -54,6 +54,11 @@ export function useTemporaryMcpGrant(
 
   // A refreshed card may stop offering the current pick; fall back to its defaults.
   const selection = validTemporaryMcpSelection(options, target, duration);
+  // A duration is picked for the target on screen, which may have replaced the one picked before.
+  const pickDuration = (picked: GuardTemporaryMcpGrantDuration) => {
+    setTarget(selection.target);
+    setDuration(picked);
+  };
   const fields = buildTemporaryMcpResolutionFields(options, selection.target, selection.duration, suppressed);
   const granting = Object.keys(fields).length > 0;
   return {
@@ -61,7 +66,7 @@ export function useTemporaryMcpGrant(
     target: selection.target,
     duration: selection.duration,
     setTarget: pickTarget,
-    setDuration,
+    setDuration: pickDuration,
     fields,
     /** What the Always choice files: the durable site grant, or null for the exact call only. */
     alwaysFields: durableSiteGrantFields(options),
