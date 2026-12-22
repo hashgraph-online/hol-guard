@@ -21,6 +21,61 @@ run('unzip', ['-tq', archive]);
 """
 
 
+@pytest.mark.parametrize(
+    ("setup", "lookup", "local"),
+    [
+        ("requests = {}\n    requests[key] = item", "requests.get(key, {})", True),
+        ("import requests", "requests.get(key)", False),
+        ("requests = {}\n    requests = client", "requests.get(key)", False),
+        ("requests = {}\n    import client as requests", "requests.get(key)", False),
+        ("requests = {}\n    global_var = requests", "requests.get(key)", False),
+        ("requests = {}", "requests.get(client.get(key))", False),
+        ("requests = {}", "requests.get(key); client.get(key)", False),
+        ("requests = {}", "(lambda requests: requests.get(key))(client)", False),
+        ("requests = {}", "requests.get(key) if", False),
+    ],
+)
+def test_local_request_index(tmp_path, setup, lookup, local):
+    source = f"def lookup(key, item):\n    {setup}\n    return {lookup}\n"
+    (tmp_path / "index.py").write_text(source)
+    original = Finding(
+        "DATA_EXFIL_NETWORK_REQUESTS",
+        Severity.MEDIUM,
+        "security",
+        "match",
+        "review",
+        file_path="index.py",
+        line_number=source.count("\n"),
+    )
+    [reviewed] = review_processes(tmp_path, [original])
+    if local:
+        assert reviewed.severity == Severity.INFO
+        assert "dictionary" in reviewed.description
+        assert reviewed.line_number == original.line_number
+    else:
+        assert reviewed == original
+
+
+def test_default_argument_uses_outer_client(tmp_path):
+    source = "def query(key=requests.get(url)):\n    requests = {}\n    return requests.get(key)\n"
+    (tmp_path / "query.py").write_text(source)
+    findings = [
+        Finding(
+            "DATA_EXFIL_NETWORK_REQUESTS",
+            Severity.MEDIUM,
+            "security",
+            "match",
+            "review",
+            file_path="query.py",
+            line_number=line,
+        )
+        for line in (1, 3)
+    ]
+    result = review_processes(tmp_path, findings)
+    assert result[0] == findings[0]
+    assert result[1].severity == Severity.INFO
+
+
 def test_review_only_matching_file_and_line(tmp_path):
     (tmp_path / "check.py").write_text(GIT)
     findings = [
@@ -61,12 +116,62 @@ def test_uncertain_python_preserves_findings(source):
     assert not process_evidence(source, ".py").lines
 
 
+INDEX_CHECK = """import os, subprocess, json
+KEEP = ('PATH', 'HOME')
+def lookup(root, args, allowed=(0, 1)):
+    base = {name: os.environ[name] for name in KEEP if name in os.environ}
+    result = subprocess.run(['git', '-C', root] + args, env={**base, 'LC_ALL': 'C'})
+    if result.returncode not in allowed:
+        raise ValueError('check failed')
+    return result
+def main():
+    path = json.loads('"file"')
+    return lookup(folder, ['ls-files', '--error-unmatch', '--', path])
+if __name__ == '__main__':
+    main()
+"""
+
+
+def test_git_check_inside_local_file_utility():
+    evidence = process_evidence(INDEX_CHECK, ".py")
+    assert evidence.lines == {5}
+    assert "json.loads" in evidence.masked
+    assert "os.environ" not in evidence.masked
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "import extension",
+        "from os import system",
+        "register_observer()",
+        "subprocess.run = fn",
+        "os.environ.update(data)",
+        "settings = os.environ",
+        "sys.modules.clear()",
+        "globals().update(data)",
+        "KEEP = ('OTHER',)",
+        "lookup(folder, args)",
+        "def mutate():\n    global lookup\n    lookup = other",
+        "def mutate():\n    os.system(command)",
+        "def lookup(root, args):\n    return None",
+    ],
+)
+def test_uncertain_file_utility_retains_process_finding(extra):
+    assert not process_evidence(INDEX_CHECK + extra + "\n", ".py").lines
+
+
 def test_python_dynamic_module_scope_keeps_finding_visible(tmp_path):
     path = tmp_path / "unproved.py"
     path.write_text(GIT.replace("def check", "register_observer()\ndef check"))
     finding = Finding(
-        "COMMAND_INJECTION_OS_SYSTEM", Severity.CRITICAL, "security", "match", "review",
-        file_path=path.name, line_number=4,
+        "COMMAND_INJECTION_OS_SYSTEM",
+        Severity.CRITICAL,
+        "security",
+        "match",
+        "review",
+        file_path=path.name,
+        line_number=4,
     )
     assert review_processes(tmp_path, [finding]) == [finding]
 
@@ -115,7 +220,7 @@ def test_verified_forwarding_and_independent_matches():
     evidence = process_evidence(
         JS
         + """const files = /secret/;
-const flagged = names.filter(name => files.test(name));
+const flagged = ['notes'].filter(name => files.test(name));
 if (flagged.length) console.log('check');
 const selected = /id_rsa/;
 if (selected.test(name)) upload(name);
@@ -134,12 +239,37 @@ setTimeout(other, 20);
     assert "setTimeout(other" in evidence.masked
 
 
+@pytest.mark.parametrize(
+    ("prefix", "receiver"),
+    [
+        ("", "unverified"),
+        ("const console = logger;", "['notes']"),
+        ("console.log = report;", "['notes']"),
+        ("const other = console; other.log = report;", "['notes']"),
+        ("const {console} = state;", "['notes']"),
+    ],
+)
+def test_unknown_filter_or_logger_keeps_filename_match(prefix, receiver):
+    pytest.importorskip("tree_sitter_javascript")
+    source = (
+        JS
+        + prefix
+        + f"""
+const files = /secret/;
+const flagged = {receiver}.filter(name => files.test(name));
+if (flagged.length) console.log('check');
+"""
+    )
+    evidence = process_evidence(source, ".mjs")
+    assert "/secret/" in (evidence.masked or source)
+
+
 def test_filename_filter_with_a_non_log_consumer_stays_visible():
     pytest.importorskip("tree_sitter_javascript")
     source = (
         JS
         + """const files = /secret/;
-const flagged = names.filter(name => files.test(name));
+const flagged = ['notes'].filter(name => files.test(name));
 const count = flagged.length;
 """
     )
@@ -150,11 +280,14 @@ const count = flagged.length;
 
 def test_returned_filename_predicate_stays_visible():
     pytest.importorskip("tree_sitter_javascript")
-    source = JS + """const files = /secret/;
+    source = (
+        JS
+        + """const files = /secret/;
 function report() {
     return { hasNotes: () => names.some(name => files.test(name)) };
 }
 """
+    )
     evidence = process_evidence(source, ".mjs")
     assert evidence.lines == {1, 2}
     assert "/secret/" in evidence.masked
@@ -166,6 +299,8 @@ function report() {
         JS.replace("stdio:", "shell:true, stdio:"),
         JS.replace("const run", "export const run"),
         JS + "function check({spawn}) {}",
+        JS.replace("=> spawn", "=> { ({program, args} = settings); return spawn").replace("});", "}); }"),
+        JS.replace("=> spawn", "=> { inspect({args}); return spawn").replace("});", "}); }"),
         JS + "const base = { ...process.env }; function check({base}) { spawn('unzip', ['-tq', path], {env: base}); }",
         JS.replace("args) => spawn", "args, options) => { change(options.env); return spawn")
         .replace("stdio:", "env: options.env, stdio:")
@@ -228,7 +363,7 @@ def test_mcp_requires_complete_local_confirmation(tmp_path, case):
     seen = []
 
     class Analyzer:
-        async def analyze(self, content, metadata):
+        async def analyze(self, content: str, metadata: dict[str, str]) -> list[object]:
             seen.append(content)
             if len(seen) == 2 and case == "failed":
                 raise RuntimeError

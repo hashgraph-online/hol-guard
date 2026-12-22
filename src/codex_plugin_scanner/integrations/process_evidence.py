@@ -330,7 +330,10 @@ def _python(content: str) -> ProcessEvidence:
                 filters.add(n)
 
     if not _proved_process_scope(tree, nodes, calls, filters, edits):
-        return ProcessEvidence()
+        from .process_git_utility import git_utility_scope
+
+        if not git_utility_scope(tree, nodes, calls, filters, edits):
+            return ProcessEvidence()
     if any(k.arg == "env" and not _inherited_env(c, k.value, nodes, filters, edits) for c in calls for k in c.keywords):
         return ProcessEvidence()
     return ProcessEvidence(lines, mask_python_spans(content, edits).removeprefix("#!/usr/bin/env python3\n"))
@@ -349,24 +352,112 @@ def process_evidence(content: str, suffix: str) -> ProcessEvidence:
         return ProcessEvidence()
 
 
+def _dictionary_lookups(content: str) -> set[int]:
+    """Recognize a local requests index only when its binding is unambiguous."""
+    if has_source_encoding(content):
+        return set()
+    try:
+        tree = ast.parse(content)
+    except (SyntaxError, ValueError, RecursionError, OverflowError):
+        return set()
+    lines: set[int] = set()
+    for function in tree.body:
+        if not isinstance(function, ast.FunctionDef):
+            continue
+        first = function.body[0]
+        if not (
+            isinstance(first, ast.Assign)
+            and first.lineno > function.lineno
+            and isinstance(first.value, ast.Dict)
+            and not first.value.keys
+            and len(first.targets) == 1
+            and isinstance(first.targets[0], ast.Name)
+            and first.targets[0].id == "requests"
+        ):
+            continue
+        nodes = [node for statement in function.body for node in ast.walk(statement)]
+        if _shadowed("requests", nodes) or any(
+            isinstance(
+                n,
+                (
+                    ast.Global,
+                    ast.Nonlocal,
+                    ast.Import,
+                    ast.ImportFrom,
+                    ast.FunctionDef,
+                    ast.AsyncFunctionDef,
+                    ast.Lambda,
+                    ast.ClassDef,
+                ),
+            )
+            for n in nodes
+        ):
+            continue
+        allowed = {first.targets[0]}
+        candidates = set[int]()
+        for n in nodes:
+            if (
+                isinstance(n, ast.Subscript)
+                and isinstance(n.value, ast.Name)
+                and n.value.id == "requests"
+                and isinstance(n.ctx, ast.Store)
+            ):
+                allowed.add(n.value)
+            if (
+                isinstance(n, ast.Call)
+                and isinstance(n.func, ast.Attribute)
+                and n.func.attr == "get"
+                and isinstance(n.func.value, ast.Name)
+                and n.func.value.id == "requests"
+                and n.lineno == n.end_lineno
+                and not n.keywords
+                and len(n.args) in (1, 2)
+                and isinstance(n.args[0], (ast.Name, ast.Constant))
+                and (len(n.args) == 1 or (isinstance(n.args[1], ast.Dict) and not n.args[1].keys))
+            ):
+                allowed.add(n.func.value)
+                candidates.add(n.lineno)
+        if any(isinstance(n, ast.Name) and n.id == "requests" and n not in allowed for n in nodes):
+            continue
+        for n in nodes:
+            if isinstance(n, ast.Call) and not (isinstance(n.func, ast.Attribute) and n.func.value in allowed):
+                candidates.discard(n.lineno)
+        lines.update(candidates)
+    return lines
+
+
 def review_processes(root: Path, findings: list[Finding]) -> list[Finding]:
-    cache: dict[str, set[int]] = {}
+    cache: dict[tuple[str, str], set[int]] = {}
     output = []
     for item in findings:
         path = item.file_path
+        lookup = item.rule_id == "DATA_EXFIL_NETWORK_REQUESTS" and item.severity == Severity.MEDIUM
         if (
             path
             and item.line_number
-            and item.severity == Severity.CRITICAL
-            and item.rule_id == PROCESS_RULES.get(Path(path).suffix)
+            and (
+                (lookup and Path(path).suffix == ".py")
+                or (item.severity == Severity.CRITICAL and item.rule_id == PROCESS_RULES.get(Path(path).suffix))
+            )
         ):
-            if path not in cache and len(cache) < 32:
+            key = (path, item.rule_id)
+            if key not in cache and len(cache) < 32:
                 try:
                     content = read_text_file_within_root(root, root / path, max_bytes=LIMIT)
-                    cache[path] = process_evidence(content, Path(path).suffix).lines
+                    cache[key] = (
+                        _dictionary_lookups(content) if lookup else process_evidence(content, Path(path).suffix).lines
+                    )
                 except (OSError, ValueError):
-                    cache[path] = set()
-            if item.line_number in cache.get(path, set()):
+                    cache[key] = set()
+            if item.line_number in cache.get(key, set()) and lookup:
+                item = replace(
+                    item,
+                    severity=Severity.INFO,
+                    title="Local dictionary lookup",
+                    description="This requests.get call reads a local dictionary. It does not make an HTTP request.",
+                    remediation="Review any subsequent use of the retrieved value separately.",
+                )
+            elif item.line_number in cache.get(key, set()):
                 item = replace(
                     item,
                     severity=Severity.MEDIUM,

@@ -8,6 +8,8 @@ from typing import Any
 
 from .process_evidence import ProcessEvidence
 
+_REFERENCES = {"identifier", "shorthand_property_identifier", "shorthand_property_identifier_pattern"}
+
 
 def _walk(root: Any) -> list[Any]:
     pending = [root]
@@ -59,9 +61,11 @@ def _literal_python_body(body: ast.Module) -> bool:
     statements = body.body
     if len(statements) == 1 and isinstance(statements[0], ast.Pass):
         return True
-    if len(statements) != 2 or not isinstance(statements[0], ast.Import):
+    if len(statements) != 2:
         return False
     source, statement = statements
+    if not isinstance(source, ast.Import):
+        return False
     if len(source.names) != 1 or source.names[0].name != "sys" or source.names[0].asname is not None:
         return False
     if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
@@ -168,7 +172,7 @@ def _forwarded(call: Any, args: list[Any], nodes: list[Any], edits: dict[Any, st
         if len(parameters) != 3 or _text(parameters[2]) != "options":
             return False
         for node in _walk(value):
-            if node.type != "identifier" or _text(node) != "options" or node == parameters[2]:
+            if node.type not in _REFERENCES or _text(node) != "options" or node == parameters[2]:
                 continue
             attr = node.parent
             if attr.type != "member_expression":
@@ -180,8 +184,8 @@ def _forwarded(call: Any, args: list[Any], nodes: list[Any], edits: dict[Any, st
     for parameter, argument in zip(parameters[:2], args[:2], strict=True):
         if parameter.type != "identifier" or _text(parameter) != _text(argument):
             return False
-        refs = [n for n in _walk(value) if n.type == "identifier" and _text(n) == _text(parameter)]
-        if len(refs) != 2:
+        refs = {n for n in _walk(value) if n.type in _REFERENCES and _text(n) == _text(parameter)}
+        if refs != {parameter, argument}:
             return False
     uses = [
         n
@@ -229,6 +233,17 @@ def _log_only_length(member: Any) -> bool:
 def _filename_filter(regex: Any, nodes: list[Any]) -> bool:
     # Limit confirmation to a single predicate use. A positive match can also
     # select credentials, so keep arbitrary branches and escaping results visible.
+    for node in nodes:
+        if node.type in _REFERENCES and _text(node) == "console":
+            member = node.parent
+            if (
+                node.type != "identifier"
+                or member.type != "member_expression"
+                or _text(member) != "console.log"
+                or member.parent.type != "call_expression"
+                or member.parent.child_by_field_name("function") != member
+            ):
+                return False
     name = regex.parent.named_children[0]
     if name.type != "identifier" or len(_text(name)) > 80 or not _text(regex.parent.parent).startswith("const "):
         return False
@@ -264,7 +279,9 @@ def _filename_filter(regex: Any, nodes: list[Any]) -> bool:
         return False
     call = arrow.parent.parent
     method = call.named_children[0]
-    if method.type != "member_expression":
+    if method.type != "member_expression" or method.named_children[0].type != "array":
+        return False
+    if not all(n.type == "string" for n in method.named_children[0].named_children):
         return False
     if not _text(method).endswith(".filter") or call.parent.type != "variable_declarator":
         return False
