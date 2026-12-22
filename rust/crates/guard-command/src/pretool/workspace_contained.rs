@@ -374,10 +374,12 @@ pub(crate) fn command_shape(
                 &spelled,
                 name,
                 workspace,
-                temp_fixed,
-                home_fixed,
-                accounted,
-                &granted,
+                &reach::Settled {
+                    temp_fixed,
+                    home_fixed,
+                    granted_script: accounted,
+                    granted_reads: &granted,
+                },
                 below.get(index).copied().unwrap_or(0),
             )
             || (moves
