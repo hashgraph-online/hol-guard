@@ -51,6 +51,11 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
     (root.clone(), FixtureCleanup(root))
 }
 
+/// `path` as one word of a command, whatever the build directory is called.
+fn quoted(path: &Path) -> String {
+    format!("'{}'", fixture::shell_word(path))
+}
+
 fn outcome(root: &Path, command: &str) -> (String, String) {
     outcome_with(root, command, &[])
 }
@@ -86,21 +91,28 @@ fn assert_held(root: &Path, command: &str) {
 #[test]
 fn a_check_in_a_folder_of_the_workspace_runs_in_the_workspace_sandbox() {
     let (root, _cleanup) = checkout("taken");
-    let api = root.join("project/api");
-    let api = api.to_str().unwrap();
-    for command in [
+    let api = quoted(&root.join("project/api"));
+    let mut commands = vec![
         format!("cd api && {CHECK}"),
         format!("cd ./api && {CHECK}"),
         "cd api/pkg && python3 - <<'EOF'\nprint(1 + 1)\nEOF".to_owned(),
         format!("cd {api} && {CHECK}"),
-        format!("cd '{api}' && {CHECK}"),
         format!("cd {api} && python << 'EOF'\ntimes = [('09:00', 30)]\nfor t, d in times:\n    print(t, d)\nEOF"),
         format!("cd {api} && python3 << 'EOF'\nimport sys\nsys.path.insert(0, 'src')\nimport lib\nprint(lib.X)\nEOF"),
         format!("cd {api} && PYTHONPATH=src python3 - << 'EOF'\nimport lib\nprint(lib.X)\nEOF"),
         format!("cd {api} && ls pkg && {CHECK}"),
         format!("cd {api} && {CHECK}\nls pkg"),
         format!("cd {api} && cat > notes/b.md <<'EOF'\n# Plan\nEOF\n{CHECK}"),
-    ] {
+    ];
+    // Without the quotes, where the build directory needs none.
+    let plain = api.trim_matches('\'');
+    if plain
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || b"/._-".contains(&byte))
+    {
+        commands.push(format!("cd {plain} && {CHECK}"));
+    }
+    for command in commands {
         let (action, reason) = outcome(&root, &command);
         assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
     }
@@ -111,8 +123,8 @@ fn a_check_is_judged_from_the_folder_it_runs_in() {
     let (root, _cleanup) = checkout("judged");
     let project = root.join("project");
     let (api, worker) = (
-        fixture::shell_word(&project.join("api")),
-        fixture::shell_word(&project.join("worker")),
+        quoted(&project.join("api")),
+        quoted(&project.join("worker")),
     );
     for command in [
         // The module found in that folder reads the host or the network.
@@ -136,18 +148,18 @@ fn a_check_is_judged_from_the_folder_it_runs_in() {
 #[test]
 fn a_check_anywhere_else_keeps_its_review() {
     let (root, _cleanup) = checkout("held");
-    let project = fixture::shell_word(&root.join("project"));
-    let sibling = fixture::shell_word(&root.join("sibling"));
+    let at = |folder: &str| quoted(&root.join(folder));
+    let (api, worker) = (at("project/api"), at("project/worker"));
     for command in [
-        format!("cd {sibling} && {CHECK}"),
-        format!("cd {project}/../sibling && {CHECK}"),
-        format!("cd {project}/api/../worker && {CHECK}"),
-        format!("cd {project}/missing && {CHECK}"),
-        format!("cd {project}/.git && {CHECK}"),
+        format!("cd {} && {CHECK}", at("sibling")),
+        format!("cd {} && {CHECK}", at("project/../sibling")),
+        format!("cd {} && {CHECK}", at("project/api/../worker")),
+        format!("cd {} && {CHECK}", at("project/missing")),
+        format!("cd {} && {CHECK}", at("project/.git")),
         // After a `;` the program also runs where a failed `cd` left it.
-        format!("cd {project}/api; {CHECK}"),
-        format!("cd {project}/api || {CHECK}"),
-        format!("cd {project}/api && cd {project}/worker && {CHECK}"),
+        format!("cd {api}; {CHECK}"),
+        format!("cd {api} || {CHECK}"),
+        format!("cd {api} && cd {worker} && {CHECK}"),
     ] {
         assert_held(&root, &command);
     }
@@ -176,7 +188,7 @@ fn a_linked_folder_is_read_where_it_leads() {
     std::os::unix::fs::symlink(root.join("sibling"), project.join("out")).unwrap();
     std::os::unix::fs::symlink("worker", project.join("inner")).unwrap();
     for link in ["out", "inner"] {
-        let command = format!("cd {}/{link} && {CHECK}", project.to_str().unwrap());
+        let command = format!("cd {} && {CHECK}", quoted(&project.join(link)));
         assert_held(&root, &command);
     }
 }
