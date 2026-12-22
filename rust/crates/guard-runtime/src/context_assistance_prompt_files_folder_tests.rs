@@ -53,6 +53,8 @@ fn the_folder_a_prompt_works_in_is_read_from_its_words() {
         "Slugs are wrong. In ./packages/web/ fix them.",
         "Don't change the API, work in packages/web/",
         "Don't change the API, just work, for now, in packages/web/",
+        "Do not work on the API, work in packages/web/",
+        "Never work on the API, just work in packages/web/",
     ] {
         assert_eq!(folders(prompt), ["packages/web"], "{prompt}");
     }
@@ -64,6 +66,8 @@ fn the_folder_a_prompt_works_in_is_read_from_its_words() {
         "Don't ever, for any reason, work in packages/web/",
         "Do not start working, even temporarily, in packages/web/. Fix slugify.",
         "Do not start working, even temporarily, only in packages/web/",
+        "Do not work on the API, or work in packages/web/",
+        "Do not work on the API, never work in packages/web/",
         "Never edit or work in packages/web/, it is generated",
         "Work in packages/mobile/ and fix slugify",
         "Work in the docs/ folder and describe slugify",
@@ -176,4 +180,19 @@ fn a_file_or_code_name_from_outside_the_folder_is_kept() {
         !code.contains(&"packages/core/text.py".to_owned()),
         "{code:?}"
     );
+}
+
+#[test]
+fn a_sentence_too_long_to_read_names_no_folder() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join("packages/web")).unwrap();
+    let folders = |prompt: &str| worked_in(prompt, project.path(), project.path());
+    let filler = "word in ".repeat(20_000);
+    let started = std::time::Instant::now();
+    assert!(folders(&format!("{filler}work in packages/web/")).is_empty());
+    assert_eq!(
+        folders(&format!("{filler}end. Work in packages/web/")),
+        ["packages/web"]
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
 }

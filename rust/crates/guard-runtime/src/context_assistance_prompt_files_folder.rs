@@ -26,6 +26,8 @@ const REFUSING: [&str; 6] = ["not", "don't", "dont", "never", "stop", "avoid"];
 const ABOUT_OTHERS: [&str; 5] = ["doc", "docs", "documentation", "example", "examples"];
 /// How many words before `in` are looked at.
 const LEAD: usize = 3;
+/// The longest sentence read for a place to work.
+const MAX_SENTENCE_WORDS: usize = 60;
 
 /// The folders `prompt` says to work in, relative to `root`, that exist
 /// there. A folder is looked for from `cwd` first, where the prompt was
@@ -99,9 +101,18 @@ fn written(prompt: &str) -> Vec<String> {
 
 /// Whether `before`, the words up to an `in`, makes what follows the place
 /// to work: nothing before it in its sentence, or "work", not refused.
+///
+/// A sentence longer than [`MAX_SENTENCE_WORDS`] names no place, so a long
+/// prompt costs one short look back for each `in`.
 fn place_to_work(before: &[&str]) -> bool {
     let ends = |word: &&str| word.ends_with(['.', '!', '?', ':', ';']);
-    let sentence = before.iter().rposition(ends).map_or(0, |at| at + 1);
+    let start = before.len().saturating_sub(MAX_SENTENCE_WORDS);
+    let before = &before[start..];
+    let sentence = match before.iter().rposition(ends) {
+        Some(at) => at + 1,
+        None if start > 0 => return false,
+        None => 0,
+    };
     let said: Vec<String> = before[sentence..].iter().map(|word| bare(word)).collect();
     if said.iter().all(|word| word.is_empty()) {
         return true;
@@ -110,19 +121,46 @@ fn place_to_work(before: &[&str]) -> bool {
     near.iter().any(|word| WORKING.contains(&word.as_str())) && !refused(&before[sentence..])
 }
 
-/// Whether a refusal in `said` reaches the next "work". One whose own clause says
-/// what else is refused does not: "don't change the API, work in" refuses the
-/// change. "Do not, whatever happens, work in" refuses the work, and so does
-/// "do not start working, even briefly, in", whose commas come after it.
+/// Whether a refusal in `said` reaches the "work" the path belongs to. One
+/// whose own clause says what else is refused does not: "don't change the API,
+/// work in" refuses the change. "Do not, whatever happens, work in" refuses
+/// the work, and so does "do not start working, even briefly, in", whose
+/// commas come after it. "Do not work on the API, work in" refuses only the
+/// first "work": the last one opens a clause of its own.
 fn refused(said: &[&str]) -> bool {
-    said.iter().enumerate().any(|(at, word)| {
-        let after = &said[at..];
-        let work = (after.iter()).position(|word| WORKING.contains(&bare(word).as_str()));
-        REFUSING.contains(&bare(word).as_str())
-            && (after[..work.unwrap_or(0)].iter())
-                .position(|word| word.ends_with(','))
-                .is_none_or(|words| words < 2)
-    })
+    let words: Vec<String> = said.iter().map(|word| bare(word)).collect();
+    let working = |word: &String| WORKING.contains(&word.as_str());
+    let verb = |word: &String| matches!(word.as_str(), "work" | "stay");
+    let own_clause = (words.iter().rposition(verb)).filter(|&last| opens_clause(said, last));
+    // The next "work" and the next comma after each word, read from the end.
+    let (mut work, mut comma) = (None, None);
+    for at in (0..said.len()).rev() {
+        if working(&words[at]) {
+            work = Some(at);
+        }
+        if said[at].ends_with(',') {
+            comma = Some(at);
+        }
+        let other_work = work.is_some_and(|next| own_clause.is_some_and(|last| last > next));
+        if REFUSING.contains(&words[at].as_str()) && !other_work {
+            let before_work = comma.filter(|&next| work.is_some_and(|work| next < work));
+            if before_work.is_none_or(|next| next - at < 2) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Whether the word at `at` starts a clause: a comma ends the word before it,
+/// or the one before a lead such as "just".
+fn opens_clause(said: &[&str], at: usize) -> bool {
+    let lead = |word: &str| matches!(word, "just" | "only" | "instead" | "please" | "but");
+    match said[..at] {
+        [.., word] if word.ends_with(',') => true,
+        [.., word, last] => word.ends_with(',') && lead(&bare(last)),
+        _ => false,
+    }
 }
 
 fn test_folder(name: &str) -> bool {
