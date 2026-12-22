@@ -36,6 +36,12 @@ struct Walk<'a> {
     lost: bool,
 }
 
+/// Whether `text` names a command that changes the folder.
+fn moves(text: &str) -> bool {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || "_-".contains(c)))
+        .any(|word| matches!(word, "cd" | "pushd" | "popd"))
+}
+
 /// The folder `text` moves into that the box must be given, `None` when it
 /// needs none, or [`Unseen`] when a `cd` leads where the box cannot go.
 pub(crate) fn entered(
@@ -53,6 +59,19 @@ pub(crate) fn entered(
         sibling: None,
         lost: false,
     };
+    // A redirect leaves the command unread as written, with no `cd` in it to
+    // follow. It is read again without its output redirects, whose targets
+    // are checked on the text below.
+    let reread = (model.confidence != "exact")
+        .then(|| parsed(&crate::native_command_controls::without_output_redirections(text)))
+        .flatten()
+        .filter(|reread| reread.confidence == "exact");
+    let model = reread.as_ref().unwrap_or(model);
+    // Still unread: a move cannot be followed, so no folder it enters could be
+    // granted. The command is held rather than boxed without that grant.
+    if (model.confidence != "exact" || model.segments.is_empty()) && moves(text) {
+        return Err(Unseen);
+    }
     let mut places = Vec::with_capacity(model.segments.len());
     for (index, segment) in model.segments.iter().enumerate() {
         walk.step(segment, index, 0)?;

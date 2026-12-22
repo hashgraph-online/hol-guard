@@ -91,7 +91,11 @@ fn a_folder_the_box_may_not_read_keeps_the_decision() {
     let inner = ws.join("inner");
     std::fs::create_dir(&inner).unwrap();
     std::fs::write(inner.join("s.py"), "print(1)\n").unwrap();
-    let inner = inner.display();
+    // A temporary folder others may write is not granted.
+    let group = folder(&ws, "group");
+    std::fs::write(group.join("rows.txt"), "rows\n").unwrap();
+    mode(&group, 0o775);
+    let (inner, group, ws_text) = (inner.display(), group.display(), ws.display());
     let temporary = std::fs::canonicalize("/tmp").unwrap();
     let [fine, linked, holds_link, writable, writes, temporary] =
         [fine, linked, holds_link, writable, writes, temporary]
@@ -105,6 +109,11 @@ fn a_folder_the_box_may_not_read_keeps_the_decision() {
         format!("cd {fine} && python3 s.py > out.txt"),
         format!("cd {fine} && cp rows.txt copy.txt"),
         format!("cd {shadow} && python3 s.py"),
+        format!("cd {group} && python3 s.py"),
+        format!("cd {group} && cat rows.txt"),
+        format!("cd {group} && cat rows.txt > {ws_text}/printed"),
+        format!("cd {group} && cat < rows.txt > {ws_text}/printed"),
+        format!("cd {fine} && cat rows.txt > printed"),
         format!("cd {writes} && python3 w.py"),
         format!("cd {writes} && sh send.sh"),
         format!("cd {writes} && python3 key.py"),

@@ -38,6 +38,24 @@ fn serve_always(listener: TcpListener, body: String) {
     });
 }
 
+/// Take others' write permission off `path` and everything in it.
+fn close(path: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let Ok(metadata) = std::fs::symlink_metadata(path) else {
+        return;
+    };
+    if metadata.file_type().is_symlink() {
+        return;
+    }
+    let mode = metadata.permissions().mode() & !0o022;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    if metadata.is_dir() {
+        for entry in std::fs::read_dir(path).unwrap() {
+            close(&entry.unwrap().path());
+        }
+    }
+}
+
 fn receipt() -> Map<String, Value> {
     let Value::Object(receipt) = json!({
         "decision": "deny",
@@ -53,6 +71,7 @@ fn receipt() -> Map<String, Value> {
 
 impl Fixture {
     fn new(label: &str, entry_harness: Option<&str>) -> Self {
+        super::super::launcher::use_built_runtime();
         // A hidden folder name would refuse a scratch script its read grant.
         let root = tempfile::Builder::new()
             .prefix("entry-run-")
@@ -108,6 +127,9 @@ impl Fixture {
     }
 
     fn run(&self, command: &str) -> Outcome<i32> {
+        // A folder or file others may write is not granted, whatever the
+        // caller's umask left it as.
+        close(self._root.path());
         let arguments = Arguments {
             harness: "omp".to_owned(),
             guard_home: self.guard.home.clone(),
