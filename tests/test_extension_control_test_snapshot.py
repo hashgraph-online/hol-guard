@@ -17,18 +17,29 @@ def _snapshot(revision: int, health: str, digest: str) -> SimpleNamespace:
     return SimpleNamespace(revision=revision, health=SimpleNamespace(value=health), catalog_digest=digest)
 
 
+@pytest.mark.parametrize(
+    ("evaluation", "expected"),
+    [
+        (SimpleNamespace(matches=(), matched=False, minimum_action="allow"), (None, "allowed")),
+        (None, ("native_unavailable", "ask-first")),
+    ],
+    ids=["evaluated", "unavailable"],
+)
 def test_a_settings_change_during_evaluation_is_not_reported_as_the_evaluated_state(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    evaluation: SimpleNamespace | None,
+    expected: tuple[str | None, str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     evaluated = _snapshot(7, "healthy", "a" * 64)
     changed = _snapshot(8, "degraded", "b" * 64)
     state = {"current": evaluated}
     seen: list[object] = []
 
-    def evaluate(_command: str, **kwargs: object) -> SimpleNamespace:
+    def evaluate(_command: str, **kwargs: object) -> SimpleNamespace | None:
         seen.append(kwargs["extension_control_snapshot"])
         state["current"] = changed
-        return SimpleNamespace(matches=(), matched=False, minimum_action="allow")
+        return evaluation
 
     monkeypatch.setattr(test_api, "evaluate_command_native", evaluate)
     result = test_api.evaluate_extension_control_test(
@@ -39,5 +50,5 @@ def test_a_settings_change_during_evaluation_is_not_reported_as_the_evaluated_st
     )
 
     assert seen == [evaluated]
-    assert result["decision"] == "allowed"
+    assert (result.get("status"), result["decision"]) == expected
     assert (result["revision"], result["authority_health"], result["catalog_digest"]) == (7, "healthy", "a" * 64)
