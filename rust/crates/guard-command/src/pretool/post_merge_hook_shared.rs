@@ -30,6 +30,16 @@ pub(crate) fn unservable_hooks() -> RestrictedPytestError {
     )
 }
 
+/// The files a macOS box for `workspace` refuses as the workspace's own
+/// `post-merge` and `post-checkout` hooks. The launch and the check ahead of
+/// it both ask here, so they agree on what a gating hook may not share.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn refused_by_name(workspace: &Path) -> Vec<PathBuf> {
+    let mut refused = resolve(workspace).refused;
+    refused.extend(refused_checkout(workspace));
+    refused
+}
+
 /// Whether a box for `workspace` can keep its gating hooks. Linux runs them
 /// from a stand-in folder, so only unknown hooks stop it there.
 pub(crate) fn box_serves_hooks(workspace: &Path) -> bool {
@@ -40,7 +50,7 @@ pub(crate) fn box_serves_hooks(workspace: &Path) -> bool {
 pub(crate) fn box_serves_repository(repository: &Path, workspace: &Path) -> bool {
     #[cfg(target_os = "macos")]
     {
-        shared_hooks(repository, workspace, &resolve(workspace).refused) != SharedHooks::Unservable
+        shared_hooks(repository, workspace, &refused_by_name(workspace)) != SharedHooks::Unservable
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -71,6 +81,13 @@ pub(super) fn nested_hooks_folder(repository: &Path) -> Option<HooksFolder> {
     hooks_folder_in(repository, directories.into_iter().next()?, texts)
 }
 
+/// Where `repository`'s hooks are, whatever kind of repository it is.
+pub(super) fn any_hooks_folder(repository: &Path) -> Option<HooksFolder> {
+    memo::hooks(repository, || {
+        hooks_folder(repository).or_else(|| nested_hooks_folder(repository))
+    })
+}
+
 /// The folder each of `repositories` has Git look in for hooks, where its
 /// configuration says.
 pub(crate) fn hooks_folders<'a>(
@@ -78,7 +95,7 @@ pub(crate) fn hooks_folders<'a>(
 ) -> std::collections::BTreeSet<PathBuf> {
     repositories
         .filter_map(|repository| {
-            let found = hooks_folder(repository).or_else(|| nested_hooks_folder(repository));
+            let found = any_hooks_folder(repository);
             match found? {
                 HooksFolder::At { folder, .. } => Some(folder),
                 HooksFolder::Off => None,
@@ -87,18 +104,48 @@ pub(crate) fn hooks_folders<'a>(
         .collect()
 }
 
+/// The files inside `workspace` that the withheld hooks of the repositories
+/// nested in it lead to, for macOS to refuse as well: the pattern for nested
+/// hooks reads a file's own name, and a link's target may have any. A file a
+/// gating hook of any of them leads to is left out, since Git would skip that
+/// hook without a word.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn refused_nested(
+    nested: &std::collections::BTreeSet<PathBuf>,
+    workspace: &Path,
+) -> Vec<PathBuf> {
+    let Ok(workspace) = workspace.canonicalize() else {
+        return Vec::new();
+    };
+    let targets = |folders: &std::collections::BTreeSet<PathBuf>, names: &[&str]| {
+        folders
+            .iter()
+            .flat_map(|folder| names.iter().map(move |name| folder.join(name)))
+            .filter_map(|hook| hook.canonicalize().ok())
+            .filter(|target| target.starts_with(&workspace) && target.is_file())
+            .collect::<std::collections::BTreeSet<PathBuf>>()
+    };
+    let withheld = targets(&hooks_folders(nested.iter()), &super::WITHHELD_HOOKS);
+    if withheld.is_empty() {
+        return Vec::new();
+    }
+    let every = hooks_folders(nested.iter().chain(std::iter::once(&workspace)));
+    let gating = targets(&every, GATING_HOOKS);
+    withheld.difference(&gating).cloned().collect()
+}
+
 /// Only the hooks folder Git really uses for `repository` counts. A gating
 /// hook is reopened only when the box cannot write that folder, so no link
-/// planted in it can name a program to reopen, and never when the merge route
-/// refused the file it leads to.
+/// planted in it can name a program to reopen, and never when the box refuses
+/// the file it leads to as a hook of the workspace itself.
 #[cfg(target_os = "macos")]
 pub(crate) fn shared_hooks(
     repository: &Path,
     workspace: &Path,
-    merge_refused: &[PathBuf],
+    refused_files: &[PathBuf],
 ) -> SharedHooks {
     let none = SharedHooks::Reopen(Vec::new());
-    let found = hooks_folder(repository).or_else(|| nested_hooks_folder(repository));
+    let found = any_hooks_folder(repository);
     let (folder, git) = match found {
         None => return SharedHooks::Unservable,
         Some(HooksFolder::Off) => return none,
@@ -129,7 +176,7 @@ pub(crate) fn shared_hooks(
                     .iter()
                     .any(|hook| file.eq_ignore_ascii_case(hook))
             });
-        let refused = merge_refused.contains(&target);
+        let refused = refused_files.contains(&target);
         if refused || (!unwritable && (patterned || withheld.contains(&target))) {
             return SharedHooks::Unservable;
         }
@@ -144,7 +191,7 @@ pub(crate) fn shared_hooks(
 pub(crate) fn shared_hooks(
     _repository: &Path,
     _workspace: &Path,
-    _merge_refused: &[PathBuf],
+    _refused_files: &[PathBuf],
 ) -> SharedHooks {
     SharedHooks::Reopen(Vec::new())
 }

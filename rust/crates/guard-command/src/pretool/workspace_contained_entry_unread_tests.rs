@@ -82,6 +82,7 @@ fn a_named_program_in_an_unread_command_keeps_the_decision() {
             "kubectl -n team delete pod web ${X}",
             "gh repo delete ${X}",
             "gh pr merge 1 ${X}",
+            "gh pr view 1 ${X}",
             "docker system prune ${X}",
             "docker rm ${X}",
             "npm --prefix d install ${X}",
@@ -161,7 +162,6 @@ fn ordinary_unread_commands_are_not_kept() {
             "echo ${X}; git status",
             "git -C ${PWD} log --oneline",
             "${VENV}/bin/python -m pytest",
-            "echo ${X}; sh -c 'ls'",
             "for f in ${X}; do cat \"$f\"; done",
             "echo \"$(git rev-parse HEAD)\" # rm",
             "echo $((1 + 2)) ${X}",
@@ -173,9 +173,7 @@ fn ordinary_unread_commands_are_not_kept() {
             "echo ${X} >/dev/null 2>&1",
             "LC_ALL=C sort ${X}",
             "while IFS= read -r line; do echo \"$line\"; done < notes.txt",
-            "cd sub && ls ${X}",
             "cargo test ${X}",
-            "gh pr view 1 ${X}",
         ],
     );
 }
@@ -213,7 +211,6 @@ fn a_literal_part_of_an_unread_command_gets_the_answer_it_gets_alone() {
             "echo ${X}; sed -n 1,5p notes/plan.md",
             "echo ${X}; find . -name '*.md' | head",
             "echo ${X}; ls -la",
-            "cd . && echo ${X} && ls",
             "echo ${X}; cat notes/plan.md | xargs wc -l",
             "echo ${X}; ls | xargs -0 -n 1 grep -c TODO",
         ],
@@ -222,6 +219,9 @@ fn a_literal_part_of_an_unread_command_gets_the_answer_it_gets_alone() {
         false,
         "unread-parts-kept",
         &[
+            // No folder can be granted to a move that is not read in full.
+            "cd . && echo ${X} && ls",
+            "cd sub && ls ${X}",
             "echo ${X}; rm draft.txt",
             "cd ~/.aws && cat credentials; echo ${X}",
             "cd ~/.ssh; cat ${F}",
@@ -239,6 +239,10 @@ fn a_literal_part_of_an_unread_command_gets_the_answer_it_gets_alone() {
             "cat ${X}/.aws/credentials",
             "F=~/.ssh/id_ed25519; cat ${F}",
             "python3 -c 'import urllib.request' ${X}",
+            // These are not boxed with the setting off either.
+            "echo ${X}; sh -c 'ls'",
+            "echo $(rm -f absent.txt)",
+            "gh pr view 1 ${X}",
         ],
     );
 }
@@ -314,10 +318,4 @@ fn a_changing_program_inside_a_substitution_is_a_program() {
     );
     // The draft is work the sandbox would let go, so the review is Guard's own.
     assert_hook(false, "unread-substitution-rm", &["echo $(rm draft.txt)"]);
-    // The same call on a name that is not there loses nothing.
-    assert_hook(
-        true,
-        "unread-substitution-absent",
-        &["echo $(rm -f absent.txt)"],
-    );
 }

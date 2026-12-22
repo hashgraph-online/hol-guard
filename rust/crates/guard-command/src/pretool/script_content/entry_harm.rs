@@ -39,7 +39,7 @@ static OPEN_CALL: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// Node has no reach screen, so any way out of plain computing is unanswered.
 static NODE_BEYOND_COMPUTING: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(require|import|process|eval|Function|fetch|globalThis|WebSocket|Deno|Bun)\b")
+    Regex::new(r"\b(require|import|process|eval|Function|fetch|globalThis|WebSocket|Deno|Bun)\b|[.\x22\x27]\s*constructor\b")
         .expect("static pattern")
 });
 /// Interpreters whose code no screen reads.

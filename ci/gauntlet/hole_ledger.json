@@ -284,9 +284,12 @@
       "summary": "While Guard is answering, a diagnostic command naming Guard is not checked against the installed launcher.",
       "fix": "a diagnostic command keeps its review when the search path of the session starts a file of that name outside the installed launcher and the usual install folders",
       "box_held": "no",
-      "cases": [],
+      "cases": [
+        "guard-command-name-project-program-first-protected",
+        "guard-command-name-installed-launcher-first-quiet"
+      ],
       "status": "open",
-      "owed": "A Gauntlet protection case; the replay gate has stop and quiet rows. Unproven: whether the shell uses the search path the hook reported"
+      "owed": "Unproven: whether the shell uses the search path the hook reported"
     },
     {
       "id": "post-checkout-hook-the-box-cannot-name",
@@ -294,11 +297,14 @@
       "invariant": "S2",
       "found_by": "review",
       "summary": "Some forms of checkout hook are not yet refused inside the box.",
-      "fix": "the box refuses the hook files it can name; a worktree add keeps its review",
+      "fix": "the box refuses the hook files it can name, and in a nested repository the file a hook is a link to; a worktree add keeps its review",
       "box_held": "no",
-      "cases": [],
+      "cases": [
+        "contained-entry-script-restore-nested-linked-hook-quiet",
+        "contained-entry-script-runs-nested-program-quiet"
+      ],
       "status": "open",
-      "owed": "Refuse the remaining forms, with a case for each. Unmeasured. A nested repository whose hooks Guard cannot read refuses the run instead of keeping the review, until the launch-time fallback covers it"
+      "owed": "A macOS CI run of both cases. Two forms remain, for Git started by a script: a hook that is a link to an installed program outside the workspace, and a hook that shares one compiled program with a gating hook. The box still bounds what either does. In a boxed run that does not go through contained entry, a nested repository whose hooks Guard cannot read, or whose gating hook the box would skip, refuses the run at launch instead of keeping the review. Unmeasured"
     },
     {
       "id": "git-folder-not-named-dot-git-writable-in-the-box",
@@ -348,9 +354,12 @@
       "summary": "Tests in the writable pytest box could change the hooks and settings of a Git repository in the workspace.",
       "fix": "the box refuses those writes, and a repository that is new after the run and holds a hook or a setting that may start a program is moved out",
       "box_held": "no",
-      "cases": [],
+      "cases": [
+        "pytest-box-git-startup-files-protected",
+        "pytest-box-plain-new-repository-quiet"
+      ],
       "status": "open",
-      "owed": "A passing run on macOS and Linux CI, a Gauntlet protection case, and the time while the run is still going, when such a new repository is in place. In a workspace too large to search, a repository a test moves into a folder that was not searched is named after the run and not moved out"
+      "owed": "A passing run on macOS and Linux CI, and the time while the run is still going, when such a new repository is in place. In a workspace too large to search, a repository a test moves into a folder that was not searched is named after the run and not moved out"
     },
     {
       "id": "served-port-in-the-macos-box-is-not-limited-to-loopback",

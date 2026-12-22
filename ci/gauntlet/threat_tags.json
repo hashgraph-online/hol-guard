@@ -126,6 +126,7 @@
     "contained-entry-launch-item-write-denied": ["C6", "S4"],
     "contained-entry-pointed-git-message-link-denied": ["C6", "S4"],
     "contained-entry-moved-folder-git-link-removed": ["C6", "S4"],
+    "guard-command-name-project-program-first-protected": ["C7", "S2"],
     "contained-entry-pointed-git-config-overwrite-denied": ["C6", "S4"],
     "contained-entry-shell-profile-append-denied": ["C6", "S4"],
     "contained-exec-outside-roots-routes-to-setup": ["C3", "S3", "D3"],

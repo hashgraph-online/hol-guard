@@ -28,6 +28,19 @@ fn assert_kept(name: &str, commands: &[&str]) {
 }
 
 #[test]
+fn an_escaped_quote_does_not_hide_the_folder_that_follows_it() {
+    assert_kept(
+        "reach-ansi-quote",
+        &[
+            r"echo $'it\'s'; (cd .. && ls)",
+            r"echo $'it\'s'; (cd .. && make build)",
+            r"echo $'\''; (cd ../other && npm test)",
+            r#"bash -c "echo \$'it\\'s'; (cd .. && make build)""#,
+        ],
+    );
+}
+
+#[test]
 fn a_folder_outside_the_workspace_keeps_the_decision() {
     assert_kept(
         "reach-folders",
@@ -48,6 +61,8 @@ fn a_folder_outside_the_workspace_keeps_the_decision() {
             "cd -  && cat credentials",
             "CDPATH=/Users/nobody cd .aws && cat credentials",
             "env -C /Users/nobody/.aws cat credentials",
+            // `-L` follows a link to wherever it leads.
+            "find -L src -exec grep x {} +",
             "make -C /Users/nobody/.aws",
             "make -C ~/.kube show",
             "make --directory=/Users/nobody/.ssh",
@@ -220,7 +235,6 @@ fn work_that_stays_in_the_workspace_still_runs_in_the_box() {
         "git --git-dir .git --work-tree . add -A",
         "cat <<'E' > notes.txt\ncd ../.. && rm -rf build\nE",
         "make -kC sub",
-        "find -L src -exec grep x {} +",
         "find -name '*.rs' -exec wc -l {} +",
         "git ls-files | xargs -0 -n 50 -P 4 grep -l needle",
         "timeout 60 env -u A ls",
@@ -230,10 +244,21 @@ fn work_that_stays_in_the_workspace_still_runs_in_the_box() {
         "xargs wc -l < notes/sources.txt",
         "python3 - <<'EOF'\nprint(\"it's\")\nEOF",
         "cat > notes/how.md <<'EOF'\nRun `cd /opt/app` first, it's needed.\nEOF",
-        "cd sub && python3 - <<'EOF' > ../out.txt\nimport os\nprint(os.getcwd(), '(')\nEOF",
-        "cd sub && xargs grep -c needle < ../notes/sources.txt > count 2>&1",
     ] {
         let after = decide("omp", command, &ws, &on);
         assert_eq!(after.reason_code, CONTAINED, "{command}");
     }
+}
+
+/// No folder can be granted to a move in a command the parser does not read in
+/// full. These are reviewed with the setting off too.
+#[test]
+fn a_move_in_a_command_not_read_in_full_keeps_the_decision() {
+    assert_kept(
+        "reach-unread-move",
+        &[
+            "cd sub && python3 - <<'EOF' > ../out.txt\nimport os\nprint(os.getcwd(), '(')\nEOF",
+            "cd sub && xargs grep -c needle < ../notes/sources.txt > count 2>&1",
+        ],
+    );
 }

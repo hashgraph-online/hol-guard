@@ -25,7 +25,6 @@ pub(super) fn keep_blocks(
     mut judged: PreToolResultV1,
     payload: &Value,
     expired: impl Fn() -> bool,
-    refused: impl Fn(&str) -> bool,
     evaluate: impl Fn(&Value) -> PreToolResultV1,
 ) -> PreToolResultV1 {
     let named = judged.minimum_action == "block" && judged.reason_code != UNREAD;
@@ -39,6 +38,7 @@ pub(super) fn keep_blocks(
         return judged;
     };
     let (readings, unread_jobs) = bare_readings(&command);
+    let ask = |text: &str| evaluate(&payload_with_command(payload, &command, text));
     for bare in readings {
         // Copies and `/dev/null` sinks are on most commands. An allowed one is
         // not judged twice for them.
@@ -49,7 +49,7 @@ pub(super) fn keep_blocks(
             leave_a_review(&mut judged, TIMED_OUT);
             return judged;
         }
-        let mut blocked = evaluate(&payload_with_command(payload, &command, &bare.text));
+        let mut blocked = ask(&bare.text);
         let unread = blocked.reason_code == UNREAD;
         let timed_out = blocked.reason_code == TIMED_OUT;
         // Of what a spent deadline returns, only a named finding is an answer.
@@ -67,7 +67,7 @@ pub(super) fn keep_blocks(
         if blocked.minimum_action != "block"
             || (unread
                 && (judged.minimum_action == "block"
-                    || (bare.split && !(bare.job && refused(&bare.text)))
+                    || (bare.split && !(bare.job && wrapper_free::refused_alone(&bare.text, ask)))
                     || bare.silenced
                     || bare.uses_target()))
         {
@@ -106,7 +106,7 @@ fn bare_readings(command: &str) -> (Vec<Stripped>, bool) {
             split: false,
             job: false,
         });
-        if let Some(text) = wrapper_free::ungroup(&bare.text) {
+        if let Some(text) = ungroup(&bare.text) {
             bare.text = text;
             bare.wrapped = true;
         }
@@ -119,7 +119,7 @@ fn bare_readings(command: &str) -> (Vec<Stripped>, bool) {
             Vec::new()
         } else if split {
             jobs.into_iter()
-                .map(|job| wrapper_free::ungroup(&job).unwrap_or(job))
+                .map(|job| ungroup(&job).unwrap_or(job))
                 .collect()
         } else {
             vec![std::mem::take(&mut bare.text)]
@@ -493,6 +493,7 @@ fn copy_bodies(
 
 #[path = "wrapper_free.rs"]
 mod wrapper_free;
+pub(in crate::pretool) use wrapper_free::ungroup;
 
 #[cfg(test)]
 #[path = "redirect_free_tests.rs"]

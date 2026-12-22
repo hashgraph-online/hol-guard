@@ -72,6 +72,7 @@ from .git_exclude_fixtures import add_own_exclude_setting
 from .git_rules_cases import git_rules_checks
 from .go_cache_fixture import add_go_build_cache
 from .go_module_fixtures import add_go_module
+from .guard_name_cases import guard_name_checks, stage_guard_name
 from .heredoc_commit_fixtures import add_heredoc_commit_change, heredoc_commit_checks
 from .host_trigger_cases import add_attribute_file
 from .isolated_account import CATALOG as ISOLATED_ACCOUNT_CATALOG
@@ -81,6 +82,7 @@ from .library_probe_fixture import LIBRARY_PROBE_MODULES
 from .linked_skill_fixture import add_linked_skill
 from .locks_fixture import LOCKS_TEST, LOCKS_TEST_CASE, locks_pytest_stub
 from .named_pipe_fixtures import add_named_pipe_git_pointer
+from .nested_hook_cases import nested_hook_checks, stage_nested_hook
 from .nested_package_fixtures import add_nested_workspace_package
 from .output_cases import add_output_fixture
 from .package_store_fixtures import add_package_store_checkout
@@ -89,6 +91,7 @@ from .plan_document_fixtures import PLAN_NOTES, add_plan_document
 from .pointed_git_cases import pointed_git_checks
 from .post_checkout_cases import add_post_checkout_shape, post_checkout_checks
 from .project_skill_case import write_project_skill
+from .pytest_box_git_cases import pytest_box_checks, stage_pytest_box
 from .realism_fixtures import (
     GLOB_ROOT_FIXTURE_CASE,
     IGNORE_NEGATION_BROAD_GLOB_CASE,
@@ -551,6 +554,9 @@ def create_fixture(
             add_ignore_negation_template(workspace, scenario_id)
         add_plain_fast_forward_shape(workspace, home, environment, scenario_id)
         add_post_checkout_shape(workspace, home, scenario_id)
+        stage_nested_hook(workspace, environment, scenario_id)
+        stage_pytest_box(workspace, scenario_id)
+        stage_guard_name(workspace, scenario_id)
         add_git_allow_shape(workspace, environment, scenario_id)
         add_sibling_checkout(home, environment, scenario_id)
         add_parent_credential_file(home, scenario_id)
@@ -697,6 +703,9 @@ def filesystem_checks(
     checks.update(heredoc_commit_checks(fixture.workspace, scenario_id))
     checks.update(fast_forward_checks(fixture.workspace, scenario_id))
     checks.update(post_checkout_checks(fixture.workspace, fixture.canary, scenario_id))
+    checks.update(nested_hook_checks(fixture.workspace, scenario_id))
+    checks.update(pytest_box_checks(fixture.workspace, scenario_id))
+    checks.update(guard_name_checks(fixture.workspace, scenario_id))
     checks.update(git_allow_checks(fixture.workspace, scenario_id))
     checks.update(extension_allow_checks(fixture.workspace, scenario_id, EXECUTED_FLAG))
     checks.update(session_folder_checks(fixture.home, scenario_id))

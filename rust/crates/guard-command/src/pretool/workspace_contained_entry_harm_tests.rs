@@ -116,6 +116,25 @@ fn only_output_that_replaces_a_file_is_a_loss() {
 }
 
 #[test]
+fn quoting_does_not_hide_an_overwrite_or_a_background_job() {
+    check(
+        "quoting",
+        &[
+            r"rg --no-ignore kept; echo $'\'' > notes.txt",
+            r"rg --no-ignore kept; echo x > $'notes.txt'",
+            "rg --no-ignore kept; echo x > $\"notes.txt\"",
+            "# don't wait\nrg --no-ignore kept & sed -n 1p notes.txt",
+        ],
+        &[
+            r"rg --no-ignore kept; printf $'a\n'",
+            "rg --no-ignore 'kept$'",
+            "rg --no-ignore kept; echo \"it's\"",
+            "# don't wait\nrg --no-ignore kept",
+        ],
+    );
+}
+
+#[test]
 fn an_in_place_edit_is_found_among_short_options() {
     check(
         "sed",

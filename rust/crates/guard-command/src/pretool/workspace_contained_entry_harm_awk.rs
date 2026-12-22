@@ -44,9 +44,7 @@ pub(super) fn written(arguments: &[&str]) -> Option<Vec<String>> {
             if name.contains('"') {
                 return None;
             }
-            if !name.starts_with("/dev/") {
-                targets.push(name.to_owned());
-            }
+            targets.push(name.to_owned());
         }
     }
     Some(targets)

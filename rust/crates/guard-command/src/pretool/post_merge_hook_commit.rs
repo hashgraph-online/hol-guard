@@ -6,7 +6,7 @@
 use super::configs::{counted_configs, Counted};
 use super::linux_box::{git_directories, WITHHELD_HOOKS};
 use super::shared::hooks_folders;
-use super::{program_name, repository_configs, spelled};
+use super::{memo, program_name, repository_configs, spelled};
 use crate::CanonicalCommandV1;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -183,22 +183,7 @@ fn repository_of(directory: &Path, workspace: &Path) -> PathBuf {
 /// `verb` itself, and the words every alias it leads to spells.
 pub(super) fn verbs(repository: &Path, verb: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::from([verb.to_owned()]);
-    let configs = match repository_configs(repository) {
-        Ok(Some(configs)) => configs,
-        Ok(None) => return found,
-        // A submodule's `.git` file, or a `.git` that is a link.
-        Err(()) => match git_directories(repository).and_then(|found| counted_configs(&found)) {
-            Some(Counted::Files(files)) => files.into_iter().map(|(_, text)| text).collect(),
-            _ => return found,
-        },
-    };
-    let aliases: Vec<(String, String)> = configs
-        .iter()
-        .filter_map(|text| super::entries(text))
-        .flatten()
-        .filter(|(section, _, _)| section == "alias")
-        .map(|(_, name, value)| (name, value))
-        .collect();
+    let aliases = memo::aliases(repository, || aliases(repository));
     let mut pending = vec![verb.to_ascii_lowercase()];
     while let Some(name) = pending.pop() {
         for (_, value) in aliases.iter().filter(|(alias, _)| *alias == name) {
@@ -210,6 +195,26 @@ pub(super) fn verbs(repository: &Path, verb: &str) -> BTreeSet<String> {
         }
     }
     found
+}
+
+/// Every alias the configuration of `repository` sets, by its name.
+fn aliases(repository: &Path) -> Vec<(String, String)> {
+    let configs = match repository_configs(repository) {
+        Ok(Some(configs)) => configs,
+        Ok(None) => return Vec::new(),
+        // A submodule's `.git` file, or a `.git` that is a link.
+        Err(()) => match git_directories(repository).and_then(|found| counted_configs(&found)) {
+            Some(Counted::Files(files)) => files.into_iter().map(|(_, text)| text).collect(),
+            _ => return Vec::new(),
+        },
+    };
+    configs
+        .iter()
+        .filter_map(|text| super::entries(text))
+        .flatten()
+        .filter(|(section, _, _)| section == "alias")
+        .map(|(_, name, value)| (name, value))
+        .collect()
 }
 
 /// The words of an alias, `git-merge` read as `merge`.
@@ -395,6 +400,7 @@ pub(super) fn any_git_command(
     if !names_git(model) {
         return false;
     }
+    let _pass = memo::begin();
     let Ok(workspace) = workspace.canonicalize() else {
         return false;
     };

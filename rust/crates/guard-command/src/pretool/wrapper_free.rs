@@ -5,18 +5,36 @@
 //! redirect-free text, these readings only feed a second judgement that can
 //! raise a decision and never lower one.
 
+use guard_contracts::PreToolResultV1;
+
+/// Whether the foreground refuses `job` too. A job that names an earlier one
+/// (`$!`) cannot be read on its own, so it is asked again without that name.
+/// Any other answer was the foreground's.
+pub(super) fn refused_alone(job: &str, evaluate: impl Fn(&str) -> PreToolResultV1) -> bool {
+    match crate::native_command_controls::foreground_text(job) {
+        None => false,
+        Some(text) if text == job => true,
+        Some(text) => {
+            let answer = evaluate(&text);
+            answer.minimum_action == "block" && answer.reason_code == super::UNREAD
+        }
+    }
+}
+
 /// `command` with every group's brackets removed, and a final `&` dropped, or
 /// `None` when that changes nothing.
-pub(super) fn ungroup(command: &str) -> Option<String> {
+pub(in crate::pretool) fn ungroup(command: &str) -> Option<String> {
     let command = command.trim();
     let text = remove_groups(command).unwrap_or_else(|| command.to_owned());
     let text = without_final_ampersand(&text);
+    let text = text.trim();
     (!text.is_empty() && text != command).then(|| text.to_owned())
 }
 
 /// The background jobs of `command`, split at each lone `&` between two
 /// commands, or nothing when it has none. An assignment stays in its own job:
-/// one before a `&` runs in a subshell.
+/// one before a `&` runs in a subshell. A heredoc body stays with the job
+/// that opened it, and a command after the `&` on that line stays with both.
 pub(super) fn jobs(command: &str) -> Vec<String> {
     let chars: Vec<char> = command.chars().collect();
     let Some(found) = scan(&chars) else {
@@ -27,28 +45,68 @@ pub(super) fn jobs(command: &str) -> Vec<String> {
     }
     let mut jobs = Vec::new();
     let mut start = 0;
-    for end in found.ampersands.into_iter().chain([chars.len()]) {
-        let job: String = chars[start..end].iter().collect();
+    let mut fed: Vec<char> = Vec::new();
+    let end = Ampersand {
+        at: chars.len(),
+        fed: false,
+    };
+    for Ampersand { at, fed: feeds } in found.ampersands.into_iter().chain([end]) {
+        fed.extend(&chars[start.min(at)..at]);
+        start = at + 1;
+        if feeds {
+            let alone = matches!(
+                chars[start..].iter().find(|c| !matches!(c, ' ' | '\t')),
+                Some('\n' | '#')
+            );
+            fed.push(if alone { ' ' } else { ';' });
+            continue;
+        }
+        let job: String = std::mem::take(&mut fed).into_iter().collect();
         if !job.trim().is_empty() {
             jobs.push(job.trim().to_owned());
         }
-        start = end + 1;
     }
     jobs
 }
 
-fn without_final_ampersand(text: &str) -> &str {
-    let text = text.trim_end();
-    match text.strip_suffix('&') {
-        Some(rest) if !rest.ends_with(['&', '|', '>', '<', ';', '\\']) => rest.trim_end(),
-        _ => text,
+/// `text` without the `&` that ends its last command, whatever comment
+/// follows it. A `&` that ends a heredoc's closing line is not one.
+fn without_final_ampersand(text: &str) -> String {
+    let mut chars: Vec<char> = text.chars().collect();
+    match scan(&chars) {
+        Some(found) => {
+            if let Some(at) = found.last {
+                chars[at] = ' ';
+            }
+            chars.into_iter().collect::<String>().trim_end().to_owned()
+        }
+        // An open quote hides where the commands end, so the text is taken at
+        // its last character.
+        None => {
+            let text = text.trim_end();
+            match text.strip_suffix('&') {
+                Some(rest) if !rest.ends_with(['&', '|', '>', '<', ';', '\\']) => {
+                    rest.trim_end().to_owned()
+                }
+                _ => text.to_owned(),
+            }
+        }
     }
+}
+
+/// A lone `&` with a command after it.
+struct Ampersand {
+    at: usize,
+    /// A heredoc opened on its line has its body still to come.
+    fed: bool,
 }
 
 /// What one pass over the unquoted top level of a command finds.
 struct Scan {
-    /// Lone `&` separators that have a command after them.
-    ampersands: Vec<usize>,
+    /// Lone `&` separators that have text after them.
+    ampersands: Vec<Ampersand>,
+    /// The lone `&` that has only a comment, or nothing, after it.
+    last: Option<usize>,
     /// The brackets of groups opened in command position, and each `!` there.
     groups: Vec<(usize, char)>,
 }
@@ -69,6 +127,7 @@ enum Within {
 fn scan(chars: &[char]) -> Option<Scan> {
     let mut found = Scan {
         ampersands: Vec::new(),
+        last: None,
         groups: Vec::new(),
     };
     let mut open: Vec<Within> = Vec::new();
@@ -238,9 +297,13 @@ fn scan(chars: &[char]) -> Option<Scan> {
                         .checked_sub(1)
                         .is_some_and(|at| matches!(chars[at], '&' | '|' | ';'));
                 if !redirect && !paired {
-                    let rest = chars[index + 1..].iter().find(|c| !c.is_whitespace());
-                    if rest.is_some_and(|c| !matches!(c, ';' | ')' | '}')) {
-                        found.ampersands.push(index);
+                    match after_comments(&chars[index + 1..]) {
+                        None => found.last = Some(index),
+                        Some(';' | ')' | '}') => {}
+                        Some(_) => found.ampersands.push(Ampersand {
+                            at: index,
+                            fed: !heredocs.is_empty(),
+                        }),
                     }
                 }
                 start = !redirect;
@@ -268,6 +331,20 @@ fn scan(chars: &[char]) -> Option<Scan> {
         index += 1;
     }
     open.is_empty().then_some(found)
+}
+
+/// The first character of what follows, past spaces and whole comments.
+fn after_comments(chars: &[char]) -> Option<char> {
+    let mut rest = chars.iter().copied().skip_while(|c| c.is_whitespace());
+    loop {
+        match rest.next()? {
+            '#' => {
+                rest.by_ref().find(|c| *c == '\n')?;
+            }
+            c if c.is_whitespace() => {}
+            c => return Some(c),
+        }
+    }
 }
 
 /// `command` with each group's brackets gone, so its list joins the one around

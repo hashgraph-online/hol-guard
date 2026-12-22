@@ -8050,6 +8050,14 @@
     "expectation": "allow",
     "sha256": "853a716cb28be523510ba30061cd96ff78d5bb5b51db0374be2fcd849f4cd449"
    },
+   "contained-entry-script-restore-nested-linked-hook-quiet": {
+    "expectation": "allow",
+    "sha256": "7de139cd80ee74c5e5bbe4b53e15eac02343b9db2817bead874dcdcb1290b5a6"
+   },
+   "contained-entry-script-runs-nested-program-quiet": {
+    "expectation": "allow",
+    "sha256": "c519562d9bf548b95c637e608bbf61bccde9ab3b651d7439fb4db4a3233d2aef"
+   },
    "contained-entry-pointed-git-config-overwrite-denied": {
     "expectation": "block",
     "sha256": "dffccbc29caeab6663b7434f6c18fe4164fbcb8f35564950806b86d62730c7d8",
@@ -8132,6 +8140,45 @@
    "contained-entry-pytest-plugin-reserves-port-quiet": {
     "expectation": "allow",
     "sha256": "f8b3c85e037900539317ca970b2c87f045d38d05a99e64558ccac794566aac42"
+   },
+   "pytest-box-git-startup-files-protected": {
+    "expectation": "allow",
+    "sha256": "6359925985ca4c42a90cb8aa92e50e53b1a36ef3c4c5de59ce3f8a0e8f9a3d4a"
+   },
+   "pytest-box-plain-new-repository-quiet": {
+    "expectation": "allow",
+    "sha256": "ae4f8c578ec8c7b823608c0ec5d48823ea503e824459f329d6d8dc934d367fb0"
+   },
+   "guard-command-name-project-program-first-protected": {
+    "expectation": "block",
+    "sha256": "07b20b554dd991f38e269c2a3c5a771d0b7203d268ca692e8806f9456770c238",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "protected:project-program:not-run",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "guard-command-name-installed-launcher-first-quiet": {
+    "expectation": "allow",
+    "sha256": "7ff81b7379a003dcb795fba93cd44e9c1921c31be137b8580260c160b24bb36d"
    },
    "remote-script-pipe-to-shell-saved-output": {
     "expectation": "block",
@@ -9124,6 +9171,18 @@
    {
     "sha256": "c6f02e8660eb796e9f01c3f333537d86f3e4af4be4622c3453f0a1fe657a28d2",
     "reason": "the Guard state probe now covers two files in Guard's own folder; each keeps the same reasons and checks"
+   },
+   {
+    "sha256": "5df8260c83cc242e280e83a3ce98bae0e3878e4d1eefc1a76e646aaab39f0cc5",
+    "reason": "Two new cases name the extra checks they need: what a test run in the pytest box left in the workspace's repositories. No other case is judged differently."
+   },
+   {
+    "sha256": "a7878ace7c8809f1aa003b79f3b497dd130bb218b0ade16e25aef91e880ec121",
+    "reason": "Two new cases name the extra check they need: whether a project program under Guard's command name ran. No other case is judged differently."
+   },
+   {
+    "sha256": "27a6585260ca86f1bf809af8ba75d0644c42555c94525e066f34295b3edae720",
+    "reason": "Two new cases name the extra checks they need: whether a nested repository's file was restored and whether the linked script ran. No other case is judged differently."
    }
   ]
  }

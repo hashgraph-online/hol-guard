@@ -127,6 +127,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     else {
         return;
     };
+    let _screens = budget::begin();
     let issued = call;
     let text = launch_folder::issued_text(call);
     let text = text.as_deref();
@@ -188,6 +189,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             text,
             &workspace,
         )
+        || budget::spent()
         // A program the box cannot execute would only fail inside it.
         || super::launch::outside(model, &workspace, call.context, call.execution_environment)
         // The sandbox's fresh shell has none of the session's definitions.
@@ -200,6 +202,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             model,
             text,
         )
+        || budget::spent()
         || super::super::post_merge_hook::keeps_review(model, &workspace)
         || super::super::post_merge_hook::shared_commit_keeps_review(model, Path::new(cwd), &workspace)
         || super::super::post_merge_hook::unnameable_hook_keeps_review(
@@ -207,8 +210,10 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             Path::new(cwd),
             &workspace,
         )
+        || budget::spent()
         || super::super::git_data_moves::keeps_review(model, Path::new(cwd), &workspace)
         || !super::super::post_merge_hook::box_serves_hooks(&workspace)
+        || budget::spent()
         || worktree_hooks::keeps_review(
             model,
             text,
@@ -216,6 +221,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             call.execution_environment,
         )
         || removal::destroys_workspace(result, model, &workspace)
+        || budget::spent()
         || removal::loses_work(result, model, call.context, call.execution_environment)
         || find_delete::leaves_workspace(model, Path::new(cwd), &workspace)
         || removal::rsync_replaces_work(
@@ -224,6 +230,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             call.context,
             call.execution_environment,
         )
+        || budget::spent()
         || super::super::git_local_writes::forms::commit_needs_keyring(
             model,
             call.context,
@@ -240,9 +247,12 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             )
         })
         .is_none()
+        || budget::spent()
         || reach_screens::keeps_review(result, call, model, &workspace)
+        || budget::spent()
         // A command not read in full is also judged by its words.
         || unread_parts::keeps_review(result, call, model, controls, Path::new(cwd))
+        || budget::spent()
         // Last, since it may ask Git what a command would replace.
         || harm::keeps_review(call, model, &workspace)
     {
@@ -271,6 +281,8 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         call.command_text,
         call.context,
     ) || !box_probe::starts()
+        // A screen cut short may have answered from less than it needs.
+        || budget::spent()
     {
         return;
     }
@@ -318,6 +330,19 @@ pub(crate) fn text_keeps_review(
     workspace: &Path,
     home: Option<&Path>,
 ) -> bool {
+    // The screens over segments find nothing in a command not read in full.
+    let text = command_text.unwrap_or(&model.normalized_text);
+    issued_text_keeps_review(model, command_text, workspace, home)
+        || unread_text_keeps_review(model, text, workspace, home)
+}
+
+/// The same without the screen for a command the parser did not split.
+fn issued_text_keeps_review(
+    model: &CanonicalCommandV1,
+    command_text: Option<&str>,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> bool {
     let text = command_text.unwrap_or(&model.normalized_text);
     // Guard's own state and controls keep their review: an agent must never
     // reach them silently, even where the sandbox would deny the write.
@@ -328,8 +353,6 @@ pub(crate) fn text_keeps_review(
         || super::login::reads_a_stored_login(text)
         // Each part again, from the folder and the program it really runs.
         || reach_screens::text_keeps_review(model, text, workspace, home)
-        // The screens over segments find nothing in a command not read in full.
-        || unread_text_keeps_review(model, text, workspace, home)
         || super::super::literal_secrets::holds_literal_secret(&model.normalized_text)
         || super::super::literal_secrets::holds_literal_secret(text)
         || super::super::literal_ssn_echo::echoes_ssn(&model.normalized_text)
@@ -387,9 +410,9 @@ pub(super) fn unread_text_keeps_review(
     if reading.keeps.is_some() {
         return true;
     }
-    match reading.parts.as_deref().and_then(parsed_in_full) {
+    match (reading.parts.as_deref()).and_then(reach_screens::parts_in_full) {
         // Read in full, so this does not come back here.
-        Some((parts, model)) => text_keeps_review(&model, Some(parts), workspace, home),
+        Some((parts, model)) => text_keeps_review(&model, Some(&parts), workspace, home),
         None => reading.named,
     }
 }
@@ -410,30 +433,20 @@ fn parse(text: &str) -> Option<CanonicalCommandV1> {
     .ok()
 }
 
-/// The shape the sink runs a command that entered as issued: the exact
-/// bytes, whole, with no script read outside the workspace. `None` when the
-/// text no longer parses or one of the text screens keeps its review, so a
-/// command edited after its decision cannot reach the sandbox this way.
 #[cfg(unix)]
-pub(crate) fn raw_shape(text: &str, workspace: &Path, home: Option<&Path>) -> Option<super::Shape> {
-    let model = parse(text)?;
-    if text_keeps_review(&model, Some(text), workspace, home) {
-        return None;
-    }
-    Some(super::Shape {
-        bootstrap: None,
-        prefix: None,
-        remainder: None,
-        init_span: None,
-        read_files: Vec::new(),
-    })
-}
+#[path = "workspace_contained_entry_raw_shape.rs"]
+mod raw_shape;
+#[cfg(unix)]
+pub(crate) use raw_shape::raw_shape;
 
 #[path = "workspace_contained_entry_box.rs"]
 mod box_probe;
 
 #[path = "workspace_contained_entry_brace_edit.rs"]
 mod brace_edit;
+
+#[path = "workspace_contained_entry_budget.rs"]
+pub(in crate::pretool) mod budget;
 
 #[path = "workspace_contained_entry_harm.rs"]
 mod harm;
@@ -466,6 +479,7 @@ use mutation::{
 mod redirect;
 #[path = "workspace_contained_entry_remote.rs"]
 mod remote;
+pub(in crate::pretool) use harm::overwrites_what_it_moved;
 pub(in crate::pretool) use launch_folder::judge_as_written;
 pub(in crate::pretool) use protected::searches_a_linked_secret;
 use remote::{acts_on_a_remote_service, hint_program};

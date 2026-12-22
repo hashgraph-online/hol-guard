@@ -239,7 +239,6 @@ fn kept_from(
         judged,
         &json!({"tool_name": "Bash", "tool_input": {"command": command}}),
         || calls.get() >= readings_in_time,
-        |_| false,
         |_| {
             calls.set(calls.get() + 1);
             answer(reading.0, reading.1)
