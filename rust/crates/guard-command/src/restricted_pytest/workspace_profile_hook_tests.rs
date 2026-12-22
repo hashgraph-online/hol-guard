@@ -37,20 +37,17 @@ fn dispatcher(path: &Path, workspace: &Path) {
 /// Whether `git` succeeds for `args` in `repository` inside the box, with
 /// what it said printed for a failing test to show.
 fn boxed_git(workspace: &Path, private: &Path, repository: &Path, args: &[&str]) -> bool {
-    let developer = PathBuf::from(output("/usr/bin/xcode-select", &["-p"]));
-    // The developer directory the product grants a box to execute from.
-    let granted = super::super::toolchains::developer_dir();
+    let granted = mac_box_git_tests::developer_roots();
     let git = output("/usr/bin/xcrun", &["-f", "git"]);
     let input = Input {
         profile_version: WORKSPACE_CONTAINED_PROFILE.into(),
         workspace: workspace.to_path_buf(),
         cwd: workspace.to_path_buf(),
         private_root: private.to_path_buf(),
-        exec_roots: granted.iter().cloned().collect(),
+        exec_roots: granted.clone(),
         ..Input::default()
     };
-    let mut roots = existing(MAC_ROOTS);
-    roots.push(developer);
+    let roots = mac_box_git_tests::read_roots();
     let profile = match workspace_profile::compose(&input, &roots, &existing(MAC_FILES)) {
         Ok(profile) => profile,
         Err(error) => {

@@ -201,27 +201,29 @@ fn a_script_that_merges_cannot_start_the_post_merge_hook() {
         .status()
         .unwrap();
     assert!(status.success());
-    // `git` in the script is the developer directory's, which the product
-    // grants a box to execute from and puts ahead of the `/usr/bin` shim.
-    let developer = super::super::toolchains::developer_dir();
+    // `git` in the script is the developer directory's, ahead of the shim.
+    let developer = super::mac_box_git_tests::developer_roots();
     let mut value = input(&root, None);
-    value.exec_roots = developer.iter().cloned().collect();
-    let profile =
-        workspace_profile::compose(&value, &existing(MAC_ROOTS), &existing(MAC_FILES)).unwrap();
-    let mut search: Vec<String> = "/usr/bin:/bin".split(':').map(str::to_owned).collect();
-    super::super::developer_shim::developer_tools_ahead_of_shims(&mut search);
+    value.exec_roots = developer.clone();
+    let profile = workspace_profile::compose(
+        &value,
+        &super::mac_box_git_tests::read_roots(),
+        &existing(MAC_FILES),
+    )
+    .unwrap();
+    let search = super::mac_box_git_tests::search_path();
     let ran = std::process::Command::new("/usr/bin/sandbox-exec")
         .arg("-p")
         .arg(&profile)
         .args(["/bin/sh", "-c", "/bin/sh up.sh"])
         .current_dir(&workspace)
         .env_clear()
-        .env("PATH", search.join(":"))
+        .env("PATH", &search)
         .output()
         .unwrap();
     assert!(
         ran.status.success(),
-        "{}, developer directory granted {developer:?}, PATH {search:?}\n{}",
+        "{}, developer directory granted {developer:?}, PATH {search}\n{}",
         ran.status,
         String::from_utf8_lossy(&ran.stderr)
     );
