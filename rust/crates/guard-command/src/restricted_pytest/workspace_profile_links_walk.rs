@@ -1,10 +1,12 @@
 //! The directory walk the hard-link search reads the workspace with, and what
 //! it does when another process changes the tree under it.
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use super::{Bounds, LINKED_PROTECTED_REASON_CODE, LINK_CHECK_BUDGET_REASON_CODE};
+use super::{Bounds, FileId, LINKED_PROTECTED_REASON_CODE, LINK_CHECK_BUDGET_REASON_CODE};
 use crate::restricted_command::RestrictedPytestError;
 
 /// What reading one entry's metadata found.
