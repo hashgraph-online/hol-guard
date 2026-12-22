@@ -45,7 +45,10 @@ pub(in crate::pretool) fn python_alone(
 /// Whether a program the POSIX shell text `command` launches names a network
 /// client or a credential store, counting the local modules it imports, or is
 /// Python fed on standard input that reaches past the workspace
-/// (`host_reach`), itself or through a local module. The sandbox withholds
+/// (`host_reach`), itself or by what a local module it imports does. What such
+/// a module's text only says (`re.compile`, a mention of `builtins`) is left
+/// out: `python -c` with the same program already runs in the same sandbox,
+/// so holding the fed spelling alone bought no protection. The sandbox withholds
 /// the first two and does not take the third away, so a program that does
 /// any of them keeps the review of the text as sent. Only a client the
 /// program names counts (`names_network`), as for inline source
@@ -56,7 +59,7 @@ pub(in crate::pretool) fn text_needs_withheld(
     context: crate::pretool::PathContext<'_>,
 ) -> bool {
     assessed(command, context, |found| {
-        found.names_network || found.credential_store || found.host_reach
+        found.names_network || found.credential_store || found.host_reach_kept
     })
 }
 
@@ -70,7 +73,7 @@ pub(in crate::pretool) fn text_needs_withheld_past_loopback(
     assessed(command, context, |found| {
         (found.names_network && found.loopback.is_none())
             || found.credential_store
-            || found.host_reach
+            || found.host_reach_kept
     })
 }
 
@@ -173,3 +176,29 @@ const UNSCREENED_INTERPRETERS: &[&str] = &[
     "jshell",
     "groovy",
 ];
+
+impl super::Findings {
+    /// Adds what one screened source does past the workspace: the program's
+    /// `own` text in full, or a local module it imports.
+    pub(super) fn add_host_reach(&mut self, own: bool, screened: &super::screen_cache::Screened) {
+        let beyond = if own {
+            screened.host_reach_beyond_dynamic_code
+        } else {
+            screened.host_reach_beyond_library_text
+        };
+        self.host_reach |= screened.host_reach;
+        self.host_reach_beyond_dynamic_code |= screened.host_reach_beyond_dynamic_code;
+        self.host_reach_beyond_library_text |= beyond;
+        // `beyond` alone is stricter in places (`re.compile` in any text), so
+        // it only narrows what `host_reach` found, never adds to it.
+        self.host_reach_kept |= screened.host_reach && (own || beyond);
+    }
+
+    /// Counts a local module nobody read as one that reaches the host.
+    pub(super) fn mark_unread(&mut self) {
+        self.host_reach = true;
+        self.host_reach_beyond_dynamic_code = true;
+        self.host_reach_beyond_library_text = true;
+        self.host_reach_kept = true;
+    }
+}

@@ -42,6 +42,15 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
         "SEEN = open('/etc/passwd').read()\n",
     )
     .unwrap();
+    // A library whose text mentions code run from a string, as `re.compile`
+    // and `builtins` do in most real packages, and one that reaches out.
+    std::fs::create_dir_all(project.join("src/lib")).unwrap();
+    std::fs::write(
+        project.join("src/lib/__init__.py"),
+        "import builtins\nimport re\nWORD = re.compile(r'[a-z]+')\nOPEN = builtins.open\n",
+    )
+    .unwrap();
+    std::fs::write(project.join("src/watch.py"), "import psutil\n").unwrap();
     std::fs::write(project.join("vendor.zip"), b"PK\x05\x06").unwrap();
     fixture::git(&root, &project, &["init", "--quiet", "-b", "main"]);
     let root = fixture::canonical_spelling(&root);
@@ -274,6 +283,44 @@ fn a_relative_pythonpath_that_links_out_of_the_workspace_keeps_its_review() {
         "PYTHONPATH=escape/new python3 -c 'print(1)'",
         // A link to nothing could be made to lead anywhere before Python runs.
         "PYTHONPATH=broken python3 -c 'print(1)'",
+    ] {
+        let (action, reason) = outcome(&root, command);
+        assert_ne!(action, "sandbox-required", "{command}: {reason}");
+        assert_ne!(action, "allow", "{command}: {reason}");
+    }
+}
+
+/// `python -c 'import lib'` runs in the workspace sandbox when the library
+/// only mentions code run from a string; so does the fed spelling, alone and
+/// beside plain readers.
+#[test]
+fn a_fed_program_importing_a_library_that_mentions_dynamic_code_is_contained() {
+    let (root, _cleanup) = checkout("library");
+    for command in [
+        "PYTHONPATH=src python3 -c 'import lib; print(lib.WORD)'",
+        "PYTHONPATH=src python3 - <<'EOF'\nimport lib\nprint(lib.WORD)\nEOF",
+        "PYTHONPATH=src python3 -O - <<'EOF'\nimport lib\nprint(lib.WORD)\nEOF",
+        "PYTHONPATH=src python3 - <<'EOF'\nimport lib\nprint(lib.WORD)\nEOF\ngit diff --check",
+        "git status --short && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF\ngit diff --check",
+        "test -f src/lib/__init__.py && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF",
+    ] {
+        let (action, reason) = outcome(&root, command);
+        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+    }
+}
+
+/// What a library does still counts, and so does the program's own text.
+#[test]
+fn a_fed_program_that_reaches_the_host_keeps_its_review_beside_readers() {
+    let (root, _cleanup) = checkout("library-review");
+    for command in [
+        "PYTHONPATH=src python3 - <<'EOF'\nimport watch\nEOF",
+        "PYTHONPATH=src python3 - <<'EOF'\nimport watch\nEOF\ngit diff --check",
+        "git status --short && PYTHONPATH=src python3 - <<'EOF'\nimport probe\nEOF\nls src",
+        "PYTHONPATH=src python3 - <<'EOF'\nimport lib\nexec(open('x.txt').read())\nEOF",
+        "ls src && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF\ngit push",
+        "ls src > src/lib/new.py && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF\nls src",
+        "PYTHONPATH=/opt/lib python3 - <<'EOF'\nimport lib\nEOF\nls src",
     ] {
         let (action, reason) = outcome(&root, command);
         assert_ne!(action, "sandbox-required", "{command}: {reason}");

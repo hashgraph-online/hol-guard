@@ -419,8 +419,9 @@ fn a_probe_after_a_writer_or_before_anything_keeps_its_review() {
         // Readers do not admit what the program itself would not.
         "ls; python3 - <<'PY'\nimport pkg.remote\nPY".to_string(),
         "ls; python3 - <<'PY'\nimport pkg.stopper\nPY".to_string(),
-        // A command after the program could run what it prepares.
-        format!("ls; python3 - {body}\nls"),
+        // A command after the program that is no plain reader could run what
+        // it prepares.
+        format!("ls; python3 - {body}\nbash run.sh"),
         format!("ls; python3 - {body}\ngit add -A"),
     ] {
         let (action, _) = outcome(&root, &command);
