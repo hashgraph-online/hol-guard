@@ -16,12 +16,14 @@ pub mod downloads;
 pub mod file_kind;
 pub mod frame;
 pub mod handshake;
+mod hang_up;
 mod http;
 pub mod message;
 pub mod page_gate;
 pub mod peer;
 mod pump;
 pub mod serve;
+pub mod stop;
 pub mod targets;
 pub mod upstream;
 
@@ -80,6 +82,8 @@ mod serve_started_tests;
 mod serve_tests;
 #[cfg(test)]
 mod soak_tests;
+#[cfg(test)]
+mod stop_tests;
 #[cfg(test)]
 mod targets_tests;
 #[cfg(test)]
