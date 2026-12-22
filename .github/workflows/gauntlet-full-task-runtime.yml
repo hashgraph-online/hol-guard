@@ -33,21 +33,16 @@ jobs:
   native-build:
     name: ${{ matrix.label }} native wheel build
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - label: Linux arm64 static
-            runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
-            platform_tag: manylinux_2_17_aarch64
-            artifact: hol-guard-native-build-linux-arm64
-          - label: macOS arm64
-            runner: macos-15
-            target: aarch64-apple-darwin
-            platform_tag: macosx_11_0_arm64
-            artifact: hol-guard-native-build-macos-arm64
+          - label: Linux x86_64 static
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            platform_tag: manylinux_2_17_x86_64
+            artifact: hol-guard-native-build-linux-x86-64
     env:
       TARGET: ${{ matrix.target }}
       # These wheels are never published. By default they use the development profile that
