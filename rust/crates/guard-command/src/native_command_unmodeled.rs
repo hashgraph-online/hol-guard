@@ -2063,6 +2063,10 @@ mod export_settings;
 mod shown_settings;
 
 #[cfg(test)]
+#[path = "native_command_unmodeled_fed_program_tests.rs"]
+mod fed_program_tests;
+
+#[cfg(test)]
 #[path = "native_command_unmodeled_heredoc_lead_tests.rs"]
 mod heredoc_lead_tests;
 
