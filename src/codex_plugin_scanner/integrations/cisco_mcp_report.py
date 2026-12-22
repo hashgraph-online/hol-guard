@@ -9,6 +9,20 @@ from ..models import Finding, Severity, severity_from_value
 from ..rules.analyzer_guidance import ANALYZER_GUIDANCE
 from .cisco_skill_scanner import CiscoIntegrationStatus
 
+CREDENTIAL_LINE = (
+    "This line alone triggered the credential rule. Filename checks and serialization can also match. "
+    "Check which values are read and where they go before concluding that a credential was exposed."
+)
+
+PROCESS_REVIEW = {
+    "CISCO-MCP-SCRIPT-INJECTION": "Review the program launches and timer callbacks. This syntax also matches scripts.",
+    "CISCO-MCP-SYSTEM-MANIPULATION": "Review the child environment and executable search path.",
+    "CISCO-MCP-CREDENTIAL-HARVESTING": (
+        "Review local credential handling, filename filters and inherited environment variables. "
+        "This match does not establish credential theft."
+    ),
+}
+
 # Public identifiers from the pinned Cisco MCP Scanner rule catalog and threat mappings.
 # A remote response can contain values outside these vocabularies.
 _CISCO_MCP_RULE_NAMES = {
@@ -134,13 +148,24 @@ def _summary_from_payload(payload: object) -> CiscoMcpScanSummary:
         rule = item.get("rule_id")
         if not isinstance(rule, str) or not rule.startswith("CISCO-MCP-") or rule not in ANALYZER_GUIDANCE:
             rule = "CISCO-MCP-SCANNER"
+        description = ANALYZER_GUIDANCE[rule].summary
+        if rule in PROCESS_REVIEW and severity.lower() == "medium" and item.get("description") == PROCESS_REVIEW[rule]:
+            description = PROCESS_REVIEW[rule]
+        if (
+            rule == "CISCO-MCP-CREDENTIAL-HARVESTING"
+            and severity.lower() == "high"
+            and type(line_number) is int
+            and line_number > 0
+            and item.get("description") == CREDENTIAL_LINE
+        ):
+            description = CREDENTIAL_LINE
         findings.append(
             Finding(
                 rule_id=rule,
                 severity=severity_from_value(severity),
                 category="security",
                 title="Cisco MCP Scanner finding",
-                description=ANALYZER_GUIDANCE[rule].summary,
+                description=description,
                 remediation=ANALYZER_GUIDANCE[rule].remediation,
                 file_path=str(item["file_path"]) if item.get("file_path") is not None else None,
                 line_number=line_number if type(line_number) is int and line_number > 0 else None,
