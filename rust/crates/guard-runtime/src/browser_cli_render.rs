@@ -140,7 +140,15 @@ pub(super) fn card(answer: &Map<String, Value>) -> String {
     let mut text = format!("{}\n", show(card.get("headline")));
     let origin = site.get("origin").and_then(Value::as_str).unwrap_or("none");
     text.push_str(&format!("  Site: {origin}\n"));
+    if let Some(line) = card.get("site_unseen").and_then(Value::as_str) {
+        text.push_str(&format!("  {line}.\n"));
+    }
     text.push_str(&format!("  Browser: {}\n", show(card.get("profile_line"))));
+    if let Some(provider) = card.get("runs_at").and_then(Value::as_str) {
+        text.push_str(&format!(
+            "  This browser runs at {provider}, not on this computer.\n"
+        ));
+    }
     if card.get("skips_browser_prompt") == Some(&Value::Bool(true)) {
         text.push_str("  This setup skips the browser's own permission prompt.\n");
     }

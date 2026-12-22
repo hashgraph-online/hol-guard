@@ -10,6 +10,8 @@ export type BrowserConnectionRow = {
   harnessLabel: string;
   settingsPath: string | null;
   protection: ProtocolProtectionState | "unknown";
+  /** The browser itself, Firefox or WebKit, is what protocol protection cannot cover. */
+  otherBrowser?: boolean;
   reason: string;
 };
 
@@ -52,6 +54,7 @@ export function normalizeConnections(payload: unknown): BrowserConnectionRow[] {
       harnessLabel,
       settingsPath: text(row.settings_path),
       protection,
+      otherBrowser: row.protocol_protection.missing_for === "browser",
       reason: text(reason) ?? "",
     }];
   });
@@ -66,8 +69,8 @@ export function connectionDriverName(driver: string): string {
   return DRIVER_NAMES[driver] ?? driver;
 }
 
-export function protectionLabel(state: ProtocolProtectionState): string {
+export function protectionLabel(state: ProtocolProtectionState, otherBrowser = false): string {
   if (state === "on") return "Protocol protection: on";
   if (state === "off") return "Protocol protection: off";
-  return "Protocol protection: not available";
+  return otherBrowser ? "Protocol protection: not available for this browser" : "Protocol protection: not available";
 }

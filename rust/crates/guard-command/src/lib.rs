@@ -56,6 +56,7 @@ mod browser_new_tab;
 pub mod browser_omp_eval_action;
 pub mod browser_page_origin;
 pub mod browser_permission;
+pub mod browser_product_prompt;
 pub mod browser_provider_switches;
 mod browser_quiet_step;
 pub mod browser_relay_action;

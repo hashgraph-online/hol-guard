@@ -556,6 +556,12 @@ pub struct BrowserCardV1 {
     /// The agent's setup turns off the browser's own permission prompt (PRD C14).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub skips_browser_prompt: bool,
+    /// Who runs the browser, when it does not run on this computer (PRD D4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runs_at: Option<String>,
+    /// What Guard cannot see about a step that names no page (PRD D3), in plain words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site_unseen: Option<String>,
 }
 
 impl BrowserCardV1 {

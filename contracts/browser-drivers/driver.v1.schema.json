@@ -219,6 +219,11 @@
     "icon": {
       "$ref": "#/$defs/icon"
     },
+    "cloudProvider": {
+      "description": "Who runs the browser, when it does not run on this computer. The approval card and the Browser area name it. Only first-party profiles may declare one, and only with a remote-debugging or shared default profile mode.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9 .-]{0,38}[A-Za-z0-9])?(?![\\s\\S])"
+    },
     "pageProbe": {
       "description": "The read-only call that reports the page the browser shows, which the relay sends before a site grant covers a call that names no URL. Only first-party profiles may declare one. The tool must be one this profile maps with a fixed verb or a discriminator; a discriminated tool's probe names one of its cases. The operation it resolves to must carry the Read, Navigate or TabControl verb, and no probe argument may be one of that operation's url, script, file, text or element pointers.",
       "type": "object",

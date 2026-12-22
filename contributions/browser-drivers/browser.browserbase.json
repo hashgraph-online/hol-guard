@@ -28,6 +28,7 @@
   "profileMode": {
     "default": "remote-debugging"
   },
+  "cloudProvider": "Browserbase",
   "tools": [
     {
       "name": "act",

@@ -165,7 +165,11 @@ impl Protection {
             Self::Off(_) => "off",
             Self::NotAvailable(_) => "not_available",
         };
-        json!({"state": state, "reason": self.reason(harness)})
+        let mut row = json!({"state": state, "reason": self.reason(harness)});
+        if self == Self::NotAvailable(NotAvailable::Browser) {
+            row["missing_for"] = json!("browser");
+        }
+        row
     }
 
     fn reason(self, harness: &str) -> String {
@@ -198,8 +202,8 @@ impl Protection {
                 "{tool} starts this driver directly, and Guard cannot sit between them yet. \
                  Guard checks the tool calls only."
             ),
-            Self::NotAvailable(NotAvailable::Browser) => "Not available for this browser. \
-                Guard checks the tool calls only."
+            Self::NotAvailable(NotAvailable::Browser) => "Guard cannot read what this \
+                driver sends Firefox or WebKit. Guard checks the tool calls only."
                 .to_owned(),
         }
     }

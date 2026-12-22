@@ -367,6 +367,12 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
         always_allow_label,
         user_request: None,
         skips_browser_prompt: false,
+        runs_at: crate::browser_first_party_drivers::first_party_cloud_provider(&action.driver.id)
+            .map(str::to_owned),
+        site_unseen: match action.target.origin {
+            Some(_) => None,
+            None => crate::browser_card_text::site_unseen(action.verb).map(str::to_owned),
+        },
     };
     debug_assert!(card.keeps_approval_invariant());
     Ok(card)

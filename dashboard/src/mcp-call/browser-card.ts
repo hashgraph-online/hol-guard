@@ -215,6 +215,8 @@ export function parseBrowserCard(value: unknown): GuardBrowserCardV1 | null {
     always_allow_label: cardLineOrNull(value.always_allow_label, "Always allow "),
     user_request: cardLineOrNull(value.user_request, "You asked: "),
     skips_browser_prompt: value.skips_browser_prompt === true,
+    runs_at: stringOrNull(value.runs_at),
+    site_unseen: cardLineOrNull(value.site_unseen, "Guard cannot see "),
   };
 }
 

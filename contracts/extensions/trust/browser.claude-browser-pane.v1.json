@@ -1,0 +1,5 @@
+{
+  "extension": "browser.claude-browser-pane",
+  "schemaVersion": "guard.extension-trust-binding.v1",
+  "trustClass": "first-party"
+}

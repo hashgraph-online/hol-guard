@@ -27,4 +27,19 @@ const own = (extra: Record<string, unknown>) =>
   assert(!own({ skips_browser_prompt: "yes" }).includes(text), "only a true flag counts");
 }
 
+// A browser a provider runs says so; one on this computer has no such line.
+{
+  const text = "This browser runs at Browserbase, not on this computer.";
+  assert(own({ runs_at: "Browserbase" }).includes(text), "the card names who runs the browser");
+  assert(!own({}).includes("not on this computer"), "a browser on this computer has no such line");
+}
+
+// A click that names no page says what Guard cannot see, and never a site.
+{
+  const text = "Guard cannot see which site this click lands on";
+  const site = { origin: null, first_visit_in_task: false, left_granted_site: false };
+  assert(own({ site, site_unseen: text }).includes(text), "the site row shows Core's line");
+  assert(own({ site, site_unseen: "The click lands on your bank" }).includes("Guard could not tell which site"), "other text is not shown");
+}
+
 console.log("browser own-browser card tests passed");

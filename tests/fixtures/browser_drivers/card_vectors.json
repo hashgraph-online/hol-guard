@@ -728,6 +728,144 @@
         "agent": "Claude Code"
       },
       "error": "browser_action_url_not_redacted"
+    },
+    {
+      "name": "a click on a screen names no site",
+      "request": {
+        "action": {
+          "version": 2,
+          "driver": {
+            "id": "browser.computer-use",
+            "kind": "mcp",
+            "identity_hash": null,
+            "trust_class": "first-party"
+          },
+          "session": {
+            "harness": "claude-code",
+            "session_ref_digest": null,
+            "profile_mode": "shared"
+          },
+          "intent": "browser.interact",
+          "operation": "computer",
+          "verb": "click",
+          "target": {
+            "origin": null,
+            "site_group": null,
+            "path_prefix": null,
+            "is_loopback": false,
+            "is_guard_origin": false,
+            "url_redacted": null
+          },
+          "element": null,
+          "input": null,
+          "sensitive_surface_flags": [],
+          "cdp": null,
+          "volatile_fields_dropped": []
+        },
+        "agent": "Cursor"
+      },
+      "card": {
+        "headline": "Cursor wants to click on the page in the browser",
+        "verb": "click",
+        "site": {
+          "origin": null,
+          "first_visit_in_task": false,
+          "left_granted_site": false
+        },
+        "profile_line": "shared",
+        "detail": {
+          "element_preview": null,
+          "input_kind": null,
+          "input_length": null,
+          "input_masked": false
+        },
+        "risk_chips": [],
+        "provider_findings": [],
+        "choices": [
+          "allow_once",
+          "always_allow",
+          "deny"
+        ],
+        "steps": [],
+        "if_you_allow": "If you allow: the agent can click on the page this once. Guard still checks each later step.",
+        "always_allow_label": "Always allow this step",
+        "site_unseen": "Guard cannot see which site this click lands on"
+      }
+    },
+    {
+      "name": "a browser a provider runs says so",
+      "request": {
+        "action": {
+          "version": 2,
+          "driver": {
+            "id": "browser.browserbase",
+            "kind": "mcp",
+            "identity_hash": null,
+            "trust_class": "first-party"
+          },
+          "session": {
+            "harness": "claude-code",
+            "session_ref_digest": null,
+            "profile_mode": "remote-debugging"
+          },
+          "intent": "browser.privileged",
+          "operation": "browser_evaluate",
+          "verb": "evaluate",
+          "target": {
+            "origin": null,
+            "site_group": null,
+            "path_prefix": null,
+            "is_loopback": false,
+            "is_guard_origin": false,
+            "url_redacted": null
+          },
+          "element": null,
+          "input": {
+            "kind": "script",
+            "length": 240,
+            "digest": "abababababababababababababababababababababababababababababababab",
+            "preview_class": "plain"
+          },
+          "sensitive_surface_flags": [
+            "script_eval",
+            "cookies",
+            "script_eval"
+          ],
+          "cdp": null,
+          "volatile_fields_dropped": []
+        },
+        "agent": "Cursor"
+      },
+      "card": {
+        "headline": "Cursor wants to run a script in the browser",
+        "verb": "evaluate",
+        "site": {
+          "origin": null,
+          "first_visit_in_task": false,
+          "left_granted_site": false
+        },
+        "profile_line": "remote-debugging",
+        "detail": {
+          "element_preview": null,
+          "input_kind": "script",
+          "input_length": 240,
+          "input_masked": false
+        },
+        "risk_chips": [
+          "script_eval",
+          "cookies"
+        ],
+        "provider_findings": [],
+        "choices": [
+          "allow_once",
+          "always_allow",
+          "deny"
+        ],
+        "steps": [],
+        "if_you_allow": "If you allow: the script runs on this page. Guard still checks each later step.",
+        "always_allow_label": "Always allow this step",
+        "runs_at": "Browserbase"
+      }
     }
   ]
 }

@@ -42,6 +42,12 @@ assert.match(markup, /Protocol protection: on/);
 assert.match(markup, /Protocol protection: off/);
 assert.match(markup, /Run the install command\./);
 assert.match(markup, /Protocol protection: not available/);
+// Only Firefox and WebKit are named as the reason; an AI tool Guard cannot sit behind is not.
+assert.doesNotMatch(markup, /not available for this browser/);
+const firefox = normalizeConnections({
+  connections: [{ ...base, harness: "codex", protocol_protection: { state: "not_available", missing_for: "browser", reason: "Guard checks the tool calls only." } }],
+});
+assert.match(section(firefox, null, "simple"), /Protocol protection: not available for this browser/);
 assert.match(markup, /Protocol protection is unknown for those drivers/);
 assert.doesNotMatch(section(rows, null, "advanced"), /private-settings|Synthetic private settings detail/);
 assert.match(section(rows.filter((row) => row.protection === "unknown"), null, "simple"), /could not read some driver settings/);

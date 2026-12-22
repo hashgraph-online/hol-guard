@@ -11,6 +11,8 @@ export type BrowserLiveSession = {
   session: string;
   harness: string;
   browser: string;
+  /** Who runs the browser, when it does not run on this computer. */
+  provider?: string | null;
   state: BrowserLiveState;
   /** Why a paused session is paused: the person paused it, or it asked too often. */
   cause: "user" | "ask-cap" | null;
@@ -70,6 +72,7 @@ export function normalizeLiveSessions(payload: unknown): BrowserLiveSession[] {
         session,
         harness,
         browser: text(row.browser) ?? "unknown",
+        provider: text(row.provider),
         state,
         cause: row.cause === "user" || row.cause === "ask-cap" ? row.cause : null,
         site: text(row.site),

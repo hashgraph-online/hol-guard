@@ -10,15 +10,13 @@ fn browser_action() -> Value {
             "trust_class": "first-party"
         },
         "session": {
-            "harness": "example-harness", "session_ref_digest": "b".repeat(64),
-            "profile_mode": "isolated"
+            "harness": "example-harness", "session_ref_digest": "b".repeat(64), "profile_mode": "isolated"
         },
         "intent": "browser.interact",
         "operation": "browser_type",
         "verb": "type",
         "target": {
-            "origin": "https://shop.example.test",
-            "site_group": "example.test",
+            "origin": "https://shop.example.test", "site_group": "example.test",
             "path_prefix": "/checkout",
             "is_loopback": false,
             "is_guard_origin": false,
@@ -261,6 +259,8 @@ fn card_round_trips_and_checks_invariant() {
         always_allow_label: "Always allow passwords on shop.example.test".into(),
         user_request: None,
         skips_browser_prompt: false,
+        runs_at: None,
+        site_unseen: None,
     };
     assert_eq!(card.profile_line, BrowserCardProfileLineV1::Shared);
     assert!(card.keeps_approval_invariant());

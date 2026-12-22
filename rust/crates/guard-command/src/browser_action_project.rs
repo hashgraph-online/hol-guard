@@ -11,9 +11,9 @@
 
 use guard_contracts::{
     BrowserActionV2, BrowserCdpCommandV1, BrowserDriverKindV1, BrowserDriverV2, BrowserElementV1,
-    BrowserInputKindV1, BrowserInputV1, BrowserIntentV1, BrowserProfileModeV1, BrowserSecretKindV1,
-    BrowserSensitiveSurfaceV1, BrowserSessionV2, BrowserVerbV1, BROWSER_ACTION_OPERATION_MAX_BYTES,
-    BROWSER_ACTION_V2_VERSION,
+    BrowserInputKindV1, BrowserInputV1, BrowserIntentV1, BrowserPlaceV1, BrowserProfileModeV1,
+    BrowserSecretKindV1, BrowserSensitiveSurfaceV1, BrowserSessionV2, BrowserVerbV1,
+    BROWSER_ACTION_OPERATION_MAX_BYTES, BROWSER_ACTION_V2_VERSION,
 };
 use serde_json::{Map, Value};
 
@@ -227,7 +227,11 @@ pub fn project_browser_action(
                     .profile_mode
                     .unwrap_or(BrowserProfileModeV1::Unknown),
             ),
-            place: None,
+            place: matched
+                .driver
+                .cloud_provider
+                .is_some()
+                .then_some(BrowserPlaceV1::Provider),
             read_sites: Vec::new(),
             act_sites: Vec::new(),
         },

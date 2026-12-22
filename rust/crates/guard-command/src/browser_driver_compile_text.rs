@@ -2,7 +2,9 @@
 //! `contracts/browser-drivers/driver.v1.schema.json` without a regex engine, so a profile is
 //! checked the same way whether or not a schema validator ran first.
 
-use guard_contracts::BrowserVerbV1;
+use guard_contracts::{BrowserProfileModeV1, BrowserVerbV1};
+
+use super::{BrowserDriverCompileError, BrowserDriverOrigin};
 
 /// Names only first-party profiles may claim: generic browser and engine names, the MCP namespace
 /// itself, shells and interpreters.
@@ -165,6 +167,41 @@ pub(super) fn is_display_text(value: &str, max_chars: usize) -> bool {
     !value.trim().is_empty()
         && value.chars().count() <= max_chars
         && !value.chars().any(char::is_control)
+}
+
+/// The name of a company that runs browsers: 1 to 40 ASCII letters, digits, spaces, dots or
+/// hyphens, beginning and ending with a letter or digit.
+fn is_provider_name(value: &str) -> bool {
+    let edge = |byte: Option<&u8>| byte.is_some_and(u8::is_ascii_alphanumeric);
+    let bytes = value.as_bytes();
+    bytes.len() <= 40
+        && edge(bytes.first())
+        && edge(bytes.last())
+        && bytes
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b' ' | b'.' | b'-'))
+}
+
+/// The name goes on the approval card. A browser elsewhere is never a throwaway one here.
+pub(super) fn check_cloud_provider(
+    provider: Option<&str>,
+    origin: BrowserDriverOrigin,
+    mode: BrowserProfileModeV1,
+) -> Result<(), BrowserDriverCompileError> {
+    let elsewhere = matches!(
+        mode,
+        BrowserProfileModeV1::RemoteDebugging | BrowserProfileModeV1::Shared
+    );
+    match provider {
+        Some(name)
+            if origin != BrowserDriverOrigin::FirstParty
+                || !elsewhere
+                || !is_provider_name(name) =>
+        {
+            Err(BrowserDriverCompileError::CloudProviderInvalid)
+        }
+        _ => Ok(()),
+    }
 }
 
 /// An `https://` URL with a lowercase DNS host, no port, userinfo, query or fragment.

@@ -183,6 +183,7 @@ fn relay_driver() -> CompiledBrowserDriverV1 {
         tools,
         volatile_fields: Vec::new(),
         page_probe: None,
+        cloud_provider: None,
     }
 }
 

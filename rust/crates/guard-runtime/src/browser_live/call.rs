@@ -5,7 +5,7 @@ use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::OnceLock;
 
 use guard_command::browser_first_party_drivers::{
-    first_party_server_driver, BROWSERBASE_DRIVER_ID,
+    first_party_cloud_provider, first_party_server_driver,
 };
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
@@ -118,19 +118,19 @@ impl Call {
             "site": site,
         }))
         .ok()?;
-        let hosted = named("mcp_server_name").and_then(first_party_server_driver)
-            == Some(BROWSERBASE_DRIVER_ID);
-        let browser = if hosted {
-            "provider"
-        } else {
-            named("profile_mode").unwrap_or("unknown")
+        let provider = named("mcp_server_name")
+            .and_then(first_party_server_driver)
+            .and_then(first_party_cloud_provider);
+        let browser = match provider {
+            Some(provider) => format!("{}{provider}", strip::PROVIDER_PREFIX),
+            None => named("profile_mode").unwrap_or("unknown").to_owned(),
         };
         Some(Self {
             guard_home: guard_home.to_owned(),
             key,
             harness: harness.to_owned(),
             route,
-            browser: browser.to_owned(),
+            browser,
             site,
             verb: verb(intent),
             digest: guard_policy_snapshot::digest_bytes(&bytes),
