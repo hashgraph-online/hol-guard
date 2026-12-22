@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ContextAssistanceApiError } from "./api";
-import { CodexLeanSessions } from "./codex-lean";
-import { readCodexLean, removeCodexLean } from "./codex-lean-api";
+import { codexLeanCaption, CodexLeanSessions } from "./codex-lean";
+import { readCodexLean, setCodexLean } from "./codex-lean-api";
 
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 const originalFetch = globalThis.fetch;
@@ -24,29 +24,44 @@ try {
   assert.equal(calls[0].url, "http://127.0.0.1:4781/v1/context-assistance/codex-lean");
   assert.equal(calls[0].init?.method, "GET");
 
-  assert.deepEqual(await removeCodexLean({ currentPassword: "pw", totpCode: "123456" }), { state: "off", limit: null });
+  assert.deepEqual(await setCodexLean(false, { currentPassword: "pw", totpCode: "123456" }), { state: "off", limit: null });
   assert.deepEqual(JSON.parse(String(calls[1].init?.body)), { enabled: false, approval_password: "pw", approval_totp_code: "123456" },
-    "the page can only remove a size, never set one");
-  await removeCodexLean();
+    "turning it off names no size");
+  await setCodexLean(false);
   assert.deepEqual(JSON.parse(String(calls[2].init?.body)), { enabled: false }, "no proof fields are sent without a proof");
 
   status = 403;
   payload = { error: "approval_gate_proof_required", message: "Approve this change." };
-  await assert.rejects(removeCodexLean(), (error: unknown) => error instanceof ContextAssistanceApiError
+  await assert.rejects(setCodexLean(false), (error: unknown) => error instanceof ContextAssistanceApiError
     && error.code === "approval_gate_proof_required" && error.message === "Guard needs your approval before this change.");
   status = 409;
   payload = { error: "codex_lean_unavailable", code: "codex_config_unreadable" };
-  await assert.rejects(removeCodexLean(), /could not read your Codex config/);
+  await assert.rejects(setCodexLean(false), /could not read your Codex config/);
   status = 500;
   payload = { error: "internal" };
   await assert.rejects(readCodexLean(), /could not check your Codex config/, "a failed read does not talk about a change");
-  await assert.rejects(removeCodexLean(), /could not change your Codex config\. Nothing was changed/);
+  await assert.rejects(setCodexLean(false), /could not change your Codex config\. Nothing was changed/);
   status = 200;
   payload = { state: "maybe", limit: null };
   await assert.rejects(readCodexLean(), /does not understand/);
 
-  // Before the config read answers there is nothing to remove, so the page shows nothing:
-  // no switch that turns a smaller chat on.
+  calls.length = 0;
+  payload = { state: "on", limit: 60_000 };
+  assert.deepEqual(await setCodexLean(true, { currentPassword: "pw", totpCode: "" }), { state: "on", limit: 60_000 });
+  assert.deepEqual(JSON.parse(String(calls[0].init?.body)), { enabled: true, limit: 60_000, approval_password: "pw" },
+    "turning it on asks for the tested size and still sends the proof");
+
+  // Both sides of the trade are on the page before the user picks.
+  for (const state of [{ state: "off", limit: null }, { state: "on", limit: 60_000 }] as const) {
+    const caption = codexLeanCaption(state);
+    assert.match(caption, /passes 60,000 tokens/);
+    assert.match(caption, /19–54% less/);
+    assert.match(caption, /76% of the checks, against 81%/);
+  }
+  assert.match(codexLeanCaption({ state: "on", limit: 90_000 }), /passes 90,000 tokens/, "a size set in the terminal is shown as it is");
+  assert.match(codexLeanCaption({ state: "yours", limit: 200_000 }), /you set, so Guard left it/);
+
+  // Before the config read answers the page cannot tell whose size is there, so it shows nothing.
   const markup = renderToStaticMarkup(<CodexLeanSessions gate={null} disabled={false} />);
   assert.equal(markup, "");
 } finally {

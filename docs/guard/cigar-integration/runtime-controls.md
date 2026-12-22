@@ -42,7 +42,7 @@ Earlier Guard versions wrote 30,000 on `lean on`. That value stays until you rem
 
 Guard records the value it wrote and only ever removes that value. If your config already sets a limit, or you change Guard's value later, the command reports `yours` and leaves the file as it is. The edit keeps your comments and layout, takes the same lock as Guard's Codex hook install, and refuses to write over a config file it cannot parse. This command edits the Codex config directly and does not need the CIGAR service to be running.
 
-The dashboard's CIGAR **Settings** tab shows this control only while a limit Guard wrote is in the Codex config, as a button that removes it. It asks for the approval Guard requires for settings changes when an approval gate is on.
+The dashboard's CIGAR **Settings** tab has the same control under **Shorter Codex chats**. Turning it on writes 60,000 tokens, turning it off removes what Guard wrote, and a limit you set yourself is shown but left alone. It asks for the approval Guard requires for settings changes when an approval gate is on.
 
 Keep Guard's desktop app or daemon running for `check`, `start` and context tools. These commands control the existing service; they do not launch a persistent Guard host. If a standalone CLI invocation accepts a job but subsequent status reports `runtime_not_verified`, open Guard and explicitly start assistance again. Off-state status and runtime listing remain available.
 

@@ -3634,7 +3634,7 @@ function ProjectFilesPicker({ workspace, selected, onChange, disabled = false, p
       /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "sr-only", children: "Files CIGAR may read" }),
       chips.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "flex flex-wrap gap-2", children: chips.map((relative) => {
         const on = selected.includes(relative);
-        const size2 = sizes.get(relative);
+        const size = sizes.get(relative);
         return /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: chip + (on ? chipOn : chipOff), children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "relative flex size-4 shrink-0", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -3650,7 +3650,7 @@ function ProjectFilesPicker({ workspace, selected, onChange, disabled = false, p
             /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniCheck, { "aria-hidden": "true", className: "pointer-events-none absolute inset-0.5 size-3 text-white opacity-0 peer-checked:opacity-100" })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium", children: relative }),
-          size2 !== void 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-xs text-brand-dark/45", children: formatFileSize(size2) }) : null
+          size !== void 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-xs text-brand-dark/45", children: formatFileSize(size) }) : null
         ] }) }, relative);
       }) }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-brand-dark/60", children: [
         "No project notes at the top of ",
@@ -6087,14 +6087,29 @@ function parsed$1(body) {
 function readCodexLean(signal) {
   return callCodexConfig(PATH$1, "codex_lean_unavailable", parsed$1, { method: "GET" }, signal);
 }
-function removeCodexLean(proof, signal) {
-  return callCodexConfig(PATH$1, "codex_lean_unavailable", parsed$1, codexConfigChange({ enabled: false }, proof), signal);
+const CODEX_LEAN_LIMIT = 6e4;
+function setCodexLean(enabled, proof, signal) {
+  return callCodexConfig(
+    PATH$1,
+    "codex_lean_unavailable",
+    parsed$1,
+    codexConfigChange(enabled ? { enabled, limit: CODEX_LEAN_LIMIT } : { enabled }, proof),
+    signal
+  );
 }
 function message$1(cause) {
   return cause instanceof ContextAssistanceApiError ? cause.message : "Guard could not reach your Codex config. Refresh and try again.";
 }
-function size(state) {
-  return typeof state.limit === "number" ? `${state.limit.toLocaleString()} tokens` : "a set size";
+const TRADE = "In Guard's tests long chats then cost 19–54% less. Codex knows the older turns only from that summary, and it passed 76% of the checks, against 81% without it.";
+function codexLeanCaption({ state, limit }) {
+  const size = `${(limit ?? CODEX_LEAN_LIMIT).toLocaleString("en-US")} tokens`;
+  if (state === "on") return `On. Codex sums up the older turns once a chat passes ${size}. ${TRADE}`;
+  if (state === "yours") return "Your Codex config has a summary size you set, so Guard left it as it is.";
+  return `Off. Turn it on to have Codex sum up the older turns once a chat passes ${size}. ${TRADE}`;
+}
+function buttonLabel$1(saving, on) {
+  if (saving) return "Saving…";
+  return on ? "Turn off" : "Turn on";
 }
 function CodexLeanSessions({ gate, disabled }) {
   const [state, setState] = reactExports.useState(null);
@@ -6108,15 +6123,15 @@ function CodexLeanSessions({ gate, disabled }) {
     readCodexLean(controller.signal).then(setState, () => void 0);
     return () => controller.abort();
   }, [demo]);
-  async function remove(credentials) {
+  async function save(enabled, credentials) {
     setSaving(true);
     setError(null);
     try {
-      setState(await removeCodexLean(credentials));
+      setState(await setCodexLean(enabled, credentials));
       setProof(null);
     } catch (cause) {
       if (cause instanceof ContextAssistanceApiError && cause.code.startsWith("approval")) {
-        setProof({ error: credentials ? "That approval did not work. Try again." : null });
+        setProof({ enabled, error: credentials ? "That approval did not work. Try again." : null });
       } else {
         setProof(null);
         setError(message$1(cause));
@@ -6125,25 +6140,23 @@ function CodexLeanSessions({ gate, disabled }) {
       setSaving(false);
     }
   }
-  if (demo || state?.state !== "on") return null;
+  if (demo || state === null) return null;
+  const on = state.state === "on";
+  const next = !on;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs(SettingsFormSection, { title: "Codex summary size", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs(SettingsFormSection, { title: "Shorter Codex chats", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-3 py-3", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "guard-settings-caption max-w-prose", children: [
-          "Guard set Codex to sum up long sessions once they pass ",
-          size(state),
-          ". That keeps the chat short but can raise your bill, because Codex then reads files again."
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "guard-settings-caption max-w-prose", children: codexLeanCaption(state) }),
+        state.state === "yours" ? null : /* @__PURE__ */ jsxRuntimeExports.jsx(
           ActionButton,
           {
             variant: "outline",
             disabled: disabled || saving,
             onClick: () => {
-              if (gate?.enabled) setProof({ error: null });
-              else void remove();
+              if (gate?.enabled) setProof({ enabled: next, error: null });
+              else void save(next);
             },
-            children: saving ? "Removing…" : "Remove"
+            children: buttonLabel$1(saving, on)
           }
         )
       ] }),
@@ -6155,14 +6168,14 @@ function CodexLeanSessions({ gate, disabled }) {
         open: proof !== null,
         mode: "verify-save",
         gate,
-        title: "Approve removing the Codex summary size",
-        detail: "Guard removes the size it added to your Codex config. A size you set yourself stays.",
-        confirmLabel: "Remove",
+        title: proof?.enabled ? "Approve shorter Codex chats" : "Approve turning off shorter Codex chats",
+        detail: proof?.enabled ? `Guard adds one line to your Codex config that makes Codex sum up a chat once it passes ${CODEX_LEAN_LIMIT.toLocaleString("en-US")} tokens.` : "Guard removes the line it added to your Codex config. A size you set yourself stays.",
+        confirmLabel: proof?.enabled ? "Turn on" : "Turn off",
         error: proof?.error ?? null,
         pending: saving,
         onCancel: () => setProof(null),
         onConfirm: (credentials) => {
-          void remove({ currentPassword: credentials.currentPassword, totpCode: credentials.totpCode });
+          void save(proof?.enabled ?? false, { currentPassword: credentials.currentPassword, totpCode: credentials.totpCode });
         }
       }
     )
