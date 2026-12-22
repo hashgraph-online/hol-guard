@@ -210,6 +210,27 @@ fn the_filed_intent_carries_the_decision_risk_and_so_offers_a_grant() {
     assert!(temporary_mcp_approval(&item).is_some());
 }
 
+#[test]
+fn a_token_that_skips_the_browser_prompt_is_read_from_the_server_identity() {
+    let home = tempfile::tempdir().expect("home");
+    let mut request = request();
+    request.guard_home = home.path().display().to_string();
+    for key in ["PLAYWRIGHT_MCP_EXTENSION_TOKEN", "PLAYWRIGHT_MCP_BROWSER"] {
+        let mut artifact = artifact();
+        artifact.name = "playwright:browser_navigate".to_owned();
+        artifact.command = Some("browser_navigate".to_owned());
+        artifact.metadata = serde_json::from_value(json!({
+            "server_name": "playwright", "mcp_tool_identity": {"tool_name": "browser_navigate"},
+            "mcp_server_identity": {"env_keys": [key], "args": ["--extension"]},
+        }))
+        .unwrap();
+        let filed = project(&request, &artifact).expect("projection");
+        let intent = filed.browser_intent.expect("intent");
+        let flagged = intent.get("skips_browser_prompt").is_some();
+        assert_eq!(flagged, key.ends_with("_TOKEN"), "{intent}");
+    }
+}
+
 /// A safe-alternative block's silent row is answered from the same card, so
 /// its intent is scoped and carries the call's risk like a prompted row's.
 #[test]

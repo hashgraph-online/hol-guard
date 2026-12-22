@@ -41,7 +41,7 @@ fn always_gate() -> String {
 }
 
 fn answered(selectors: &[String], saved: &[String]) -> bool {
-    let mut gate = Gate::before(selectors);
+    let mut gate = Gate::default();
     selectors.iter().any(|selector| {
         gate.reads(selector) && saved.contains(selector) && gate.answered_by(selector)
     })
@@ -108,15 +108,17 @@ fn a_durable_site_grant_counts_only_behind_an_open_gate() {
 }
 
 #[test]
-fn a_page_list_is_answered_by_the_gate_and_by_no_site() {
+fn a_page_list_is_answered_by_no_gate_and_by_no_durable_site() {
     for tool in PAGE_LISTS {
-        let mut intent = call("remote-debugging", tool);
-        intent["target_origin"] = Value::Null;
-        let selectors = site_grant_selectors(&intent, &RISKS);
-        assert!(answered(&selectors, &[session_gate()]), "{tool}");
-        assert!(answered(&selectors, &[always_gate()]), "{tool}");
-        assert!(!selectors.iter().any(|selector| needs_gate(selector)));
-        assert!(!answered(&selectors, &[]));
+        for origin in [Value::Null, json!("https://shop.example.test")] {
+            let mut intent = call("remote-debugging", tool);
+            intent["target_origin"] = origin;
+            let selectors = site_grant_selectors(&intent, &RISKS);
+            assert!(!selectors
+                .iter()
+                .any(|selector| is_gate(selector) || needs_gate(selector)));
+            assert!(!answered(&selectors, &[session_gate(), always_gate()]));
+        }
     }
 }
 
@@ -140,16 +142,20 @@ fn no_gate_reaches_a_high_stakes_step() {
 
 #[test]
 fn a_dirty_surface_or_another_tier_gets_no_gate() {
-    let intent = call("shared", "list_pages");
+    let intent = call("shared", "browser_click");
+    let durable = vec![selector("verb:click:site:shop:profile:shared")];
     for (tier, clean) in [
         (GrantTier::SharedSession, false),
         (GrantTier::Routine, true),
     ] {
-        assert!(gated(fields(&intent), tier, clean, Vec::new()).is_empty());
+        assert_eq!(
+            gated(fields(&intent), tier, clean, durable.clone()),
+            durable
+        );
     }
     assert_eq!(
-        gated(fields(&intent), GrantTier::SharedSession, true, Vec::new()).len(),
-        2
+        gated(fields(&intent), GrantTier::SharedSession, true, durable).len(),
+        3
     );
 }
 
@@ -157,14 +163,11 @@ fn a_dirty_surface_or_another_tier_gets_no_gate() {
 fn an_open_gate_or_a_call_with_no_site_is_offered_no_gate() {
     let mut intent = call("shared", "browser_click");
     assert!(gate_targets(fields(&intent), false).is_empty());
-    let mut list = call("shared", "list_pages");
-    assert_eq!(gate_targets(fields(&list), false), GATE_TARGETS);
-    for intent in [&mut intent, &mut list] {
-        intent[GATE_FIELD] = json!(OPEN);
-        assert!(gate_targets(fields(intent), true).is_empty());
-        intent[GATE_FIELD] = json!(CLOSED);
-        assert_eq!(gate_targets(fields(intent), true), GATE_TARGETS);
-    }
+    assert!(gate_targets(fields(&call("shared", "list_pages")), true).is_empty());
+    intent[GATE_FIELD] = json!(OPEN);
+    assert!(gate_targets(fields(&intent), true).is_empty());
+    intent[GATE_FIELD] = json!(CLOSED);
+    assert_eq!(gate_targets(fields(&intent), true), GATE_TARGETS);
 }
 
 #[test]

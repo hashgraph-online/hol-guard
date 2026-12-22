@@ -9,8 +9,9 @@
 //! | `own-browser-session` | `browser-grant:v2:<driver>:own:session:<ref>` | with the session, or 8 h |
 //! | `own-browser`         | `browser-grant:v2:<driver>:own:always`        | when the user removes it |
 //!
-//! An open gate answers only a call that lists the open pages. Every site still needs its own
-//! grant: `session-site` for this session, or the durable `site-verb`. A durable one names the
+//! An open gate answers no call by itself. A call that lists the open pages shows the addresses
+//! and titles of every site, so neither the gate nor a site grant answers it: it keeps its own
+//! card, with the exact-action Always allow. Every site needs its own grant: `session-site` for this session, or the durable `site-verb`. A durable one names the
 //! profile mode, and it counts in the user's own browser only while the gate is open, so a later
 //! session asks once before it goes back to the listed sites.
 //!
@@ -38,7 +39,7 @@ pub(crate) const OWN_PROFILES: [&str; 2] = ["shared", "remote-debugging"];
 pub(crate) const GATE_FIELD: &str = "own_browser_gate";
 /// The filed fact: the setup carries a token that skips the browser's own permission prompt.
 pub(crate) const SKIPS_PROMPT_FIELD: &str = "skips_browser_prompt";
-const OPEN: &str = "open";
+pub(crate) const OPEN: &str = "open";
 const CLOSED: &str = "closed";
 /// The first-party tools that list the open pages and touch none of them.
 const PAGE_LISTS: [&str; 2] = ["list_pages", "browser_list_pages"];
@@ -82,9 +83,9 @@ fn gate_selectors(intent: &Map<String, Value>) -> Vec<String> {
 }
 
 /// The gate targets a card offers: none outside the user's own browser, once the gate is open, or
-/// for a call the open gate would not help: one that neither lists the pages nor names a site.
+/// for a call the open gate would not help: one that lists the pages or names no site.
 pub(crate) fn gate_targets(intent: &Map<String, Value>, names_site: bool) -> Vec<&'static str> {
-    if gate_open(intent) || !(lists_pages(intent) || names_site) {
+    if gate_open(intent) || lists_pages(intent) || !names_site {
         return Vec::new();
     }
     GATE_TARGETS
@@ -104,8 +105,8 @@ fn lists_pages(intent: &Map<String, Value>) -> bool {
 }
 
 /// `sites`, the site selectors of a filed intent, with the gate that must be open before a
-/// durable one counts. The gate comes first. A call that lists the open pages is answered by the
-/// gate itself, so it keeps no durable site selector. A durable grant saved for a browser of the
+/// durable one counts. The gate comes first. A call that lists the open pages keeps no durable
+/// site selector, and so no gate. A durable grant saved for a browser of the
 /// agent's own never covers a call that carries the shared-profile risk.
 pub(crate) fn gated(
     intent: &Map<String, Value>,
@@ -117,16 +118,14 @@ pub(crate) fn gated(
         return sites;
     }
     sites.retain(|selector| !selector.contains(":profile:") || needs_gate(selector));
-    let lists = lists_pages(intent);
-    if !lists && !sites.iter().any(|selector| needs_gate(selector)) {
+    if lists_pages(intent) {
+        sites.retain(|selector| !needs_gate(selector));
+    }
+    if !sites.iter().any(|selector| needs_gate(selector)) {
         return sites;
     }
     let mut selectors = gate_selectors(intent);
-    selectors.extend(
-        sites
-            .into_iter()
-            .filter(|selector| !lists || !needs_gate(selector)),
-    );
+    selectors.extend(sites);
     selectors
 }
 
@@ -153,21 +152,13 @@ pub(crate) fn gates_first(selectors: &mut [String]) {
     selectors.sort_by_key(|selector| !is_gate(selector));
 }
 
-/// Which saved grants answer a call as its selectors are read in order.
+/// Which saved grants answer a call as its selectors are read in order. It starts closed.
+#[derive(Default)]
 pub(crate) struct Gate {
     open: bool,
-    /// No selector depends on the gate, so the gate itself is what the call needs.
-    answers: bool,
 }
 
 impl Gate {
-    pub(crate) fn before(selectors: &[String]) -> Self {
-        Self {
-            open: false,
-            answers: !selectors.iter().any(|selector| needs_gate(selector)),
-        }
-    }
-
     /// Whether a grant saved under `selector` could change the answer now.
     pub(crate) fn reads(&self, selector: &str) -> bool {
         if is_gate(selector) {
@@ -176,12 +167,12 @@ impl Gate {
         self.open || !needs_gate(selector)
     }
 
-    /// Whether the grant found under `selector` answers the call. A gate that a site grant
-    /// depends on only opens.
+    /// Whether the grant found under `selector` answers the call. A gate only opens: the
+    /// site grant behind it answers.
     pub(crate) fn answered_by(&mut self, selector: &str) -> bool {
         if is_gate(selector) {
             self.open = true;
-            return self.answers;
+            return false;
         }
         true
     }

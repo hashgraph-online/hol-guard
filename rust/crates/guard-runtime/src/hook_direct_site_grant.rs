@@ -221,7 +221,7 @@ pub(super) fn answer(
     // A grant the same agent was given for this site on another route counts too (BPN-T059).
     let elsewhere =
         crate::browser_agent_site_grants::elsewhere(connection, context.harness, &selectors.grant);
-    let mut gate = crate::browser_own_gate::Gate::before(&selectors.grant);
+    let mut gate = crate::browser_own_gate::Gate::default();
     for selector in selectors.grant.iter().chain(&elsewhere) {
         if !gate.reads(selector) {
             continue;

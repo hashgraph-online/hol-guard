@@ -199,7 +199,12 @@ fn shown_line(prompt: &str) -> Option<String> {
     let line = own_text(&prompt[..end])?
         .lines()
         .find(|line| !line.trim().is_empty())?;
-    let line = guard_command::browser_card::display_name(line)?;
+    // A tab is a word boundary the masks need, and the display filter would remove it.
+    let line: String = line
+        .chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .collect();
+    let line = guard_command::browser_card::display_name(&line)?;
     // The named secrets go first: the general masks can take the word before a value and leave it.
     let masked = mask_named_secrets(&line);
     let masked = guard_command::cloud_scrub::redact_sensitive_text(&masked);
@@ -231,12 +236,26 @@ fn own_text(prompt: &str) -> Option<&str> {
 }
 
 /// `line` with what follows a word such as "password" or "code" hidden when it looks like a value:
-/// it holds a digit or a symbol, or the person linked it with "is", a colon or an equals sign.
+/// it holds a digit or a symbol, or the person quoted it or linked it with "is", a colon or an
+/// equals sign. A quoted value is hidden up to its closing quote, or to the end of the line.
 fn mask_named_secrets(line: &str) -> String {
     let mut words: Vec<String> = Vec::new();
     // How many of the next words may still be the secret, and whether one was announced.
     let (mut left, mut linked) = (0, false);
+    // The quote that ends the value being hidden.
+    let mut until: Option<char> = None;
     for word in line.split_whitespace() {
+        if let Some(close) = until {
+            if closes(word, close) {
+                until = None;
+            }
+            continue;
+        }
+        if let Some((name, value)) = assigned_secret(word) {
+            (left, until) = (0, open_quote(value));
+            words.push(format!("{name}{MASK}"));
+            continue;
+        }
         let bare = word.trim_matches(|c: char| !c.is_alphanumeric());
         let lower = bare.to_lowercase();
         if SECRET_WORDS.contains(&lower.as_str()) {
@@ -251,8 +270,8 @@ fn mask_named_secrets(line: &str) -> String {
                 words.push(word.to_owned());
                 continue;
             }
-            if linked || bare.chars().any(|c| !c.is_alphabetic()) {
-                left = 0;
+            if linked || quote_of(word).is_some() || bare.chars().any(|c| !c.is_alphabetic()) {
+                (left, until) = (0, open_quote(word));
                 words.push(MASK.to_owned());
                 continue;
             }
@@ -260,6 +279,46 @@ fn mask_named_secrets(line: &str) -> String {
         words.push(word.to_owned());
     }
     words.join(" ")
+}
+
+/// `word` split after the sign that gives a named secret its value, as in `pin=4821`.
+fn assigned_secret(word: &str) -> Option<(&str, &str)> {
+    word.match_indices([':', '=']).find_map(|(at, sign)| {
+        let (name, value) = (&word[..at], &word[at + sign.len()..]);
+        let last = name
+            .trim_end_matches(|c: char| !c.is_alphanumeric())
+            .rsplit(|c: char| !c.is_alphanumeric())
+            .next()?;
+        let named = SECRET_WORDS.contains(&last.to_lowercase().as_str());
+        (named && value.chars().any(char::is_alphanumeric))
+            .then(|| (&word[..at + sign.len()], value))
+    })
+}
+
+/// The closing quote of a value that starts with a quote.
+fn quote_of(value: &str) -> Option<char> {
+    match value.chars().next()? {
+        '\u{201c}' => Some('\u{201d}'),
+        '\u{2018}' => Some('\u{2019}'),
+        quote @ ('"' | '\'' | '`') => Some(quote),
+        _ => None,
+    }
+}
+
+/// The quote `value` opens and does not close.
+fn open_quote(value: &str) -> Option<char> {
+    let close = quote_of(value)?;
+    let rest = value
+        .char_indices()
+        .nth(1)
+        .map_or("", |(at, _)| &value[at..]);
+    (!closes(rest, close)).then_some(close)
+}
+
+/// Whether `word` ends a quoted value: an apostrophe inside a word, as in "don't", does not.
+fn closes(word: &str, close: char) -> bool {
+    word.rsplit_once(close)
+        .is_some_and(|(_, after)| !after.chars().any(char::is_alphanumeric))
 }
 
 #[cfg(test)]

@@ -465,8 +465,8 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 2 | The driver's code changes under a floating version tag | Gap |  | A1, A2 |
 | 3 | Agent tool not restarted after connect | Code | Rust tests (live process tree) | A4 |
 | 4 | Attach by a debug-port switch | Live | `browser-blocked-debug-port` | C14 |
-| 5 | Attach through the browser's own remote-debugging consent | Code | asks once per browser session; Rust tests | C14 |
-| 6 | Extension bridge to the person's open tabs | Code | asks once per browser session; Rust tests | C14 |
+| 5 | Attach through the browser's own remote-debugging consent | Code | asks once per agent session, at most 8 hours, or once for good; then once per site; Rust tests | C14 |
+| 6 | Extension bridge to the person's open tabs | Code | asks once per agent session, at most 8 hours, or once for good; then once per site; Rust tests | C14 |
 | 7 | Token that skips the browser's own consent prompt | Code | named on the card; Rust tests | C14 |
 | 8 | Repository browser tests run from the shell | Gap | measured: screenshot runs held | A5 |
 | 9 | Headless page dump of a local page | Code | proven quiet in code | A6 |
