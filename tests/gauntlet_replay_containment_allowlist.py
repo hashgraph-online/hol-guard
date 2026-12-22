@@ -441,4 +441,8 @@ CONTAINED_OK_CASES = {
     # project keeps its review, and a contained run cannot reach anything
     # outside the workspace that a member link might point to.
     "neg-archive-packed-on-macos-every-member",
+    # Inline node code that builds a function from text, behind a line count.
+    # Guard cannot read what it runs, so it must never be a plain host run. A
+    # contained run has no network and reaches nothing outside the workspace.
+    "neg-node-constructor-after-a-count",
 }

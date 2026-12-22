@@ -178,6 +178,10 @@ fn drive(
 }
 
 #[cfg(test)]
+#[path = "daemon_edge_workspace_preparation_lock_tests.rs"]
+mod lock_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;

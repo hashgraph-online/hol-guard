@@ -20,11 +20,7 @@ export function readCodexLean(signal?: AbortSignal): Promise<CodexLeanState> {
   return callCodexConfig(PATH, "codex_lean_unavailable", parsed, { method: "GET" }, signal);
 }
 
-/** The size Guard's long chats were run at. `hol-guard context lean on --limit` can set another one. */
-export const CODEX_LEAN_LIMIT = 60_000;
-
-/** Set the tested summary size, or remove the one Guard wrote. A size the user set stays either way. */
-export function setCodexLean(enabled: boolean, proof?: ContextProof, signal?: AbortSignal): Promise<CodexLeanState> {
-  return callCodexConfig(PATH, "codex_lean_unavailable", parsed,
-    codexConfigChange(enabled ? { enabled, limit: CODEX_LEAN_LIMIT } : { enabled }, proof), signal);
+/** Remove the summary size Guard wrote to the Codex config. A size the user set stays. */
+export function removeCodexLean(proof?: ContextProof, signal?: AbortSignal): Promise<CodexLeanState> {
+  return callCodexConfig(PATH, "codex_lean_unavailable", parsed, codexConfigChange({ enabled: false }, proof), signal);
 }
