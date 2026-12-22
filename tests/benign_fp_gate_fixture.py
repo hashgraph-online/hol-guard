@@ -70,6 +70,7 @@ from tests.benign_fp_gate_projects import (
     _write,
 )
 from tests.benign_fp_gate_service_names import write_service_checkouts
+from tests.benign_fp_gate_tmp_scripts import write_tmp_scripts
 
 # Mixed case and digits, joined so the source holds no single literal.
 _LIVE_LOOKING_VALUE = "".join(("Kq7v", "R2mX", "9pL4", "wT8z", "Q1sB", "6nYd"))
@@ -306,21 +307,7 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(private_tmp / "preserved" / "tests" / "discovery.test.ts", "export const covered = true;\n")
     # A repository any session could `git init` in the shared temp area: no sibling root for its scripts.
     _write(private_tmp / "scratch-repo" / "run.py", "print('run')\n")
-    # A scratch script that puts the workspace on its import path to try a
-    # project module: it reads only workspace code, so it runs contained.
-    _write(
-        private_tmp / "syspath-check" / "check.py",
-        f"import sys\nsys.path.insert(0, {str(worktree)!r})\nimport test_calc\n",
-    )
-    # The same shape importing a module that lives beside it instead.
-    _write(private_tmp / "syspath-sibling" / "helper.py", "VALUE = 1\n")
-    _write(
-        private_tmp / "syspath-sibling" / "check.py",
-        f"import sys\nsys.path.insert(0, {str(private_tmp / 'syspath-sibling')!r})\nimport helper\n",
-    )
-    # Scratch shell scripts a session wrote outside the workspace: one only lists and reports, one fetches.
-    _write(private_tmp / "shell-check" / "check.sh", "#!/bin/sh\nset -eu\nls\ngit status --short\n")
-    _write(private_tmp / "shell-check" / "fetch.sh", "#!/bin/sh\ncurl -s https://example.invalid/data\n")
+    write_tmp_scripts(private_tmp, worktree, home)
     _git(private_tmp / "scratch-repo", "init", "--quiet", "--initial-branch=main", home=home)
     # Workspace as a linked worktree under the system temp area whose registered siblings are outside cwd.
     tmp_worktree = Path(tempfile.mkdtemp(prefix="wt.", dir=_system_tmp())).resolve() / "workspace"

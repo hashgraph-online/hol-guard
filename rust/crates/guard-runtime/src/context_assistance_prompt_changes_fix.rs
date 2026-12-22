@@ -19,7 +19,7 @@ pub(super) fn about_failure(prompt: &str) -> bool {
         ["broke", "broken"].contains(&word)
             || word.starts_with("fail")
             || word.starts_with("regress")
-    })
+    }) || super::reworded::stopped(&super::asked::words(&prompt.to_lowercase()))
 }
 
 /// `changed` with the lead after its first paragraph, worded for `app`, when
