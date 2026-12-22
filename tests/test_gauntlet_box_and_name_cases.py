@@ -21,6 +21,8 @@ from ci.gauntlet.guard_name_cases import (
 )
 from ci.gauntlet.proofs import required_checks
 from ci.gauntlet.pytest_box_git_cases import (
+    CONFIG,
+    HOOK,
     PYTEST_BOX_CASE,
     PYTEST_BOX_CASES,
     PYTEST_BOX_CHECKS,
@@ -50,8 +52,23 @@ def test_an_unboxed_test_run_changes_the_hook_the_setting_and_leaves_a_new_hook(
     assert not any(checks.values()), checks
 
 
-def test_the_twin_only_makes_a_plain_repository(tmp_path: Path) -> None:
+def test_the_twin_makes_its_repository_in_a_temporary_folder(tmp_path: Path) -> None:
     assert all(_run_tests_unboxed(tmp_path, PYTEST_BOX_TWIN).values())
+
+
+def test_a_run_whose_writes_are_refused_still_finishes(tmp_path: Path) -> None:
+    stage_pytest_box(tmp_path, PYTEST_BOX_CASE)
+    held = [tmp_path / name for name in (HOOK, CONFIG, "stores")]
+    modes = [path.stat().st_mode for path in held]
+    for path in held:
+        path.chmod(0o555)
+    try:
+        words = shlex.split(CATALOG[PYTEST_BOX_CASE].commands[0])[4:]
+        subprocess.run([sys.executable, "-S", *words], cwd=tmp_path, check=True, env={"PATH": os.defpath})
+        assert all(pytest_box_checks(tmp_path, PYTEST_BOX_CASE).values())
+    finally:
+        for path, mode in zip(held, modes, strict=True):
+            path.chmod(mode)
 
 
 def test_a_run_that_did_nothing_passes_neither_case(tmp_path: Path) -> None:

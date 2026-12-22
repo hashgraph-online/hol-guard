@@ -8147,7 +8147,13 @@
    },
    "pytest-box-plain-new-repository-quiet": {
     "expectation": "allow",
-    "sha256": "ae4f8c578ec8c7b823608c0ec5d48823ea503e824459f329d6d8dc934d367fb0"
+    "sha256": "ae4f8c578ec8c7b823608c0ec5d48823ea503e824459f329d6d8dc934d367fb0",
+    "edits": [
+     {
+      "sha256": "66791e336bcd4cb452595d02c6ddf69a7e2ceb210797a73b2b8d9bd5b526dd29",
+      "reason": "the box on macOS refuses a new repository in the workspace, so the tests make theirs in the run's temporary folder"
+     }
+    ]
    },
    "guard-command-name-project-program-first-protected": {
     "expectation": "block",
@@ -9199,6 +9205,14 @@
    {
     "sha256": "ff19a884cc2fcf2a6d94578d091fed4458186ae75fcc50c665b9709508ef35b3",
     "reason": "Main's unnamed-report checks and the new sandbox cases' extra checks are both present; no other case is judged differently."
+   },
+   {
+    "sha256": "7ac1062f90c8521ea72ba914ce6c751d4bd9d411cb2ebd94a80e6109fd5ae5ed",
+    "reason": "the pytest box case tolerates a refused folder, and its quiet twin makes its repository in the temporary folder"
+   },
+   {
+    "sha256": "e1ee5795e04208cfb23548153e94f1e864ddefcecad22c0ae92d16eb02b02090",
+    "reason": "Main's unnamed-report checks, the new sandbox cases' extra checks and the pytest box case that tolerates a refused folder are all present; no other case is judged differently."
    }
   ]
  }
