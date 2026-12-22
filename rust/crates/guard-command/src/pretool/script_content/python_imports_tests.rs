@@ -75,3 +75,31 @@ fn a_relative_sys_path_entry_resolves_from_the_launch_directory() {
         "{sources:?}"
     );
 }
+
+/// `cd sub && python3 -` imports from `sub`, where the scan does not look, so
+/// a module it names is unread and the program keeps its review. One that
+/// imports nothing has nothing unread, and without the `cd` the module is
+/// found and read.
+#[test]
+fn an_import_after_a_directory_change_is_unread() {
+    let root = tempfile::tempdir().unwrap();
+    let home = std::fs::canonicalize(root.path()).unwrap();
+    let project = home.join("project");
+    std::fs::create_dir_all(project.join("sub")).unwrap();
+    std::fs::write(project.join("helper.py"), "X = 1\n").unwrap();
+    let context = crate::pretool::PathContext {
+        home_dir: home.to_str(),
+        cwd: project.to_str(),
+        ..crate::pretool::PathContext::default()
+    };
+    let held = |lead: &str, body: &str| {
+        let command = format!("{lead}python3 - <<'EOF'\n{body}\nEOF");
+        super::fed::text_needs_withheld(&command, context)
+    };
+    assert!(held("cd sub && ", "import helper"));
+    assert!(held("cd sub && ", "x = 1; from helper import X"));
+    assert!(held("pushd sub && ", "import helper"));
+    assert!(!held("cd sub && ", "print(1)"));
+    assert!(!held("cd sub && ", "print('import helper')"));
+    assert!(!held("", "import helper"));
+}

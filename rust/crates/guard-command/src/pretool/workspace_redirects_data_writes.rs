@@ -17,9 +17,31 @@
 //! write. What follows the writes has to be admitted as it would be without
 //! them. The program could write the same file itself, and the whole command
 //! still runs in the workspace sandbox.
+//!
+//! An import is not the only way to run a file: a source loader, `runpy`, a
+//! pickle or a second interpreter takes any name, and the text just written
+//! was never read as code. A command that names one of those after the writes
+//! keeps its review.
 
 use crate::pretool::script_content::linked_modules::DATA;
+use regex::Regex;
 use std::path::Path;
+use std::sync::LazyLock;
+
+/// What runs a file as code whatever its extension, or starts a program that
+/// could.
+static RUNS_A_FILE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"\b(?:importlib|runpy|imp|pkgutil|zipimport|run_path|run_module|\w*Loader",
+        r"|load_module|exec_module|load_source|source_to_code|spec_from_file_location",
+        r"|__loader__|__spec__|sys\s*\.\s*modules|runsource|runcode|InteractiveConsole",
+        r"|c?[Pp]ickle|\w*[Uu]npickler|marshal|shelve|dill|cloudpickle|joblib",
+        r"|\w*subprocess\w*|multiprocessing|pty|\w*[Pp]open\w*)\b",
+        r"|\b(?:system|startfile|\w*spawn\w*|exec(?:l|le|lp|lpe|v|ve|vp|vpe|file)?)\s*\(",
+        r"|\bfrom\s+(?:os|posix)\s+import\b",
+    ))
+    .unwrap()
+});
 
 /// What `projected` runs after its leading `cat` heredocs, each with an
 /// optional `mkdir -p`. `None` without one. The projection has lost the
@@ -33,7 +55,8 @@ pub(super) fn after_projected(projected: &str) -> Option<&str> {
 }
 
 /// The raw and projected text after the leading data writes of `command`, when
-/// every write [`after_projected`] skips is one, seen from `root`.
+/// every write [`after_projected`] skips is one, seen from `root`, and nothing
+/// after them names a way to run a file as code.
 pub(super) fn after<'a>(
     command: &'a str,
     projected: &'a str,
@@ -54,7 +77,7 @@ pub(super) fn after<'a>(
         raw = rest;
         shown = projected_write.strip_prefix("cat\n")?;
     }
-    Some((raw, shown))
+    (!RUNS_A_FILE.is_match(raw)).then_some((raw, shown))
 }
 
 /// `text` without a leading `mkdir -p DIR &&`, and that directory.

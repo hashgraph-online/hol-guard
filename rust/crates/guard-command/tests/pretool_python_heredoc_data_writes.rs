@@ -76,6 +76,8 @@ fn a_check_after_any_other_write_keeps_its_review() {
         // A data write does not admit what the program would not earn alone.
         "cat > notes/a.md <<'EOF'\nhi\nEOF\npython3 - <<'PY'\nimport pkg.remote\nPY".to_string(),
         "cat > notes/a.txt <<'EOF'\nprint(1)\nEOF\npython3 - <<'PY'\nimport pkg\nexec(open('notes/a.txt').read())\nPY".to_string(),
+        // Nor a loader that runs the written file under any extension.
+        "cat > notes/a.json <<'EOF'\nprint(1)\nEOF\npython3 - <<'PY'\nfrom importlib.machinery import SourceFileLoader\nSourceFileLoader('a', 'notes/a.json').load_module()\nPY".to_string(),
         // Nor what follows the program.
         format!("cat > notes/a.md <<'EOF'\nhi\nEOF\n{CHECK}\ngit config core.pager ./run"),
         format!("cat > notes/a.md <<'EOF'\nhi\nEOF\n{CHECK}\ncat notes/a.md > pkg/__init__.py"),

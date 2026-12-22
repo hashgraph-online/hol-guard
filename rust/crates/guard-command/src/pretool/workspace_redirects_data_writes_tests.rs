@@ -93,3 +93,40 @@ fn a_linked_target_is_not_skipped() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// A loader, a pickle or a second interpreter runs the written text as code
+/// under any extension.
+#[test]
+fn a_program_that_can_run_a_file_is_not_reached() {
+    let root = workspace("loaders");
+    let after_write = |body: &str| {
+        let program = format!("python3 - <<'PY'\n{body}\nPY");
+        let command = format!("cat > a.json <<'EOF'\n{{}}\nEOF\n{program}");
+        after(&command, "cat\npython3 -", &root).is_some()
+    };
+    for body in [
+        "from importlib.machinery import SourceFileLoader\nSourceFileLoader('a', 'a.json').load_module()",
+        "import importlib.util as u\nu.spec_from_file_location('a', 'a.json')",
+        "import runpy\nrunpy.run_path('a.json')",
+        "import imp\nimp.load_source('a', 'a.json')",
+        "__loader__.load_module('a')",
+        "import pickle\npickle.load(open('a.json', 'rb'))",
+        "import subprocess, sys\nsubprocess.run([sys.executable, 'a.json'])",
+        "import os\nos.system('python3 a.json')",
+        "import os\nos.execv('/usr/bin/python3', ['python3', 'a.json'])",
+        "import os\nos.posix_spawn('/usr/bin/python3', ['python3', 'a.json'], {})",
+        "from os import execvp as run\nrun('python3', ['python3', 'a.json'])",
+        "import asyncio\nasyncio.create_subprocess_exec('python3', 'a.json')",
+    ] {
+        assert!(!after_write(body), "{body}");
+    }
+    for body in [
+        "import json\nprint(json.load(open('a.json')))",
+        "import os, re\nprint(re.findall('import', open('a.json').read()), os.getcwd())",
+        "from pathlib import Path\nassert 'the loader system' in Path('a.json').read_text()",
+        "import sqlite3\nsqlite3.connect(':memory:').execute('select 1')",
+    ] {
+        assert!(after_write(body), "{body}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
