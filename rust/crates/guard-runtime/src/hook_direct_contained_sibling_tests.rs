@@ -161,7 +161,7 @@ fn no_admitted_form_reaches_a_launcher_that_refuses_it() {
         format!("cd {scratch} && python3 s.py"),
         format!("cd {scratch} && bash s.sh | head -5"),
         format!("ls {scratch}; cd {scratch}"),
-        "cdk deploy".to_owned(),
+        "cdb-summary ../shared/report".to_owned(),
         "grep -C 3 needle notes".to_owned(),
     ] {
         assert!(reaches_native(&command), "{command}");

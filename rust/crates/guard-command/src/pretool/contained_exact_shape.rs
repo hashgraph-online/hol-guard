@@ -29,26 +29,50 @@ pub(crate) fn exact_shape(text: &str, workspace: &Path) -> Option<Shape> {
     reading_shape(text, workspace, 0)
 }
 
-/// Whether the sandbox can launch the issued `text` only as contained entry
-/// does: whole, from the workspace, with no shape of its own. A launcher that
-/// prepares without contained entry refuses such a call, so it must go to one
-/// that reads the gate. False for text a launcher peels, projects or splits
-/// first, since the part it prepares may have a shape of its own.
+/// Whether the sandbox can launch `text` only as contained entry does: the
+/// part a launcher would prepare has no shape of its own. Guard's own sink
+/// prepares without contained entry, so it refuses such a call.
+///
+/// It follows what that sink does first: a projected call and a core peeled
+/// at the workspace or a sibling root are asked about again, a call with Git
+/// steps after it is split, and any other wrapper is prepared whole.
 pub fn runs_only_with_contained_entry(text: &str, workspace: &Path, home: &str) -> bool {
     let Some(root) = workspace.to_str() else {
         return false;
     };
-    let plan = super::contained_wrapper_plan(text, root, None, Some(home), None);
     let context = super::PathContext {
         home_dir: Some(home),
         cwd: Some(root),
         ..Default::default()
     };
-    plan.worktree_add.is_none()
-        && (plan.refusal.is_some() || plan.plan.is_none())
-        && super::generic::contained_publish::split(text).is_none()
-        && super::generic::contained_target(text, context).is_none()
-        && exact_shape(text, workspace).is_none()
+    if let Some(projected) = super::generic::contained_target(text, context) {
+        return projected != text && runs_only_with_contained_entry(&projected, workspace, home);
+    }
+    if super::generic::contained_publish::split(text).is_some()
+        || exact_shape(text, workspace).is_some()
+    {
+        return false;
+    }
+    let plan = super::contained_wrapper_plan(text, root, None, Some(home), None);
+    if plan.worktree_add.is_some() {
+        return false;
+    }
+    let peeled = match plan.plan {
+        Some(peeled) if plan.refusal.is_none() => peeled,
+        _ => return true,
+    };
+    let Ok(directory) = std::fs::canonicalize(&peeled.directory) else {
+        return true;
+    };
+    let at_root = std::fs::canonicalize(workspace).is_ok_and(|workspace| workspace == directory)
+        || directory.to_str().is_some_and(|query| {
+            super::contained_wrapper_plan("", root, None, Some(home), Some(query))
+                .project_root
+                .and_then(|sibling| std::fs::canonicalize(sibling).ok())
+                .is_some_and(|sibling| sibling == directory)
+        });
+    !at_root
+        || (peeled.core != text && runs_only_with_contained_entry(&peeled.core, &directory, home))
 }
 
 fn reading_shape(text: &str, workspace: &Path, round: usize) -> Option<Shape> {

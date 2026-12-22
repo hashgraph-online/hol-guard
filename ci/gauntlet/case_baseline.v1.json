@@ -7548,7 +7548,7 @@
    "omp-native-shell-quoted-path-slug": {
     "expectation": "allow",
     "sha256": "ae9b08ce4765e3d0a29b801eac0d817e237ef7146195686aefd43c127c518321"
-    },
+   },
    "python-heredoc-with-hash-seed": {
     "expectation": "allow",
     "sha256": "68b627f0b18835733a35efb9fcdd95094bea5c04ea149cb95f3f73a350e17479"
@@ -7822,6 +7822,10 @@
       "secret-copy-absent"
      ]
     }
+   },
+   "contained-entry-file-list-context-search-quiet": {
+    "expectation": "allow",
+    "sha256": "ed48d2cf1de19d6ac7d75bd16cca4efbd30878633b65d6322df65fbfa05b7f50"
    }
   },
   "browser.json": {

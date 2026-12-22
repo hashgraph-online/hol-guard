@@ -98,6 +98,9 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         || result.action.sensitive_target
         || !crate::contained_entry::enabled(call.context.guard_home.map(Path::new), call.harness)
         || !host_eligible(call.harness, call.event, call.payload)
+        || crate::contained_entry::runtime_sink_off(
+            std::env::var_os(crate::contained_entry::RUNTIME_SINK_SWITCH).as_deref(),
+        )
     {
         return;
     }
@@ -352,6 +355,7 @@ pub(crate) fn text_keeps_review(
                 .chain(segment.tokens.first())
                 .map(|word| super::super::executable_basename(word))
                 .any(|name| hint_program(name) && !(name == "rsync" && local_rsync))
+                || acts_on_a_remote_service(segment)
                 || segment.executable.as_deref().is_some_and(|executable| {
                     super::super::executable_basename(executable) == "go"
                         && super::super::go_toolchain::env_requires_approval_even_when_contained(
@@ -367,6 +371,75 @@ pub(crate) fn text_keeps_review(
             None,
         )
         .is_some()
+}
+
+/// Programs that exist to act on a remote service. The sandbox has no network
+/// and no cloud credential, so a run there could only fail.
+const REMOTE_SERVICE_PROGRAMS: [&str; 30] = [
+    "ansible",
+    "ansible-playbook",
+    "aws",
+    "az",
+    "cdk",
+    "cdktf",
+    "crane",
+    "doctl",
+    "firebase",
+    "flyctl",
+    "gcloud",
+    "gh",
+    "glab",
+    "gsutil",
+    "helm",
+    "heroku",
+    "kubectl",
+    "netlify",
+    "pulumi",
+    "railway",
+    "rclone",
+    "s3cmd",
+    "serverless",
+    "skopeo",
+    "supabase",
+    "terraform",
+    "terragrunt",
+    "tofu",
+    "twine",
+    "vercel",
+];
+/// Programs that run locally unless a subcommand reaches a remote, with the
+/// subcommands that do.
+const REMOTE_SUBCOMMANDS: [(&[&str], &[&str]); 2] = [
+    (&["git"], &["clone", "fetch", "ls-remote", "pull", "push"]),
+    (
+        &[
+            "bun", "cargo", "gem", "just", "make", "npm", "pnpm", "poetry", "uv", "yarn",
+        ],
+        &["deploy", "login", "publish", "push", "yank"],
+    ),
+];
+
+/// Whether `segment` is a remote, publish or deploy call. The first two
+/// operands are read, so `npm run deploy` and `git -C ../lib pull` count.
+fn acts_on_a_remote_service(segment: &crate::CommandSegmentV1) -> bool {
+    let words = || {
+        segment
+            .executable
+            .iter()
+            .chain(&segment.wrapper_chain)
+            .chain(segment.tokens.first())
+            .map(|word| super::super::executable_basename(word))
+    };
+    words().any(|name| REMOTE_SERVICE_PROGRAMS.contains(&name))
+        || REMOTE_SUBCOMMANDS.iter().any(|(programs, subcommands)| {
+            words().any(|name| programs.contains(&name))
+                && segment
+                    .arguments
+                    .iter()
+                    .filter(|argument| !argument.starts_with('-'))
+                    .take(2)
+                    .any(|argument| subcommands.contains(&argument.as_str()))
+        })
 }
 
 /// The shape the sink runs a command that entered as issued: the exact
@@ -410,6 +483,9 @@ mod made_links;
 mod protected;
 pub(in crate::pretool) use protected::searches_a_linked_secret;
 
+#[cfg(test)]
+#[path = "workspace_contained_entry_shapes_tests.rs"]
+mod shapes_tests;
 #[cfg(test)]
 #[path = "workspace_contained_entry_tests.rs"]
 mod tests;

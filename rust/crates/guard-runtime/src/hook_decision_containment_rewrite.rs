@@ -132,10 +132,13 @@ fn rewrite(inputs: &ContainmentRewriteInputsV1, native: Option<NativeSink>) -> O
     let native = native.and_then(|native| {
         unprojected_sink_command(&answer, original, &workspace, &inputs.home, native)
     });
-    // Guard's own sink would end this call instead of running it, so the
-    // receipt stands and the command is neither run nor rewritten.
+    // Cursor's probe can lack the runtime's sink, and Guard's own sink would
+    // end this call instead of running it. An unrewritten probe answers
+    // Cursor with a plain allow, so its shell check, which contained entry
+    // never touches, decides the command as it does with entry off.
     #[cfg(unix)]
     if native.is_none()
+        && inputs.harness == CURSOR
         && only_the_runtime_sink_launches(&answer, original, &workspace, &inputs.home)
     {
         discard(&request);

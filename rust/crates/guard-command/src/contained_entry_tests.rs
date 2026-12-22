@@ -223,3 +223,10 @@ fn no_harness_is_on_by_default_while_no_pair_has_qualified() {
         assert!(!on_by_default(harness), "{harness}");
     }
 }
+
+#[test]
+fn only_a_zero_switches_the_runtime_sink_off() {
+    let off = |value: &str| runtime_sink_off(Some(std::ffi::OsStr::new(value)));
+    assert!(off("0"));
+    assert!(!off("1") && !off("") && !runtime_sink_off(None));
+}
