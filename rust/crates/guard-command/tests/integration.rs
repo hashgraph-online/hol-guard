@@ -204,6 +204,8 @@ pub mod pretool_git_history_reads;
 pub mod pretool_git_init_chain;
 pub mod pretool_git_inline_config_reads;
 pub mod pretool_git_large_listing;
+#[cfg(unix)]
+pub mod pretool_git_library_path_session;
 pub mod pretool_git_listing_reads;
 pub mod pretool_git_merge_file_reads;
 pub mod pretool_git_merge_integration;

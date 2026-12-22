@@ -1,5 +1,6 @@
 //! Materialize a daemon hook request into the resident's admitted edge envelope.
 
+use guard_command::pretool::git_session_directory::COMMAND_DIRECTORY_FIELD;
 use guard_contracts::{GUARD_HOOK_ENVELOPE_V2_SCHEMA, MAX_NATIVE_REQUEST_BYTES};
 use serde_json::{json, Value};
 
@@ -46,9 +47,13 @@ pub(crate) fn bash_envelope(input: &[u8]) -> Result<Value, String> {
     {
         return Err(invalid());
     }
-    tool.remove("cwd");
+    let moved = tool.remove("cwd").is_some_and(|folder| !folder.is_null());
     payload.remove("guard_execution_environment");
     payload.insert("cwd".into(), json!(request.cwd));
+    if moved {
+        // The folder below is the tool's, so the session's own is unknown.
+        payload.insert(COMMAND_DIRECTORY_FIELD.into(), json!(true));
+    }
     let mut wire = json!({
         "schema": CLIENT_SCHEMA,
         "request_id": request.request_id,
