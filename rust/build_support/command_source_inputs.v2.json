@@ -139,8 +139,6 @@
       "src/contained_package_test.rs",
       "src/contained_path_classes.rs",
       "src/contained_prompt_reads.rs",
-      "src/contained_cache_spare.rs",
-      "src/contained_cache_spare_tests.rs",
       "src/contained_session_tmp.rs",
       "src/contained_prefix.rs",
       "src/contained_run_prefix.rs",

@@ -141,7 +141,13 @@ impl Launch<'_> {
         if !super::plan_check::reads_unchanged(&self.plan.pinned_reads) {
             return Err(Failure::invalid(READS_CHANGED));
         }
-        self.sandboxed(argv, &environment, exec_roots, journal)
+        self.sandboxed(
+            argv,
+            &environment,
+            exec_roots,
+            user_site.as_deref(),
+            journal,
+        )
     }
 
     /// Run the command under this host's sandbox: a Seatbelt profile.
@@ -151,6 +157,7 @@ impl Launch<'_> {
         argv: &[String],
         environment: &BTreeMap<String, String>,
         exec_roots: &[String],
+        user_site: Option<&str>,
         journal: Option<&super::journal::Keeper>,
     ) -> Outcome<i32> {
         // Every process the box holds ends with the run (GSB-T051).
@@ -230,6 +237,7 @@ impl Launch<'_> {
         argv: &[String],
         environment: &BTreeMap<String, String>,
         exec_roots: &[String],
+        _user_site: Option<&str>,
         journal: Option<&super::journal::Keeper>,
     ) -> Outcome<i32> {
         let preparing = clock::start(Stage::Profile);
