@@ -224,7 +224,7 @@ fn parts_of(text: &str) -> Option<CanonicalCommandV1> {
     if reading.keeps.is_some() || !reading.fed.is_empty() {
         return None;
     }
-    parsed(reading.parts.as_deref()?).filter(read_in_full)
+    super::reach_screens::parts_in_full(reading.parts.as_deref()?).map(|(_, read)| read)
 }
 
 /// Whether a lone `&` leaves a part of the command running after it. With

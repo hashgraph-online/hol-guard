@@ -149,6 +149,8 @@ fn work_set_aside_runs_and_work_thrown_away_does_not() {
             r##"rg --no-ignore kept; git stash pop"##,
             r##"rg --no-ignore kept; git stash branch topic"##,
             r##"rg --no-ignore kept; git stash store abc"##,
+            r##"rg --no-ignore kept; git stash save later"##,
+            r##"rg --no-ignore kept; git stash apply"##,
             r##"mv notes.txt out/kept.txt"##,
             r##"mv src ${PARENT}/x"##,
             r##"mv src ../x"##,

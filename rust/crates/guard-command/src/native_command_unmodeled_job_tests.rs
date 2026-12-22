@@ -114,15 +114,17 @@ fn a_comment_or_a_heredoc_does_not_make_a_job() {
     for form in [
         format!("{refused} & # note"),
         format!("{refused} & # note\nwait"),
-        format!("cat <<'EOF' &\ntext\nEOF\n{refused}"),
     ] {
         assert_eq!(answer(&form), plain, "{form}");
     }
-    // Text after the heredoc mark leaves the line unread, with or without `&`.
-    assert_eq!(
-        answer(&format!("cat <<'EOF' & {refused}\ntext\nEOF")),
-        answer(&format!("cat <<'EOF'; {refused}\ntext\nEOF")),
-    );
+    // A heredoc ahead of the refused part gives the answer it gives without `&`.
+    for (job, foreground) in [
+        ("cat <<'EOF' & {}\ntext\nEOF", "cat <<'EOF'; {}\ntext\nEOF"),
+        ("cat <<'EOF' &\ntext\nEOF\n{}", "cat <<'EOF'\ntext\nEOF\n{}"),
+    ] {
+        let judged = |form: &str| answer(&form.replace("{}", refused));
+        assert_eq!(judged(job), judged(foreground), "{job}");
+    }
     for command in [
         "npm run dev & # note",
         "npm run dev & # note\nwait",

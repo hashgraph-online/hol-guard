@@ -239,6 +239,10 @@ fn a_literal_part_of_an_unread_command_gets_the_answer_it_gets_alone() {
             "cat ${X}/.aws/credentials",
             "F=~/.ssh/id_ed25519; cat ${F}",
             "python3 -c 'import urllib.request' ${X}",
+            // These are not boxed with the setting off either.
+            "echo ${X}; sh -c 'ls'",
+            "echo $(rm -f absent.txt)",
+            "gh pr view 1 ${X}",
         ],
     );
 }

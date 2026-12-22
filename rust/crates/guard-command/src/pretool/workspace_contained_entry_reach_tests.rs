@@ -231,10 +231,21 @@ fn work_that_stays_in_the_workspace_still_runs_in_the_box() {
         "xargs wc -l < notes/sources.txt",
         "python3 - <<'EOF'\nprint(\"it's\")\nEOF",
         "cat > notes/how.md <<'EOF'\nRun `cd /opt/app` first, it's needed.\nEOF",
-        "cd sub && python3 - <<'EOF' > ../out.txt\nimport os\nprint(os.getcwd(), '(')\nEOF",
-        "cd sub && xargs grep -c needle < ../notes/sources.txt > count 2>&1",
     ] {
         let after = decide("omp", command, &ws, &on);
         assert_eq!(after.reason_code, CONTAINED, "{command}");
     }
+}
+
+/// No folder can be granted to a move in a command the parser does not read in
+/// full. These are reviewed with the setting off too.
+#[test]
+fn a_move_in_a_command_not_read_in_full_keeps_the_decision() {
+    assert_kept(
+        "reach-unread-move",
+        &[
+            "cd sub && python3 - <<'EOF' > ../out.txt\nimport os\nprint(os.getcwd(), '(')\nEOF",
+            "cd sub && xargs grep -c needle < ../notes/sources.txt > count 2>&1",
+        ],
+    );
 }
