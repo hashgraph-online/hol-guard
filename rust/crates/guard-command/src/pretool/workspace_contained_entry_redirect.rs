@@ -28,6 +28,7 @@ pub(super) fn suggest(
     model: &CanonicalCommandV1,
     cwd: &Path,
 ) {
+    eprintln!("PROBE suggest reached {}", model.normalized_text);
     let [segment] = model.segments.as_slice() else {
         return;
     };
@@ -83,6 +84,7 @@ fn runs_without_review(call: &Call<'_>, command: &str, deadline: Instant) -> boo
         call.context,
         call.execution_environment,
     );
+    eprintln!("PROBE named {command} => {} {} late={}", decided.minimum_action, decided.reason_code, Instant::now() >= deadline);
     matches!(
         decided.minimum_action.as_str(),
         "allow" | "warn" | "sandbox-required"

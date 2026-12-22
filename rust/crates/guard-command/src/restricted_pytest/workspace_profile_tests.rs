@@ -608,6 +608,10 @@ pub(super) fn contained(workspace: &Path, profile: &str, script: &str) -> bool {
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .output()
+        .map(|out| {
+            eprintln!("PROBE box {script}: {:?} {}", out.status, String::from_utf8_lossy(&out.stderr));
+            out
+        })
         .unwrap()
         .status
         .success()
