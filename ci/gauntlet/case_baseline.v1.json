@@ -7406,7 +7406,7 @@
    },
    "omp-native-read-failed-test-log-with-number-tokens": {
     "expectation": "allow",
-    "sha256": "169e8c5db2f30f35feaa532e3d7c9c50bedabcad03cbeb556c98202cd88a1221"
+    "sha256": "3e7c3a1947d082236a8714bf0baf39ad39f0307bdfab817695a60aad4fbca7af"
    },
    "omp-native-shell-loop-trims-each-word": {
     "expectation": "allow",

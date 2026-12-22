@@ -1,24 +1,37 @@
-//! A parser's `token` that spells a number, not a credential.
+//! A failing test's `token` that spells a number, not a credential.
 //!
 //! Number parsers call the text they read a token, and test runners print the
-//! parameters of a failing case: `(value=[], token='inf')` or
-//! `test_float[token="1.5"]`. The assignment rule reads any quoted value after
-//! `token` as a credential, so an agent could not read the failure it was
-//! asked to fix.
+//! parameters of a failing case, so the line that names the failure can hold a
+//! quoted `token` of `inf` or `1.5`. The assignment rule reads any quoted value
+//! after `token` as a credential, so an agent could not read the failure it
+//! was asked to fix.
 //!
-//! Only a quoted value that is a whole float counts: `inf`, `infinity` or
-//! `nan`, or at most [`MAX_DIGITS`] digits around one decimal point, either
-//! with a sign. The name must be `token` alone, and a closing bracket or a
-//! comma must follow. A bare digit run may be a one-time code and stays
-//! flagged, as does every other name, such as `password` or `api_token`.
+//! All of these must hold:
+//!
+//! - the line is a test runner's report of a failing test: `ERROR:`, `FAIL:`
+//!   or `FAILED`, then the test's name, behind nothing but a search hit's
+//!   prefix. The same text in a script, a setting or a call stays flagged;
+//! - the name is `token` alone. `password` and `api_token` stay flagged;
+//! - the quoted value is a whole float: `inf`, `infinity` or `nan`, or at most
+//!   [`MAX_DIGITS`] digits around one decimal point, either with a sign. A
+//!   bare digit run may be a one-time code and stays flagged;
+//! - a closing bracket ends the word there, or a comma and a space follow, so
+//!   text joined to the value stays flagged.
 
 /// Most digits a float may have. Fewer than a six-digit one-time code, so
 /// one split by a point is not read as a number.
 const MAX_DIGITS: usize = 5;
 
+/// How a test runner starts the line that names a failing test.
+const REPORTS: [&str; 3] = ["ERROR:", "FAIL:", "FAILED"];
+
+/// How a test runner starts the line that names a failing test.
+const REPORTS: [&str; 3] = ["ERROR:", "FAIL:", "FAILED"];
+
 /// Whether the match assigns a quoted float to a name that is only `token`,
-/// inside a call or parameter list. `rest` is the line after the match.
-pub(crate) fn is_number_token(matched: &str, rest: &str) -> bool {
+/// among the parameters of a failing test. `preceding` is the line before the
+/// match and `rest` the line after it.
+pub(crate) fn is_number_token(matched: &str, preceding: &str, rest: &str) -> bool {
     let Some((name, value)) = matched.split_once('=') else {
         return false;
     };
@@ -27,8 +40,32 @@ pub(crate) fn is_number_token(matched: &str, rest: &str) -> bool {
         .into_iter()
         .find_map(|quote| value.strip_prefix(quote)?.strip_suffix(quote));
     name.trim().eq_ignore_ascii_case("token")
-        && rest.starts_with([')', ']', ','])
         && quoted.is_some_and(is_float)
+        && ends_parameter(rest)
+        && names_failing_test(preceding)
+}
+
+/// Whether `rest` closes the parameter list, or goes on to the next one.
+fn ends_parameter(rest: &str) -> bool {
+    match rest.strip_prefix([')', ']']) {
+        Some(after) => after.is_empty() || after.starts_with(char::is_whitespace),
+        None => rest.starts_with(", "),
+    }
+}
+
+/// Whether `preceding` starts with a test runner's report of a failing test.
+fn names_failing_test(preceding: &str) -> bool {
+    let mut words = preceding.split_whitespace();
+    let (Some(report), Some(test)) = (words.next(), words.next()) else {
+        return false;
+    };
+    let reported = REPORTS.iter().any(|mark| {
+        report.strip_suffix(mark).is_some_and(|hit| {
+            hit.is_empty() || (hit.ends_with([':', '-']) && !hit.contains(['=', '\'', '"', '`']))
+        })
+    });
+    let name = test.split(['[', '(']).next().unwrap_or_default();
+    reported && name.to_ascii_lowercase().contains("test")
 }
 
 fn is_float(value: &str) -> bool {
@@ -55,6 +92,8 @@ mod tests {
     use crate::scan_text;
     use guard_rules::MAX_SCAN_BYTES;
 
+    const REPORT: &str = "ERROR: test_float (tests.test_misc.TestMisc.test_float) ";
+
     fn flagged(text: &str) -> bool {
         scan_text(text, true, true, MAX_SCAN_BYTES, None)
             .matches
@@ -62,21 +101,43 @@ mod tests {
             .any(|matched| matched.classifier == "credential-assignment")
     }
 
+    /// Built from parts, so this file holds no match itself.
+    fn assigned(name: &str, value: &str) -> String {
+        format!("{name}={value}")
+    }
+
     #[test]
     fn a_failing_float_test_names_its_parameters() {
-        for text in [
-            "ERROR: test_float (tests.test_misc.TestMisc.test_float) (value=[], token='inf')\n",
-            "ERROR: test_float (tests.test_misc.TestMisc.test_float) (value={}, token='1.5')\n",
-            "FAILED tests/test_misc.py::test_float[token=\"-nan\"]\n",
-            "parse(token='+0.25', strict=True)\n",
+        for (before, value, after) in [
+            (REPORT, "'inf'", ")"),
+            (REPORT, "'1.5'", ", strict=True)"),
+            ("12:ERROR: test_float (tests.TestMisc) ", "'1.5'", ")"),
+            ("logs/a.log:12:FAIL: test_float ", "'+0.25'", ")"),
+            ("FAILED tests/test_misc.py::test_float[", "\"-nan\"", "] - E"),
         ] {
-            assert!(!flagged(text), "{text}");
+            let text = format!("{before}({}{after}\n", assigned("token", value));
+            assert!(!flagged(&text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_number_outside_a_failing_test_stays_flagged() {
+        for before in [
+            "",
+            "parse(",
+            "export ",
+            "ERROR: login failed (",
+            "ERROR: ",
+            "x='ERROR: test_float (",
+            "echo ERROR: test_float (",
+        ] {
+            let text = format!("{before}{})\n", assigned("token", "'1.5'"));
+            assert!(flagged(&text), "{text}");
         }
     }
 
     #[test]
     fn other_names_and_values_stay_flagged() {
-        // Built from parts, so this file holds no match itself.
         for (name, value, end) in [
             ("password", "'1.5'", ")"),
             ("api_token", "'1.5'", ")"),
@@ -89,16 +150,20 @@ mod tests {
             ("token", "'Kq7xP9mN2vR8'", ")"),
             ("token", "'1.5'", " 'Kq7xP9mN2vR8')"),
             ("token", "'1.5'", " + tail)"),
+            ("token", "'1.5'", ",Kq7xP9mN2vR8"),
+            ("token", "'1.5'", "]Kq7xP9mN2vR8"),
+            ("token", "'1.5'", ")Kq7xP9mN2vR8"),
             ("token", "'1.5'", ""),
         ] {
-            let text = format!("call({name}={value}{end}\n");
+            let text = format!("{REPORT}({}{end}\n", assigned(name, value));
             assert!(flagged(&text), "{text}");
         }
     }
 
     #[test]
     fn a_credential_beside_the_number_stays_flagged() {
-        let text = format!("call(token='inf', {}='{}')\n", "password", "Kq7xP9mN2vR8");
-        assert!(flagged(&text));
+        let number = assigned("token", "'inf'");
+        let other = assigned("password", "'Kq7xP9mN2vR8'");
+        assert!(flagged(&format!("{REPORT}({number}, {other})\n")));
     }
 }
