@@ -189,3 +189,60 @@ fn a_pipe_standing_where_a_file_belongs_is_not_regular() {
         json!("not_regular")
     );
 }
+
+#[test]
+fn only_root_s_own_group_is_trusted_and_on_macos_admin() {
+    for macos in [false, true] {
+        assert!(root_group_trusted(0, macos));
+        for other in [1, 20, 79, 81, 1000] {
+            assert!(!root_group_trusted(other, macos), "{other}");
+        }
+    }
+    assert!(root_group_trusted(80, true));
+    assert!(!root_group_trusted(80, false));
+}
+
+/// The rules over facts no test can create on disk without being root.
+fn rules(role: &str, uid: u32, gid: u32, mode: u32) -> Option<&'static str> {
+    let ask = IdentityAsk {
+        posix: true,
+        current_uid: Some(501),
+        canonical_path: None,
+        installed_python_package_file: false,
+    };
+    let facts = FileFacts {
+        mode,
+        uid,
+        gid,
+        size: 0,
+    };
+    permission_rules(&ask, role, &facts, true)
+        .err()
+        .map(|(kind, _)| kind)
+}
+
+#[test]
+fn a_root_owned_group_writable_interpreter_needs_a_trusted_group() {
+    let admin = (!cfg!(target_os = "macos")).then_some("permissions_unsafe");
+
+    assert_eq!(rules("interpreter", 0, 0, 0o775), None);
+    assert_eq!(rules("interpreter", 0, 80, 0o775), admin);
+    assert_eq!(
+        rules("interpreter", 0, 20, 0o775),
+        Some("permissions_unsafe")
+    );
+    for gid in [0, 80] {
+        assert_eq!(
+            rules("interpreter", 0, gid, 0o777),
+            Some("permissions_unsafe")
+        );
+        assert_eq!(
+            rules("interpreter", 502, gid, 0o775),
+            Some("owner_untrusted")
+        );
+        // No other role gains anything from the group.
+        for role in ["config_target", "hook"] {
+            assert_eq!(rules(role, 0, gid, 0o775), Some("permissions_unsafe"));
+        }
+    }
+}
