@@ -8,6 +8,8 @@
 use std::cell::RefCell;
 use std::path::{Component, Path, PathBuf};
 
+use serde_json::Value;
+
 #[derive(Clone, Default)]
 struct View {
     session: Option<String>,
@@ -25,6 +27,29 @@ impl Drop for Scope {
     fn drop(&mut self) {
         VIEW.with(|view| *view.borrow_mut() = std::mem::take(&mut self.0));
     }
+}
+
+/// The payload keys that name a harness's session, in the order they are read.
+///
+/// Cursor spells the session `conversation_id`, the key its Python path keys
+/// pending and allow state by, and stamps every attempt with a fresh
+/// `generation_id`. Reading only `session_id` left the Cursor retry guard
+/// unreachable, so a Cursor retry kept its moving `generation_id` and could
+/// never reach the approval the user had just given.
+pub fn session_identity_keys(harness: &str) -> &'static [&'static str] {
+    match harness {
+        "cursor" => &["session_id", "conversation_id", "conversationId"],
+        _ => &["session_id"],
+    }
+}
+
+/// The session `payload` belongs to. The hook, the sink and the prompt grants
+/// all read it here, so none of them sees another session than the rest.
+pub fn session_of<'a>(harness: &str, payload: &'a Value) -> Option<&'a str> {
+    session_identity_keys(harness)
+        .iter()
+        .find_map(|key| payload.get(*key).and_then(Value::as_str))
+        .filter(|session| !session.is_empty())
 }
 
 /// Open the view of `session` in `harness`: the paths its prompts named and

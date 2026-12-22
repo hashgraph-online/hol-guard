@@ -113,11 +113,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     else {
         return;
     };
-    let session = ["session_id", "conversation_id", "conversationId"]
-        .iter()
-        .take(if call.harness == "cursor" { 3 } else { 1 })
-        .find_map(|key| call.payload.get(*key).and_then(serde_json::Value::as_str))
-        .filter(|session| !session.is_empty());
+    let session = crate::contained_box_view::session_of(call.harness, call.payload);
     let _view = crate::contained_box_view::open(
         call.context.guard_home.map(Path::new),
         call.harness,

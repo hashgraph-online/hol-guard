@@ -15,13 +15,7 @@ use serde_json::Value;
 /// The keys a harness spells its prompt with, as the prompt review reads it.
 const PROMPT_KEYS: [&str; 3] = ["prompt", "user_prompt", "userPrompt"];
 
-/// The session `payload` belongs to in `harness`, if it names one.
-pub(crate) fn session_of<'a>(harness: &str, payload: &'a Value) -> Option<&'a str> {
-    crate::edge::session_identity_keys(harness)
-        .iter()
-        .find_map(|key| payload.get(*key).and_then(Value::as_str))
-        .filter(|session| !session.is_empty())
-}
+pub(crate) use guard_command::contained_box_view::session_of;
 
 /// Record what an allowed `UserPromptSubmit` names. A prompt Guard did not
 /// send grants nothing, and a failed write only leaves the run without the
