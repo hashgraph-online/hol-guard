@@ -38,6 +38,20 @@ pub(super) struct Record {
     pub(super) folders: Vec<Folder>,
     pub(super) links: Vec<Link>,
     pub(super) marks: Option<[Vec<u8>; 2]>,
+    /// The box could write a new repository: check any that is not in
+    /// `folders` for hooks and settings that start a program.
+    #[serde(default)]
+    pub(super) new_repositories: bool,
+    /// Folders the search before the run did not finish.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) missed: Vec<Vec<u8>>,
+    /// Seconds since 1970 when that search began.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(super) started: u64,
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 fn plain(bytes: &[u8]) -> Option<&Path> {
@@ -66,6 +80,9 @@ impl Record {
         let runs = std::fs::canonicalize(guard_home.join("contained-runs")).ok();
         self.version == VERSION
             && self.later.iter().all(|root| plain(root).is_some())
+            && self.missed.iter().all(|missed| {
+                plain(missed).is_some_and(|path| roots.iter().any(|root| path.starts_with(root)))
+            })
             && self.folders.iter().all(|folder| {
                 plain(&folder.path)
                     .is_some_and(|path| roots.iter().any(|root| path.starts_with(root)))

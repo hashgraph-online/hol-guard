@@ -390,7 +390,8 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
         )
     };
     let expired = || deadline.is_some_and(|limit| Instant::now() >= limit);
-    redirect_free::keep_blocks(evaluate(payload), payload, expired, evaluate)
+    let refused = |job: &str| crate::native_command_controls::refused_in_foreground(job, context);
+    redirect_free::keep_blocks(evaluate(payload), payload, expired, refused, evaluate)
 }
 
 fn evaluate_as_written(

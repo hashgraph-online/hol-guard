@@ -128,6 +128,9 @@ def test_inside_the_real_box() -> None:
             encoding="utf-8",
         )
         command = [sys.executable, "-m", "pytest", "--confcutdir", str(project), "-c", str(configuration)]
+        # With pytest-xdist installed this plugin opens a network socket while
+        # pytest configures. The box refuses every one, so pytest would stop first.
+        command += ["-p", "no:rerunfailures"]
         result = run_restricted_pytest(
             [*command, str(source), "-q"],
             workspace=workspace,

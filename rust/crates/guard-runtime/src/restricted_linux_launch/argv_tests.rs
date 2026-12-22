@@ -6,7 +6,9 @@ use std::process::Command;
 const BWRAP: &str = "/usr/bin/bwrap";
 
 /// The composed argv with everything after `--` replaced by `script`, and the
-/// whole host bound read-only underneath so the script has a shell and tools.
+/// host's system folders bound read-only so the script has a shell and tools.
+/// The root stays the box's own, as in a real launch, since that is where
+/// bubblewrap makes the mount points it is asked for.
 fn launch(script: &str) -> Command {
     let empty = Path::new("/usr");
     let value = compose(
@@ -26,12 +28,26 @@ fn launch(script: &str) -> Command {
     let argv: Vec<String> = serde_json::from_value(value).unwrap();
     let options = argv.iter().position(|word| word == "--").unwrap();
     let mut command = Command::new(&argv[0]);
-    // Ahead of the launch's own mounts, so they land on top of it.
     command
-        .args(["--ro-bind", "/", "/"])
+        .args(system_folders())
         .args(&argv[1..options])
         .args(["--", "/bin/sh", "-c", script]);
     command
+}
+
+/// The folders a shell and its tools need beside `/usr`, which the launch binds
+/// as its workspace. Many hosts have links into `/usr` in their place.
+fn system_folders() -> Vec<String> {
+    let mut words = Vec::new();
+    for folder in ["/bin", "/sbin", "/lib", "/lib64"] {
+        if let Ok(target) = std::fs::read_link(folder) {
+            let target = target.into_os_string().into_string().unwrap();
+            words.extend(["--symlink".to_owned(), target, folder.to_owned()]);
+        } else if Path::new(folder).is_dir() {
+            words.extend(["--ro-bind", folder, folder].map(str::to_owned));
+        }
+    }
+    words
 }
 
 /// Whether this host lets an unprivileged caller start bubblewrap at all.

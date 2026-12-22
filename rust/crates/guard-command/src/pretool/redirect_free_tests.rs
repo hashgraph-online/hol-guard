@@ -220,11 +220,26 @@ fn kept(
     reading: (&str, &str),
     readings_in_time: usize,
 ) -> (guard_contracts::PreToolResultV1, usize) {
+    kept_from(
+        answer("allow", "native_read_only"),
+        command,
+        reading,
+        readings_in_time,
+    )
+}
+
+fn kept_from(
+    judged: guard_contracts::PreToolResultV1,
+    command: &str,
+    reading: (&str, &str),
+    readings_in_time: usize,
+) -> (guard_contracts::PreToolResultV1, usize) {
     let calls = std::cell::Cell::new(0);
     let result = super::keep_blocks(
-        answer("allow", "native_read_only"),
+        judged,
         &json!({"tool_name": "Bash", "tool_input": {"command": command}}),
         || calls.get() >= readings_in_time,
+        |_| false,
         |_| {
             calls.set(calls.get() + 1);
             answer(reading.0, reading.1)
@@ -273,4 +288,42 @@ fn more_jobs_than_are_read_leave_a_review() {
         assert_eq!(result.minimum_action, "review", "{count}");
         assert!(made <= 4, "{count}: {made}");
     }
+}
+
+const BOXED: (&str, &str) = ("sandbox-required", "contained_execution_routed");
+
+#[test]
+fn an_unfinished_reading_takes_a_boxed_answer_back_to_its_review() {
+    let boxed = answer(BOXED.0, BOXED.1);
+    let many = vec!["ls"; super::MAX_JOBS + 1].join(" & ");
+    let grouped = "{ ls; pwd; } & wait";
+    let quiet = ("allow", "native_read_only");
+    for (command, reading, in_time, reason) in [
+        (grouped, quiet, 0, TIMED_OUT),
+        (grouped, ("block", TIMED_OUT), 9, TIMED_OUT),
+        (
+            many.as_str(),
+            quiet,
+            usize::MAX,
+            "native_command_review_required",
+        ),
+    ] {
+        let (result, _) = kept_from(boxed.clone(), command, reading, in_time);
+        assert_eq!(
+            (
+                result.minimum_action.as_str(),
+                result.policy_action.as_str(),
+                result.reason_code.as_str()
+            ),
+            ("review", "review", reason),
+            "{command} {in_time}"
+        );
+    }
+    let (result, made) = kept_from(boxed.clone(), grouped, quiet, usize::MAX);
+    assert!(made > 0);
+    assert_eq!(result, boxed);
+    // A late entry launches only after a check that finishes, so it waits there.
+    let mut late = boxed;
+    late.reason = crate::contained_entry::UNFINISHED_ENTRY_REASON.into();
+    assert_eq!(kept_from(late.clone(), grouped, quiet, 0).0, late);
 }

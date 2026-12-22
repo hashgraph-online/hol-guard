@@ -42,6 +42,7 @@ impl Fixture {
         let roots = Roots {
             searched,
             later: &[],
+            new_repositories: false,
         };
         begin(&self.home, &roots, None, owner).unwrap()
     }
@@ -403,7 +404,8 @@ fn a_killed_launcher_is_settled_before_guards_own_git() {
     let inside = fixture.work.join(".git/hooks/shared");
     std::fs::rename(&prepared, &inside).unwrap();
 
-    let notes = settle_earlier(&fixture.home, &[fixture.work.join(".git")], true).unwrap();
+    let notes =
+        settle_earlier(&fixture.home, &[fixture.work.join(".git")], Caller::HostGit).unwrap();
 
     assert!(!is_link(&inside.join("pre-commit")));
     assert!(!notes.is_empty());
