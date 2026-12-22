@@ -100,7 +100,7 @@ fn a_mocked_dev_server_is_quiet_and_its_twins_ask() {
     let mut unplaced = on(LOCAL, &["--isolated"]);
     unplaced.metadata.remove("browser_current_page_url");
     for (page, expected) in [
-        (None, true),
+        (None, false),
         (Some(LOCAL), true),
         (Some(REMOTE), false),
         (Some("http://127.0.0.1:51234/"), false),

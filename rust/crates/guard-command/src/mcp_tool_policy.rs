@@ -191,7 +191,10 @@ pub(crate) fn loopback_dev_quiet_artifact(
         return false;
     };
     if facts.mocks_dev_server {
-        if page.is_some_and(|page| !crate::browser_loopback_quiet::loopback_dev_url(page)) {
+        // A page nobody can name may be any site, so the mock is quiet only on a known one.
+        let named = artifact.metadata.get("browser_current_page_url");
+        let known = page.or_else(|| named.and_then(Value::as_str));
+        if !known.is_some_and(crate::browser_loopback_quiet::loopback_dev_url) {
             return false;
         }
         // PRD C12: the mock itself is what makes the call privileged, and the only address it
@@ -221,8 +224,8 @@ pub fn evaluate_tool_policy(
     evaluate_tool_policy_on_page(request, None)
 }
 
-/// [`evaluate_tool_policy`] for a call on a page the relay knows. The page can only keep a card:
-/// a mocked development server is quiet on that server's own pages, not on a remote one.
+/// [`evaluate_tool_policy`] for a call on a page the relay knows. Only a mocked development server
+/// depends on it: it is quiet on a loopback development page, not on a remote or unknown one.
 pub fn evaluate_tool_policy_on_page(
     request: &McpToolPolicyRequestV1,
     page: Option<&str>,
