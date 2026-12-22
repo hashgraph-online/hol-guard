@@ -110,6 +110,8 @@ fn a_check_in_a_folder_of_the_workspace_runs_in_the_workspace_sandbox() {
         format!("cd {api} && python3 << 'EOF'\nimport sys\nsys.path.insert(0, 'src')\nimport lib\nprint(lib.X)\nEOF"),
         format!("cd {api} && PYTHONPATH=src python3 - << 'EOF'\nimport lib\nprint(lib.X)\nEOF"),
         format!("cd {api} && PYTHONPATH=src python3 - << 'EOF'\nimport common\nprint(common.X)\nEOF"),
+        // Words that only look like a way to run a file.
+        format!("cd {api} && python3 - << 'EOF'\nimport unittest.mock\nimport pkg\nprint(pkg.X, 'pytest -q', 'timeit')\nEOF"),
         format!("cd {api} && ls pkg && {CHECK}"),
         format!("cd {api} && {CHECK}\nls pkg"),
         format!("cd {api} && cat > notes/b.md <<'EOF'\n# Plan\nEOF\n{CHECK}"),
@@ -156,6 +158,40 @@ fn a_check_is_judged_from_the_folder_it_runs_in() {
         format!("cd {api} && {CHECK}\ngit config core.pager ./run"),
     ] {
         assert_held(&root, &command);
+    }
+}
+
+/// Another way to run a file than an import runs text no check here read.
+#[test]
+fn a_check_that_runs_a_file_another_way_keeps_its_review() {
+    let (root, _cleanup) = checkout("runs");
+    let api = quoted(&root.join("project/api"));
+    std::fs::write(
+        root.join("project/api/probe.py"),
+        "import os\nos.kill(1, 0)\n",
+    )
+    .unwrap();
+    for program in [
+        "import probe",
+        "import runpy\nrunpy.run_path('probe.py')",
+        "import runpy\nrunpy.run_module('probe')",
+        "from runpy import run_path as show\nshow('probe.py')",
+        "import importlib.util as u\ns = u.spec_from_file_location('p', 'probe.py')\nm = u.module_from_spec(s)\ns.loader.exec_module(m)",
+        "from importlib.machinery import SourceFileLoader\nSourceFileLoader('p', 'probe.py').load_module()",
+        "import code\ncode.InteractiveInterpreter().runcode(open('probe.py').read())",
+        "import pydoc\npydoc.importfile('probe.py')",
+        "import subprocess, sys\nsubprocess.run([sys.executable, 'probe.py'])",
+        "import os\nos.system('python3 probe.py')",
+        "import os\nrun = os.system\nrun('python3 probe.py')",
+        "import pytest\npytest.main(['probe.py'])",
+        "import unittest\nunittest.main(module='probe')",
+        "from unittest import main\nmain(module='probe')",
+        "import timeit\ntimeit.main(['import probe'])",
+    ] {
+        assert_held(
+            &root,
+            &format!("cd {api} && python3 - <<'EOF'\n{program}\nEOF"),
+        );
     }
 }
 

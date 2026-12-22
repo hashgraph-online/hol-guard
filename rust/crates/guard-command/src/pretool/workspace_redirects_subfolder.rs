@@ -14,11 +14,18 @@
 //! program imports: one the root has and the folder lacks comes from somewhere
 //! neither reading looked. One `cd` is read, joined with `&&`: after a `;` the
 //! program would also run where a failed `cd` left the shell.
+//!
+//! An import is not the only way to run a file of the folder. What a program
+//! loads through `runpy` or a source loader, hands to a test runner or starts
+//! as another process is text neither reading opened, so a program that names
+//! one of those keeps its review after a `cd`.
 
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use std::time::Instant;
 
 use guard_contracts::{GuardExecutionEnvironmentV1, PreToolResultV1};
+use regex::Regex;
 use serde_json::Value;
 
 use super::super::command_rewrite::payload_with_command;
@@ -27,6 +34,25 @@ use super::{cd, readers};
 use crate::native_command_controls::CompiledNativeCommandControls;
 use crate::pretool::script_content::fed;
 use crate::pretool::{workspace_contained, PathContext};
+
+/// What runs a file no import names: a source loader, a test runner, a
+/// profiler or debugger given code to run, or another process.
+static RUNS_AN_UNREAD_FILE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"\b(?:runpy|imp|pkgutil|zipimport|run_path|run_module|\w*Loader|load_module",
+        r"|exec_module|load_source|source_to_code|spec_from_file_location",
+        r"|spec_from_loader|__loader__|__spec__|runsource|runcode|importfile",
+        r"|InteractiveConsole|InteractiveInterpreter",
+        r"|\w*subprocess\w*|multiprocessing|pty|\w*[Pp]open\w*)\b",
+        r"|\b(?:system|startfile|\w*spawn\w*|exec(?:l|le|lp|lpe|v|ve|vp|vpe|file))\s*\(",
+        // The same function under another name (`run = os.system`).
+        r"|\.\s*(?:system|startfile|\w*spawn\w*|exec(?:l|le|lp|lpe|v|ve|vp|vpe|file))\b",
+        r"|\b(?:pytest|unittest|timeit|doctest|pydoc|pdb|cProfile)\s*\.\s*\w+\s*\(",
+        r"|\bfrom\s+(?:pytest|timeit|doctest|pydoc|pdb|cProfile)\s+import\b",
+        r"|\bfrom\s+unittest\s+import\b.*\bmain\b",
+    ))
+    .unwrap()
+});
 
 /// The workspace sandbox verdict for `command`, from the folder the hook
 /// reports ([`super::contained_here`]) or from the one its `cd` enters.
@@ -69,6 +95,7 @@ pub(in crate::pretool) fn contained(
     let launch = cd::split_cd(&projected)?.1;
     if cd::verified_target(&projected, context)? != folder
         || fed::imports_only_from(program, launch, &root, &folder)
+        || RUNS_AN_UNREAD_FILE.is_match(program)
     {
         return None;
     }
