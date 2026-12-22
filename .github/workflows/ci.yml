@@ -404,6 +404,15 @@ jobs:
         run: bash scripts/ci/setup_test_linker.sh
       - uses: ./.github/actions/setup-bubblewrap
         if: matrix.check != 'clippy'
+      # The runner image has no ripgrep, and a search is boxed only where its
+      # program is installed.
+      - name: Install the search tool the box tests run
+        if: matrix.check != 'clippy'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ripgrep
+          rg --version | head -n 1
       - name: Archive the complete runtime test build
         if: >-
           matrix.check != 'clippy' &&

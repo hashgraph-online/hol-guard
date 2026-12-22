@@ -77,7 +77,7 @@ fn existing_broker_gate(home: &Path) -> Result<Option<broker::Gate>, Piece> {
 }
 
 /// Take `harness` out of both gates without recording a decline, so a refused
-/// `on` leaves every piece off for it.
+/// `on` leaves it at its default.
 pub(super) fn withdraw(home: &Path, harness: &str) -> Result<(), Piece> {
     let broker_result = match existing_broker_gate(home) {
         Ok(Some(mut gate)) => {
@@ -97,6 +97,37 @@ pub(super) fn withdraw(home: &Path, harness: &str) -> Result<(), Piece> {
     .map(|_| ())
     .map_err(|_| Piece::ContainedEntry);
     broker_result.and(entry_result)
+}
+
+/// Where a refused `on` left a harness, as read back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Left {
+    /// Every piece is off.
+    Off,
+    /// The broker is off, and contained entry is on only because this harness
+    /// has it on by default. A refused command is not a choice to turn that
+    /// off, so it stands.
+    Default,
+    /// Something the command turned on, or found on, is still on.
+    PieceOn,
+}
+
+impl Left {
+    pub(super) fn read(home: &Path, harness: &str) -> Self {
+        if broker::enabled(home, harness).is_some() {
+            return Self::PieceOn;
+        }
+        if !contained_entry::enabled(Some(home), harness) {
+            return Self::Off;
+        }
+        let chosen =
+            contained_entry::effective(home).is_none_or(|gate| gate.harnesses.contains(harness));
+        if chosen {
+            Self::PieceOn
+        } else {
+            Self::Default
+        }
+    }
 }
 
 /// Contained entry off with a recorded decline, and the broker off, for each

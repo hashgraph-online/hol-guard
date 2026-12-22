@@ -109,7 +109,11 @@ fn entry_turned_on_asks_first_for_python_that_cannot_read_its_packages() {
     if !host() {
         return;
     }
-    let python = decide("python3 ../shared/tool.py");
+    // A script in the workspace, beside a search nothing proves read-only: the
+    // sandbox is the only route, and the package is the only thing in its way.
+    std::fs::write(ws.join("tool.py"), "print(1)\n").unwrap();
+    let run = "rg --no-ignore kept; python3 tool.py data.csv";
+    let python = decide(run);
     assert_eq!(python.minimum_action, "review");
     assert_eq!(python.reason, REASON);
     assert_eq!(
@@ -126,8 +130,5 @@ fn entry_turned_on_asks_first_for_python_that_cannot_read_its_packages() {
         format!("sample/core.py,sha256={digest},10\n"),
     )
     .unwrap();
-    assert_eq!(
-        decide("python3 ../shared/tool.py").minimum_action,
-        "sandbox-required"
-    );
+    assert_eq!(decide(run).minimum_action, "sandbox-required");
 }
