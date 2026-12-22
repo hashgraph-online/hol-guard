@@ -1,11 +1,28 @@
 //! The directory walk the hard-link search reads the workspace with, and what
 //! it does when another process changes the tree under it.
 
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::FileType;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use super::{Bounds, LINKED_PROTECTED_REASON_CODE, LINK_CHECK_BUDGET_REASON_CODE};
+use super::{Bounds, FileId, LINKED_PROTECTED_REASON_CODE, LINK_CHECK_BUDGET_REASON_CODE};
 use crate::restricted_command::RestrictedPytestError;
+
+/// Another reader of the same walk, told of every entry it lists,
+/// directories included, so a second search needs no walk of its own.
+pub(in crate::restricted_pytest) trait Observer {
+    /// The walks are starting over; what was told before no longer counts.
+    fn restart(&mut self);
+    /// `path`, listed under `root`.
+    fn entry(&mut self, root: &Path, path: &Path, kind: FileType);
+}
+
+impl Observer for () {
+    fn restart(&mut self) {}
+    fn entry(&mut self, _: &Path, _: &Path, _: FileType) {}
+}
 
 /// What reading one entry's metadata found.
 pub(super) enum Stat {
@@ -48,6 +65,17 @@ pub(super) fn walk(
     root: &Path,
     bounds: Bounds,
     sensitive: &dyn Fn(&str, bool) -> bool,
+    visit: impl FnMut(&Path, &str, Entry<'_>),
+) -> Result<bool, RestrictedPytestError> {
+    walk_observed(root, bounds, sensitive, &mut (), visit)
+}
+
+/// [`walk`], telling `observer` of every entry as it is listed.
+pub(super) fn walk_observed(
+    root: &Path,
+    bounds: Bounds,
+    sensitive: &dyn Fn(&str, bool) -> bool,
+    observer: &mut dyn Observer,
     mut visit: impl FnMut(&Path, &str, Entry<'_>),
 ) -> Result<bool, RestrictedPytestError> {
     let started = Instant::now();
@@ -106,14 +134,15 @@ pub(super) fn walk(
             };
             #[cfg(test)]
             super::race::seen(root, &path);
+            let full = entry.path();
+            observer.entry(root, &full, kind);
             if kind.is_dir() {
                 let store = name == "node_modules"
                     || (name == "objects" && (relative == ".git" || relative.ends_with("/.git")));
-                pending.push((entry.path(), path, package || store));
+                pending.push((full, path, package || store));
                 continue;
             }
             if kind.is_file() || kind.is_symlink() {
-                let full = entry.path();
                 let metadata = || match entry.metadata() {
                     Ok(metadata) if metadata.is_file() => Stat::File(metadata),
                     Err(error) if gone(&error) => Stat::Gone,
@@ -153,4 +182,40 @@ pub(super) fn budget() -> RestrictedPytestError {
         "HOL Guard did not run this command in its workspace sandbox: the workspace is too large \
          to check its protected files for hard links.",
     )
+}
+
+/// Every name under `roots` of the files `wanted` picks. The names of a file
+/// outside the roots cannot be checked against its link count, so a walk that
+/// lost sight of a directory, or met a file it could not identify, is not
+/// used: it is repeated once from the start, and then refuses.
+pub(super) fn every_name(
+    roots: &[PathBuf],
+    bounds: Bounds,
+    wanted: impl Fn(&FileId) -> bool,
+) -> Result<BTreeMap<FileId, BTreeSet<PathBuf>>, RestrictedPytestError> {
+    for _ in 0..2 {
+        let mut names: BTreeMap<FileId, BTreeSet<PathBuf>> = BTreeMap::new();
+        let (mut stable, mut identified) = (true, true);
+        for root in roots {
+            stable &= walk(root, bounds, &|_, _| false, |path, _, entry| {
+                if entry.link {
+                    return;
+                }
+                match (entry.metadata)() {
+                    Stat::File(metadata) => {
+                        let id = (metadata.dev(), metadata.ino());
+                        if wanted(&id) {
+                            names.entry(id).or_default().insert(path.to_path_buf());
+                        }
+                    }
+                    Stat::Gone => {}
+                    Stat::Unreadable => identified = false,
+                }
+            })?;
+        }
+        if stable && identified {
+            return Ok(names);
+        }
+    }
+    Err(unfound())
 }

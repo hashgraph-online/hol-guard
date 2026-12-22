@@ -2,7 +2,13 @@
 //! under a bound root, and the target of each credential-named link.
 
 use super::{patterns, MAX_ENTRIES, MAX_MASKS};
-use regex::Regex;
+use crate::restricted_pytest::profiles::workspace_profile::links::{
+    linked_protected_aliases_observed, Observer,
+};
+use crate::restricted_pytest::workspace_fit::Bounds;
+use regex::RegexSet;
+use std::collections::BTreeMap;
+use std::fs::FileType;
 use std::path::{Path, PathBuf};
 
 /// The most argument bytes one launch passes, counting each argument's
@@ -81,6 +87,38 @@ fn hidden(masks: &[(PathBuf, bool)], path: &Path) -> bool {
         .any(|(existing, directory)| *directory && path.starts_with(existing))
 }
 
+/// Mask what `path` names when it is a credential path, and say whether it was.
+fn screen(
+    credentials: &RegexSet,
+    root: &Path,
+    path: &Path,
+    file_type: FileType,
+    masks: &mut Vec<(PathBuf, bool)>,
+    pending: &mut Vec<PathBuf>,
+) -> bool {
+    if !credentials.is_match(&path.to_string_lossy()) {
+        return false;
+    }
+    if file_type.is_dir() || file_type.is_file() {
+        add(masks, pending, path.to_path_buf(), file_type.is_dir());
+    } else if file_type.is_symlink() {
+        // A credential-named link reads through to its target, so the target
+        // is what is hidden. A target outside this root is reachable in the
+        // box only through another bound root, where it can be read by its own
+        // name anyway.
+        if let Some(target) = std::fs::canonicalize(path)
+            .ok()
+            .filter(|target| target.starts_with(root))
+        {
+            let directory = target.is_dir();
+            if directory || target.is_file() {
+                add(masks, pending, target, directory);
+            }
+        }
+    }
+    true
+}
+
 /// Credential files and directories already inside `root`. Each is hidden
 /// behind an empty read-only mount, which also keeps it from being renamed or
 /// deleted. A directory the walk cannot enumerate is handled as `unreadable`
@@ -89,10 +127,16 @@ pub(super) fn credential_masks(
     root: &Path,
     unreadable: Unreadable,
 ) -> Option<Vec<(PathBuf, bool)>> {
-    let credentials: Vec<Regex> = patterns()
-        .iter()
-        .map(|pattern| Regex::new(pattern).ok())
-        .collect::<Option<_>>()?;
+    credential_masks_within(root, unreadable, MAX_ENTRIES)
+}
+
+/// [`credential_masks`] reading at most `entries` directory entries.
+pub(super) fn credential_masks_within(
+    root: &Path,
+    unreadable: Unreadable,
+    entries: usize,
+) -> Option<Vec<(PathBuf, bool)>> {
+    let credentials = RegexSet::new(patterns()).ok()?;
     let mut masks: Vec<(PathBuf, bool)> = Vec::new();
     let mut pending = vec![root.to_path_buf()];
     let mut visited = 0usize;
@@ -113,7 +157,7 @@ pub(super) fn credential_masks(
         };
         for entry in listing {
             visited += 1;
-            if visited > MAX_ENTRIES {
+            if visited > entries {
                 return None;
             }
             let named = entry.ok().and_then(|entry| {
@@ -131,25 +175,14 @@ pub(super) fn credential_masks(
                 }
                 return None;
             };
-            let text = path.to_string_lossy();
-            if credentials.iter().any(|pattern| pattern.is_match(&text)) {
-                if file_type.is_dir() || file_type.is_file() {
-                    add(&mut masks, &mut pending, path, file_type.is_dir());
-                } else if file_type.is_symlink() {
-                    // A credential-named link reads through to its target, so
-                    // the target is what is hidden. A target outside this root
-                    // is reachable in the box only through another bound root,
-                    // where it can be read by its own name anyway.
-                    if let Some(target) = std::fs::canonicalize(&path)
-                        .ok()
-                        .filter(|target| target.starts_with(root))
-                    {
-                        let directory = target.is_dir();
-                        if directory || target.is_file() {
-                            add(&mut masks, &mut pending, target, directory);
-                        }
-                    }
-                }
+            if screen(
+                &credentials,
+                root,
+                &path,
+                file_type,
+                &mut masks,
+                &mut pending,
+            ) {
                 if masks.len() > MAX_MASKS {
                     return None;
                 }
@@ -242,3 +275,108 @@ pub(super) fn mount_argv(masks: Vec<(PathBuf, bool)>, documents: Vec<PathBuf>) -
     }
     argv
 }
+
+/// What the workspace's hard-link walk has told about one root's credentials.
+#[derive(Default)]
+struct Walked {
+    masks: Vec<(PathBuf, bool)>,
+    visited: usize,
+    failed: bool,
+    /// The last directory asked about, and whether a mask already hid it.
+    listing: Option<(PathBuf, bool)>,
+}
+
+/// [`credential_masks`] with [`Unreadable::Refuse`], fed by the hard-link
+/// search's walk instead of walking the same tree again. An unreadable
+/// directory needs no case here: it refuses that walk.
+pub(super) struct Collector<'a> {
+    credentials: RegexSet,
+    roots: &'a [&'a Path],
+    entries: usize,
+    found: BTreeMap<PathBuf, Walked>,
+}
+
+impl<'a> Collector<'a> {
+    pub(super) fn new(roots: &'a [&'a Path], entries: usize) -> Option<Self> {
+        Some(Self {
+            credentials: RegexSet::new(patterns()).ok()?,
+            roots,
+            entries,
+            found: BTreeMap::new(),
+        })
+    }
+
+    /// The masks under `root`. A root the search did not walk under this
+    /// spelling, or found empty, is walked here.
+    pub(super) fn take(&mut self, root: &Path) -> Option<Vec<(PathBuf, bool)>> {
+        let Some(walked) = self.found.remove(root) else {
+            return credential_masks_within(root, Unreadable::Refuse, self.entries);
+        };
+        let mut masks = walked.masks;
+        masks.sort();
+        (!walked.failed).then_some(masks)
+    }
+}
+
+impl Observer for Collector<'_> {
+    fn restart(&mut self) {
+        self.found.clear();
+    }
+
+    fn entry(&mut self, root: &Path, path: &Path, kind: FileType) {
+        if !self.roots.contains(&root) {
+            return;
+        }
+        let Some(directory) = path.parent() else {
+            return;
+        };
+        if !self.found.contains_key(root) {
+            self.found.insert(root.to_path_buf(), Walked::default());
+        }
+        let Some(walked) = self.found.get_mut(root) else {
+            return;
+        };
+        if walked.failed {
+            return;
+        }
+        if walked
+            .listing
+            .as_ref()
+            .is_none_or(|(listed, _)| listed != directory)
+        {
+            let covered = hidden(&walked.masks, directory);
+            walked.listing = Some((directory.to_path_buf(), covered));
+        }
+        // Below a hidden directory there is nothing to mask or to count.
+        if walked.listing.as_ref().is_some_and(|(_, covered)| *covered) {
+            return;
+        }
+        walked.visited += 1;
+        if walked.visited > self.entries {
+            walked.failed = true;
+        } else if screen(
+            &self.credentials,
+            root,
+            path,
+            kind,
+            &mut walked.masks,
+            &mut Vec::new(),
+        ) {
+            walked.failed = walked.masks.len() > MAX_MASKS;
+            walked.listing = None;
+        }
+    }
+}
+
+/// Whether the launch's search of `link_roots` finishes within `bounds`, with
+/// every credential path under them listed and hidden.
+pub(super) fn walk_fits(link_roots: &[&Path], bounds: Bounds) -> bool {
+    Collector::new(link_roots, MAX_ENTRIES).is_some_and(|mut collector| {
+        linked_protected_aliases_observed(link_roots, bounds, &mut collector).is_ok()
+            && link_roots.iter().all(|root| collector.take(root).is_some())
+    })
+}
+
+#[cfg(test)]
+#[path = "workspace_linux_walk_tests.rs"]
+mod walk_tests;
