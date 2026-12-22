@@ -18,7 +18,6 @@ fn data_writes_leave_the_program_that_follows() {
     for (write, projected) in [
         ("cat > a.md <<'EOF'\nhi\nEOF\n", "cat\n"),
         ("cat <<\"END\" > notes/a.csv\nhi\nEND\n", "cat\n"),
-        ("cat > notes/old.md <<'EOF'\nhi\nEOF\n", "cat\n"),
         (
             "mkdir -p out/x && cat > out/x/a.json <<'EOF'\n{}\nEOF\n",
             "mkdir -p out/x && cat\n",
@@ -37,6 +36,16 @@ fn data_writes_leave_the_program_that_follows() {
             "{command}"
         );
     }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// The link count that proves a file has one name is only read on Unix.
+#[test]
+fn an_existing_data_file_is_taken_only_where_its_links_can_be_counted() {
+    let root = workspace("existing");
+    let command = format!("cat > notes/old.md <<'EOF'\nhi\nEOF\n{PROGRAM}");
+    let expected = cfg!(unix).then_some((PROGRAM, "python3 -"));
+    assert_eq!(after(&command, "cat\npython3 -", &root), expected);
     std::fs::remove_dir_all(root).unwrap();
 }
 

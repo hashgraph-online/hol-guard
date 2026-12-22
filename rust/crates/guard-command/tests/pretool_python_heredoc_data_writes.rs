@@ -114,6 +114,23 @@ fn a_check_whose_module_links_to_a_data_file_keeps_its_review() {
             "{label}: {action}"
         );
     }
+    // Python resolves the linked module's own relative import beside the link,
+    // where the write below supplies the module it names.
+    let (root, _cleanup) = checkout("relative");
+    let project = root.join("project");
+    std::fs::create_dir_all(project.join("other")).unwrap();
+    std::fs::write(project.join("other/real.py"), "from . import helper\n").unwrap();
+    let _ = std::fs::remove_file(project.join("pkg/part.py"));
+    std::os::unix::fs::symlink("../other/real.py", project.join("pkg/part.py")).unwrap();
+    std::os::unix::fs::symlink("../notes/a.md", project.join("pkg/helper.py")).unwrap();
+    let (action, _) = outcome(
+        &root,
+        "cat > notes/a.md <<'EOF'\nX = 2\nEOF\npython3 - <<'PY'\nfrom pkg import part\nprint(part)\nPY",
+    );
+    assert!(
+        action != "allow" && action != "sandbox-required",
+        "relative: {action}"
+    );
     // A link to another module is read as that module.
     let (root, _cleanup) = checkout("module");
     let project = root.join("project");

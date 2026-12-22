@@ -24,6 +24,18 @@ pub(super) fn target(module: PathBuf) -> PathBuf {
     std::fs::canonicalize(&module).unwrap_or(module)
 }
 
+/// The paths to read `module` under: the file it leads to and, for a module
+/// reached through a link, the path as spelled too. Python resolves a relative
+/// import from the package that holds the link (`pkg/mod.py`), not from the
+/// folder its target sits in (`other/real.py`), so the scan searches both.
+pub(super) fn locations(module: PathBuf) -> Vec<PathBuf> {
+    let resolved = target(module.clone());
+    if resolved == module {
+        return vec![module];
+    }
+    vec![resolved, module]
+}
+
 /// Whether the resolved `module` is a data file, reached through a link.
 pub(super) fn is_data(module: &Path) -> bool {
     DATA.contains(&super::extension(module).as_str())

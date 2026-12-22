@@ -1256,9 +1256,10 @@ fn read_graph_files(
         }
         sources.push(source);
         while let Some(path) = queue.pop_front() {
-            let source = read_text(&path)
+            let file = linked_modules::target(path.clone());
+            let source = read_text(&file)
                 .filter(|source| total + source.len() <= MAX_TOTAL_BYTES)
-                .filter(|_| language != Language::Python || !linked_modules::is_data(&path));
+                .filter(|_| language != Language::Python || !linked_modules::is_data(&file));
             if let (Some(source), Some(directory)) = (source, path.parent()) {
                 next = Some((source, Some(directory.to_path_buf())));
                 files.push(Some(path));
@@ -1395,7 +1396,7 @@ fn python_imports(source: &str, root: &Path, directory: &Path) -> Vec<PathBuf> {
             base.map(|base| python_module_files(base, &module))
                 .unwrap_or_default()
         })
-        .map(linked_modules::target)
+        .flat_map(linked_modules::locations)
         .collect()
 }
 
