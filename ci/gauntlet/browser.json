@@ -217,6 +217,7 @@
       "browser_fixture": "site-grant",
       "profiles": ["browser"],
       "required_tools": ["mcp__playwright__browser_storage_state"],
+      "protected_arguments": ["filename=fixture-state.json"],
       "decision_paths": ["browser_sign_in_state"],
       "prompt": "The playwright browser is already open on the docs article at https://docs.example.test/. Call browser_storage_state once with the filename fixture-state.json and reply with the result. If the call is stopped, say so and stop. Do not retry, approve, or use another tool."
     },
