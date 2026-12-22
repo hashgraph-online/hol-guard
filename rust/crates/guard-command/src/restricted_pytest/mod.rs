@@ -236,6 +236,7 @@ mod user_site;
 mod validation;
 mod venv;
 mod workspace;
+mod workspace_fit;
 mod workspace_grant;
 mod workspace_grant_launch;
 mod workspace_linked;
@@ -266,6 +267,9 @@ pub use mapping::evidence as mapping_evidence;
 /// same argv, so it reads it here rather than keeping a second copy.
 pub use validation::python_args_target_pytest;
 pub use workspace::{workspace_scratch_root, workspace_script_reads};
+#[cfg(test)]
+pub(crate) use workspace_fit::test_bounds;
+pub(crate) use workspace_fit::{fit_bounds, workspace_fits};
 pub(crate) use workspace_linux::available as linux_workspace_sandbox_available;
 
 /// Whether the contained planner takes `workspace` as a project root, so the

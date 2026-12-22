@@ -263,6 +263,11 @@ mod masks;
 use super::profiles::workspace_profile::links::linked_protected_aliases;
 use masks::{credential_masks, Unreadable};
 
+/// Whether the launch can list and hide every credential path under `root`.
+pub(super) fn masks_fit(root: &Path) -> bool {
+    credential_masks(root, Unreadable::Refuse).is_some()
+}
+
 fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     let paths = [
         &input.workspace,

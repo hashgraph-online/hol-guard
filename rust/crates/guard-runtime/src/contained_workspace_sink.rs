@@ -43,6 +43,8 @@ mod failure_record;
 pub(crate) use failure_record::run;
 #[path = "contained_workspace_sink_filters.rs"]
 mod filters;
+#[path = "contained_workspace_sink_folder_refusal.rs"]
+mod folder_refusal;
 #[path = "contained_workspace_sink_grant.rs"]
 mod grant;
 #[path = "contained_workspace_sink_journal.rs"]
@@ -613,6 +615,7 @@ fn native(operation: &str, mut input: Value) -> Outcome<Value> {
         Ok(reply) => envelope(reply),
         Err(code) => Err(unavailable(code)),
     }
+    .map_err(|failure| folder_refusal::remember(failure, &input))
 }
 
 fn native_budget() -> crate::request_context_op::Budget {

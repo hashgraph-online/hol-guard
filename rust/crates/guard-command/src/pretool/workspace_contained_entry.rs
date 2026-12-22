@@ -86,6 +86,19 @@ pub(in crate::pretool) struct Call<'a> {
 /// Send a generic review into the sandbox when contained entry is on for
 /// this harness and nothing above keeps it.
 pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
+    // The first hook in a folder starts the search its launch will run, so
+    // the answer is usually there before a command needs the box.
+    #[cfg(unix)]
+    if crate::contained_entry::enabled(call.context.guard_home.map(Path::new), call.harness) {
+        let home = call.context.home_dir.map(Path::new);
+        if let Some(workspace) = call
+            .context
+            .cwd
+            .and_then(|cwd| workspace_admissible(Path::new(cwd), home))
+        {
+            crate::contained_box_fit::prime(&workspace, home);
+        }
+    }
     if !cfg!(unix)
         || result.minimum_action != "review"
         || !matches!(
@@ -218,6 +231,16 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         model,
         call.command_text,
         call.context,
+    ) {
+        return;
+    }
+    // The launch searches the whole folder and its refusal has no buttons, so
+    // a folder not known to pass keeps the review.
+    #[cfg(unix)]
+    if !crate::contained_box_fit::fits(
+        call.context.guard_home.map(Path::new),
+        &workspace,
+        call.context.home_dir.map(Path::new),
     ) {
         return;
     }
@@ -420,6 +443,9 @@ mod remote;
 pub(in crate::pretool) use protected::searches_a_linked_secret;
 use remote::{acts_on_a_remote_service, hint_program};
 
+#[cfg(test)]
+#[path = "workspace_contained_entry_fit_tests.rs"]
+mod fit_tests;
 #[cfg(test)]
 #[path = "workspace_contained_entry_scratch_tests.rs"]
 mod scratch_tests;

@@ -1726,22 +1726,34 @@ fn evaluate_envelope(
     // clock stops keeps the review.
     {
         let _containment_budget = super::search_scope_budget::begin_submission_budget(deadline);
-        super::workspace_contained::convert(
-            &mut result,
-            &pre_floor,
-            command_model,
-            controls,
-            super::PathContext {
-                home_dir,
-                cwd,
-                ..context
-            },
-            execution_environment,
-            harness,
-            event,
-            payload,
-            signals.command.as_deref(),
-        );
+        // A launch that refused this folder left a note: review, do not box.
+        #[cfg(unix)]
+        let refused = cwd.is_some_and(|cwd| {
+            crate::contained_box_fit::refused(
+                context.guard_home.map(std::path::Path::new),
+                std::path::Path::new(cwd),
+            )
+        });
+        #[cfg(not(unix))]
+        let refused = false;
+        if !refused {
+            super::workspace_contained::convert(
+                &mut result,
+                &pre_floor,
+                command_model,
+                controls,
+                super::PathContext {
+                    home_dir,
+                    cwd,
+                    ..context
+                },
+                execution_environment,
+                harness,
+                event,
+                payload,
+                signals.command.as_deref(),
+            );
+        }
     }
     super::git_local_writes::settle(
         &mut result,
