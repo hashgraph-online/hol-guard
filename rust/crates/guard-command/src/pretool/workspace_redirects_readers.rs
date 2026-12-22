@@ -47,6 +47,7 @@
 //! one program keep their review (`readers_text`).
 
 use serde_json::Value;
+use std::path::Path;
 
 #[path = "workspace_redirects_data_writes.rs"]
 mod data_writes;
@@ -77,11 +78,18 @@ const GIT_STARTS_OR_WRITES: &[&str] = &["--output", "--ext-diff"];
 /// while setting up hyperlinks, whether or not hyperlinks are on.
 const RG_STARTS: &[&str] = &["--pre", "--search-zip", "--hostname-bin"];
 
-/// Whether the program in `projected` is Python alone after a `cd` into the
-/// hook's directory, after plain readers or after writes of data files, the
-/// chains the projection hands to the workspace route.
-pub(super) fn python_after_lead(projected: &str, workspace: Option<&std::path::Path>) -> bool {
+/// Whether the program in `projected` is Python after a `cd` into the
+/// workspace, plain readers or writes of data files.
+pub(super) fn python_after_lead(projected: &str, workspace: Option<&Path>) -> bool {
     super::cd::python_after_cd(projected, workspace)
+        || workspace.is_some_and(|root| super::subfolder::program_after_cd(projected, root))
+        || python_alone_or_chained(projected, workspace)
+}
+
+/// Whether `projected` is Python fed on standard input, alone, beside plain
+/// readers or after writes of data files.
+pub(super) fn python_alone_or_chained(projected: &str, workspace: Option<&Path>) -> bool {
+    crate::pretool::script_content::fed::python_alone(projected, workspace)
         || python_beside_readers(projected)
         || data_writes::after_projected(projected).is_some_and(|rest| {
             crate::pretool::script_content::fed::python_alone(rest, workspace)
@@ -99,7 +107,7 @@ pub(super) fn lead_admitted(
     command: &str,
     context: crate::pretool::PathContext<'_>,
 ) -> bool {
-    let root = context.cwd.map(std::path::Path::new);
+    let root = context.cwd.map(Path::new);
     let written = root.and_then(|root| {
         data_writes::after(command, projected, root, |program| {
             crate::pretool::script_content::fed::stays_in_workspace(program, context)
@@ -116,16 +124,17 @@ pub(super) fn lead_admitted(
             readers.spelled_in(command)
                 && (context.ripgrep_config_absent || !readers.run_configured_ripgrep())
         }
-        None => super::cd::enters_cwd(projected, context),
+        None => {
+            super::cd::python_after_cd(projected, root) && super::cd::enters_cwd(projected, context)
+        }
     }
 }
 
-/// [`lead_admitted`] for the sandbox, which runs in `workspace` and has no
-/// hook context: readers exactly as `command` runs them, or a `cd` to
-/// `workspace` itself. The sandbox confines whatever the readers start, so the
-/// ripgrep configuration the decision checked needs no second look here, nor
-/// does the text of a data file written first, which is part of `command`.
-pub(super) fn lead_runs_in(projected: &str, command: &str, workspace: &std::path::Path) -> bool {
+/// [`lead_admitted`] for the sandbox, which has no hook context: readers
+/// exactly as `command` runs them, or a `cd` to `workspace` or a folder in it.
+/// The sandbox confines whatever the readers start, so neither the ripgrep
+/// configuration nor a data file's text gets a second look here.
+pub(super) fn lead_runs_in(projected: &str, command: &str, workspace: &Path) -> bool {
     let written = data_writes::after(command, projected, workspace, |_| true);
     if written.is_some_and(|(_, rest)| {
         crate::pretool::script_content::fed::python_alone(rest, Some(workspace))
@@ -135,7 +144,11 @@ pub(super) fn lead_runs_in(projected: &str, command: &str, workspace: &std::path
     let (command, projected) = written.unwrap_or((command, projected));
     match Readers::of(projected) {
         Some(readers) => readers.spelled_in(command),
-        None => super::cd::enters_workspace(projected, workspace),
+        None => {
+            (super::cd::python_after_cd(projected, Some(workspace))
+                && super::cd::enters_workspace(projected, workspace))
+                || super::subfolder::runs_in(projected, command, workspace)
+        }
     }
 }
 
