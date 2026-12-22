@@ -110,7 +110,8 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 - [x] **BPN-T006** `SPIKE` Pause and continue of top-level document requests in the relay with both main drivers, including a driver that also intercepts requests, and a latency bench. Evidence: decision record with numbers and a go or no-go for PRD C2.
   Landed: ADR 0026 section 1 records a go for browsers Guard starts. Guard pauses loads on its own DevTools connection, so a driver that intercepts requests does not disturb it. Both drivers worked with every load paused, and the median added time was at most 11 ms on a busy host. `Target.createTarget` with an address escapes the pause, so the relay must refuse it.
-- [ ] **BPN-T007** `SPIKE` Where a site-bound secret is swapped in for each main driver, and how it is removed from returned text and logs. Evidence: decision record.
+- [x] **BPN-T007** `SPIKE` Where a site-bound secret is swapped in for each main driver, and how it is removed from returned text and logs. Evidence: decision record.
+  Landed: `adr/0026-browser-protection-next-spikes.md` section 2. Traces of both pinned drivers show whole text (`Input.insertText`) and single key presses, and the protocol relay handles both.
 - [x] **BPN-T008** Contract tolerance: tests that pin what an older decoder does with a new verb and a new field, and what the current decoder does with an older stored action. Evidence: tests; a versioning note in the decision record.
   Landed (#10141): `guard-contracts/tests/browser_action_tolerance.rs` pins that an older reader refuses a new verb, a new field and a newer version, and that a stored action decodes and re-encodes byte for byte. ADR 0026 section 3 holds the versioning note.
 - [x] **BPN-T009** Pinned class table: one test that lists the class of every protocol method and every first-party tool named in PRD C9 and B1. It may be red for the wrong ones; mark those expected-to-change with the slice that fixes them. Evidence: the test.
@@ -282,17 +283,23 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### Desktop 1: Session strip and stop in Desktop
 
-- [ ] **BPN-T072** Show the strip and the Stop button in Desktop. Evidence: Desktop tests; a published beta when the change must be installable.
+- [x] **BPN-T072** Show the strip and the Stop button in Desktop. Evidence: Desktop tests; a published beta when the change must be installable.
+  Landed: the Browser submenu in the Desktop app lists running sessions with Stop, from the same `GET /v1/browser/live` route. It shows nothing with a Core older than BPN-T071, so the Desktop release waits for a Core release that has it.
 
 ## Phase 4: secrets and your own browser
 
 ### PR 20: Site-bound fill and secret cards
 
-- [ ] **BPN-T073** `hol-guard browser secret add | list | remove`, stored in the system keychain on each platform. Evidence: CLI tests with a fake keychain.
-- [ ] **BPN-T074** Swap the placeholder for the value at the driver boundary only when the page's site equals the bound site; remove the value from returned text and logs. Evidence: tests that the transcript never holds the value; a fill on another site is refused.
-- [ ] **BPN-T075** Secret cards name the receiving site and say "First time on this site" when true. Evidence: Rust and dashboard tests.
-- [ ] **BPN-T076** Address-bar sign-in prompts and sign-in details inside addresses are secret-moving steps. Evidence: rows.
+- [x] **BPN-T073** `hol-guard browser secret add | list | remove`, stored in the system keychain on each platform. Evidence: CLI tests with a fake keychain.
+  Landed: `hol-guard browser secret add | list | remove`. The value and its site are one keychain record; the list on disk holds names, sites and dates only. CLI tests use a fake keychain.
+- [x] **BPN-T074** Swap the placeholder for the value at the driver boundary only when the page's site equals the bound site; remove the value from returned text and logs. Evidence: tests that the transcript never holds the value; a fill on another site is refused.
+  Landed: the agent types `{{guard:<name>}}`; the protocol relay swaps the value in when the page is on the bound site and the field is a password field (`guard-browser-relay/src/fills.rs`), and cleans what comes back. Tests check that the driver and the answer never hold the value, and that a fill on another site is refused.
+- [x] **BPN-T075** Secret cards name the receiving site and say "First time on this site" when true. Evidence: Rust and dashboard tests.
+  Landed: the card says which kind of secret is typed (password, one-time code or payment details), the site that receives it and the saved name when Guard fills it. "First time on this site" shows when no earlier request for that kind on that site was allowed. A typed secret is its own category, so an Always allow for typing on a site no longer covers it. Tests in `approval_browser_card_tests.rs`, `guard_store_first_secret_tests.rs` and `browser-secret-card.test.tsx`.
+- [x] **BPN-T076** Address-bar sign-in prompts and sign-in details inside addresses are secret-moving steps. Evidence: rows.
+  Landed: an answer to a sign-in prompt over the protocol and an address that carries sign-in details are both typed as entering a sign-in secret (`browser_secret_kind.rs`). Row: `neg-browser-playwright-navigate-sign-in-details-site-grant`. No supported driver tool answers the prompt, so that half is covered by Rust tests.
 - [ ] **BPN-T077** Gauntlet cases: bound fill quiet after first use, fill elsewhere refused, one-time code, payment form. Evidence: case ids.
+  Progress: `browser-blocked-one-time-code-field`, `browser-blocked-payment-field` and `browser-blocked-saved-secret-in-other-browser` (a saved name typed in a browser Guard did not start). Still open: a live quiet fill and a live refusal on another site. Both need a browser Guard started on a real encrypted site, which the scripted lane cannot stage yet; `mcp_tool_policy_fill_tests.rs` and `browser_fill_tests.rs` cover the two decisions.
 
 ### PR 21: Your own browser
 

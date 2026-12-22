@@ -11,7 +11,7 @@
 
 use guard_contracts::{
     BrowserActionV2, BrowserCdpCommandV1, BrowserDriverKindV1, BrowserDriverV2, BrowserElementV1,
-    BrowserInputKindV1, BrowserInputV1, BrowserIntentV1, BrowserProfileModeV1,
+    BrowserInputKindV1, BrowserInputV1, BrowserIntentV1, BrowserProfileModeV1, BrowserSecretKindV1,
     BrowserSensitiveSurfaceV1, BrowserSessionV2, BrowserVerbV1, BROWSER_ACTION_OPERATION_MAX_BYTES,
     BROWSER_ACTION_V2_VERSION,
 };
@@ -185,6 +185,24 @@ pub fn project_browser_action(
             url,
         )
     });
+    let secret_kind = match &cdp {
+        Some(cdp) => crate::browser_secret_kind::protocol_secret_kind(
+            &format!("{}.{}", cdp.command.domain, cdp.command.method),
+            cdp.url,
+        ),
+        None => crate::browser_secret_kind::browser_secret_kind(
+            intent,
+            &operation,
+            |key| arguments.get(key),
+            url,
+        ),
+    };
+    if matches!(
+        secret_kind,
+        Some(BrowserSecretKindV1::Password | BrowserSecretKindV1::OneTimeCode)
+    ) {
+        flag(BrowserSensitiveSurfaceV1::PasswordField);
+    }
     let intent = if surfaces.is_empty() {
         intent
     } else {
@@ -229,6 +247,7 @@ pub fn project_browser_action(
             .cloned()
             .collect(),
         step_kind: step_kind.flatten(),
+        secret_kind,
     }))
 }
 

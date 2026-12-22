@@ -96,6 +96,10 @@ pub(crate) fn exact_match_context(intent: Option<&BrowserAutomationIntentV1>) ->
     if let Some(step) = intent.step_kind.as_ref().and_then(enum_text) {
         payload["step_kind"] = Value::String(step);
     }
+    // BPN-T075: an Always allow on a typed secret is bound to that kind of secret, the same way.
+    if let Some(secret) = intent.secret_kind.as_ref().and_then(enum_text) {
+        payload["secret_kind"] = Value::String(secret);
+    }
     let mut bytes = Vec::new();
     crate::context_digest_json::write_canonical_json_with_limit(&payload, &mut bytes, usize::MAX)
         .ok()?;
@@ -134,6 +138,10 @@ pub(crate) fn saved_browser_context(
     // BPN-T043: bound like the lookup binds it, only when there is a step.
     if let Some(step) = text(&intent.step_kind) {
         context["step_kind"] = json!(step);
+    }
+    // BPN-T075: so is a typed secret.
+    if let Some(secret) = text(&intent.secret_kind) {
+        context["secret_kind"] = json!(secret);
     }
     crate::guard_store_json::dumps_sorted(&context)
 }

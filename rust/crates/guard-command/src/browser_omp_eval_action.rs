@@ -130,6 +130,7 @@ pub fn omp_eval_browser_action(
         cdp: None,
         volatile_fields_dropped: Vec::new(),
         step_kind: None,
+        secret_kind: None,
     })
 }
 

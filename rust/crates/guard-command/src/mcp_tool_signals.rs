@@ -43,6 +43,7 @@ struct BrowserSignalContext {
     target: String,
     surfaces: Vec<String>,
     step_kind: Option<guard_contracts::BrowserStepKindV1>,
+    secret_kind: Option<guard_contracts::BrowserSecretKindV1>,
 }
 
 fn browser_context(
@@ -83,6 +84,7 @@ fn browser_context(
         target,
         surfaces,
         step_kind: intent.step_kind,
+        secret_kind: intent.secret_kind,
     }))
 }
 
@@ -151,6 +153,12 @@ fn signal_for(category: &str, browser: Option<&BrowserSignalContext>) -> Option<
             browser
                 .step_kind
                 .map_or("unknown", crate::browser_step_kind::step_kind_label)
+        ),
+        "browser_typed_secret" => format!(
+            "browser step types {} on {target}",
+            browser
+                .secret_kind
+                .map_or("a secret", crate::browser_secret_kind::secret_kind_label)
         ),
         _ => return None,
     })

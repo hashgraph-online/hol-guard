@@ -23,7 +23,7 @@ pub(super) fn collect(bytes: impl Iterator<Item = io::Result<u8>>) -> io::Result
 }
 
 #[cfg(unix)]
-pub(super) fn read_line() -> std::io::Result<String> {
+pub(crate) fn read_line() -> std::io::Result<String> {
     use std::io::Read;
     use std::os::fd::AsFd;
 
@@ -60,7 +60,7 @@ pub(super) fn read_line() -> std::io::Result<String> {
 }
 
 #[cfg(windows)]
-pub(super) fn read_line() -> std::io::Result<String> {
+pub(crate) fn read_line() -> std::io::Result<String> {
     guard_runtime_windows_process::with_raw_console_input(|| {
         use std::io::Read;
         collect(io::stdin().lock().bytes())
@@ -68,7 +68,7 @@ pub(super) fn read_line() -> std::io::Result<String> {
 }
 
 #[cfg(not(any(unix, windows)))]
-pub(super) fn read_line() -> std::io::Result<String> {
+pub(crate) fn read_line() -> std::io::Result<String> {
     Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
 }
 

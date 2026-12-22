@@ -51,6 +51,33 @@ pub struct BrowserCardStepV1 {
     pub agent_named: Option<String>,
 }
 
+/// What kind of secret a step moves (PRD B4 and C8). An Always allow is bound to it.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserSecretKindV1 {
+    /// A password, or a saved secret Guard types for the agent.
+    Password,
+    /// A code that works once, such as a text message or authenticator code.
+    OneTimeCode,
+    /// A card number, its security code or expiry, or a bank account number.
+    Payment,
+    /// Sign-in details inside an address, or the answer to an address-bar sign-in prompt.
+    SignInDetails,
+}
+
+/// The secret a card asks about (PRD N4). It never holds the value.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserCardSecretV1 {
+    pub kind: BrowserSecretKindV1,
+    /// Names of the saved secrets Guard types. Empty when the agent typed the text itself.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub saved: Vec<String>,
+    /// "First time on this site": Guard has no earlier approval for this kind of secret on this site.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub first_here: bool,
+}
+
 /// Where the browser runs.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]

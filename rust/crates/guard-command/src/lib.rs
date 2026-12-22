@@ -56,6 +56,7 @@ pub mod browser_page_origin;
 pub mod browser_provider_switches;
 pub mod browser_relay_action;
 mod browser_relay_intent;
+pub mod browser_secret_kind;
 pub mod browser_step_kind;
 pub mod browser_upload_files;
 mod bundle_metadata;

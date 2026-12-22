@@ -66,7 +66,7 @@ pub(crate) fn grant_tier<S: AsRef<str>>(category: &str, risks: &[S]) -> Option<G
 }
 
 /// Whether the filed intent names no sensitive surface, no password or
-/// payment element and no secret- or payment-looking input.
+/// payment element, no secret- or payment-looking input and no secret it moves.
 pub(crate) fn surface_clean(intent: &Map<String, Value>) -> bool {
     let flags_clean = match intent.get("sensitive_surface_flags") {
         None | Some(Value::Null) => true,
@@ -89,7 +89,9 @@ pub(crate) fn surface_clean(intent: &Map<String, Value>) -> bool {
         },
         Some(_) => false,
     };
-    flags_clean && element_clean && input_clean
+    // Typing a secret always has its own card (PRD B4).
+    let moves_no_secret = matches!(intent.get("secret_kind"), None | Some(Value::Null));
+    flags_clean && element_clean && input_clean && moves_no_secret
 }
 
 #[cfg(test)]

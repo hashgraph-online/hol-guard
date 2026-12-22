@@ -118,6 +118,7 @@ def _browser_intent(value: object) -> dict[str, object] | None:
         "mcp_schema_hash": _text(value.get("mcp_schema_hash")),
         "sensitive_surface_flags": [str(flag) for flag in flags] if isinstance(flags, (list, tuple)) else None,
         "step_kind": _text(value.get("step_kind")),
+        "secret_kind": _text(value.get("secret_kind")),
     }
 
 

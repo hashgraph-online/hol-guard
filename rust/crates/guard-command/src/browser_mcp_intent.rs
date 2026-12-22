@@ -682,6 +682,7 @@ fn intent_for(
     target: Option<&str>,
     arguments: &Arguments<'_>,
 ) -> BrowserAutomationIntentV1 {
+    let named_target = target;
     let target = target.or_else(|| optional_str(artifact.metadata.get("browser_current_page_url")));
     let parsed = target.and_then(|target| urlsplit(target).ok());
     let server_identity = artifact
@@ -739,6 +740,12 @@ fn intent_for(
             operation,
             |key| arguments.values.get(key),
             crate::browser_step_kind::step_page(target, &artifact.metadata),
+        ),
+        secret_kind: crate::browser_secret_kind::browser_secret_kind(
+            intent,
+            operation,
+            |key| arguments.values.get(key),
+            named_target,
         ),
     }
 }
@@ -876,6 +883,8 @@ pub(crate) struct BrowserRiskFacts {
     pub debugging_or_shared_launch: bool,
     /// The high-stakes step the call takes, if any (PRD B3).
     pub step_kind: Option<guard_contracts::BrowserStepKindV1>,
+    /// The kind of secret the call moves, if any (PRD B4).
+    pub secret_kind: Option<guard_contracts::BrowserSecretKindV1>,
     /// The call changes the browser itself (PRD C9).
     pub browser_change: bool,
     /// A local address opened from the open web, or a cloud metadata address (BPN-T066).
@@ -934,6 +943,16 @@ pub(crate) fn browser_risk_facts(
             operation,
             |key| values.get(key),
             crate::browser_step_kind::step_page(target, &artifact.metadata),
+        )
+    };
+    let secret_kind = if relayed {
+        None
+    } else {
+        crate::browser_secret_kind::browser_secret_kind(
+            intent,
+            operation,
+            |key| values.get(key),
+            argument_target,
         )
     };
     let browser_change =
@@ -1005,6 +1024,7 @@ pub(crate) fn browser_risk_facts(
             crate::browser_launch_args::launch_args(&artifact.metadata),
         ),
         step_kind,
+        secret_kind,
         browser_change,
         local_reach,
     })

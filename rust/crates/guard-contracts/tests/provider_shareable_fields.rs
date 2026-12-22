@@ -54,7 +54,8 @@ fn full_action() -> BrowserActionV2 {
         "sensitive_surface_flags": ["password_field"],
         "cdp": {"domain": "Input", "method": "dispatchKeyEvent", "classified": true},
         "volatile_fields_dropped": ["ref"],
-        "step_kind": "pay"
+        "step_kind": "pay",
+        "secret_kind": "payment"
     }))
     .expect("the full action matches BrowserActionV2")
 }

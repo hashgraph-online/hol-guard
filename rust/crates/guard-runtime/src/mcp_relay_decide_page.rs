@@ -24,6 +24,7 @@
 //! through the browser events the protocol relay tracks.
 
 use super::{Answer, McpRelayDecideRequestV1, Resolved};
+use crate::browser_fill::{self, Fill};
 use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 use guard_command::effect_decision::GuardAction;
@@ -193,16 +194,58 @@ pub(super) fn probe_unknown(
     probe(request)
 }
 
-/// The page probe the first-party profile that claims this call declares.
-fn probe(request: &McpRelayDecideRequestV1) -> Option<Answer> {
+/// BPN-T074: how a call that types saved secrets stands on the page the relay sent. The relay
+/// matches its own driver by package, so its word that it can type the value names a typing call
+/// as well as the profile does.
+///
+/// A decide that carries the answer to its own card follows the one whose probe confirmed the page,
+/// with nothing sent to the driver in between, so its page counts as confirmed. The protocol relay
+/// reads the site once more before the value goes in.
+pub(super) fn fill(request: &McpRelayDecideRequestV1) -> Option<Fill> {
+    let arguments = crate::browser_grant_scope::arguments_map(&request.arguments);
+    let named = browser_fill::named(&arguments)?;
+    if !request.browser_fill_ready && !browser_fill::types_text(&identity(request), &arguments) {
+        return None;
+    }
+    let page = request
+        .browser_page
+        .as_ref()
+        .map(|page| browser_fill::Page {
+            url: &page.url,
+            confirmed: page.confirmed || request.inline.answer.is_some(),
+        });
+    let home = std::path::Path::new(&request.guard_home);
+    Some(browser_fill::standing(
+        home,
+        &named,
+        request.browser_fill_ready,
+        page,
+    ))
+}
+
+/// The page probe to send before a saved secret is typed: whatever allows the call, its value
+/// goes only to a page Guard confirmed itself.
+pub(super) fn probe_fill(request: &McpRelayDecideRequestV1, fill: Option<&Fill>) -> Option<Answer> {
+    let unconfirmed = request.browser_page.is_some() || request.browser_page_probe;
+    if !unconfirmed || !fill.is_some_and(Fill::needs_page) {
+        return None;
+    }
+    probe(request)
+}
+
+fn identity(request: &McpRelayDecideRequestV1) -> BrowserToolCallIdentity<'_> {
     let tool = request.build.tool_name.as_str();
-    let call = BrowserToolCallIdentity {
+    BrowserToolCallIdentity {
         harness_tool_name: tool,
         mcp_server_name: Some(request.build.server_name.as_str()),
         mcp_tool_name: Some(tool),
         package: None,
-    };
-    let matched = match_browser_driver(first_party_browser_drivers(), &call)?;
+    }
+}
+
+/// The page probe the first-party profile that claims this call declares.
+fn probe(request: &McpRelayDecideRequestV1) -> Option<Answer> {
+    let matched = match_browser_driver(first_party_browser_drivers(), &identity(request))?;
     let probe = matched.driver.page_probe.as_ref()?;
     let arguments: Map<String, Value> = probe
         .arguments

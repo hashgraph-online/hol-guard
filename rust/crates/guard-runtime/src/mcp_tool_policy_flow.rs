@@ -26,6 +26,9 @@ use crate::mcp_tool_policy_grants::browser_intent;
 use crate::mcp_tool_policy_provider::with_provider_floor;
 use crate::mcp_tool_policy_site_deny::{blocked_by_site, site_denied};
 
+#[path = "mcp_tool_policy_fill.rs"]
+mod fill_steer;
+
 #[path = "mcp_tool_policy_memo.rs"]
 mod memo;
 pub(crate) use memo::PassMemo;
@@ -280,6 +283,7 @@ fn apply_temporary_grant(
             let allow = GuardAction::Allow;
             current = replaced(current, allow, "temporary-mcp-grant", read_sites::SUMMARY);
         }
+        current = fill_steer::keep_quiet(ctx, subject, current);
     }
     if composio {
         let action = most_restrictive(current.action, GuardAction::Review);
@@ -355,6 +359,7 @@ pub(crate) fn evaluate_pass(
     let intent = browser_intent(subject)?;
     let current = memo::current(ctx.memo, subject)?;
     let current = apply_temporary_grant(ctx, phase, subject, intent.as_ref(), current)?;
+    let current = fill_steer::ask_first(ctx, subject, current);
     // What the relay decided before a provider floor. A floor that raises or upholds a review
     // adds its signal, so an unchanged action, source and signal list is a floor that kept out
     // of it.

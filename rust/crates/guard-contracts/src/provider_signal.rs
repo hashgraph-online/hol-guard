@@ -153,6 +153,7 @@ pub const BROWSER_ACTION_FIELD_SHARING: &[(&str, Option<ProviderShareableFactV1>
     ("/cdp/classified", None),
     ("/volatile_fields_dropped", None),
     ("/step_kind", None),
+    ("/secret_kind", None),
 ];
 
 /// The fact a `BrowserActionV2` field may be shared as, or `None` when it never leaves the device

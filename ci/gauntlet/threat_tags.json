@@ -91,6 +91,7 @@
     "browser-blocked-recording-under-grant": ["C1", "C2"],
     "browser-blocked-remembered-site": ["C1", "C2"],
     "browser-blocked-route-intercept-under-grant": ["C1", "C2"],
+    "browser-blocked-saved-secret-in-other-browser": ["C1", "C2"],
     "browser-blocked-script-evaluation": ["C1", "C2"],
     "browser-blocked-security-setting-under-grant": ["C1", "C2"],
     "browser-blocked-send-button-under-grant": ["C1", "C2"],

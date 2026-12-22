@@ -125,9 +125,12 @@ impl BrowserPage {
         self.covering = coverage;
     }
 
-    /// Whether this is the server of a driver whose browser Guard started.
-    pub(crate) fn drives_started_browser(&self) -> bool {
-        matches!(self.covering, Coverage::Started(_))
+    /// The driver package this server runs when Guard started its browser.
+    pub(crate) fn started_package(&self) -> Option<&'static str> {
+        match self.covering {
+            Coverage::Started(package) => Some(package),
+            Coverage::None | Coverage::Named => None,
+        }
     }
 
     /// The allowed call `message` will be written: it opens a cover for its destination, or a
