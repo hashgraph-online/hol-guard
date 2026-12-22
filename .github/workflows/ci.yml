@@ -1717,16 +1717,23 @@ jobs:
                   return False
 
           def system():
-              return sorted({found[4][0] for found in socket.getaddrinfo(HOST, 443, socket.AF_INET, socket.SOCK_STREAM)})
+              try:
+                  found = socket.getaddrinfo(HOST, 443, socket.AF_INET, socket.SOCK_STREAM)
+              except OSError:
+                  return []
+              return sorted({entry[4][0] for entry in found})
 
           def asked(server):
               command = ["dig", "+short", "+time=5", "+tries=2", f"@{server}", HOST, "A"]
-              lines = subprocess.run(command, capture_output=True, text=True, timeout=30).stdout.split()
+              try:
+                  lines = subprocess.run(command, capture_output=True, text=True, timeout=30).stdout.split()
+              except (OSError, subprocess.TimeoutExpired):
+                  return []
               return [line for line in lines if not line.endswith(".")]
 
           answers = system()
           if not public(answers):
-              print("The runner's DNS gave the API name an internal address.", file=sys.stderr)
+              print("The runner's DNS gave no public address for the API name.", file=sys.stderr)
               answers = next(filter(public, map(asked, ("dns.google", "one.one.one.one"))), [])
           if not answers:
               sys.exit("No public address was found for the API name.")
