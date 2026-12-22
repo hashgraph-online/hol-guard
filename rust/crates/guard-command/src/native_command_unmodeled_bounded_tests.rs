@@ -351,40 +351,37 @@ fn a_link_maker_that_only_reads_a_named_file_is_reviewable() {
 
 /// With anything else in the text, the link can be there before the file is
 /// opened, so the command keeps the answer it had: a failure where the text is
-/// not taken apart, and a review where each command is read on its own.
+/// not taken apart, and a review where each command is read on its own. A
+/// group is not one plain command, so it keeps the failure as well.
 #[test]
 fn a_link_made_before_a_read_keeps_its_stop() {
     let controls = controls(github("enabled", None), false);
-    for command in [
-        "ln -s a b & cat < b",
-        "ln -sf a b | cat < b",
-        "$(ln -s a b) < b",
-        "{ ln -s a b; } < b",
-        "(ln -s a b) < b",
-        "ln -s `ln -s c d` b < d",
-        "ln -s $(ln -s c d) b < d",
+    let failed = ("block", FAILED);
+    let review = ("review", "native_command_review_required");
+    let mut wrong = Vec::new();
+    for (command, expected) in [
+        ("ln -s a b & cat < b", failed),
+        ("ln -sf a b | cat < b", failed),
+        ("$(ln -s a b) < b", failed),
+        ("ln -s `ln -s c d` b < d", failed),
+        ("ln -s $(ln -s c d) b < d", failed),
+        ("{ ln -s c b; ln -s a d; } < b", failed),
+        ("{ ln -s a b; } < b", failed),
+        ("{ ln -s a b;}<b", failed),
+        ("{\tln -s a b;\t}\t<\tb", failed),
+        ("(ln -s a b) < b", failed),
+        ("ln -s a b; cat < b", review),
+        ("ln -s a b && cat < b", review),
+        ("ln -s a b || cat < b", review),
+        ("ln -s a b\ncat < b", review),
+        ("for n in 1 2; do ln -s a b < b; done", review),
     ] {
         let (action, code) = decision(&controls, command);
-        assert_eq!(
-            (action.as_str(), code.as_str()),
-            ("block", FAILED),
-            "{command}"
-        );
+        if (action.as_str(), code.as_str()) != expected {
+            wrong.push(format!("{command}: {action} {code}"));
+        }
     }
-    for command in [
-        "ln -s a b; cat < b",
-        "ln -s a b && cat < b",
-        "ln -s a b || cat < b",
-        "ln -s a b\ncat < b",
-        "for n in 1 2; do ln -s a b < b; done",
-    ] {
-        let (action, code) = decision(&controls, command);
-        assert_eq!(
-            (action.as_str(), code.as_str()),
-            ("review", "native_command_review_required"),
-            "{command}"
-        );
-    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]
@@ -395,6 +392,8 @@ fn only_one_plain_command_with_one_named_file_is_read_before_a_link() {
     }
     for text in [
         "ln -s a b",
+        "ln -s a b  < c",
+        "ln -s a b \t< c",
         "ln -s a b <",
         "ln -s a b < c < d",
         "ln -s a b << c",
