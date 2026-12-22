@@ -31,10 +31,9 @@
 //!
 //! The indexes Git derives for its object store (`.git/objects/info/packs` and
 //! the commit graph) are the exception. A plain local `git clone` links them
-//! into the new repository, so the source has names outside the roots. They
-//! hold no secret and name no program, and the box writes nothing outside the
-//! roots, so they stay readable. Every name of one inside the roots is
-//! write-protected instead.
+//! into the new repository, so the source has names outside the roots. One
+//! that reads as an index holds no secret, so it stays readable. Every name of
+//! it inside the roots is write-protected instead.
 //!
 //! Package trees and a `.git` folder's `objects` are entered too, since a
 //! protected name there may have a second name anywhere. Package managers and
@@ -76,7 +75,10 @@ use crate::restricted_pytest::git_folders::Found;
 use crate::restricted_pytest::workspace_fit::Bounds;
 use hook_scripts::HookScripts;
 pub(in crate::restricted_pytest) use names::Withheld;
-use names::{credential_named, git_object_index, index_lists, keep_count, keep_seen, untracked};
+use names::{
+    credential_named, git_object_index, holds_git_index, index_lists, keep_count, keep_seen,
+    untracked,
+};
 use walker::{every_name, gone, nested_repository, unfound, walk, Stat};
 
 /// Reason code for a protected file whose other names could not all be found.
@@ -255,7 +257,8 @@ fn withheld(
                     let in_git = relative
                         .split('/')
                         .any(|part| part.eq_ignore_ascii_case(".git"));
-                    if credentials && !entry.link && !in_git && credential_named(root, screened) {
+                    let named_so = || credential_file(root, screened, entry.package);
+                    if credentials && !entry.link && !in_git && named_so() {
                         named.insert((path.to_path_buf(), root.as_path()));
                         if installed {
                             packaged.insert(path.to_path_buf());
@@ -319,7 +322,7 @@ fn withheld(
                     if credentials && installed && credential_named(root, base) {
                         packaged.insert(path.to_path_buf());
                     }
-                    if git_object_index(relative) {
+                    if git_object_index(relative) && holds_git_index(path) {
                         index_names.insert(path.to_path_buf());
                     }
                     match (entry.metadata)() {

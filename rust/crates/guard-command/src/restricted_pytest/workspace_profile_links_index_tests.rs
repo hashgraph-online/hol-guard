@@ -14,6 +14,15 @@ const INDEXES: [&str; 4] = [
     ".git/objects/info/commit-graphs/graph-00.graph",
 ];
 
+/// What Git writes in the index at `INDEXES[at]`.
+fn index(at: usize) -> String {
+    match at {
+        0 => format!("P pack-{}.pack\n\n", "a1".repeat(20)),
+        2 => format!("{}\n", "b2".repeat(20)),
+        _ => "CGPH\u{1}\u{1}synthetic".to_owned(),
+    }
+}
+
 /// A repository and the folder of its local copy.
 fn cloned() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let base = tempfile::tempdir().unwrap();
@@ -29,7 +38,7 @@ fn cloned() -> (tempfile::TempDir, PathBuf, PathBuf) {
     }
     fs::create_dir(&copy).unwrap();
     for (at, name) in INDEXES.iter().enumerate() {
-        fs::write(root.join(name), "synthetic\n").unwrap();
+        fs::write(root.join(name), index(at)).unwrap();
         fs::hard_link(root.join(name), copy.join(format!("index-{at}"))).unwrap();
     }
     (base, root, copy)
@@ -111,6 +120,23 @@ fn a_secret_linked_under_an_index_name_is_judged_as_the_secret() {
 }
 
 #[test]
+fn a_private_file_linked_under_an_index_name_still_refuses() {
+    for name in INDEXES {
+        for text in ["SYNTHETIC_VALUE=placeholder\n", "P pack-notes.pack\n"] {
+            let (_guard, root, copy) = cloned();
+            fs::remove_file(root.join(name)).unwrap();
+            fs::write(copy.join("private"), text).unwrap();
+            fs::hard_link(copy.join("private"), root.join(name)).unwrap();
+            assert_eq!(
+                names(&root).err().as_deref(),
+                Some(LINKED_PROTECTED_REASON_CODE),
+                "{name}"
+            );
+        }
+    }
+}
+
+#[test]
 fn only_the_derived_indexes_of_a_git_folder_count() {
     for name in INDEXES {
         assert!(git_object_index(name), "{name}");
@@ -125,6 +151,39 @@ fn only_the_derived_indexes_of_a_git_folder_count() {
         ".git/modules/part/objects/info/packs",
     ] {
         assert!(!git_object_index(name), "{name}");
+    }
+}
+
+#[test]
+fn installed_code_named_for_a_credential_does_not_use_up_the_names() {
+    let base = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(base.path()).unwrap();
+    let package = root.join("node_modules/pkg");
+    fs::create_dir_all(&package).unwrap();
+    for at in 0..=MAX_CREDENTIAL_NAMES {
+        fs::create_dir(package.join(at.to_string())).unwrap();
+        for name in ["token.js.map", "secret.d.ts.map", "credentials.proto"] {
+            fs::write(package.join(format!("{at}/{name}")), "{}\n").unwrap();
+        }
+    }
+    let withheld = names(&root).unwrap();
+    assert!(withheld.closed.is_empty(), "{:?}", withheld.closed);
+    // Data under such a name, and the same names outside a package, are
+    // withheld as before.
+    fs::create_dir(root.join("notes")).unwrap();
+    let kept = [
+        "node_modules/pkg/credentials.json",
+        "node_modules/pkg/token.map",
+        "node_modules/pkg/secret.txt",
+        "notes/secret.js.map",
+        "notes/credentials.proto",
+    ];
+    for name in kept {
+        fs::write(root.join(name), "synthetic\n").unwrap();
+    }
+    let withheld = names(&root).unwrap();
+    for name in kept {
+        assert!(withheld.closed.contains(&root.join(name)), "{name}");
     }
 }
 
@@ -162,9 +221,11 @@ fn a_box_reads_the_indexes_of_a_cloned_repository_and_never_writes_them() {
             "{folder}"
         );
     }
-    assert_eq!(
-        fs::read_to_string(copy.join("index-0")).unwrap(),
-        "synthetic\n"
-    );
+    assert_eq!(fs::read_to_string(copy.join("index-0")).unwrap(), index(0));
+    assert!(!contained(
+        &root,
+        &profile,
+        &format!("ln {} notes/second && printf x > notes/second", INDEXES[0])
+    ));
     assert!(contained(&root, &profile, "printf x > notes/new.txt"));
 }

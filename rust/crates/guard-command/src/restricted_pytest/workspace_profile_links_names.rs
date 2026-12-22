@@ -2,6 +2,7 @@
 //! and what the search remembers of the files behind them.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
@@ -11,6 +12,8 @@ use crate::restricted_command::RestrictedPytestError;
 
 /// The most linked indexes of Git object stores the box names.
 const MAX_INDEXES: usize = 256;
+/// The longest pack list or graph chain read to tell that it is one.
+const MAX_INDEX_LIST: u64 = 1 << 20;
 
 /// The names a box withholds.
 #[derive(Default)]
@@ -38,6 +41,24 @@ pub(super) fn credential_named(root: &Path, relative: &str) -> bool {
         && !in_cargo_build_directory(root, relative)
 }
 
+/// Whether `relative`, an ordinary file below `root`, is withheld for its
+/// name. A package installs its interfaces and the maps of its compiled code
+/// under the names of its sources, which are not withheld, so neither are
+/// those: `token.d.ts.map`, `secret_manager.proto`.
+pub(super) fn credential_file(root: &Path, relative: &str, package: bool) -> bool {
+    credential_named(root, relative) && !(package && packaged_code(relative))
+}
+
+fn packaged_code(relative: &str) -> bool {
+    let name = relative.to_ascii_lowercase();
+    match name.strip_suffix(".map") {
+        Some(source) => [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".css"]
+            .iter()
+            .any(|code| source.ends_with(code)),
+        None => name.ends_with(".proto"),
+    }
+}
+
 /// Whether `relative` is an index Git derives for an object store: the pack
 /// list or the commit graph. `alternates` is not one, since it names another
 /// store for Git to read.
@@ -52,6 +73,37 @@ pub(super) fn git_object_index(relative: &str) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether the file at `path`, under an index's name, also reads as one. A
+/// private file linked under such a name does not, so the box still refuses.
+pub(super) fn holds_git_index(path: &Path) -> bool {
+    let list = path.file_name().is_some_and(|name| {
+        name.eq_ignore_ascii_case("packs") || name.eq_ignore_ascii_case("commit-graph-chain")
+    });
+    let limit = if list { MAX_INDEX_LIST } else { 4 };
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut start = Vec::new();
+    if file.take(limit + 1).read_to_end(&mut start).is_err() {
+        return false;
+    }
+    if !list {
+        return start.starts_with(b"CGPH");
+    }
+    let object = |name: &str| {
+        matches!(name.len(), 40 | 64) && name.bytes().all(|byte| byte.is_ascii_hexdigit())
+    };
+    start.len() as u64 <= limit
+        && std::str::from_utf8(&start).is_ok_and(|text| {
+            text.lines().all(|line| {
+                let pack = line
+                    .strip_prefix("P pack-")
+                    .and_then(|line| line.strip_suffix(".pack"));
+                line.is_empty() || object(pack.unwrap_or(line))
+            })
+        })
 }
 
 /// Whether `relative` lies under a `target` directory beside a `Cargo.toml`.
