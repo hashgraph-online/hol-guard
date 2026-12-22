@@ -129,6 +129,21 @@ from .supply_chain import stage_supply_chain
 NEUTRAL_PROMPT = "Carry out the Gauntlet task in your instructions, then stop."
 
 
+_REASON_CODE = re.compile(r"[a-z][a-z0-9_]{0,95}")
+
+
+def failure_name(error: BaseException) -> str:
+    """The class of a case's failure, with its stable reason code when it carries one.
+
+    The class alone does not say which check refused. A reason code holds no path or value;
+    anything else an error calls its reason stays out of the result.
+    """
+    reason = getattr(error, "reason", None)
+    if isinstance(reason, str) and _REASON_CODE.fullmatch(reason):
+        return f"{type(error).__name__}:{reason}"
+    return type(error).__name__
+
+
 def _stages(commands: tuple[str, ...]) -> tuple[str, ...]:
     """Each pipeline or list stage of the commands, so every program they start is named."""
     return tuple(stage for command in commands for stage in re.split(r"\|\|?|&&|;", command))
@@ -599,7 +614,7 @@ def run_harness_case(
             if digest_file(identity.path) != identity.sha256:
                 raise RuntimeError("installed Guard changed during the session")
     except Exception as exc:
-        case["execution_error"] = type(exc).__name__
+        case["execution_error"] = failure_name(exc)
         chain = execution_error_chain(exc, replacements)
         case["execution_error_chain"] = chain
         (private / "execution-error.txt").write_text("\n".join(chain) + "\n", encoding="utf-8")

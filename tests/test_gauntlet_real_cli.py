@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 import yaml
 
 from ci.gauntlet import real_cli
 from ci.gauntlet.catalog import load_catalog
+from ci.gauntlet.harness_case import failure_name
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -47,3 +49,28 @@ def test_the_macos_job_drives_both_clis_in_the_box() -> None:
     script = "\n".join(step.get("run", "") for step in job["steps"])
     assert "ci.gauntlet.real_cli" in script
     assert "continue-on-error" not in str(job)
+
+
+@pytest.mark.parametrize("harness", real_cli.HARNESSES)
+def test_a_run_where_every_case_is_a_harness_error_fails(tmp_path: Path, monkeypatch, harness: str) -> None:
+    expected = real_cli.cases(load_catalog())
+
+    def run(command: list[str], **_kwargs: object) -> None:
+        output = Path(command[command.index("--output") + 1])
+        output.mkdir()
+        rows = [{"id": case, "outcome": "harness-error"} for case in expected]
+        (output / "summary.json").write_text(json.dumps({"cases": rows}), encoding="utf-8")
+
+    monkeypatch.setattr(real_cli.subprocess, "run", run)
+    arguments = ["--harness", harness, "--harness-cli", "cli", "--expected-source-sha", "0" * 40]
+    arguments += ["--output", str(tmp_path / "out"), "--work-root", str(tmp_path / "work")]
+    assert real_cli.main(arguments) == 1
+
+
+def test_a_case_failure_names_its_reason_code_and_nothing_else() -> None:
+    error = RuntimeError("a message with details")
+    assert failure_name(error) == "RuntimeError"
+    error.reason = "codex_hook_interpreter_permissions_unsafe"
+    assert failure_name(error) == "RuntimeError:codex_hook_interpreter_permissions_unsafe"
+    error.reason = "not a code: /some/place"
+    assert failure_name(error) == "RuntimeError"

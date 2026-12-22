@@ -61,6 +61,9 @@ def main(arguments: list[str] | None = None) -> int:
     parser.add_argument("--work-root", type=Path, required=True)
     args = parser.parse_args(arguments)
     selected = cases(load_catalog())
+    if not selected:
+        print("no box case is in the catalog", file=sys.stderr)
+        return 1
     command = [sys.executable, "-m", "ci.gauntlet", "run", "--scripted-model"]
     if args.harness == "omp":
         command += ["--omp", args.harness_cli]
