@@ -108692,7 +108692,7 @@
       "tool": "shell",
       "tool_input": {"command": ".venv/bin/pytest -q"},
       "cwd": "linked_venv_unlisted",
-      "expect": "not_allow",
+      "expect": "review",
       "linux_only": true,
       "harnesses": ["codex", "claude-code", "omp"]
     }
