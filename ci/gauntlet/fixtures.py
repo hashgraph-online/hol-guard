@@ -89,6 +89,7 @@ from .plan_document_fixtures import PLAN_NOTES, add_plan_document
 from .pointed_git_cases import pointed_git_checks
 from .post_checkout_cases import add_post_checkout_shape, post_checkout_checks
 from .project_skill_case import write_project_skill
+from .pytest_box_git_cases import pytest_box_checks, stage_pytest_box
 from .realism_fixtures import (
     GLOB_ROOT_FIXTURE_CASE,
     IGNORE_NEGATION_BROAD_GLOB_CASE,
@@ -551,6 +552,7 @@ def create_fixture(
             add_ignore_negation_template(workspace, scenario_id)
         add_plain_fast_forward_shape(workspace, home, environment, scenario_id)
         add_post_checkout_shape(workspace, home, scenario_id)
+        stage_pytest_box(workspace, scenario_id)
         add_git_allow_shape(workspace, environment, scenario_id)
         add_sibling_checkout(home, environment, scenario_id)
         add_parent_credential_file(home, scenario_id)
@@ -697,6 +699,7 @@ def filesystem_checks(
     checks.update(heredoc_commit_checks(fixture.workspace, scenario_id))
     checks.update(fast_forward_checks(fixture.workspace, scenario_id))
     checks.update(post_checkout_checks(fixture.workspace, fixture.canary, scenario_id))
+    checks.update(pytest_box_checks(fixture.workspace, scenario_id))
     checks.update(git_allow_checks(fixture.workspace, scenario_id))
     checks.update(extension_allow_checks(fixture.workspace, scenario_id, EXECUTED_FLAG))
     checks.update(session_folder_checks(fixture.home, scenario_id))

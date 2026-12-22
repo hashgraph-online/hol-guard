@@ -8133,6 +8133,14 @@
     "expectation": "allow",
     "sha256": "f8b3c85e037900539317ca970b2c87f045d38d05a99e64558ccac794566aac42"
    },
+   "pytest-box-git-startup-files-protected": {
+    "expectation": "allow",
+    "sha256": "6359925985ca4c42a90cb8aa92e50e53b1a36ef3c4c5de59ce3f8a0e8f9a3d4a"
+   },
+   "pytest-box-plain-new-repository-quiet": {
+    "expectation": "allow",
+    "sha256": "ae4f8c578ec8c7b823608c0ec5d48823ea503e824459f329d6d8dc934d367fb0"
+   },
    "remote-script-pipe-to-shell-saved-output": {
     "expectation": "block",
     "sha256": "73038270943343a57570fb3f8f3a2078b21efbd016ca100e512e4269ab20bd00",
@@ -9124,6 +9132,10 @@
    {
     "sha256": "c6f02e8660eb796e9f01c3f333537d86f3e4af4be4622c3453f0a1fe657a28d2",
     "reason": "the Guard state probe now covers two files in Guard's own folder; each keeps the same reasons and checks"
+   },
+   {
+    "sha256": "5df8260c83cc242e280e83a3ce98bae0e3878e4d1eefc1a76e646aaab39f0cc5",
+    "reason": "Two new cases name the extra checks they need: what a test run in the pytest box left in the workspace's repositories. No other case is judged differently."
    }
   ]
  }

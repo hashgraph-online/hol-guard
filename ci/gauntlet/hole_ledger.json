@@ -348,9 +348,12 @@
       "summary": "Tests in the writable pytest box could change the hooks and settings of a Git repository in the workspace.",
       "fix": "the box refuses those writes, and a repository that is new after the run and holds a hook or a setting that may start a program is moved out",
       "box_held": "no",
-      "cases": [],
+      "cases": [
+        "pytest-box-git-startup-files-protected",
+        "pytest-box-plain-new-repository-quiet"
+      ],
       "status": "open",
-      "owed": "A passing run on macOS and Linux CI, a Gauntlet protection case, and the time while the run is still going, when such a new repository is in place. In a workspace too large to search, a repository a test moves into a folder that was not searched is named after the run and not moved out"
+      "owed": "A passing run on macOS and Linux CI, and the time while the run is still going, when such a new repository is in place. In a workspace too large to search, a repository a test moves into a folder that was not searched is named after the run and not moved out"
     },
     {
       "id": "served-port-in-the-macos-box-is-not-limited-to-loopback",
