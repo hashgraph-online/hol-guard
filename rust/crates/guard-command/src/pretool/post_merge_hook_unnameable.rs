@@ -6,8 +6,8 @@
 //! too. A script file or build target that checks out is not seen here.
 
 use super::commit::{any_git_command, Run};
-use super::shared::nested_hooks_folder;
-use super::{hooks_folder, refused_checkout, resolve, shares_a_gating_hook, HooksFolder};
+use super::shared::any_hooks_folder;
+use super::{refused_checkout, resolve, shares_a_gating_hook, HooksFolder};
 use super::{PathBuf, WITHHELD_HOOKS};
 use crate::CanonicalCommandV1;
 use std::fs;
@@ -32,7 +32,7 @@ fn starts(run: &Run<'_>) -> &'static [&'static str] {
 /// Whether one of `hooks` may start in a box for `workspace` when Git runs in
 /// `repository`. Hooks that cannot be found count.
 fn unnameable(repository: &Path, workspace: &Path, hooks: &[&str]) -> bool {
-    let found = hooks_folder(repository).or_else(|| nested_hooks_folder(repository));
+    let found = any_hooks_folder(repository);
     let folder = match found {
         None => return true,
         Some(HooksFolder::Off) => return false,

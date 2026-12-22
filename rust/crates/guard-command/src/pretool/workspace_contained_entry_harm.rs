@@ -26,15 +26,28 @@ mod outputs;
 mod paths;
 #[path = "workspace_contained_entry_harm_programs.rs"]
 mod programs;
+#[path = "workspace_contained_entry_harm_quotes.rs"]
+mod quotes;
 #[cfg(all(test, unix))]
 #[path = "workspace_contained_entry_harm_tests.rs"]
 mod tests;
 #[path = "workspace_contained_entry_harm_variables.rs"]
 mod variables;
 
-/// Whether `model`, about to enter the sandbox, keeps its decision. Text and
-/// segment checks come first; the one Git query is last.
+/// Whether `model`, about to enter the sandbox, keeps its decision, as it is
+/// written or as its quoting reads once it is spelled plainly.
 pub(super) fn keeps_review(call: &Call<'_>, model: &CanonicalCommandV1, workspace: &Path) -> bool {
+    let Some(readings) = quotes::readings(&model.normalized_text) else {
+        return true;
+    };
+    does_harm(call, model, workspace)
+        || readings[1..]
+            .iter()
+            .any(|text| parsed(text).is_none_or(|model| does_harm(call, &model, workspace)))
+}
+
+/// Text and segment checks come first; the one Git query is last.
+fn does_harm(call: &Call<'_>, model: &CanonicalCommandV1, workspace: &Path) -> bool {
     // A heredoc leaves the command not read in full, so code is judged first.
     if runs_unsafe_code(model, call.command_text, call.context) {
         return true;
@@ -107,9 +120,6 @@ pub(super) fn keeps_review(call: &Call<'_>, model: &CanonicalCommandV1, workspac
         return true;
     }
     for launched in &reach.launched {
-        let Some(inner) = parsed(&launched.text) else {
-            return true;
-        };
         let context = PathContext {
             cwd: launched.folder.to_str(),
             ..call.context
@@ -119,13 +129,21 @@ pub(super) fn keeps_review(call: &Call<'_>, model: &CanonicalCommandV1, workspac
             .strip_prefix(workspace)
             .map_or(0, |folder| folder.components().count());
         let folder = std::slice::from_ref(&launched.folder);
-        if runs_unsafe_code(&inner, Some(&launched.text), context)
-            || !read_in_full(&inner)
-            || detaches(&inner.normalized_text, false)
-            || paths::reaches_outside(&inner, workspace, folder, below, scratch)
-            || holds(&inner, folder, &mut losses)
-        {
+        let Some(readings) = quotes::readings(&launched.text) else {
             return true;
+        };
+        for text in &readings {
+            let Some(inner) = parsed(text) else {
+                return true;
+            };
+            if runs_unsafe_code(&inner, Some(text), context)
+                || !read_in_full(&inner)
+                || detaches(&inner.normalized_text, false)
+                || paths::reaches_outside(&inner, workspace, folder, below, scratch)
+                || holds(&inner, folder, &mut losses)
+            {
+                return true;
+            }
         }
     }
     paths::loses_work(losses, call, workspace)

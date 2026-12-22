@@ -434,3 +434,16 @@ fn a_call_its_hook_cannot_route_into_the_sink_keeps_its_review() {
     assert_eq!(result.minimum_action, "review");
     assert_eq!(result.reason_code, REVIEW);
 }
+
+#[test]
+fn a_call_with_no_time_left_keeps_its_review() {
+    let ws = workspace("entry-spent", true);
+    let on = guard_home("spent", &["omp"]);
+    for command in ["rg --no-ignore TODO", "xargs wc -l < notes/sources.txt"] {
+        let decision = super::budget::with_left(std::time::Duration::ZERO, || {
+            decide("omp", command, &ws, &on)
+        });
+        assert_eq!(decision.minimum_action, "review", "{command}");
+        assert_eq!(decision.reason_code, REVIEW, "{command}");
+    }
+}

@@ -149,7 +149,7 @@ pub(in crate::pretool) fn tree_names_any(
 ) -> Option<bool> {
     const ROOT_LISTING_LIMIT: u64 = 256 * 1024;
     let (base, _, _, _) = super::prepared_git_command(executable, context, execution_environment)?;
-    let deadline = Instant::now() + super::super::git_probe::PROBE_BUDGET;
+    let deadline = super::super::git_probe::probe_deadline(None);
     let arguments = [
         "--no-pager",
         "ls-tree",

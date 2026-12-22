@@ -45,7 +45,12 @@ pub(super) fn suggest(
     let Some((instead, back)) = safer(segment, &tag(&model.normalized_text, call.payload)) else {
         return;
     };
+    // The message is extra: a call with no time left goes without it.
+    if super::budget::spent() {
+        return;
+    }
     let deadline = Instant::now() + UNFINISHED_SCREEN_BUDGET;
+    let deadline = super::budget::within(Some(deadline)).unwrap_or(deadline);
     if std::iter::once(instead.as_str())
         .chain(quoted(&back))
         // The message leaves the stash number to the reader.

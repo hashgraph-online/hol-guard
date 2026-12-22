@@ -71,6 +71,13 @@ pub(super) fn nested_hooks_folder(repository: &Path) -> Option<HooksFolder> {
     hooks_folder_in(repository, directories.into_iter().next()?, texts)
 }
 
+/// Where `repository`'s hooks are, whatever kind of repository it is.
+pub(super) fn any_hooks_folder(repository: &Path) -> Option<HooksFolder> {
+    memo::hooks(repository, || {
+        hooks_folder(repository).or_else(|| nested_hooks_folder(repository))
+    })
+}
+
 /// The folder each of `repositories` has Git look in for hooks, where its
 /// configuration says.
 pub(crate) fn hooks_folders<'a>(
@@ -78,7 +85,7 @@ pub(crate) fn hooks_folders<'a>(
 ) -> std::collections::BTreeSet<PathBuf> {
     repositories
         .filter_map(|repository| {
-            let found = hooks_folder(repository).or_else(|| nested_hooks_folder(repository));
+            let found = any_hooks_folder(repository);
             match found? {
                 HooksFolder::At { folder, .. } => Some(folder),
                 HooksFolder::Off => None,
@@ -98,7 +105,7 @@ pub(crate) fn shared_hooks(
     merge_refused: &[PathBuf],
 ) -> SharedHooks {
     let none = SharedHooks::Reopen(Vec::new());
-    let found = hooks_folder(repository).or_else(|| nested_hooks_folder(repository));
+    let found = any_hooks_folder(repository);
     let (folder, git) = match found {
         None => return SharedHooks::Unservable,
         Some(HooksFolder::Off) => return none,
