@@ -149,17 +149,12 @@ fn located(path: &str, from: &Path, context: PathContext<'_>) -> Option<PathBuf>
     }
 }
 
-/// Whether the file exists under another name too. A file that cannot be
-/// looked at counts, one that is not there does not.
+/// Whether this existing target cannot be proved to be an unshared regular
+/// file. A missing output is not a link; any other uncertainty keeps the
+/// launch's startup unproven.
 fn is_a_link(path: &Path) -> bool {
     match std::fs::symlink_metadata(path) {
-        Ok(found) => {
-            #[cfg(unix)]
-            let shared = found.is_file() && std::os::unix::fs::MetadataExt::nlink(&found) > 1;
-            #[cfg(not(unix))]
-            let shared = false;
-            found.file_type().is_symlink() || shared
-        }
+        Ok(found) => !found.is_file() || !crate::node_build_output::single_link_file(path, &found),
         Err(error) => error.kind() != std::io::ErrorKind::NotFound,
     }
 }
