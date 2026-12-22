@@ -170,6 +170,14 @@ def test_sink_reason_names_the_step_a_linux_launch_refused() -> None:
     assert scripted_agent.sink_reason("rewritten", 126, b"no reason here\n") is None
 
 
+def test_sink_reason_codes_a_refused_launch_whose_step_is_too_long_to_keep() -> None:
+    printed = (
+        b"HOL Guard could not enforce the validated Linux execution boundary. Execution was not started.\n"
+        b"Boundary check failed: " + b"a long synthetic step " * 12 + b"\n"
+    )
+    assert scripted_agent.sink_reason("rewritten", 126, printed) == "linux_box_boundary_unavailable"
+
+
 def test_sink_reason_keeps_only_the_code_of_a_failed_contained_run() -> None:
     printed = b"contained_run_authorization_failed: the run at /synthetic/root failed\n"
     assert scripted_agent.sink_reason("rewritten", 126, printed) == "contained_run_authorization_failed"

@@ -826,6 +826,17 @@ jobs:
         # review, and the gates measure a host that Linux users with
         # bubblewrap never see.
         uses: ./.github/actions/setup-bubblewrap
+      - name: Start the real Linux box as an unprivileged user
+        if: matrix.shard-index == 0
+        env:
+          HOL_GUARD_NATIVE_SOURCE_COMPILER: ${{ github.workspace }}/rust/target/release/guard-command-source
+          HOL_GUARD_NATIVE_BINARY: ${{ github.workspace }}/rust/target/release/hol-guard-runtime
+          HOL_GUARD_NATIVE_REGRESSION: "1"
+          HOL_GUARD_REQUIRE_LINUX_BOX: "1"
+        run: uv run --no-sync pytest -q --tb=short --durations=0 tests/test_guard_restricted_linux_box.py
+      - name: Show trial diagnostics of the real Linux box
+        if: always() && matrix.shard-index == 0
+        run: cat /tmp/hol-guard-box-diag.log || echo "no diagnostics were written"
       - name: Benign false-positive and Gauntlet replay gates (model-free, native path)
         env:
           SHARD_INDEX: ${{ matrix.shard-index }}

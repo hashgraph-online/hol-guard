@@ -342,7 +342,10 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     let aliases = linked_protected_aliases(&link_roots)?;
     let mut masks =
         credential_masks(&input.workspace, Unreadable::Refuse).ok_or_else(uninspected)?;
-    masks.extend(aliases.into_iter().map(|alias| (alias, false)));
+    masks.extend(aliases.into_iter().map(|alias| {
+        let folder = alias.is_dir();
+        (alias, folder)
+    }));
     if let Some((linked, _, _)) = shared {
         masks.extend(
             credential_masks(linked.checkout(), Unreadable::Refuse).ok_or_else(uninspected)?,

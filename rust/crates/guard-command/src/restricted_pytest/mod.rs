@@ -216,6 +216,8 @@ mod environment;
 mod executables;
 mod framework_grants;
 mod git_plan;
+#[cfg(target_os = "linux")]
+mod image_owner;
 mod inline_git;
 #[cfg(test)]
 mod inline_git_tests;
@@ -228,8 +230,12 @@ mod mapping_snapshot;
 mod mapping_tests;
 mod node_tool_plan;
 mod paths;
+#[cfg(test)]
+mod producer_resolved_tests;
 mod profiles;
 mod startup_modules;
+#[cfg(target_os = "linux")]
+mod system_python_modules;
 mod system_tools;
 #[cfg(all(test, unix))]
 mod system_tools_tests;
@@ -237,6 +243,7 @@ mod toolchains;
 mod user_site;
 mod validation;
 mod venv;
+pub mod venv_record;
 mod workspace;
 mod workspace_fit;
 mod workspace_grant;
@@ -253,7 +260,15 @@ pub fn evaluate_with_deadline(
     input: &serde_json::Value,
     deadline: std::time::Instant,
 ) -> serde_json::Value {
-    mapping::evaluate(operation, input, deadline).unwrap_or_else(|| evaluate(operation, input))
+    mapping::evaluate(operation, input, deadline).unwrap_or_else(|| {
+        #[allow(unused_mut)]
+        let mut reply = evaluate(operation, input);
+        #[cfg(target_os = "linux")]
+        if operation == "runtime_roots" {
+            system_python_modules::add(&mut reply, input, deadline);
+        }
+        reply
+    })
 }
 pub use authority::evaluate;
 /// A sink asks the resident about a plan's argv as the caller spelled it.

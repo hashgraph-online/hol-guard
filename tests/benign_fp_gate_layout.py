@@ -50,6 +50,7 @@ from tests.benign_fp_gate_feature_app import feature_app_path
 from tests.benign_fp_gate_home_tree import untracked_filter_app_path, uv_venv_checkout_path
 from tests.benign_fp_gate_hooked_clone import hooked_cwds
 from tests.benign_fp_gate_linked_sources import linked_sources_path
+from tests.benign_fp_gate_linked_venv import linked_venv_path, unlisted_venv_path
 from tests.benign_fp_gate_service_names import service_checkout_paths, service_tokens
 from tests.benign_fp_gate_stale_lockfile import stale_lockfile_app_path
 
@@ -251,6 +252,9 @@ class BenignFixture:
             "linked_worktree": self.linked_worktree,
             "linked_sources": linked_sources_path(self.home),
             "uv_venv_app": uv_venv_checkout_path(self.home),  # `.venv/bin/python` links into uv's tree
+            # `.venv` package files hard linked from a store, all listed or not.
+            "linked_venv": linked_venv_path(self.home),
+            "linked_venv_unlisted": unlisted_venv_path(self.home),
             "untracked_filter_app": untracked_filter_app_path(self.home),
         }[name]
 

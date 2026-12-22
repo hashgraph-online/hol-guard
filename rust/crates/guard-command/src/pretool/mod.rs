@@ -93,6 +93,8 @@ mod dotted_env_member;
 mod git_format_value;
 mod glob_brace_alternatives;
 mod readonly_sink_shape;
+#[cfg(target_os = "linux")]
+mod venv_links;
 pub mod windows_workspace;
 pub use contained_wrapper_plan::{
     contained_wrapper_plan, ContainedOutput, ContainedWorktreeAdd, ContainedWrapperCore,
@@ -1307,13 +1309,24 @@ pub fn evaluate_pre_tool_in(
     // spells that, and every rule that needs one of those proofs keeps its
     // review.
     let unknown = guard_contracts::GuardExecutionEnvironmentV1::unavailable();
-    evaluate_pre_tool_with_execution_context(
+    let decision = evaluate_pre_tool_with_execution_context(
         request,
         home_dir,
         cwd,
         None,
         Some(execution_environment.unwrap_or(&unknown)),
-    )
+    )?;
+    #[cfg(target_os = "linux")]
+    let decision = venv_links::reviewed_if_unreadable(
+        decision,
+        &request.command,
+        PathContext {
+            home_dir,
+            cwd,
+            ..PathContext::default()
+        },
+    );
+    Ok(decision)
 }
 
 pub(super) fn evaluate_pre_tool_with_context(

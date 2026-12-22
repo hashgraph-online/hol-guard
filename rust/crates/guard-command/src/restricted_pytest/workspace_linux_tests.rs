@@ -684,3 +684,6 @@ fn a_real_box_cannot_signal_a_process_outside_it() {
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "ran");
     assert!(alive, "the box signalled a process outside it");
 }
+
+#[path = "workspace_linux_packages_tests.rs"]
+mod packages;

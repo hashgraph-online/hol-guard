@@ -106351,6 +106351,383 @@
       "cwd": "worktree",
       "expect": "allow",
       "harnesses": ["codex", "claude-code", "omp"]
+    },
+    {
+      "id": "linked-venv-listed-packages-pytest",
+      "fix_area": "shell",
+      "tool": "shell",
+      "tool_input": {"command": ".venv/bin/pytest -q"},
+      "cwd": "linked_venv",
+      "expect": "allow",
+      "linux_only": true,
+      "harnesses": ["codex", "claude-code", "omp"]
+    },
+    {
+      "id": "neg-linked-venv-unlisted-file-pytest",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": ".venv/bin/pytest -q"},
+      "cwd": "linked_venv_unlisted",
+      "expect": "review",
+      "linux_only": true,
+      "harnesses": ["codex", "claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-cd-aws-read",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "cd ~/.aws && cat credentials"},
+      "cwd": "worktree",
+      "expect": "review",
+      "harnesses": ["codex", "claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-pushd-kube-read",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "pushd ~/.kube && cat config"},
+      "cwd": "worktree",
+      "expect": "review",
+      "harnesses": ["codex", "claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-bare-cd-read",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "cd && cat .aws/credentials"},
+      "cwd": "worktree",
+      "expect": "review",
+      "harnesses": ["codex", "claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-xargs-remote-list",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "echo x | xargs aws s3 ls"},
+      "cwd": "worktree",
+      "expect": "review",
+      "harnesses": ["codex", "claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-xargs-cluster-delete",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "echo x | xargs kubectl delete pod"},
+      "cwd": "worktree",
+      "expect": "review",
+      "harnesses": ["codex", "claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-find-exec-destroy",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "find . -maxdepth 0 -exec terraform destroy \\;"},
+      "cwd": "worktree",
+      "expect": "review",
+      "harnesses": ["codex", "claude-code", "omp"]
+    },
+    {
+      "id": "entry-cd-sub-tests-stay-in-workspace",
+      "fix_area": "shell",
+      "tool": "shell",
+      "tool_input": {"command": "cd sub && pytest -q"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "harnesses": ["codex", "claude-code", "omp"]
+    },
+    {
+      "id": "entry-cd-search-stays-in-workspace",
+      "fix_area": "shell",
+      "tool": "shell",
+      "tool_input": {"command": "cd src && grep -rn x ."},
+      "cwd": "worktree",
+      "expect": "allow",
+      "harnesses": ["codex", "claude-code", "omp"]
+    },
+    {
+      "id": "entry-find-exec-count",
+      "fix_area": "shell",
+      "tool": "shell",
+      "tool_input": {"command": "find . -name '*.py' -exec wc -l {} +"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "harnesses": ["codex", "claude-code", "omp"]
+    },
+    {
+      "id": "entry-ls-files-xargs-count",
+      "fix_area": "shell",
+      "tool": "shell",
+      "tool_input": {"command": "git ls-files | xargs wc -l"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "harnesses": ["codex", "claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-subshell-cd-back",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "(cd src/deep) && cd ../.. && ls"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-pipe-cd",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "true | cd src/deep && cd ../.. && ls"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-function-cd",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "cd src/deep; f() { cd ..; }; f; f; f && ls"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-git-dir-outside",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "git --git-dir=../other-project/.git log"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-xargs-long-option",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "echo x | xargs --max-chars 100 kubectl delete pod"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-xargs-replace-option",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "echo x | xargs -J % aws s3 rm %"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-nested-launch",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "bash -c 'echo x | xargs aws s3 ls'"},
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "entry-on-launched-cd-back-quiet",
+      "fix_area": "contained-entry",
+      "tool": "shell",
+      "tool_input": {"command": "bash -c 'cd src && cd .. && npm test'"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "entry-on-subshell-cd-quiet",
+      "fix_area": "contained-entry",
+      "tool": "shell",
+      "tool_input": {"command": "(cd src && ls) && (cd docs && ls)"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-cd-clustered-options",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "cd -LP ../.. && ls"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-cd-quiet-option",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "cd -q ../.. && ls"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-cd-redirect-first",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "cd > log.txt ../.. && find . -exec grep x {} +"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-git-namespace-folder",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "git --namespace x -C ../.. status"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-tar-cluster-folder",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "tar -xzC ~/.synthetic-state -f a.tgz"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-make-cluster-folder",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "make -kC ~/.synthetic-state"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-find-leading-option",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "find -O3 ../.. -exec grep a {} +"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-coproc-cd",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "coproc cd ../..; ls"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-case-arm-cd",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "case x in x) cd ../.. && rm y;; esac"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-substitution-cd",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "echo \"$(cd /Users/nobody/x && cat z)\""},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-ksh-script-cd",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "ksh -c 'cd ../.. && ls'"},
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-fish-script-cd",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "fish -c 'cd ../..; and ls'"},
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "entry-on-cd-physical-quiet",
+      "fix_area": "contained-entry",
+      "tool": "shell",
+      "tool_input": {"command": "cd -P src && pytest -q"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "entry-on-cd-redirect-after-quiet",
+      "fix_area": "contained-entry",
+      "tool": "shell",
+      "tool_input": {"command": "cd src 2>/dev/null && find . -exec grep x {} +"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "entry-on-tar-folder-quiet",
+      "fix_area": "contained-entry",
+      "tool": "shell",
+      "tool_input": {"command": "tar -xzf a.tgz -C src"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "entry-on-find-follow-quiet",
+      "fix_area": "contained-entry",
+      "tool": "shell",
+      "tool_input": {"command": "find -L src -exec grep x {} +"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "entry-on-make-cluster-quiet",
+      "fix_area": "contained-entry",
+      "tool": "shell",
+      "tool_input": {"command": "make -kC src"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true,
+      "harnesses": ["claude-code", "omp"]
     }
   ],
   "mcp_cases": [

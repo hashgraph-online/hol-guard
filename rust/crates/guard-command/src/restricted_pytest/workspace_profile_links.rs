@@ -343,13 +343,25 @@ fn withheld(
         return Err(unfound());
     }
     // A file with a name outside the roots may be a credential under that
-    // name, so every name of it inside them is withheld.
+    // name, so every name of it inside them is withheld. On Linux, where the
+    // box cannot write through to the other name, a package file that holds
+    // what its environment's RECORD lists is read instead.
+    let mut records = crate::restricted_pytest::venv_record::VenvRecords::default();
     let mut unaccounted = Vec::new();
     for (id, (count, _)) in &ordinary {
         let seen = names.remove(id).unwrap_or_default();
-        if (seen.len() as u64) < *count {
+        // Only a file with a name elsewhere is hashed.
+        if (seen.len() as u64) < *count
+            && !(cfg!(target_os = "linux")
+                && seen.iter().all(|name| records.verifies(name, id.0, id.1)))
+        {
             unaccounted.extend(seen);
         }
+    }
+    // Too many to hide one by one: on Linux an environment's packages are
+    // hidden whole, so commands that do not use them still run.
+    if cfg!(target_os = "linux") && unaccounted.len() > MAX_UNACCOUNTED {
+        unaccounted = crate::restricted_pytest::venv_record::whole_folders(unaccounted);
     }
     if unaccounted.len() > MAX_UNACCOUNTED || unaccounted.iter().any(|n| n.to_str().is_none()) {
         return Err(RestrictedPytestError::new(

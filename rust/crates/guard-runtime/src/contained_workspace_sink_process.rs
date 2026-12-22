@@ -27,7 +27,7 @@ use guard_command::contained_stage_clock::{self as clock, Stage};
 
 use super::output::Shaping;
 use super::{envelope, Failure, Outcome, LAUNCH_COMMAND, SANDBOX_UNAVAILABLE};
-use crate::contained_workspace_sink_denial::{denial_note, loopback_denied};
+use crate::contained_workspace_sink_denial::{denial_note, hidden_packages_note, loopback_denied};
 
 const CEILING_BUDGET: Duration = Duration::from_secs(5);
 /// The launcher's `CEILING` for a host step, which runs without limits.
@@ -317,13 +317,20 @@ pub(super) fn run_backend(
     }
     let code = status.map_or(1, exit_code);
     let errors = if merge { &stdout_text } else { &stderr_text };
+    if box_start::boundary_refused(code, errors) {
+        return Err(box_start::boundary_failure());
+    }
     if box_start::never_started(code, errors) {
         return Err(box_start::failure());
     }
     let outputs = [stdout_text.as_slice(), stderr_text.as_slice()];
     let note = match notes {
         Notes::Workspace(seen) => {
-            let note = (code != 0).then(|| denial_note(&outputs)).flatten();
+            let note = (code != 0)
+                .then(|| {
+                    hidden_packages_note(&outputs, workspace).or_else(|| denial_note(&outputs))
+                })
+                .flatten();
             if note.is_some() && loopback_denied(&outputs) {
                 seen(Seen::LoopbackDenied);
             }

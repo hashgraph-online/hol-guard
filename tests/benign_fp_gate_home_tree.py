@@ -25,6 +25,7 @@ from tests.benign_fp_gate_configs import (
 )
 from tests.benign_fp_gate_connectors import write_connectors
 from tests.benign_fp_gate_git import _git
+from tests.benign_fp_gate_linked_venv import write_linked_venvs
 from tests.benign_fp_gate_projects import (
     _sibling_test_runner,
     _write,
@@ -228,6 +229,7 @@ def write_home_tree(home: Path) -> None:
     # Installed after the baseline commit, as an untracked `npm install` leaves it.
     _sibling_test_runner(home / "other-project")
     _uv_venv_checkout(home)
+    write_linked_venvs(home)
 
 
 def _linked_skill_folders(home: Path) -> None:

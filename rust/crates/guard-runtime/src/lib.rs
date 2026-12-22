@@ -1153,6 +1153,7 @@ mod managed_policy_load_command;
 mod managed_policy_plist;
 mod managed_policy_registry;
 mod managed_resident;
+mod trial_diag;
 mod managed_resident_recover;
 mod mcp_classification_op;
 mod mcp_output;
