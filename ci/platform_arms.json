@@ -1900,6 +1900,14 @@
   },
   {
    "verdict": "other-platform",
+   "note": "Neither Unix nor Windows: delegates the existing native matcher missing-program result. No command executes. The Windows missing matcher remains covered by a_matcher_not_shipped_by_windows_keeps_its_diagnostic.",
+   "file": "rust/crates/guard-runtime/src/contained_output_match.rs",
+   "item": "fn matched_bounded( input: &[u8], program: &str, arguments: &[String], ) -> Option<(Vec<u8>, Vec<u8>, i32)>",
+   "cfg": "not(any(unix, windows))",
+   "body": "7aeaae9e631a"
+  },
+  {
+   "verdict": "other-platform",
    "note": "Neither Unix nor Windows: no hook on such a platform writes a request snapshot, so the sink reads none. `None` refuses the run with `contained_run_authorization_failed` and no sandbox starts. Windows reads through `codex_hook_bridge_contain_windows::read_snapshot`, proven by its Windows unit tests.",
    "file": "rust/crates/guard-runtime/src/contained_test_request.rs",
    "item": "fn read_snapshot(_: &Path) -> Option<Vec<u8>>",
@@ -2014,9 +2022,9 @@
    "verdict": "windows-unsupported",
    "note": "Windows has no SIGTERM to wait for: a daemon is ended there by `TerminateProcess`, which no process can observe. Guard's own retirements still record `retirement_requested` before terminating, and a daemon that ends without a record is named by the next daemon as `unclean_exit_detected`, so the exit is still accounted for.",
    "file": "rust/crates/guard-runtime/src/daemon_edge_exit_records.rs",
-   "item": "pub(super) fn record_termination(_home: PathBuf)",
+   "item": "pub(super) fn record_termination(_home: PathBuf, _reads: Arc<NativeReads>)",
    "cfg": "not(unix)",
-   "body": "65b14e7d9154"
+   "body": "9df1d8b8d5fe"
   },
   {
    "verdict": "windows-equivalent",
@@ -2313,6 +2321,14 @@
    "item": "fn private(path: &Path) -> bool",
    "cfg": "not(unix)",
    "body": "359010a434f6"
+  },
+  {
+   "verdict": "other-platform",
+   "note": "Windows takes its own arm that opens with the reparse-point flag and checks the opened handle; this arm covers only platforms Guard does not ship for, and it reads nothing so no rule releases there.",
+   "file": "rust/crates/guard-runtime/src/guard_store_org_rules.rs",
+   "item": "fn open_regular(_path: &Path) -> Option<std::fs::File>",
+   "cfg": "not(any(unix, windows))",
+   "body": "90d12d04b404"
   },
   {
    "file": "rust/crates/guard-runtime/src/guard_store_write_cache.rs",

@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..native_hook_direct_route import worker_evidence
 from ..native_hook_render import native_recording_only_for_binding
 from ..native_hook_review_binding import admit_accepted_call, native_review_settle_claimed_payload
 from ..native_policy_fence_window import (
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
 _HANDOFF = PAUSE_DELIVERY["handoff"]
 _REVIEW = {tuple(flags): action for flags, action in _HANDOFF["review"]}
 _REFRESH = OFFLINE_AVAILABILITY["review_refresh"]
+ADMISSION_EVENTS = frozenset(_REFRESH["admission_events"])
 SNAPSHOT_NOT_CURRENT_ERROR: str = _REFRESH["post_tool_error"]
 NATIVE_REVIEW_REFRESH_ERRORS = frozenset(_REFRESH["modes"])
 CONTROL_BINDING_REFRESH_ERRORS = NATIVE_REVIEW_REFRESH_ERRORS - {SNAPSHOT_NOT_CURRENT_ERROR}
@@ -80,7 +82,7 @@ def _accepts_refreshed_binding(snapshot: Mapping[str, object] | None, mode: str)
 
 def refreshable_binding(event: str, failure: str, snapshot: Mapping[str, object]) -> bool:
     mode = _REFRESH["modes"].get(failure)
-    if event not in _REFRESH["admission_events"] or not isinstance(mode, str):
+    if event not in ADMISSION_EVENTS or not isinstance(mode, str):
         return False
     return _accepts_refreshed_binding(snapshot, mode)
 
@@ -103,7 +105,7 @@ def superseded_post_tool_snapshot(
     keeps the existing unavailable answer.
     """
     if (
-        event_name != "PostToolUse"
+        worker_evidence(event_name)["edge"] != "post"
         or policy_snapshot is None
         or deadline is None
         or time.monotonic() >= deadline
@@ -406,7 +408,8 @@ def _review_native_edge_once(
         if claimed_saved_allow_hash is not None:
             from .hook_worker_native import _record_native_pre_activity
 
-            separate_receipt = event_name != "PreToolUse" or not final_pre_tool_handoff_supported(worker)
+            plan = worker_evidence(event_name)
+            separate_receipt = plan["receipt"][int(final_pre_tool_handoff_supported(worker))] != "final"
             if separate_receipt and not delivery.post_tool_evidence_uncertain:
                 submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
             if handoff == "settle_after_check":
@@ -443,7 +446,7 @@ def _review_native_edge_once(
                         guard_home=guard_home,
                         structured_outage=StructuredOutage(workspace, deadline),
                     )
-            if not delivery.post_tool_evidence_uncertain:
+            if plan["settled_activity"] and not delivery.post_tool_evidence_uncertain:
                 response = _record_native_pre_activity(
                     worker,
                     harness,

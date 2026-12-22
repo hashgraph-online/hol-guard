@@ -12,7 +12,7 @@ from typing import Any
 
 from .hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 from .native_approval_errors import resident_refusal_code
-from .native_hook_edge_envelope import HANDOFF_FEATURE, HANDOFF_ROUTES, QUEUE_FEATURE, _encode_hook_envelope
+from .native_hook_edge_envelope import HANDOFF_FEATURE, QUEUE_FEATURE, _encode_hook_envelope, handoff_steps
 from .native_payload_facts import current_hook_execution_environment
 from .native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE, PRE_SEND_REFUSALS, PostToolEvidenceAttempt
 from .native_resident_client import (
@@ -137,10 +137,11 @@ def _decode_edge(
         "exact_command_block",
     }
     if worker_handoff and isinstance(payload, dict) and payload.get("event_name") == "PreToolUse":
-        if payload.get("worker_handoff") not in HANDOFF_ROUTES:
+        steps = handoff_steps(payload.get("worker_handoff"))
+        if not steps:
             return None
         allowed.add("worker_handoff")
-        if queue_delivery and payload["worker_handoff"] == "approval":
+        if queue_delivery and steps[0] == "approval":
             allowed.add("queue_delivery")
     if not isinstance(payload, dict) or not required <= set(payload) or set(payload) - allowed:
         return None

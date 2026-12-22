@@ -108,6 +108,7 @@ use operands::text_in_command_positions;
 pub(crate) use prefix::{
     behind_launcher_prefix, launcher_body, prefix_reads_a_program_file, Handover,
 };
+use quoted_angles::plain_after_heredocs;
 use redirections::without_redirections;
 pub(crate) use shapes::python_is_builtin_only;
 use shapes::{data_heredocs, without_lookups, without_plain_awk};
@@ -1103,12 +1104,6 @@ fn heredoc_after_plain_commands(text: &str) -> bool {
         })
 }
 
-/// A command with its heredocs removed that moves no data, or only to
-/// literal paths.
-fn plain_after_heredocs(shell: &str) -> bool {
-    !moves_data(&unquoted_literal(shell)) || literal_redirects_only(shell)
-}
-
 /// A backgrounded pipeline stays out of the review floor. The pipe check
 /// names a remote-code or exfiltration attack before this runs; anything it
 /// cannot classify, including a benign pipe, keeps the evaluation failure.
@@ -2019,6 +2014,10 @@ mod export_settings;
 #[cfg(test)]
 #[path = "native_command_unmodeled_heredoc_lead_tests.rs"]
 mod heredoc_lead_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_heredoc_quoted_tests.rs"]
+mod heredoc_quoted_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_locate_read_tests.rs"]
