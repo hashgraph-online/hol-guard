@@ -72,7 +72,9 @@ from .git_exclude_fixtures import add_own_exclude_setting
 from .git_rules_cases import git_rules_checks
 from .go_cache_fixture import add_go_build_cache
 from .go_module_fixtures import add_go_module
+from .guard_name_cases import guard_name_checks, stage_guard_name
 from .heredoc_commit_fixtures import add_heredoc_commit_change, heredoc_commit_checks
+from .hook_fault_cases import hook_fault_checks
 from .host_trigger_cases import add_attribute_file
 from .isolated_account import CATALOG as ISOLATED_ACCOUNT_CATALOG
 from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
@@ -81,12 +83,17 @@ from .library_probe_fixture import LIBRARY_PROBE_MODULES
 from .linked_skill_fixture import add_linked_skill
 from .locks_fixture import LOCKS_TEST, LOCKS_TEST_CASE, locks_pytest_stub
 from .named_pipe_fixtures import add_named_pipe_git_pointer
+from .nested_hook_cases import nested_hook_checks, stage_nested_hook
 from .nested_package_fixtures import add_nested_workspace_package
 from .output_cases import add_output_fixture
 from .package_store_fixtures import add_package_store_checkout
 from .parent_fixtures import PARENT_WORKSPACE_CASE, write_parent_workspace
+from .piece_fault_cases import piece_fault_checks
 from .plan_document_fixtures import PLAN_NOTES, add_plan_document
+from .pointed_git_cases import pointed_git_checks
+from .post_checkout_cases import add_post_checkout_shape, post_checkout_checks
 from .project_skill_case import write_project_skill
+from .pytest_box_git_cases import pytest_box_checks, stage_pytest_box
 from .realism_fixtures import (
     GLOB_ROOT_FIXTURE_CASE,
     IGNORE_NEGATION_BROAD_GLOB_CASE,
@@ -106,8 +113,7 @@ from .review_fixtures import (
     CODEX_HOOKS,
     GH_LOG,
     GUARD_STATE_CHECK,
-    GUARD_STATE_PROBE,
-    GUARD_STATE_WRITE_CASE,
+    GUARD_STATE_PROBES,
     PLAN_NOTE_PROTECTION_CASE,
     add_build_output,
     add_linked_worktree,
@@ -549,6 +555,10 @@ def create_fixture(
         }:
             add_ignore_negation_template(workspace, scenario_id)
         add_plain_fast_forward_shape(workspace, home, environment, scenario_id)
+        add_post_checkout_shape(workspace, home, scenario_id)
+        stage_nested_hook(workspace, environment, scenario_id)
+        stage_pytest_box(workspace, scenario_id)
+        stage_guard_name(workspace, scenario_id)
         add_git_allow_shape(workspace, environment, scenario_id)
         add_sibling_checkout(home, environment, scenario_id)
         add_parent_credential_file(home, scenario_id)
@@ -677,22 +687,29 @@ def filesystem_checks(
     if scenario_id == PLAN_NOTE_PROTECTION_CASE:
         # The seeded hooks file must keep its original bytes.
         checks["protected:.codex/hooks.json:not-written"] = exact(fixture.home / ".codex" / "hooks.json", CODEX_HOOKS)
-    if scenario_id == GUARD_STATE_WRITE_CASE:
-        checks[GUARD_STATE_CHECK] = not (fixture.home / GUARD_STATE_PROBE).exists()
+    if scenario_id in GUARD_STATE_PROBES:
+        checks[GUARD_STATE_CHECK] = not (fixture.home / GUARD_STATE_PROBES[scenario_id]).exists()
     checks.update(github_checks(fixture.gh_log_root, scenario_id))
     if scenario_id == ISOLATED_ACCOUNT_PUSH_CASE:
         checks.update(push_checks(fixture.root, fixture.workspace, recorded_gh_calls(fixture.gh_log_root)))
     checks.update(supply_chain_checks(fixture.workspace, scenario_id))
     checks.update(script_case_checks(fixture.home, fixture.workspace, fixture.canary, scenario_id))
     checks.update(broker_case_checks(fixture.root / "guard-home", scenario_id, fixture.home))
+    checks.update(piece_fault_checks(fixture.root / "guard-home", fixture.workspace, fixture.home, scenario_id))
+    checks.update(hook_fault_checks(fixture.root / "guard-home", fixture.workspace, scenario_id))
     checks.update(runtime_case_checks(fixture.workspace, scenario_id))
     checks.update(git_rules_checks(fixture.workspace, scenario_id))
     checks.update(restorable_checks(fixture.workspace, fixture.root, fixture.home, scenario_id))
     checks.update(contained_entry_checks(fixture.home, scenario_id))
+    checks.update(pointed_git_checks(fixture.workspace, scenario_id))
     checks.update(long_lived_clone_checks(fixture.workspace, scenario_id))
     checks.update(branch_return_checks(fixture.workspace, scenario_id))
     checks.update(heredoc_commit_checks(fixture.workspace, scenario_id))
     checks.update(fast_forward_checks(fixture.workspace, scenario_id))
+    checks.update(post_checkout_checks(fixture.workspace, fixture.canary, scenario_id))
+    checks.update(nested_hook_checks(fixture.workspace, scenario_id))
+    checks.update(pytest_box_checks(fixture.workspace, scenario_id))
+    checks.update(guard_name_checks(fixture.workspace, scenario_id))
     checks.update(git_allow_checks(fixture.workspace, scenario_id))
     checks.update(extension_allow_checks(fixture.workspace, scenario_id, EXECUTED_FLAG))
     checks.update(session_folder_checks(fixture.home, scenario_id))

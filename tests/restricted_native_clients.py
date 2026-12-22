@@ -179,12 +179,21 @@ def contained_expectation_reply(fields: object) -> dict[str, str]:
     return {"outcome": "reject"}
 
 
+def git_links_reply(operation: str, fields: dict[str, object], expected: type) -> object:
+    """A finished check of Git's data that found nothing."""
+    if operation == "git_data_links_begin":
+        return {"record": "/invented/note.json", "marker": None, "sentinel": None, "notes": []}
+    assert operation == "git_data_links_settle" and fields["record"] == "/invented/note.json"
+    return {"notes": []}
+
+
 def stub_receipt_routes(monkeypatch: pytest.MonkeyPatch, *, base_plan: bool = False) -> None:
     """Keep mocked workspace launches independent of a running resident."""
     if base_plan:
-        from codex_plugin_scanner.guard.runtime import restricted_workspace
+        from codex_plugin_scanner.guard.runtime import restricted_workspace, restricted_workspace_git_links
 
         monkeypatch.setattr(restricted_workspace, "link_private_caches", lambda *_: None)
+        monkeypatch.setattr(restricted_workspace_git_links, "restricted_native", git_links_reply)
     original = native_restricted_pytest.restricted_native
 
     def native(operation: str, fields: dict[str, object], expected: type) -> object:
