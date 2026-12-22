@@ -101,6 +101,19 @@ pub(super) fn nested_temporary_directory(value: &str, context: PathContext<'_>) 
         && temporary_target_allowed(&target, context)
 }
 
+/// A file below a private temporary directory that is not there yet, as in
+/// `mkdir -p /tmp/run && echo hi > /tmp/run/a.txt`.
+///
+/// Its folder passes the screen `mkdir -p` of that folder passes, and the
+/// file is named by the same rules. When nothing makes the folder first, the
+/// shell only reports that it is missing. An existing folder, whoever owns
+/// it, is left to the ordinary screen for a temporary file.
+pub(in crate::pretool) fn new_temporary_file(value: &str, context: PathContext<'_>) -> bool {
+    !value.ends_with('/')
+        && !super::super::sensitive_read_path_argument(value)
+        && nested_temporary_directory(value, context)
+}
+
 #[cfg(not(unix))]
 pub(super) fn nested_temporary_directory(_value: &str, _context: PathContext<'_>) -> bool {
     false

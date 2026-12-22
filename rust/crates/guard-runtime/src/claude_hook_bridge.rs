@@ -428,7 +428,7 @@ pub(crate) fn hook_response(config_text: &str, input: &mut impl Read) -> Option<
         return Some(degraded(INVALID_CONFIG, &data));
     };
     let (budget, io_timeout) = timeouts(&event_name(&data).name, cursor.is_some());
-    let bridge = Bridge {
+    let mut bridge = Bridge {
         config: &config,
         query: attributed_query(&endpoint_query(&config.query), cursor.as_ref()),
         harness: if cursor.is_some() {
@@ -443,6 +443,7 @@ pub(crate) fn hook_response(config_text: &str, input: &mut impl Read) -> Option<
     match state_path_for_query(&config.state_path, &config.query) {
         Ok(state_path) => {
             let guard_home = state_path.parent().map(Path::to_path_buf);
+            contain_entry::mark_sandboxed(&mut bridge.data, guard_home.as_deref(), bridge.harness);
             if let Some(stopped) = guard_home
                 .as_deref()
                 .and_then(|home| browser_page::before(bridge.harness, &bridge.data, home))
@@ -473,6 +474,9 @@ pub(crate) fn run(config_text: &str) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[path = "claude_hook_bridge_contain_entry.rs"]
+mod contain_entry;
 
 #[cfg(all(test, unix))]
 #[path = "claude_hook_bridge_tests.rs"]

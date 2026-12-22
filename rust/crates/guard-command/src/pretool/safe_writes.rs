@@ -13,7 +13,7 @@ mod plan_notes;
 #[path = "write_target_screens.rs"]
 pub(super) mod screens;
 #[path = "temporary_directories.rs"]
-mod temporary_directories;
+pub(super) mod temporary_directories;
 use super::read_paths::{
     existing_regular_read_target, expand_home_read_path, resolved_location_allowed,
 };

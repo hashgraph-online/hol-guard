@@ -230,16 +230,13 @@ fn only_the_approval_gates_allow_for_the_site_answers_the_review() {
 }
 
 /// The render path reads the launch from the harness home the lane was bound to, as the direct
-/// path does, so the declared profile decides whether a plain `site` grant is offered. In the
-/// user's own browser such a grant counts only once the browser itself is allowed.
+/// path does, so the declared profile decides whether a plain `site` grant is offered.
 #[test]
 fn the_bound_harness_home_names_the_launch_the_selectors_read() {
     let site_wide = |selectors: &[String]| {
-        selectors.iter().any(|selector| {
-            selector.contains(":site:")
-                && !selector.contains(":session:")
-                && !crate::browser_own_gate::needs_gate(selector)
-        })
+        selectors
+            .iter()
+            .any(|selector| selector.contains(":site:") && !selector.contains(":session:"))
     };
     let selectors_for = |flag: &str| {
         let home = tempfile::tempdir().expect("user home");
