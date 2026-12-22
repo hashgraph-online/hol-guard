@@ -56,6 +56,10 @@ struct Walk<'a> {
     /// Every folder the shell may have stood in.
     visited: Vec<PathBuf>,
     search_path_named: bool,
+    /// The command names what `cd -` or `popd` goes back to.
+    previous_named: bool,
+    /// The command names `HOME` other than to read it, so `~` may move.
+    home_named: bool,
     reach: Reach,
 }
 
@@ -75,6 +79,10 @@ pub(in crate::pretool) fn follow(
             .normalized_text
             .to_ascii_lowercase()
             .contains("cdpath"),
+        previous_named: ["OLDPWD", "DIRSTACK", "dirstack"]
+            .iter()
+            .any(|name| model.normalized_text.contains(name)),
+        home_named: sets_home(&model.normalized_text),
         reach: Reach {
             scratch: super::super::super::scratch::entered(
                 model,
@@ -242,6 +250,9 @@ impl Walk<'_> {
             || target.is_some_and(|word| {
                 word.starts_with(['+', '-']) && word[1..].chars().all(|c| c.is_ascii_digit())
             });
+        if back && self.previous_named {
+            return None;
+        }
         if back {
             // Only folders this command was seen in can be gone back to.
             return (self.visited.len() > 1).then(|| self.visited.clone());
@@ -251,6 +262,9 @@ impl Walk<'_> {
             None if verb == "cd" => "~",
             None => return (self.visited.len() > 1).then(|| self.visited.clone()),
         };
+        if self.home_named && target.starts_with('~') {
+            return None;
+        }
         if self.search_path_named && !target.starts_with(['/', '~', '.', '$']) {
             return None;
         }
@@ -380,6 +394,15 @@ fn shell_move(words: &[&str]) -> Option<usize> {
     }
     let verb = words.get(at)?.trim_start_matches(['(', '\\']);
     matches!(verb, "cd" | "pushd" | "popd").then_some(at)
+}
+
+/// Whether `text` gives `HOME` a value, or names it bare as `read` would.
+fn sets_home(text: &str) -> bool {
+    let name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '{' | '/' | '-');
+    text.match_indices("HOME").any(|(at, _)| {
+        let rest = &text[at + "HOME".len()..];
+        !text[..at].ends_with(name) && !rest.starts_with(name)
+    })
 }
 
 fn assignment(word: &str) -> bool {

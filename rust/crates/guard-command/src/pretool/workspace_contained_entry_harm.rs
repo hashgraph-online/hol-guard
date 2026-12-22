@@ -14,10 +14,12 @@
 use super::Call;
 use crate::pretool::PathContext;
 use crate::{CanonicalCommandV1, CommandSegmentV1};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 #[path = "workspace_contained_entry_harm_awk.rs"]
 mod awk;
+#[path = "workspace_contained_entry_harm_joined.rs"]
+mod joined;
 #[path = "workspace_contained_entry_harm_losses.rs"]
 mod losses;
 #[path = "workspace_contained_entry_harm_outputs.rs"]
@@ -33,6 +35,11 @@ mod quotes;
 mod tests;
 #[path = "workspace_contained_entry_harm_variables.rs"]
 mod variables;
+#[path = "workspace_contained_entry_harm_written_over.rs"]
+mod written_over;
+
+pub(super) use variables::piped_inputs;
+pub(in crate::pretool) use written_over::overwrites_what_it_moved;
 
 /// Whether `model`, about to enter the sandbox, keeps its decision, as it is
 /// written or as its quoting reads once it is spelled plainly.
@@ -103,20 +110,26 @@ fn does_harm(call: &Call<'_>, model: &CanonicalCommandV1, workspace: &Path) -> b
     let mut folders = vec![cwd.to_path_buf()];
     folders.extend(reach.folders.iter().cloned());
     let mut losses = losses::Losses::default();
-    // The box is given the temporary folder the command moves into to read.
-    let scratch = reach.scratch.as_deref();
+    // The box is given the temporary folder the command moves into to read,
+    // which counts for the parts that run only once it is there.
+    let joined = joined::to_the_move(model, &folders, reach.scratch.as_deref());
+    let place = paths::Place {
+        workspace,
+        folders: &folders,
+        depth: 0,
+        scratch: reach.scratch.as_deref(),
+        joined: &joined,
+    };
     // The model may have been read without the files the command writes.
     if let Some(written) = super::launch_folder::written() {
-        if paths::written_outside(&written.targets, workspace, &folders, scratch)
+        if paths::written_outside(&written.targets, &place)
             || paths::collect(written.replaced(), &folders, &mut losses)
         {
             return true;
         }
         losses.changes_more = true;
     }
-    if paths::reaches_outside(model, workspace, &folders, 0, scratch)
-        || holds(model, &folders, &mut losses)
-    {
+    if paths::reaches_outside(model, &place) || holds(model, &place, &mut losses) {
         return true;
     }
     for launched in &reach.launched {
@@ -128,7 +141,6 @@ fn does_harm(call: &Call<'_>, model: &CanonicalCommandV1, workspace: &Path) -> b
             .folder
             .strip_prefix(workspace)
             .map_or(0, |folder| folder.components().count());
-        let folder = std::slice::from_ref(&launched.folder);
         let Some(readings) = quotes::readings(&launched.text) else {
             return true;
         };
@@ -136,11 +148,18 @@ fn does_harm(call: &Call<'_>, model: &CanonicalCommandV1, workspace: &Path) -> b
             let Some(inner) = parsed(text) else {
                 return true;
             };
+            let every = vec![place.all_joined(); inner.segments.len()];
+            let place = paths::Place {
+                folders: std::slice::from_ref(&launched.folder),
+                depth: below,
+                joined: &every,
+                ..place
+            };
             if runs_unsafe_code(&inner, Some(text), context)
                 || !read_in_full(&inner)
                 || detaches(&inner.normalized_text, false)
-                || paths::reaches_outside(&inner, workspace, folder, below, scratch)
-                || holds(&inner, folder, &mut losses)
+                || paths::reaches_outside(&inner, &place)
+                || holds(&inner, &place, &mut losses)
             {
                 return true;
             }
@@ -162,16 +181,26 @@ fn read_in_full(model: &CanonicalCommandV1) -> bool {
 }
 
 /// Whether a segment of `model` is held by its program, collecting the
-/// existing files it would delete or overwrite.
-fn holds(model: &CanonicalCommandV1, folders: &[PathBuf], losses: &mut losses::Losses) -> bool {
-    paths::collect_redirect_losses(&model.normalized_text, folders, losses)
-        || model.segments.iter().any(|segment| {
+/// existing files it would delete or overwrite. A file it would write outside
+/// the workspace holds it too, there yet or not.
+fn holds(
+    model: &CanonicalCommandV1,
+    place: &paths::Place<'_>,
+    losses: &mut losses::Losses,
+) -> bool {
+    let below = super::super::cwd::depths(model, place.workspace);
+    paths::collect_redirect_losses(&model.normalized_text, place.folders, losses)
+        || model.segments.iter().enumerate().any(|(at, segment)| {
+            let place = &paths::Place {
+                depth: place.depth + below.get(at).copied().unwrap_or(0),
+                ..*place
+            };
             let name = program_name(segment);
             programs::held(&name, segment)
-                || paths::collect_losses(&name, segment, folders, losses)
+                || paths::collect_losses(&name, segment, place, losses)
                 || super::super::started::named(&name, segment).any(|(name, inner)| {
                     programs::held(name, &inner)
-                        || paths::collect_losses(name, &inner, folders, losses)
+                        || paths::collect_losses(name, &inner, place, losses)
                 })
         })
 }

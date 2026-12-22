@@ -57,6 +57,11 @@ pub(super) fn written() -> Option<Written> {
 }
 
 impl Written {
+    /// The command as it was issued.
+    pub(super) fn text(&self) -> &str {
+        &self.text
+    }
+
     /// The files replaced, and not only added to.
     pub(super) fn replaced(&self) -> Vec<String> {
         let bare = |text: &str| text.replace([' ', '\t', '"', '\'', '\\'], "");
@@ -110,7 +115,11 @@ pub(super) fn launch_folder(
         return Some(root);
     }
     let root = workspace_admissible(&root, Some(home))?;
-    crate::contained_box_fit::prime(&root, Some(home));
+    // A folder a launch refused is not searched for again: its review stands,
+    // and an answer from now would be used after the folder has changed.
+    if !crate::contained_box_fit::refused(call.context.guard_home.map(Path::new), &root) {
+        crate::contained_box_fit::prime(&root, Some(home));
+    }
     Some(root)
 }
 

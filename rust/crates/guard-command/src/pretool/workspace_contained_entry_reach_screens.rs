@@ -141,8 +141,18 @@ fn judged_by_its_parts(model: &CanonicalCommandV1, text: &str) -> bool {
         && super::unread::read(text)
             .parts
             .as_deref()
-            .and_then(parsed)
-            .is_some_and(|parts| super::unread::read_in_full(&parts))
+            .and_then(parts_in_full)
+            .is_some()
+}
+
+/// The parts of an unread command as the parser reads them in full. An
+/// `xargs` that starts a program which only reads is read as that program.
+pub(super) fn parts_in_full(parts: &str) -> Option<(String, CanonicalCommandV1)> {
+    let full = |text: String| {
+        let model = parsed(&text).filter(super::unread::read_in_full)?;
+        Some((text, model))
+    };
+    full(parts.to_owned()).or_else(|| full(reach::without_xargs(parts)?))
 }
 
 fn parsed(text: &str) -> Option<CanonicalCommandV1> {

@@ -7,14 +7,14 @@
 //! such a command twice, as written and as it is spelled here, and keeps the
 //! review when either reading does. A second reading can only add a review.
 
-use crate::shell_structure::{extract_heredocs, mask_heredoc_bodies};
+use crate::shell_structure::{extract_heredocs, ShellHeredoc};
 
 /// The texts to judge for `text`: itself, then its plain spelling when that
 /// differs. `None` when it holds such quoting and cannot be spelled plainly.
 pub(super) fn readings(text: &str) -> Option<Vec<String>> {
     let mut found = vec![text.to_owned()];
     let heredocs = extract_heredocs(text);
-    let masked = mask_heredoc_bodies(text, &heredocs);
+    let masked = without_bodies(text, &heredocs);
     // A body without a quote mark misleads no reader.
     let bodies_quote =
         masked.matches(['\'', '"', '\\']).count() != text.matches(['\'', '"', '\\']).count();
@@ -28,6 +28,33 @@ pub(super) fn readings(text: &str) -> Option<Vec<String>> {
     Some(found)
 }
 
+/// `text` with its `$'…'` and `$"…"` words spelled plainly, when it has any.
+pub(super) fn plainly(text: &str) -> Option<String> {
+    match spelled(text) {
+        Spelling::Changed(plain) => Some(plain),
+        Spelling::Plain | Spelling::Unknown => None,
+    }
+}
+
+/// [`without_bodies`] for a text whose bodies are not at hand.
+pub(super) fn without_heredoc_bodies(text: &str) -> String {
+    without_bodies(text, &extract_heredocs(text))
+}
+
+/// `text` with each heredoc body blanked. The line that ends a body stays, so
+/// what follows it is still read as commands.
+fn without_bodies(text: &str, heredocs: &[ShellHeredoc]) -> String {
+    let mut characters: Vec<char> = text.chars().collect();
+    for heredoc in heredocs {
+        for character in &mut characters[heredoc.body_start..heredoc.body_end] {
+            if *character != '\n' {
+                *character = ' ';
+            }
+        }
+    }
+    characters.into_iter().collect()
+}
+
 enum Spelling {
     Plain,
     Changed(String),
@@ -39,6 +66,8 @@ enum Spelling {
 enum Open {
     Double,
     Paren,
+    /// `$(…)`.
+    Substitution,
     Tick,
     /// `${…}`, and whether it stands in double quotes, where `'` is text.
     Brace(bool),
@@ -74,6 +103,10 @@ fn spelled(text: &str) -> Spelling {
                 out.push('\'');
                 changed = true;
                 at = close + 1;
+                // One word half spelled by a program is not read here.
+                if matches!(chars.get(at..), Some(['`', ..] | ['$', '(', ..])) {
+                    return Spelling::Unknown;
+                }
                 continue;
             }
             '$' if !literal && next == Some('"') => {
@@ -81,9 +114,13 @@ fn spelled(text: &str) -> Spelling {
                 at += 1;
                 continue;
             }
+            // Shells split and unescape an unquoted replacement differently.
+            '$' if !literal && next == Some('{') && replaces(&chars[at + 2..]) => {
+                return Spelling::Unknown;
+            }
             '$' if matches!(next, Some('(' | '{')) => {
                 open.push(if next == Some('(') {
-                    Open::Paren
+                    Open::Substitution
                 } else {
                     Open::Brace(literal)
                 });
@@ -97,6 +134,13 @@ fn spelled(text: &str) -> Spelling {
                 let Some(length) = chars[at + 1..].iter().position(|c| *c == '\'') else {
                     return unread(changed);
                 };
+                // An older shell pairs this backtick though it is quoted.
+                let inside = [Open::Substitution, Open::Tick];
+                if open.iter().any(|part| inside.contains(part))
+                    && chars[at + 1..at + 1 + length].contains(&'`')
+                {
+                    return Spelling::Unknown;
+                }
                 out.extend(&chars[at..at + length + 2]);
                 at += length + 2;
                 continue;
@@ -128,8 +172,15 @@ fn spelled(text: &str) -> Spelling {
             }
             '`' => open.push(Open::Tick),
             '(' if !double => open.push(Open::Paren),
-            ')' if top == Some(Open::Paren) => {
+            ')' if matches!(top, Some(Open::Paren | Open::Substitution)) => {
                 open.pop();
+                let quoted = matches!(open.last(), Some(Open::Double | Open::Brace(true)));
+                if top == Some(Open::Substitution)
+                    && !quoted
+                    && matches!(chars.get(at + 1..), Some(['$', '\'', ..]))
+                {
+                    return Spelling::Unknown;
+                }
             }
             '}' if matches!(top, Some(Open::Brace(_))) => {
                 open.pop();
@@ -144,6 +195,15 @@ fn spelled(text: &str) -> Spelling {
         (true, false) => Spelling::Plain,
         (false, _) => unread(changed),
     }
+}
+
+/// Whether the text after `${` names a variable and then replaces part of it.
+fn replaces(rest: &[char]) -> bool {
+    let name = rest
+        .iter()
+        .take_while(|c| c.is_ascii_alphanumeric() || **c == '_')
+        .count();
+    name > 0 && rest.get(name) == Some(&'/')
 }
 
 /// A text whose quotes do not close. The parser judges that by itself unless
@@ -209,5 +269,20 @@ mod tests {
     fn quoting_that_cannot_be_spelled_is_refused() {
         assert_eq!(readings("echo $'open > notes.txt"), None);
         assert_eq!(readings("echo $'a' \"open"), None);
+        for text in [
+            r"echo ${PWD//\//_}",
+            "test \"$(grep -c '^| `w' notes.txt)\" -eq 3",
+            "x=$'a'$(id)",
+            "x=$(id)$'a'",
+        ] {
+            assert_eq!(readings(text), None, "{text}");
+        }
+        for text in [
+            r#"echo "${PWD//\//_}""#,
+            "echo \"$(grep -c 'a|b' notes.txt)\" 'a`b'",
+            "echo ${name%/*} \"$(id)\"",
+        ] {
+            assert_eq!(readings(text), Some(vec![text.to_owned()]), "{text}");
+        }
     }
 }

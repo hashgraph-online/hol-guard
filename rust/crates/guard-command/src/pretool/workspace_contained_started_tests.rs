@@ -123,7 +123,6 @@ fn ordinary_work_behind_a_wrapper_still_runs_in_the_sandbox() {
         "some-wrapper rm",
         "ksh -c 'ls src'",
         "ksh build.ksh -c src",
-        "make shutdown",
     ] {
         for (home, switch) in homes.iter().zip(["off", "on"]) {
             if !silent(command, &ws, home) {

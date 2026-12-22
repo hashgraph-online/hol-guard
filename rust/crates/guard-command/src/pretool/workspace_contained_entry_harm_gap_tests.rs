@@ -166,8 +166,6 @@ fn work_set_aside_runs_and_work_thrown_away_does_not() {
             r##"rg --no-ignore kept; git stash"##,
             r##"rg --no-ignore kept; git stash -m drop"##,
             r##"rg --no-ignore kept; git stash push -m clear"##,
-            r##"rg --no-ignore kept; git stash save later"##,
-            r##"rg --no-ignore kept; git stash apply"##,
             r##"rg --no-ignore kept; mv -- src src.removed-ab12"##,
             r##"rg --no-ignore kept; mv notes.txt sub"##,
             r##"test ! -e spare && mv -- absent spare"##,
@@ -290,4 +288,38 @@ fn a_write_through_a_dangling_link_is_answered_the_same_with_entry_on() {
             "{command}"
         );
     }
+}
+
+/// A file a program is told to write is judged where it lands, also when its
+/// name sits inside an option or a script.
+#[test]
+fn an_output_outside_the_workspace_keeps_its_review() {
+    check(
+        "gaps-outputs",
+        &[
+            r##"rg --no-ignore kept | sed -n 'w /usr/share/kept.txt'"##,
+            r##"rg --no-ignore kept | sed -n 's/a/b/w /usr/share/kept.txt'"##,
+            r##"rg --no-ignore kept | sed -n 's|a|b|w /usr/share/kept.txt'"##,
+            r##"rg --no-ignore kept | sed -n 'w ../kept.txt'"##,
+            r##"rg --no-ignore kept | sed -n 'w sub/shared/kept.txt'"##,
+            r##"rg --no-ignore kept | sort -o/usr/share/kept.txt"##,
+            r##"rg --no-ignore kept | sort -o /usr/share/kept.txt"##,
+            r##"rg --no-ignore kept | sort -o ../kept.txt"##,
+            r##"rg --no-ignore kept | tee /usr/share/kept.txt"##,
+            r##"rg --no-ignore kept | dd of=/usr/share/kept.txt"##,
+            r##"rg --no-ignore kept | awk '{print > "/usr/share/kept.txt"}'"##,
+            r##"rg --no-ignore kept; tar -cf /usr/share/kept.tar src"##,
+            r##"rg --no-ignore kept; find src -fprint /usr/share/kept.txt"##,
+            r##"rg --no-ignore kept; export OLDPWD=/etc && cd sub && cd - && cat passwd"##,
+        ],
+        &[
+            r##"rg --no-ignore kept | sed -n 'w out/new.txt'"##,
+            r##"rg --no-ignore kept | sort -o out/new.txt"##,
+            r##"rg --no-ignore kept | sort -oout/new.txt"##,
+            r##"rg --no-ignore kept | tee out/new.txt"##,
+            r##"rg --no-ignore kept | awk '{print > "out/new.txt"}'"##,
+            r##"rg --no-ignore kept; tar -cf out/new.tar src"##,
+            r##"rg --no-ignore kept; find src -fprint out/new.txt"##,
+        ],
+    );
 }

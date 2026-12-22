@@ -183,6 +183,7 @@ fn the_entry_reason_is_one_sentence() {
 fn an_operand_named_for_a_credential_keeps_its_review() {
     let ws = workspace("entry-named", true);
     std::fs::create_dir_all(ws.join("docs/design")).unwrap();
+    std::fs::create_dir_all(ws.join("notes")).unwrap();
     std::fs::write(
         ws.join("docs/design/brand-github-token.txt"),
         "synthetic marker\n",
@@ -199,7 +200,7 @@ fn an_operand_named_for_a_credential_keeps_its_review() {
     }
     let absent = decide(
         "omp",
-        "rg --no-ignore TODO; wc -l notes/release-rotation.txt",
+        "rg --no-ignore TODO notes; wc -l notes/release-token-rotation.txt",
         &ws,
         &on,
     );

@@ -48,6 +48,8 @@ fn a_folder_outside_the_workspace_keeps_the_decision() {
             "cd -  && cat credentials",
             "CDPATH=/Users/nobody cd .aws && cat credentials",
             "env -C /Users/nobody/.aws cat credentials",
+            // `-L` follows a link to wherever it leads.
+            "find -L src -exec grep x {} +",
             "make -C /Users/nobody/.aws",
             "make -C ~/.kube show",
             "make --directory=/Users/nobody/.ssh",
@@ -220,7 +222,6 @@ fn work_that_stays_in_the_workspace_still_runs_in_the_box() {
         "git --git-dir .git --work-tree . add -A",
         "cat <<'E' > notes.txt\ncd ../.. && rm -rf build\nE",
         "make -kC sub",
-        "find -L src -exec grep x {} +",
         "find -name '*.rs' -exec wc -l {} +",
         "git ls-files | xargs -0 -n 50 -P 4 grep -l needle",
         "timeout 60 env -u A ls",

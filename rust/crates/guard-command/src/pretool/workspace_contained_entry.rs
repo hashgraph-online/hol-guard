@@ -330,6 +330,19 @@ pub(crate) fn text_keeps_review(
     workspace: &Path,
     home: Option<&Path>,
 ) -> bool {
+    // The screens over segments find nothing in a command not read in full.
+    let text = command_text.unwrap_or(&model.normalized_text);
+    issued_text_keeps_review(model, command_text, workspace, home)
+        || unread_text_keeps_review(model, text, workspace, home)
+}
+
+/// The same without the screen for a command the parser did not split.
+fn issued_text_keeps_review(
+    model: &CanonicalCommandV1,
+    command_text: Option<&str>,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> bool {
     let text = command_text.unwrap_or(&model.normalized_text);
     // Guard's own state and controls keep their review: an agent must never
     // reach them silently, even where the sandbox would deny the write.
@@ -340,8 +353,6 @@ pub(crate) fn text_keeps_review(
         || super::login::reads_a_stored_login(text)
         // Each part again, from the folder and the program it really runs.
         || reach_screens::text_keeps_review(model, text, workspace, home)
-        // The screens over segments find nothing in a command not read in full.
-        || unread_text_keeps_review(model, text, workspace, home)
         || super::super::literal_secrets::holds_literal_secret(&model.normalized_text)
         || super::super::literal_secrets::holds_literal_secret(text)
         || super::super::literal_ssn_echo::echoes_ssn(&model.normalized_text)
@@ -399,9 +410,9 @@ pub(super) fn unread_text_keeps_review(
     if reading.keeps.is_some() {
         return true;
     }
-    match reading.parts.as_deref().and_then(parsed_in_full) {
+    match (reading.parts.as_deref()).and_then(reach_screens::parts_in_full) {
         // Read in full, so this does not come back here.
-        Some((parts, model)) => text_keeps_review(&model, Some(parts), workspace, home),
+        Some((parts, model)) => text_keeps_review(&model, Some(&parts), workspace, home),
         None => reading.named,
     }
 }
@@ -422,24 +433,11 @@ fn parse(text: &str) -> Option<CanonicalCommandV1> {
     .ok()
 }
 
-/// The shape the sink runs a command that entered as issued: the exact
-/// bytes, whole, with no script read outside the workspace. `None` when the
-/// text no longer parses or one of the text screens keeps its review, so a
-/// command edited after its decision cannot reach the sandbox this way.
 #[cfg(unix)]
-pub(crate) fn raw_shape(text: &str, workspace: &Path, home: Option<&Path>) -> Option<super::Shape> {
-    let model = parse(text)?;
-    if text_keeps_review(&model, Some(text), workspace, home) {
-        return None;
-    }
-    Some(super::Shape {
-        bootstrap: None,
-        prefix: None,
-        remainder: None,
-        init_span: None,
-        read_files: Vec::new(),
-    })
-}
+#[path = "workspace_contained_entry_raw_shape.rs"]
+mod raw_shape;
+#[cfg(unix)]
+pub(crate) use raw_shape::raw_shape;
 
 #[path = "workspace_contained_entry_box.rs"]
 mod box_probe;
@@ -481,6 +479,7 @@ use mutation::{
 mod redirect;
 #[path = "workspace_contained_entry_remote.rs"]
 mod remote;
+pub(in crate::pretool) use harm::overwrites_what_it_moved;
 pub(in crate::pretool) use launch_folder::judge_as_written;
 pub(in crate::pretool) use protected::searches_a_linked_secret;
 use remote::{acts_on_a_remote_service, hint_program};
