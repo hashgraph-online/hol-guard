@@ -176,6 +176,14 @@ pub(super) fn path_call_before(before: &str) -> bool {
         .is_some_and(|(receiver, name)| PATH_CALLS.contains(&name) && !string_receiver(receiver))
 }
 
+/// Whether the text before a literal ends in a call that takes the literal's
+/// characters off the ends of a string, as in `name.lstrip(`.
+pub(super) fn stripped_off(before: &str) -> bool {
+    call_before(before).is_some_and(|(receiver, name)| {
+        receiver.ends_with('.') && matches!(name, "strip" | "lstrip" | "rstrip")
+    })
+}
+
 /// Names that look a function up at run time, so any path function could
 /// be reached through them.
 const DYNAMIC_LOOKUPS: &[&str] = &[

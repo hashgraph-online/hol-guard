@@ -74,22 +74,29 @@ pub(in crate::pretool) fn python_reaches_host_beyond_library_text(
         || (graph.docstrings_read && docstring_names_outside_path(&source))
 }
 
-/// Like [`python_reaches_host_beyond_library_text`], leaving out as well each
-/// string that is only a symbol: a template lexer's `"~"` operator, a parser's
-/// `"\\"` escape (`super::places`). Only a caller that has the program judged
-/// again by the `python -c` rule may use this.
+/// Like [`python_reaches_host_beyond_library_text`], leaving out as well what
+/// names a place only for a reader (`super::places`): a string that is only a
+/// symbol (a template lexer's `"~"` operator), an escape a pattern starts with
+/// (`r"\\."`), and the docstrings, unless some source names a docstring
+/// reader (`__doc__`). Only a caller that has the program judged again by the
+/// `python -c` rule may use this.
 pub(in crate::pretool) fn python_reaches_host_beyond_library_symbols(
     source: &str,
     graph: &Graph,
 ) -> bool {
     let source = super::workspace::localize(source, &graph.workspace);
     let views = code_line_views(Language::Python, &source);
+    let named = |views: &[String]| {
+        views
+            .iter()
+            .any(|view| names_place(view, graph.docstrings_named))
+    };
     acts_past_the_workspace(&source, &views.join("\n"))
-        || views.iter().any(|view| names_place(view, false))
-        || (graph.docstrings_read
-            && docstring_views(&source)
-                .iter()
-                .any(|view| names_place(view, true)))
+        || if graph.docstrings_named {
+            named(&docstring_views(&source))
+        } else {
+            named(&views)
+        }
 }
 
 /// Whether `source`, whose code without comments is `code`, uses a host

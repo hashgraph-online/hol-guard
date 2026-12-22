@@ -227,9 +227,12 @@ LEXER_MODULE = (
     "import re\n\n"
     "OPERATORS = {'+': 'add', '-': 'sub', '/': 'div', '~': 'concat'}\n"
     "ESCAPES = {'n': '\\n', 't': '\\t', 'b': '\\\\'}\n"
-    "WORD = re.compile(r'\\s*([a-z]+|[-+/~])')\n\n\n"
+    "WORD = re.compile(r'\\s*([a-z]+|[-+/~])')\n"
+    "ESCAPED = re.compile(r'\\\\[nt]')\n\n\n"
     "def tokens(text):\n"
-    '    """Return the name of each token in ``text``."""\n'
+    '    """Return the name of each token in ``text``.\n\n'
+    "    A name such as '..' is read as text and never opened.\n"
+    '    """\n'
     "    return [OPERATORS.get(word, 'name') for word in WORD.findall(text)]\n"
 )
 

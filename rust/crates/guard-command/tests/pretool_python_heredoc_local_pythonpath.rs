@@ -64,6 +64,22 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
         ),
     )
     .unwrap();
+    // A library whose documentation and patterns only look like paths.
+    std::fs::write(
+        project.join("src/template.py"),
+        concat!(
+            "import re\nESCAPED = re.compile(r'\\\\[nt]')\n",
+            "class Node:\n    def __init__(self, old):\n        self.__dict__.update(old)\n",
+            "def split(name):\n    \"\"\"Refuse '..' in a name, as ../x has.\"\"\"\n",
+            "    if '..' in name:\n        raise ValueError(name)\n    return name.split('.')\n",
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("src/manual.py"),
+        "\"\"\"Notes are in ../../notes.txt\"\"\"\ndef go():\n    return open(__doc__.split()[-1])\n",
+    )
+    .unwrap();
     std::fs::write(
         project.join("src/names.py"),
         "def hosts():\n    return open('/etc/hosts').read()\n",
@@ -367,23 +383,28 @@ fn a_fed_program_that_reaches_the_host_keeps_its_review_beside_readers() {
     }
 }
 
-/// A symbol in a library's table that reads as a path (`'~': 'tilde'`) held the fed program
-/// while its `python -c` spelling ran in the read-only sandbox, so a check of
+/// A symbol in a library's table that reads as a path (`'~': 'tilde'`), or a
+/// `'..'` its documentation mentions, held the fed program while its `python -c` spelling ran in the read-only sandbox, so a check of
 /// a lexer or a parser in the checkout stopped for review. The fed spelling
 /// now gets the verdict of the `-c` spelling.
 #[test]
 fn a_fed_program_importing_a_library_with_path_like_symbols_is_judged_as_python_c() {
     let (root, _cleanup) = checkout("path-like-symbols");
-    let body = "import sys\nsys.path.insert(0, 'src')\nimport lexer\nprint(lexer.OPERATORS)";
-    let inline = format!("python3 -c \"{body}\"");
-    let (action, reason) = outcome(&root, &inline);
-    assert_eq!(action, "sandbox-required", "{inline}: {reason}");
-    for command in [
-        format!("python3 - <<'EOF'\n{body}\nEOF"),
-        format!("python3 << 'EOF'\n{body}\nEOF"),
+    for library in [
+        "import lexer\nprint(lexer.OPERATORS)",
+        "import template\nprint(template.split('a.b'))",
     ] {
-        let judged = outcome(&root, &command);
-        assert_eq!(judged, (action.clone(), reason.clone()), "{command}");
+        let body = format!("import sys\nsys.path.insert(0, 'src')\n{library}");
+        let inline = format!("python3 -c \"{body}\"");
+        let (action, reason) = outcome(&root, &inline);
+        assert_eq!(action, "sandbox-required", "{inline}: {reason}");
+        for command in [
+            format!("python3 - <<'EOF'\n{body}\nEOF"),
+            format!("python3 << 'EOF'\n{body}\nEOF"),
+        ] {
+            let judged = outcome(&root, &command);
+            assert_eq!(judged, (action.clone(), reason.clone()), "{command}");
+        }
     }
 }
 
@@ -395,6 +416,7 @@ fn a_fed_program_whose_library_acts_past_the_workspace_keeps_its_review() {
     for body in [
         "import names\nprint(names.hosts())",
         "import homes\nprint(homes.notes())",
+        "import manual\nprint(manual.go().read())",
         "import probe",
         "import stopper\nstopper.stop(4242)",
         "import watch",
