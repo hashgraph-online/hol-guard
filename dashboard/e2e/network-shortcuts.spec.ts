@@ -29,8 +29,13 @@ for (const stale of [false, true]) test(`Agents opens the selected Cluster’s a
   await page.reload();
   await openTab("Agents");
   const saves: unknown[] = [];
+  let failReadback = stale;
   await page.route("**/v1/agent-network/agents", route => {
     if (route.request().method() === "POST") saves.push(route.request().postDataJSON());
+    else if (failReadback && saves.length) {
+      failReadback = false;
+      return route.fulfill({ status: 503, json: {} });
+    }
     const item = { network_id: "beta", agent_id: "local-test", state: "local", provider: "cursor",
       display_name: "This device", fingerprint_prefix: "" };
     return route.fulfill({ json: route.request().method() === "POST" ? item : {
@@ -55,6 +60,14 @@ for (const stale of [false, true]) test(`Agents opens the selected Cluster’s a
   const cursor = page.getByRole("button", { name: "Add Cursor", exact: true });
   await expect(cursor).toBeEnabled();
   await cursor.press("Enter");
+  const saved = page.getByText(/Cursor added on this device/);
+  if (stale) {
+    const retry = page.getByRole("button", { name: "Retry app list" });
+    await expect(retry).toBeVisible();
+    await expect(saved).toHaveCount(0);
+    await retry.press("Enter");
+  }
+  await expect(saved).toBeVisible();
   await expect(page.getByText("Added here", { exact: true })).toBeVisible();
   expect(saves).toEqual([{ network_id: "beta", device_ref: "device:" + "b".repeat(64), local_app: "cursor" }]);
 });

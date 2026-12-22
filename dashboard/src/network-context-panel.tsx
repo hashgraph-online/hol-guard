@@ -60,12 +60,14 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
   const added = useRef("");
   const focusProject = useRef("");
   const [pending, setPending] = useState("");
-  const [notice, setNotice] = useState("");
+  const [receipt, setReceipt] = useState<{ app: string; name: string; id?: string }>();
   // A focus refresh may happen while the user is approving a project.
   const lastReady = useRef<AgentNetworkAgent[]>([]);
   useEffect(() => { if (roster) lastReady.current = roster; }, [roster]);
   const attached = new Set((roster ?? lastReady.current)
     .filter(a => a.network_id === network && a.state === "local").map(a => a.provider));
+  const confirmed = receipt && roster?.some(a => a.network_id === network && a.state === "local"
+    && a.provider === receipt.app && a.agent_id === receipt.id);
   // Keep the first shortcuts stable while discovery catches up.
   const shortcuts = new Set([...SUPPORTED_APP_SLUGS.slice(0, 2), ...apps?.map(a => a.harness) ?? [],
     ...detected ?? [], ...projects?.map(p => p.app) ?? []].map(normalizeHarnessSlug).filter(isConnectableAppHarness));
@@ -75,14 +77,14 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
     if (pending || !roster) return;
     added.current = "";
     setPending(app);
-    setNotice("");
+    setReceipt(undefined);
     try {
       const result = await registerAgentNetworkAgent({ network_id: network, device_ref: device, local_app: app });
-      if (result.state !== "local" || result.network_id !== network) throw new Error();
+      if (result.state !== "local" || result.network_id !== network || !result.agent_id) throw new Error();
       added.current = app;
-      setNotice(name + " added on this device. No files were shared.");
+      setReceipt({ app, name, id: result.agent_id });
     } catch {
-      setNotice("Couldn’t confirm the change. Check the app list before trying again.");
+      setReceipt({ app, name });
     } finally {
       refresh();
       setPending("");
@@ -106,7 +108,10 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
     {failed ? <div role="status">
       Guard couldn’t load your apps. <ActionButton type="button" variant="outline" onClick={refresh}>Retry app list</ActionButton>
     </div> : !roster && <p role="status">Waiting for the app list before you can add an app.</p>}
-    {notice && <p role="status">{notice}</p>}
+    {receipt && roster && (confirmed || !receipt.id) && <p role="status">{confirmed
+      ? receipt.name + " added on this device. No files were shared."
+      : attached.has(receipt.app) ? receipt.name + " is already on your app list."
+      : "Couldn’t confirm the change. Check the app list before trying again."}</p>}
     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
     {[...choices].map(app => {
       const name = localName(app, harnessDisplayName(app));

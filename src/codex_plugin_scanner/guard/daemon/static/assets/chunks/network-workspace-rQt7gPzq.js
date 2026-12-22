@@ -1365,12 +1365,13 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, netw
   const added = reactExports.useRef("");
   const focusProject = reactExports.useRef("");
   const [pending, setPending] = reactExports.useState("");
-  const [notice, setNotice] = reactExports.useState("");
+  const [receipt, setReceipt] = reactExports.useState();
   const lastReady = reactExports.useRef([]);
   reactExports.useEffect(() => {
     if (roster) lastReady.current = roster;
   }, [roster]);
   const attached = new Set((roster ?? lastReady.current).filter((a) => a.network_id === network && a.state === "local").map((a) => a.provider));
+  const confirmed = receipt && roster?.some((a) => a.network_id === network && a.state === "local" && a.provider === receipt.app && a.agent_id === receipt.id);
   const shortcuts = new Set([
     ...SUPPORTED_APP_SLUGS.slice(0, 2),
     ...apps?.map((a) => a.harness) ?? [],
@@ -1383,14 +1384,14 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, netw
     if (pending || !roster) return;
     added.current = "";
     setPending(app);
-    setNotice("");
+    setReceipt(void 0);
     try {
       const result = await registerAgentNetworkAgent({ network_id: network, device_ref: device, local_app: app });
-      if (result.state !== "local" || result.network_id !== network) throw new Error();
+      if (result.state !== "local" || result.network_id !== network || !result.agent_id) throw new Error();
       added.current = app;
-      setNotice(name + " added on this device. No files were shared.");
+      setReceipt({ app, name, id: result.agent_id });
     } catch {
-      setNotice("Couldn’t confirm the change. Check the app list before trying again.");
+      setReceipt({ app, name });
     } finally {
       refresh();
       setPending("");
@@ -1424,7 +1425,7 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, netw
       "Guard couldn’t load your apps. ",
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "outline", onClick: refresh, children: "Retry app list" })
     ] }) : !roster && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Waiting for the app list before you can add an app." }),
-    notice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: notice }),
+    receipt && roster && (confirmed || !receipt.id) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: confirmed ? receipt.name + " added on this device. No files were shared." : attached.has(receipt.app) ? receipt.name + " is already on your app list." : "Couldn’t confirm the change. Check the app list before trying again." }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid gap-2 sm:grid-cols-2 lg:grid-cols-3", children: [...choices].map((app) => {
       const name = localName(app, harnessDisplayName(app));
       if (!attached.has(app)) return /* @__PURE__ */ jsxRuntimeExports.jsxs(
