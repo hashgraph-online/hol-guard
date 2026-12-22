@@ -8850,6 +8850,10 @@
    {
     "sha256": "7b319ea00a82ffcace29287b07c1a677e5fba9c4f51d16a9444265cbcfdc81f3",
     "reason": "Bind unnamed delegated reports to the completed SDK child that performed the checked read."
+   },
+   {
+    "sha256": "b0bda4a6ebb09f8e8f9d41ee92c6d18bb06c4d0a5f267543dda9f393bc3ea681",
+    "reason": "Cases that type at a page through a browser command tool name their own stop reason; no existing case changes its verdict"
    }
   ]
  }
