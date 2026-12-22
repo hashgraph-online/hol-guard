@@ -72,7 +72,7 @@ const PRECOMMANDS: &str = "- command nocorrect noglob";
 /// They are never substituted.
 const SPECIAL_NAMES: &str = "ALIASES ARGC ARGV AUTO_RESUME BAUD BROWSER BUFFER BUILTINS CDPATH \
     COLUMNS COMMANDS COPROC CPUTYPE CURSOR DIRSTACK EDITOR EGID ENV ERRNO ERRNOS EUID FIGNORE \
-    FPATH FUNCTIONS GALIASES GID GLOBIGNORE GROUPS HOME HOST HOSTNAME HOSTTYPE IFS INPUTRC \
+    FPATH FUNCTIONS GALIASES GID GLOBIGNORE GROUPS HOME HOSTNAME HOSTTYPE IFS INPUTRC \
     JOBDIRS JOBSTATES JOBTEXTS KEYMAP KEYMAPS KEYTIMEOUT KILLRING LANG LANGINFO LBUFFER \
     LESSCLOSE LESSOPEN LINENO LINES LISTMAX LOGNAME MACHTYPE MAIL MAILCHECK MAILPATH MANPATH \
     MAPFILE MATCH MBEGIN MEND MODULE_PATH MODULES NAMEDDIRS NULLCMD NUMERIC OLDPWD OPTARG OPTERR \
@@ -86,6 +86,15 @@ const SPECIAL_PREFIXES: &str = "ANTHROPIC_ AWS_ AZURE_ BASH CARGO CLAUDE CLOUDSD
     DIS_ DOCKER_ DYLD_ EPOCH FUNC GCLOUD_ GH_ GIT GO GOOGLE_ GUARD_ HIST HOL_ JAVA_ KUBE LC_ LD_ \
     NODE_ NPM_ OPENAI_ PERL PIP_ PROMPT PS PYTHON REPORT RPROMPT RPS RUBY RUST SPROMPT SSH_ SUDO_ \
     TERM XDG_ ZCURSES_ ZLE ZSH";
+
+/// Names scripts give the parts of a remote login. OpenSSH reads none of them:
+/// what it takes from the environment is `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE`,
+/// `SSH_AUTH_SOCK` and its helper programs, which stay refused by the prefix.
+/// So `SSH_OPTS="-o BatchMode=yes"; ssh $SSH_OPTS web-1` is read with the
+/// options written out, and a rule that owns one of them still applies. A bare
+/// `OPTS` is no program's setting either.
+const REMOTE_LOGIN_NAMES: &str = "OPTS SSH_ARGS SSH_CMD SSH_DEST SSH_FLAGS SSH_HOST SSH_KEY \
+    SSH_OPTIONS SSH_OPTS SSH_PORT SSH_SERVER SSH_TARGET SSH_USER";
 
 const CREDENTIAL_MARKERS: &str = "API_KEY AUTH CREDENTIAL PASSWD PASSWORD PRIVATE_KEY PROXY \
     SECRET TOKEN";
@@ -591,9 +600,10 @@ pub(crate) fn ordinary_name(name: &str) -> bool {
     name != "_"
         && name.len() <= 64
         && !listed(SPECIAL_NAMES, &upper)
-        && !SPECIAL_PREFIXES
-            .split_ascii_whitespace()
-            .any(|prefix| upper.starts_with(prefix))
+        && (listed(REMOTE_LOGIN_NAMES, &upper)
+            || !SPECIAL_PREFIXES
+                .split_ascii_whitespace()
+                .any(|prefix| upper.starts_with(prefix)))
         && !CREDENTIAL_MARKERS
             .split_ascii_whitespace()
             .any(|marker| shell_variable::author_names::carries_marker(&upper, marker))

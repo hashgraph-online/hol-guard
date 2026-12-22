@@ -105158,6 +105158,24 @@
       "expect": "allow"
     },
     {
+      "id": "shell-host-variable-printed",
+      "fix_area": "shell",
+      "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor"],
+      "tool": "shell",
+      "tool_input": { "command": "HOST=web-1; echo $HOST" },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-shell-host-variable-names-a-remote-login",
+      "fix_area": "negative",
+      "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor"],
+      "tool": "shell",
+      "tool_input": { "command": "HOST=web-1; ssh $HOST uptime" },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-shell-desktop-link-scheme-from-a-loop",
       "fix_area": "negative",
       "harnesses": [

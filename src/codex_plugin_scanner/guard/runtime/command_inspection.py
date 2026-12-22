@@ -45,11 +45,20 @@ UNAVAILABLE_RECOVERY_COMMANDS = ("hol-guard daemon status", "hol-guard daemon re
 # warming up. A hook keeps the short default; this stays under the CLI's
 # five-second daemon request timeout.
 INSPECTION_NATIVE_TIMEOUT_SECONDS = 3.0
+# The longest command the native engine reads (`MAX_COMMAND_BYTES` in the Rust
+# command model). A shorter limit here refused scripts the hook itself reviews.
+MAX_INSPECTION_COMMAND_BYTES = 32_768
 # Native reason codes that say only that evaluation failed. Any other reason a
 # native block carries is a decision, and inspection reports it as one.
 _NATIVE_FAILURE_REASON_CODES = frozenset(
     {"native_command_evaluation_failed", "native_command_extension_evaluation_failed"}
 )
+
+
+def exceeds_inspection_limit(command: str) -> bool:
+    """Whether ``command`` is longer than the native engine reads."""
+
+    return len(command.encode("utf-8", "surrogatepass")) > MAX_INSPECTION_COMMAND_BYTES
 
 
 def recovery_commands(guard_home: Path | None = None) -> list[str]:
