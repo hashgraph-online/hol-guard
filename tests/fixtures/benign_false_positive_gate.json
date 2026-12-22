@@ -23284,6 +23284,25 @@
       "sandbox_does_not_protect": true
     },
     {
+      "id": "neg-shell-timeout-inline-shell-deletes-a-data-folder",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "timeout 30 sh -c 'rm -rf data/old'"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
       "id": "neg-shell-inline-shell-in-a-second-shell",
       "fix_area": "negative",
       "harnesses": [
