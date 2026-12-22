@@ -293,9 +293,8 @@ pub(crate) fn argv_sha256(argv: &[&str; 3]) -> String {
 ///
 /// An update replaces the package in place, so a session opened before it
 /// still sends the older registration while the files at those paths are the
-/// new ones. The manifest signed after the update records them. An older
-/// generation that names only files the current one also names, role by role
-/// and path by path, may therefore match that newer record instead of its own.
+/// new ones. The manifest signed after the update records them, and an older
+/// generation it covers may match that newer record instead of its own.
 /// Every file is still held to a signed identity, and the older start and
 /// fallback commands stay bound to the older generation.
 fn verify_generation_files(
@@ -303,18 +302,36 @@ fn verify_generation_files(
     selected: &Map<String, Value>,
 ) -> Result<(), String> {
     let own = verify_packaged_files(selected);
-    if own.is_ok() || std::ptr::eq(manifest, selected) || !same_files(manifest, selected)? {
+    if own.is_ok() || std::ptr::eq(manifest, selected) || !covers(manifest, selected)? {
         return own;
     }
     verify_packaged_files(manifest)
 }
 
-/// Whether every file `older` records is one `current` records too, in the
-/// same role and at the same path.
-fn same_files(current: &Map<String, Value>, older: &Map<String, Value>) -> Checked<bool> {
+/// The recorded files no release runs from a hook: retired observation
+/// markers. The current package imports neither, and only these may be gone.
+const RETIRED_ROLES: [&str; 2] = ["hook_probe", "native_receipt"];
+
+/// Whether `current` speaks for every file `older` records: it records the
+/// same role at the same path, or the file was a retired marker the update
+/// removed. Any other file only `older` names is not covered, and a marker
+/// that comes back stops the older registration again.
+pub(crate) fn covers(current: &Map<String, Value>, older: &Map<String, Value>) -> Checked<bool> {
     let current = recorded_paths(current)?;
     let older = recorded_paths(older)?;
-    Ok(!older.is_empty() && older.iter().all(|file| current.contains(file)))
+    Ok(!older.is_empty()
+        && older.iter().all(|file| {
+            current.contains(file) || (RETIRED_ROLES.contains(&file.0) && removed(file.1))
+        }))
+}
+
+/// Whether looking at `path` itself answers exactly "not found". A dangling
+/// link is there, and a folder that cannot be read answers nothing.
+fn removed(path: &str) -> bool {
+    let path = Path::new(path);
+    path.is_absolute()
+        && std::fs::symlink_metadata(path)
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
 }
 
 /// The role and path of every file a generation records.
@@ -384,3 +401,7 @@ fn verify_commands(
 #[cfg(all(test, unix))]
 #[path = "codex_hook_bridge_trust_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "codex_hook_update_vectors.rs"]
+pub(crate) mod update_vectors;

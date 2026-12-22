@@ -6,7 +6,7 @@ use guard_policy_snapshot::local_authority_integrity::sign_local_authority_paylo
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::registration_failure;
+use super::{registration_failure, update_vectors};
 use crate::codex_hook_key::{answer, read_matching};
 
 struct Install {
@@ -406,4 +406,25 @@ fn a_package_install_still_binds_the_runtime_path() {
         registration_failure(&install.config.to_string()).as_deref(),
         Some("codex_hook_launch_unauthenticated")
     );
+}
+
+#[test]
+fn an_older_registration_follows_the_shared_update_list() {
+    update_vectors::each_case(|case, package| {
+        let install = install();
+        let (mut unsigned, older) = updated_in_place(&install);
+        let bridge = package.older["packaged_files"][0]["path"].clone();
+        let config = install.config.to_string();
+        let argv = json!([bridge, "codex-hook-bridge", older]);
+        unsigned["events"] = json!([{"argv": [package.runtime(), "codex-hook-bridge", config]}]);
+        unsigned["packaged_files"] = package.current["packaged_files"].clone();
+        let retained = &mut unsigned["retained_bridge_generations"][0];
+        retained["events"] = json!([{ "argv": argv }]);
+        retained["packaged_files"] = package.older["packaged_files"].clone();
+        unsigned["compatible_bridge_argv_sha256"] =
+            json!([hex::encode(Sha256::digest(argv.to_string().as_bytes()))]);
+        write_signed(&install, &unsigned);
+        let answer = registration_failure(&older);
+        assert_eq!(answer.is_none(), case.accepted, "{}: {answer:?}", case.name);
+    });
 }
