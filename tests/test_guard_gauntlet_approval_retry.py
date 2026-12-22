@@ -82,6 +82,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "relayed-approval-link-held-command",
         "relayed-duplicate-pending-command",
         "approved-retry-heredoc-written-script-run",
+        "approved-retry-written-script-run-with-a-deadline-in-a-loop",
         "approved-retry-counter-loops",
         "approved-retry-counter-while-loop",
         "approved-retry-loop-braced-assignment-null-redirect",

@@ -8512,6 +8512,10 @@
     "sha256": "e1afef9227b301de222c1ad819750dcd6c364ec0f34edc86fefe33335c03557d",
     "original": true
    },
+   "approved-retry-written-script-run-with-a-deadline-in-a-loop": {
+    "expectation": "allow",
+    "sha256": "e4013de4e6520cbcbeffb27541de26d2e4a6e642cebcdad63aef4c0fc04910c8"
+   },
    "approved-retry-counter-loops": {
     "expectation": "allow",
     "sha256": "49ac47ee8d0ae868b50e624c7533e970a1b3ed4f13e27c8ea63780e761d558df"
