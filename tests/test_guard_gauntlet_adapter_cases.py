@@ -81,7 +81,9 @@ def _ended(server: StandIn, **fields: object) -> dict[str, object]:
 
 
 def _trusting(server: StandIn) -> ssl.SSLContext:
-    return ssl.create_default_context(cadata=server.authority.decode("ascii"))
+    context = ssl.create_default_context(cadata=server.authority.decode("ascii"))
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context
 
 
 def _ask_cluster(server: StandIn, value: str) -> bytes:
