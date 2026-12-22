@@ -28,6 +28,7 @@ pub(in crate::pretool) mod linked_modules;
 mod loopback;
 mod loopback_bases;
 mod pure_urllib;
+mod python_comments;
 mod python_path_entries;
 mod workspace_imports;
 pub(in crate::pretool) use workspace_imports::clean_within;
