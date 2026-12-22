@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use super::walker::unfound;
@@ -75,35 +75,50 @@ pub(super) fn git_object_index(relative: &str) -> bool {
     }
 }
 
-/// Whether the file at `path`, under an index's name, also reads as one. A
+/// The file at `path`, under an index's name, when it also reads as one. A
 /// private file linked under such a name does not, so the box still refuses.
-pub(super) fn holds_git_index(path: &Path) -> bool {
-    let list = path.file_name().is_some_and(|name| {
-        name.eq_ignore_ascii_case("packs") || name.eq_ignore_ascii_case("commit-graph-chain")
-    });
-    let limit = if list { MAX_INDEX_LIST } else { 4 };
-    let Ok(file) = std::fs::File::open(path) else {
-        return false;
-    };
-    let mut start = Vec::new();
-    if file.take(limit + 1).read_to_end(&mut start).is_err() {
-        return false;
-    }
-    if !list {
-        return start.starts_with(b"CGPH");
-    }
+/// A key can be one line of hex, as the graph chain is, so each graph the
+/// chain names must be there as well.
+pub(super) fn holds_git_index(path: &Path) -> Option<FileId> {
+    let (id, start) = index_start(path, MAX_INDEX_LIST)?;
+    let name = path.file_name()?.to_str()?.to_ascii_lowercase();
     let object = |name: &str| {
         matches!(name.len(), 40 | 64) && name.bytes().all(|byte| byte.is_ascii_hexdigit())
     };
-    start.len() as u64 <= limit
-        && std::str::from_utf8(&start).is_ok_and(|text| {
-            text.lines().all(|line| {
-                let pack = line
-                    .strip_prefix("P pack-")
-                    .and_then(|line| line.strip_suffix(".pack"));
-                line.is_empty() || object(pack.unwrap_or(line))
-            })
-        })
+    let pack = |line: &str| {
+        line.strip_prefix("P pack-")
+            .and_then(|line| line.strip_suffix(".pack"))
+            .is_some_and(object)
+    };
+    let graph = |line: &str| {
+        object(line)
+            && index_start(&path.with_file_name(format!("graph-{line}.graph")), 4)
+                .is_some_and(|(_, start)| start.starts_with(b"CGPH"))
+    };
+    let lines = || {
+        (start.len() as u64 <= MAX_INDEX_LIST)
+            .then(|| std::str::from_utf8(&start).ok())
+            .flatten()
+    };
+    let reads = match name.as_str() {
+        "packs" => lines()?.lines().all(|line| line.is_empty() || pack(line)),
+        "commit-graph-chain" => lines()?.lines().all(graph),
+        _ => start.starts_with(b"CGPH"),
+    };
+    reads.then_some(id)
+}
+
+/// The identity of the plain file at `path` and its first `limit + 1` bytes.
+fn index_start(path: &Path, limit: u64) -> Option<(FileId, Vec<u8>)> {
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    let metadata = file.metadata().ok().filter(|metadata| metadata.is_file())?;
+    let mut start = Vec::new();
+    file.take(limit + 1).read_to_end(&mut start).ok()?;
+    Some(((metadata.dev(), metadata.ino()), start))
 }
 
 /// Whether `relative` lies under a `target` directory beside a `Cargo.toml`.
@@ -156,12 +171,12 @@ pub(super) fn untracked(
 /// read-only.
 pub(super) fn index_lists(
     indexes: impl Iterator<Item = BTreeSet<PathBuf>>,
-    index_names: &BTreeSet<PathBuf>,
+    index_names: &BTreeMap<PathBuf, FileId>,
     unwritable: &mut Vec<PathBuf>,
 ) -> Result<Vec<PathBuf>, RestrictedPytestError> {
     let (list, other): (Vec<PathBuf>, Vec<PathBuf>) = indexes
         .flatten()
-        .partition(|name| index_names.contains(name));
+        .partition(|name| index_names.contains_key(name));
     unwritable.extend(other);
     let mut all = unwritable.iter().chain(&list);
     if unwritable.len() > MAX_ALIASES

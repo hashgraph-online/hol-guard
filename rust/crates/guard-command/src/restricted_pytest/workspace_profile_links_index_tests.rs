@@ -11,7 +11,7 @@ const INDEXES: [&str; 4] = [
     ".git/objects/info/packs",
     ".git/objects/info/commit-graph",
     ".git/objects/info/commit-graphs/commit-graph-chain",
-    ".git/objects/info/commit-graphs/graph-00.graph",
+    ".git/objects/info/commit-graphs/graph-b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2.graph",
 ];
 
 /// What Git writes in the index at `INDEXES[at]`.
@@ -132,6 +132,19 @@ fn a_private_file_linked_under_an_index_name_still_refuses() {
                 Some(LINKED_PROTECTED_REASON_CODE),
                 "{name}"
             );
+        }
+    }
+}
+
+#[test]
+fn a_key_of_one_hex_line_linked_under_a_list_name_still_refuses() {
+    for name in [INDEXES[0], INDEXES[2]] {
+        for length in [20, 32] {
+            let (_guard, root, copy) = cloned();
+            fs::write(copy.join("key"), "c3".repeat(length)).unwrap();
+            fs::remove_file(root.join(name)).unwrap();
+            fs::hard_link(copy.join("key"), root.join(name)).unwrap();
+            assert!(names(&root).is_err(), "{name} {length}");
         }
     }
 }

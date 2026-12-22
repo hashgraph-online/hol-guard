@@ -75,8 +75,8 @@ use crate::restricted_pytest::workspace_fit::Bounds;
 use hook_scripts::HookScripts;
 pub(in crate::restricted_pytest) use names::Withheld;
 use names::{
-    credential_named, git_object_index, holds_git_index, index_lists, keep_count, keep_seen,
-    untracked,
+    credential_file, credential_named, git_object_index, holds_git_index, index_lists, keep_count,
+    keep_seen, untracked,
 };
 use walker::{every_name, gone, nested_repository, unfound, walk, Stat};
 
@@ -208,7 +208,7 @@ fn withheld(
     // The names of those seen in a package tree under a credential name.
     let mut packaged: BTreeSet<PathBuf> = BTreeSet::new();
     // The names of those that are indexes of a Git object store.
-    let mut index_names: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut index_names: BTreeMap<PathBuf, FileId> = BTreeMap::new();
     let mut hooks = HookScripts::default();
     let mut attempts = 0;
     let mut ordinary = loop {
@@ -321,8 +321,8 @@ fn withheld(
                     if credentials && installed && credential_named(root, base) {
                         packaged.insert(path.to_path_buf());
                     }
-                    if git_object_index(relative) && holds_git_index(path) {
-                        index_names.insert(path.to_path_buf());
+                    if git_object_index(relative) {
+                        index_names.extend(holds_git_index(path).map(|id| (path.into(), id)));
                     }
                     match (entry.metadata)() {
                         Stat::File(metadata) => keep_seen(&mut seen, path, &metadata),
@@ -364,12 +364,15 @@ fn withheld(
     let mut stored: BTreeMap<FileId, u64> = BTreeMap::new();
     let mut indexes: BTreeMap<FileId, u64> = BTreeMap::new();
     for (path, files) in seen {
-        let kept = if index_names.contains(&path) {
-            &mut indexes
-        } else if packaged.contains(&path) {
-            &mut stored
-        } else {
-            &mut linked
+        // Only the file that was read as an index is one.
+        let index = index_names.get(&path);
+        let mut keep = |id: FileId, count: u64| {
+            let kept = match index {
+                Some(read) if *read == id => &mut indexes,
+                None if packaged.contains(&path) => &mut stored,
+                _ => &mut linked,
+            };
+            keep_count(kept, id, count);
         };
         let now = match std::fs::metadata(&path) {
             Ok(metadata) => Some(((metadata.dev(), metadata.ino()), metadata.nlink())),
@@ -378,18 +381,17 @@ fn withheld(
         };
         let clear = cleared.contains(&path);
         if let Some((id, count)) = now.filter(|(_, count)| *count > 1 && !clear) {
-            keep_count(kept, id, count);
+            keep(id, count);
         }
         for (id, count) in files {
             if now.map(|(id, _)| id) != Some(id) {
-                keep_count(kept, id, if count > 1 { count } else { 0 });
+                keep(id, if count > 1 { count } else { 0 });
             } else if count > 1 && !clear {
-                keep_count(kept, id, count);
+                keep(id, count);
             }
         }
     }
-    // An ordinary file whose names were all seen, none of them protected,
-    // needs nothing more.
+    // An ordinary file with every name seen, none protected, needs no more.
     stored.retain(|id, _| !linked.contains_key(id));
     ordinary.retain(|id, (count, names)| {
         (names.len() as u64) < *count && !linked.contains_key(id) && !stored.contains_key(id)
@@ -405,8 +407,7 @@ fn withheld(
             ..Withheld::default()
         });
     }
-    // Second pass, only when one was found: every name of those files,
-    // package trees included.
+    // Second pass: every name of those files, package trees included.
     let mut names = every_name(&roots, bounds, |id| {
         linked.contains_key(id)
             || stored.contains_key(id)
@@ -427,9 +428,8 @@ fn withheld(
         };
         list.extend(names.remove(id).unwrap_or_default());
     }
-    // The protected names are among them. They are withheld already, so
-    // naming them again changes nothing.
-    // A rule names each one as text, so a name that is not text refuses.
+    // The protected names among them are withheld already. A rule names each
+    // one as text, so a name that is not text refuses.
     let mut all = closed.iter().chain(&unwritable);
     if closed.len() + unwritable.len() > MAX_ALIASES || all.any(|name| name.to_str().is_none()) {
         return Err(unfound());
