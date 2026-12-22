@@ -14,7 +14,13 @@ from pathlib import Path
 from typing import Protocol
 
 from ..native_daemon_client import GuardDaemonRequestError
-from ..runtime.command_inspection import inspection_readiness, recovery_commands, unavailable_command_inspection
+from ..runtime.command_inspection import (
+    MAX_INSPECTION_COMMAND_BYTES,
+    exceeds_inspection_limit,
+    inspection_readiness,
+    recovery_commands,
+    unavailable_command_inspection,
+)
 
 # A freshly started runtime may need a moment before its first native answer.
 # Inspection has no side effects, so an unavailable answer is asked again
@@ -59,8 +65,14 @@ def inspect_through_daemon(
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> dict[str, object]:
-    """Return the daemon's inspection, or a typed unavailable result."""
+    """Return the daemon's inspection, or a typed unavailable result.
 
+    A command longer than the engine reads raises ``ValueError``: the daemon
+    would refuse it, and repairing the daemon would not help.
+    """
+
+    if exceeds_inspection_limit(command_text):
+        raise ValueError(f"Command text is longer than the {MAX_INSPECTION_COMMAND_BYTES:,} bytes Guard can inspect")
     request: dict[str, object] = {"command": command_text, "cwd": str(workspace), "home_dir": str(home)}
 
     def unavailable(code: str) -> dict[str, object]:

@@ -543,7 +543,11 @@ pub(crate) fn compatibility_observations_in(
         // uncertainty. It takes the owners' floor and
         // no permission can allow it, without turning the evaluation into a
         // failure that would hide a disabled permission.
-        if assignment_prefix_is_unsupported(segment) {
+        // A list item that only sets ordinary shell variables was judged above
+        // by names a program reads, not by the fragment in `SSH_OPTS`.
+        if assignment_prefix_is_unsupported(segment)
+            && !(segment.executable.is_none() && sets_ordinary_variables(segment))
+        {
             return Err("native_command_compatibility_context_unsupported");
         }
         // The commit identity only names who Git records; it steers no other

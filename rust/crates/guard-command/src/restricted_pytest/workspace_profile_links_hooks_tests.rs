@@ -81,3 +81,22 @@ fn a_gating_link_out_of_the_workspace_stays_closed_under_every_name() {
     let _ = fs::remove_dir_all(root);
     let _ = fs::remove_dir_all(outside);
 }
+
+/// On a disk that ignores case, Git takes `.GIT` for a repository too.
+#[test]
+fn a_repository_folder_is_found_in_any_case() {
+    use super::super::walker::nested_repository;
+    let root = std::env::temp_dir().join(format!("guard-nested-case-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let marker = root.join("sub/.GIT/HEAD");
+    std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    std::fs::write(&marker, "ref: refs/heads/main\n").unwrap();
+    let ignores_case = root.join("sub/.git").exists();
+    assert_eq!(
+        nested_repository(&marker, "sub/.GIT/HEAD"),
+        ignores_case.then(|| root.join("sub"))
+    );
+    let note = root.join("sub/notes.git/HEAD");
+    assert_eq!(nested_repository(&note, "sub/notes.git/HEAD"), None);
+    let _ = std::fs::remove_dir_all(root);
+}

@@ -284,6 +284,7 @@ mod codex_hook_bridge_direct;
 mod codex_hook_bridge_direct_resident;
 mod codex_hook_bridge_transport;
 mod codex_hook_bridge_trust_files;
+mod codex_hook_fail_closed;
 mod codex_hook_file_identity_op;
 mod codex_hook_file_integrity_op;
 mod codex_hook_identity;
@@ -610,6 +611,8 @@ mod friction_metrics_cli;
 pub mod fuzz_entry;
 #[path = "adapters/detection/gemini_detect.rs"]
 mod gemini_detect;
+#[cfg(unix)]
+mod git_data_links;
 mod git_execution_safety_binary;
 mod git_execution_safety_checks;
 mod git_execution_safety_config;
@@ -1353,7 +1356,6 @@ mod scanner_integration_summary;
 mod scanner_pr_comment_projection;
 mod scanner_release_diff;
 mod scanner_sarif_projection;
-mod trial_diag;
 mod update_release_candidate_plan;
 mod upgrade_nudge_state;
 #[cfg(windows)]

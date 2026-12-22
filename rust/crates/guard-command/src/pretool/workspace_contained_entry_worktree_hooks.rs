@@ -12,7 +12,7 @@ use std::path::Path;
 
 use crate::pretool::git_local_writes::hooks::CHECKOUT_HOOKS;
 use crate::pretool::git_session_probe::Probe;
-use crate::pretool::post_merge_hook::spelled;
+use crate::pretool::post_merge_hook::{sets_an_alias, spelled, takes_a_value};
 use crate::pretool::PathContext;
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 
@@ -150,6 +150,10 @@ fn reaches_add(words: &[String], alias: &dyn Fn(&str) -> Option<Vec<String>>, de
     {
         return true;
     }
+    // Variables can give an alias too, and none of its text is in the words.
+    let configured = words
+        .iter()
+        .any(|word| word.starts_with("GIT_CONFIG") && !word.starts_with("GIT_CONFIG_NOSYSTEM"));
     words.iter().enumerate().any(|(start, word)| {
         if word.rsplit('/').next() != Some("git") {
             return false;
@@ -157,13 +161,16 @@ fn reaches_add(words: &[String], alias: &dyn Fn(&str) -> Option<Vec<String>>, de
         let mut next = start + 1;
         let mut elsewhere = false;
         while let Some(option) = words.get(next).filter(|word| word.starts_with('-')) {
-            let moves = matches!(option.as_str(), "-C" | "--git-dir" | "--work-tree");
-            elsewhere |= moves;
-            next += if moves || matches!(option.as_str(), "-c" | "--config-env") {
-                2
-            } else {
-                1
+            elsewhere |= matches!(option.as_str(), "-C" | "--git-dir" | "--work-tree");
+            let setting = match option.as_str() {
+                "-c" | "--config-env" => words.get(next + 1).map(String::as_str),
+                option => option.strip_prefix("--config-env="),
             };
+            // The words that follow may be the alias's own.
+            if setting.is_some_and(sets_an_alias) {
+                return true;
+            }
+            next += if takes_a_value(option) { 2 } else { 1 };
         }
         let Some(name) = words.get(next) else {
             return false;
@@ -172,7 +179,7 @@ fn reaches_add(words: &[String], alias: &dyn Fn(&str) -> Option<Vec<String>>, de
             return false;
         }
         // Another repository's aliases are not read here.
-        let Some(values) = alias(name).filter(|_| !elsewhere) else {
+        let Some(values) = alias(name).filter(|_| !elsewhere && !configured) else {
             return true;
         };
         values.iter().any(|value| {
@@ -201,10 +208,7 @@ fn expands_a_subcommand(text: &str) -> bool {
             continue;
         }
         while let Some(next) = words.next() {
-            if matches!(
-                next,
-                "-C" | "-c" | "--git-dir" | "--work-tree" | "--config-env"
-            ) {
+            if takes_a_value(next) {
                 words.next();
             } else if !next.starts_with('-') {
                 if next.contains(['$', '`']) {

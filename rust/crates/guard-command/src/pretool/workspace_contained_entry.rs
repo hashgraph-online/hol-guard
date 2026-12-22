@@ -70,6 +70,7 @@ pub(crate) const ENTRY_REASON_TEXT: &str = concat!(
 );
 
 /// The facts one hook call brings to the admission.
+#[derive(Clone, Copy)]
 pub(in crate::pretool) struct Call<'a> {
     pub model: Option<&'a CanonicalCommandV1>,
     pub controls: Option<&'a CompiledNativeCommandControls>,
@@ -126,6 +127,23 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     else {
         return;
     };
+    let issued = call;
+    let text = launch_folder::issued_text(call);
+    // The launch may root the box in a neighbouring repository the command
+    // enters. It is judged from that folder, as from a session started there.
+    let Some(workspace) = launch_folder::launch_folder(call, text, workspace) else {
+        return;
+    };
+    let Some(cwd) = launch_folder::launch_cwd(&workspace, cwd) else {
+        return;
+    };
+    let call = &Call {
+        context: PathContext {
+            cwd: Some(cwd),
+            ..call.context
+        },
+        ..*call
+    };
     let session = crate::contained_box_view::session_of(call.harness, call.payload);
     let _view = crate::contained_box_view::open(
         call.context.guard_home.map(Path::new),
@@ -134,6 +152,10 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         &workspace,
         call.context.home_dir.map(Path::new),
     );
+    // Another agent session's scratch folder is never this session's box.
+    if issued.context.cwd != Some(cwd) && crate::contained_box_view::another_sessions(&workspace) {
+        return;
+    }
     // A check that finished must find only risks the sandbox bounds. One that
     // ran out of time found nothing either way; the sink's second check
     // settles it before launch.
@@ -153,11 +175,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         || protected::names_protected_object(
             model,
             // A heredoc body is in the issued text, not the parsed model.
-            call.command_text.or_else(|| {
-                call.payload
-                    .pointer("/tool_input/command")
-                    .and_then(serde_json::Value::as_str)
-            }),
+            text,
             Path::new(cwd),
             &workspace,
             call.context.home_dir,
@@ -166,11 +184,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         // deny the write, but only as a second wall behind Guard's review.
         || made_links::keeps_review(
             model,
-            call.command_text.or_else(|| {
-                call.payload
-                    .pointer("/tool_input/command")
-                    .and_then(serde_json::Value::as_str)
-            }),
+            text,
             &workspace,
         )
         // A program the box cannot execute would only fail inside it.
@@ -183,22 +197,20 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         )
         || brace_edit::expands_braces_into_an_edit(
             model,
-            call.command_text.or_else(|| {
-                call.payload
-                    .pointer("/tool_input/command")
-                    .and_then(serde_json::Value::as_str)
-            }),
+            text,
         )
         || super::super::post_merge_hook::keeps_review(model, &workspace)
         || super::super::post_merge_hook::shared_commit_keeps_review(model, Path::new(cwd), &workspace)
+        || super::super::post_merge_hook::unnameable_hook_keeps_review(
+            model,
+            Path::new(cwd),
+            &workspace,
+        )
+        || super::super::git_data_moves::keeps_review(model, Path::new(cwd), &workspace)
         || !super::super::post_merge_hook::box_serves_hooks(&workspace)
         || worktree_hooks::keeps_review(
             model,
-            call.command_text.or_else(|| {
-                call.payload
-                    .pointer("/tool_input/command")
-                    .and_then(serde_json::Value::as_str)
-            }),
+            text,
             call.context,
             call.execution_environment,
         )
@@ -233,7 +245,12 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         // Last, since it may ask Git what a command would replace.
         || harm::keeps_review(call, model, &workspace)
     {
-        redirect::suggest(result, call, model, Path::new(cwd));
+        redirect::suggest(
+            result,
+            issued,
+            model,
+            Path::new(issued.context.cwd.unwrap_or(cwd)),
+        );
         return;
     }
     // Last, so a check above that keeps the review keeps its own reason.
@@ -261,7 +278,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     #[cfg(unix)]
     if !crate::contained_box_fit::fits(
         call.context.guard_home.map(Path::new),
-        &box_root(call, &workspace),
+        &workspace,
         call.context.home_dir.map(Path::new),
     ) {
         return;
@@ -273,22 +290,6 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         ENTRY_REASON_TEXT
     }
     .into();
-}
-
-/// The folder the launch of this call roots its box in.
-#[cfg(unix)]
-fn box_root(call: &Call<'_>, workspace: &Path) -> std::path::PathBuf {
-    let command = call
-        .payload
-        .pointer("/tool_input/command")
-        .and_then(serde_json::Value::as_str)
-        .or(call.command_text);
-    match (command, call.context.home_dir) {
-        (Some(command), Some(home)) => {
-            crate::contained_box_fit::box_root(command, workspace, Path::new(home))
-        }
-        _ => workspace.to_path_buf(),
-    }
 }
 
 /// The deadline the entry screens run under. A review that stands because
@@ -435,6 +436,8 @@ mod brace_edit;
 
 #[path = "workspace_contained_entry_harm.rs"]
 mod harm;
+#[path = "workspace_contained_entry_launch_folder.rs"]
+mod launch_folder;
 #[path = "workspace_contained_entry_made_links.rs"]
 mod made_links;
 
