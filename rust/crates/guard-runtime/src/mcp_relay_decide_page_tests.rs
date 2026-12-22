@@ -69,6 +69,8 @@ fn resolved(action: GuardAction, source: &str) -> Resolved {
         redaction_level: None,
         opened: None,
         noise: None,
+        live: None,
+        fill: None,
     }
 }
 
@@ -247,4 +249,85 @@ fn the_unknown_page_probe_is_asked_only_when_the_relay_offers_it() {
     let mut unclaimed = request("example-unknown", "example_action", None);
     unclaimed.browser_page_probe = true;
     assert!(probe_unknown(&unclaimed, &review).is_none());
+}
+
+mod fills {
+    //! BPN-T074: how the decide reads the page a saved secret is about to be typed on.
+
+    use super::*;
+    use crate::browser_secrets::tests::{FakeKeychain, SITE, VALUE};
+
+    fn typing(home: &std::path::Path, page: Option<Value>) -> McpRelayDecideRequestV1 {
+        let mut asked = request("playwright", "browser_type", page);
+        asked.guard_home = home.to_string_lossy().into_owned();
+        let arguments = json!({"ref": "e3", "text": "{{guard:shop-login}}"});
+        asked.arguments = serde_json::from_value(json!({
+            "format": "mapping",
+            "entries": [["ref", "e3"], ["text", "{{guard:shop-login}}"]],
+        }))
+        .unwrap();
+        asked.params = json!({"name": "browser_type", "arguments": arguments});
+        asked.browser_fill_ready = true;
+        asked
+    }
+
+    fn saved() -> tempfile::TempDir {
+        let home = tempfile::tempdir().unwrap();
+        let value = zeroize::Zeroizing::new(VALUE.to_owned());
+        crate::browser_secrets::add(
+            home.path(),
+            &FakeKeychain::default(),
+            "shop-login",
+            SITE,
+            &value,
+        )
+        .unwrap();
+        home
+    }
+
+    fn on(url: &str, confirmed: bool) -> Option<Value> {
+        Some(json!({"url": url, "confirmed": confirmed}))
+    }
+
+    #[test]
+    fn an_unconfirmed_page_is_probed_before_anything_is_typed() {
+        let home = saved();
+        let asked = typing(home.path(), on("https://shop.example.test/login", false));
+        let standing = fill(&asked).expect("a fill");
+        assert!(standing.needs_page());
+        let Some(Answer::ConfirmPage { tool, .. }) = probe_fill(&asked, Some(&standing)) else {
+            panic!("the page is probed");
+        };
+        assert_eq!(tool, "browser_tabs");
+        // With no page and no offer to probe there is nothing to ask, so the call is refused.
+        let unknown = typing(home.path(), None);
+        let standing = fill(&unknown).expect("a fill");
+        assert!(probe_fill(&unknown, Some(&standing)).is_none());
+        assert!(standing.refusal().is_some());
+    }
+
+    #[test]
+    fn a_confirmed_page_settles_the_fill_without_a_probe() {
+        let home = saved();
+        let here = typing(home.path(), on("https://shop.example.test/login", true));
+        let standing = fill(&here).expect("a fill");
+        assert!(standing.asks_first());
+        assert!(probe_fill(&here, Some(&standing)).is_none());
+        let other = typing(home.path(), on("https://other.example.test/login", true));
+        let standing = fill(&other).expect("a fill");
+        assert!(standing.refusal().is_some() && !standing.needs_page());
+        assert!(probe_fill(&other, Some(&standing)).is_none());
+    }
+
+    #[test]
+    fn a_browser_guard_did_not_start_is_refused_and_a_click_is_no_fill() {
+        let home = saved();
+        let mut foreign = typing(home.path(), on("https://shop.example.test/login", true));
+        foreign.browser_fill_ready = false;
+        assert!(fill(&foreign).expect("a fill").refusal().is_some());
+        foreign.build.tool_name = "browser_click".to_owned();
+        assert!(fill(&foreign).is_none());
+        let plain = request("playwright", "browser_type", None);
+        assert!(fill(&plain).is_none());
+    }
 }

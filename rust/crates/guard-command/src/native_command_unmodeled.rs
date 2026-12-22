@@ -43,6 +43,8 @@ use super::{rank, rule_floor, CompiledNativeCommandControls};
 use crate::pretool::generic::workspace_redirects;
 use crate::CanonicalCommandV1;
 
+#[path = "native_command_unmodeled_bound.rs"]
+mod bound;
 #[path = "native_command_unmodeled_case.rs"]
 mod case_labels;
 #[path = "native_command_unmodeled_compound.rs"]
@@ -66,6 +68,8 @@ mod heredoc;
 mod heredoc_lead;
 #[path = "native_command_unmodeled_home.rs"]
 mod home;
+#[path = "native_command_unmodeled_inline_shell.rs"]
+mod inline_shell;
 #[path = "native_command_unmodeled_inner.rs"]
 mod inner;
 #[path = "native_command_unmodeled_kubernetes.rs"]
@@ -74,8 +78,15 @@ mod kubernetes;
 mod link_makers;
 #[path = "native_command_unmodeled_literal_redirects.rs"]
 mod literal_redirects;
+#[path = "native_command_unmodeled_nested.rs"]
+mod nested;
+#[cfg(test)]
+#[path = "native_command_unmodeled_nested_tests.rs"]
+mod nested_tests;
 #[path = "native_command_unmodeled_operands.rs"]
 mod operands;
+#[path = "native_command_unmodeled_own.rs"]
+mod own;
 #[path = "native_command_unmodeled_parameter_input.rs"]
 mod parameter_input;
 #[path = "native_command_unmodeled_pieces.rs"]
@@ -94,6 +105,8 @@ mod stdin_python;
 mod substituted_producers;
 #[path = "native_command_unmodeled_substitution.rs"]
 mod substitution;
+#[path = "native_command_unmodeled_substitution_operands.rs"]
+mod substitution_operands;
 #[path = "native_command_unmodeled_version_query.rs"]
 mod version_query;
 #[path = "native_command_unmodeled_written.rs"]
@@ -243,6 +256,28 @@ impl CompiledNativeCommandControls {
                 return self.observe_command(&bare, deadline, context, environment);
             }
         }
+        let (mut batch, floor) = self.observe_whole(command, deadline, context, environment)?;
+        // Each command of a script of several, and each one written inside
+        // another, keeps the rules that own it too.
+        let bound = bound::with_bound_programs(source);
+        if floor.is_some() || !bound.is_empty() || nested::may_hold_a_command(source) {
+            let (observed, piece_floor) =
+                self.piece_observations(command, bound, deadline, context, environment);
+            pieces::merge(&mut batch, observed);
+            return Ok((batch, pieces::stronger(floor, piece_floor)));
+        }
+        Ok((batch, floor))
+    }
+
+    /// `observe_command` for `command` read as one text, without the commands
+    /// a script holds.
+    pub(super) fn observe_whole(
+        &self,
+        command: &CanonicalCommandV1,
+        deadline: Option<Instant>,
+        context: crate::pretool::PathContext<'_>,
+        environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    ) -> Result<(NativeCommandObservationBatchV1, Option<&'static str>), &'static str> {
         match self.program.observe_in_with_dispatch(
             command,
             &self.active_extensions,
@@ -262,21 +297,30 @@ impl CompiledNativeCommandControls {
                     // that program that fails or runs out of time keeps the
                     // floor and records why, so the caller settles the
                     // failure on top of it (see `inner_failure`).
-                    // Each top-level command of a script of several does too.
-                    let mut batch = self
+                    let batch = self
                         .inner_program_observations(command, deadline, context, environment)
                         .unwrap_or_else(|error| NativeCommandObservationBatchV1 {
                             evaluation_error: Some(error.to_owned()),
                             ..NativeCommandObservationBatchV1::default()
                         });
-                    let (observed, piece_floor) =
-                        self.piece_observations(command, deadline, context, environment);
-                    pieces::merge(&mut batch, observed);
-                    (batch, pieces::stronger(Some(floor), piece_floor))
+                    (batch, Some(floor))
                 })
+                .or_else(|| self.inline_shell_observations(command, deadline, context, environment))
                 .ok_or(error),
             observed => observed.map(|batch| (batch, None)),
         }
+    }
+
+    /// Whether a managed or locked-down policy is bound, under which a command
+    /// that fails evaluation keeps its block and is never made reviewable.
+    pub(super) fn binding_settles_failures(&self) -> bool {
+        self.global_block
+            || self.binding.managed_revision != 0
+            || self
+                .binding
+                .layers
+                .iter()
+                .any(|layer| layer.global_lockdown || layer.kind != "local-admin")
     }
 
     /// The strongest floor of every active extension that could own part of
@@ -287,17 +331,7 @@ impl CompiledNativeCommandControls {
         command: &CanonicalCommandV1,
         context: crate::pretool::PathContext<'_>,
     ) -> Option<&'static str> {
-        if self.global_block
-            || self.binding.managed_revision != 0
-            || self
-                .binding
-                .layers
-                .iter()
-                .any(|layer| layer.global_lockdown || layer.kind != "local-admin")
-        {
-            return None;
-        }
-        if !reviewable_structure(command, context) {
+        if self.binding_settles_failures() || !reviewable_structure(command, context) {
             return None;
         }
         // A lookup such as `command -v doctl` only prints a path: it never
@@ -501,7 +535,12 @@ impl CompiledNativeCommandControls {
                 // yet, which is all that made it look unopened.
                 None if written::runs_only_scripts_it_wrote(text, context) => {}
                 None => {
-                    let listed = compound::listed_inline_sources(&bare, sourced_bounded, context)?;
+                    let listed = compound::listed_inline_sources(
+                        &bare,
+                        Some(shell),
+                        sourced_bounded,
+                        context,
+                    )?;
                     startup_unproven |= listed.startup_unproven;
                     named.extend(
                         listed
@@ -1194,6 +1233,7 @@ fn moves_data(literal: &str) -> bool {
                 .filter(|piece| {
                     !declares_substituted_output(piece)
                         && !export_settings::exports_literal_settings(piece)
+                        && !shown_settings::shows_its_settings(piece)
                 })
                 .collect(),
         )
@@ -1252,6 +1292,9 @@ fn declares_substituted_output(piece: &str) -> bool {
 /// chain only reaches review: the user still sees and approves it.
 fn keeps_substituted_output(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, value)| {
+        if substitution::holds_a_stored_login(name, value) {
+            return true;
+        }
         value.trim_matches('"') == substitution::OUTPUT
             && crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(
                 name,
@@ -1335,7 +1378,7 @@ fn local_listing_only(bounded: &substitution::BoundedSubstitutions) -> bool {
 /// file, keeps the refusal.
 fn inline_programs_only(text: &str, context: crate::pretool::PathContext<'_>) -> bool {
     let bare = without_redirections(&shell_text(text));
-    compound::listed_inline_sources(&bare, false, context).is_some()
+    compound::listed_inline_sources(&bare, None, false, context).is_some()
 }
 
 /// Every word the shell could read as a program name or keyword token, with
@@ -1764,6 +1807,8 @@ fn glues_a_word(character: char) -> bool {
 
 fn synthesizes_program(literal: &str, sourced: bool) -> bool {
     let plain = expansion::as_plain_parameters(literal);
+    let read = substitution_operands::as_operands(&plain);
+    let plain = read.unwrap_or(plain);
     let masked = mask_double_quoted_separators(&without_case_labels(&plain));
     let mut words = command_words(&masked).filter(|word| !is_assignment(word));
     words.any(|word| {
@@ -2019,6 +2064,13 @@ mod env_here_string_tests;
 #[path = "native_command_unmodeled_export_settings.rs"]
 mod export_settings;
 
+#[path = "native_command_unmodeled_shown_settings.rs"]
+mod shown_settings;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_fed_program_tests.rs"]
+mod fed_program_tests;
+
 #[cfg(test)]
 #[path = "native_command_unmodeled_heredoc_lead_tests.rs"]
 mod heredoc_lead_tests;
@@ -2068,6 +2120,10 @@ mod expansion_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_expansion_copy_tests.rs"]
 mod expansion_copy_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_ordinary_shapes_tests.rs"]
+mod ordinary_shapes_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_clock_tests.rs"]

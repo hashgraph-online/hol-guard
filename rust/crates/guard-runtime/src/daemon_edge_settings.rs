@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 use super::ReadConfig;
 use crate::approval_gate_settings::public_config_locked;
 use crate::approval_gate_verify::SessionSignalsScope;
-use crate::guard_config_load::{load_under, AGENT_NETWORKS_ENABLED};
+use crate::guard_config_load::{load_under, AGENT_NETWORKS_ENABLED, BROWSER_ASK_CAP};
 use crate::managed_policy_floor::effective_managed_policy;
 use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource};
 
@@ -320,6 +320,10 @@ impl Loaded {
             "billing",
         ] {
             put(key, self.get(key));
+        }
+        // Named only when it is set; without it the limit is the documented default.
+        if self.get(BROWSER_ASK_CAP).is_i64() {
+            put(BROWSER_ASK_CAP, self.get(BROWSER_ASK_CAP));
         }
         if self.get("network_alpha_eligible") == Value::Bool(true) {
             put("network_alpha_eligible", Value::Bool(true));

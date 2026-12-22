@@ -1,4 +1,4 @@
-//! Text for `hol-guard browser status|sites|grants`. Every line comes from a daemon answer; a
+//! Text for `hol-guard browser status|sites|grants|stop`. Every line comes from a daemon answer; a
 //! missing field prints as `None` rather than failing the command.
 
 use serde_json::{Map, Value};
@@ -84,8 +84,9 @@ pub(super) fn site_row_line(row: &Map<String, Value>) -> String {
 
 pub(super) fn status(answer: &Map<String, Value>) -> String {
     let sessions = rows(answer.get("sessions"));
+    let live = rows(answer.get("live"));
     let mut text = String::new();
-    if sessions.is_empty() {
+    if sessions.is_empty() && live.is_empty() {
         text.push_str("No live browser sessions.\n");
     }
     for session in &sessions {
@@ -105,6 +106,14 @@ pub(super) fn status(answer: &Map<String, Value>) -> String {
             show(session.get("profile_mode")),
         ));
     }
+    for live in live {
+        text.push_str(&format!(
+            "{}  {}  {}\n",
+            show(live.get("session")),
+            show(live.get("harness")),
+            show(live.get("state")),
+        ));
+    }
     let grants = rows(answer.get("grants")).len();
     text.push_str(&format!("Live browser grants: {grants}\n"));
     text
@@ -119,6 +128,22 @@ pub(super) fn grants(answer: &Map<String, Value>) -> String {
         .iter()
         .map(|grant| grant_line(grant) + "\n")
         .collect()
+}
+
+pub(super) fn stopped(answer: &Map<String, Value>) -> String {
+    let count = |key: &str| answer.get(key).and_then(Value::as_i64).unwrap_or(0);
+    let mut text = format!(
+        "Stopped {} browser session(s) and removed {} session grant(s).\n",
+        count("sessions"),
+        count("grants_removed"),
+    );
+    if count("grants_left") > 0 {
+        text.push_str(&format!(
+            "{} session grant(s) could not be removed. The stopped session cannot use them.\n",
+            count("grants_left")
+        ));
+    }
+    text
 }
 
 pub(super) fn sites(answer: &Map<String, Value>) -> String {

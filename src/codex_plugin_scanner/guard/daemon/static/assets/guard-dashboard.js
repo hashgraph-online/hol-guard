@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-maR1U0Do.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-workspace-jUR-O21o.js","assets/chunks/app-catalog-QY0PYv0B.js","assets/chunks/connect-guard-cloud-button-BX0XeV-7.js","assets/chunks/index-so4A_ymv.js","assets/chunks/home-dashboard-B239h_S9.js","assets/chunks/home-protection-module-8V2qrXQl.js","assets/chunks/supply-chain-protection-stats-Dipps--M.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-C4w4nGx8.js","assets/chunks/harness-version-label-Dktch7q0.js","assets/chunks/guard-repair-control-Q2iQkdRk.js","assets/chunks/settings-workspace-B6dtfGJU.js","assets/chunks/integrations-workspace-BgaPsnkQ.js","assets/chunks/folder-picker-CR_QiE1K.js","assets/chunks/vault-workspace-Bh7JrROJ.js","assets/chunks/extensions-workspace-CZXDLw2H.js","assets/chunks/app-detail-workspace-ie46CL6M.js","assets/chunks/harness-action-errors-EoKarro9.js","assets/chunks/supply-chain-hub-workspace-rA5AoRab.js","assets/chunks/policy-workspace-page-Dbb6D0FY.js","assets/chunks/about-workspace-DUU_3aid.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-C3whD1cQ.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-workspace-CjxqaMfh.js","assets/chunks/app-catalog-QY0PYv0B.js","assets/chunks/connect-guard-cloud-button-DjPGjwpf.js","assets/chunks/index-so4A_ymv.js","assets/chunks/home-dashboard-wa_6BnEe.js","assets/chunks/home-protection-module-DC797KQW.js","assets/chunks/supply-chain-protection-stats-A45dl5zK.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DACtLa2A.js","assets/chunks/harness-version-label-CsLMEiQy.js","assets/chunks/guard-repair-control-Q2iQkdRk.js","assets/chunks/settings-workspace-DvYuoi4N.js","assets/chunks/integrations-workspace-8ua-i1qY.js","assets/chunks/folder-picker-C8DzybwW.js","assets/chunks/vault-workspace-Bh7JrROJ.js","assets/chunks/extensions-workspace-0luxrCm1.js","assets/chunks/app-detail-workspace-BIiH0iXd.js","assets/chunks/harness-action-errors-aLTEnztU.js","assets/chunks/supply-chain-hub-workspace-B-qvDv4q.js","assets/chunks/policy-workspace-page-D4hp5FEa.js","assets/chunks/about-workspace-Jt10KP5m.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -12789,6 +12789,9 @@ function HiMiniTrash(props) {
 function HiMiniTableCells(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "fillRule": "evenodd", "d": "M.99 5.24A2.25 2.25 0 0 1 3.25 3h13.5A2.25 2.25 0 0 1 19 5.25l.01 9.5A2.25 2.25 0 0 1 16.76 17H3.26A2.267 2.267 0 0 1 1 14.74l-.01-9.5Zm8.26 9.52v-.625a.75.75 0 0 0-.75-.75H3.25a.75.75 0 0 0-.75.75v.615c0 .414.336.75.75.75h5.373a.75.75 0 0 0 .627-.74Zm1.5 0a.75.75 0 0 0 .627.74h5.373a.75.75 0 0 0 .75-.75v-.615a.75.75 0 0 0-.75-.75H11.5a.75.75 0 0 0-.75.75v.625Zm6.75-3.63v-.625a.75.75 0 0 0-.75-.75H11.5a.75.75 0 0 0-.75.75v.625c0 .414.336.75.75.75h5.25a.75.75 0 0 0 .75-.75Zm-8.25 0v-.625a.75.75 0 0 0-.75-.75H3.25a.75.75 0 0 0-.75.75v.625c0 .414.336.75.75.75H8.5a.75.75 0 0 0 .75-.75ZM17.5 7.5v-.625a.75.75 0 0 0-.75-.75H11.5a.75.75 0 0 0-.75.75V7.5c0 .414.336.75.75.75h5.25a.75.75 0 0 0 .75-.75Zm-8.25 0v-.625a.75.75 0 0 0-.75-.75H3.25a.75.75 0 0 0-.75.75V7.5c0 .414.336.75.75.75H8.5a.75.75 0 0 0 .75-.75Z", "clipRule": "evenodd" }, "child": [] }] })(props);
 }
+function HiMiniStop(props) {
+  return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M5.25 3A2.25 2.25 0 0 0 3 5.25v9.5A2.25 2.25 0 0 0 5.25 17h9.5A2.25 2.25 0 0 0 17 14.75v-9.5A2.25 2.25 0 0 0 14.75 3h-9.5Z" }, "child": [] }] })(props);
+}
 function HiMiniSquares2X2(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "fillRule": "evenodd", "d": "M4.25 2A2.25 2.25 0 0 0 2 4.25v2.5A2.25 2.25 0 0 0 4.25 9h2.5A2.25 2.25 0 0 0 9 6.75v-2.5A2.25 2.25 0 0 0 6.75 2h-2.5Zm0 9A2.25 2.25 0 0 0 2 13.25v2.5A2.25 2.25 0 0 0 4.25 18h2.5A2.25 2.25 0 0 0 9 15.75v-2.5A2.25 2.25 0 0 0 6.75 11h-2.5Zm9-9A2.25 2.25 0 0 0 11 4.25v2.5A2.25 2.25 0 0 0 13.25 9h2.5A2.25 2.25 0 0 0 18 6.75v-2.5A2.25 2.25 0 0 0 15.75 2h-2.5Zm0 9A2.25 2.25 0 0 0 11 13.25v2.5A2.25 2.25 0 0 0 13.25 18h2.5A2.25 2.25 0 0 0 18 15.75v-2.5A2.25 2.25 0 0 0 15.75 11h-2.5Z", "clipRule": "evenodd" }, "child": [] }] })(props);
 }
@@ -12825,8 +12828,14 @@ function HiMiniPower(props) {
 function HiMiniPlus(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z" }, "child": [] }] })(props);
 }
+function HiMiniPlay(props) {
+  return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M6.3 2.84A1.5 1.5 0 0 0 4 4.11v11.78a1.5 1.5 0 0 0 2.3 1.27l9.344-5.891a1.5 1.5 0 0 0 0-2.538L6.3 2.841Z" }, "child": [] }] })(props);
+}
 function HiMiniPencilSquare(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "m5.433 13.917 1.262-3.155A4 4 0 0 1 7.58 9.42l6.92-6.918a2.121 2.121 0 0 1 3 3l-6.92 6.918c-.383.383-.84.685-1.343.886l-3.154 1.262a.5.5 0 0 1-.65-.65Z" }, "child": [] }, { "tag": "path", "attr": { "d": "M3.5 5.75c0-.69.56-1.25 1.25-1.25H10A.75.75 0 0 0 10 3H4.75A2.75 2.75 0 0 0 2 5.75v9.5A2.75 2.75 0 0 0 4.75 18h9.5A2.75 2.75 0 0 0 17 15.25V10a.75.75 0 0 0-1.5 0v5.25c0 .69-.56 1.25-1.25 1.25h-9.5c-.69 0-1.25-.56-1.25-1.25v-9.5Z" }, "child": [] }] })(props);
+}
+function HiMiniPause(props) {
+  return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M5.75 3a.75.75 0 0 0-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 0 0 .75-.75V3.75A.75.75 0 0 0 7.25 3h-1.5ZM12.75 3a.75.75 0 0 0-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 0 0 .75-.75V3.75a.75.75 0 0 0-.75-.75h-1.5Z" }, "child": [] }] })(props);
 }
 function HiMiniPauseCircle(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "fillRule": "evenodd", "d": "M2 10a8 8 0 1 1 16 0 8 8 0 0 1-16 0Zm5-2.25A.75.75 0 0 1 7.75 7h.5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-.75.75h-.5a.75.75 0 0 1-.75-.75v-4.5Zm4 0a.75.75 0 0 1 .75-.75h.5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-.75.75h-.5a.75.75 0 0 1-.75-.75v-4.5Z", "clipRule": "evenodd" }, "child": [] }] })(props);
@@ -14877,11 +14886,23 @@ const SITE_TARGETS = /* @__PURE__ */ new Set([
   "site",
   "site-group"
 ]);
-const TARGETS$1 = /* @__PURE__ */ new Set(["exact", "category", "server", ...SITE_TARGETS]);
+const GATE_SESSION_TARGET = "own-browser-session";
+const GATE_ALWAYS_TARGET = "own-browser";
+const TARGETS$1 = /* @__PURE__ */ new Set([
+  "exact",
+  "category",
+  "server",
+  GATE_SESSION_TARGET,
+  GATE_ALWAYS_TARGET,
+  ...SITE_TARGETS
+]);
 const DURATIONS$1 = /* @__PURE__ */ new Set(["once", "15m", "1h", "5h", "session", "always"]);
 const DURABLE_TARGET = "site-verb";
 const DURABLE_DURATION = "always";
+const ALWAYS_TARGETS = /* @__PURE__ */ new Set([DURABLE_TARGET, GATE_ALWAYS_TARGET]);
+const SESSION_TARGETS = /* @__PURE__ */ new Set(["session-site", GATE_SESSION_TARGET]);
 const SESSION_BOUND_MS = 5 * 60 * 6e4;
+const GATE_BOUND_MS = 8 * 60 * 6e4;
 function nonEmpty$1(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
@@ -14928,17 +14949,20 @@ function defaultTemporaryMcpTarget(options) {
 }
 function temporaryMcpDurationsFor(options, target2) {
   return options.allowed_durations.filter((duration) => {
-    if (target2 === DURABLE_TARGET || duration === DURABLE_DURATION) {
-      return target2 === DURABLE_TARGET && duration === DURABLE_DURATION;
+    if (ALWAYS_TARGETS.has(target2) || duration === DURABLE_DURATION) {
+      return ALWAYS_TARGETS.has(target2) && duration === DURABLE_DURATION;
     }
-    return duration !== "session" || target2 === "session-site";
+    if (target2 === GATE_SESSION_TARGET) return duration === "session";
+    return duration !== "session" || SESSION_TARGETS.has(target2);
   });
 }
 function fallbackDuration(durations) {
   return durations.includes("once") ? "once" : durations[0] ?? "once";
 }
-function defaultTemporaryMcpDuration(options) {
-  return fallbackDuration(temporaryMcpDurationsFor(options, defaultTemporaryMcpTarget(options)));
+function temporaryMcpDurationForPick(options, target2, duration) {
+  if (options === null) return "once";
+  const durations = temporaryMcpDurationsFor(options, target2);
+  return durations.includes(duration) ? duration : fallbackDuration(durations);
 }
 function durableSiteGrantFields(options) {
   if (options === null || !options.allowed_targets.includes(DURABLE_TARGET)) return null;
@@ -14948,8 +14972,8 @@ function durableSiteGrantFields(options) {
 function validTemporaryMcpSelection(options, target2, duration) {
   if (options === null) return { target: "exact", duration: "once" };
   const pickedTarget = options.allowed_targets.includes(target2) ? target2 : defaultTemporaryMcpTarget(options);
-  const durations = temporaryMcpDurationsFor(options, pickedTarget);
-  return { target: pickedTarget, duration: durations.includes(duration) ? duration : fallbackDuration(durations) };
+  const kept = pickedTarget === target2 && temporaryMcpDurationsFor(options, pickedTarget).includes(duration);
+  return { target: pickedTarget, duration: kept ? duration : "once" };
 }
 function temporaryMcpTargetLabel(target2, options) {
   const site = options.target_label ?? "this site";
@@ -14960,6 +14984,8 @@ function temporaryMcpTargetLabel(target2, options) {
   if (target2 === "site") return `Routine calls on ${site}`;
   if (target2 === "site-group") return `${site} and its related sites`;
   if (target2 === "session-site") return `${site} in this browser session`;
+  if (target2 === GATE_SESSION_TARGET) return "Your own browser, this session";
+  if (target2 === GATE_ALWAYS_TARGET) return "Your own browser, always";
   return `All routine calls from ${options.server_name}`;
 }
 function browserCapabilityLabel(category) {
@@ -15004,13 +15030,13 @@ function temporaryMcpAllowButtonLabel(duration) {
   if (duration === DURABLE_DURATION) return "Always allow";
   return `Allow for ${temporaryMcpDurationLabel(duration)}`;
 }
-function temporaryMcpExpiryLabel(duration, now2 = /* @__PURE__ */ new Date()) {
+function temporaryMcpExpiryLabel(duration, now2 = /* @__PURE__ */ new Date(), target2) {
   if (duration === "once" || duration === DURABLE_DURATION) return null;
   const milliseconds = {
     "15m": 15 * 6e4,
     "1h": 60 * 6e4,
     "5h": 5 * 60 * 6e4,
-    session: SESSION_BOUND_MS
+    session: target2 === GATE_SESSION_TARGET ? GATE_BOUND_MS : SESSION_BOUND_MS
   }[duration];
   return new Intl.DateTimeFormat(void 0, {
     dateStyle: "medium",
@@ -15026,6 +15052,10 @@ function summaryCoverage(options, target2) {
   return browserCapabilityLabel(options.category);
 }
 function temporaryMcpSummary(options, target2, duration) {
+  if (target2 === GATE_SESSION_TARGET || target2 === GATE_ALWAYS_TARGET) {
+    if (duration === "once") return ["Allow", options.server_name, "This call only"].join(" · ");
+    return ["Allow", options.server_name, "Use your own browser", temporaryMcpDurationLabel(duration)].join(" · ");
+  }
   return ["Allow", options.server_name, summaryCoverage(options, target2), options.target_label, temporaryMcpDurationLabel(duration)].filter(nonEmpty$1).join(" · ");
 }
 function buildTemporaryMcpResolutionFields(options, target2, duration, persistExactAction = false) {
@@ -15365,6 +15395,52 @@ function siteText(sites, page) {
   const elsewhere = page !== null && sites.some((site) => !covers(site, page));
   return elsewhere ? `${text2}, not the open page's site` : text2;
 }
+const SECRETS = {
+  password: { noun: "Password", into: "Types into a password field" },
+  one_time_code: { noun: "One-time code", into: "Types a one-time code" },
+  payment: { noun: "Payment details", into: "Types payment details" },
+  sign_in_details: { noun: "Sign-in details", into: "Uses sign-in details" }
+};
+const LOSS = {
+  password: "sign in as you",
+  one_time_code: "sign in as you",
+  payment: "pay with your card",
+  sign_in_details: "sign in as you"
+};
+const SAVED_NAME = /^[a-z0-9][a-z0-9_-]{0,47}$/;
+const MAX_SAVED = 8;
+function parseBrowserSecret(value) {
+  if (typeof value !== "object" || value === null) return null;
+  const record2 = value;
+  const kind = record2.kind;
+  if (typeof kind !== "string" || !Object.hasOwn(SECRETS, kind)) return null;
+  const saved = Array.isArray(record2.saved) ? record2.saved : [];
+  return {
+    kind,
+    saved: saved.filter((name) => typeof name === "string" && SAVED_NAME.test(name)).slice(0, MAX_SAVED),
+    first_here: record2.first_here === true
+  };
+}
+function browserSecretSummary(secret) {
+  const noun = SECRETS[secret.kind].noun;
+  if (secret.saved.length === 0) return noun;
+  return `${noun} saved as ${secret.saved.join(", ")}`;
+}
+const SECRET_DOUBT_WHERE = {
+  "left-granted-site": "outside the site you allowed",
+  "first-visit": "a site this task only just reached"
+};
+function browserSecretEntryConsequence(kind, site, doubt) {
+  const on = site ?? "this page";
+  const into = SECRETS[kind].into;
+  if (doubt) {
+    return {
+      tone: "danger",
+      text: `${into} on ${on}, ${SECRET_DOUBT_WHERE[doubt]}. If this is not the site you meant, whoever runs it gets it and can ${LOSS[kind]}.`
+    };
+  }
+  return { tone: "care", text: `${into} on ${on}. ${kind === "sign_in_details" ? "They go" : "What is typed goes"} to that site.` };
+}
 const STEP_TEXT = {
   pay: "pays for something or sends payment details",
   delete: "deletes something you may not be able to get back",
@@ -15634,8 +15710,11 @@ function parseBrowserCard(value) {
     choices: Array.isArray(value.choices) ? value.choices.filter((choice) => typeof choice === "string") : [],
     steps: [],
     step: parseBrowserStep(value.step),
+    secret: parseBrowserSecret(value.secret),
     if_you_allow: cardLineOrNull(value.if_you_allow, "If you allow: "),
-    always_allow_label: cardLineOrNull(value.always_allow_label, "Always allow ")
+    always_allow_label: cardLineOrNull(value.always_allow_label, "Always allow "),
+    user_request: cardLineOrNull(value.user_request, "You asked: "),
+    skips_browser_prompt: value.skips_browser_prompt === true
   };
 }
 function browserAlwaysAllowLabel(item) {
@@ -15695,20 +15774,6 @@ function browserSecretUploadConsequence(site) {
     tone: "danger",
     text: `Sends what looks like a key or sign-in file to ${site ?? "the page"}. Whoever receives it may be able to sign in as you, and it cannot be taken back once sent.`
   };
-}
-const PASSWORD_DOUBT_WHERE = {
-  "left-granted-site": "outside the site you allowed",
-  "first-visit": "a site this task only just reached"
-};
-function browserPasswordEntryConsequence(site, doubt) {
-  const on = site ?? "this page";
-  if (doubt) {
-    return {
-      tone: "danger",
-      text: `Types into a password field on ${on}, ${PASSWORD_DOUBT_WHERE[doubt]}. If this is not the site you meant, whoever runs it gets what is typed and can sign in as you.`
-    };
-  }
-  return { tone: "care", text: `Types into a password field on ${on}. What is typed goes to that site.` };
 }
 function browserConsequence(verb, site, hasCode = true, inputShown = true, runsCode = false, signInHeaders = false) {
   const on = site ?? "the page";
@@ -21546,7 +21611,7 @@ async function fetchReleaseFeedApi(input, init) {
   return fetchWithGuardAuth(input, init);
 }
 async function fetchBrowserProtectionApi(input, init) {
-  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|drivers\/connections|drivers\/updates|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect)(?:\/preview)?)$/.test(input)) {
+  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect)(?:\/preview)?)$/.test(input)) {
     throw new Error("Invalid browser protection API path");
   }
   return fetchWithGuardAuth(input, init);
@@ -37989,11 +38054,15 @@ const REACH = {
   dedicated: null,
   isolated: null
 };
-function BrowserProfileLine({ profile }) {
+function BrowserProfileLine({
+  profile,
+  skipsPrompt = false
+}) {
   const reach = REACH[profile];
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniWindow, label: "Browser", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark", children: browserProfileLabel(profile) }),
-    reach !== null && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: reach }) })
+    reach !== null && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: reach }) }),
+    skipsPrompt && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-skips-prompt": true, className: "mt-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "This setup skips the browser's own permission prompt" }) })
   ] });
 }
 let lastFamily = "v1";
@@ -38406,6 +38475,12 @@ function BrowserRiskChips({ chips }) {
     )) })
   ] });
 }
+function BrowserSecretRow({ secret }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniKey, label: "Secret", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-secret": secret.kind, className: "break-words text-brand-dark", children: browserSecretSummary(secret) }),
+    secret.saved.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 text-xs text-muted-foreground", children: "Guard types it from this device, in a browser Guard started. The agent sees only the name." })
+  ] });
+}
 function asciiHost(host) {
   try {
     return new URL(`http://${host}`).hostname;
@@ -38473,12 +38548,15 @@ function PageAddress({ address, origin }) {
     ] })
   ] });
 }
-function BrowserSiteLine({ site }) {
+function BrowserSiteLine({
+  site,
+  firstSecret = false
+}) {
   const label = browserSiteLabel(site.origin);
   const addressFlags = site.address_flags ?? [];
   const plaintext = site.origin !== null && /^http:\/\//i.test(site.origin) && !addressFlags.includes("local_network") && !isLoopbackOrigin(site.origin);
   const looksLike = site.looks_like ?? null;
-  const showFlags = looksLike !== null || plaintext || site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
+  const showFlags = looksLike !== null || plaintext || firstSecret || site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
   let siteContent;
   if (label !== null) {
     siteContent = /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
@@ -38500,6 +38578,7 @@ function BrowserSiteLine({ site }) {
       ] }) }),
       addressFlags.map((flag) => /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: flag === "ip_address" ? "note" : "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-address-flag": flag, children: browserAddressFlagLabel(flag) }) }, flag)),
       plaintext && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-plaintext": "", children: "Not encrypted (http). Others on the network can see it" }) }),
+      firstSecret && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "First time on this site" }),
       site.first_visit_in_task && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "note", children: "First visit in this task" }),
       site.left_granted_site && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Outside the site you allowed" })
     ] })
@@ -38522,10 +38601,11 @@ function sendsSecret(files) {
   const pastShown = !files.core && files.moreSensitive > 0;
   return pastShown || files.files.some((file) => file.looksSensitive);
 }
-function typesPassword(card) {
-  return card.verb === "type" && card.risk_chips.includes("password_field");
+function movedSecret(card) {
+  if (card.secret) return card.secret.kind;
+  return card.verb === "type" && card.risk_chips.includes("password_field") ? "password" : null;
 }
-function passwordSiteDoubt(card) {
+function secretSiteDoubt(card) {
   if (card.site.left_granted_site) return "left-granted-site";
   if (card.site.first_visit_in_task) return "first-visit";
   return null;
@@ -38533,9 +38613,10 @@ function passwordSiteDoubt(card) {
 function leadNote(card, files, explanation) {
   const site = browserSiteLabel(card.site.origin);
   if (sendsSecret(files)) return { ...explanation, consequence: browserSecretUploadConsequence(site) };
-  if (typesPassword(card)) {
+  const secret = movedSecret(card);
+  if (secret !== null && !card.step) {
     const receiver = card.site.registrable_domain ?? site;
-    return { ...explanation, consequence: browserPasswordEntryConsequence(receiver, passwordSiteDoubt(card)) };
+    return { ...explanation, consequence: browserSecretEntryConsequence(secret, receiver, secretSiteDoubt(card)) };
   }
   return explanation;
 }
@@ -38562,10 +38643,12 @@ function BrowserCallCard(props) {
         ] }),
         isWatchOnlyObservation(item) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mx-4 mb-3 text-sm font-medium text-brand-dark sm:mx-5", children: "Watch let this call through. Guard would have stopped it." }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ConsequenceNote, { explanation: note }),
+        card.user_request && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { "data-browser-user-request": true, className: "border-t border-slate-100 px-4 py-2.5 text-sm text-brand-dark break-words sm:px-5", children: card.user_request }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-slate-100 px-4 py-2.5 sm:px-5", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSiteLine, { site: card.site }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSiteLine, { site: card.site, firstSecret: card.secret?.first_here === true }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserCookieRows, { facts: explanation.facts }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProfileLine, { profile: card.profile_line }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProfileLine, { profile: card.profile_line, skipsPrompt: card.skips_browser_prompt === true }),
+          card.secret && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSecretRow, { secret: card.secret }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             BrowserInputPreview,
             {
@@ -41061,22 +41144,28 @@ function useTemporaryMcpGrant(item, subjectKey, suppressed) {
   const [target2, setTarget] = reactExports.useState(
     () => options ? defaultTemporaryMcpTarget(options) : "exact"
   );
-  const [duration, setDuration] = reactExports.useState(
-    () => options ? defaultTemporaryMcpDuration(options) : "once"
-  );
+  const [duration, setDuration] = reactExports.useState("once");
   reactExports.useEffect(() => {
     setTarget(options ? defaultTemporaryMcpTarget(options) : "exact");
-    setDuration(options ? defaultTemporaryMcpDuration(options) : "once");
+    setDuration("once");
   }, [subjectKey]);
+  const pickTarget = (picked) => {
+    setTarget(picked);
+    setDuration(temporaryMcpDurationForPick(options, picked, duration));
+  };
   const selection = validTemporaryMcpSelection(options, target2, duration);
+  const pickDuration = (picked) => {
+    setTarget(selection.target);
+    setDuration(picked);
+  };
   const fields2 = buildTemporaryMcpResolutionFields(options, selection.target, selection.duration, suppressed);
   const granting = Object.keys(fields2).length > 0;
   return {
     options,
     target: selection.target,
     duration: selection.duration,
-    setTarget,
-    setDuration,
+    setTarget: pickTarget,
+    setDuration: pickDuration,
     fields: fields2,
     /** What the Always choice files: the durable site grant, or null for the exact call only. */
     alwaysFields: durableSiteGrantFields(options),
@@ -41152,7 +41241,7 @@ function BrowserSiteDenyControls(props) {
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: "browser-site-deny-note", className: "mt-3 text-xs leading-5 text-brand-dark/70", children: NOTE })
   ] });
 }
-const EXCLUSION_COPY = "Privileged browser access, file transfer, secrets, command execution, destructive actions, and shared-profile access still require review.";
+const EXCLUSION_COPY = "Privileged browser access, file transfer, secrets, command execution, destructive actions, and new sites in your own browser still require review.";
 function targetDescription(target2, category) {
   const capability = browserCapabilityLabel(category);
   switch (target2) {
@@ -41166,6 +41255,10 @@ function targetDescription(target2, category) {
       return "Routine calls on this site from this browser driver. High-risk calls stay blocked.";
     case "site-group":
       return "Routine calls on this site and the sites grouped with it, from this browser driver.";
+    case "own-browser-session":
+      return "This agent may use your own browser until its session ends, or for 8 hours. Each new site still asks once.";
+    case "own-browser":
+      return "This agent tool may use your own browser until you remove it. Each new site still asks once a session.";
     case "session-site":
       if (browserCategoryReadsOnly(category)) {
         return "Opening and reading this site in the current browser session only. Clicking and typing there ask first.";
@@ -41177,17 +41270,21 @@ function targetDescription(target2, category) {
       return "Eligible routine browser calls from this exact server. High-risk calls stay blocked.";
   }
 }
-function expiryNote(duration, expiry) {
+function expiryNote(target2, duration, expiry) {
   if (duration === "always") return "Stays until you remove it in Guard. A new driver version asks again.";
   if (expiry === null) return null;
+  if (duration === "session" && target2 === "own-browser-session") {
+    return `Covers this agent session only and ends by ${expiry} at the latest. The Guard service sets the final expiry.`;
+  }
   if (duration === "session") {
     return `Covers this browser session only and ends by ${expiry} at the latest. The Guard service sets the final expiry.`;
   }
   return `Expires around ${expiry}. The Guard service sets the final expiry.`;
 }
 function TemporaryMcpApprovalControls(props) {
-  const expiry = expiryNote(props.duration, temporaryMcpExpiryLabel(props.duration));
-  const durations = temporaryMcpDurationsFor(props.options, props.target);
+  const expiry = expiryNote(props.target, props.duration, temporaryMcpExpiryLabel(props.duration, void 0, props.target));
+  const lasting = temporaryMcpDurationsFor(props.options, props.target);
+  const durations = lasting.includes("once") || !props.options.allowed_durations.includes("once") ? lasting : ["once", ...lasting];
   const durationColumns = durations.length > 4 ? "sm:grid-cols-5" : "sm:grid-cols-4";
   const descriptionId = "temporary-mcp-boundary";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 space-y-5", children: [
@@ -45589,7 +45686,7 @@ function WatchProtectionBanner(props) {
 }
 const McpPolicyRequestPanel = lazyWorkspace(
   "mcp-policy-request-panel",
-  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-D8hbZbKD.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
+  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-Be2bOg00.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
 );
 function InboxWatchBanner(props) {
   const { snapshot, onRestored } = props;
@@ -47327,37 +47424,37 @@ function NetworkUnavailable({ alphaEligible, onNavigate }) {
   );
 }
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
-const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-maR1U0Do.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-jUR-O21o.js"), true ? __vite__mapDeps([5,6,7,4,8]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
-const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-B239h_S9.js"), true ? __vite__mapDeps([9,10,11,12,13,14,6]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
-const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-C4w4nGx8.js"), true ? __vite__mapDeps([15,16,7,6,17]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-B6dtfGJU.js"), true ? __vite__mapDeps([18,17,6,8,19,7,20,2,12]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-C3whD1cQ.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
+const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-CjxqaMfh.js"), true ? __vite__mapDeps([5,6,7,4,8]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
+const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-wa_6BnEe.js"), true ? __vite__mapDeps([9,10,11,12,13,14,6]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
+const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DACtLa2A.js"), true ? __vite__mapDeps([15,16,7,6,17]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-DvYuoi4N.js"), true ? __vite__mapDeps([18,17,6,8,19,7,20,2,12]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-Bh7JrROJ.js"), true ? __vite__mapDeps([21,13]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-CZXDLw2H.js"), true ? __vite__mapDeps([22,19,13]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-0luxrCm1.js"), true ? __vite__mapDeps([22,19,13]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
-const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-ie46CL6M.js"), true ? __vite__mapDeps([23,24,16]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
+const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-BIiH0iXd.js"), true ? __vite__mapDeps([23,24,16]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
 const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-BM0qcBjs.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));
 const SupplyChainHubWorkspace = lazyWorkspace(
   "supply-chain-hub-workspace",
-  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-rA5AoRab.js").then((n) => n.d), true ? __vite__mapDeps([25,24]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
+  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-B-qvDv4q.js").then((n) => n.d), true ? __vite__mapDeps([25,24]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
 );
 const PolicyWorkspacePage = lazyWorkspace(
   "policy-workspace-page",
-  () => __vitePreload(() => import("./chunks/policy-workspace-page-Dbb6D0FY.js"), true ? __vite__mapDeps([26,7]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
+  () => __vitePreload(() => import("./chunks/policy-workspace-page-D4hp5FEa.js"), true ? __vite__mapDeps([26,7]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
 );
 const AboutWorkspace = lazyWorkspace(
   "about-workspace",
-  () => __vitePreload(() => import("./chunks/about-workspace-DUU_3aid.js"), true ? __vite__mapDeps([27,13,14,28]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
+  () => __vitePreload(() => import("./chunks/about-workspace-Jt10KP5m.js"), true ? __vite__mapDeps([27,13,14,28]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
 );
 const ReleasesWorkspace = lazyWorkspace(
   "releases-workspace",
-  () => __vitePreload(() => import("./chunks/releases-workspace-DAgllcYv.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
+  () => __vitePreload(() => import("./chunks/releases-workspace-DdOFkkzE.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
 );
 const BrowserConnectPage = lazyWorkspace(
   "browser-connect-page",
-  () => __vitePreload(() => import("./chunks/browser-connect-page-BXyLCiO3.js"), true ? [] : void 0).then((m) => ({ default: m.BrowserConnectPage }))
+  () => __vitePreload(() => import("./chunks/browser-connect-page-C7YahYya.js"), true ? [] : void 0).then((m) => ({ default: m.BrowserConnectPage }))
 );
 const ProtectionRepairPage = lazyWorkspace(
   "protection-repair-page",
@@ -48695,7 +48792,7 @@ export {
   controlProvenance as dy,
   treatmentLabel as dz,
   HiMiniComputerDesktop as e,
-  fetchBrowserDriverUpdates as e$,
+  fetchBrowserDriverRestarts as e$,
   suggestedSeenExtensions as e0,
   keepsPackageScriptCatalog as e1,
   prefillSuggestedStates as e2,
@@ -48732,7 +48829,7 @@ export {
   connectorSetupLinkFromSearch as eX,
   addCustomExtensionHref as eY,
   HiMiniCog6Tooth as eZ,
-  fetchBrowserDriverRestarts as e_,
+  fetchBrowserProtectionApi as e_,
   unreviewedToolChangeCount as ea,
   connectorSetupMatch as eb,
   refreshMcpInventory as ec,
@@ -48760,114 +48857,117 @@ export {
   filterCodexHostApps as ey,
   connectorWorkspaceItems as ez,
   fetchContextAssistance as f,
-  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as f$,
-  HiMiniArrowUpCircle as f0,
-  browserConnectPath as f1,
-  CONNECT_HARNESSES as f2,
-  HiMiniWindow as f3,
-  HiMiniSignal as f4,
-  HiMiniUserCircle as f5,
-  fetchBrowserProtectionApi as f6,
-  loadCurrentDashboardBuild as f7,
-  isProviderId as f8,
-  DASHBOARD_LOCATION_EVENT as f9,
-  CommandActivityWorkspace as fA,
-  EvidenceFilterBar as fB,
-  EvidenceInsightStrip as fC,
-  EvidenceActionList as fD,
-  EvidenceActionDetail as fE,
-  policyIdentityKey as fF,
-  clearLabelForScope as fG,
-  HiMiniChartBar as fH,
-  isSupplyChainAuditIncomplete as fI,
-  isSupplyChainAuditEvidence as fJ,
-  readString$1 as fK,
-  IconActionButton as fL,
-  HiMiniBugAnt as fM,
-  ActivationSummary as fN,
-  ActionResultPanel as fO,
-  fetchSupplyChainBundle as fP,
-  closeOnEscape as fQ,
-  ConnectFlowCard as fR,
-  ApprovalProofInline as fS,
-  HiMiniCloudArrowDown as fT,
-  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as fU,
-  fetchPackageFirewallStatus as fV,
-  runPackageAudit as fW,
-  resolveSupplyChainAuditFailure as fX,
-  runPackageSync as fY,
-  GuardOperationTimeoutError as fZ,
-  startPackageFirewallConnect as f_,
-  parseDiscoveryProjection as fa,
-  joinDiscoveryPlacements as fb,
-  ProviderIntegrationApiError as fc,
-  safeHttpsUrl as fd,
-  previewProviderConnect as fe,
-  connectProvider as ff,
-  undoProviderQuiet as fg,
-  sponsoredProviderIds as fh,
-  joinProviderPlacements as fi,
-  fetchProviderDetail as fj,
-  fetchProviderList as fk,
-  HiMiniCheckBadge as fl,
-  runHarnessAction as fm,
-  GuardHarnessActionError as fn,
-  HiMiniRocketLaunch as fo,
-  fetchGuardApi as fp,
-  formatHarnessCommand as fq,
-  appModes as fr,
-  fetchApprovalPage as fs,
-  fetchPolicy as ft,
-  appSetupTarget as fu,
-  guardActionPresentation as fv,
-  DEFAULT_FILTER_STATE as fw,
-  filterEvidence as fx,
-  sortEvidence as fy,
-  computeMetrics as fz,
+  runPackageSync as f$,
+  fetchBrowserDriverUpdates as f0,
+  HiMiniArrowUpCircle as f1,
+  browserConnectPath as f2,
+  CONNECT_HARNESSES as f3,
+  HiMiniWindow as f4,
+  HiMiniSignal as f5,
+  HiMiniUserCircle as f6,
+  HiMiniStop as f7,
+  HiMiniPause as f8,
+  HiMiniPlay as f9,
+  filterEvidence as fA,
+  sortEvidence as fB,
+  computeMetrics as fC,
+  CommandActivityWorkspace as fD,
+  EvidenceFilterBar as fE,
+  EvidenceInsightStrip as fF,
+  EvidenceActionList as fG,
+  EvidenceActionDetail as fH,
+  policyIdentityKey as fI,
+  clearLabelForScope as fJ,
+  HiMiniChartBar as fK,
+  isSupplyChainAuditIncomplete as fL,
+  isSupplyChainAuditEvidence as fM,
+  readString$1 as fN,
+  IconActionButton as fO,
+  HiMiniBugAnt as fP,
+  ActivationSummary as fQ,
+  ActionResultPanel as fR,
+  fetchSupplyChainBundle as fS,
+  closeOnEscape as fT,
+  ConnectFlowCard as fU,
+  ApprovalProofInline as fV,
+  HiMiniCloudArrowDown as fW,
+  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as fX,
+  fetchPackageFirewallStatus as fY,
+  runPackageAudit as fZ,
+  resolveSupplyChainAuditFailure as f_,
+  loadCurrentDashboardBuild as fa,
+  isProviderId as fb,
+  DASHBOARD_LOCATION_EVENT as fc,
+  parseDiscoveryProjection as fd,
+  joinDiscoveryPlacements as fe,
+  ProviderIntegrationApiError as ff,
+  safeHttpsUrl as fg,
+  previewProviderConnect as fh,
+  connectProvider as fi,
+  undoProviderQuiet as fj,
+  sponsoredProviderIds as fk,
+  joinProviderPlacements as fl,
+  fetchProviderDetail as fm,
+  fetchProviderList as fn,
+  HiMiniCheckBadge as fo,
+  runHarnessAction as fp,
+  GuardHarnessActionError as fq,
+  HiMiniRocketLaunch as fr,
+  fetchGuardApi as fs,
+  formatHarnessCommand as ft,
+  appModes as fu,
+  fetchApprovalPage as fv,
+  fetchPolicy as fw,
+  appSetupTarget as fx,
+  guardActionPresentation as fy,
+  DEFAULT_FILTER_STATE as fz,
   HiMiniMagnifyingGlass as g,
-  repairSupplyChainProtection as g0,
-  runPackageFirewallAction as g1,
-  parseInterceptProofSnapshot as g2,
-  activatePackageFirewallRuntime as g3,
-  EntitlementNotice as g4,
-  chooseSupplyChainAuditFolder as g5,
-  fetchReceipts as g6,
-  scopeLabel as g7,
-  HiMiniCloudArrowUp as g8,
-  HiMiniCodeBracket as g9,
-  HiMiniArrowUpRight as gA,
-  HiMiniArrowUturnLeft as gB,
-  HiMiniChevronLeft as gC,
-  HiMiniArrowDown as gD,
-  runAuditRemediation as gE,
-  isBlockedGuardAction as gF,
-  isSupplyChainScannerEvidence as gG,
-  HiMiniUsers as ga,
-  HiMiniIdentification as gb,
-  policyActionLabel as gc,
-  createCloudExceptionRequest as gd,
-  HiMiniPuzzlePiece as ge,
-  fetchCloudExceptions as gf,
-  fetchCloudExceptionRequests as gg,
-  PaginationControls as gh,
-  PolicyStatField as gi,
-  HiMiniInbox as gj,
-  HiMiniQueueList as gk,
-  startNetworkConsent as gl,
-  Surface as gm,
-  HiMiniEllipsisHorizontal as gn,
-  HiMiniMinus as go,
-  HiMiniWrench as gp,
-  HiMiniArrowLongRight as gq,
-  fetchReleaseFeedApi as gr,
-  previewBrowserConnect as gs,
-  confirmBrowserConnect as gt,
-  BrowserConnectError as gu,
-  dashboardSessionScope as gv,
-  readGuardToken as gw,
-  fetchMcpPolicyRequest as gx,
-  resolveMcpPolicyRequest as gy,
-  HiMiniDocumentPlus as gz,
+  GuardOperationTimeoutError as g0,
+  startPackageFirewallConnect as g1,
+  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as g2,
+  repairSupplyChainProtection as g3,
+  runPackageFirewallAction as g4,
+  parseInterceptProofSnapshot as g5,
+  activatePackageFirewallRuntime as g6,
+  EntitlementNotice as g7,
+  chooseSupplyChainAuditFolder as g8,
+  fetchReceipts as g9,
+  fetchMcpPolicyRequest as gA,
+  resolveMcpPolicyRequest as gB,
+  HiMiniDocumentPlus as gC,
+  HiMiniArrowUpRight as gD,
+  HiMiniArrowUturnLeft as gE,
+  HiMiniChevronLeft as gF,
+  HiMiniArrowDown as gG,
+  runAuditRemediation as gH,
+  isBlockedGuardAction as gI,
+  isSupplyChainScannerEvidence as gJ,
+  scopeLabel as ga,
+  HiMiniCloudArrowUp as gb,
+  HiMiniCodeBracket as gc,
+  HiMiniUsers as gd,
+  HiMiniIdentification as ge,
+  policyActionLabel as gf,
+  createCloudExceptionRequest as gg,
+  HiMiniPuzzlePiece as gh,
+  fetchCloudExceptions as gi,
+  fetchCloudExceptionRequests as gj,
+  PaginationControls as gk,
+  PolicyStatField as gl,
+  HiMiniInbox as gm,
+  HiMiniQueueList as gn,
+  startNetworkConsent as go,
+  Surface as gp,
+  HiMiniEllipsisHorizontal as gq,
+  HiMiniMinus as gr,
+  HiMiniWrench as gs,
+  HiMiniArrowLongRight as gt,
+  fetchReleaseFeedApi as gu,
+  previewBrowserConnect as gv,
+  confirmBrowserConnect as gw,
+  BrowserConnectError as gx,
+  dashboardSessionScope as gy,
+  readGuardToken as gz,
   HiMiniListBullet as h,
   HiMiniArrowPath as i,
   jsxRuntimeExports as j,

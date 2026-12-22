@@ -220,3 +220,44 @@ fn resident_load_answers_with_the_command_bytes() {
     }
     let _ = fs::remove_dir_all(root);
 }
+
+/// The cap comes from the managed policy, else the person's own settings. A project file is ignored,
+/// because the agent the cap holds back can write it, and so is a value out of range.
+#[test]
+fn the_browser_ask_cap_never_comes_from_a_project_file() {
+    let root = scratch("browser-ask-cap");
+    fs::write(root.join("ws/.hol-guard.toml"), "browser_ask_cap = 90\n").unwrap();
+    let cap = |home: &str, managed: Value| {
+        fs::write(root.join("home/config.toml"), home).unwrap();
+        let request = json!({"schema": SCHEMA, "guard_home": root.join("home"),
+            "workspace": root.join("ws"), "require_canonical_workspace": false,
+            "managed": managed});
+        load(&serde_json::from_value(request).unwrap()).unwrap()["browser_ask_cap"].clone()
+    };
+    assert_eq!(cap("", Value::Null), Value::Null);
+    assert_eq!(cap("browser_ask_cap = 8\n", Value::Null), 8);
+    assert_eq!(cap("browser_ask_cap = 0\n", Value::Null), Value::Null);
+    assert_eq!(cap("browser_ask_cap = 101\n", Value::Null), Value::Null);
+    let managed = |value: i64| json!({"settings": {"browser_ask_cap": value}, "locked_settings": ["browser_ask_cap"]});
+    assert_eq!(cap("browser_ask_cap = 80\n", managed(3)), 3);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn an_unset_browser_ask_cap_is_five() {
+    let root = scratch("browser-ask-cap-default");
+    // A machine root of the test's own, so a policy on this machine does not answer.
+    let source = super::ManagedPolicySource {
+        machine_root: Some(root.join("machine")),
+        registry: crate::managed_policy_registry::RegistryAuthority::Fixed(
+            crate::managed_policy_registry::RegistryRead::Missing,
+        ),
+        write_cache: false,
+        ..super::ManagedPolicySource::native()
+    };
+    assert_eq!(
+        super::browser_cap::browser_ask_cap_under(&root.join("home"), &source),
+        5
+    );
+    let _ = fs::remove_dir_all(root);
+}

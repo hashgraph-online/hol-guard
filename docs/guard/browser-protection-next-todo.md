@@ -110,7 +110,8 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 - [x] **BPN-T006** `SPIKE` Pause and continue of top-level document requests in the relay with both main drivers, including a driver that also intercepts requests, and a latency bench. Evidence: decision record with numbers and a go or no-go for PRD C2.
   Landed: ADR 0026 section 1 records a go for browsers Guard starts. Guard pauses loads on its own DevTools connection, so a driver that intercepts requests does not disturb it. Both drivers worked with every load paused, and the median added time was at most 11 ms on a busy host. `Target.createTarget` with an address escapes the pause, so the relay must refuse it.
-- [ ] **BPN-T007** `SPIKE` Where a site-bound secret is swapped in for each main driver, and how it is removed from returned text and logs. Evidence: decision record.
+- [x] **BPN-T007** `SPIKE` Where a site-bound secret is swapped in for each main driver, and how it is removed from returned text and logs. Evidence: decision record.
+  Landed: `adr/0026-browser-protection-next-spikes.md` section 2. Traces of both pinned drivers show whole text (`Input.insertText`) and single key presses, and the protocol relay handles both.
 - [x] **BPN-T008** Contract tolerance: tests that pin what an older decoder does with a new verb and a new field, and what the current decoder does with an older stored action. Evidence: tests; a versioning note in the decision record.
   Landed (#10141): `guard-contracts/tests/browser_action_tolerance.rs` pins that an older reader refuses a new verb, a new field and a newer version, and that a stored action decodes and re-encodes byte for byte. ADR 0026 section 3 holds the versioning note.
 - [x] **BPN-T009** Pinned class table: one test that lists the class of every protocol method and every first-party tool named in PRD C9 and B1. It may be red for the wrong ones; mark those expected-to-change with the slice that fixes them. Evidence: the test.
@@ -271,31 +272,45 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 19: Live strip, stop, pause, ask ledger and cap
 
-- [ ] **BPN-T068** Per-session ask ledger on the MCP route (closes the open note). Evidence: ledger tests.
-- [ ] **BPN-T069** Ask cap (five in ten minutes by default, a policy key) and the pause card with Continue, Stop the session, Block the site. Evidence: storm case; the sixth ask is the pause card.
-- [ ] **BPN-T070** Stop and pause in the runtime and `hol-guard browser stop [--all]`: relay drops the connection, the hook route refuses further calls for the session with one plain line, session grants are removed. Evidence: stop-mid-task test.
-- [ ] **BPN-T071** Browser area strip: agent, browser kind, both lists, last 20 actions as verb, site and time, unanswered asks, Stop. No page content, no typed text. Evidence: dashboard tests.
+- [x] **BPN-T068** Per-session ask ledger on the MCP route (closes the open note). Evidence: ledger tests.
+  Landed: `browser_live` keeps one record per session with its asks, steps and sites, written on the relayed MCP route and the hook route and joined when both see the same session. An identical call inside the window is one ask.
+- [x] **BPN-T069** Ask cap (five in ten minutes by default, a policy key) and the pause card with Continue, Stop the session, Block the site. Evidence: storm case; the sixth ask is the pause card.
+  Landed: `browser_ask_cap` (1 to 100, default 5) in the settings, the managed policy and Settings > Browser; a project file cannot set it. The sixth different ask in ten minutes pauses the session instead of filing a card (`mcp_relay_decide_live_tests.rs`, `hook_direct_saved_live_tests.rs`). The pause card is in the Browser area, and Block the site goes through the preview and proof before the session continues.
+- [x] **BPN-T070** Stop and pause in the runtime and `hol-guard browser stop [--all]`: relay drops the connection, the hook route refuses further calls for the session with one plain line, session grants are removed. Evidence: stop-mid-task test.
+  Landed: the relay checks the stop record while it serves and drops the connection (`stop.rs`), both routes refuse later calls with one plain line, and the session's grants are removed. A stop is final for that session. Tests stop a session in the middle of a task on each route. A browser driven by shell commands is not covered until BPN item D1.
+- [x] **BPN-T071** Browser area strip: agent, browser kind, both lists, last 20 actions as verb, site and time, unanswered asks, Stop. No page content, no typed text. Evidence: dashboard tests.
+  Landed: **Live activity** in the Browser area, polled each second while the page is visible, from `GET /v1/browser/live`. The record holds a fixed verb, a site and a time only. Dashboard unit tests and the Browser page test cover the strip, Stop and the pause card.
 
 ### Desktop 1: Session strip and stop in Desktop
 
-- [ ] **BPN-T072** Show the strip and the Stop button in Desktop. Evidence: Desktop tests; a published beta when the change must be installable.
+- [x] **BPN-T072** Show the strip and the Stop button in Desktop. Evidence: Desktop tests; a published beta when the change must be installable.
+  Landed: the Browser submenu in the Desktop app lists running sessions with Stop, from the same `GET /v1/browser/live` route. It shows nothing with a Core older than BPN-T071, so the Desktop release waits for a Core release that has it.
 
 ## Phase 4: secrets and your own browser
 
 ### PR 20: Site-bound fill and secret cards
 
-- [ ] **BPN-T073** `hol-guard browser secret add | list | remove`, stored in the system keychain on each platform. Evidence: CLI tests with a fake keychain.
-- [ ] **BPN-T074** Swap the placeholder for the value at the driver boundary only when the page's site equals the bound site; remove the value from returned text and logs. Evidence: tests that the transcript never holds the value; a fill on another site is refused.
-- [ ] **BPN-T075** Secret cards name the receiving site and say "First time on this site" when true. Evidence: Rust and dashboard tests.
-- [ ] **BPN-T076** Address-bar sign-in prompts and sign-in details inside addresses are secret-moving steps. Evidence: rows.
+- [x] **BPN-T073** `hol-guard browser secret add | list | remove`, stored in the system keychain on each platform. Evidence: CLI tests with a fake keychain.
+  Landed: `hol-guard browser secret add | list | remove`. The value and its site are one keychain record; the list on disk holds names, sites and dates only. CLI tests use a fake keychain.
+- [x] **BPN-T074** Swap the placeholder for the value at the driver boundary only when the page's site equals the bound site; remove the value from returned text and logs. Evidence: tests that the transcript never holds the value; a fill on another site is refused.
+  Landed: the agent types `{{guard:<name>}}`; the protocol relay swaps the value in when the page is on the bound site and the field is a password field (`guard-browser-relay/src/fills.rs`), and cleans what comes back. Tests check that the driver and the answer never hold the value, and that a fill on another site is refused.
+- [x] **BPN-T075** Secret cards name the receiving site and say "First time on this site" when true. Evidence: Rust and dashboard tests.
+  Landed: the card says which kind of secret is typed (password, one-time code or payment details), the site that receives it and the saved name when Guard fills it. "First time on this site" shows when no earlier request for that kind on that site was allowed. A typed secret is its own category, so an Always allow for typing on a site no longer covers it. Tests in `approval_browser_card_tests.rs`, `guard_store_first_secret_tests.rs` and `browser-secret-card.test.tsx`.
+- [x] **BPN-T076** Address-bar sign-in prompts and sign-in details inside addresses are secret-moving steps. Evidence: rows.
+  Landed: an answer to a sign-in prompt over the protocol and an address that carries sign-in details are both typed as entering a sign-in secret (`browser_secret_kind.rs`). Row: `neg-browser-playwright-navigate-sign-in-details-site-grant`. No supported driver tool answers the prompt, so that half is covered by Rust tests.
 - [ ] **BPN-T077** Gauntlet cases: bound fill quiet after first use, fill elsewhere refused, one-time code, payment form. Evidence: case ids.
+  Progress: `browser-blocked-one-time-code-field`, `browser-blocked-payment-field` and `browser-blocked-saved-secret-in-other-browser` (a saved name typed in a browser Guard did not start). Still open: a live quiet fill and a live refusal on another site. Both need a browser Guard started on a real encrypted site, which the scripted lane cannot stage yet; `mcp_tool_policy_fill_tests.rs` and `browser_fill_tests.rs` cover the two decisions.
 
 ### PR 21: Your own browser
 
-- [ ] **BPN-T078** Read the browser's own remote-debugging consent flow and extension bridges as "your own browser"; one gate per browser session with a stated end. Evidence: gate tests per attach style.
-- [ ] **BPN-T079** Flag a setup that carries a token to skip the browser's own prompt, from environment names only, never values. Evidence: tests that no value is read or stored.
-- [ ] **BPN-T080** In your own browser a site list is required: each site asks once per session with Always allow; routine steps on listed sites are quiet; high-stakes and secret steps always ask. Evidence: cases.
-- [ ] **BPN-T081** "You asked" line where the agent tool provides the request (per BPN-T010). Evidence: shown for those tools, absent for the rest.
+- [x] **BPN-T078** Read the browser's own remote-debugging consent flow and extension bridges as "your own browser"; one gate per browser session with a stated end. Evidence: gate tests per attach style.
+  Landed: `browser_own_gate.rs`. A driver that attaches by debugging port, by the browser's own remote-debugging prompt or by an extension reads as the person's own browser, and the first card asks whether the agent may use it. The answer lasts for the agent session, at most 8 hours, or until removed. Guard cannot see a browser it did not start being closed, so the end is stated in time. Tests per attach style in `browser_own_gate_tests.rs` and `policy_enforcement_browser_launch_env_tests.rs`; case `browser-approval-own-browser-gate`.
+- [x] **BPN-T079** Flag a setup that carries a token to skip the browser's own prompt, from environment names only, never values. Evidence: tests that no value is read or stored.
+  Landed: `policy_enforcement_browser_launch_env.rs` looks at setting names only, and the card says "This setup skips the browser's own permission prompt". Tests check that no value is read or stored.
+- [x] **BPN-T080** In your own browser a site list is required: each site asks once per session with Always allow; routine steps on listed sites are quiet; high-stakes and secret steps always ask. Evidence: cases.
+  Landed: once the browser is open to the agent, each site asks once, and "Always allow" for a routine verb keeps it quiet there. High-stakes, secret and script steps keep their own card. A durable site allow stops covering calls when the browser choice ends. Cases: `browser-approval-own-browser-gate`, `browser-approval-session-site-shared`, `browser-approval-read-site-asks-to-type`.
+- [x] **BPN-T081** "You asked" line where the agent tool provides the request (per BPN-T010). Evidence: shown for those tools, absent for the rest.
+  Landed: `browser_user_request.rs` keeps one shortened line of the last request with secrets hidden, for tools whose prompt hook passes it, and the card shows it after "You asked:". The line stays on the device and stops showing after seven days. The other tools, and calls only the relay sees, show nothing. Tests in `browser_user_request_tests.rs`. Live prompt payloads for every tool are still open in BPN-T010.
 
 ### Desktop 2: Notification parity and presence check
 

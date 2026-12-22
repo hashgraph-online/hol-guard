@@ -12,9 +12,9 @@
 
 use guard_contracts::{
     provider_id_is_valid, BrowserActionV2, BrowserCardChoiceV1, BrowserCardDetailV1,
-    BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserCardSiteV1, BrowserCardStepV1,
-    BrowserCardV1, BrowserInputPreviewClassV1, BrowserSensitiveSurfaceV1, BrowserVerbV1,
-    ProviderVerdictV1, BROWSER_CARD_MAX_REASON_LABELS, PROVIDER_CARD_MAX_ROWS,
+    BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserCardSecretV1, BrowserCardSiteV1,
+    BrowserCardStepV1, BrowserCardV1, BrowserInputPreviewClassV1, BrowserSensitiveSurfaceV1,
+    BrowserVerbV1, ProviderVerdictV1, BROWSER_CARD_MAX_REASON_LABELS, PROVIDER_CARD_MAX_ROWS,
 };
 
 use crate::browser_card_site;
@@ -139,6 +139,9 @@ fn action_phrase(action: &BrowserActionV2) -> &'static str {
     if action.verb == BrowserVerbV1::CookieRead && headers {
         return "read cookies or sign-in headers";
     }
+    if let Some(kind) = action.secret_kind {
+        return crate::browser_card_text::secret_phrase(kind);
+    }
     verb_phrase(action.verb)
 }
 
@@ -149,8 +152,12 @@ pub(crate) fn headline(
     site: Option<&str>,
 ) -> String {
     match (verb, site) {
-        (BrowserVerbV1::Navigate, Some(site)) => format!("{agent} wants to open {site}"),
-        (BrowserVerbV1::Navigate, None) => format!("{agent} wants to open a page"),
+        (BrowserVerbV1::Navigate, Some(site)) if phrase == verb_phrase(verb) => {
+            format!("{agent} wants to open {site}")
+        }
+        (BrowserVerbV1::Navigate, None) if phrase == verb_phrase(verb) => {
+            format!("{agent} wants to open a page")
+        }
         (_, Some(site)) => format!("{agent} wants to {phrase} on {site}"),
         (_, None) => format!("{agent} wants to {phrase} in the browser"),
     }
@@ -170,7 +177,7 @@ fn step(action: &BrowserActionV2) -> Option<BrowserCardStepV1> {
 }
 
 /// An element name without the characters that reorder or hide text, or none when nothing is left.
-fn display_name(name: &str) -> Option<String> {
+pub fn display_name(name: &str) -> Option<String> {
     let shown: String = name
         .chars()
         .filter(|character| !is_unsafe_display_char(*character))
@@ -180,8 +187,8 @@ fn display_name(name: &str) -> Option<String> {
 
 fn detail(action: &BrowserActionV2) -> BrowserCardDetailV1 {
     let element = action.element.as_ref();
-    let sensitive_element =
-        element.is_some_and(|element| element.is_password || element.is_payment);
+    let sensitive_element = action.secret_kind.is_some()
+        || element.is_some_and(|element| element.is_password || element.is_payment);
     let input = action.input.as_ref();
     BrowserCardDetailV1 {
         element_preview: element.and_then(|element| display_name(element.name_preview.as_deref()?)),
@@ -283,6 +290,7 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
     let if_you_allow = crate::browser_card_text::if_you_allow(
         action.verb,
         action.step_kind,
+        action.secret_kind,
         &risk_chips,
         site.as_deref(),
         action_phrase(action),
@@ -290,6 +298,7 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
     let always_allow_label = crate::browser_card_text::always_allow_label(
         action.verb,
         action.step_kind,
+        action.secret_kind,
         &risk_chips,
         site.as_deref(),
     );
@@ -326,8 +335,16 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
         ],
         steps: Vec::new(),
         step: step(action),
+        secret: action.secret_kind.map(|kind| BrowserCardSecretV1 {
+            kind,
+            saved: request.saved_secrets.clone(),
+            // Without a site there is nothing to be first on.
+            first_here: request.first_secret_here && origin.is_some(),
+        }),
         if_you_allow,
         always_allow_label,
+        user_request: None,
+        skips_browser_prompt: false,
     };
     debug_assert!(card.keeps_approval_invariant());
     Ok(card)

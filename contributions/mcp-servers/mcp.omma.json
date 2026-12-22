@@ -27,9 +27,9 @@
     "external-command-execution"
   ],
   "tools": [
-    { "name": "analyze_image", "state": "inherit" },
-    { "name": "analyze_images", "state": "inherit" },
-    { "name": "compare_images", "state": "inherit" },
+    { "name": "analyze_image", "state": "review" },
+    { "name": "analyze_images", "state": "review" },
+    { "name": "compare_images", "state": "review" },
     { "name": "omma_capabilities", "state": "inherit" },
     { "name": "other", "state": "review" }
   ],

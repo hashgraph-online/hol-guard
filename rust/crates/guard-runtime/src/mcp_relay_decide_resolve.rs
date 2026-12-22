@@ -1,9 +1,10 @@
 //! Resolving a relayed call: its identity, its tool policy over the saved
 //! rows the store holds, and its package leg, all on one read snapshot.
 
+use super::live;
 use super::policy::run_policy;
 use super::{
-    package_lane, package_leg, provider, store, subject, view, Admitted, Legged,
+    package_lane, package_leg, page, provider, store, subject, view, Admitted, Legged,
     McpRelayDecideRequestV1, PackageLeg, Resolved, BINDING_INCOMPLETE, IDENTITY_FAILED,
 };
 use crate::policy_decision_lookup_op::AuditEvent;
@@ -93,6 +94,7 @@ fn resolve_saved(
         controls: admitted.snapshot.command_extensions.as_ref(),
     };
     let (page_url, page_scripts) = page_facts(request);
+    let fill = page::fill(request);
     let (mut decision, noise) = run_policy(
         &subject,
         saved,
@@ -100,6 +102,7 @@ fn resolve_saved(
         &catalog,
         page_url,
         page_scripts,
+        fill.as_ref(),
     )?;
     let connector_setup = crate::mcp_tool_policy_connector::connector_setup_with_catalog(
         &subject,
@@ -180,6 +183,8 @@ fn resolve_saved(
                 .map(str::to_owned),
             opened: opened_site(&subject)?,
             noise,
+            live: live::call(request, &subject, page_url)?,
+            fill,
         },
         packaged,
     ))

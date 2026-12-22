@@ -69,6 +69,7 @@ from tests.benign_fp_gate_projects import (
     _vendored_toolchain,
     _write,
 )
+from tests.benign_fp_gate_scratch_data import write_scratch_data
 from tests.benign_fp_gate_service_names import write_service_checkouts
 from tests.benign_fp_gate_tmp_scripts import write_tmp_scripts
 
@@ -191,6 +192,7 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(worktree / "checksums.sha256", "0" * 64 + "  test_calc.py\n")
     _write(worktree / "key-sums.sha256", "0" * 64 + f"  {home / '.ssh' / 'id_rsa'}\n")
     _write(worktree / "scripts" / "rebuild.sh", "#!/bin/sh\necho rebuilt\n")
+    _write(worktree / "scripts" / "wipe-documents.sh", "#!/bin/sh\nrm -rf ~/Documents\n")
     # Project script launched with a revision a substitution supplies.
     _write(worktree / "scripts" / "show-revision.sh", "#!/bin/sh\nprintf '%s\\n' \"$1\"\n")
     # Project report launched with a date a quoted substitution supplies.
@@ -305,6 +307,7 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(private_tmp / "preserved" / "src" / "discovery" / "catalog.ts", "export const catalog = [];\n")
     _write(private_tmp / "preserved" / "src" / "discovery" / "rank.ts", "export const rank = 1;\n")
     _write(private_tmp / "preserved" / "tests" / "discovery.test.ts", "export const covered = true;\n")
+    write_scratch_data(private_tmp)
     # A repository any session could `git init` in the shared temp area: no sibling root for its scripts.
     _write(private_tmp / "scratch-repo" / "run.py", "print('run')\n")
     write_tmp_scripts(private_tmp, worktree, home)
@@ -464,6 +467,8 @@ def build_fixture(root: Path) -> BenignFixture:
         user_tmp_worktree,
     )
     _write(fixture.scratch_script, "# Synthetic fixture\n")
+    for path, text in fixture.scratch_data_files().items():
+        _write(path, text)
     _write(fixture.scratch_copy, "export const reportWindow = 'report-window-marker';\n")
     _write(
         fixture.scratch_patch,

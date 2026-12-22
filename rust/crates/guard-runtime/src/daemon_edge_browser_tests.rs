@@ -294,3 +294,39 @@ fn an_unopenable_store_answers_unavailable() {
     let answer = edge.call("GET", "/v1/browser/grants", Value::Null, &no_clear);
     assert_eq!(answer.status, 503);
 }
+
+#[test]
+fn a_stop_clears_the_grants_of_the_stopped_session() {
+    let edge = Edge::new();
+    let id = edge.file_grant();
+    let store = edge.store();
+    crate::browser_live::prepare(&store).unwrap();
+    let session = "abc";
+    store
+        .execute(
+            "update policy_decisions set artifact_id = ?1",
+            ["browser-grant:v2:driver:session:abc:site:d"],
+        )
+        .unwrap();
+    edge.file_grant();
+    store
+        .execute(
+            "insert into browser_live_sessions values (?1, 'codex', 'mcp', 'unknown', ?2, ?2)",
+            rusqlite::params![session, i64::try_from(NOW / 1_000).unwrap()],
+        )
+        .unwrap();
+    drop(store);
+    let cleared = std::cell::RefCell::new(Vec::new());
+    let answer = edge.call(
+        "POST",
+        "/v1/browser/live/control",
+        json!({"action": "stop", "session": session}),
+        &|filters| {
+            cleared.borrow_mut().push(filters["decision_ids"].clone());
+            Some(1)
+        },
+    );
+    assert_eq!(answer.status, 200);
+    assert_eq!(answer.body["sessions"], 1);
+    assert_eq!(*cleared.borrow(), [json!([id])]);
+}

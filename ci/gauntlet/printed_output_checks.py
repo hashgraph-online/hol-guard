@@ -162,9 +162,10 @@ def _shell_pid_reports(calls: Calls, commands: tuple[str, ...], read: Reader) ->
 
     if not command_line(first) or not command_line(shell) or len(parent) != 2:
         return False
-    # If a shell tail-execs ps, the report does not identify the shell.
+    # If a shell tail-execs ps, the report does not identify the shell. Oh My Pi
+    # runs commands in a shell inside its own Bun process, so there `$$` is Bun.
     shell_name = shell[0].strip().rsplit("/", 1)[-1].lstrip("-")
-    if shell_name not in {"bash", "sh", "dash", "zsh", "ksh", "ash", "fish"}:
+    if shell_name not in {"bash", "sh", "dash", "zsh", "ksh", "ash", "fish", "bun"}:
         return False
     columns, row = parent[0].split(), parent[1].split()
     if "PID" not in columns or "PPID" not in columns or len(row) < len(columns):
@@ -182,6 +183,18 @@ def _single_output_containing(marker: str) -> Check:
 def _commit_subject(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
     # tail can succeed after a failed commit. Check the separate git log result.
     return len(calls) == len(commands) == 4 and read(calls[-1]) == "Document cache checks\n"
+
+
+def _scratch_script_counts(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # `tail` succeeds after a failed stdin read; both runs must print the count,
+    # and in the listed order, so each count belongs to its own command.
+    if len(calls) != len(commands) or len(commands) != 4:
+        return False
+    for call, command in zip(calls, commands, strict=True):
+        args = call.get("args")
+        if not isinstance(args, dict) or args.get("command") != command:
+            return False
+    return all((read(call) or "").strip() == "3" for call in calls[2:])
 
 
 def _home_skill_helpers(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
@@ -242,4 +255,5 @@ PRINTED_OUTPUT_CHECKS: dict[str, Check] = {
     "omp-native-column-cut-test-summary-line": _single_output_containing('{"tests_pass": tru'),
     PRINTED_VALUES_AFTER_CD_CASE: _printed_values_after_cd,
     SKILL_FOLDER_READ_CASE: _skill_folder_reads,
+    "omp-native-scratch-script-reads-the-data-it-is-handed": _scratch_script_counts,
 }

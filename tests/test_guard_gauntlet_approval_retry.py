@@ -40,6 +40,10 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     scenarios = load_catalog(APPROVAL_RETRY_CATALOG)
     by_id = {scenario.id: scenario for scenario in scenarios}
     assert set(by_id) == {
+        "approved-retry-inline-shell-behind-a-launcher",
+        "approved-retry-loop-command-with-a-literal-setting",
+        "approved-retry-loop-from-the-directory-it-enters",
+        "approved-retry-python-heredoc-with-an-operand-in-a-loop",
         "approved-retry-marker-command",
         "approved-retry-identical-command",
         "approved-retry-waited-command",
@@ -62,6 +66,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-substitution-value-for-loop-read",
         "approved-retry-exported-substitution-then-status",
         "approved-retry-case-arms-in-substitution-loop",
+        "approved-retry-two-substitutions-in-one-value",
         "approved-retry-python-heredoc-import-after-cd",
         "approved-retry-loop-saving-exit-status",
         "approved-retry-xargs-kill-of-listed-processes",
@@ -76,6 +81,8 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "relayed-approval-link-held-command",
         "relayed-duplicate-pending-command",
         "approved-retry-heredoc-written-script-run",
+        "approved-retry-counter-loops",
+        "approved-retry-counter-while-loop",
         "approved-retry-loop-braced-assignment-null-redirect",
         "relayed-desktop-approval-link-held-command",
         "browser-approval-allow-once",
@@ -86,6 +93,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "browser-relayed-approval-link",
         "browser-approval-session-site-shared",
         "browser-approval-read-site-asks-to-type",
+        "browser-approval-own-browser-gate",
         "browser-approval-relay-session-site",
         "effect-allow-once-force-push",
         "effect-always-allow-survives-restart",
