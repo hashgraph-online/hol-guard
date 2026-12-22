@@ -41,23 +41,55 @@ pub(super) fn decide(harness: &str, command: &str, cwd: &Path, home: &Path) -> P
 /// rules. Inside the sandbox each one either works or fails with an
 /// ordinary error.
 pub(super) const UNPROVEN: [&str; 12] = [
-    "python3 ../shared/tool.py",
+    "rg --no-ignore kept docs",
     "rg --no-ignore TODO",
     "rg --no-ignore -n retry-window-marker client generated",
+    "rg --no-ignore-vcs TODO src",
     "xargs wc -l < notes/sources.txt",
-    "xargs cat < notes/sources.txt",
+    "rg --no-ignore kept; wc -l datasets/run-1/summary.csv",
+    "rg --no-ignore kept; cp notes/plan.md shared-drop/plan.md",
+    "rg --no-ignore kept; make -C lib",
+    "rg --no-ignore kept; cp out.json other/",
+    "rg --no-ignore kept; find . -name '*.py'",
+    "rg --no-ignore kept; tar -czf backup.tgz src",
+    "rg --no-ignore kept; python3 tool.py data.csv",
+];
+
+/// Commands that read or write outside the workspace. Turning entry on must
+/// not hand Guard's own stop to the sandbox.
+const OUTSIDE: [&str; 11] = [
+    "python3 ../shared/tool.py",
     "wc -l ~/datasets/run-1/summary.csv",
     "cp notes/plan.md ../shared-drop/plan.md",
+    "cp out.json ../mirror.git/drop/",
     "make -C ../lib",
     "cp out.json ../other/",
     "find .. -name '*.py'",
     "tar -czf ../backup.tgz .",
     "python3 tool.py ~/data.csv",
+    "node ../shared/tool.js",
+    "cd sub && python3 ../../shared/tool.py",
 ];
+
+#[test]
+fn a_path_outside_the_workspace_keeps_the_decision_it_has_with_entry_off() {
+    let ws = workspace("entry-outside", true);
+    std::fs::create_dir_all(ws.join("sub")).unwrap();
+    let off = guard_home("outside-off", &[]);
+    let on = guard_home("outside-on", &["omp"]);
+    for command in OUTSIDE {
+        let before = decide("omp", command, &ws, &off);
+        let after = decide("omp", command, &ws, &on);
+        assert_eq!(before.minimum_action, "review", "{command}");
+        assert_eq!(after.minimum_action, before.minimum_action, "{command}");
+        assert_eq!(after.reason_code, before.reason_code, "{command}");
+    }
+}
 
 #[test]
 fn an_unproven_command_runs_contained_only_once_the_user_turns_entry_on() {
     let ws = workspace("entry-on", true);
+    std::fs::write(ws.join("tool.py"), "print(1)\n").unwrap();
     let off = guard_home("off", &[]);
     let on = guard_home("on", &["omp"]);
     for command in UNPROVEN {
@@ -159,7 +191,7 @@ fn an_operand_named_for_a_credential_keeps_its_review() {
     let on = guard_home("named-on", &["omp"]);
     for command in [
         "cat docs/design/brand-github-token.txt",
-        "python3 ../shared/tool.py docs/design/brand-github-token.txt",
+        "rg --no-ignore kept docs/design/brand-github-token.txt",
     ] {
         let after = decide("omp", command, &ws, &on);
         assert_ne!(after.reason_code, CONTAINED, "{command}");
@@ -167,7 +199,7 @@ fn an_operand_named_for_a_credential_keeps_its_review() {
     }
     let absent = decide(
         "omp",
-        "python3 ../shared/tool.py notes/release-token-rotation.txt",
+        "rg --no-ignore TODO; wc -l notes/release-rotation.txt",
         &ws,
         &on,
     );
@@ -206,9 +238,9 @@ fn a_check_that_ran_out_of_time_runs_contained_once_entry_is_on() {
     let off = guard_home("late-off", &[]);
     let on = guard_home("late-on", &["omp"]);
     for command in [
-        "python3 ../shared/tool.py",
-        "make -C ../lib",
-        "python3 ../shared/tool.py 2>/dev/null",
+        "rg --no-ignore kept docs",
+        "rg --no-ignore TODO",
+        "rg --no-ignore kept docs 2>/dev/null",
     ] {
         let before = decide_late("omp", command, &ws, &off);
         assert_eq!(before.minimum_action, "review", "{command}");
@@ -345,7 +377,7 @@ const NEIGHBORS: [&str; 7] = [
     "printf 'about hol-guard\\n' > notes/guard-name.txt",
     "cp notes/settings.toml notes/hol-guard-notes.md",
     "sed -i s/retry/attempts/ notes/settings.toml",
-    "python3 ../shared/tool.py",
+    "rg --no-ignore kept docs",
 ];
 
 #[test]
@@ -354,6 +386,7 @@ fn in_a_sandboxed_session_only_the_four_classes_ask_or_stop() {
         return;
     }
     let ws = workspace("entry-classes", true);
+    std::fs::write(ws.join("tool.py"), "print(1)\n").unwrap();
     std::fs::create_dir_all(ws.join("notes")).unwrap();
     std::fs::write(ws.join("notes/settings.toml"), "retry = 3\n").unwrap();
     let on = guard_home("classes-on", &["omp"]);

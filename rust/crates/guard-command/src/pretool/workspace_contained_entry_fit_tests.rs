@@ -7,7 +7,7 @@ use super::tests::{decide, guard_home};
 use crate::pretool::workspace_contained_tests::{controls, host, workspace, CONTAINED};
 use crate::restricted_pytest::test_bounds::limited;
 
-const COMMAND: &str = "python3 tool.py ~/data.csv";
+const COMMAND: &str = "rg --no-ignore kept docs";
 
 fn same_as_off(ws: &Path, name: &str, on: &Path) {
     let off = guard_home(&format!("{name}-off"), &[]);
@@ -102,7 +102,7 @@ fn a_sibling_repository_is_asked_about_where_the_box_is_rooted() {
     let home = std::fs::canonicalize(base.join("home")).unwrap();
     let (app, other) = (home.join("projects/app"), home.join("projects/other"));
     let on = guard_home("fit-sibling-on", &["omp"]);
-    let command = format!("cd {} && python3 tool.py ~/data.csv", other.display());
+    let command = format!("cd {} && rg --no-ignore kept", other.display());
     let evaluate = || {
         let context = crate::pretool::PathContext {
             guard_home: on.to_str(),

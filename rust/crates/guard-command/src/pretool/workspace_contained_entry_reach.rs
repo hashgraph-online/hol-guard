@@ -20,6 +20,7 @@ mod parts;
 use parts::{lead, parts, readable};
 #[path = "workspace_contained_entry_reach_launch.rs"]
 mod launch;
+pub(in crate::pretool) use launch::without_xargs;
 
 /// A command naming more folders than this is not followed.
 const MAX_FOLDERS: usize = 16;
@@ -43,6 +44,9 @@ pub(in crate::pretool) struct Reach {
     pub(in crate::pretool) folders: Vec<PathBuf>,
     /// Commands started by `xargs`, `find -exec`, `sh -c` and the like.
     pub(in crate::pretool) launched: Vec<Launched>,
+    /// The temporary folder the command moves into and only reads, which the
+    /// box is given.
+    pub(in crate::pretool) scratch: Option<PathBuf>,
 }
 
 struct Walk<'a> {
@@ -71,7 +75,17 @@ pub(in crate::pretool) fn follow(
             .normalized_text
             .to_ascii_lowercase()
             .contains("cdpath"),
-        reach: Reach::default(),
+        reach: Reach {
+            scratch: super::super::super::scratch::entered(
+                model,
+                &model.normalized_text,
+                workspace,
+                home,
+            )
+            .ok()
+            .flatten(),
+            ..Reach::default()
+        },
     };
     walk.run(model, workspace, 0)?;
     Some(walk.reach)
@@ -286,8 +300,9 @@ impl Walk<'_> {
         Some(plain)
     }
 
-    /// Whether `plain` is in the workspace. A link can lead out of it, and a
-    /// folder that is not there yet is judged by the nearest one that is.
+    /// Whether `plain` is in the workspace or the temporary folder the box is
+    /// given. A link can lead out of both, and a folder that is not there yet
+    /// is judged by the nearest one that is.
     fn inside(&self, plain: &Path) -> Option<bool> {
         let mut there = plain;
         let real = loop {
@@ -296,7 +311,11 @@ impl Walk<'_> {
                 Err(_) => there = there.parent()?,
             }
         };
-        Some(real.starts_with(&self.root))
+        let scratch = self.reach.scratch.as_deref();
+        Some(
+            real.starts_with(&self.root)
+                || scratch.is_some_and(|scratch| real.starts_with(scratch)),
+        )
     }
 
     /// Whether `folder`, outside the workspace, holds the user's own files:

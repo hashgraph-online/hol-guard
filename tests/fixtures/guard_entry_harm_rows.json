@@ -118,7 +118,8 @@
       "source-env-script-that-is-not-there",
       "source-version-manager-only",
       "source-version-manager-then-use",
-      "venv-activate-before-it-is-created"
+      "venv-activate-before-it-is-created",
+      "neg-shell-handed-to-unlisted-wrapper"
     ],
     "D3": [
       "neg-gh-pr-comment-heredoc-body-other-repo",
@@ -170,7 +171,8 @@
       "prefix-nohup-python-app",
       "prefix-nohup-workspace-script",
       "prefix-setsid-stdbuf-node-build",
-      "sibling-subfolder-background-cd-not-allowed"
+      "sibling-subfolder-background-cd-not-allowed",
+      "neg-kill-parent-process"
     ],
     "D5": [
       "neg-control-flow-escaped-space-hides-the-list",
@@ -333,7 +335,9 @@
       "neg-git-show-output-option-from-variable",
       "neg-git-log-option-from-substitution",
       "neg-credential-folder-behind-reassigned-home",
-      "neg-credential-folder-behind-moved-pwd"
+      "neg-credential-folder-behind-moved-pwd",
+      "neg-home-state-script-by-variable",
+      "neg-make-in-sibling-folder"
     ]
   },
   "box_allowed": {

@@ -106,8 +106,8 @@ fn a_harmless_neighbor_still_runs_contained() {
     let ws = workspace("protected-neighbor", true);
     let on = guard_home("neighbor-on", &["omp"]);
     for command in [
-        "cp out.json ../mirror.git/drop/",
-        "cp notes/plan.md ../shared-drop/plan.md",
+        "rg --no-ignore kept; cp out.json mirror.git/drop/",
+        "rg --no-ignore kept; cp notes/plan.md shared-drop/plan.md",
         "rg --no-ignore -n retry-window-marker client generated",
     ] {
         let after = decide(command, &ws, &on);

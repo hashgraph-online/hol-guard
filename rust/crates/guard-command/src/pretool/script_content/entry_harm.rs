@@ -25,6 +25,11 @@ static PYTHON_CHANGES: LazyLock<Regex> = LazyLock::new(|| {
         r"__getattribute__|globals)\b",
         // One argument is a path's move; text replacement takes two.
         r"|\.(replace|rename)\s*\(\s*[^,()=]*(\([^()]*\))?[^,()=]*\)",
+        // `open` under another name, text run as code, and archives.
+        r"|[=(,:\[]\s*((io|builtins)\.)?open\s*($|[,)\]\n;])",
+        r"|(^|[^.\w])(exec|eval|compile)\b",
+        r"|\.extract(all)?\s*\(|\b(unpack|make)_archive\b",
+        r#"|\bZipFile\s*\([^)]*,\s*(mode\s*=\s*)?["'][wax]"#,
     ))
     .expect("static pattern")
 });
@@ -39,7 +44,14 @@ static NODE_BEYOND_COMPUTING: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// Interpreters whose code no screen reads.
 const UNREAD_INTERPRETERS: [&str; 5] = ["ruby", "perl", "php", "lua", "osascript"];
-const SHELLS: [&str; 6] = ["ash", "bash", "dash", "ksh", "sh", "zsh"];
+
+#[path = "entry_stdin.rs"]
+mod entry_stdin;
+pub(in crate::pretool) use entry_stdin::{is_interpreter, runs_standard_input};
+
+const SHELLS: [&str; 9] = [
+    "ash", "bash", "csh", "dash", "fish", "ksh", "sh", "tcsh", "zsh",
+];
 
 pub(in crate::pretool) fn keeps_unsafe_inline_code(
     model: &CanonicalCommandV1,
@@ -62,11 +74,7 @@ fn interprets(segment: &crate::CommandSegmentV1) -> bool {
         .as_deref()
         .map(crate::executable_basename);
     let name = name.unwrap_or_default().to_ascii_lowercase();
-    launch::launched_program(segment).is_some()
-        || SHELLS.contains(&name.as_str())
-        || UNREAD_INTERPRETERS
-            .iter()
-            .any(|interpreter| name.starts_with(interpreter))
+    launch::launched_program(segment).is_some() || is_interpreter(&name)
 }
 
 fn unreadable(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
@@ -82,28 +90,52 @@ fn unreadable(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
         };
         let name = crate::executable_basename(executable).to_ascii_lowercase();
         let arguments = &segment.arguments;
-        let inline_flag = arguments
-            .iter()
-            .any(|word| word.starts_with('-') && word[1..].starts_with(['e', 'E', 'c', 'r']));
-        let no_script = arguments.iter().all(|word| word.starts_with('-'));
-        if UNREAD_INTERPRETERS
-            .iter()
-            .any(|interpreter| name.starts_with(interpreter))
+        let inline_flag = arguments.iter().any(|word| runs_text(&name, word));
+        let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+        let fed = runs_standard_input(&name, &words);
+        if is_interpreter(&name)
+            && UNREAD_INTERPRETERS
+                .iter()
+                .any(|interpreter| name.starts_with(interpreter))
         {
-            return inline_flag || no_script;
+            return inline_flag || fed;
         }
         // A shell fed by a pipe or a redirection runs text nothing reads.
         if SHELLS.contains(&name.as_str()) {
-            return no_script && !inline_flag && !arguments.iter().any(|word| word == "--version");
+            return fed;
         }
-        matches!(
-            launch::launched_program(segment),
-            Some((_, Program::Stdin, _))
-        ) && !matches!(
-            stdin.source(&segments, index),
-            Some(Fed::Text(_) | Fed::File(_))
-        )
+        !entry_stdin::prints_and_ends(&name, &words)
+            && matches!(
+                launch::launched_program(segment),
+                Some((_, Program::Stdin, _))
+            )
+            && !matches!(
+                stdin.source(&segments, index),
+                Some(Fed::Text(_) | Fed::File(_))
+            )
     })
+}
+
+/// Whether an interpreter flag runs text or edits files in place. In `perl`
+/// and `ruby` it may sit in a cluster such as `-lane` or `-pi`.
+fn runs_text(interpreter: &str, word: &str) -> bool {
+    let Some(flags) = word.strip_prefix('-') else {
+        return false;
+    };
+    if flags.starts_with(['e', 'E', 'c', 'r']) {
+        return true;
+    }
+    if interpreter.starts_with("php") {
+        return flags.starts_with(['B', 'R']);
+    }
+    if !(interpreter.starts_with("perl") || interpreter.starts_with("ruby")) {
+        return false;
+    }
+    flags
+        .chars()
+        // What follows a letter that takes a value is that value.
+        .take_while(|letter| !"-CDFIMdm".contains(*letter))
+        .any(|letter| matches!(letter, 'e' | 'E' | 'i'))
 }
 
 /// Whether an `open` call may write: its mode is not a literal that only

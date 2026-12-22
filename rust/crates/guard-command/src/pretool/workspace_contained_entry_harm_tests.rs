@@ -8,7 +8,8 @@ use crate::pretool::PathContext;
 use guard_contracts::PreToolResultV1;
 use std::path::{Path, PathBuf};
 
-const REVIEW: &str = "native_command_review_required";
+#[path = "workspace_contained_entry_harm_gap_tests.rs"]
+mod gaps;
 
 fn repository(name: &str) -> PathBuf {
     let ws = workspace(name, true);
@@ -20,12 +21,16 @@ fn repository(name: &str) -> PathBuf {
         "out/kept.txt",
         "unpacked/kept.txt",
         "src/a.txt",
+        "a b",
+        "-name",
     ] {
         std::fs::write(ws.join(file), "kept\n").unwrap();
     }
     std::fs::write(ws.join("notes.txt"), "src/a.txt\n").unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink("/usr/share", ws.join("sub/shared")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("/nowhere/at/all", ws.join("out/dangling")).unwrap();
     ws
 }
 
@@ -49,22 +54,24 @@ fn decide(command: &str, ws: &Path, guard: &Path) -> PreToolResultV1 {
     )
 }
 
-/// Every command here is a review with entry off, so entry on reaches the
-/// rule. A command that is not would prove nothing.
+/// With entry on, a held command keeps Guard's own stop, whichever check
+/// holds it, and a quiet one asks nothing.
 fn check(name: &str, held: &[&str], quiet: &[&str]) {
     if !host() {
         return;
     }
     let ws = repository(name);
-    let off = guard_home(&format!("harm-off-{name}"), &[]);
     let on = guard_home(&format!("harm-on-{name}"), &["omp"]);
     let mut wrong = Vec::new();
-    for (commands, expected) in [(held, REVIEW), (quiet, CONTAINED)] {
+    for (commands, held) in [(held, true), (quiet, false)] {
         for command in commands {
-            let before = decide(command, &ws, &off).reason_code;
-            let after = decide(command, &ws, &on).reason_code;
-            if before != REVIEW || after != expected {
-                wrong.push(format!("{command}: {before} -> {after}, want {expected}"));
+            let after = decide(command, &ws, &on);
+            let silent = after.reason_code == CONTAINED || after.minimum_action == "allow";
+            if silent == held {
+                wrong.push(format!(
+                    "{command}: {} {}, held={held}",
+                    after.minimum_action, after.reason_code
+                ));
             }
         }
     }

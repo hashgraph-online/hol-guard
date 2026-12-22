@@ -312,6 +312,12 @@ fn a_changing_program_inside_a_substitution_is_a_program() {
             "echo $(git clean -fdx)",
         ],
     );
-    // `rm` gets the answer it gets by itself, which is the sandbox.
-    assert_hook(true, "unread-substitution-rm", &["echo $(rm draft.txt)"]);
+    // The draft is work the sandbox would let go, so the review is Guard's own.
+    assert_hook(false, "unread-substitution-rm", &["echo $(rm draft.txt)"]);
+    // The same call on a name that is not there loses nothing.
+    assert_hook(
+        true,
+        "unread-substitution-absent",
+        &["echo $(rm -f absent.txt)"],
+    );
 }

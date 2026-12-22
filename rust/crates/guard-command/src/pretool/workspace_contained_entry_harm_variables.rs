@@ -30,7 +30,7 @@ fn home_written_out(text: String, home: Option<&str>) -> String {
     let Some(home) = home.filter(plain) else {
         return text;
     };
-    if assigns_home(&text) {
+    if assigns(&text, "HOME") {
         return text;
     }
     let mut written = String::with_capacity(text.len());
@@ -55,11 +55,11 @@ fn home_written_out(text: String, home: Option<&str>) -> String {
     written
 }
 
-/// Whether `HOME` is named other than to read it: assigned, exported or filled
-/// by a builtin.
-fn assigns_home(text: &str) -> bool {
+/// Whether `variable` is named other than to read it: assigned, exported or
+/// filled by a builtin or a loop.
+fn assigns(text: &str, variable: &str) -> bool {
     let identifier = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    text.match_indices("HOME").any(|(at, name)| {
+    text.match_indices(variable).any(|(at, name)| {
         let before = &text[..at];
         !before.ends_with('$')
             && !before.ends_with("${")
@@ -78,9 +78,9 @@ fn changes_folder(text: &str) -> bool {
 /// private folder the launcher sets and `$PWD` the call's folder, unless the
 /// command assigns them or changes folder.
 pub(super) fn left_unknown(text: &str) -> bool {
-    let assigns_tmpdir = text.contains("TMPDIR=");
-    let pwd_moves = text.contains("PWD=") || changes_folder(text);
-    let home_moves = assigns_home(text);
+    let assigns_tmpdir = assigns(text, "TMPDIR");
+    let pwd_moves = assigns(text, "PWD") || changes_folder(text);
+    let home_moves = assigns(text, "HOME");
     let (mut single, mut double, mut escaped) = (false, false, false);
     let mut command = Command::default();
     // The commands around the substitution or subshell being read.
@@ -146,7 +146,13 @@ pub(super) fn left_unknown(text: &str) -> bool {
                     rest.next_if(|next| next.is_ascii_alphanumeric() || *next == '_')
                 })
                 .collect();
-                let named = name.starts_with(|first: char| !first.is_ascii_digit());
+                // A positional holds what the command does not show.
+                let named = !name.is_empty() || matches!(rest.peek(), Some('@' | '*'));
+                // An ANSI-C string may spell a path with escapes.
+                if !double && characters.peek() == Some(&'\'') && spells_by_code(&characters) {
+                    command.variable = true;
+                    command.held_variable = true;
+                }
                 let launcher_set =
                     (name == "TMPDIR" && !assigns_tmpdir) || (name == "PWD" && !pwd_moves);
                 if named && !launcher_set {
@@ -187,6 +193,14 @@ pub(super) fn left_unknown(text: &str) -> bool {
         || outer
             .into_iter()
             .any(|(mut around, _, _)| around.end_word())
+}
+
+/// Whether the string opening at `rest` writes characters by their codes.
+fn spells_by_code(rest: &std::iter::Peekable<std::str::Chars<'_>>) -> bool {
+    let body: String = rest.clone().skip(1).take_while(|c| *c != '\'').collect();
+    body.split('\\')
+        .skip(1)
+        .any(|code| code.starts_with(|c: char| c.is_ascii_digit() || "xuUc".contains(c)))
 }
 
 /// The simple command being read.
@@ -230,5 +244,106 @@ impl Command {
                 variable
             }
         }
+    }
+}
+
+/// `program < file` written as `cat file | program`, which reads the same and
+/// is a form the parser splits. The pipe form is judged like any other, so a
+/// program fed names or code this way is held as it is behind a pipe. A
+/// heredoc, a compound command, a command already on the far side of a pipe
+/// and a target that is not one plain word are left alone.
+pub(super) fn piped_inputs(text: &str) -> Option<String> {
+    if text.contains("<<") {
+        return None;
+    }
+    let characters: Vec<char> = text.chars().collect();
+    let (mut single, mut double, mut at) = (false, false, 0);
+    let (mut out, mut current, mut inputs) = (String::new(), String::new(), Vec::new());
+    let (mut after_pipe, mut changed) = (false, false);
+    while let Some(&character) = characters.get(at) {
+        let quoted = single || double;
+        match character {
+            '\\' if !single => {
+                current.push(character);
+                if let Some(&next) = characters.get(at + 1) {
+                    current.push(next);
+                }
+                at += 2;
+                continue;
+            }
+            '\'' if !double => single = !single,
+            '"' if !single => double = !double,
+            '<' if !quoted => {
+                // A number names the descriptor, which a pipe does not.
+                if after_pipe
+                    || current.ends_with(|c: char| c.is_ascii_digit())
+                    || matches!(characters.get(at + 1), Some('(' | '&' | '>'))
+                {
+                    return None;
+                }
+                at += 1;
+                while characters.get(at) == Some(&' ') {
+                    at += 1;
+                }
+                let target: String = characters[at..]
+                    .iter()
+                    .take_while(|c| c.is_ascii_alphanumeric() || "._-/~".contains(**c))
+                    .collect();
+                at += target.len();
+                let ends = characters.get(at);
+                if target.is_empty() || ends.is_some_and(|c| !" ;|&>\n".contains(*c)) {
+                    return None;
+                }
+                inputs.push(target);
+                changed = true;
+                continue;
+            }
+            ';' | '\n' | '|' | '&' if !quoted => {
+                // `>&`, `<&` and `&>` belong to a redirect.
+                if character == '&'
+                    && (current.ends_with('>') || characters.get(at + 1) == Some(&'>'))
+                {
+                    current.push(character);
+                    at += 1;
+                    continue;
+                }
+                out.push_str(&fed(&current, &inputs)?);
+                current.clear();
+                inputs.clear();
+                out.push(character);
+                let doubled =
+                    matches!(character, '|' | '&') && characters.get(at + 1) == Some(&character);
+                if doubled {
+                    out.push(character);
+                    at += 1;
+                }
+                after_pipe = character == '|' && !doubled;
+                at += 1;
+                continue;
+            }
+            _ => {}
+        }
+        current.push(character);
+        at += 1;
+    }
+    out.push_str(&fed(&current, &inputs)?);
+    changed.then_some(out)
+}
+
+/// `segment` with its one input file piped in front of it.
+fn fed(segment: &str, inputs: &[String]) -> Option<String> {
+    const COMPOUND: [&str; 9] = ["do", "done", "fi", "esac", "}", ")", "while", "for", "if"];
+    match inputs {
+        [] => Some(segment.to_owned()),
+        [input] => {
+            let command = segment.trim_start();
+            let first = command.split_whitespace().next().unwrap_or_default();
+            if first.is_empty() || first.starts_with(['(', '{', ')']) || COMPOUND.contains(&first) {
+                return None;
+            }
+            let lead = &segment[..segment.len() - command.len()];
+            Some(format!("{lead}cat {input} | {command}"))
+        }
+        _ => None,
     }
 }
