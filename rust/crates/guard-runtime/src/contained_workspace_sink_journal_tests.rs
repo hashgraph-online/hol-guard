@@ -303,3 +303,55 @@ fn a_padded_session_shares_the_journal_key_of_its_egress_session() {
     restore(&journal, &Selection::Session(session), Budget::default()).unwrap();
     assert_eq!(fs::read(workspace.path().join("lib.txt")).unwrap(), b"kept");
 }
+
+#[test]
+fn a_limit_is_said_in_plain_words_with_a_next_step() {
+    for (limit, words) in [
+        (Limit::Bytes, "larger than the 1 GB limit"),
+        (Limit::Entries, "more than the 100,000 files and folders"),
+    ] {
+        let failure = held(&JournalError::OverBudget(limit), NOT_APPLIED);
+        assert_eq!(failure.reason, UNDO_JOURNAL_HELD);
+        assert_eq!(failure.exit_code, 126);
+        assert!(failure.message.starts_with(NOT_APPLIED));
+        assert!(failure.message.contains(words), "{}", failure.message);
+        assert!(failure.message.contains("yourself in a terminal"));
+    }
+}
+
+#[test]
+fn the_file_over_the_limit_is_named_in_the_output_and_never_recorded() {
+    let error = JournalError::OverBudget(Limit::Bytes);
+    let failure = held_naming(&error, NOT_APPLIED, Some(Path::new("data/big.bin")));
+    assert!(failure.message.contains("\"data/big.bin\""));
+    let recorded = failure.fixed_part.unwrap();
+    assert!(!recorded.contains("big"), "{recorded}");
+    assert_eq!(recorded, held(&error, NOT_APPLIED).message);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_deleted_tree_names_the_one_file_over_the_limit() {
+    let home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    fs::create_dir(workspace.path().join("data")).unwrap();
+    fs::write(workspace.path().join("data/small.txt"), b"kept").unwrap();
+    let big = fs::File::create(workspace.path().join("data/big.bin")).unwrap();
+    big.set_len(Budget::default().bytes + 1).unwrap();
+    let keeper = Keeper::open(home.path(), "session-l").unwrap();
+    let failure = keeper
+        .keep_overlay(
+            workspace.path(),
+            &[change("data", true)],
+            false,
+            NOT_APPLIED,
+        )
+        .err()
+        .unwrap();
+    assert!(
+        failure.message.contains("\"data/big.bin\""),
+        "{}",
+        failure.message
+    );
+    assert!(!failure.fixed_part.unwrap().contains("big"));
+}

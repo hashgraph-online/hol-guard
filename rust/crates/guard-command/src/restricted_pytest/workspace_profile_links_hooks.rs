@@ -119,3 +119,7 @@ pub(in crate::restricted_pytest) fn alias_ancestors(
     }
     pinned.into_iter().collect()
 }
+
+#[cfg(test)]
+#[path = "workspace_profile_links_hooks_tests.rs"]
+mod tests;

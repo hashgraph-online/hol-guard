@@ -41,6 +41,7 @@ fn a_commit_that_runs_the_shared_script_is_seen() {
     for command in [
         "git commit -m x",
         "git ci -m x",
+        "git rebase -i HEAD~1",
         "git -c core.editor=true commit --allow-empty -m x",
         "git -C . commit -m x",
         "cd notes && git commit -m x",

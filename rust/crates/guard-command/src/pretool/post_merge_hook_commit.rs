@@ -46,7 +46,9 @@ const RUNS: &[(&str, &[&str])] = &[
         &[
             "pre-rebase",
             "post-rewrite",
+            "pre-commit",
             "prepare-commit-msg",
+            "commit-msg",
             "post-commit",
         ],
     ),
@@ -212,7 +214,21 @@ fn spelled_meets(text: &[String], cwd: &Path, workspace: &Path) -> bool {
     })
 }
 
+/// Whether any word of the command names Git, read from the model alone.
+fn names_git(model: &CanonicalCommandV1) -> bool {
+    let spells = |text: &[String]| spelled(text).any(|word| program_name(word) == "git");
+    spells(std::slice::from_ref(&model.normalized_text))
+        || model.segments.iter().any(|segment| {
+            segment.executable.as_deref().map(program_name) == Some("git")
+                || spells(&segment.arguments)
+        })
+}
+
 fn meets_a_closed_hook(model: &CanonicalCommandV1, cwd: &Path, workspace: &Path) -> bool {
+    // Every admission asks this; a command without Git reads no file.
+    if !names_git(model) {
+        return false;
+    }
     let Ok(workspace) = workspace.canonicalize() else {
         return false;
     };
