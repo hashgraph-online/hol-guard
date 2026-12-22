@@ -284,7 +284,7 @@ pub(super) fn argv_with_system(
     }
     for path in files {
         let metadata = fs::metadata(&path).map_err(|_| "Ambiguous Linux runtime read target.")?;
-        if metadata.nlink() != 1 {
+        if !super::system_links::grantable(&path, metadata.nlink()) {
             return Err("Ambiguous Linux runtime read target.");
         }
         indexed.insert(path.clone(), (metadata.dev(), metadata.ino()));
