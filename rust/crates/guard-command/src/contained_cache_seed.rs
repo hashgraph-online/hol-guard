@@ -54,11 +54,13 @@ pub const SEEDS: &[(&str, &str)] = &[
 
 /// The seeds a run of `argv` may fetch from: those of each package manager a
 /// command in it calls with a word that fetches. A script that fetches without
-/// the command saying so starts from an empty cache.
-pub fn wanted(argv: &[String]) -> Vec<(&'static str, &'static str)> {
+/// the command saying so starts from an empty cache. An `npx` of a tool the
+/// project at `workspace` already installed fetches nothing.
+pub fn wanted(argv: &[String], workspace: &Path) -> Vec<(&'static str, &'static str)> {
     let text = argv.join(" ");
     let managers: Vec<&str> = text
         .split([';', '&', '|', '(', ')', '\n', '`'])
+        .filter(|command| !runs_installed_tool(command, workspace))
         .flat_map(fetching_managers)
         .collect();
     SEEDS
@@ -66,6 +68,23 @@ pub fn wanted(argv: &[String]) -> Vec<(&'static str, &'static str)> {
         .filter(|(relative, _)| managers.iter().any(|name| relative.starts_with(name)))
         .copied()
         .collect()
+}
+
+/// Whether `command` is `npx <tool>` for a tool in the project's
+/// `node_modules/.bin`, with no flag that could name another package.
+fn runs_installed_tool(command: &str, workspace: &Path) -> bool {
+    let mut words = command
+        .split([' ', '\t', '\'', '"'])
+        .filter(|word| !word.is_empty());
+    if words.next() != Some("npx") {
+        return false;
+    }
+    let Some(tool) = words.find(|word| !matches!(*word, "-y" | "--yes" | "--no-install")) else {
+        return false;
+    };
+    !tool.starts_with(['-', '.'])
+        && !tool.contains(['/', '@'])
+        && workspace.join("node_modules/.bin").join(tool).exists()
 }
 
 /// Programs that fetch no package whatever they are given.
@@ -221,8 +240,9 @@ pub fn seed(
     home: &Path,
     guard_home: &Path,
     argv: &[String],
+    workspace: &Path,
 ) -> Vec<&'static str> {
-    let fetching = wanted(argv);
+    let fetching = wanted(argv, workspace);
     let take = could_install(argv);
     seed_from(session_tmp, home, guard_home, SEEDS, (take, &fetching))
 }
@@ -234,6 +254,7 @@ pub fn seed(
     _home: &Path,
     _guard_home: &Path,
     _argv: &[String],
+    _workspace: &Path,
 ) -> Vec<&'static str> {
     Vec::new()
 }

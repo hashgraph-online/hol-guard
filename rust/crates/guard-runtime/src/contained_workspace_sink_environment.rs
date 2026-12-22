@@ -88,6 +88,7 @@ pub(in super::super) fn session_environment(
     home: &Path,
     guard_home: &Path,
     argv: &[String],
+    workspace: &Path,
     environment: &mut BTreeMap<String, String>,
 ) {
     let text = tmp.to_string_lossy().into_owned();
@@ -99,7 +100,7 @@ pub(in super::super) fn session_environment(
     if !caches.iter().any(|(key, _)| environment.contains_key(*key)) {
         return;
     }
-    guard_command::contained_cache_seed::seed(tmp, home, guard_home, argv);
+    guard_command::contained_cache_seed::seed(tmp, home, guard_home, argv, workspace);
     #[cfg(unix)]
     refill_spares(guard_home, home);
     for (key, path) in caches {

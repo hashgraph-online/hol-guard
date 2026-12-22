@@ -28,10 +28,13 @@ fn every_seeded_cache_is_one_a_session_run_selects() {
 #[test]
 fn only_a_command_that_fetches_asks_for_a_cache() {
     let names = |command: &str| -> Vec<&str> {
-        wanted(&["/bin/sh".into(), "-c".into(), command.into()])
-            .into_iter()
-            .map(|(relative, _)| relative)
-            .collect()
+        wanted(
+            &["/bin/sh".into(), "-c".into(), command.into()],
+            std::path::Path::new("/nonexistent"),
+        )
+        .into_iter()
+        .map(|(relative, _)| relative)
+        .collect()
     };
     for command in [
         "npm test",
@@ -226,4 +229,17 @@ mod clones {
         assert!(!within_entries(&cache, 1));
         fs::remove_dir_all(home).unwrap();
     }
+}
+
+#[test]
+fn an_npx_of_an_installed_tool_names_no_cache() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join("node_modules/.bin")).unwrap();
+    std::fs::write(project.path().join("node_modules/.bin/tsc"), "").unwrap();
+    let fetches = |command: &str| !wanted(&[command.into()], project.path()).is_empty();
+    assert!(!fetches("npx tsc --noEmit"));
+    assert!(!fetches("npx --no-install tsc"));
+    assert!(fetches("npx eslint ."));
+    assert!(fetches("npx -p typescript@5 tsc"));
+    assert!(fetches("npx tsc && npm ci"));
 }
