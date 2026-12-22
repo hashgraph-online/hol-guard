@@ -68,7 +68,7 @@ use crate::restricted_command::RestrictedPytestError;
 use crate::restricted_pytest::git_folders::Found;
 use crate::restricted_pytest::workspace_fit::Bounds;
 use hook_scripts::HookScripts;
-use names::credential_named;
+use names::{credential_named, untracked};
 use walker::{gone, nested_repository, unfound, walk, Stat};
 
 /// Reason code for a protected file whose other names could not all be found.
@@ -475,34 +475,6 @@ fn keep_seen(
         id,
         metadata.nlink(),
     );
-}
-
-/// The credential-named files the box withholds: all of `named` but the
-/// tracked, secret-free documents the read review opens and the files that
-/// still hold the blob their repository committed. The object store under
-/// `.git` already gives a command the second kind, so withholding them hides
-/// nothing and only breaks `git add -u` or a reader handed `git ls-files`.
-/// Too many to name, or a name that is not text, refuses the box, so the
-/// command keeps its review.
-fn untracked(named: Vec<(PathBuf, &Path)>) -> Result<Vec<PathBuf>, RestrictedPytestError> {
-    use crate::pretool::search_scope_tracked::blobs::CommittedBlobs;
-    use crate::pretool::search_scope_tracked::names::{document_walk, tracked_document};
-    let _walk = document_walk();
-    let mut committed = CommittedBlobs::default();
-    let kept: Vec<PathBuf> = named
-        .into_iter()
-        .filter(|(path, root)| !tracked_document(path, root.to_str()))
-        .filter(|(path, _)| !committed.unchanged(path))
-        .map(|(path, _)| path)
-        .collect();
-    if kept.len() > MAX_CREDENTIAL_NAMES || kept.iter().any(|name| name.to_str().is_none()) {
-        return Err(RestrictedPytestError::new(
-            CREDENTIAL_NAMES_REASON_CODE,
-            "HOL Guard did not run this command in its workspace sandbox: the workspace holds \
-             more credential-named files than the sandbox can withhold by name.",
-        ));
-    }
-    Ok(kept)
 }
 
 #[cfg(test)]

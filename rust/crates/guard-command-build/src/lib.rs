@@ -37,7 +37,6 @@ mod cloud_action_canonical;
 pub mod cloud_audit_sync;
 #[path = "../../guard-command/src/cloud_scrub_shell.rs"]
 mod cloud_scrub_shell;
-// Only the program list of the effect reach screen is reachable.
 mod command_effect_reach {
     pub(crate) use super::command_effect_reach_programs as programs;
 }
