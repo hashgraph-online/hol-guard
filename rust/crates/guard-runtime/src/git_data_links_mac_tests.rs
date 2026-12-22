@@ -95,14 +95,31 @@ fn is_link(path: &Path) -> bool {
 #[test]
 fn a_link_a_program_renames_into_git_data_is_moved_out() {
     let boxed = Boxed::new();
-    let link = boxed.work.join(".git/hooks/shared/pre-commit");
+    let link = boxed.work.join(".git/shared/pre-commit");
 
-    let said = boxed.run("/bin/mv prepared .git/hooks/shared", || {
+    let said = boxed.run("/bin/mv prepared .git/shared", || {
         assert!(is_link(&link), "the box itself lets the folder move");
     });
 
     assert!(!is_link(&link), "{said}");
     assert!(said.contains("moved 1 link"), "{said}");
+}
+
+#[test]
+fn the_box_refuses_a_folder_renamed_into_the_hooks() {
+    let boxed = Boxed::new();
+    let hooks = boxed.work.join(".git/hooks");
+
+    let said = boxed.run(
+        "if /bin/mv prepared .git/hooks/shared; then exit 9; fi",
+        || {
+            assert_eq!(std::fs::read_dir(&hooks).unwrap().count(), 0);
+        },
+    );
+
+    assert_eq!(std::fs::read_dir(&hooks).unwrap().count(), 0);
+    assert!(is_link(&boxed.work.join("prepared/pre-commit")));
+    assert_eq!(said, "[]");
 }
 
 #[test]
