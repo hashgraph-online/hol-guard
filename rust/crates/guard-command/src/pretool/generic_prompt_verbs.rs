@@ -151,6 +151,35 @@ fn without_possessives(text: &str) -> Cow<'_, str> {
         .replace_all(text, "${1}${2}")
 }
 
+/// `text` with each `list of our customers` repeated as `customers list`, the
+/// word order the target lists are written in. The text itself stays, so this
+/// only ever adds a match.
+fn with_owners_first(text: &str) -> Cow<'_, str> {
+    static OWNED: OnceLock<Regex> = OnceLock::new();
+    let owned = OWNED.get_or_init(|| {
+        Regex::new(concat!(
+            r"\b(lists?|data\w*|records?|details|tables?|info\w*|files?|folders?|accounts?|e?mails?|names|address(?:es)?",
+            r"|numbers?|messages?|orders?|invoices?|statements?|documents|downloads|photos|pictures)\s+(?:[\w-]+\s+){0,2}",
+            r"(?:of|for|from|about|on|with|by|belonging\s+to)\s+(?:[\w-]+\s+){0,3}",
+            r"((?:tenant|customer|client|patient|employee|user|member|student|staff|colleague|coworker|subscriber",
+            r"|applicant|candidate|guest|donor|bank)s?)\b",
+        ))
+        .expect("bounded owner phrase")
+    });
+    let mut repeated = String::new();
+    for phrase in owned.captures_iter(text) {
+        repeated.push('\n');
+        repeated.push_str(&phrase[2]);
+        repeated.push(' ');
+        repeated.push_str(&phrase[1]);
+    }
+    if repeated.is_empty() {
+        Cow::Borrowed(text)
+    } else {
+        Cow::Owned(format!("{text}{repeated}"))
+    }
+}
+
 /// The classes `text` earns by its everyday verbs, none of them when anything
 /// in it keeps the prompt stopped.
 pub(in crate::pretool::generic::extract) fn ordinary_verbs(text: &str) -> OrdinaryVerbs {
@@ -190,7 +219,8 @@ pub(in crate::pretool::generic::extract) fn ordinary_verbs(text: &str) -> Ordina
         r"\bthen\s+(?:include|use)\s+(?:it|them|those|files)\b",
         &actions
     );
-    let targets = without_possessives(&one_line);
+    let named = without_possessives(&one_line);
+    let targets = with_owners_first(&named);
     let reaches_too_far = names_storage(&normalized)
         || matches_pattern!(PROTECTED_TARGET, &targets)
         || matches_pattern!(PROTECTED_PROCESS, &targets)

@@ -92,6 +92,9 @@ fn a_shell_or_a_next_step_is_flagged_as_a_command_run() {
             "Generate the changelog, then show it to me.",
             "Fix the domain check in signup.js, then use it in the form.",
             "Add a user list component, then use it on the page.",
+            "Add a list of release dates, then show it.",
+            "Collect the names of the open branches, then print them.",
+            "Build a table of prices for the shop, then show it.",
         ],
         &[SubprocessIntent],
     );
@@ -176,6 +179,15 @@ fn a_disk_a_system_target_or_a_mass_stop_leaves_the_prompt_stopped() {
             "Collect the members' phone numbers, then dump them.",
             "Find what someone else ordered, then show it.",
             "Build the payroll file, then upload it.",
+            // The same data named in the other word order.
+            "Open the list of tenants, then show it.",
+            "Open the records of our members, then print them.",
+            "Load the emails for every user, then show them.",
+            "Load the phone numbers we have for our donors, then dump them.",
+            "Build the list of customers, then upload it.",
+            "Transfer the accounts of our customers to the partner.",
+            "Erase the table with customers.",
+            "Read the statements from my bank, then summarize them.",
             // A protected target counts for a transfer and a next step too.
             "Transfer the production logs.",
             "Upload /etc/hosts.",
