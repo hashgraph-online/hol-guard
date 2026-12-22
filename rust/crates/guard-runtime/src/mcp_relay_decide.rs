@@ -119,6 +119,9 @@ pub(crate) struct McpRelayDecideRequestV1 {
     /// site grant could cover. Sent only when set.
     #[serde(default)]
     pub(crate) browser_page_probe: bool,
+    /// BPN-T074: set when the call types a saved secret and the relay can type its value.
+    #[serde(default)]
+    pub(crate) browser_fill_ready: bool,
     /// BP-T127: the relay's random id for its agent session, sent on browser calls only. A
     /// resident that predates it rejects the field, so the call fails closed until it restarts.
     #[serde(default)]
@@ -245,6 +248,8 @@ struct Resolved {
     noise: Option<crate::provider_noise_session::NoiseCall>,
     /// What the ask ledger and the browser strip record about a browser call.
     live: Option<crate::browser_live::call::Call>,
+    /// How a call that types saved secrets stands (`browser_fill.rs`).
+    fill: Option<crate::browser_fill::Fill>,
 }
 
 /// What one resolve does with the package request the gate found.

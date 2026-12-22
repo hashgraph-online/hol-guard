@@ -496,16 +496,16 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 32 | Unencrypted page | Code | flag on the card | B6 |
 | | **Secrets and identity** | | | |
 | 33 | Typing into a password field | Live | `browser-blocked-password-field` | B4 |
-| 34 | Typing a one-time code | Code | field-name match | B4 |
-| 35 | Typing payment details | Code | field-name and card-number match | B3, B4 |
-| 36 | A secret typed on a site it was never used on | Gap |  | B4 |
+| 34 | Typing a one-time code | Live | `browser-blocked-one-time-code-field`; the card names the kind | B4 |
+| 35 | Typing payment details | Live | `browser-blocked-payment-field`; field-name and card-number match | B3, B4 |
+| 36 | A secret typed on a site it was never used on | Code | the card says "First time on this site"; a saved secret is refused on any site but its own | B4 |
 | 37 | Sign-in consent screen or device-code page | Live | consent and device-code address shapes are a grant-access step | B3 |
 | 38 | Reading cookies | Live | `browser-blocked-cookie-read` |  |
 | 39 | Reading cookies through the protocol | Live | `browser-relay-blocked-cookie-read` |  |
 | 40 | Writing cookies; reading or writing page storage | Code | verbs typed | F2 |
 | 41 | Reading sign-in headers | Gap | tools typed `Other` | B1 |
 | 42 | Saving or loading a sign-in state file | Gap |  | C11 |
-| 43 | Address-bar sign-in prompt, sign-in details inside an address | Gap |  | C8 |
+| 43 | Address-bar sign-in prompt, sign-in details inside an address | Code | typed as entering a sign-in secret; a site grant never covers it | C8 |
 | 44 | Virtual passkey authenticator | Gap | `Other` on both routes | B1, C9 |
 | 45 | Federated sign-in dialog and autofill control | Gap | `Other` on the protocol route | C9 |
 | | **Actions** | | | |

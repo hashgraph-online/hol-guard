@@ -17,16 +17,22 @@
 //!   remote-debugging attach, only a `session-site` grant may cover a call (PRD 5.5), so the grant
 //!   must be one bound to this harness session.
 //!
+//! A call that types a saved browser secret (BPN-T074) is left to the relay the same way, with no
+//! grant needed: only the relay knows whether the page is on the site the secret is bound to, and
+//! it asks before the first use whatever grant covers the page.
+//!
 //! Leaving a call to the relay grants nothing: the relay applies its full policy, so a page no
 //! grant covers, or a site the user blocked, is still reviewed or blocked there.
 
 use std::path::Path;
 
+use guard_command::browser_driver_match::BrowserToolCallIdentity;
 use guard_command::hook_responses::Object;
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Map, Value};
 
 use super::super::review_request::browser::HookLaunch;
+use crate::browser_fill;
 use crate::browser_grant_eligibility::{grant_tier, surface_clean, GrantTier};
 use crate::local_store_read::{open_read_only_cached, STORE_FILE_NAME};
 use crate::mcp_tool_policy_grants::category_for;
@@ -39,7 +45,7 @@ const SELECTOR_PREFIX: &str = "browser-grant:v2:";
 const DEFAULT_EVENT: &str = "PreToolUse";
 pub(crate) const RELAY_REASON_CODE: &str = "browser-relay-page-check";
 const RELAY_REASON: &str =
-    "Guard's relay checks the open page against your site approvals before this browser read runs.";
+    "Guard's relay checks the open page against your approvals before this browser call runs.";
 
 /// Whether the relay, not the hook, decides this call. `intent` and `risks` are the scoped
 /// intent and risk categories the hook files for it.
@@ -51,6 +57,9 @@ pub(crate) fn relay_decides(
     intent: &Value,
     risks: &[String],
 ) -> bool {
+    if types_saved_secret(harness, payload, intent) {
+        return launch_relayed(harness, payload, guard_home, launch);
+    }
     let Some((driver, tier)) = untargeted(intent, risks) else {
         return false;
     };
@@ -63,6 +72,21 @@ pub(crate) fn relay_decides(
     };
     launch_relayed(harness, payload, guard_home, launch)
         && driver_granted(Path::new(guard_home), harness, driver, session)
+}
+
+/// Whether the call types a saved browser secret by its placeholder.
+fn types_saved_secret(harness: &str, payload: &Map<String, Value>, intent: &Value) -> bool {
+    let text = |key| intent.get(key).and_then(Value::as_str);
+    let Some(tool) = text("mcp_tool_name") else {
+        return false;
+    };
+    let payload = Value::Object(payload.clone());
+    let call = guard_command::browser_hook_mcp::hook_browser_mcp_call(harness, &payload);
+    let Some(arguments) = call.as_ref().and_then(|call| call.arguments.as_object()) else {
+        return false;
+    };
+    let identity = BrowserToolCallIdentity::named(tool, text("mcp_server_name"), Some(tool));
+    browser_fill::named(arguments).is_some() && browser_fill::types_text(&identity, arguments)
 }
 
 /// Whether every launch the harness declares for the call's server is this runtime's own relay,
@@ -151,8 +175,8 @@ pub(crate) fn approved_call(
 }
 
 /// [`approved_call`] for a call the resident admitted on an accepted status alone, which may be
-/// the hook leaving a read that names no page to the relay rather than the user's approval: such a
-/// read is never handed over this way.
+/// the hook leaving the call to the relay rather than the user's approval: a read that names no
+/// page and a call that types a saved secret are never handed over this way.
 pub(crate) fn approved_call_admitted(
     harness: &str,
     payload: &Map<String, Value>,
@@ -170,7 +194,9 @@ pub(crate) fn approved_call_admitted(
             .is_some_and(|text| !text.trim().is_empty())
     };
     let inspection = fields.get("intent").and_then(Value::as_str) == Some(INSPECT_INTENT);
-    if inspection && !named("target_origin") && !named("target_url") {
+    if inspection && !named("target_origin") && !named("target_url")
+        || types_saved_secret(harness, payload, &intent)
+    {
         return None;
     }
     approved_call(harness, payload, guard_home, launch)

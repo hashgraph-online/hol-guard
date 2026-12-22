@@ -369,6 +369,32 @@ If the AI tool was not restarted after connect, it still runs the server it had 
 it, keeps asking about its browser calls, and says "Restart <tool> to finish connecting" in the Browser
 area and in the text the agent gets back.
 
+### Save a secret for one site
+
+```bash
+hol-guard browser secret add shop-login --site https://shop.example.test
+hol-guard browser secret list
+hol-guard browser secret remove shop-login
+```
+
+`add` asks for the value and keeps it in the system keychain, together with the site it belongs to.
+It never shows the value again. An agent that has to sign in types `{{guard:shop-login}}` into the
+password field, and Guard puts the real value in on its way to the browser. The agent's transcript
+holds the placeholder only.
+
+- The page must be on exactly the site you named. On any other site the fill is refused and nothing is
+  typed.
+- The first fill asks, and the card names the secret and the site. After you allow it, later fills of
+  that secret on that site are quiet. A step that also types other text, or that submits the form, is
+  decided like any other step.
+- It works in a browser Guard started, because Guard has to be on the connection to the browser. In
+  any other browser Guard never puts the value in. The fill is refused, or, where Guard sees only the
+  agent's hook, it is reviewed like any typing and at most the placeholder is typed.
+- Guard types it only into a password field, and removes the value from what the browser sends back.
+  A script on the page can still read the field, as it can when you type there yourself.
+- While a filled password field is on the page, Guard holds a screenshot when the page shows the value,
+  or has a canvas, a video or a large embedded image that Guard cannot read.
+
 ### Check a connection
 
 ```bash

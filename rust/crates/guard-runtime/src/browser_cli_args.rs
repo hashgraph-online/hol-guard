@@ -44,7 +44,7 @@ pub(super) enum Action {
 }
 
 const USAGE: &str =
-    "usage: hol-guard browser {explain,report-prompt,why,connect,doctor,status,sites,grants,relay} ...";
+    "usage: hol-guard browser {explain,report-prompt,why,connect,doctor,status,sites,grants,secret,relay} ...";
 const EXPLAIN_USAGE: &str =
     "usage: hol-guard browser explain --driver DRIVER --tool TOOL [--args TOOL_ARGUMENTS] [--card] [--json]";
 const REPORT_USAGE: &str = "usage: hol-guard browser report-prompt REQUEST_ID [--json]";
@@ -54,7 +54,7 @@ const CONNECT_USAGE: &str =
 const DOCTOR_USAGE: &str = "usage: hol-guard browser doctor [--harness HARNESS] [--json]";
 
 const HELP: &str =
-    "usage: hol-guard browser {explain,report-prompt,why,connect,doctor,status,sites,grants,relay} ...
+    "usage: hol-guard browser {explain,report-prompt,why,connect,doctor,status,sites,grants,secret,relay} ...
 
 Inspect browser tool calls, sessions, remembered sites and grants.
 
@@ -67,6 +67,7 @@ commands:
   status         Show live browser sessions and how many grants are live
   sites          List, block or forget what Guard remembers for a site
   grants         List or revoke live browser grants
+  secret         Save a password an agent may type on one site without seeing it
   relay          Relay a driver to a browser's debugging endpoint, Guard deciding (experimental)
 
 Run hol-guard browser COMMAND --help for one command's options.

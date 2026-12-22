@@ -16,7 +16,7 @@ const ROUTINE_QUIETER: &str = "Nothing to change for this part: under the defaul
      not ask on its own. When the call asked, another reason listed here caused it, or a browser \
      tool policy you set to review did.";
 
-const TEXTS: [(&str, WhyText); 15] = [
+const TEXTS: [(&str, WhyText); 16] = [
     (
         "browser_navigation",
         WhyText {
@@ -120,6 +120,15 @@ const TEXTS: [(&str, WhyText); 15] = [
         },
     ),
     (
+        "browser_typed_secret",
+        WhyText {
+            why: "The step types a password, a one-time code or payment details. A site grant \
+                 covers routine typing only.",
+            quieter: "Choose Always allow on the card, which covers this kind of secret on this \
+                 site only, or save the password with `hol-guard browser secret add`.",
+        },
+    ),
+    (
         "browser_cloud_metadata",
         WhyText {
             why: "The address is a cloud metadata service, which hands out this machine's cloud \
@@ -163,6 +172,7 @@ mod tests {
         // The bitset is full, so later categories are added by name (`mcp_tool_risk.rs`).
         let by_name = [
             guard_command::browser_step_kind::HIGH_STAKES_STEP_CATEGORY,
+            guard_command::browser_secret_kind::TYPED_SECRET_CATEGORY,
             guard_command::browser_lookalike::LOOKALIKE_CATEGORY,
             guard_command::browser_address::SPECIAL_ADDRESS_CATEGORY,
             guard_command::browser_change::BROWSER_CHANGE_CATEGORY,

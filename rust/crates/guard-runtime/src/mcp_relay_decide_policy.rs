@@ -42,9 +42,10 @@ pub(super) fn run_policy(
     catalog: &crate::contributed_mcp_decision_op::Catalog<'_>,
     page_url: Option<&str>,
     page_script_hashes: &[String],
+    fill: Option<&crate::browser_fill::Fill>,
 ) -> Result<(Decision, Option<NoiseCall>), &'static str> {
     let mut observations: Vec<McpToolPolicyObservationV1> = Vec::new();
-    let memo = PassMemo::with_catalog(subject, catalog);
+    let memo = PassMemo::with_catalog(subject, catalog).with_fill(fill);
     for _ in 0..MAX_POLICY_ROUNDS {
         memo.reset_noise();
         let ctx = Ctx {
@@ -143,14 +144,14 @@ mod tests {
             controls: None,
         };
         assert_eq!(
-            super::run_policy(&subject, None, None, &active, None, &[])
+            super::run_policy(&subject, None, None, &active, None, &[], None)
                 .unwrap()
                 .0
                 .to_value()["action"],
             "block"
         );
         assert_ne!(
-            super::run_policy(&subject, None, None, &inactive, None, &[])
+            super::run_policy(&subject, None, None, &inactive, None, &[], None)
                 .unwrap()
                 .0
                 .to_value()["action"],

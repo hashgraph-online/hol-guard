@@ -184,7 +184,8 @@ def _site_grant_seed(case: Any) -> Any:
     navigates = bool(row_url)
     if not url.scheme or not url.netloc or (navigates and url.path == SITE_GRANT_SEED_PATH):
         raise ValueError(f"{case.case_id}: a site-grant row navigates to, or starts on, a page of one origin")
-    seed_url = urlunsplit((url.scheme, url.netloc, SITE_GRANT_SEED_PATH, "", ""))
+    # No grant is offered for an address with sign-in details, so the seed leaves them out.
+    seed_url = urlunsplit((url.scheme, url.netloc.rpartition("@")[2], SITE_GRANT_SEED_PATH, "", ""))
     if _relayed(case):
         return replace(case, arguments={"method": "Page.navigate", "params": {"url": seed_url}})
     if navigates:
