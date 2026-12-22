@@ -42,6 +42,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     assert set(by_id) == {
         "approved-retry-loop-command-with-a-literal-setting",
         "approved-retry-loop-from-the-directory-it-enters",
+        "approved-retry-python-heredoc-with-an-operand-in-a-loop",
         "approved-retry-marker-command",
         "approved-retry-identical-command",
         "approved-retry-waited-command",

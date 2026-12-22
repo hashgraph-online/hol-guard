@@ -1,5 +1,10 @@
-use super::{after, after_projected};
-use std::path::PathBuf;
+use super::after_projected;
+use std::path::{Path, PathBuf};
+
+/// [`super::after`] for text whose own reach is not under test.
+fn after<'a>(command: &'a str, projected: &'a str, root: &Path) -> Option<(&'a str, &'a str)> {
+    super::after(command, projected, root, |_| true)
+}
 
 const PROGRAM: &str = "python3 - <<'PY'\nimport json\nPY";
 
@@ -91,5 +96,66 @@ fn a_linked_target_is_not_skipped() {
         let command = format!("cat > {target} <<'EOF'\nhi\nEOF\n{PROGRAM}");
         assert_eq!(after(&command, "cat\npython3 -", &root), None, "{target}");
     }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// A loader, a pickle or a second interpreter runs the written text as code
+/// under any extension.
+#[test]
+fn a_program_that_can_run_a_file_is_not_reached() {
+    let root = workspace("loaders");
+    let after_write = |body: &str| {
+        let program = format!("python3 - <<'PY'\n{body}\nPY");
+        let command = format!("cat > a.json <<'EOF'\n{{}}\nEOF\n{program}");
+        after(&command, "cat\npython3 -", &root).is_some()
+    };
+    for body in [
+        "from importlib.machinery import SourceFileLoader\nSourceFileLoader('a', 'a.json').load_module()",
+        "import importlib.util as u\nu.spec_from_file_location('a', 'a.json')",
+        "import runpy\nrunpy.run_path('a.json')",
+        "import imp\nimp.load_source('a', 'a.json')",
+        "__loader__.load_module('a')",
+        "import pickle\npickle.load(open('a.json', 'rb'))",
+        "import subprocess, sys\nsubprocess.run([sys.executable, 'a.json'])",
+        "import os\nos.system('python3 a.json')",
+        "import os\nos.execv('/usr/bin/python3', ['python3', 'a.json'])",
+        "import os\nos.posix_spawn('/usr/bin/python3', ['python3', 'a.json'], {})",
+        "from os import execvp as run\nrun('python3', ['python3', 'a.json'])",
+        "import asyncio\nasyncio.create_subprocess_exec('python3', 'a.json')",
+    ] {
+        assert!(!after_write(body), "{body}");
+    }
+    for body in [
+        "import json\nprint(json.load(open('a.json')))",
+        "import os, re\nprint(re.findall('import', open('a.json').read()), os.getcwd())",
+        "from pathlib import Path\nassert 'the loader system' in Path('a.json').read_text()",
+        "import sqlite3\nsqlite3.connect(':memory:').execute('select 1')",
+    ] {
+        assert!(after_write(body), "{body}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Each written text is handed over as the program it would be, and one that
+/// fails leaves the whole command on review.
+#[test]
+fn every_written_text_is_judged_as_a_program() {
+    let root = workspace("judged");
+    let command = format!(
+        "cat > a.md <<'A'\none\nA\nmkdir -p x && cat <<\"B\" > x/b.txt\ntwo\n\nB\n{PROGRAM}"
+    );
+    let projected = "cat\nmkdir -p x && cat\npython3 -";
+    let seen = std::cell::RefCell::new(Vec::new());
+    let taken = super::after(&command, projected, &root, |program| {
+        seen.borrow_mut().push(program.to_owned());
+        true
+    });
+    assert_eq!(taken, Some((PROGRAM, "python3 -")));
+    assert_eq!(
+        seen.into_inner(),
+        ["python3 - <<'A'\none\nA\n", "python3 - <<\"B\"\ntwo\n\nB\n"]
+    );
+    let second_fails = |program: &str| !program.contains("two");
+    assert_eq!(super::after(&command, projected, &root, second_fails), None);
     std::fs::remove_dir_all(root).unwrap();
 }

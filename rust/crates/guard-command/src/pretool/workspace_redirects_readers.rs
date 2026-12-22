@@ -100,7 +100,11 @@ pub(super) fn lead_admitted(
     context: crate::pretool::PathContext<'_>,
 ) -> bool {
     let root = context.cwd.map(std::path::Path::new);
-    let written = root.and_then(|root| data_writes::after(command, projected, root));
+    let written = root.and_then(|root| {
+        data_writes::after(command, projected, root, |program| {
+            crate::pretool::script_content::fed::stays_in_workspace(program, context)
+        })
+    });
     if let Some((_, rest)) = written {
         if crate::pretool::script_content::fed::python_alone(rest, root) {
             return true;
@@ -119,9 +123,10 @@ pub(super) fn lead_admitted(
 /// [`lead_admitted`] for the sandbox, which runs in `workspace` and has no
 /// hook context: readers exactly as `command` runs them, or a `cd` to
 /// `workspace` itself. The sandbox confines whatever the readers start, so the
-/// ripgrep configuration the decision checked needs no second look here.
+/// ripgrep configuration the decision checked needs no second look here, nor
+/// does the text of a data file written first, which is part of `command`.
 pub(super) fn lead_runs_in(projected: &str, command: &str, workspace: &std::path::Path) -> bool {
-    let written = data_writes::after(command, projected, workspace);
+    let written = data_writes::after(command, projected, workspace, |_| true);
     if written.is_some_and(|(_, rest)| {
         crate::pretool::script_content::fed::python_alone(rest, Some(workspace))
     }) {

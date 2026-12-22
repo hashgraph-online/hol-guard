@@ -218,6 +218,19 @@ pub(super) fn xargs_programs(shell: &str) -> Option<BTreeSet<String>> {
     found.then_some(programs)
 }
 
+/// The command an `xargs` stage runs, from the program it names to the end of
+/// the stage, or `None` when `stage` is not an `xargs` that names one.
+pub(super) fn xargs_command(stage: &str) -> Option<&str> {
+    let words: Vec<&str> = stage.split_whitespace().collect();
+    let index = command_index(&words)?;
+    if command_basename(words[index]) != "xargs" {
+        return None;
+    }
+    let program = xargs_operand(&words[index + 1..])?;
+    // `program` is a slice of `stage`, so its address gives its offset.
+    stage.get(program.as_ptr() as usize - stage.as_ptr() as usize..)
+}
+
 /// Words that may precede the command in a piece without being it.
 const COMMAND_PREFIXES: &[&str] = &[
     "{", "do", "then", "else", "elif", "while", "until", "if", "!", "time", "command", "builtin",

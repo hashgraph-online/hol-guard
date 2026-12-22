@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { GuardCloudUserProfile } from "./guard-types";
 import { HiMiniBeaker } from "react-icons/hi2";
-import { NetworkStart, focusNetworkName, focusSetupError } from "./network-start";
+import { AgentDestinations, NetworkStart, focusNetworkName, focusSetupError } from "./network-start";
+import { useClusterAgentPicker } from "./network-agent-picker-intent";
 import { ClusterHistory } from "./network-history";
-import { networkLabels, sectionCopy } from "./network-choice-labels";
+import { isDeviceRef, networkLabels, sectionCopy } from "./network-choice-labels";
 import { NetworkAgentRecord } from "./network-agent-record";
 import { ActionButton, Badge, SectionLabel } from "./approval-center-primitives";
 import { NetworkUnavailable } from "./network-unavailable";
@@ -36,6 +37,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const enrollmentScope = useEnrollmentScope(props.cloudProfile, props.cloudWorkspace);
   const currentScope = useRef(enrollmentScope);
   const contextTab = useRef<HTMLButtonElement>(null);
+  const workspaceNode = useRef<HTMLDivElement | null>(null);
   function openContext(project?: ContextWorkspaceScope) {
     setSection({ route, tab: "context", project, owner: enrollmentScope });
     refreshNetworkStatus();
@@ -87,6 +89,9 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
   const sendEpoch = selectedNetwork?.mls_epoch;
   const canAdd = status?.enrollment_auth === "cloud_dpop_v1" && !!selectedNetwork && !selectedNetwork.mls_epoch_update_required;
+  const localPicker = status?.enrollment_auth === "cloud_dpop_v1" && isDeviceRef(selectedNetwork?.device_enrollment_ref);
+  const showAgents = useCallback((target: string) => setSection({ route: target, tab: "agents" }), []);
+  const openAgentPicker = useClusterAgentPicker(route, !!routeNetworkId && props.alphaEligible && props.enabled, activeTab === "agents" && canAdd, workspaceNode, props.onNavigate, showAgents);
   // Keep the draft mounted through a failed refresh. Only live status supplies
   // recipients and the epoch, so a stale review cannot start delivery.
   const contextNetwork = activeTab === "context" ? savedNetwork : undefined;
@@ -125,6 +130,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       "Guard couldn’t confirm the last request. Check your saved Clusters before trying again.");
   }, [refreshNetworkStatus, route, props.enabled, props.alphaEligible]);
   const workspace = useCallback((node: HTMLDivElement | null) => {
+    workspaceNode.current = node;
     if (node) notifyNetworkSaved = refreshSaved;
     else if (notifyNetworkSaved === refreshSaved) notifyNetworkSaved = undefined;
   }, [refreshSaved]);
@@ -183,7 +189,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   }
   useEffect(() => {
     if (!props.alphaEligible || !props.enabled) return;
-    setSection(undefined);
+    setSection(current => current?.route === route && current.tab === "agents" ? current : undefined);
     setDestination('');
     setRegistering(false);
     setAgentForm(emptyAgentForm);
@@ -411,7 +417,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       <NetworkDiagnostics status={status} unavailable={statusUnavailable} scoped={!!routeNetworkId} network={selectedNetwork} />
   </section>;
   if (setup) return <div ref={workspace} className="py-4 pb-12">{membership}</div>;
-  const showMembershipFirst = !firstUse && !routeNetworkId && activeTab === 'activity';
+  const showMembershipFirst = !firstUse && !routeNetworkId && (activeTab === 'activity' || (activeTab === 'agents' && !localNetworks.length && status?.enrollment_provisioned === false));
   const profiles = status?.enabled && !status.recovery_required && status.enrollment_provisioned !== false && status.enrollment_auth === "cloud_dpop_v1" &&
     <div hidden={statusUnavailable} inert={statusUnavailable}>
       <NetworkProfiles key={enrollmentScope} cloudProfile={props.cloudProfile} />
@@ -435,13 +441,10 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     {activeTab === 'swarm' && selectedNetwork && (
       <section className="space-y-4 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-3 sm:p-8" aria-label="Cluster overview">
         <NetworkSwarm key={selectedNetwork.network_id} clusterName={networkLabel(selectedNetwork)} agents={roster}
-          canAdd={canAdd}
+          canAdd={canAdd} manageApp={localPicker && canAdd ? app => openAgentPicker(route, app) : undefined} retry={() => setRosterRevision(v => v + 1)}
           loading={rosterState === 'loading'} unavailable={rosterState === 'failed' || !!status?.recovery_required} />
         <div className="flex flex-wrap items-center gap-3">
-          {canAdd && <ActionButton type="button" onClick={() => {
-            setSection({ route, tab: 'agents' });
-            requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-local-agent-title], [data-enrollment-title]")?.focus());
-          }} className="bg-blue-700! hover:bg-blue-800!">Add an agent</ActionButton>}
+          {canAdd && <ActionButton type="button" onClick={() => openAgentPicker(route)} className="bg-blue-700! hover:bg-blue-800!">Add an agent</ActionButton>}
           {selectedNetwork.can_invite && <InviteShortcut key={selectedNetwork.network_id} />}
         </div>
         {selectedNetwork.mls_epoch_update_required && <p role="status">{keyStatus(selectedNetwork)}</p>}
@@ -452,6 +455,8 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       <SectionLabel>{tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity"}</SectionLabel>
       <h2 className="mt-2 text-xl font-semibold text-brand-dark">{sectionTitle}</h2>
       <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{sectionDescription}</p>
+      {activeTab === "agents" && !routeNetworkId && !statusUnavailable && props.enrollmentAgent === undefined &&
+        <AgentDestinations status={status} open={openAgentPicker} />}
       {contextNetwork && <NetworkContextPanel initialProject={section?.owner === enrollmentScope ? section.project : undefined} epoch={sendEpoch} rekeyRequired={contextNetwork.mls_epoch_update_required} key={`${enrollmentScope}:${contextNetwork.network_id}`} proposals={proposals} networkId={contextNetwork.network_id} recipients={selectedNetwork?.context_recipients ?? []} pendingSends={contextNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} />}
       <NetworkWorkPanel key={routeNetworkId ?? ""} networkId={routeNetworkId} onNavigate={props.onNavigate} active={activeTab === 'work' && (!routeNetworkId || !!selectedNetwork)} />
     </section>
@@ -459,17 +464,16 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     {activeTab === 'agents' && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork)
       ? <div hidden={statusUnavailable} inert={statusUnavailable}>
           <NetworkEnrollmentPanel key={enrollmentScope} suggestion={props.cloudProfile?.display_name ?? undefined} initialAgent={props.enrollmentAgent} scope={routeNetworkId ?? undefined} status={status}
-            selection={selectedNetwork && { choose: openContext, setup: () => props.onNavigate("/cigar?section=runtime"), apps: props.localApps,
+            selection={selectedNetwork && { choose: openContext, setup: () => props.onNavigate("/cigar?section=runtime"), apps: props.localApps, failed: rosterState === "failed",
               roster: rosterState === "ready" ? roster : undefined, refresh: () => setRosterRevision(v => v + 1) }}
             checks={props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp }} onNavigate={props.onNavigate} />
           <DesktopAppHints apps={status.desktop_apps} onReview={selectedNetwork ? () => openContext() : undefined} />
         </div> : null}
     {savedNetwork && activeTab === "agents" && profiles}
-    {activeTab === 'agents' && rosterState === 'failed' && <div role="status">
+    {activeTab === 'agents' && !localPicker && rosterState === 'failed' && <div role="status">
       Guard could not read the live agent roster. <ActionButton variant="quiet" onClick={() => setRosterRevision(v => v + 1)}>Retry app list</ActionButton>
     </div>}
-    {activeTab === 'agents' && (!routeNetworkId || selectedNetwork) ? <section className="rounded-2xl border border-brand-dark/10 bg-white p-6" aria-live="polite">
-      <div>
+    {activeTab === 'agents' && (!routeNetworkId || selectedNetwork) ? <section className="rounded-2xl border border-brand-dark/10 bg-white p-6" aria-live="polite"><div>
         <ActionButton variant="quiet" aria-expanded={registering} disabled={pairing} onClick={() => setRegistering(value => !value)}>
           {registering ? 'Close manual pairing' : 'Pair manually'}
         </ActionButton>

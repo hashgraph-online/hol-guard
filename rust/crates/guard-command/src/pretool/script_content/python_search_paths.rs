@@ -69,27 +69,76 @@ fn ignores_environment(program: &str) -> bool {
 }
 
 /// Queues the `sitecustomize` and `usercustomize` modules found in
-/// `directories`, which Python runs at startup before the program.
+/// `directories`, which Python runs at startup before the program. A new
+/// candidate beyond the graph's file budget leaves the scan incomplete.
 pub(super) fn queue_startup_modules(
     directories: &[PathBuf],
     seen: &mut BTreeSet<PathBuf>,
     queue: &mut VecDeque<PathBuf>,
-) {
+) -> bool {
     for directory in directories {
         for name in ["sitecustomize", "usercustomize"] {
-            for file in super::python_module_files(directory, name) {
-                let file = super::linked_modules::target(file);
-                if seen.insert(file.clone()) {
-                    queue.push_back(file);
+            // A linked startup module's relative imports resolve beside the
+            // link, as they do for any other module.
+            for file in super::python_module_files(directory, name)
+                .into_iter()
+                .flat_map(super::linked_modules::locations)
+            {
+                if seen.contains(&file) {
+                    continue;
                 }
+                if seen.len() >= super::MAX_FILES {
+                    return false;
+                }
+                seen.insert(file.clone());
+                queue.push_back(file);
             }
         }
     }
+    true
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ignores_environment, search_paths};
+    use super::super::MAX_FILES;
+    use super::{ignores_environment, queue_startup_modules, search_paths};
+    use std::collections::{BTreeSet, VecDeque};
+    use std::path::{Path, PathBuf};
+
+    fn startup_paths(root: &Path, count: usize) -> Vec<PathBuf> {
+        (0..count)
+            .map(|index| {
+                let path = root.join(format!("source-{index}"));
+                std::fs::create_dir(&path).unwrap();
+                std::fs::write(path.join("sitecustomize.py"), b"# fixture only\n").unwrap();
+                path
+            })
+            .collect()
+    }
+
+    #[test]
+    fn startup_candidates_at_the_file_budget_are_complete() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let mut paths = startup_paths(&root, MAX_FILES);
+        paths.push(paths[0].clone());
+        let (mut seen, mut queue) = (BTreeSet::new(), VecDeque::new());
+        assert!(queue_startup_modules(&paths, &mut seen, &mut queue));
+        assert_eq!((seen.len(), queue.len()), (MAX_FILES, MAX_FILES));
+    }
+
+    #[test]
+    fn one_startup_candidate_over_the_shared_file_budget_makes_the_graph_incomplete() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let paths = startup_paths(&root, MAX_FILES);
+        let mut seen = BTreeSet::from([root.join("entry.py")]);
+        let mut queue = VecDeque::new();
+        assert!(!queue_startup_modules(&paths, &mut seen, &mut queue));
+        assert_eq!((seen.len(), queue.len()), (MAX_FILES, MAX_FILES - 1));
+        let refused = paths.last().unwrap().join("sitecustomize.py");
+        assert!(!seen.contains(&refused) && !queue.contains(&refused));
+    }
 
     #[test]
     fn isolation_options_drop_the_search_path() {
