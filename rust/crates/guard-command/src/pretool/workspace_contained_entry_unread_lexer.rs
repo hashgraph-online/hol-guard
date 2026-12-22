@@ -44,6 +44,7 @@ pub(super) struct Command {
 /// `None` when the text does not close what it opens.
 pub(super) fn commands(text: &str, depth: u8) -> Option<Vec<Command>> {
     if depth > MAX_DEPTH {
+        crate::pretool::screen_trace::step("wc_entry_unread_lexer:47");
         return None;
     }
     let chars: Vec<char> = text.chars().collect();
@@ -140,6 +141,7 @@ impl<'a> Lexer<'a> {
 
     fn end_word(&mut self) {
         let Some((word, quoted)) = self.word.take() else {
+            crate::pretool::screen_trace::step("wc_entry_unread_lexer:143");
             return;
         };
         match std::mem::replace(&mut self.redirect, Redirect::None) {
@@ -285,6 +287,7 @@ impl<'a> Lexer<'a> {
             }
         }
         if closing {
+            crate::pretool::screen_trace::step("wc_entry_unread_lexer:288");
             return None;
         }
         self.end_command(Join::Then);
@@ -311,6 +314,7 @@ impl<'a> Lexer<'a> {
                 self.redirect = Redirect::Heredoc { strip_tabs };
                 self.at += 2 + usize::from(strip_tabs);
             }
+            crate::pretool::screen_trace::step("wc_entry_unread_lexer:314");
             return;
         }
         let second = self.peek(1);

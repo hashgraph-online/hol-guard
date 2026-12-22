@@ -198,6 +198,7 @@ const FIND_PRIMARIES: [&str; 40] = [
 pub(super) fn find_starts<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
     // Starting points read from a file cannot be followed.
     if words.contains(&"-files0-from") {
+        crate::pretool::screen_trace::step("wc_entry_reach_folders:201");
         return None;
     }
     let mut found = Vec::new();
@@ -227,6 +228,7 @@ pub(super) fn find_starts<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
     while let Some(word) = words.get(at) {
         if word.starts_with(['-', '!', '(', '\\']) {
             if found.is_empty() && word.starts_with('-') && !FIND_PRIMARIES.contains(word) {
+                crate::pretool::screen_trace::step("wc_entry_reach_folders:230");
                 return None;
             }
             break;

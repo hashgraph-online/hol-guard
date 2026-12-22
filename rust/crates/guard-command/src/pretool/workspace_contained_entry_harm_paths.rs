@@ -6,58 +6,102 @@ use super::losses::Losses;
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::path::{Path, PathBuf};
 
-/// Whether a segment names something outside `workspace` that the ordinary
-/// read rules do not already allow. `folders` are those a segment may run
-/// in, `depth` is how far the first of them sits below the workspace, and
-/// `scratch` is the one other folder the box is given to read.
-pub(super) fn reaches_outside(
-    model: &CanonicalCommandV1,
-    workspace: &Path,
-    folders: &[PathBuf],
-    depth: usize,
-    scratch: Option<&Path>,
-) -> bool {
+/// Where the parts of a command run, and what the box is given beside the
+/// workspace.
+#[derive(Clone, Copy)]
+pub(super) struct Place<'a> {
+    pub(super) workspace: &'a Path,
+    /// Those a segment may run in.
+    pub(super) folders: &'a [PathBuf],
+    /// How far the first of them sits below the workspace.
+    pub(super) depth: usize,
+    /// The one other folder the box is given to read.
+    pub(super) scratch: Option<&'a Path>,
+    /// Which segments run only once the command has moved into `scratch`.
+    pub(super) joined: &'a [bool],
+}
+
+impl<'a> Place<'a> {
+    fn scratch_for(&self, segment: usize) -> Option<&'a Path> {
+        let joined = self.joined.get(segment).copied().unwrap_or(false);
+        self.scratch.filter(|_| joined)
+    }
+
+    /// Whether every part from the move on is joined to it.
+    pub(super) fn all_joined(&self) -> bool {
+        let mut after = self.joined.iter().skip_while(|joined| !**joined);
+        after.next().is_some() && after.all(|joined| *joined)
+    }
+
+    fn scratch_for_all(&self) -> Option<&'a Path> {
+        self.scratch.filter(|_| self.all_joined())
+    }
+}
+
+/// Whether a segment names something outside the workspace that the ordinary
+/// read rules do not already allow.
+pub(super) fn reaches_outside(model: &CanonicalCommandV1, place: &Place<'_>) -> bool {
     use super::super::super::{cwd, reach};
-    let read: Vec<(String, PathBuf)> = scratch
-        .into_iter()
-        .flat_map(|scratch| {
-            let words = model.segments.iter().flat_map(|segment| &segment.arguments);
-            words.filter_map(move |word| {
+    let read = |segment: &CommandSegmentV1, scratch: Option<&Path>| -> Vec<(String, PathBuf)> {
+        let Some(scratch) = scratch else {
+            return Vec::new();
+        };
+        let words = segment.arguments.iter();
+        words
+            .filter_map(|word| {
                 let path = Path::new(word);
                 let real = path.is_absolute().then(|| path.canonicalize().ok())??;
                 real.starts_with(scratch).then(|| (word.clone(), real))
             })
-        })
-        .collect();
-    let settled = reach::Settled {
-        temp_fixed: !reach::rebinds_private_temp(&model.normalized_text),
-        home_fixed: !model.normalized_text.contains("HOME"),
-        granted: &[],
-        granted_reads: &read,
+            .collect()
     };
-    let below = cwd::depths(model, workspace);
+    let temp_fixed = !reach::rebinds_private_temp(&model.normalized_text);
+    let home_fixed = !model.normalized_text.contains("HOME");
+    let below = cwd::depths(model, place.workspace);
+    let targets = overwritten(&model.normalized_text);
     model.segments.iter().enumerate().any(|(index, segment)| {
-        segment.executable.is_some()
-            && reach::reaches_outside(
-                segment,
-                &super::program_name(segment),
-                workspace,
-                &settled,
-                below.get(index).copied().unwrap_or(0) + depth,
-            )
-    }) || leaves_by_link(model, workspace, folders, scratch)
-        || climbs_out(model)
+        let scratch = place.scratch_for(index);
+        // A word spelled `$'…'` holds no name only the shell knows.
+        let spelled = super::quotes::plainly(&segment.text).map(|text| CommandSegmentV1 {
+            text,
+            ..segment.clone()
+        });
+        let segment = spelled.as_ref().unwrap_or(segment);
+        any_link_leaves(segment.arguments.iter(), place, scratch)
+            || crate::pretool::screen_trace::step("wc_entry_harm_paths:71") || segment.executable.is_some()
+                && reach::reaches_outside(
+                    segment,
+                    &super::program_name(segment),
+                    place.workspace,
+                    &reach::Settled {
+                        temp_fixed,
+                        home_fixed,
+                        granted: &[],
+                        granted_reads: &read(segment, scratch),
+                    },
+                    below.get(index).copied().unwrap_or(0) + place.depth,
+                )
+    }) || any_link_leaves(targets.iter(), place, place.scratch_for_all())
+        || crate::pretool::screen_trace::step("wc_entry_harm_paths:85") || climbs_out(model)
 }
 
 /// The same for the files a command writes that its model does not name.
-pub(super) fn written_outside(
-    targets: &[String],
-    workspace: &Path,
-    folders: &[PathBuf],
-    scratch: Option<&Path>,
-) -> bool {
+pub(super) fn written_outside(targets: &[String], place: &Place<'_>) -> bool {
     targets.iter().any(|word| climbs(word))
-        || any_link_leaves(targets.iter(), workspace, folders, scratch)
+        || crate::pretool::screen_trace::step("wc_entry_harm_paths:91") || any_link_leaves(targets.iter(), place, place.scratch_for_all())
+}
+
+/// Whether a file a program is told to write is not in the workspace. It may
+/// be spelled inside an option or a script, where no path is looked for.
+fn output_leaves(output: &str, place: &Place<'_>) -> bool {
+    let word = unescaped(unquoted(output));
+    let temporary = ["$TMPDIR", "${TMPDIR}"]
+        .iter()
+        .any(|root| word.starts_with(root));
+    climbs(&word)
+        || crate::pretool::screen_trace::step("wc_entry_harm_paths:102") || !temporary
+            && (super::super::super::reach::outside_from(&word, "", place.workspace, place.depth)
+                || crate::pretool::screen_trace::step("wc_entry_harm_paths:104") || any_link_leaves(std::iter::once(&word), place, None))
 }
 
 /// Whether a name under the private folder or the devices walks back out.
@@ -78,36 +122,32 @@ fn climbs(word: &str) -> bool {
         && word.split('/').any(|part| unquoted(part) == "..")
 }
 
-/// Whether a relative name, read from a folder a segment may run in, is a
-/// link that resolves outside the workspace.
-fn leaves_by_link(
-    model: &CanonicalCommandV1,
-    workspace: &Path,
-    folders: &[PathBuf],
-    scratch: Option<&Path>,
-) -> bool {
-    let targets = overwritten(&model.normalized_text);
-    let words = model
-        .segments
-        .iter()
-        .flat_map(|segment| segment.arguments.iter());
-    any_link_leaves(words.chain(targets.iter()), workspace, folders, scratch)
-}
-
+/// Whether a name, read from a folder a segment may run in, is a link that
+/// resolves outside the workspace. A full path inside it is read from there.
 fn any_link_leaves<'a>(
     words: impl Iterator<Item = &'a String>,
-    workspace: &Path,
-    folders: &[PathBuf],
+    place: &Place<'_>,
     scratch: Option<&Path>,
 ) -> bool {
-    let Ok(root) = workspace.canonicalize() else {
+    let Ok(root) = place.workspace.canonicalize() else {
+        crate::pretool::screen_trace::step("wc_entry_harm_paths:133");
         return true;
     };
+    let workspace = place.workspace;
     words
         .map(|word| unquoted(word))
-        .filter(|word| !word.is_empty() && !word.starts_with(['-', '/', '~']))
+        .filter(|word| !word.is_empty() && !word.starts_with(['-', '~']))
         .any(|word| {
-            folders
+            if word.starts_with('/') {
+                let path = Path::new(word);
+                let inside = path.strip_prefix(workspace).or(path.strip_prefix(&root));
+                return inside
+                    .ok()
+                    .and_then(Path::to_str)
+                    .is_some_and(|inside| link_leaves(workspace, inside, &root, scratch));
+            }
+            place
+                .folders
                 .iter()
                 .any(|folder| link_leaves(folder, word, &root, scratch))
         })
@@ -144,7 +184,7 @@ pub(super) fn collect_redirect_losses(
 
 /// The targets `text` redirects output over. `>>` and `2>>` only add, and
 /// `>&2` names a descriptor.
-fn overwritten(text: &str) -> Vec<String> {
+pub(super) fn overwritten(text: &str) -> Vec<String> {
     let characters: Vec<char> = text.chars().collect();
     let (mut single, mut double, mut at) = (false, false, 0);
     let mut targets = Vec::new();
@@ -198,18 +238,23 @@ fn overwritten(text: &str) -> Vec<String> {
 }
 
 /// Add the existing files `segment` would delete or overwrite to `losses`.
-/// `true` when which files those are cannot be told.
+/// `true` when which files those are cannot be told, or one is outside.
 pub(super) fn collect_losses(
     name: &str,
     segment: &CommandSegmentV1,
-    folders: &[PathBuf],
+    place: &Place<'_>,
     losses: &mut Losses,
 ) -> bool {
+    let folders = place.folders;
     let arguments: Vec<&str> = segment.arguments.iter().map(String::as_str).collect();
     let lost = match super::outputs::lost(name, &arguments, folders) {
         Some(lost) => lost,
         None => return true,
     };
+    if lost.iter().any(|output| output_leaves(output, place)) {
+        crate::pretool::screen_trace::step("wc_entry_harm_paths:254");
+        return true;
+    }
     if let Some(source) = super::losses::renamed(name, &arguments) {
         // The other name is still a loss when something is there already.
         let changes_more = losses.changes_more;
@@ -237,6 +282,7 @@ pub(super) fn collect(lost: Vec<String>, folders: &[PathBuf], losses: &mut Losse
             continue;
         }
         if operand.contains(['*', '?', '[', '{', '$', '`']) {
+            crate::pretool::screen_trace::step("wc_entry_harm_paths:283");
             return true;
         }
         losses.changes_more = true;

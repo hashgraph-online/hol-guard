@@ -90,7 +90,7 @@ fn runs_its_input(line: &str) -> bool {
             .next()
             .is_some_and(|word| word.trim_start_matches(['"', '\'']).starts_with('$'));
         variable
-            || words.any(|word| {
+            || crate::pretool::screen_trace::step("wc_entry_reach_parts:93") || words.any(|word| {
                 let word = word.split(['<', '>']).next().unwrap_or_default();
                 matches!(
                     crate::executable_basename(word),

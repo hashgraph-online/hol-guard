@@ -58,19 +58,19 @@ pub(super) fn visibly_mutates(model: &CanonicalCommandV1) -> bool {
     let mutating =
         |word: &String| MUTATING_PROGRAMS.contains(&crate::pretool::executable_basename(word));
     model.wrapper_chain.iter().any(mutating)
-        || model.segments.iter().any(|segment| {
+        || crate::pretool::screen_trace::step("wc_entry_mutation:61") || model.segments.iter().any(|segment| {
             segment
                 .executable
                 .iter()
                 .chain(&segment.wrapper_chain)
                 .chain(segment.tokens.first())
                 .any(mutating)
-                || segment.tokens.iter().any(|token| {
+                || crate::pretool::screen_trace::step("wc_entry_mutation:68") || segment.tokens.iter().any(|token| {
                     token.contains('>') && !DISCARDING_REDIRECTIONS.contains(&token.as_str())
                 })
-                || writes_through_output_option(segment)
+                || crate::pretool::screen_trace::step("wc_entry_mutation:71") || writes_through_output_option(segment)
         })
-        || model.normalized_text.contains(">>")
+        || crate::pretool::screen_trace::step("wc_entry_mutation:73") || model.normalized_text.contains(">>")
 }
 
 /// Whether a `sort` or `shuf` segment names an output file. A short-option
@@ -87,7 +87,7 @@ fn writes_through_output_option(segment: &crate::CommandSegmentV1) -> bool {
     }
     segment.arguments.iter().any(|token| {
         token == "--output"
-            || token.starts_with("--output=")
-            || (token.starts_with('-') && !token.starts_with("--") && token.contains('o'))
+            || crate::pretool::screen_trace::step("wc_entry_mutation:90") || token.starts_with("--output=")
+            || crate::pretool::screen_trace::step("wc_entry_mutation:91") || (token.starts_with('-') && !token.starts_with("--") && token.contains('o'))
     })
 }

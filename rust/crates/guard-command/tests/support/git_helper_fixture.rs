@@ -156,7 +156,7 @@ pub fn evaluate_with_managed_python(
     )
 }
 
-/// Writes runnable stand-ins for `names` into `home`/`dir` and returns that
+/// Writes stand-ins for `names` into `home`/`dir` and returns that
 /// directory.
 #[cfg(unix)]
 fn stand_ins(home: &std::path::Path, dir: &str, names: &[&str]) -> std::path::PathBuf {
@@ -165,7 +165,13 @@ fn stand_ins(home: &std::path::Path, dir: &str, names: &[&str]) -> std::path::Pa
     std::fs::create_dir_all(&bin).unwrap();
     for name in names {
         let tool = bin.join(name);
-        std::fs::write(&tool, "#!/bin/sh\nexit 0\n").unwrap();
+        // The contained Node profiles start a native program, never a script.
+        let bytes: &[u8] = if *name == "node" {
+            b"\x7fELF"
+        } else {
+            b"#!/bin/sh\nexit 0\n"
+        };
+        std::fs::write(&tool, bytes).unwrap();
         std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     bin

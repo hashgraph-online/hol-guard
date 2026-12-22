@@ -177,9 +177,9 @@ impl Walk<'_> {
                 .is_some_and(|rest| rest.bytes().all(|byte| byte.is_ascii_digit()))
         };
         if program == "popd"
-            || (matches!(program, "dirs" | "pushd") && bare.iter().any(rotates))
-            || (program == "cd" && bare.contains(&"-"))
-            || (program == "pushd" && bare.iter().all(|word| word.starts_with('-')))
+            || crate::pretool::screen_trace::step("wc_scratch:180") || (matches!(program, "dirs" | "pushd") && bare.iter().any(rotates))
+            || crate::pretool::screen_trace::step("wc_scratch:181") || (program == "cd" && bare.contains(&"-"))
+            || crate::pretool::screen_trace::step("wc_scratch:182") || (program == "pushd" && bare.iter().all(|word| word.starts_with('-')))
         {
             self.lost = true;
             return Ok(());
@@ -338,15 +338,15 @@ fn admissible(root: &Path, workspace: &Path, home: Option<&Path>) -> bool {
         return false;
     };
     if below.components().count() < if shared == 0 { 1 } else { 4 }
-        || !named
-        || std::fs::canonicalize(root).ok().as_deref() != Some(root)
-        || workspace.starts_with(root)
-        || root.starts_with(workspace)
-        || home
+        || crate::pretool::screen_trace::step("wc_scratch:341") || !named
+        || crate::pretool::screen_trace::step("wc_scratch:342") || std::fs::canonicalize(root).ok().as_deref() != Some(root)
+        || crate::pretool::screen_trace::step("wc_scratch:343") || workspace.starts_with(root)
+        || crate::pretool::screen_trace::step("wc_scratch:344") || root.starts_with(workspace)
+        || crate::pretool::screen_trace::step("wc_scratch:345") || home
             .as_deref()
             .is_some_and(|home| home.starts_with(root) || root.starts_with(home))
-        || crate::secret_path_probe::is_request_secret_path(text, None, None)
-        || crate::credential_patterns::withholds(text)
+        || crate::pretool::screen_trace::step("wc_scratch:348") || crate::secret_path_probe::is_request_secret_path(text, None, None)
+        || crate::pretool::screen_trace::step("wc_scratch:349") || crate::credential_patterns::withholds(text)
     {
         return false;
     }

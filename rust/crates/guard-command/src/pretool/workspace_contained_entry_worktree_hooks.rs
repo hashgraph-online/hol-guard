@@ -97,6 +97,10 @@ pub(super) fn keeps_review(
     context: PathContext<'_>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> bool {
+    if program_keeps_review(model, context, execution_environment) {
+        crate::pretool::screen_trace::step("wc_entry_worktree_hooks:101");
+        return true;
+    }
     let text = command_text.unwrap_or(&model.normalized_text);
     let probe = OnceCell::new();
     let probe = || {
@@ -115,6 +119,7 @@ pub(super) fn keeps_review(
     // parser could not split has no segments, so nothing shows it only reads.
     let only_reads = !model.segments.is_empty() && model.segments.iter().all(reads_only);
     if !only_reads && expands_a_subcommand(text) {
+        crate::pretool::screen_trace::step("wc_entry_worktree_hooks:121");
         return true;
     }
     let spellings = [text.to_owned(), model.normalized_text.clone()];
@@ -160,6 +165,7 @@ fn reaches_add(words: &[String], alias: &dyn Fn(&str) -> Option<Vec<String>>, de
         .windows(2)
         .any(|pair| pair[0].rsplit('=').next() == Some("worktree") && pair[1] == "add")
     {
+        crate::pretool::screen_trace::step("wc_entry_worktree_hooks:166");
         return true;
     }
     // Variables can give an alias too, and none of its text is in the words.
@@ -180,6 +186,7 @@ fn reaches_add(words: &[String], alias: &dyn Fn(&str) -> Option<Vec<String>>, de
             };
             // The words that follow may be the alias's own.
             if setting.is_some_and(sets_an_alias) {
+                crate::pretool::screen_trace::step("wc_entry_worktree_hooks:186");
                 return true;
             }
             next += if takes_a_value(option) { 2 } else { 1 };
@@ -192,10 +199,12 @@ fn reaches_add(words: &[String], alias: &dyn Fn(&str) -> Option<Vec<String>>, de
         }
         // Another repository's aliases are not read here.
         let Some(values) = alias(name).filter(|_| !elsewhere && !configured) else {
+            crate::pretool::screen_trace::step("wc_entry_worktree_hooks:198");
             return true;
         };
         values.iter().any(|value| {
             if depth == 0 {
+                crate::pretool::screen_trace::step("wc_entry_worktree_hooks:202");
                 return true;
             }
             let mut expansion = Vec::new();
@@ -224,6 +233,7 @@ fn expands_a_subcommand(text: &str) -> bool {
                 words.next();
             } else if !next.starts_with('-') {
                 if next.contains(['$', '`']) {
+                    crate::pretool::screen_trace::step("wc_entry_worktree_hooks:230");
                     return true;
                 }
                 break;
@@ -253,7 +263,7 @@ fn reads_only(segment: &CommandSegmentV1) -> bool {
         (Some("git"), [verb, rest @ ..]) => {
             let writes_a_file = rest.iter().any(|word| word.starts_with("--output"));
             (GIT_READS.contains(&verb.as_str()) && !writes_a_file)
-                || (verb == "worktree" && rest.first().is_some_and(|word| word == "list"))
+                || crate::pretool::screen_trace::step("wc_entry_worktree_hooks:259") || (verb == "worktree" && rest.first().is_some_and(|word| word == "list"))
         }
         (Some(program), _) => READERS.contains(&program),
         (None, _) => false,

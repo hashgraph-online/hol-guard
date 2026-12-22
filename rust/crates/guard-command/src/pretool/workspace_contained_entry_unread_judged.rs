@@ -1,6 +1,7 @@
 //! The hook's half of the unread screen, which can ask for the decision the
 //! parts of a command get by themselves.
 
+use super::harm::quotes::another_reading;
 use super::{parse, parsed_in_full, unread, Call};
 use crate::native_command_controls::CompiledNativeCommandControls;
 use crate::CanonicalCommandV1;
@@ -18,20 +19,40 @@ pub(super) fn keeps_review(
     controls: &CompiledNativeCommandControls,
     cwd: &Path,
 ) -> bool {
+    let issued = call.command_text.unwrap_or(&model.normalized_text);
+    written_keeps_review(result, call, model, controls, cwd, issued)
+        || crate::pretool::screen_trace::step("wc_entry_unread_judged:24") || another_reading(issued, |model, text| {
+            let call = Call {
+                command_text: Some(text),
+                ..*call
+            };
+            written_keeps_review(result, &call, model, controls, cwd, issued)
+        })
+}
+
+/// `issued` is the text the call's payload holds.
+fn written_keeps_review(
+    result: &PreToolResultV1,
+    call: &Call<'_>,
+    model: &CanonicalCommandV1,
+    controls: &CompiledNativeCommandControls,
+    cwd: &Path,
+    issued: &str,
+) -> bool {
     if unread::read_in_full(model) {
         return false;
     }
     let text = call.command_text.unwrap_or(&model.normalized_text);
     let reading = unread::read(text);
     reading.words.iter().any(|word| names_credential(word, cwd))
-        || reading
+        || crate::pretool::screen_trace::step("wc_entry_unread_judged:48") || reading
             .fed
             .iter()
             .any(|fed| held_as_script(result, call, fed))
-        || reading
+        || crate::pretool::screen_trace::step("wc_entry_unread_judged:52") || reading
             .parts
             .as_deref()
-            .is_some_and(|parts| !runs_alone(call, controls, text, parts, reading.named))
+            .is_some_and(|parts| !runs_alone(call, controls, issued, parts, reading.named))
 }
 
 /// A word, or the value it assigns, that names a credential file. A part only
@@ -49,6 +70,7 @@ fn names_credential(word: &str, cwd: &Path) -> bool {
 fn held_as_script(result: &PreToolResultV1, call: &Call<'_>, fed: &str) -> bool {
     use crate::pretool::script_content as scripts;
     let Some(model) = parse(fed) else {
+        crate::pretool::screen_trace::step("wc_entry_unread_judged:73");
         return true;
     };
     // The screens write their reason into a result; this one is thrown away.
@@ -93,7 +115,7 @@ fn runs_alone(
         call.event,
         &payload,
         Some(controls),
-        call.deadline,
+        super::budget::within(call.deadline),
         call.context,
         call.execution_environment,
     );

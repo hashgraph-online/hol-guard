@@ -88,6 +88,7 @@ from .fixtures import (
 )
 from .git_allow_fixtures import GIT_ALLOW_CASES, configure_git_allow_controls
 from .git_rules_cases import stage_git_rules_cases
+from .guard_name_cases import guard_name_path
 from .guard_tap import GuardTap, read_tap
 from .harness_instrumentation import case_environment as harness_instrumentation_environment
 from .harness_judge import assess_harness_case, guard_decisions
@@ -461,6 +462,7 @@ def run_harness_case(
                 or scenario.id in BUSINESS_CLI_CASES | GITHUB_STUB_CASES | EXTENSION_ALLOW_CASES
             ):
                 environment["PATH"] = str(fixture.root / "bin") + os.pathsep + environment["PATH"]
+            environment["PATH"] = guard_name_path(fixture.workspace, scenario.id, environment["PATH"])
             if connector is not None:
                 environment["PATH"] = connector.path_prefix + environment["PATH"]
             if browser is not None:

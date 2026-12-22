@@ -67,7 +67,7 @@ pub(super) fn acts_on_a_remote_service(segment: &crate::CommandSegmentV1) -> boo
             .map(|word| super::super::super::executable_basename(word))
     };
     words().any(|name| REMOTE_SERVICE_PROGRAMS.contains(&name))
-        || REMOTE_SUBCOMMANDS.iter().any(|(programs, subcommands)| {
+        || crate::pretool::screen_trace::step("wc_entry_remote:70") || REMOTE_SUBCOMMANDS.iter().any(|(programs, subcommands)| {
             let Some(program) = words().find(|name| programs.contains(name)) else {
                 return false;
             };
@@ -78,11 +78,14 @@ pub(super) fn acts_on_a_remote_service(segment: &crate::CommandSegmentV1) -> boo
                     .iter()
                     .filter(|argument| !argument.starts_with('-'))
             };
-            if operands().take(2).any(named) {
-                return true;
-            }
+            // Git's verb is the first word past its global options; `push` in
+            // `git stash push` names no remote.
             if program == "git" {
                 return git_subcommand_reaches_a_remote(&segment.arguments, subcommands);
+            }
+            if operands().take(2).any(named) {
+                crate::pretool::screen_trace::step("wc_entry_remote:87");
+                return true;
             }
             // Which word an unknown tool's option takes is not known, so with
             // one present, or a workspace selector, any operand may be it.
@@ -109,13 +112,16 @@ fn git_subcommand_reaches_a_remote(arguments: &[String], remote: &[&str]) -> boo
             None => (word, None),
         };
         if !GIT_GLOBAL_OPTIONS_WITH_VALUE.contains(&name) {
+            crate::pretool::screen_trace::step("wc_entry_remote:114");
             return true;
         }
         let Some(value) = attached.or_else(|| words.next()) else {
+            crate::pretool::screen_trace::step("wc_entry_remote:117");
             return true;
         };
         let value = value.trim_matches(['"', '\'']).to_ascii_lowercase();
         if matches!(name, "-c" | "--config-env") && value.starts_with("alias.") {
+            crate::pretool::screen_trace::step("wc_entry_remote:121");
             return true;
         }
     }

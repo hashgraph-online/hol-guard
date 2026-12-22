@@ -50,6 +50,10 @@ fn read(path: &Path) -> Option<Option<String>> {
 /// `extensions.worktreeConfig` as Git reads it, the last value winning.
 /// `None` when it cannot be read for certain.
 fn worktree_config(text: &str) -> Option<bool> {
+    crate::pretool::config_memo::parsed("worktree_config", text, read_worktree_config)
+}
+
+fn read_worktree_config(text: &str) -> Option<bool> {
     // Refuses the forms whose lines cannot be told apart.
     entries(text)?;
     let mut extensions = false;

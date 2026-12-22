@@ -36,8 +36,8 @@ pub(super) fn expands_braces_into_an_edit(
         .any(text_names_an_editor);
     runs_an_editor
         && (command_text.is_some_and(holds_brace_expansion)
-            || holds_brace_expansion(&model.normalized_text)
-            || model
+            || crate::pretool::screen_trace::step("wc_entry_brace_edit:39") || holds_brace_expansion(&model.normalized_text)
+            || crate::pretool::screen_trace::step("wc_entry_brace_edit:40") || model
                 .segments
                 .iter()
                 .any(|segment| holds_brace_expansion(&segment.text)))
@@ -48,7 +48,7 @@ pub(super) fn expands_braces_into_an_edit(
 /// it only adds review candidates.
 fn names_an_editor(word: &str) -> bool {
     EDITORS.contains(&super::super::super::executable_basename(word))
-        || (holds_brace_expansion(word) && EDITORS.iter().any(|editor| word.contains(editor)))
+        || crate::pretool::screen_trace::step("wc_entry_brace_edit:51") || (holds_brace_expansion(word) && EDITORS.iter().any(|editor| word.contains(editor)))
 }
 
 /// Whether any shell word of `text` names an editor. The parser's segments
@@ -104,6 +104,7 @@ fn holds_brace_expansion(text: &str) -> bool {
             (None, '{') => open.push(false),
             (None, '}') => {
                 if open.pop() == Some(true) {
+                    crate::pretool::screen_trace::step("wc_entry_brace_edit:107");
                     return true;
                 }
             }

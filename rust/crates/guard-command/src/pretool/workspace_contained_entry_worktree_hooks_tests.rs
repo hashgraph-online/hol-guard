@@ -1,4 +1,4 @@
-use super::keeps_review;
+use super::{keeps_review, program_keeps_review};
 use crate::pretool::PathContext;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -48,7 +48,7 @@ impl Fixture {
         fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    fn keeps(&self, command: &str) -> bool {
+    fn judge(&self, command: &str, program: bool) -> bool {
         let model = crate::parse_command(&crate::CommandModelRequestV1 {
             command: command.to_owned(),
             dialect: "posix".into(),
@@ -72,7 +72,18 @@ impl Fixture {
             ..Default::default()
         };
         let context = PathContext::for_session(self.home.to_str(), self.repository.to_str(), None);
+        if program {
+            return program_keeps_review(&model, context, Some(&environment));
+        }
         keeps_review(&model, Some(command), context, Some(&environment))
+    }
+
+    fn keeps(&self, command: &str) -> bool {
+        self.judge(command, false)
+    }
+
+    fn program_keeps(&self, command: &str) -> bool {
+        self.judge(command, true)
     }
 }
 
@@ -197,4 +208,19 @@ fn a_command_that_could_change_what_was_read_keeps_its_review() {
             "HOME=other git worktree add ../lane",
         ],
     );
+}
+
+/// An add an inline program spells keeps its review like a typed one, and the
+/// check the routes that need no switch use sees it once a hook would run.
+#[test]
+fn an_add_inside_a_program_is_held_for_the_hook() {
+    let command =
+        r#"python3 -c 'import subprocess; subprocess.run(["git","worktree","add","../lane"])'"#;
+    let fixture = Fixture::new("program");
+    assert!(!fixture.program_keeps(command));
+    fixture.add_hook();
+    assert!(fixture.program_keeps(command));
+    assert!(fixture.keeps(command));
+    assert!(!fixture.program_keeps("python3 -c 'print(1)'"));
+    assert!(!fixture.keeps("python3 -c 'print(1)'"));
 }

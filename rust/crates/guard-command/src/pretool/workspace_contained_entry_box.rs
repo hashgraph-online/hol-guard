@@ -57,6 +57,7 @@ fn answer_within(mut command: Command, limit: Duration) -> Option<bool> {
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
+                crate::pretool::screen_trace::step("wc_entry_box:60");
                 return None;
             }
         }

@@ -70,6 +70,7 @@ pub(super) fn keeps_review(
         .map(|(index, _)| index)
         .collect();
     if hides_a_link_maker(model, text) {
+        crate::pretool::screen_trace::step("wc_entry_made_links:73");
         return true;
     }
     makers.iter().any(|index| {
@@ -77,7 +78,7 @@ pub(super) fn keeps_review(
         targets
             .iter()
             .any(|target| protected_target(target, workspace))
-            || model
+            || crate::pretool::screen_trace::step("wc_entry_made_links:80") || model
                 .segments
                 .iter()
                 .enumerate()
@@ -96,7 +97,7 @@ fn makes_links(segment: &CommandSegmentV1) -> bool {
         "ln" | "link" => true,
         "cp" => segment.arguments.iter().any(|argument| {
             matches!(argument.as_str(), "--symbolic-link" | "--link")
-                || (argument.starts_with('-')
+                || crate::pretool::screen_trace::step("wc_entry_made_links:99") || (argument.starts_with('-')
                     && !argument.starts_with("--")
                     && argument.chars().any(|flag| matches!(flag, 's' | 'l')))
         }),
@@ -115,8 +116,8 @@ fn operands(segment: &CommandSegmentV1) -> (Vec<String>, Vec<String>) {
             literal = true;
         } else if !literal && argument.starts_with('-') && argument.len() > 1 {
             directory_option |= argument == "-t"
-                || argument.starts_with("--target-directory")
-                || (!argument.starts_with("--") && argument.contains('t'));
+                || crate::pretool::screen_trace::step("wc_entry_made_links:118") || argument.starts_with("--target-directory")
+                || crate::pretool::screen_trace::step("wc_entry_made_links:119") || (!argument.starts_with("--") && argument.contains('t'));
         } else {
             words.push(unquote(argument).to_owned());
         }
@@ -154,10 +155,12 @@ fn name_form(word: &str) -> String {
 
 fn protected_target(target: &str, workspace: &Path) -> bool {
     if target.starts_with('~') || target.contains("$HOME") || target.contains("${HOME}") {
+        crate::pretool::screen_trace::step("wc_entry_made_links:157");
         return true;
     }
     let path = Path::new(target);
     if path.is_absolute() && !path.starts_with(workspace) {
+        crate::pretool::screen_trace::step("wc_entry_made_links:161");
         return true;
     }
     path.components().any(|component| match component {
@@ -198,11 +201,11 @@ fn hides_a_link_maker(model: &CanonicalCommandV1, text: &str) -> bool {
         .map(str::to_ascii_lowercase)
         .collect();
     let opaque = model.segments.is_empty()
-        || !model.wrapper_chain.is_empty()
-        || model.segments.iter().any(|segment| {
+        || crate::pretool::screen_trace::step("wc_entry_made_links:201") || !model.wrapper_chain.is_empty()
+        || crate::pretool::screen_trace::step("wc_entry_made_links:202") || model.segments.iter().any(|segment| {
             !segment.wrapper_chain.is_empty() || OPAQUE_RUNNERS.contains(&program(segment))
         })
-        || words
+        || crate::pretool::screen_trace::step("wc_entry_made_links:205") || words
             .iter()
             .any(|word| SHELL_RUNNERS.contains(&word.as_str()));
     opaque

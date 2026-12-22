@@ -68,23 +68,26 @@ const GIT_LOUD_OPTIONS: [&str; 5] = [
 ];
 pub(super) fn named(name: &str, arguments: &[String]) -> bool {
     match name {
-        "find" => arguments.iter().any(|word| {
-            [
-                "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf",
-                "-fls",
-            ]
-            .contains(&word.as_str())
-        }),
+        "find" => arguments
+            .iter()
+            .enumerate()
+            .any(|(at, word)| match word.as_str() {
+                "-delete" | "-ok" | "-okdir" | "-fprint" | "-fprint0" | "-fprintf" | "-fls" => true,
+                "-exec" | "-execdir" => arguments
+                    .get(at + 1)
+                    .is_none_or(|program| !super::XARGS_READERS.contains(&program.as_str())),
+                _ => false,
+            }),
         "sed" => !prints_only(arguments),
         _ => {
             hint_program(name)
-                || MUTATING_PROGRAMS.contains(&name)
-                || PROCESS_PROGRAMS.contains(&name)
-                || GUARD_PROGRAMS.contains(&name)
-                || (OUTPUT_OPTION_PROGRAMS.contains(&name)
+                || crate::pretool::screen_trace::step("wc_entry_unread_verbs:84") || MUTATING_PROGRAMS.contains(&name)
+                || crate::pretool::screen_trace::step("wc_entry_unread_verbs:85") || PROCESS_PROGRAMS.contains(&name)
+                || crate::pretool::screen_trace::step("wc_entry_unread_verbs:86") || GUARD_PROGRAMS.contains(&name)
+                || crate::pretool::screen_trace::step("wc_entry_unread_verbs:87") || (OUTPUT_OPTION_PROGRAMS.contains(&name)
                     && arguments.iter().any(|word| {
                         word.starts_with("--output")
-                            || (word.starts_with('-') && word.contains('o'))
+                            || crate::pretool::screen_trace::step("wc_entry_unread_verbs:90") || (word.starts_with('-') && word.contains('o'))
                     }))
         }
     }
@@ -135,11 +138,11 @@ pub(super) fn git(mut arguments: &[String]) -> Option<Verdict> {
     }
     let loud = rest.iter().any(|word| {
         word.starts_with("--output")
-            || (verb == "grep"
+            || crate::pretool::screen_trace::step("wc_entry_unread_verbs:141") || (verb == "grep"
                 && word.starts_with('-')
                 && !word.starts_with("--")
                 && word.contains('O'))
-            || (word.len() > 3
+            || crate::pretool::screen_trace::step("wc_entry_unread_verbs:145") || (word.len() > 3
                 && GIT_LOUD_OPTIONS
                     .iter()
                     .any(|option| option.starts_with(word.split('=').next().unwrap_or(word))))

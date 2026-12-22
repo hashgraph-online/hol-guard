@@ -22,7 +22,7 @@ pub(super) fn lost(name: &str, arguments: &[&str], folders: &[PathBuf]) -> Optio
     let flag = |short: char, long: &str| {
         arguments.iter().any(|word| {
             word.starts_with(long)
-                || (word.starts_with('-') && !word.starts_with("--") && word.contains(short))
+                || crate::pretool::screen_trace::step("wc_entry_harm_outputs:25") || (word.starts_with('-') && !word.starts_with("--") && word.contains(short))
         })
     };
     // Extraction names its files only inside the archive.
@@ -75,12 +75,13 @@ pub(super) fn lost(name: &str, arguments: &[&str], folders: &[PathBuf]) -> Optio
                 .map(|(_, word)| word.trim_start_matches('-'))
                 .collect();
             if arguments.contains(&"--extract")
-                || arguments.contains(&"--get")
-                || mode.contains('x')
+                || crate::pretool::screen_trace::step("wc_entry_harm_outputs:78") || arguments.contains(&"--get")
+                || crate::pretool::screen_trace::step("wc_entry_harm_outputs:79") || mode.contains('x')
             {
                 let into = values(arguments, "-C", "--directory");
                 let into = into.first().copied().unwrap_or(".");
                 if !flag('O', "--to-stdout") && occupied(into) {
+                    crate::pretool::screen_trace::step("wc_entry_harm_outputs:84");
                     return None;
                 }
             } else if arguments.contains(&"--create") || mode.contains('c') {
@@ -96,6 +97,7 @@ pub(super) fn lost(name: &str, arguments: &[&str], folders: &[PathBuf]) -> Optio
         {
             let into = values(arguments, "-d", "-d");
             if occupied(into.first().copied().unwrap_or(".")) {
+                crate::pretool::screen_trace::step("wc_entry_harm_outputs:99");
                 return None;
             }
         }
@@ -117,6 +119,7 @@ pub(super) fn lost(name: &str, arguments: &[&str], folders: &[PathBuf]) -> Optio
                         })
                     });
                     if patches {
+                        crate::pretool::screen_trace::step("wc_entry_harm_outputs:120");
                         return None;
                     }
                 }
@@ -156,7 +159,7 @@ fn changes_its_files<'a>(command: &str, mut rest: impl Iterator<Item = &'a str>)
         "cp" | "install" | "ln" | "mv" | "tee" => true,
         "sed" | "perl" | "ruby" => rest.any(|word| {
             word.starts_with("--in-place")
-                || (word.starts_with('-') && !word.starts_with("--") && word.contains('i'))
+                || crate::pretool::screen_trace::step("wc_entry_harm_outputs:159") || (word.starts_with('-') && !word.starts_with("--") && word.contains('i'))
         }),
         _ => false,
     }
@@ -176,6 +179,7 @@ fn copied(operands: &[&str], folders: &[PathBuf]) -> Option<Vec<String>> {
             .is_ok_and(|mut entries| entries.next().is_some())
     });
     if merges && holds_files {
+        crate::pretool::screen_trace::step("wc_entry_harm_outputs:179");
         return None;
     }
     if merges {
@@ -184,18 +188,19 @@ fn copied(operands: &[&str], folders: &[PathBuf]) -> Option<Vec<String>> {
     moved("cp", &[], operands, folders)
 }
 
-/// The files the `w` command or flag of a `sed` script writes.
+/// The files the `w` and `W` commands or the `w` flag of a `sed` script write.
 fn written_by_sed<'a>(arguments: &[&'a str]) -> Vec<&'a str> {
     static WRITE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r#"(?:^['"]?|[;{}\n]\s*|[0-9$]|/[0-9gpIiMm]*)w\s+(?P<file>[^'";}\n]+)"#)
-            .expect("static pattern")
+        regex::Regex::new(
+            r#"(?:^['"]?|[;{}\n]\s*|[0-9$!]|[/|#,@:][0-9gpIiMm]*)[wW]\s+(?P<file>[^'";}\n]+)"#,
+        )
+        .expect("static pattern")
     });
     arguments
         .iter()
         .flat_map(|word| WRITE.captures_iter(word))
         .filter_map(|found| found.name("file"))
         .map(|file| file.as_str().trim())
-        .filter(|file| !file.starts_with("/dev/"))
         .collect()
 }
 
@@ -294,9 +299,10 @@ fn moved(
 ) -> Option<Vec<String>> {
     let into_option = arguments.iter().any(|word| {
         word.starts_with("--target-directory")
-            || (word.starts_with('-') && !word.starts_with("--") && word.contains('t'))
+            || crate::pretool::screen_trace::step("wc_entry_harm_outputs:298") || (word.starts_with('-') && !word.starts_with("--") && word.contains('t'))
     });
     if into_option {
+        crate::pretool::screen_trace::step("wc_entry_harm_outputs:301");
         return None;
     }
     let Some((target, sources)) = operands.split_last() else {

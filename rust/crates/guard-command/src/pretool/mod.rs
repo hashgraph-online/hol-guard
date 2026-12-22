@@ -86,6 +86,7 @@ pub struct PathContext<'a> {
 }
 
 mod brace_group;
+pub(crate) mod screen_trace;
 mod contained_workspace_root;
 mod contained_wrapper;
 mod contained_wrapper_plan;
@@ -178,6 +179,7 @@ mod chain_temporary;
 mod chain_temporary_cd;
 mod clone_siblings;
 mod compound_reason;
+mod config_memo;
 mod control_flow_chain;
 mod control_flow_flatten;
 mod environment_names;

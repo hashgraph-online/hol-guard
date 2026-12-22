@@ -57,6 +57,7 @@ mod omp_bash_cwd;
 mod read_decisions;
 #[path = "redirect_free.rs"]
 mod redirect_free;
+pub(super) use redirect_free::ungroup;
 
 /// Whether a tool input reads as sensitive only because its command text names
 /// a protected word: no sensitive path, URL, text or prompt value, and no
@@ -389,9 +390,9 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
             execution_environment,
         )
     };
+    let _entry = super::workspace_contained::entry::budget::open_call();
     let expired = || deadline.is_some_and(|limit| Instant::now() >= limit);
-    let refused = |job: &str| crate::native_command_controls::refused_in_foreground(job, context);
-    redirect_free::keep_blocks(evaluate(payload), payload, expired, refused, evaluate)
+    redirect_free::keep_blocks(evaluate(payload), payload, expired, evaluate)
 }
 
 fn evaluate_as_written(
@@ -1726,6 +1727,19 @@ fn evaluate_envelope(
                 },
             )
         })
+        // A program that adds a worktree starts the hook a typed add is held
+        // for.
+        && !command_model.is_some_and(|model| {
+            super::workspace_contained::entry::program_adds_hooked_worktree(
+                model,
+                super::PathContext {
+                    home_dir,
+                    cwd,
+                    ..context
+                },
+                execution_environment,
+            )
+        })
         // The sandbox neither hides system files nor protects uncommitted
         // work, so a program that names one or discards the other keeps its
         // review. Last, so the reason only changes on a review this route
@@ -1821,6 +1835,11 @@ fn evaluate_envelope(
         });
         #[cfg(not(unix))]
         let refused = false;
+        let trace_before = format!("{}/{}", result.reason_code, result.minimum_action);
+        super::screen_trace::clear();
+        if refused {
+            super::screen_trace::step("folder-refused");
+        }
         if !refused {
             super::workspace_contained::convert(
                 &mut result,
@@ -1839,6 +1858,12 @@ fn evaluate_envelope(
                 signals.command.as_deref(),
             );
         }
+        super::screen_trace::write(
+            context.guard_home,
+            "convert",
+            &trace_before,
+            &format!("{}/{}", result.reason_code, result.minimum_action),
+        );
     }
     super::git_local_writes::settle(
         &mut result,
@@ -1869,6 +1894,8 @@ fn evaluate_envelope(
     // Last of the settles, so every proof that can allow a command has had
     // its turn; what is still a generic review runs in the sandbox as issued
     // when the user turned contained entry on for this harness.
+    let trace_before = format!("{}/{}", result.reason_code, result.minimum_action);
+    super::screen_trace::clear();
     {
         let _entry_budget = super::search_scope_budget::begin_submission_budget(
             super::workspace_contained::entry::screen_deadline(&result, deadline),
@@ -1892,6 +1919,12 @@ fn evaluate_envelope(
             },
         );
     }
+    super::screen_trace::write(
+        context.guard_home,
+        "admit",
+        &trace_before,
+        &format!("{}/{}", result.reason_code, result.minimum_action),
+    );
     crate::native_command_controls::explain_expired_proof(
         &mut result,
         super::git_probe::probe_budget_spent(deadline),

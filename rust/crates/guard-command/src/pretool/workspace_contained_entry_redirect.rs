@@ -11,14 +11,18 @@
 //! and Guard runs nothing the agent did not issue.
 
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::{Call, UNFINISHED_SCREEN_BUDGET};
+use super::Call;
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use guard_contracts::PreToolResultV1;
+
+/// What asking about the named commands may take. A test machine under load
+/// must not decide which message a test sees.
+const SUGGESTION_BUDGET: Duration = Duration::from_millis(if cfg!(test) { 30_000 } else { 250 });
 
 /// Add the safer command to the review's message, when there is exactly one
 /// to name and Guard would let it and its undo run.
@@ -29,23 +33,32 @@ pub(super) fn suggest(
     cwd: &Path,
 ) {
     let [segment] = model.segments.as_slice() else {
+        crate::pretool::screen_trace::step("wc_entry_redirect:36");
         return;
     };
     // A wrapper, assignment or redirection is a part that would be lost in a
     // suggested command. A credential path named here would be asked about
     // again in the suggestion.
     if !model.wrapper_chain.is_empty()
-        || !segment.wrapper_chain.is_empty()
-        || !segment.environment_names.is_empty()
-        || model.normalized_text.contains(['>', '<'])
-        || super::super::credential_names::names_credential_path(model, cwd)
+        || crate::pretool::screen_trace::step("wc_entry_redirect:42") || !segment.wrapper_chain.is_empty()
+        || crate::pretool::screen_trace::step("wc_entry_redirect:43") || !segment.environment_names.is_empty()
+        || crate::pretool::screen_trace::step("wc_entry_redirect:44") || model.normalized_text.contains(['>', '<'])
+        || crate::pretool::screen_trace::step("wc_entry_redirect:45") || super::super::credential_names::names_credential_path(model, cwd)
     {
+        crate::pretool::screen_trace::step("wc_entry_redirect:47");
         return;
     }
     let Some((instead, back)) = safer(segment, &tag(&model.normalized_text, call.payload)) else {
+        crate::pretool::screen_trace::step("wc_entry_redirect:50");
         return;
     };
-    let deadline = Instant::now() + UNFINISHED_SCREEN_BUDGET;
+    // The message is extra: a call with no time left goes without it.
+    if super::budget::spent() {
+        crate::pretool::screen_trace::step("wc_entry_redirect:54");
+        return;
+    }
+    let deadline = Instant::now() + SUGGESTION_BUDGET;
+    let deadline = super::budget::within(Some(deadline)).unwrap_or(deadline);
     if std::iter::once(instead.as_str())
         .chain(quoted(&back))
         // The message leaves the stash number to the reader.

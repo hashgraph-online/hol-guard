@@ -272,17 +272,19 @@ pub(crate) fn command_shape(
     original: Option<&str>,
 ) -> Option<Shape> {
     if model.confidence != "exact"
-        || model.path_overridden
-        || !model.wrapper_chain.is_empty()
-        || model.segments.is_empty()
-        || !cd::stand_ins_only_entered(model)
+        || crate::pretool::screen_trace::step("wc:275") || model.path_overridden
+        || crate::pretool::screen_trace::step("wc:276") || !model.wrapper_chain.is_empty()
+        || crate::pretool::screen_trace::step("wc:277") || model.segments.is_empty()
+        || crate::pretool::screen_trace::step("wc:278") || !cd::stand_ins_only_entered(model)
     {
+        crate::pretool::screen_trace::step("wc:280");
         return None;
     }
     let mut bootstrap = None;
     let mut read_files = Vec::new();
     let mut named = Vec::new();
     if links::unbounded_linked_writes(model, workspace) {
+        crate::pretool::screen_trace::step("wc:286");
         return None;
     }
     let linked = super::worktree_writes::linked_worktree_common_dir(workspace).is_some();
@@ -307,22 +309,24 @@ pub(crate) fn command_shape(
         }
         let executable = segment.executable.as_deref()?;
         if executable.contains('$')
-            || !segment.wrapper_chain.is_empty()
-            || segment.path_overridden
+            || crate::pretool::screen_trace::step("wc:310") || !segment.wrapper_chain.is_empty()
+            || crate::pretool::screen_trace::step("wc:311") || segment.path_overridden
             // Redirecting Git's repository or configuration roots would move
             // the write-denied paths this profile relies on.
-            || segment
+            || crate::pretool::screen_trace::step("wc:314") || segment
                 .environment_names
                 .iter()
                 .any(|name| name.to_ascii_uppercase().starts_with("GIT_"))
             // A directory search path would send a bare relative `cd` operand
             // somewhere other than the directory the shape reads it as.
-            || cd::sets_search_path(segment)
+            || crate::pretool::screen_trace::step("wc:320") || cd::sets_search_path(segment)
         {
+            crate::pretool::screen_trace::step("wc:322");
             return None;
         }
         let name = super::executable_basename(executable);
         if !sed::segment_without_execution(name, &segment.arguments) {
+            crate::pretool::screen_trace::step("wc:326");
             return None;
         }
         if sed::xargs_edit_unbounded(
@@ -331,6 +335,7 @@ pub(crate) fn command_shape(
             workspace,
             below.get(index).copied().unwrap_or(0),
         ) {
+            crate::pretool::screen_trace::step("wc:334");
             return None;
         }
         // A scratch script outside the workspace is read as that one file,
@@ -385,7 +390,7 @@ pub(crate) fn command_shape(
         };
         if (NETWORK_CLIENTS.contains(&name)
             && !(name == "rsync" && super::rsync_local::local_copy_segment(segment)))
-            || reach::reaches_outside(
+            || crate::pretool::screen_trace::step("wc:388") || reach::reaches_outside(
                 &spelled,
                 name,
                 workspace,
@@ -397,16 +402,18 @@ pub(crate) fn command_shape(
                 },
                 below.get(index).copied().unwrap_or(0),
             )
-            || (moves
+            || crate::pretool::screen_trace::step("wc:400") || (moves
                 && !matches!(segment.arguments.as_slice(),
                     [target] if cd::bounded(target, workspace, temp_fixed)
-                        || (walked_inside && cd::walked(target))))
+                        || crate::pretool::screen_trace::step("wc:403") || (walked_inside && cd::walked(target))))
         {
+            crate::pretool::screen_trace::step("wc:405");
             return None;
         }
         if let Some((_, path)) = script {
             // One script only: a second grant would let the first read it.
             if read_files.first().is_some_and(|first| *first != path) {
+                crate::pretool::screen_trace::step("wc:410");
                 return None;
             }
             if !read_files.contains(&path) {
@@ -431,24 +438,29 @@ pub(crate) fn command_shape(
                 && !segment.text.contains('$')
                 && (kill::jobs_only(&segment.arguments) || kill::liveness_only(&segment.arguments)))
         {
+            crate::pretool::screen_trace::step("wc:434");
             return None;
         }
         // A linked worktree's grant covers the index, `HEAD`, merge state and
         // the shared refs and objects, not the rebase, sequencer or bisect
         // state, so Git that writes it keeps its review there.
         if name == "git" && linked && git_metadata::writes_linked_admin_state(&segment.arguments) {
+            crate::pretool::screen_trace::step("wc:440");
             return None;
         }
         if name == "git" && git_metadata::writes_denied_metadata(&segment.arguments) {
+            crate::pretool::screen_trace::step("wc:443");
             return None;
         }
         if name == "git" && git_metadata::initializes(&segment.arguments) {
             if bootstrap.is_some() || segment.arguments.first().map(String::as_str) != Some("init")
             {
+                crate::pretool::screen_trace::step("wc:448");
                 return None;
             }
             // An existing `.git` is never re-initialized: that is a config write.
             if std::fs::symlink_metadata(workspace.join(".git")).is_ok() {
+                crate::pretool::screen_trace::step("wc:452");
                 return None;
             }
             bootstrap = Some((index, init_arguments(&segment.arguments[1..])?));
@@ -460,6 +472,7 @@ pub(crate) fn command_shape(
         named.sort();
         named.dedup();
         if !read_files.is_empty() || named.len() > named_reads::MAX_FILES {
+            crate::pretool::screen_trace::step("wc:463");
             return None;
         }
         read_files = named;
@@ -479,11 +492,13 @@ pub(crate) fn command_shape(
             .as_deref()
             .is_none_or(|value| SHELL_STATE.contains(&super::executable_basename(value)))
     }) {
+        crate::pretool::screen_trace::step("wc:482");
         return None;
     }
     let text = original?;
     if text.trim() != model.normalized_text || model.normalized_text != model.normalized_text.trim()
     {
+        crate::pretool::screen_trace::step("wc:487");
         return None;
     }
     let span = &model.segments[init].span;
@@ -512,6 +527,7 @@ pub(crate) fn split_at_init(
     } else {
         let prefix = head.strip_suffix("&&")?.trim();
         if prefix.is_empty() || prefix.ends_with(['&', '|', ';']) {
+            crate::pretool::screen_trace::step("wc:515");
             return None;
         }
         Some(prefix.to_owned())
@@ -560,12 +576,12 @@ fn extensions_contain(
         && extensions.observations.iter().all(|observation| {
             (observation.uncertainty_reasons.is_empty() || removal::accepted(observation, model))
                 && (!UNRECOVERABLE_RULES.contains(&observation.rule_id.as_str())
-                    || keeps_work::keeps_work(observation, model))
+                    || crate::pretool::screen_trace::step("wc:563") || keeps_work::keeps_work(observation, model))
                 && !REMOTE_RULES.contains(&observation.rule_id.as_str())
                 // A remote listing prints `.git/config` and never dials out,
                 // so the rule's network risk does not apply to it.
                 && (remote_listing::lists_remotes(observation, model)
-                    || controls
+                    || crate::pretool::screen_trace::step("wc:568") || controls
                         .rule_risk_classes(&observation.rule_id)
                         .is_some_and(|classes| {
                             classes
@@ -598,7 +614,7 @@ pub(super) fn host_eligible(harness: &str, event: &str, payload: &Value) -> bool
                 | "qoder"
                 | "devin"
         ) || cursor_shell_route(harness, payload)
-            || opencode_plugin_route(harness, payload))
+            || crate::pretool::screen_trace::step("wc:601") || opencode_plugin_route(harness, payload))
         && sandbox_available()
 }
 
@@ -677,25 +693,25 @@ pub(super) fn convert(
 ) {
     let keyword_only = sensitive::keyword_only(result, model, context, payload);
     if !(host_eligible(harness, event, payload) || windows_eligible(harness, event))
-        || !matches!(
+        || crate::pretool::screen_trace::step("wc:680") || !matches!(
             result.action.action_type,
             PreToolActionTypeV1::Command | PreToolActionTypeV1::Package
         )
         // The sandbox's allowlisted environment holds no secret, so a program
         // that only reads its own environment no longer counts as sensitive.
-        || (result.action.sensitive_target
+        || crate::pretool::screen_trace::step("wc:686") || (result.action.sensitive_target
             && !environment_reads::only_environment_reads(command_text)
             && !keyword_only)
         // A spelled-out key, token or password is already in the transcript,
         // and the sandbox still lets the command write it into the workspace.
-        || model.is_some_and(|model| super::literal_secrets::holds_literal_secret(&model.normalized_text))
+        || crate::pretool::screen_trace::step("wc:691") || model.is_some_and(|model| super::literal_secrets::holds_literal_secret(&model.normalized_text))
         // A printed Social Security number lands in the transcript whether
         // or not the sandbox runs the print.
-        || model.is_some_and(|model| super::literal_ssn_echo::echoes_ssn(&model.normalized_text))
+        || crate::pretool::screen_trace::step("wc:694") || model.is_some_and(|model| super::literal_ssn_echo::echoes_ssn(&model.normalized_text))
         // A bare Go environment dump, or a compiler-dependent named setting,
         // can launch a configured compiler. Containment does not replace the
         // explicit review required by these commands.
-        || model.is_some_and(|model| {
+        || crate::pretool::screen_trace::step("wc:698") || model.is_some_and(|model| {
             model.segments.iter().any(|segment| {
                 segment.executable.as_deref().map(super::executable_basename) == Some("go")
                     && super::go_toolchain::env_requires_approval_even_when_contained(
@@ -706,15 +722,16 @@ pub(super) fn convert(
         // The sandbox writes anywhere in the workspace, so a hook overwritten
         // with a do-nothing script, or renamed away, stays switched off once
         // the contained run ends; signed commits need the user's real keyring.
-        || model.is_some_and(|model| {
+        || crate::pretool::screen_trace::step("wc:709") || model.is_some_and(|model| {
             super::hook_neutering::neuters_git_hooks(&model.normalized_text)
-                || super::git_local_writes::forms::commit_needs_keyring(
+                || crate::pretool::screen_trace::step("wc:711") || super::git_local_writes::forms::commit_needs_keyring(
                     model,
                     context,
                     execution_environment,
                 )
         })
     {
+        crate::pretool::screen_trace::step("wc:718");
         return;
     }
     let package = result.action.action_type == PreToolActionTypeV1::Package;
@@ -747,13 +764,16 @@ pub(super) fn convert(
         && pre_floor.1 == "review"
         && (reviewable(pre_floor.0.as_str()) || pre_floor.0 == "native_git_helper_context_review");
     if !generic && !git_floor {
+        crate::pretool::screen_trace::step("wc:750");
         return;
     }
     let (Some(model), Some(controls), Some(cwd)) = (model, controls, context.cwd) else {
+        crate::pretool::screen_trace::step("wc:753");
         return;
     };
     if cfg!(windows) && sensitive_review {
         // The Windows planner has no workspace walk to bound the read.
+        crate::pretool::screen_trace::step("wc:757");
         return;
     }
     if cfg!(windows) {
@@ -772,6 +792,7 @@ pub(super) fn convert(
                 package,
             );
         }
+        crate::pretool::screen_trace::step("wc:775");
         return;
     }
     let (launch_context, sent_text) = (context, command_text);
@@ -810,10 +831,12 @@ pub(super) fn convert(
         None => Some(cwd),
     };
     let Some(root) = root else {
+        crate::pretool::screen_trace::step("wc:813");
         return;
     };
     let Some(workspace) = workspace_admissible(Path::new(root), context.home_dir.map(Path::new))
     else {
+        crate::pretool::screen_trace::step("wc:817");
         return;
     };
     let rest = sibling.as_ref().and_then(|(_, rest)| rest.as_ref());
@@ -843,8 +866,9 @@ pub(super) fn convert(
     let local_work = package::local_package_work(shaped, runners.is_some(), &workspace);
     let manager_work = local_work && package::names_a_manager(shaped);
     if !extensions_contain(result, controls, issued, package || manager_work)
-        || (package && !local_work)
+        || crate::pretool::screen_trace::step("wc:846") || (package && !local_work)
     {
+        crate::pretool::screen_trace::step("wc:848");
         return;
     }
     // Installs, one-shot executions and lockfile syncs stay with supply-chain
@@ -865,6 +889,7 @@ pub(super) fn convert(
             })
         })
     {
+        crate::pretool::screen_trace::step("wc:868");
         return;
     }
     if super::workspace_git_environment::session_git_variables(execution_environment)
@@ -878,48 +903,54 @@ pub(super) fn convert(
         .is_none()
         || command_shape(shaped, &workspace, command_text.filter(|_| rest.is_none())).is_none()
         // The same screen the entry route takes for a word only the shell knows.
-        || entry::unread_text_keeps_review(
+        || crate::pretool::screen_trace::step("wc:881") || entry::unread_text_keeps_review(
             issued,
             command_text.unwrap_or(&issued.normalized_text),
             &workspace,
             context.home_dir.map(Path::new),
         )
         // The sandbox's fresh shell has none of the session's definitions.
-        || lookups::looks_up_session_definitions(
+        || crate::pretool::screen_trace::step("wc:888") || lookups::looks_up_session_definitions(
             issued,
             execution_environment.map(|environment| environment.path.as_str()),
         )
         // The sandbox does not withhold every file the read review holds.
-        || search_widening::widens_past_ignore_rules(issued, Path::new(cwd))
-        || search_widening::widens_past_ignore_rules(shaped, Path::new(root))
-        || credential_names::names_credential_path(issued, Path::new(cwd))
-        || credential_names::names_credential_path(shaped, Path::new(root))
-        || entry::searches_a_linked_secret(issued, Path::new(cwd), context.home_dir)
-        || entry::searches_a_linked_secret(shaped, Path::new(root), context.home_dir)
+        || crate::pretool::screen_trace::step("wc:893") || search_widening::widens_past_ignore_rules(issued, Path::new(cwd))
+        || crate::pretool::screen_trace::step("wc:894") || search_widening::widens_past_ignore_rules(shaped, Path::new(root))
+        || crate::pretool::screen_trace::step("wc:895") || credential_names::names_credential_path(issued, Path::new(cwd))
+        || crate::pretool::screen_trace::step("wc:896") || credential_names::names_credential_path(shaped, Path::new(root))
+        || crate::pretool::screen_trace::step("wc:897") || entry::searches_a_linked_secret(issued, Path::new(cwd), context.home_dir)
+        || crate::pretool::screen_trace::step("wc:898") || entry::searches_a_linked_secret(shaped, Path::new(root), context.home_dir)
         // Both sandboxes run a merge, so both keep the review when the hook
         // it would start cannot be withheld there.
-        || super::post_merge_hook::keeps_review(shaped, &workspace)
+        || crate::pretool::screen_trace::step("wc:901") || super::post_merge_hook::keeps_review(shaped, &workspace)
         // Nor where a commit would meet a hook the box cannot read.
-        || super::post_merge_hook::shared_commit_keeps_review(issued, Path::new(cwd), &workspace)
+        || crate::pretool::screen_trace::step("wc:903") || super::post_merge_hook::shared_commit_keeps_review(issued, Path::new(cwd), &workspace)
         // Nor where a checkout would start a hook the box cannot refuse.
-        || super::post_merge_hook::unnameable_hook_keeps_review(
+        || crate::pretool::screen_trace::step("wc:905") || super::post_merge_hook::unnameable_hook_keeps_review(
             issued,
             Path::new(cwd),
             &workspace,
         )
         // Nor would the box see links carried into Git's data in a folder.
-        || super::git_data_moves::keeps_review(issued, Path::new(cwd), &workspace)
+        || crate::pretool::screen_trace::step("wc:911") || super::git_data_moves::keeps_review(issued, Path::new(cwd), &workspace)
         // Nor does a box run where it would skip a gating hook.
-        || !super::post_merge_hook::box_serves_hooks(&workspace)
-        || removal::destroys_workspace(result, issued, &workspace)
-        || removal::loses_work(result, issued, context, execution_environment)
-        || find_delete::leaves_workspace(issued, Path::new(cwd), &workspace)
-        || removal::rsync_replaces_work(issued, sent_text, context, execution_environment)
+        || crate::pretool::screen_trace::step("wc:913") || !super::post_merge_hook::box_serves_hooks(&workspace)
+        || crate::pretool::screen_trace::step("wc:914") || removal::destroys_workspace(result, issued, &workspace)
+        || crate::pretool::screen_trace::step("wc:915") || removal::loses_work(result, issued, context, execution_environment)
+        || crate::pretool::screen_trace::step("wc:916") || find_delete::leaves_workspace(issued, Path::new(cwd), &workspace)
+        || crate::pretool::screen_trace::step("wc:917") || removal::rsync_replaces_work(issued, sent_text, context, execution_environment)
         // Nor may a wrapper word hide the command those screens would hold.
-        || started::keeps_review(shaped, &workspace, context, execution_environment)
+        || crate::pretool::screen_trace::step("wc:919") || started::keeps_review(shaped, &workspace, context, execution_environment)
+        // Nor would it undo a write over a file the command moved aside.
+        || crate::pretool::screen_trace::step("wc:921") || entry::overwrites_what_it_moved(
+            command_text.unwrap_or(&issued.normalized_text),
+            Path::new(cwd),
+        )
         // Nor may a program start the hook an add typed here is held for.
-        || entry::program_adds_hooked_worktree(issued, launch_context, execution_environment)
+        || crate::pretool::screen_trace::step("wc:926") || entry::program_adds_hooked_worktree(issued, launch_context, execution_environment)
     {
+        crate::pretool::screen_trace::step("wc:928");
         return;
     }
     // Last, so a check above that keeps the review keeps its own reason. A
@@ -927,9 +958,11 @@ pub(super) fn convert(
     if !super::script_content::carries_network(issued, sent_text, harness, launch_context)
         && super::script_content::keeps_network_review(result, issued, sent_text, launch_context)
     {
+        crate::pretool::screen_trace::step("wc:935");
         return;
     }
     if super::script_content::keeps_system_file_review(result, issued, sent_text, launch_context) {
+        crate::pretool::screen_trace::step("wc:938");
         return;
     }
     if super::script_content::keeps_destructive_git_review(
@@ -938,9 +971,11 @@ pub(super) fn convert(
         sent_text,
         launch_context,
     ) {
+        crate::pretool::screen_trace::step("wc:946");
         return;
     }
     if sensitive_review && !sensitive::workspace_holds_no_readable_credential_file(&workspace) {
+        crate::pretool::screen_trace::step("wc:949");
         return;
     }
     if launch::outside(shaped, &workspace, context, execution_environment) {
@@ -954,6 +989,7 @@ pub(super) fn convert(
             )
             .into();
         }
+        crate::pretool::screen_trace::step("wc:962");
         return;
     }
     mark_contained(result);
@@ -1109,9 +1145,9 @@ fn windows_content_keeps_review(
 ) -> bool {
     let sent = Some(text);
     super::script_content::keeps_network_review(result, model, sent, context)
-        || super::script_content::keeps_system_file_review(result, model, sent, context)
-        || super::script_content::keeps_destructive_git_review(result, model, sent, context)
-        || super::script_content::fed::text_needs_withheld(text, context)
+        || crate::pretool::screen_trace::step("wc:1117") || super::script_content::keeps_system_file_review(result, model, sent, context)
+        || crate::pretool::screen_trace::step("wc:1118") || super::script_content::keeps_destructive_git_review(result, model, sent, context)
+        || crate::pretool::screen_trace::step("wc:1119") || super::script_content::fed::text_needs_withheld(text, context)
 }
 
 /// [`windows_content_keeps_review`] for each Python program the chain runs,
@@ -1136,6 +1172,7 @@ fn windows_python_steps_keep_review(
         // step moved elsewhere keeps its review rather than be judged against
         // the wrong folder.
         if source.lines().any(|line| line.trim() == END) || run.cwd != chain.root {
+            crate::pretool::screen_trace::step("wc:1144");
             return true;
         }
         let bare = format!("python3 - <<'{END}'\n{source}\n{END}");
@@ -1145,6 +1182,7 @@ fn windows_python_steps_keep_review(
             transport: model.transport.clone(),
             extraction_provenance: model.extraction_provenance.clone(),
         }) else {
+            crate::pretool::screen_trace::step("wc:1153");
             return true;
         };
         windows_content_keeps_review(result, &bare_model, &bare, context)
@@ -1179,6 +1217,7 @@ fn windows_pytest_steps_keep_review(
                 && output.file.is_none()
         });
         if !bounded_output || run.redirect.is_some() {
+            crate::pretool::screen_trace::step("wc:1187");
             return true;
         }
         let words: Vec<String> = std::iter::once(launcher.clone())
@@ -1190,6 +1229,7 @@ fn windows_pytest_steps_keep_review(
             transport: model.transport.clone(),
             extraction_provenance: model.extraction_provenance.clone(),
         }) else {
+            crate::pretool::screen_trace::step("wc:1198");
             return true;
         };
         !super::restricted_test_commands::requires_pytest_containment(&alone)

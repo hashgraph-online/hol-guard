@@ -35,7 +35,7 @@ impl Losses {
         let mut files = self.files;
         let free = self.moves == 1 && !self.changes_more;
         if !free
-            || self
+            || crate::pretool::screen_trace::step("wc_entry_harm_losses:38") || self
                 .moved
                 .iter()
                 .any(|(folder, source)| holds_hooks(&folder.join(source), workspace))
@@ -49,6 +49,7 @@ impl Losses {
 /// Whether moving `source` would move the hooks Git runs for the workspace.
 fn holds_hooks(source: &Path, workspace: &Path) -> bool {
     let Ok(source) = source.canonicalize() else {
+        crate::pretool::screen_trace::step("wc_entry_harm_losses:52");
         return true;
     };
     crate::pretool::post_merge_hook::hooks_folders(std::iter::once(&workspace.to_path_buf()))
@@ -61,6 +62,7 @@ fn holds_hooks(source: &Path, workspace: &Path) -> bool {
 /// folder, and any other option may keep, link or replace something.
 pub(super) fn renamed<'a>(name: &str, arguments: &[&'a str]) -> Option<&'a str> {
     if name != "mv" {
+        crate::pretool::screen_trace::step("wc_entry_harm_losses:64");
         return None;
     }
     let mut operands = Vec::new();

@@ -164,10 +164,24 @@ fn absent(path: &str, moves: bool, context: PathContext<'_>) -> bool {
             _ => return false,
         }
     };
-    if leads_into_process_dir(&full) {
+    if process_relative(&spelled(&full)) || leads_into_process_dir(&full) {
         return false;
     }
     std::fs::symlink_metadata(full).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// `path` with each `..` taken from the text. Where `/tmp` is itself a link,
+/// following it first would read `/tmp/../proc` as another folder.
+fn spelled(path: &Path) -> PathBuf {
+    let mut built = PathBuf::new();
+    for component in path.components() {
+        if component == Component::ParentDir {
+            built.pop();
+        } else {
+            built.push(component.as_os_str());
+        }
+    }
+    built
 }
 
 /// Whether `path` lies under `/proc` or `/dev`, where what it names can

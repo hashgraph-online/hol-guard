@@ -115,8 +115,8 @@ fn python_names_network(code: &str) -> bool {
 
 fn python_network_after(code: &str) -> bool {
     PYTHON_NETWORK.is_match(code)
-        || PYTHON_NETWORK.is_match(&constant_import::as_statements(code))
-        || PYTHON_ASYNC_NETWORK.is_match(code)
+        || crate::pretool::screen_trace::step("script_content:118") || PYTHON_NETWORK.is_match(&constant_import::as_statements(code))
+        || crate::pretool::screen_trace::step("script_content:119") || PYTHON_ASYNC_NETWORK.is_match(code)
 }
 static NODE_NETWORK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -206,6 +206,7 @@ fn structure(
     context: PathContext<'_>,
 ) -> Option<(String, Vec<crate::CommandSegmentV1>)> {
     if !read_paths::verified_path_context(context.home_dir, context.cwd) {
+        crate::pretool::screen_trace::step("script_content:209");
         return None;
     }
     if model.confidence == "exact" {
@@ -268,6 +269,7 @@ pub(crate) fn foreground_job(text: &str) -> Option<&str> {
         % 2
         == 1
     {
+        crate::pretool::screen_trace::step("script_content:271");
         return None;
     }
     let body = stripped.trim_end();
@@ -350,7 +352,7 @@ fn moves_shell(word: &str) -> bool {
     // substitution can expand to one, so `'cd'`, `c\d` and `$(echo cd)` may
     // all move the shell. Such a word is not unquoted here; it stays uncertain.
     word.contains(['\'', '"', '\\', '`', '$'])
-        || matches!(
+        || crate::pretool::screen_trace::step("script_content:353") || matches!(
             word,
             "cd" | "pushd"
                 | "popd"
@@ -373,7 +375,7 @@ fn moves_shell(word: &str) -> bool {
                 | "hash"
                 | "enable"
         )
-        || word.split_once('=').is_some_and(|(name, _)| {
+        || crate::pretool::screen_trace::step("script_content:376") || word.split_once('=').is_some_and(|(name, _)| {
             name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
                 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
         })
@@ -490,6 +492,7 @@ fn sole_sources(
                     && !segment.path_overridden)
         });
     if !sole {
+        crate::pretool::screen_trace::step("script_content:493");
         return None;
     }
     match <[Findings; 1]>::try_from(assess_programs(model, context, scripts)) {
@@ -512,28 +515,33 @@ pub(crate) fn sole_shell_script_source(
 ) -> Option<String> {
     let (_, segments) = structure(model, context)?;
     let [segment] = segments.as_slice() else {
+        crate::pretool::screen_trace::step("script_content:515");
         return None;
     };
     if !model.wrapper_chain.is_empty()
-        || model.path_overridden
-        || !segment.wrapper_chain.is_empty()
-        || !segment.environment_names.is_empty()
-        || segment.path_overridden
+        || crate::pretool::screen_trace::step("script_content:518") || model.path_overridden
+        || crate::pretool::screen_trace::step("script_content:519") || !segment.wrapper_chain.is_empty()
+        || crate::pretool::screen_trace::step("script_content:520") || !segment.environment_names.is_empty()
+        || crate::pretool::screen_trace::step("script_content:521") || segment.path_overridden
     {
+        crate::pretool::screen_trace::step("script_content:523");
         return None;
     }
     let shell = super::executable_basename(segment.executable.as_deref()?);
     // zsh reads `.zshenv` before any script, which is text this command does
     // not hold, so only the shells that read nothing first are opened.
     if !matches!(shell, "sh" | "bash" | "dash") {
+        crate::pretool::screen_trace::step("script_content:529");
         return None;
     }
     let script = segment.arguments.first()?;
     if script.starts_with(['-', '+']) {
+        crate::pretool::screen_trace::step("script_content:533");
         return None;
     }
     let path = resolve(script, context)?;
     if !loopback::in_working_directory(&path, context) {
+        crate::pretool::screen_trace::step("script_content:537");
         return None;
     }
     let text = read_text(&path)?;
@@ -568,6 +576,7 @@ pub(crate) fn sourced_program_sources(
         // each leave the file unknown, and an unknown file is unread.
         let target = sourced_file(segment)?;
         if moved_out_of_reach(&segments[..index], target) {
+            crate::pretool::screen_trace::step("script_content:571");
             return None;
         }
         sources.push(read_text(&resolve(target, context)?)?);
@@ -613,6 +622,7 @@ pub(crate) fn sourcing_bounded_sources(
 ) -> Option<Vec<String>> {
     let (_, segments) = structure(model, context)?;
     if !sourcing_is_the_only_nesting(&segments) {
+        crate::pretool::screen_trace::step("script_content:616");
         return None;
     }
     let mut sources = Vec::new();
@@ -623,6 +633,7 @@ pub(crate) fn sourcing_bounded_sources(
         }
         let target = sourced_file(segment)?;
         if moved_out_of_reach(&segments[..index], target) {
+            crate::pretool::screen_trace::step("script_content:626");
             return None;
         }
         match resolve(target, context).as_deref().and_then(read_text) {
@@ -650,6 +661,7 @@ fn reviewable_unread(
     prior: &[crate::CommandSegmentV1],
 ) -> bool {
     if outside_the_workspace(target, context) {
+        crate::pretool::screen_trace::step("script_content:653");
         return true;
     }
     absent(target, context) && !named_earlier(prior, target)
@@ -779,12 +791,14 @@ fn sources_a_file(segment: &crate::CommandSegmentV1) -> bool {
 /// from a path it was given rather than searching `PATH`.
 fn sourced_file(segment: &crate::CommandSegmentV1) -> Option<&str> {
     if !sources_a_file(segment) {
+        crate::pretool::screen_trace::step("script_content:782");
         return None;
     }
     if !segment.wrapper_chain.is_empty()
-        || !segment.environment_names.is_empty()
-        || segment.path_overridden
+        || crate::pretool::screen_trace::step("script_content:785") || !segment.environment_names.is_empty()
+        || crate::pretool::screen_trace::step("script_content:786") || segment.path_overridden
     {
+        crate::pretool::screen_trace::step("script_content:788");
         return None;
     }
     let target = segment.arguments.first()?;
@@ -1008,6 +1022,7 @@ fn sent_model(
 ) -> Option<CanonicalCommandV1> {
     let text = command_text?.trim();
     if text == model.normalized_text {
+        crate::pretool::screen_trace::step("script_content:1011");
         return None;
     }
     crate::parse_command(&crate::CommandModelRequestV1 {
@@ -1088,6 +1103,7 @@ fn first_operand<'a>(
     let mut rest = arguments.iter();
     while let Some(argument) = rest.next() {
         if stops.contains(&argument.as_str()) {
+            crate::pretool::screen_trace::step("script_content:1091");
             return None;
         }
         if argument == "--" {
@@ -1115,6 +1131,7 @@ pub(crate) fn activation_script_text(
 ) -> Option<(PathBuf, String)> {
     let path = resolve(script, context)?;
     if !read_paths::virtualenv_activation_script(&path) {
+        crate::pretool::screen_trace::step("script_content:1118");
         return None;
     }
     let text = read_text(&path)?;
@@ -1123,6 +1140,7 @@ pub(crate) fn activation_script_text(
 
 fn resolve(script: &str, context: PathContext<'_>) -> Option<PathBuf> {
     if !read_paths::bounded_file_read_target(script, context.home_dir, context.cwd) {
+        crate::pretool::screen_trace::step("script_content:1126");
         return None;
     }
     let path = guard_secure_fs::resolve_candidate(
@@ -1196,6 +1214,7 @@ fn read_graph_files(
         }
         Entry::Text { source, directory } => {
             if source.len() > MAX_FILE_BYTES {
+                crate::pretool::screen_trace::step("script_content:1199");
                 return None;
             }
             (directory.clone(), BTreeSet::new(), (source, directory))
@@ -1203,7 +1222,7 @@ fn read_graph_files(
     };
     let mut queue = VecDeque::new();
     let mut complete = language != Language::Python
-        || python_search_paths::queue_startup_modules(paths, &mut seen, &mut queue);
+        || crate::pretool::screen_trace::step("script_content:1206") || python_search_paths::queue_startup_modules(paths, &mut seen, &mut queue);
     let mut sources = Vec::new();
     let mut total = 0usize;
     let mut next = Some(first);

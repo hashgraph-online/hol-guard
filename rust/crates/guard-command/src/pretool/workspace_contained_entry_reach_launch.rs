@@ -25,6 +25,7 @@ impl Walk<'_> {
         };
         let program = crate::executable_basename(first.trim_start_matches('('));
         if depth > MAX_LAUNCHES {
+            crate::pretool::screen_trace::step("wc_entry_reach_launch:28");
             return None;
         }
         let without = without_redirections(rest);
@@ -40,6 +41,7 @@ impl Walk<'_> {
             "xargs" => {
                 let inner = &rest[options::operands(rest, &options::XARGS)?..];
                 if destroys(inner) {
+                    crate::pretool::screen_trace::step("wc_entry_reach_launch:43");
                     return None;
                 }
                 self.launch(inner, folder, depth)
@@ -53,6 +55,7 @@ impl Walk<'_> {
                 let mut inner: Vec<&str> = head.into_iter().collect();
                 inner.extend_from_slice(until_terminator(&rest[after..]));
                 if destroys(&inner) {
+                    crate::pretool::screen_trace::step("wc_entry_reach_launch:56");
                     return None;
                 }
                 self.launch(&inner, folder, depth)
@@ -64,6 +67,7 @@ impl Walk<'_> {
                     .split(|c: char| !c.is_ascii_alphanumeric())
                     .any(|word| matches!(word, "cd" | "pushd" | "popd"));
                 if moves {
+                    crate::pretool::screen_trace::step("wc_entry_reach_launch:67");
                     return None;
                 }
                 self.script(&text, folder, depth)
@@ -149,6 +153,7 @@ impl Walk<'_> {
         let text = inner.join(" ");
         let words: Vec<&str> = text.split_whitespace().collect();
         if words.is_empty() || destroys(&words) {
+            crate::pretool::screen_trace::step("wc_entry_reach_launch:152");
             return None;
         }
         self.script(&text, folder, depth)
@@ -163,6 +168,7 @@ impl Walk<'_> {
             for target in chain {
                 let next = self.spelled(&at_folder, target)?;
                 if !self.inside(&next)? && (program == "git" || self.private(&next)) {
+                    crate::pretool::screen_trace::step("wc_entry_reach_launch:166");
                     return None;
                 }
                 at_folder = next;
@@ -200,6 +206,7 @@ impl Walk<'_> {
             return Some(());
         };
         if first.contains(['$', '`', '{', '*', '?']) {
+            crate::pretool::screen_trace::step("wc_entry_reach_launch:203");
             return None;
         }
         let text = words.iter().map(|word| quoted(word)).collect::<Vec<_>>();
@@ -214,6 +221,7 @@ impl Walk<'_> {
     /// folder that shell starts in.
     fn script(&mut self, text: &str, folder: &Path, depth: usize) -> Option<()> {
         if depth >= MAX_LAUNCHES || text.contains(['$', '`']) || text.trim().is_empty() {
+            crate::pretool::screen_trace::step("wc_entry_reach_launch:217");
             return None;
         }
         self.reach.launched.push(Launched {
@@ -225,8 +233,9 @@ impl Walk<'_> {
 }
 
 /// `text` with each `xargs` that starts a program which only reads taken out,
-/// so the program is judged with the operands the command shows. `None` when
-/// there is none, or when an option names a file or cannot be told.
+/// so the program is judged with the operands the command shows. One a `find`
+/// starts is written out after it the same way. `None` when there is neither,
+/// or when an option names a file or cannot be told.
 pub(in crate::pretool) fn without_xargs(text: &str) -> Option<String> {
     use crate::parser_segments::{shell_tokens, split_execution_segments};
     let mut characters: Vec<char> = text.chars().collect();
@@ -235,8 +244,14 @@ pub(in crate::pretool) fn without_xargs(text: &str) -> Option<String> {
         let own: String = characters.get(part.start..part.end)?.iter().collect();
         let words = shell_tokens(&own, false).ok()?;
         let words: Vec<&str> = words.iter().map(String::as_str).collect();
-        let Some((&"xargs", rest)) = words.split_first() else {
-            continue;
+        let rest = match words.split_first() {
+            Some((&"xargs", rest)) => rest,
+            Some((&"find", rest)) if rest.contains(&"-exec") => {
+                exec_apart(&mut characters[part.start..part.end], rest)?;
+                changed = true;
+                continue;
+            }
+            _ => continue,
         };
         let options = options::operands(rest, &options::XARGS)?;
         let program = rest.get(options)?;
@@ -244,9 +259,10 @@ pub(in crate::pretool) fn without_xargs(text: &str) -> Option<String> {
             word.contains(['/', '~', '$', '`', '\'', '"', '\\']) || word.starts_with("--arg")
         };
         if !super::super::super::unread::XARGS_READERS.contains(program)
-            || rest[..options].iter().any(names_a_file)
-            || rest[..options].iter().any(|word| word.starts_with("-a"))
+            || crate::pretool::screen_trace::step("wc_entry_reach_launch:254") || rest[..options].iter().any(names_a_file)
+            || crate::pretool::screen_trace::step("wc_entry_reach_launch:255") || rest[..options].iter().any(|word| word.starts_with("-a"))
         {
+            crate::pretool::screen_trace::step("wc_entry_reach_launch:257");
             return None;
         }
         // Blank `xargs` and its options where they stand, so the rest of the
@@ -258,6 +274,7 @@ pub(in crate::pretool) fn without_xargs(text: &str) -> Option<String> {
             }
             let end = at + word.chars().count();
             if characters.get(at..end)?.iter().collect::<String>() != **word {
+                crate::pretool::screen_trace::step("wc_entry_reach_launch:268");
                 return None;
             }
             characters[at..end].fill(' ');
@@ -266,6 +283,58 @@ pub(in crate::pretool) fn without_xargs(text: &str) -> Option<String> {
         changed = true;
     }
     changed.then(|| characters.into_iter().collect())
+}
+
+const FIND_CHOOSES: &[&str] = &[
+    "-P",
+    "-a",
+    "-iname",
+    "-ipath",
+    "-maxdepth",
+    "-mindepth",
+    "-mtime",
+    "-name",
+    "-not",
+    "-o",
+    "-path",
+    "-prune",
+    "-size",
+    "-type",
+];
+
+/// Write the one program that `find` runs in `text` out as a command after it,
+/// when that program only reads and nothing follows it. `None` for a `find` with
+/// any option but these, which choose files below the folders it is given: some
+/// others follow links or take the folders from a file.
+fn exec_apart(text: &mut [char], rest: &[&str]) -> Option<()> {
+    let at = rest.iter().position(|word| *word == "-exec")?;
+    let other = |word: &&str| word.starts_with('-') && !FIND_CHOOSES.contains(word);
+    let (end, inner) = rest[at + 1..].split_last()?;
+    if !super::super::super::unread::XARGS_READERS.contains(inner.first()?)
+        || crate::pretool::screen_trace::step("wc_entry_reach_launch:304") || !matches!(*end, "+" | ";" | "\\;")
+        || crate::pretool::screen_trace::step("wc_entry_reach_launch:305") || rest[..at].iter().any(other)
+        || crate::pretool::screen_trace::step("wc_entry_reach_launch:306") || inner
+            .iter()
+            .any(|word| matches!(*word, "+" | ";" | "\\;" | "-exec"))
+    {
+        crate::pretool::screen_trace::step("wc_entry_reach_launch:310");
+        return None;
+    }
+    let spelled: String = text.iter().collect();
+    let once = |word: &str| {
+        let mut found = spelled.match_indices(word).map(|(at, _)| at);
+        found.next().filter(|_| found.next().is_none())
+    };
+    let exec = spelled[..once(" -exec ")?].chars().count() + 1;
+    let length = spelled.trim_end().chars().count();
+    let place = spelled[..once(" {} ")?].chars().count() + 1;
+    text[exec..exec + "-exec".len()].fill(' ');
+    text[exec] = ';';
+    // Any file under the folders `find` was given, which it names itself.
+    text[place] = '.';
+    text[place + 1] = ' ';
+    text[length - usize::from(!end.ends_with('+')) - 1..].fill(' ');
+    Some(())
 }
 
 fn destroys(words: &[&str]) -> bool {
@@ -289,6 +358,7 @@ fn exec_of_fd<'a>(rest: &[&'a str]) -> Option<(Option<&'a str>, usize)> {
         let found = cluster.find(['x', 'X'])?;
         // A letter that takes a value owns the rest of the word.
         if cluster[..found].contains(['c', 'd', 'e', 'E', 'j', 'o', 'S', 't']) {
+            crate::pretool::screen_trace::step("wc_entry_reach_launch:350");
             return None;
         }
         let value = &cluster[found + 1..];

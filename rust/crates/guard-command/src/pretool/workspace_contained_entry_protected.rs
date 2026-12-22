@@ -121,15 +121,15 @@ pub(super) fn names_protected_object(
     let writes = !only_reads(model);
     (writes
         && (names_git_metadata(text)
-            || names_git_metadata(&model.normalized_text)
-            || model.segments.iter().any(copies_into_git_folder)
-            || names_home_startup_file(text, cwd, workspace)
-            || model
+            || crate::pretool::screen_trace::step("wc_entry_protected:124") || names_git_metadata(&model.normalized_text)
+            || crate::pretool::screen_trace::step("wc_entry_protected:125") || model.segments.iter().any(copies_into_git_folder)
+            || crate::pretool::screen_trace::step("wc_entry_protected:126") || names_home_startup_file(text, cwd, workspace)
+            || crate::pretool::screen_trace::step("wc_entry_protected:127") || model
                 .segments
                 .iter()
                 .any(|segment| browser_writes_outside(segment, cwd, workspace))))
-        || super::super::links::unbounded_linked_writes(model, workspace)
-        || model
+        || crate::pretool::screen_trace::step("wc_entry_protected:131") || super::super::links::unbounded_linked_writes(model, workspace)
+        || crate::pretool::screen_trace::step("wc_entry_protected:132") || model
             .segments
             .iter()
             .any(|segment| search_reaches_credential_file(segment, cwd, home))
@@ -171,8 +171,8 @@ fn redirects_into_a_file(segment: &CommandSegmentV1) -> bool {
 fn git_reads(arguments: &[String]) -> bool {
     if arguments.iter().any(|argument| {
         argument.starts_with("--output")
-            || argument.starts_with("--open-files-in-pager")
-            || (argument.starts_with("-O") && !argument.starts_with("--"))
+            || crate::pretool::screen_trace::step("wc_entry_protected:174") || argument.starts_with("--open-files-in-pager")
+            || crate::pretool::screen_trace::step("wc_entry_protected:175") || (argument.starts_with("-O") && !argument.starts_with("--"))
     }) {
         return false;
     }
@@ -203,8 +203,8 @@ fn names_git_metadata(text: &str) -> bool {
             // `.git//config` and `.git/./config` name the same file as
             // `.git/config`.
             character.is_ascii_alphanumeric()
-                || character.is_whitespace()
-                || matches!(
+                || crate::pretool::screen_trace::step("wc_entry_protected:206") || character.is_whitespace()
+                || crate::pretool::screen_trace::step("wc_entry_protected:207") || matches!(
                     character,
                     '/' | '.' | '_' | '\'' | '"' | ';' | '|' | '&' | ')'
                 )
@@ -244,12 +244,13 @@ fn names_home_startup_file(text: &str, cwd: &Path, workspace: &Path) -> bool {
             let path = Path::new(word);
             path.file_name()
                 .is_some_and(|file| SHELL_STARTUP_FILES.iter().any(|name| file == *name))
-                || path
+                || crate::pretool::screen_trace::step("wc_entry_protected:247") || path
                     .components()
                     .any(|component| component.as_os_str() == ".ssh")
         })
         .any(|word| {
             if word.starts_with('~') || word.starts_with("$HOME") || word.starts_with("${HOME") {
+                crate::pretool::screen_trace::step("wc_entry_protected:253");
                 return true;
             }
             !lexically_joined(&cwd, word).starts_with(workspace)
@@ -268,8 +269,8 @@ fn browser_writes_outside(segment: &CommandSegmentV1, cwd: &Path, workspace: &Pa
         BROWSER_FILE_WRITES.iter().any(|option| {
             argument.strip_prefix(option).is_some_and(|value| {
                 value.starts_with('~')
-                    || value.starts_with('$')
-                    || !lexically_joined(&cwd, value).starts_with(workspace)
+                    || crate::pretool::screen_trace::step("wc_entry_protected:271") || value.starts_with('$')
+                    || crate::pretool::screen_trace::step("wc_entry_protected:272") || !lexically_joined(&cwd, value).starts_with(workspace)
             })
         })
     })
@@ -338,6 +339,7 @@ fn search_reaches_credential_file(
         .iter()
         .any(|root| reaches_linked_secret(root, &cwd, home, &segment.arguments, name == "rg"))
     {
+        crate::pretool::screen_trace::step("wc_entry_protected:341");
         return true;
     }
     roots.iter().any(|root| {
@@ -369,6 +371,7 @@ pub(in crate::pretool) fn searches_a_linked_secret(
     home: Option<&str>,
 ) -> bool {
     let Ok(cwd) = cwd.canonicalize() else {
+        crate::pretool::screen_trace::step("wc_entry_protected:372");
         return true;
     };
     model.segments.iter().any(|segment| {
@@ -410,25 +413,30 @@ fn reaches_linked_secret(
     let mut entries = 0_usize;
     while let Some(directory) = pending.pop() {
         let Ok(listing) = std::fs::read_dir(&directory) else {
+            crate::pretool::screen_trace::step("wc_entry_protected:413");
             return true;
         };
         for entry in listing {
             entries += 1;
             if entries > MAX_LINK_SCAN_ENTRIES
-                || stop.is_some_and(|stop| std::time::Instant::now() >= stop)
+                || crate::pretool::screen_trace::step("wc_entry_protected:418") || stop.is_some_and(|stop| std::time::Instant::now() >= stop)
             {
+                crate::pretool::screen_trace::step("wc_entry_protected:420");
                 return true;
             }
             let Ok(entry) = entry else {
+                crate::pretool::screen_trace::step("wc_entry_protected:423");
                 return true;
             };
             let Ok(kind) = entry.file_type() else {
+                crate::pretool::screen_trace::step("wc_entry_protected:426");
                 return true;
             };
             if kind.is_dir() {
                 pending.push(entry.path());
             } else if kind.is_file() {
                 let Ok(metadata) = entry.metadata() else {
+                    crate::pretool::screen_trace::step("wc_entry_protected:432");
                     return true;
                 };
                 if metadata.nlink() >= 2

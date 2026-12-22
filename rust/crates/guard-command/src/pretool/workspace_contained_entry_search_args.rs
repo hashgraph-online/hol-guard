@@ -113,11 +113,13 @@ pub(super) fn rg_widens_reach(arguments: &[String]) -> bool {
                 None => (long, None),
             };
             if name.starts_with("no-ignore") || name == "unrestricted" {
+                crate::pretool::screen_trace::step("wc_entry_search_args:116");
                 return true;
             }
             if matches!(name, "glob" | "iglob") {
                 let value = value.or_else(|| words.next().cloned());
                 if includes(value.as_ref()) {
+                    crate::pretool::screen_trace::step("wc_entry_search_args:121");
                     return true;
                 }
             } else if value.is_none() && VALUE_LONG.contains(&word.as_str()) {
@@ -130,6 +132,7 @@ pub(super) fn rg_widens_reach(arguments: &[String]) -> bool {
         };
         for (index, letter) in short.char_indices() {
             if letter == 'u' {
+                crate::pretool::screen_trace::step("wc_entry_search_args:133");
                 return true;
             }
             if !RG_VALUE_SHORT.contains(letter) {
@@ -142,6 +145,7 @@ pub(super) fn rg_widens_reach(arguments: &[String]) -> bool {
                 Some(rest.to_owned())
             };
             if letter == 'g' && includes(value.as_ref()) {
+                crate::pretool::screen_trace::step("wc_entry_search_args:145");
                 return true;
             }
             break;
@@ -153,9 +157,9 @@ pub(super) fn rg_widens_reach(arguments: &[String]) -> bool {
 pub(super) fn recursive_grep(arguments: &[String]) -> bool {
     arguments.iter().any(|argument| {
         argument == "--recursive"
-            || argument == "--dereference-recursive"
-            || argument == "--directories=recurse"
-            || (argument.starts_with('-')
+            || crate::pretool::screen_trace::step("wc_entry_search_args:156") || argument == "--dereference-recursive"
+            || crate::pretool::screen_trace::step("wc_entry_search_args:157") || argument == "--directories=recurse"
+            || crate::pretool::screen_trace::step("wc_entry_search_args:158") || (argument.starts_with('-')
                 && !argument.starts_with("--")
                 && argument.contains(['r', 'R']))
     })
@@ -213,9 +217,11 @@ pub(super) fn rg_may_open(arguments: &[String], paths: &[&str]) -> bool {
             continue;
         };
         let Some(glob) = glob else {
+            crate::pretool::screen_trace::step("wc_entry_search_args:216");
             return true;
         };
         if glob.starts_with('#') {
+            crate::pretool::screen_trace::step("wc_entry_search_args:219");
             return true;
         }
         if !glob.starts_with('!') {
@@ -223,6 +229,7 @@ pub(super) fn rg_may_open(arguments: &[String], paths: &[&str]) -> bool {
         }
     }
     if globs.is_empty() {
+        crate::pretool::screen_trace::step("wc_entry_search_args:226");
         return true;
     }
     let name = paths
@@ -238,6 +245,7 @@ pub(super) fn rg_may_open(arguments: &[String], paths: &[&str]) -> bool {
             }
         };
         let Ok(choices) = expand_braces(&folded(glob)) else {
+            crate::pretool::screen_trace::step("wc_entry_search_args:241");
             return true;
         };
         choices.iter().any(|choice| {
@@ -249,7 +257,7 @@ pub(super) fn rg_may_open(arguments: &[String], paths: &[&str]) -> bool {
             paths.iter().any(|path| {
                 let trimmed = path.trim_start_matches("./");
                 matches(trimmed)
-                    || trimmed
+                    || crate::pretool::screen_trace::step("wc_entry_search_args:252") || trimmed
                         .match_indices('/')
                         .any(|(index, _)| matches(&trimmed[index + 1..]))
             })
@@ -273,6 +281,7 @@ pub(super) fn rg_opens(
             .map(str::to_owned)
     };
     let (Some(from_root), Some(from_cwd)) = (relative(root), relative(cwd)) else {
+        crate::pretool::screen_trace::step("wc_entry_search_args:276");
         return true;
     };
     rg_may_open(arguments, &[&from_root, &from_cwd])

@@ -72,17 +72,17 @@ const UNREAD_SHELLS: &[&str] = &["csh", "fish", "ksh", "mksh", "tcsh"];
 pub(super) fn held(name: &str, segment: &CommandSegmentV1) -> bool {
     let arguments: Vec<&str> = segment.arguments.iter().map(String::as_str).collect();
     CONTROL_PROGRAMS.contains(&name)
-        || REMOTE_CLIENTS.contains(&name)
-        || (hint_program(name) && !(name == "rsync" && local_copy(segment)))
-        || acts_on_a_remote_service(segment)
-        || runs_unread_code(name, &arguments)
-        || searches_hidden_files(name, &arguments)
-        || hands_over_a_shell(name, segment)
-        || (UNREAD_SHELLS.contains(&name) && !scripts(name, segment).is_empty())
-        || changes_a_database(name, &arguments)
-        || reads_piped_code(name, &arguments, segment.pipeline_index)
-        || (name == "brew" && arguments.first() == Some(&"services"))
-        || (name == "git" && git_changes_records(&arguments))
+        || crate::pretool::screen_trace::step("wc_entry_harm_programs:75") || REMOTE_CLIENTS.contains(&name)
+        || crate::pretool::screen_trace::step("wc_entry_harm_programs:76") || (hint_program(name) && !(name == "rsync" && local_copy(segment)))
+        || crate::pretool::screen_trace::step("wc_entry_harm_programs:77") || acts_on_a_remote_service(segment)
+        || crate::pretool::screen_trace::step("wc_entry_harm_programs:78") || runs_unread_code(name, &arguments)
+        || crate::pretool::screen_trace::step("wc_entry_harm_programs:79") || searches_hidden_files(name, &arguments)
+        || crate::pretool::screen_trace::step("wc_entry_harm_programs:80") || hands_over_a_shell(name, segment)
+        || crate::pretool::screen_trace::step("wc_entry_harm_programs:81") || (UNREAD_SHELLS.contains(&name) && !scripts(name, segment).is_empty())
+        || crate::pretool::screen_trace::step("wc_entry_harm_programs:82") || changes_a_database(name, &arguments)
+        || crate::pretool::screen_trace::step("wc_entry_harm_programs:83") || reads_piped_code(name, &arguments, segment.pipeline_index)
+        || crate::pretool::screen_trace::step("wc_entry_harm_programs:84") || (name == "brew" && arguments.first() == Some(&"services"))
+        || crate::pretool::screen_trace::step("wc_entry_harm_programs:85") || (name == "git" && git_changes_records(&arguments))
 }
 
 /// Whether what a pipe carries is run: by an interpreter or shell that names
@@ -140,6 +140,7 @@ fn searches_hidden_files(name: &str, arguments: &[&str]) -> bool {
     let mut unrestricted = 0usize;
     for word in arguments {
         if matches!(*word, "--hidden" | "-.") {
+            crate::pretool::screen_trace::step("wc_entry_harm_programs:143");
             return true;
         }
         if *word == "--unrestricted" {
@@ -182,9 +183,9 @@ fn changes_a_database(name: &str, arguments: &[&str]) -> bool {
     }
     let statements: Vec<String> = operands.map(|word| word.to_ascii_lowercase()).collect();
     statements.is_empty()
-        || statements.iter().any(|statement| {
+        || crate::pretool::screen_trace::step("wc_entry_harm_programs:185") || statements.iter().any(|statement| {
             statement.trim_start_matches(['"', '\'']).starts_with('.')
-                || statement
+                || crate::pretool::screen_trace::step("wc_entry_harm_programs:187") || statement
                     .split(|c: char| !c.is_ascii_alphabetic())
                     .any(|word| WRITES.contains(&word))
         })
@@ -232,6 +233,7 @@ pub(super) fn git_command<'a, 'w>(
             "-c" => {
                 let setting = arguments.get(1).map(|word| word.to_ascii_lowercase());
                 if setting.is_none_or(|setting| runs_a_program(&setting)) {
+                    crate::pretool::screen_trace::step("wc_entry_harm_programs:235");
                     return None;
                 }
                 2
@@ -346,6 +348,7 @@ fn branch_flag_keeps(word: &str) -> bool {
 /// them, counts as one that does.
 fn git_changes_records(arguments: &[&str]) -> bool {
     let Some((verb, rest)) = git_command(arguments) else {
+        crate::pretool::screen_trace::step("wc_entry_harm_programs:349");
         return true;
     };
     let has = |words: &[&str]| rest.iter().any(|word| words.contains(word));
@@ -360,7 +363,7 @@ fn git_changes_records(arguments: &[&str]) -> bool {
         "tag" => first.is_some() && !has(&["-l", "--list"]),
         "config" => {
             !(has(&["--get", "--get-all", "--get-regexp", "--list", "-l"])
-                || matches!(first, Some("get" | "list")))
+                || crate::pretool::screen_trace::step("wc_entry_harm_programs:363") || matches!(first, Some("get" | "list")))
                 && (operands().count() > 1 || has(&["--unset", "--unset-all", "--remove-section"]))
         }
         "remote" => first.is_some_and(|word| !matches!(word, "show" | "get-url")),

@@ -43,6 +43,36 @@ fn a_script_in_a_temporary_folder_enters_the_box() {
     }
 }
 
+/// After `;`, a line break or `||` a part also runs when the `cd` failed, so
+/// what it reads in that folder is a read outside the workspace.
+#[test]
+fn a_folder_counts_only_once_the_command_is_in_it() {
+    let ws = workspace("scratch-joined", true);
+    let on = guard_home("scratch-joined-on", &["omp"]);
+    let scratch = folder(&ws, "joined").display().to_string();
+    let run = |command: &String| decide("omp", command, &ws, &on).reason_code == CONTAINED;
+    let quiet = [
+        format!("cd {scratch} && python3 {scratch}/s.py"),
+        format!("cd {scratch} && pwd && python3 {scratch}/s.py"),
+    ];
+    let held = [
+        format!("cd {scratch}; python3 {scratch}/s.py"),
+        format!("cd {scratch} 2>/dev/null; python3 {scratch}/s.py"),
+        format!("cd {scratch}\npython3 {scratch}/s.py"),
+        format!("cd {scratch} || python3 {scratch}/s.py"),
+        format!("true || cd {scratch} && python3 {scratch}/s.py"),
+        format!("cd {scratch} | python3 {scratch}/s.py"),
+        format!("cd {scratch} && pwd; python3 {scratch}/s.py"),
+        format!("cd {scratch}; python3 s.py"),
+    ];
+    let boxed: Vec<_> = held.iter().filter(|command| run(command)).collect();
+    let asked: Vec<_> = quiet.iter().filter(|command| !run(command)).collect();
+    assert!(
+        boxed.is_empty() && asked.is_empty(),
+        "{boxed:#?} {asked:#?}"
+    );
+}
+
 /// The same command where the folder fails a check, or the command would
 /// write into it, keeps the decision it has with entry off.
 #[test]

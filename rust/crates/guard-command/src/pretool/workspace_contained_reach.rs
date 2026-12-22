@@ -79,17 +79,18 @@ pub(super) fn reaches_outside(
         granted_reads,
     } = settled;
     if GUARD_CLIS.contains(&name) || DATABASE_CLIENTS.contains(&name) {
+        crate::pretool::screen_trace::step("wc_reach:82");
         return true;
     }
     // A variable or home path the sandbox would resolve differently. Redirect
     // targets appear only in the segment text.
     let fixed_expansions = identity_expansions_only(segment, name)
-        || exit_status_expansions_only(&segment.text)
-        || arithmetic_expansions_only(&segment.text)
-        || (temp_fixed && private_temp_expansions_only(&segment.text));
+        || crate::pretool::screen_trace::step("wc_reach:87") || exit_status_expansions_only(&segment.text)
+        || crate::pretool::screen_trace::step("wc_reach:88") || arithmetic_expansions_only(&segment.text)
+        || crate::pretool::screen_trace::step("wc_reach:89") || (temp_fixed && private_temp_expansions_only(&segment.text));
     let guide = home_fixed && GUIDE_READERS.contains(&name);
     if (expands_variable(&segment.text, name) && !fixed_expansions)
-        || segment.text.split_whitespace().any(|word| {
+        || crate::pretool::screen_trace::step("wc_reach:92") || segment.text.split_whitespace().any(|word| {
             // Only the bare word expands; a quoted or redirected guide does not.
             !(guide && word == SAFETY_GUIDE)
                 && word
@@ -97,6 +98,7 @@ pub(super) fn reaches_outside(
                     .starts_with('~')
         })
     {
+        crate::pretool::screen_trace::step("wc_reach:100");
         return true;
     }
     let inputs = super::script_data::input_sources(&segment.text);
@@ -104,6 +106,7 @@ pub(super) fn reaches_outside(
         !(granted.contains(&target) && inputs.contains(&target))
             && outside_from(target, name, workspace, below)
     }) {
+        crate::pretool::screen_trace::step("wc_reach:107");
         return true;
     }
     // A proven stdin-only filter is handed the previous step's output, so its
@@ -318,6 +321,7 @@ fn quoted_expansions(text: &str) -> Option<usize> {
             '"' if !single => double = !double,
             '$' if !single => {
                 if !double {
+                    crate::pretool::screen_trace::step("wc_reach:321");
                     return None;
                 }
                 index = expansion_end(&characters, index)?;
@@ -341,6 +345,7 @@ fn expansion_end(characters: &[char], start: usize) -> Option<usize> {
         index += 1;
     }
     if index == name_start || characters[name_start].is_ascii_digit() {
+        crate::pretool::screen_trace::step("wc_reach:344");
         return None;
     }
     if !braced {
@@ -349,6 +354,7 @@ fn expansion_end(characters: &[char], start: usize) -> Option<usize> {
     if characters.get(index) == Some(&':') {
         index += 1;
         if characters.get(index) != Some(&'-') {
+            crate::pretool::screen_trace::step("wc_reach:352");
             return None;
         }
     }
@@ -401,9 +407,10 @@ pub(super) fn outside(value: &str, name: &str, workspace: &Path) -> bool {
 /// workspace root. A relative path spends one of those steps per leading
 /// `..`, so `cmake ..` run from `build/` still names the root. A caller that
 /// cannot prove the directory passes zero, which is the root's own depth.
-fn outside_from(value: &str, name: &str, workspace: &Path, below: usize) -> bool {
+pub(super) fn outside_from(value: &str, name: &str, workspace: &Path, below: usize) -> bool {
     let path = Path::new(value);
     if value.starts_with('~') {
+        crate::pretool::screen_trace::step("wc_reach:407");
         return true;
     }
     // Git metadata belongs to `git`; another tool writing hooks or config
@@ -413,6 +420,7 @@ fn outside_from(value: &str, name: &str, workspace: &Path, below: usize) -> bool
             .components()
             .any(|component| component.as_os_str() == ".git")
     {
+        crate::pretool::screen_trace::step("wc_reach:416");
         return true;
     }
     if path.is_absolute() {
@@ -421,7 +429,7 @@ fn outside_from(value: &str, name: &str, workspace: &Path, below: usize) -> bool
         let top = path.components().nth(1);
         let names_file_system = top
             .is_some_and(|top| Path::new("/").join(top.as_os_str()).exists())
-            || home_paths::names_a_home_file(path);
+            || crate::pretool::screen_trace::step("wc_reach:424") || home_paths::names_a_home_file(path);
         return names_file_system
             && !inside_workspace(path, workspace)
             && !through_root_link(path, workspace)

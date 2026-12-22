@@ -1,6 +1,7 @@
 //! The entry screens, run again for each folder a command reaches and each
 //! command it launches.
 
+use super::harm::quotes::{another_reading, respelled};
 use super::{brace_edit, made_links, protected, Call};
 use crate::pretool::PathContext;
 use crate::CanonicalCommandV1;
@@ -46,22 +47,42 @@ pub(super) fn text_keeps_review(
     if JUDGING_LAUNCHED.get() {
         return false;
     }
+    let as_written = |model: &CanonicalCommandV1, text: &str| {
+        written_text_keeps_review(model, text, workspace, home)
+    };
+    as_written(model, text)
+        || crate::pretool::screen_trace::step("wc_entry_reach_screens:54") || another_reading(text, |model, text| {
+            as_written(model, text) || super::unread_text_keeps_review(model, text, workspace, home)
+        })
+}
+
+fn written_text_keeps_review(
+    model: &CanonicalCommandV1,
+    text: &str,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> bool {
     let Some(reach) = reach::follow(model, workspace, home) else {
         return !judged_by_its_parts(model, text);
     };
     let home_text = home.and_then(Path::to_str);
     let judged = |model: &CanonicalCommandV1, text: &str, folder: &Path| {
         super::super::credential_names::names_credential_path(model, folder)
-            || protected::names_protected_object(model, Some(text), folder, workspace, home_text)
-            || made_links::keeps_review(model, Some(text), folder)
-            || brace_edit::expands_braces_into_an_edit(model, Some(text))
-            || super::super::find_delete::leaves_workspace(model, folder, workspace)
+            || crate::pretool::screen_trace::step("wc_entry_reach_screens:71") || protected::names_protected_object(model, Some(text), folder, workspace, home_text)
+            || crate::pretool::screen_trace::step("wc_entry_reach_screens:72") || made_links::keeps_review(model, Some(text), folder)
+            || crate::pretool::screen_trace::step("wc_entry_reach_screens:73") || brace_edit::expands_braces_into_an_edit(model, Some(text))
+            || crate::pretool::screen_trace::step("wc_entry_reach_screens:74") || super::super::find_delete::leaves_workspace(model, folder, workspace)
     };
     reach
         .folders
         .iter()
         .any(|folder| judged(model, text, folder))
-        || reach.launched.iter().any(|launched| {
+        || crate::pretool::screen_trace::step("wc_entry_reach_screens:80") || reach.launched.iter().any(|launched| {
+            // Its folders were followed by the quoting it does not have.
+            if respelled(&launched.text).is_some() {
+                crate::pretool::screen_trace::step("wc_entry_reach_screens:83");
+                return true;
+            }
             parsed(&launched.text).is_none_or(|inner| {
                 let judging = Judging::enter();
                 let keeps = super::text_keeps_review(&inner, Some(&launched.text), workspace, home);
@@ -78,6 +99,23 @@ pub(super) fn keeps_review(
     model: &CanonicalCommandV1,
     workspace: &Path,
 ) -> bool {
+    let text = call.command_text.unwrap_or(&model.normalized_text);
+    written_keeps_review(result, call, model, workspace)
+        || crate::pretool::screen_trace::step("wc_entry_reach_screens:103") || another_reading(text, |model, text| {
+            let call = Call {
+                command_text: Some(text),
+                ..*call
+            };
+            written_keeps_review(result, &call, model, workspace)
+        })
+}
+
+fn written_keeps_review(
+    result: &PreToolResultV1,
+    call: &Call<'_>,
+    model: &CanonicalCommandV1,
+    workspace: &Path,
+) -> bool {
     let home = call.context.home_dir.map(Path::new);
     let text = call.command_text.unwrap_or(&model.normalized_text);
     let Some(reach) = reach::follow(model, workspace, home) else {
@@ -85,6 +123,7 @@ pub(super) fn keeps_review(
     };
     let judged = |model: &CanonicalCommandV1, text: &str, folder: &Path| {
         let Some(folder) = folder.to_str() else {
+            crate::pretool::screen_trace::step("wc_entry_reach_screens:125");
             return true;
         };
         let context = PathContext {
@@ -122,7 +161,7 @@ pub(super) fn keeps_review(
         .folders
         .iter()
         .any(|folder| judged(model, text, folder))
-        || reach.launched.iter().any(|launched| {
+        || crate::pretool::screen_trace::step("wc_entry_reach_screens:162") || reach.launched.iter().any(|launched| {
             parsed(&launched.text).is_none_or(|inner| {
                 super::super::lookups::looks_up_session_definitions(
                     &inner,
@@ -141,8 +180,18 @@ fn judged_by_its_parts(model: &CanonicalCommandV1, text: &str) -> bool {
         && super::unread::read(text)
             .parts
             .as_deref()
-            .and_then(parsed)
-            .is_some_and(|parts| super::unread::read_in_full(&parts))
+            .and_then(parts_in_full)
+            .is_some()
+}
+
+/// The parts of an unread command as the parser reads them in full. An
+/// `xargs` that starts a program which only reads is read as that program.
+pub(super) fn parts_in_full(parts: &str) -> Option<(String, CanonicalCommandV1)> {
+    let full = |text: String| {
+        let model = parsed(&text).filter(super::unread::read_in_full)?;
+        Some((text, model))
+    };
+    full(parts.to_owned()).or_else(|| full(reach::without_xargs(parts)?))
 }
 
 fn parsed(text: &str) -> Option<CanonicalCommandV1> {

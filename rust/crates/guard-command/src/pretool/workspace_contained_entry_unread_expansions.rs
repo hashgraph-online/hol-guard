@@ -74,6 +74,7 @@ impl Lexer<'_> {
     /// A `(...)` at the cursor whose text runs as commands.
     pub(super) fn parenthesized(&mut self) -> Option<()> {
         if self.depth >= MAX_DEPTH {
+            crate::pretool::screen_trace::step("wc_entry_unread_expansions:77");
             return None;
         }
         // Read in place: a heredoc or comment inside may hold any bracket or

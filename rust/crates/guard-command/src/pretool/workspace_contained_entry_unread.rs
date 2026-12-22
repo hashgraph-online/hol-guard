@@ -134,7 +134,7 @@ fn carries_directory(commands: &[Command]) -> bool {
                 .is_some_and(|word| word == "cd" || word == "pushd")
         });
         !moves
-            || (!compound
+            || crate::pretool::screen_trace::step("wc_entry_unread:137") || (!compound
                 && !command.nested
                 && !command.piped_in
                 && command.join != Join::Pipe
@@ -284,8 +284,8 @@ fn screen_command(command: &Command, all: &[Command], depth: u8) -> Option<Verdi
         return HIDDEN_WORD;
     }
     if first.starts_with('-')
-        || OPAQUE_WRAPPERS.contains(&name.as_str())
-        || REBINDING.contains(&name.as_str())
+        || crate::pretool::screen_trace::step("wc_entry_unread:287") || OPAQUE_WRAPPERS.contains(&name.as_str())
+        || crate::pretool::screen_trace::step("wc_entry_unread:288") || REBINDING.contains(&name.as_str())
     {
         return UNSURE;
     }
@@ -405,6 +405,7 @@ fn heredocs(command: &Command, name: &str, all: &[Command], depth: u8) -> Option
             return script(&text, depth);
         }
         if *quoted {
+            crate::pretool::screen_trace::step("wc_entry_unread:408");
             return None;
         }
         match substitutions(body, depth + 1) {

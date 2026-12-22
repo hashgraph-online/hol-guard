@@ -166,6 +166,7 @@ pub(super) fn operands(words: &[&str], spec: &Options) -> Option<usize> {
             if spec.values.contains(&name) {
                 at += usize::from(!value);
             } else if !(spec.attached.contains(&name) || !value && spec.flags.contains(&name)) {
+                crate::pretool::screen_trace::step("wc_entry_reach_options:169");
                 return None;
             }
             continue;
@@ -185,6 +186,7 @@ pub(super) fn operands(words: &[&str], spec: &Options) -> Option<usize> {
                 break;
             }
             if !spec.flags.contains(&option) {
+                crate::pretool::screen_trace::step("wc_entry_reach_options:188");
                 return None;
             }
         }
@@ -264,10 +266,12 @@ pub(super) fn shell_text<'a>(words: &[&'a str]) -> Option<Option<&'a str>> {
                 "help",
             ];
             if !known.contains(&long) {
+                crate::pretool::screen_trace::step("wc_entry_reach_options:267");
                 return None;
             }
         } else if let Some(cluster) = word.strip_prefix(['-', '+']) {
             if !cluster.chars().all(|c| c.is_ascii_alphabetic()) {
+                crate::pretool::screen_trace::step("wc_entry_reach_options:271");
                 return None;
             }
             reads_text |= word.starts_with('-') && cluster.contains('c');

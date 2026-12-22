@@ -56,6 +56,10 @@ struct Walk<'a> {
     /// Every folder the shell may have stood in.
     visited: Vec<PathBuf>,
     search_path_named: bool,
+    /// The command names what `cd -` or `popd` goes back to.
+    previous_named: bool,
+    /// The command names `HOME` other than to read it, so `~` may move.
+    home_named: bool,
     reach: Reach,
 }
 
@@ -75,6 +79,10 @@ pub(in crate::pretool) fn follow(
             .normalized_text
             .to_ascii_lowercase()
             .contains("cdpath"),
+        previous_named: ["OLDPWD", "DIRSTACK", "dirstack"]
+            .iter()
+            .any(|name| model.normalized_text.contains(name)),
+        home_named: sets_home(&model.normalized_text),
         reach: Reach {
             scratch: super::super::super::scratch::entered(
                 model,
@@ -126,6 +134,7 @@ impl Walk<'_> {
                     .any(|word| matches!(*word, "cd" | "pushd" | "popd"))
             })
         {
+            crate::pretool::screen_trace::step("wc_entry_reach:137");
             return None;
         }
         // Where each open subshell, and the current list, started.
@@ -181,6 +190,7 @@ impl Walk<'_> {
                 merge(&mut succeeded, &list_start);
             }
             if self.visited.len() > MAX_FOLDERS {
+                crate::pretool::screen_trace::step("wc_entry_reach:192");
                 return None;
             }
         }
@@ -209,6 +219,7 @@ impl Walk<'_> {
                 .iter()
                 .any(|word| matches!(*word, "cd" | "pushd" | "popd"))
         {
+            crate::pretool::screen_trace::step("wc_entry_reach:220");
             return None;
         }
         for folder in from {
@@ -238,10 +249,14 @@ impl Walk<'_> {
     fn moved(&mut self, verb: &str, rest: &[&str], from: &[PathBuf]) -> Option<Vec<PathBuf>> {
         let target = operand(rest)?;
         let back = verb == "popd"
-            || target == Some("-")
-            || target.is_some_and(|word| {
+            || crate::pretool::screen_trace::step("wc_entry_reach:249") || target == Some("-")
+            || crate::pretool::screen_trace::step("wc_entry_reach:250") || target.is_some_and(|word| {
                 word.starts_with(['+', '-']) && word[1..].chars().all(|c| c.is_ascii_digit())
             });
+        if back && self.previous_named {
+            crate::pretool::screen_trace::step("wc_entry_reach:254");
+            return None;
+        }
         if back {
             // Only folders this command was seen in can be gone back to.
             return (self.visited.len() > 1).then(|| self.visited.clone());
@@ -251,7 +266,12 @@ impl Walk<'_> {
             None if verb == "cd" => "~",
             None => return (self.visited.len() > 1).then(|| self.visited.clone()),
         };
+        if self.home_named && target.starts_with('~') {
+            crate::pretool::screen_trace::step("wc_entry_reach:266");
+            return None;
+        }
         if self.search_path_named && !target.starts_with(['/', '~', '.', '$']) {
+            crate::pretool::screen_trace::step("wc_entry_reach:269");
             return None;
         }
         let mut reached = Vec::new();
@@ -279,6 +299,7 @@ impl Walk<'_> {
         });
         let spelled = home_relative.unwrap_or(target);
         if spelled.contains(['$', '`', '*', '?', '[', '{', '~']) {
+            crate::pretool::screen_trace::step("wc_entry_reach:296");
             return None;
         }
         let joined = match home_relative {
@@ -291,6 +312,7 @@ impl Walk<'_> {
                 Component::CurDir => {}
                 Component::ParentDir => {
                     if !plain.pop() {
+                        crate::pretool::screen_trace::step("wc_entry_reach:308");
                         return None;
                     }
                 }
@@ -314,7 +336,7 @@ impl Walk<'_> {
         let scratch = self.reach.scratch.as_deref();
         Some(
             real.starts_with(&self.root)
-                || scratch.is_some_and(|scratch| real.starts_with(scratch)),
+                || crate::pretool::screen_trace::step("wc_entry_reach:331") || scratch.is_some_and(|scratch| real.starts_with(scratch)),
         )
     }
 
@@ -354,6 +376,7 @@ fn operand<'a>(rest: &[&'a str]) -> Option<Option<&'a str>> {
                 if letters.chars().all(|c| "LPe@".contains(c)) {
                     continue;
                 }
+                crate::pretool::screen_trace::step("wc_entry_reach:371");
                 return None;
             }
             _ => operands.push(word),
@@ -380,6 +403,15 @@ fn shell_move(words: &[&str]) -> Option<usize> {
     }
     let verb = words.get(at)?.trim_start_matches(['(', '\\']);
     matches!(verb, "cd" | "pushd" | "popd").then_some(at)
+}
+
+/// Whether `text` gives `HOME` a value, or names it bare as `read` would.
+fn sets_home(text: &str) -> bool {
+    let name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '{' | '/' | '-');
+    text.match_indices("HOME").any(|(at, _)| {
+        let rest = &text[at + "HOME".len()..];
+        !text[..at].ends_with(name) && !rest.starts_with(name)
+    })
 }
 
 fn assignment(word: &str) -> bool {

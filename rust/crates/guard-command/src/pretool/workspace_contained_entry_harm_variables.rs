@@ -117,6 +117,7 @@ pub(super) fn left_unknown(text: &str, printed: bool) -> bool {
         }
         if closes && (!double || current == '`') {
             if command.end_word() {
+                crate::pretool::screen_trace::step("wc_entry_harm_variables:120");
                 return true;
             }
             let held = command.held_variable;
@@ -166,11 +167,13 @@ pub(super) fn left_unknown(text: &str, printed: bool) -> bool {
             }
             ' ' | '\t' if !double => {
                 if command.end_word() {
+                    crate::pretool::screen_trace::step("wc_entry_harm_variables:169");
                     return true;
                 }
             }
             '<' | '>' if !double => {
                 if command.end_word() {
+                    crate::pretool::screen_trace::step("wc_entry_harm_variables:174");
                     return true;
                 }
                 // `>&2` and `>|` belong to the operator.
@@ -182,6 +185,7 @@ pub(super) fn left_unknown(text: &str, printed: bool) -> bool {
             }
             ';' | '&' | '|' | ')' | '\n' if !double => {
                 if command.end_word() {
+                    crate::pretool::screen_trace::step("wc_entry_harm_variables:185");
                     return true;
                 }
                 command = Command {
@@ -193,7 +197,7 @@ pub(super) fn left_unknown(text: &str, printed: bool) -> bool {
         }
     }
     command.end_word()
-        || outer
+        || crate::pretool::screen_trace::step("wc_entry_harm_variables:196") || outer
             .into_iter()
             .any(|(mut around, _, _)| around.end_word())
 }
@@ -255,8 +259,9 @@ impl Command {
 /// program fed names or code this way is held as it is behind a pipe. A
 /// heredoc, a compound command, a command already on the far side of a pipe
 /// and a target that is not one plain word are left alone.
-pub(super) fn piped_inputs(text: &str) -> Option<String> {
+pub(in crate::pretool) fn piped_inputs(text: &str) -> Option<String> {
     if text.contains("<<") {
+        crate::pretool::screen_trace::step("wc_entry_harm_variables:260");
         return None;
     }
     let characters: Vec<char> = text.chars().collect();
@@ -279,9 +284,10 @@ pub(super) fn piped_inputs(text: &str) -> Option<String> {
             '<' if !quoted => {
                 // A number names the descriptor, which a pipe does not.
                 if after_pipe
-                    || current.ends_with(|c: char| c.is_ascii_digit())
-                    || matches!(characters.get(at + 1), Some('(' | '&' | '>'))
+                    || crate::pretool::screen_trace::step("wc_entry_harm_variables:282") || current.ends_with(|c: char| c.is_ascii_digit())
+                    || crate::pretool::screen_trace::step("wc_entry_harm_variables:283") || matches!(characters.get(at + 1), Some('(' | '&' | '>'))
                 {
+                    crate::pretool::screen_trace::step("wc_entry_harm_variables:285");
                     return None;
                 }
                 at += 1;
@@ -295,6 +301,7 @@ pub(super) fn piped_inputs(text: &str) -> Option<String> {
                 at += target.len();
                 let ends = characters.get(at);
                 if target.is_empty() || ends.is_some_and(|c| !" ;|&>\n".contains(*c)) {
+                    crate::pretool::screen_trace::step("wc_entry_harm_variables:298");
                     return None;
                 }
                 inputs.push(target);
@@ -342,6 +349,7 @@ fn fed(segment: &str, inputs: &[String]) -> Option<String> {
             let command = segment.trim_start();
             let first = command.split_whitespace().next().unwrap_or_default();
             if first.is_empty() || first.starts_with(['(', '{', ')']) || COMPOUND.contains(&first) {
+                crate::pretool::screen_trace::step("wc_entry_harm_variables:345");
                 return None;
             }
             let lead = &segment[..segment.len() - command.len()];

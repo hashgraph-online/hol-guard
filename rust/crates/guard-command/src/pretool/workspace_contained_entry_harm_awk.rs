@@ -22,7 +22,7 @@ pub(super) fn runs_unread_code(arguments: &[&str]) -> bool {
         let from_file = ["-f", "-E", "-i", "-l"]
             .iter()
             .any(|flag| word.starts_with(flag))
-            || ["--file", "--exec", "--include", "--load"]
+            || crate::pretool::screen_trace::step("wc_entry_harm_awk:25") || ["--file", "--exec", "--include", "--load"]
                 .iter()
                 .any(|flag| word.starts_with(flag));
         from_file || word.contains("system") || PIPES.is_match(&without_strings(word))
@@ -42,11 +42,10 @@ pub(super) fn written(arguments: &[&str]) -> Option<Vec<String>> {
             let literal = literal.trim_end_matches(['\'', ' ']);
             let name = literal.strip_prefix('"')?.strip_suffix('"')?;
             if name.contains('"') {
+                crate::pretool::screen_trace::step("wc_entry_harm_awk:45");
                 return None;
             }
-            if !name.starts_with("/dev/") {
-                targets.push(name.to_owned());
-            }
+            targets.push(name.to_owned());
         }
     }
     Some(targets)
