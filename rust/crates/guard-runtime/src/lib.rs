@@ -540,6 +540,7 @@ mod decision_authority_op;
 #[cfg(test)]
 mod decision_authority_vectors_tests;
 mod delivery_object;
+mod desktop_bootstrap_projection;
 mod desktop_core_onedir;
 mod desktop_foreign_installs;
 mod desktop_foreign_remove;
