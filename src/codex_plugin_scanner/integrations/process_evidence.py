@@ -93,7 +93,52 @@ def _git_process(call: ast.Call, nodes: list[ast.AST]) -> bool:
     )
 
 
-def _inherited_env(value: ast.expr, nodes: list[ast.AST], filters: set[ast.DictComp]) -> bool:
+def _shadowed(name: str, nodes: list[ast.AST]) -> bool:
+    for node in nodes:
+        if isinstance(node, ast.arg) and node.arg == name:
+            return True
+        if (
+            isinstance(
+                node,
+                (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler, ast.MatchAs, ast.MatchStar),
+            )
+            and node.name == name
+        ):
+            return True
+        if isinstance(node, ast.MatchMapping) and node.rest == name:
+            return True
+        if isinstance(node, ast.ImportFrom) and any((a.asname or a.name) in {name, "*"} for a in node.names):
+            return True
+        if isinstance(node, ast.Import) and any(
+            a.asname == name or (a.name == name and name not in {"os", "subprocess"}) for a in node.names
+        ):
+            return True
+    return False
+
+
+def mask_python_spans(content: str, edits: dict[ast.expr, str]) -> str:
+    # AST columns are UTF-8 byte offsets, including when earlier text is multibyte.
+    data = content.encode()
+    starts = [0]
+    for line in data.split(b"\n"):
+        starts.append(starts[-1] + len(line) + 1)
+    pieces: list[bytes] = []
+    offset = 0
+    for node in sorted(edits, key=lambda n: (n.lineno, n.col_offset)):
+        if node.end_lineno is None or node.end_col_offset is None:
+            return content
+        start = starts[node.lineno - 1] + node.col_offset
+        if start < offset:
+            return content
+        pieces.extend((data[offset:start], edits[node].encode()))
+        offset = starts[node.end_lineno - 1] + node.end_col_offset
+    pieces.append(data[offset:])
+    return b"".join(pieces).decode()
+
+
+def _inherited_env(
+    value: ast.expr, nodes: list[ast.AST], filters: set[ast.DictComp], edits: dict[ast.expr, str]
+) -> bool:
     if not isinstance(value, ast.Dict) or len(value.keys) != 2 or value.keys[0] is not None:
         return False
     base, locale = value.values
@@ -107,9 +152,21 @@ def _inherited_env(value: ast.expr, nodes: list[ast.AST], filters: set[ast.DictC
     ):
         return False
     refs = [node for node in nodes if isinstance(node, ast.Name) and node.id == base.id and node is not base]
-    return len(refs) == 1 and any(
-        isinstance(node, ast.Assign) and node.targets == refs and node.value in filters for node in nodes
-    )
+    if len(refs) != 1 or _shadowed(base.id, nodes):
+        return False
+    for scope in nodes:
+        if not isinstance(scope, (ast.Module, ast.FunctionDef)):
+            continue
+        for assignment, statement in zip(scope.body, scope.body[1:], strict=False):
+            if (
+                isinstance(assignment, ast.Assign)
+                and assignment.targets == refs
+                and assignment.value in filters
+                and value in ast.walk(statement)
+            ):
+                edits[assignment.value] = "{}"
+                return True
+    return False
 
 
 def _python(content: str) -> ProcessEvidence:
@@ -120,6 +177,8 @@ def _python(content: str) -> ProcessEvidence:
     if not any(
         isinstance(n, ast.Import) and any(a.name == "subprocess" and not a.asname for a in n.names) for n in tree.body
     ):
+        return ProcessEvidence()
+    if _shadowed("subprocess", nodes) or _shadowed("os", nodes):
         return ProcessEvidence()
     calls = [
         n
@@ -142,7 +201,7 @@ def _python(content: str) -> ProcessEvidence:
     lines = {c.lineno for c in calls}
     if any(isinstance(n, ast.Call) and n not in calls and n.lineno in lines for n in nodes):
         return ProcessEvidence()
-    masked = content.removeprefix("#!/usr/bin/env python3\n").replace("subprocess.run(", "subprocess.call(")
+    edits: dict[ast.expr, str] = {c.func: "subprocess.call" for c in calls}
     allowed = {"PATH", "HOME", "XDG_CONFIG_HOME", "GIT_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES"}
     filters: set[ast.DictComp] = set()
     for n in nodes:
@@ -153,13 +212,15 @@ def _python(content: str) -> ProcessEvidence:
             and (ast.unparse(n.func) == "os.environ.get" and n.args and not n.keywords)
         ):
             key = n.args[0].value if isinstance(n.args[0], ast.Constant) else None
-            if isinstance(key, str) and (key in allowed or key.endswith(("_LOCK_FD", "_OPERATION_ID"))):
-                segment = ast.get_source_segment(content, n)
-                if segment and len(n.args) <= 2 and (len(n.args) == 1 or isinstance(n.args[1], ast.Constant)):
-                    masked = masked.replace(segment, "local_setting")
+            if (
+                isinstance(key, str)
+                and (key in allowed or key.endswith(("_LOCK_FD", "_OPERATION_ID")))
+                and (len(n.args) == 1 or (len(n.args) == 2 and isinstance(n.args[1], ast.Constant)))
+            ):
+                edits[n.func] = "local_setting"
         if isinstance(n, ast.DictComp) and len(n.generators) == 1:
             binding = n.generators[0].iter
-            if not isinstance(binding, ast.Name):
+            if not isinstance(binding, ast.Name) or _shadowed(binding.id, nodes):
                 continue
             assignments = [
                 a for a in nodes if isinstance(a, ast.Name) and a.id == binding.id and isinstance(a.ctx, ast.Store)
@@ -174,10 +235,10 @@ def _python(content: str) -> ProcessEvidence:
             expected = f"{{name: os.environ[name] for name in {binding.id} if name in os.environ}}"
             if ast.unparse(n) == expected:
                 filters.add(n)
-                masked = masked.replace(expected, "{}")
-    if any(k.arg == "env" and not _inherited_env(k.value, nodes, filters) for c in calls for k in c.keywords):
+
+    if any(k.arg == "env" and not _inherited_env(k.value, nodes, filters, edits) for c in calls for k in c.keywords):
         return ProcessEvidence()
-    return ProcessEvidence(lines, masked)
+    return ProcessEvidence(lines, mask_python_spans(content, edits).removeprefix("#!/usr/bin/env python3\n"))
 
 
 def process_evidence(content: str, suffix: str) -> ProcessEvidence:

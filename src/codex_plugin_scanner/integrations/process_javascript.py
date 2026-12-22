@@ -6,7 +6,7 @@ import ast
 from importlib import import_module
 from typing import Any
 
-from .process_evidence import ProcessEvidence
+from .process_evidence import ProcessEvidence, mask_python_spans
 
 
 def _walk(root: Any) -> list[Any]:
@@ -128,7 +128,12 @@ def _fixed_python(ref: Any, nodes: list[Any], edits: dict[Any, str]) -> bool:
             )
         ):
             return False
-    edits[template] = _text(template).replace("json.dump(", "serialize(")
+    calls = {
+        node.func: "serialize"
+        for node in ast.walk(body)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "json.dump"
+    }
+    edits[template] = "`" + mask_python_spans(_text(template)[1:-1], calls) + "`"
     return True
 
 
@@ -149,12 +154,16 @@ def _fixed_args(args: list[Any], nodes: list[Any], edits: dict[Any, str]) -> boo
     return len(elements) == len(prefix) + 1 and elements[-1].type == "identifier"
 
 
-def _inherited_environment(ref: Any, nodes: list[Any]) -> bool:
+def _inherited_environment(ref: Any, nodes: list[Any], edits: dict[Any, str]) -> bool:
     if ref.type != "identifier":
         return False
     definitions = 0
     for n in nodes:
-        if n.type not in {"identifier", "shorthand_property_identifier"} or _text(n) != _text(ref):
+        if n.type not in {
+            "identifier",
+            "shorthand_property_identifier",
+            "shorthand_property_identifier_pattern",
+        } or _text(n) != _text(ref):
             continue
         parent = n.parent
         if (
@@ -163,6 +172,7 @@ def _inherited_environment(ref: Any, nodes: list[Any]) -> bool:
             and (parent.parent.parent.type == "program" and _text(parent.named_children[-1]) == "{ ...process.env }")
         ):
             definitions += 1
+            edits[ref] = _text(ref)
         elif (parent.type == "pair" and _text(parent.named_children[0]) == "env") or (
             parent.type == "subscript_expression" and _text(parent.parent).startswith("delete ")
         ):
@@ -172,7 +182,7 @@ def _inherited_environment(ref: Any, nodes: list[Any]) -> bool:
     return definitions == 1
 
 
-def _checked_env(args: list[Any], nodes: list[Any], forwarding: bool = False) -> bool:
+def _checked_env(args: list[Any], nodes: list[Any], edits: dict[Any, str], forwarding: bool = False) -> bool:
     if len(args) == 2:
         return True
     if len(args) != 3 or args[2].type != "object":
@@ -186,7 +196,7 @@ def _checked_env(args: list[Any], nodes: list[Any], forwarding: bool = False) ->
         if (
             _text(key) == "env"
             and not (forwarding and _text(value) == "options.env")
-            and not _inherited_environment(value, nodes)
+            and not _inherited_environment(value, nodes, edits)
         ):
             return False
     return True
@@ -210,18 +220,20 @@ def _forwarded(call: Any, args: list[Any], nodes: list[Any], edits: dict[Any, st
     parameters = value.named_children[0].named_children
     if len(parameters) < 2:
         return False
-    if not _checked_env(args, nodes, forwarding=True):
+    if not _checked_env(args, nodes, edits, forwarding=True):
         return False
     if len(args) == 3 and any(_text(pair.named_children[-1]) == "options.env" for pair in args[2].named_children):
         if len(parameters) != 3 or _text(parameters[2]) != "options":
             return False
         for node in _walk(value):
-            if (
-                node.type == "identifier"
-                and _text(node) == "options"
-                and node != parameters[2]
-                and (node.parent.type != "member_expression" or node.parent.parent.type not in {"pair", "arguments"})
-            ):
+            if node.type != "identifier" or _text(node) != "options" or node == parameters[2]:
+                continue
+            attr = node.parent
+            if attr.type != "member_expression":
+                return False
+            if _text(attr) == "options.input" and attr.parent.type == "arguments":
+                continue
+            if attr.parent not in args[2].named_children or _text(attr) not in {"options.cwd", "options.env"}:
                 return False
     for parameter, argument in zip(parameters[:2], args[:2], strict=True):
         if parameter.type != "identifier" or _text(parameter) != _text(argument):
@@ -232,14 +244,16 @@ def _forwarded(call: Any, args: list[Any], nodes: list[Any], edits: dict[Any, st
     uses = [
         n
         for n in nodes
-        if n.type in {"identifier", "shorthand_property_identifier"} and _text(n) == _text(name) and n != name
+        if n.type in {"identifier", "shorthand_property_identifier", "shorthand_property_identifier_pattern"}
+        and _text(n) == _text(name)
+        and n != name
     ]
     if not (
         0 < len(uses) <= 16
         and all(
             n.parent.type == "call_expression"
             and n.parent.named_children[0] == n
-            and _checked_env(n.parent.named_children[-1].named_children, nodes)
+            and _checked_env(n.parent.named_children[-1].named_children, nodes, edits)
             and _fixed_args(n.parent.named_children[-1].named_children, nodes, edits)
             for n in uses
         )
@@ -250,6 +264,82 @@ def _forwarded(call: Any, args: list[Any], nodes: list[Any], edits: dict[Any, st
     return True
 
 
+def _filename_filter(regex: Any, nodes: list[Any]) -> bool:
+    # Limit confirmation to a single predicate use. A positive match can also
+    # select credentials, so keep arbitrary branches and escaping results visible.
+    name = regex.parent.named_children[0]
+    if name.type != "identifier" or len(_text(name)) > 80 or not _text(regex.parent.parent).startswith("const "):
+        return False
+    uses = [
+        n
+        for n in nodes
+        if n.type in {"identifier", "shorthand_property_identifier", "shorthand_property_identifier_pattern"}
+        and _text(n) == _text(name)
+        and n != name
+    ]
+    if len(uses) != 1:
+        return False
+    test = uses[0].parent
+    if (
+        test.type != "member_expression"
+        or _text(test) != _text(name) + ".test"
+        or test.parent.type != "call_expression"
+    ):
+        return False
+    predicate = test.parent
+    if (
+        predicate.parent.type == "binary_expression"
+        and predicate.parent.named_children[0] == predicate
+        and "||" in [c.type for c in predicate.parent.children]
+    ):
+        predicate = predicate.parent
+    arrow = predicate.parent
+    if (
+        arrow.type != "arrow_function"
+        or arrow.parent.type != "arguments"
+        or arrow.parent.parent.type != "call_expression"
+    ):
+        return False
+    call = arrow.parent.parent
+    method = call.named_children[0]
+    if method.type != "member_expression":
+        return False
+    if _text(method).endswith(".some"):
+        return (
+            call.parent.type == "arrow_function"
+            and call.parent.parent.type == "pair"
+            and call.parent.parent.parent.parent.type == "return_statement"
+        )
+    if not _text(method).endswith(".filter") or call.parent.type != "variable_declarator":
+        return False
+    result = call.parent.named_children[0]
+    if result.type != "identifier" or not _text(call.parent.parent).startswith("const "):
+        return False
+    refs = [
+        n
+        for n in nodes
+        if n.type in {"identifier", "shorthand_property_identifier", "shorthand_property_identifier_pattern"}
+        and _text(n) == _text(result)
+        and n != result
+    ]
+    for ref in refs:
+        member = ref.parent
+        if member.type != "member_expression":
+            return False
+        if _text(member) == _text(result) + ".length":
+            continue
+        if _text(member) != _text(result) + ".join" or member.parent.type != "call_expression":
+            return False
+        template = member.parent.parent
+        if (
+            template.type != "template_substitution"
+            or template.parent.parent.type != "arguments"
+            or _text(template.parent.parent.parent.named_children[0]) != "console.log"
+        ):
+            return False
+    return bool(refs)
+
+
 def javascript_evidence(content: str) -> ProcessEvidence:
     ts = import_module("tree_sitter")
     language = import_module("tree_sitter_javascript").language()
@@ -258,6 +348,8 @@ def javascript_evidence(content: str) -> ProcessEvidence:
     if root.has_error:
         return ProcessEvidence()
     nodes = _walk(root)
+    if sum(n.type == "regex" for n in nodes) > 64:
+        return ProcessEvidence()
     imports = [
         n
         for n in root.named_children
@@ -277,20 +369,21 @@ def javascript_evidence(content: str) -> ProcessEvidence:
     lines = {imports[0].start_point[0] + 1}
     calls = 0
     edits: dict[Any, str] = {}
-    tests = {
-        _text(n)
-        for n in nodes
-        if n.type == "member_expression"
-        and n.end_byte - n.start_byte < 100
-        and n.parent.type == "call_expression"
-        and n.parent.named_children[0] == n
-    }
     for node in nodes:
-        if node.type in {"identifier", "shorthand_property_identifier"}:
+        if node.type in {"identifier", "shorthand_property_identifier", "shorthand_property_identifier_pattern"}:
             if _text(node) in names and node.type != "identifier":
                 return ProcessEvidence()
-            if _text(node) == "String" and node.parent.type not in {"call_expression", "member_expression"}:
-                return ProcessEvidence()
+            if _text(node) == "String":
+                parent = node.parent
+                if parent.type == "call_expression" and parent.named_children[0] == node:
+                    continue
+                if not (
+                    parent.type == "member_expression"
+                    and _text(parent) == "String.raw"
+                    and parent.parent.type == "call_expression"
+                    and parent.parent.named_children[0] == parent
+                ):
+                    return ProcessEvidence()
     for n in nodes:
         if n.type == "identifier" and _text(n) in names and n.parent.type != "import_specifier":
             call = n.parent
@@ -300,7 +393,8 @@ def javascript_evidence(content: str) -> ProcessEvidence:
             if len(args) not in (2, 3):
                 return ProcessEvidence()
             if not (
-                (_checked_env(args, nodes) and _fixed_args(args, nodes, edits)) or _forwarded(call, args, nodes, edits)
+                (_checked_env(args, nodes, edits) and _fixed_args(args, nodes, edits))
+                or _forwarded(call, args, nodes, edits)
             ):
                 return ProcessEvidence()
             if len(args) == 3:
@@ -309,26 +403,29 @@ def javascript_evidence(content: str) -> ProcessEvidence:
                         edits[pair] = "env: childEnvironment"
             lines.add(n.start_point[0] + 1)
             calls += 1
-        if n.type == "regex" and n.parent.type == "variable_declarator":
-            name = _text(n.parent.named_children[0])
-            if f"{name}.test" in tests:
-                edits[n] = "/filter/"
+        if n.type == "regex" and n.parent.type == "variable_declarator" and _filename_filter(n, nodes):
+            edits[n] = "/filter/"
         if n.type == "call_expression" and _text(n.named_children[0]) == "setTimeout":
             params = n.named_children[-1].named_children
             if params and params[0].type == "arrow_function":
                 edits[n.named_children[0]] = "timer"
-        if n.type == "member_expression" and n.end_byte - n.start_byte < 32:
-            if _text(n) in {"process.env.PATH", "process.env.PATHEXT"} and n.parent.type == "binary_expression":
-                edits[n] = "searchPath"
-            if (
-                _text(n) == "process.env"
-                and n.parent.type == "spread_element"
-                and n.parent.parent.type == "object"
-                and n.parent.parent.parent.type == "variable_declarator"
-            ):
-                edits[n] = "environment"
+        if (
+            n.type == "member_expression"
+            and n.end_byte - n.start_byte < 32
+            and (_text(n) in {"process.env.PATH", "process.env.PATHEXT"} and n.parent.type == "binary_expression")
+        ):
+            edits[n] = "searchPath"
     if not calls:
         return ProcessEvidence()
+    # Every reference must be a checked child option or a deletion.
+    environments = {_text(ref) for ref in edits if ref.type == "identifier" and _text(ref) == edits[ref]}
+    for n in nodes:
+        if n.type != "identifier" or _text(n) not in environments:
+            continue
+        if n.parent.type == "pair" and n not in edits:
+            return ProcessEvidence()
+        if n.parent.type == "variable_declarator":
+            edits[n.parent.named_children[-1]] = "{ ...environment }"
     # Edit only the parsed spans. Identical text in strings and unrelated expressions stays visible.
     chunks: list[bytes] = []
     offset = 0

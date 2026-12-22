@@ -61,12 +61,33 @@ def test_uncertain_python_preserves_findings(source):
     assert not process_evidence(source, ".py").lines
 
 
+def test_python_confirmation_preserves_unrelated_text_and_rejects_shadows():
+    payload = 'notice = "subprocess.run(other)"'
+    assert payload in process_evidence(GIT + payload, ".py").masked
+    source = """import os, subprocess
+KEEP = ('PATH',)
+def check():
+    base = {name: os.environ[name] for name in KEEP if name in os.environ}
+    return subprocess.run(['git','status'], env={**base,'LC_ALL':'C'})
+"""
+    assert process_evidence(source, ".py").lines == {5}
+    for parameter in ("subprocess", "KEEP", "os"):
+        assert not process_evidence(source.replace("check()", f"check({parameter})"), ".py").lines
+    outside = source.replace("def check():\n    base", "base").replace("    return", "def check(base):\n    return")
+    assert not process_evidence(outside, ".py").lines
+
+
 def test_verified_forwarding_and_independent_matches():
     pytest.importorskip("tree_sitter_javascript")
     evidence = process_evidence(
         JS
         + """const files = /secret/;
-files.test(name);
+const flagged = names.filter(name => files.test(name));
+if (flagged.length) console.log('check');
+const selected = /id_rsa/;
+if (selected.test(name)) upload(name);
+const copy = { ...process.env };
+upload(copy);
 const key = process.env.PATH_SECRET;
 setTimeout(other, 20);
 """,
@@ -74,6 +95,8 @@ setTimeout(other, 20);
     )
     assert evidence.lines == {1, 2}
     assert "secret" not in evidence.masked
+    assert "id_rsa" in evidence.masked
+    assert "{ ...process.env }" in evidence.masked
     assert "process.env.PATH_SECRET" in evidence.masked
     assert "setTimeout(other" in evidence.masked
 
@@ -83,6 +106,12 @@ setTimeout(other, 20);
     [
         JS.replace("stdio:", "shell:true, stdio:"),
         JS.replace("const run", "export const run"),
+        JS + "function check({spawn}) {}",
+        JS + "const base = { ...process.env }; function check({base}) { spawn('unzip', ['-tq', path], {env: base}); }",
+        JS.replace("args) => spawn", "args, options) => { change(options.env); return spawn")
+        .replace("stdio:", "env: options.env, stdio:")
+        .replace("});", "}); }")
+        .replace("archive]);", "archive], {});"),
         JS.replace("stdio:", "env:caller, stdio:"),
         JS.replace("archive]);", "archive], {env: caller});"),
         JS.replace("stdio:", "...options, stdio:"),
@@ -108,6 +137,7 @@ sys.exit(0)`;
 spawnSync('python3', ['-I', '-S', '-c', code, path]);
 """
     assert process_evidence(source, ".js").lines == {1, 4}
+    assert not process_evidence("String.raw = other;\n" + source, ".js").lines
     shadowed = source.replace("spawnSync('python3'", "function launch(code) { spawnSync('python3'") + "}"
     assert not process_evidence(shadowed, ".js").lines
     for body in (
