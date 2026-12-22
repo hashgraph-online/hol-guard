@@ -389,7 +389,7 @@ pub(crate) fn route_hook(
         Some(route) => route,
         // No verdict at all: only a command that repairs the daemon runs, and
         // everything else is refused with the typed recovery state.
-        None => recovery::bootstrap_route(&prepared)
+        None => recovery::bootstrap_route(config, &prepared)
             .unwrap_or_else(|| Route::Respond(supervisor::no_verdict(config, &prepared))),
     };
     (route, Some(prepared))

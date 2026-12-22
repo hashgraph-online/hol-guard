@@ -146,6 +146,8 @@ fn permission(reply: &Option<Value>) -> Option<&str> {
 
 #[test]
 fn a_claude_session_can_repair_a_daemon_that_cannot_publish_policy() {
+    let install = tempfile::tempdir().unwrap();
+    crate::codex_hook_bridge::recovery::fake_install(install.path(), "exit 1");
     for command in [
         "hol-guard daemon repair",
         "hol-guard daemon status --json",

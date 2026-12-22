@@ -66,7 +66,7 @@ pub(super) fn daemon_route(
     let first = match direct {
         // A resident answer never touched the daemon, so its start-failure
         // marker stays as it was.
-        Ok(text) => match settle(prepared, &text) {
+        Ok(text) => match settle(config, prepared, &text) {
             Route::Restart => TRANSPORT_FAILURE,
             route if !still_starting(&route) => return Some(route),
             route => return Some(once_started(config, prepared, deadline, cap, miss, route)),
@@ -74,7 +74,7 @@ pub(super) fn daemon_route(
         Err(reported) => {
             miss = reported;
             match ask_daemon(config, prepared, deadline, cap, miss) {
-                Ok(text) => match settle(prepared, &text) {
+                Ok(text) => match settle(config, prepared, &text) {
                     Route::Restart => TRANSPORT_FAILURE,
                     route => {
                         let route = once_started(config, prepared, deadline, cap, miss, route);
@@ -94,10 +94,10 @@ pub(super) fn daemon_route(
 /// `route_response` for one daemon answer. An answer that says the daemon
 /// could not decide is replaced only for a recovery command; a restart
 /// request and every verdict are left as they are.
-fn settle(prepared: &Prepared, text: &str) -> Route {
+fn settle(config: &BridgeConfig, prepared: &Prepared, text: &str) -> Route {
     match route_response(text, &prepared.event_name) {
         Route::Restart => Route::Restart,
-        route => recovery::bootstrap_for_answer(prepared, text).unwrap_or(route),
+        route => recovery::bootstrap_for_answer(config, prepared, text).unwrap_or(route),
     }
 }
 
@@ -133,7 +133,7 @@ fn restarted_route(
             Err(_) => Attempt::Settled(None),
         }
     })??;
-    match settle(prepared, &text) {
+    match settle(config, prepared, &text) {
         Route::Restart => None,
         route => {
             let route = once_started(config, prepared, deadline, cap, miss, route);
@@ -167,7 +167,7 @@ fn once_started(
     }
     let ready = await_daemon(deadline, || {
         match ask_daemon(config, prepared, deadline, cap, miss) {
-            Ok(text) => match settle(prepared, &text) {
+            Ok(text) => match settle(config, prepared, &text) {
                 Route::Restart => Attempt::NotUp,
                 next if still_starting(&next) => Attempt::NotUp,
                 next => Attempt::Settled(Some(next)),

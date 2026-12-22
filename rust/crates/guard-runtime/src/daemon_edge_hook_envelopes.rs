@@ -93,14 +93,15 @@ fn claude_recovery(
         return None;
     }
     let data = serde_json::to_string(payload).ok()?;
-    recovery::is_recovery_call(&data).then(|| {
-        json!({
+    Some(match recovery::daemon_recovery(&data)? {
+        Ok(()) => json!({
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "allow",
                 "permissionDecisionReason": "HOL Guard could not finish preparing its policy, so it did not review this call. It runs because it only reads or repairs Guard's own state; every other action stays blocked until Guard answers.",
             },
-        })
+        }),
+        Err(reason) => fail_safe(harness, event, &reason, code),
     })
 }
 

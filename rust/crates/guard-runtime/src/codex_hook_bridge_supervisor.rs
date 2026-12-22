@@ -96,7 +96,7 @@ pub(super) fn no_verdict(config: &BridgeConfig, prepared: &Prepared) -> String {
 }
 
 /// `deny`, or no objection when the signed posture proves Codex is in Watch.
-fn unless_watch(config: &BridgeConfig, deny: String) -> String {
+pub(super) fn unless_watch(config: &BridgeConfig, deny: String) -> String {
     match guard_home(&config.state_path) {
         Some(home) if harness_in_watch(&home, "codex") => "{}".to_owned(),
         _ => deny,
