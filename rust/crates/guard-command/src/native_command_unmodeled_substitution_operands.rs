@@ -12,6 +12,25 @@ use super::{expansion, is_assignment, substitution, unquoted_literal, SHELL_PREF
 /// The text a substitution prints, inside a word that names no program.
 const PRINTED: char = '_';
 
+/// Shell keywords and builtins that run an operand, or bind a name to a
+/// program. What a substitution prints there is a program the text never
+/// spells: `trap` runs its text when the signal arrives, `coproc` runs the
+/// word after it, and `mapfile -C` and `compgen -C` call the one they are
+/// handed.
+const RUNS_ITS_OPERAND: &[&str] = &[
+    "trap",
+    "coproc",
+    "mapfile",
+    "readarray",
+    "complete",
+    "compgen",
+    "bind",
+    "enable",
+    "hash",
+    "alias",
+    "fc",
+];
+
 /// `text` with each substitution that stands in an operand or an assigned
 /// value replaced by a plain character, and the commands it runs moved to
 /// statements of their own. Whitespace inside double quotes is joined, since
@@ -108,11 +127,9 @@ struct Statement {
 impl Statement {
     fn finish_word(&mut self) {
         let word = std::mem::take(&mut self.word);
-        // `trap` runs its operand as shell text when the signal arrives, so
-        // what a substitution prints there is a program the text never spells.
         // The shell drops the quotes of `tr""ap`, and `command` or `builtin`
-        // can stand in front of it.
-        if word.replace('"', "") == "trap" {
+        // can stand in front of it, so the word counts wherever it is.
+        if RUNS_ITS_OPERAND.contains(&word.replace('"', "").as_str()) {
             self.literal_program = Some(false);
         }
         if word.is_empty()
