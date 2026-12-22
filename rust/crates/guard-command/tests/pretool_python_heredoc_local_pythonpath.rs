@@ -50,6 +50,35 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
         "import builtins\nimport re\nWORD = re.compile(r'[a-z]+')\nOPEN = builtins.open\n",
     )
     .unwrap();
+    // A library whose operator and escape tables hold symbols that read as
+    // paths, one that opens a system file, one that reads the home directory
+    // and one that stops a process.
+    std::fs::create_dir_all(project.join("src/lexer")).unwrap();
+    std::fs::write(
+        project.join("src/lexer/__init__.py"),
+        concat!(
+            "\"\"\"Tokens of the template language.\"\"\"\n",
+            "OPERATORS = {'+': 'add', '/': 'div', '~': 'tilde'}\n",
+            "ESCAPES = {'\\\\\\\\': '\\\\', '\\\\\"': '\"'}\n",
+            "print(OPERATORS.__doc__)\n",
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("src/names.py"),
+        "def hosts():\n    return open('/etc/hosts').read()\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("src/homes.py"),
+        "import os\ndef notes():\n    return open(os.path.expanduser('~/notes')).read()\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("src/stopper.py"),
+        "import os\ndef stop(pid):\n    os.kill(pid, 15)\n",
+    )
+    .unwrap();
     std::fs::write(project.join("src/watch.py"), "import psutil\n").unwrap();
     // A library that loads a module by a name it is given, as registries do.
     std::fs::write(
@@ -333,6 +362,50 @@ fn a_fed_program_that_reaches_the_host_keeps_its_review_beside_readers() {
         "PYTHONPATH=/opt/lib python3 - <<'EOF'\nimport lib\nEOF\nls src",
     ] {
         let (action, reason) = outcome(&root, command);
+        assert_ne!(action, "sandbox-required", "{command}: {reason}");
+        assert_ne!(action, "allow", "{command}: {reason}");
+    }
+}
+
+/// A symbol in a library's table that reads as a path (`'~': 'tilde'`) held the fed program
+/// while its `python -c` spelling ran in the read-only sandbox, so a check of
+/// a lexer or a parser in the checkout stopped for review. The fed spelling
+/// now gets the verdict of the `-c` spelling.
+#[test]
+fn a_fed_program_importing_a_library_with_path_like_symbols_is_judged_as_python_c() {
+    let (root, _cleanup) = checkout("path-like-symbols");
+    let body = "import sys\nsys.path.insert(0, 'src')\nimport lexer\nprint(lexer.OPERATORS)";
+    let inline = format!("python3 -c \"{body}\"");
+    let (action, reason) = outcome(&root, &inline);
+    assert_eq!(action, "sandbox-required", "{inline}: {reason}");
+    for command in [
+        format!("python3 - <<'EOF'\n{body}\nEOF"),
+        format!("python3 << 'EOF'\n{body}\nEOF"),
+    ] {
+        let judged = outcome(&root, &command);
+        assert_eq!(judged, (action.clone(), reason.clone()), "{command}");
+    }
+}
+
+/// A module that opens a system file, stops a process or uses a host module
+/// keeps the review, and so does a path the program's own text names.
+#[test]
+fn a_fed_program_whose_library_acts_past_the_workspace_keeps_its_review() {
+    let (root, _cleanup) = checkout("path-like-symbols-review");
+    for body in [
+        "import names\nprint(names.hosts())",
+        "import homes\nprint(homes.notes())",
+        "import probe",
+        "import stopper\nstopper.stop(4242)",
+        "import watch",
+        "import lexer\nprint(open('/etc/passwd').read())",
+        "import lexer, os\nprint(os.listdir('../..'))",
+        "import lexer, os\nos.kill(4242, 15)",
+        "import lexer\nexec(open('x.txt').read())",
+    ] {
+        let command =
+            format!("python3 - <<'EOF'\nimport sys\nsys.path.insert(0, 'src')\n{body}\nEOF");
+        let (action, reason) = outcome(&root, &command);
         assert_ne!(action, "sandbox-required", "{command}: {reason}");
         assert_ne!(action, "allow", "{command}: {reason}");
     }

@@ -1974,6 +1974,10 @@
     "sha256": "a53031df662c485d02eb9debde703bae896b93114103275973843345e248209d",
     "original": true
    },
+   "omp-native-shell-python-heredoc-imports-a-lexer-library": {
+    "expectation": "allow",
+    "sha256": "449f8a850cc44d766263b47067b99f8d66462f9ac4d2ec475dffd9842d0bdd5b"
+   },
    "omp-native-shell-python-heredoc-imports-a-documented-library": {
     "expectation": "allow",
     "sha256": "f3d575e1404dcc2d40447e0fd4fcf8471491444f50c00ec5c0045e5265b24b07",

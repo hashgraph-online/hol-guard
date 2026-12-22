@@ -88,15 +88,15 @@ pub(in crate::pretool) fn text_needs_withheld_past_loopback(
 
 /// Whether `command` is Python fed on standard input whose only reach past
 /// the workspace is code loaded under a computed name, or what the text of a
-/// local module it imports says (code run from a string, a string that names
-/// a path), with every local module read. The program's own text is held to
-/// the computed name alone.
+/// local module it imports says (code run from a string, a string that is
+/// only a symbol, such as `"~"`), with every local module read. The program's
+/// own text is held to the computed name alone.
 pub(in crate::pretool) fn text_reaches_host_only_by_computed_import_or_library_text(
     command: &str,
     context: crate::pretool::PathContext<'_>,
 ) -> bool {
     assessed(command, context, |found| {
-        found.host_reach && !found.host_reach_beyond_library_text
+        found.host_reach && !found.host_reach_beyond_library_symbols
     })
 }
 
@@ -211,14 +211,18 @@ impl super::Findings {
     /// Adds what one screened source does past the workspace: the program's
     /// `own` text in full, or a local module it imports.
     pub(super) fn add_host_reach(&mut self, own: bool, screened: &super::screen_cache::Screened) {
-        let beyond = if own {
-            screened.host_reach_beyond_dynamic_code
+        let (beyond, past_symbols) = if own {
+            let beyond = screened.host_reach_beyond_dynamic_code;
+            (beyond, beyond)
         } else {
-            screened.host_reach_beyond_library_text
+            (
+                screened.host_reach_beyond_library_text,
+                screened.host_reach_beyond_library_symbols,
+            )
         };
         self.host_reach |= screened.host_reach;
         self.host_reach_beyond_dynamic_code |= screened.host_reach_beyond_dynamic_code;
-        self.host_reach_beyond_library_text |= beyond;
+        self.host_reach_beyond_library_symbols |= past_symbols;
         // `beyond` alone is stricter in places (`re.compile` in any text), so
         // it only narrows what `host_reach` found, never adds to it.
         self.host_reach_kept |= screened.host_reach && (own || beyond);
@@ -228,7 +232,7 @@ impl super::Findings {
     pub(super) fn mark_unread(&mut self) {
         self.host_reach = true;
         self.host_reach_beyond_dynamic_code = true;
-        self.host_reach_beyond_library_text = true;
+        self.host_reach_beyond_library_symbols = true;
         self.host_reach_kept = true;
     }
 }

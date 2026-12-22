@@ -58,13 +58,16 @@ mod fold;
 mod literals;
 #[path = "host_reach_paths.rs"]
 mod paths;
+#[path = "host_reach_places.rs"]
+mod places;
 #[path = "host_reach_shell.rs"]
 mod shell;
 #[path = "host_reach_signals.rs"]
 mod signals;
 
 pub(in crate::pretool) use computed::{
-    python_reaches_host_beyond_dynamic_code, python_reaches_host_beyond_library_text,
+    python_reaches_host_beyond_dynamic_code, python_reaches_host_beyond_library_symbols,
+    python_reaches_host_beyond_library_text,
 };
 #[path = "host_reach_workspace.rs"]
 mod workspace;

@@ -216,7 +216,25 @@ TYPED_ROWS_MODULE = (
     "    print(sys.argv[1], total(sys.stdin, sys.argv[1]))\n"
 )
 
+# A small template lexer whose operator and escape tables hold `~` and a lone
+# backslash. The host-reach screen read those symbols as the home directory and
+# a drive's root, so a check fed on standard input waited for review although
+# `python3 -c` with the same program ran in the read-only sandbox.
+LEXER_CASE = "omp-native-shell-python-heredoc-imports-a-lexer-library"
+LEXER_PATH = "lexkit/__init__.py"
+LEXER_MODULE = (
+    '"""Split a template expression into tokens."""\n\n'
+    "import re\n\n"
+    "OPERATORS = {'+': 'add', '-': 'sub', '/': 'div', '~': 'concat'}\n"
+    "ESCAPES = {'n': '\\n', 't': '\\t', 'b': '\\\\'}\n"
+    "WORD = re.compile(r'\\s*([a-z]+|[-+/~])')\n\n\n"
+    "def tokens(text):\n"
+    '    """Return the name of each token in ``text``."""\n'
+    "    return [OPERATORS.get(word, 'name') for word in WORD.findall(text)]\n"
+)
+
 LIBRARY_PROBE_MODULES = {
+    LEXER_CASE: (LEXER_PATH, LEXER_MODULE),
     TYPED_ROWS_CASE: (TYPED_ROWS_PATH, TYPED_ROWS_MODULE),
     COMPUTED_IMPORT_CASE: (COMPUTED_IMPORT_PATH, COMPUTED_IMPORT_MODULE),
     SIGNATURES_CASE: (SIGNATURES_PATH, SIGNATURES_MODULE),

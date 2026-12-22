@@ -171,9 +171,9 @@ pub(super) struct Findings {
     pub(super) host_reach_beyond_dynamic_code: bool,
     /// Host reach by any means but code loaded under a computed name, what
     /// the text of an imported local module says (code run from a string, a
-    /// string naming a path), or a module the graph left unread; the
+    /// string that is only a symbol), or a module the graph left unread; the
     /// program's own text is held to `host_reach_beyond_dynamic_code`.
-    pub(super) host_reach_beyond_library_text: bool,
+    pub(super) host_reach_beyond_library_symbols: bool,
     /// The program's own `host_reach`, or a local module's beyond its text.
     pub(super) host_reach_kept: bool,
     /// The program's source and the local modules read with it.
@@ -946,6 +946,8 @@ fn screen(
             && host_reach::python_reaches_host_beyond_dynamic_code(source, graph),
         host_reach_beyond_library_text: fed_python
             && host_reach::python_reaches_host_beyond_library_text(source, graph),
+        host_reach_beyond_library_symbols: fed_python
+            && host_reach::python_reaches_host_beyond_library_symbols(source, graph),
     }
 }
 
