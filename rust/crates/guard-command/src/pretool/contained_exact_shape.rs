@@ -37,6 +37,13 @@ pub(crate) fn exact_shape(text: &str, workspace: &Path) -> Option<Shape> {
 /// at the workspace or a sibling root are asked about again, a call with Git
 /// steps after it is split, and any other wrapper is prepared whole.
 pub fn runs_only_with_contained_entry(text: &str, workspace: &Path, home: &str) -> bool {
+    // A home tool script has a shape only under the session's home.
+    super::workspace_session_home(Some(Path::new(home)), || {
+        entry_is_the_only_launcher(text, workspace, home)
+    })
+}
+
+fn entry_is_the_only_launcher(text: &str, workspace: &Path, home: &str) -> bool {
     let Some(root) = workspace.to_str() else {
         return false;
     };
@@ -46,7 +53,7 @@ pub fn runs_only_with_contained_entry(text: &str, workspace: &Path, home: &str) 
         ..Default::default()
     };
     if let Some(projected) = super::generic::contained_target(text, context) {
-        return projected != text && runs_only_with_contained_entry(&projected, workspace, home);
+        return projected != text && entry_is_the_only_launcher(&projected, workspace, home);
     }
     if super::generic::contained_publish::split(text).is_some()
         || exact_shape(text, workspace).is_some()
@@ -71,8 +78,7 @@ pub fn runs_only_with_contained_entry(text: &str, workspace: &Path, home: &str) 
                 .and_then(|sibling| std::fs::canonicalize(sibling).ok())
                 .is_some_and(|sibling| sibling == directory)
         });
-    !at_root
-        || (peeled.core != text && runs_only_with_contained_entry(&peeled.core, &directory, home))
+    !at_root || (peeled.core != text && entry_is_the_only_launcher(&peeled.core, &directory, home))
 }
 
 fn reading_shape(text: &str, workspace: &Path, round: usize) -> Option<Shape> {

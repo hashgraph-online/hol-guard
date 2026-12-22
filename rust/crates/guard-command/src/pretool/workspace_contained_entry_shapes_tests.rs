@@ -6,13 +6,14 @@ use std::path::Path;
 
 /// Whether the sink's own prepare step takes `command` from `workspace`.
 #[cfg(unix)]
-fn prepares(command: &str, workspace: &Path, entry: bool) -> bool {
+fn prepares(command: &str, workspace: &Path, home: &str, entry: bool) -> bool {
     crate::restricted_pytest::evaluate(
         "prepare_workspace_contained",
         &serde_json::json!({
             "text": command,
             "workspace": workspace,
             "cwd": workspace,
+            "home": home,
             "platform": if cfg!(target_os = "macos") { "darwin" } else { "linux" },
             "search_path": std::env::var("PATH").unwrap_or_default(),
             "contained_entry": entry,
@@ -48,11 +49,11 @@ fn every_admitted_shape_has_a_launcher_that_takes_it() {
             continue;
         }
         admitted += 1;
-        assert!(prepares(command, &ws, true), "{command}");
+        assert!(prepares(command, &ws, "/Users/nobody", true), "{command}");
         if !crate::pretool::runs_only_with_contained_entry(command, &ws, "/Users/nobody") {
             continue;
         }
-        assert!(!prepares(command, &ws, false), "{command}");
+        assert!(!prepares(command, &ws, "/Users/nobody", false), "{command}");
     }
     if host() {
         assert!(admitted >= UNPROVEN.len(), "only {admitted} admitted");
@@ -134,4 +135,44 @@ fn cursors_shell_check_is_never_admitted() {
     assert_ne!(after.reason_code, CONTAINED);
     assert_eq!(after.minimum_action, before.minimum_action);
     assert_eq!(after.reason_code, before.reason_code);
+}
+
+/// A skill helper under the session's home has a shape of its own, so it is
+/// not a shape only the runtime's sink can launch.
+#[cfg(unix)]
+#[test]
+fn a_home_skill_script_is_launched_without_contained_entry() {
+    if !host() {
+        return;
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/entry-shape-skill")
+        .join(std::process::id().to_string());
+    let script = root.join("home/.agents/skills/review-loop/scripts/lint.py");
+    std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+    std::fs::write(&script, "print(1)\n").unwrap();
+    let home = root.join("home").canonicalize().unwrap();
+    let home = home.to_str().unwrap();
+    let command = format!("python3 {home}/.agents/skills/review-loop/scripts/lint.py");
+    let ws = workspace("entry-shape-skill", true);
+    let on = guard_home("shape-skill-on", &["omp"]);
+    let context = crate::pretool::PathContext {
+        guard_home: on.to_str(),
+        ..crate::pretool::PathContext::for_session(Some(home), ws.to_str(), None)
+    };
+    let decision = crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+        "omp",
+        "PreToolUse",
+        &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
+        Some(&controls()),
+        None,
+        context,
+        None,
+    );
+    assert_eq!(decision.reason_code, CONTAINED);
+    assert!(prepares(&command, &ws, home, false));
+    assert!(!crate::pretool::runs_only_with_contained_entry(
+        &command, &ws, home
+    ));
+    let _ = std::fs::remove_dir_all(&root);
 }
