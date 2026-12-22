@@ -252,7 +252,15 @@ pub fn evaluate_with_deadline(
     input: &serde_json::Value,
     deadline: std::time::Instant,
 ) -> serde_json::Value {
-    mapping::evaluate(operation, input, deadline).unwrap_or_else(|| evaluate(operation, input))
+    mapping::evaluate(operation, input, deadline).unwrap_or_else(|| {
+        #[allow(unused_mut)]
+        let mut reply = evaluate(operation, input);
+        #[cfg(target_os = "linux")]
+        if operation == "runtime_roots" {
+            system_python_modules::add(&mut reply, input, deadline);
+        }
+        reply
+    })
 }
 pub use authority::evaluate;
 /// A sink asks the resident about a plan's argv as the caller spelled it.
