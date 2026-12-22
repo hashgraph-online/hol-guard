@@ -295,3 +295,57 @@ fn many_reassigned_counters_are_quiet_until_something_could_open_a_link() {
         );
     }
 }
+
+#[test]
+fn a_link_opened_behind_a_shell_keyword_is_refused() {
+    let counters: String = (0..9)
+        .map(|name| format!("N{name}=0; N{name}=1; "))
+        .collect();
+    let used: String = (0..9).map(|name| format!(" $N{name}")).collect();
+    let names = "A=hol-guard; A=notes; B=notes; B=desktop; A=hol-guard; ";
+    let written = "\"hol-guard-desktop://requests/req-synthetic-1\"".to_owned();
+    let built = "\"$A-$B://requests/req-synthetic-1\"".to_owned();
+    let padded = format!("\"$A-$B://requests/req-synthetic-1?n={used}\"");
+    let mut missed = Vec::new();
+    for form in [
+        "if true; then open LINK; fi",
+        "if false; then :; else open LINK; fi",
+        "for x in 1; do open LINK; done",
+        "while true; do open LINK; done",
+        "if open LINK; then :; fi",
+        "f() { open LINK; }; f",
+        "function f { open LINK; }; f",
+        "{ open LINK; }",
+        "(open LINK)",
+        "( open LINK )",
+        "case a in a) open LINK;; esac",
+        "! open LINK",
+        "if true; then find . -maxdepth 0 -exec open LINK \\;; fi",
+        "if true; then sudo open LINK; fi",
+        "if true; then python3 -c \"import webbrowser; webbrowser.open('LINK')\"; fi",
+        "if true; then sh -c 'open LINK'; fi",
+        "if true; then eval 'open LINK'; fi",
+    ] {
+        for (kind, setup, link) in [
+            ("written", String::new(), &written),
+            ("built", names.to_owned(), &built),
+            ("padded", format!("{counters}{names}"), &padded),
+        ] {
+            let command = format!("{setup}{}", form.replace("LINK", link));
+            if !opens("shell-keyword-link", |_| command.clone()) {
+                missed.push(format!("{kind}: {form}"));
+            }
+        }
+    }
+    assert!(missed.is_empty(), "{missed:#?}");
+}
+
+#[test]
+fn text_in_a_quoted_word_is_not_a_command_in_any_mix() {
+    for command in [
+        "A=one; A=two; B=x; B=y; echo \"$A $B; open hol-guard-desktop://requests/req-synthetic-1\"",
+        "A=one; A=two; B=x; B=y; if true; then echo \"$A $B; open hol-guard-desktop://requests/x\"; fi",
+    ] {
+        assert!(!opens("shell-quoted-example", |_| command.to_owned()), "{command}");
+    }
+}

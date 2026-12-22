@@ -1,10 +1,52 @@
 //! Commands that run text as a command of their own (`env -S`, `eval`, `sh -c`), and
 //! interpreters that run code from their command line.
 
-use super::{launches_opener, opener, program_name, LAUNCHERS, PREFIXES};
+use super::{
+    heredoc, launches_opener, opener, program_name, quote_aware_segments, LAUNCHERS, PREFIXES,
+};
 
 /// How many commands inside commands are read.
 pub(super) const NESTING_DEPTH: usize = 4;
+
+/// `commands` without the shell words before their program, and with the commands inside them:
+/// `env -S 'open …'`, `eval 'open …'` and `sh -c 'open …'` run their text as a command, and that
+/// text may nest another one.
+pub(super) fn with_nested(commands: Vec<Vec<String>>) -> Vec<Vec<String>> {
+    let mut commands = without_keywords(commands);
+    let mut from = 0;
+    for _ in 0..NESTING_DEPTH {
+        let nested: Vec<Vec<String>> = commands[from..]
+            .iter()
+            .filter_map(|words| nested_command(words))
+            .flat_map(|text| quote_aware_segments(&heredoc::without_data_heredocs(&text)))
+            .collect();
+        if nested.is_empty() {
+            break;
+        }
+        from = commands.len();
+        commands.extend(without_keywords(nested));
+    }
+    commands
+}
+
+/// Drops the shell words a command starts with, so `then open …` reads as `open …`.
+fn without_keywords(mut commands: Vec<Vec<String>>) -> Vec<Vec<String>> {
+    for words in &mut commands {
+        let mut start = 0;
+        while let Some(word) = words.get(start) {
+            let opens_body = words.get(start + 2).is_some_and(|word| word == "{");
+            start += match word.as_str() {
+                // `function name {` and `coproc name {`
+                "function" | "coproc" if opens_body => 2,
+                keyword if KEYWORDS.contains(&keyword) => 1,
+                _ => break,
+            };
+        }
+        words.drain(..start);
+    }
+    commands.retain(|words| !words.is_empty());
+    commands
+}
 
 /// The shells whose `-c` runs the text that follows as a command.
 const SHELLS: &[&str] = &[
@@ -169,7 +211,7 @@ pub(super) fn runs_interpreter(words: &[String]) -> bool {
 
 /// Shell words that stand before a program without being one.
 const KEYWORDS: &[&str] = &[
-    "!", "{", "(", "if", "then", "elif", "else", "while", "until", "do", "coproc",
+    "!", "{", "if", "then", "elif", "else", "while", "until", "do", "coproc",
 ];
 
 /// Whether `words` may run an opener or an interpreter, or a program or text this check cannot
@@ -180,7 +222,7 @@ pub(super) fn may_run_named_program(words: &[String]) -> bool {
     }
     words
         .iter()
-        .find(|word| !is_assignment(word) && !KEYWORDS.contains(&word.as_str()))
+        .find(|word| !is_assignment(word))
         .is_some_and(|word| {
             let name = program_name(word);
             let name = name.as_str();

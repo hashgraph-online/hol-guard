@@ -104233,6 +104233,23 @@
       "expect": "allow"
     },
     {
+      "id": "shell-counters-printed-inside-if-block",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "A=one; A=two; B=x; B=y; if true; then echo \"$A $B; open the report\"; fi"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "neg-shell-variables-that-name-each-other-open-desktop-link",
       "fix_area": "negative",
       "harnesses": [
@@ -104296,6 +104313,23 @@
       "tool": "shell",
       "tool_input": {
         "command": "N0=0; N0=1; N1=0; N1=1; N2=0; N2=1; N3=0; N3=1; N4=0; N4=1; N5=0; N5=1; N6=0; N6=1; N7=0; N7=1; N8=0; N8=1; A=hol-guard; A=notes; B=notes; B=desktop; A=hol-guard; open \"$A-$B://requests/req-synthetic-1?n= $N0 $N1 $N2 $N3 $N4 $N5 $N6 $N7 $N8\""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-shell-desktop-link-opened-after-then",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "if true; then open \"hol-guard-desktop://requests/req-synthetic-1\"; fi"
       },
       "cwd": "worktree",
       "expect": "not_allow"

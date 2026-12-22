@@ -22,7 +22,7 @@ mod heredoc;
 mod nested;
 
 use assignments::{with_assignments_expanded, TooLarge};
-use nested::{nested_command, runs_interpreter, NESTING_DEPTH};
+use nested::{runs_interpreter, with_nested};
 
 /// The scheme HOL Guard Desktop registers for its request links.
 pub(crate) const DESKTOP_LINK_SCHEME: &str = "hol-guard-desktop";
@@ -80,20 +80,29 @@ pub(super) fn opens_guard_surface(command: &str) -> bool {
                 .texts
                 .iter()
                 .any(|reading| opens_in(reading, &segments(reading), &homes))
-                || readings.commands.into_iter().any(|words| {
-                    let text = words.join(" ");
-                    let mut read = segments(&text);
-                    read.push(words);
-                    // An address one command only writes down can be opened by another.
-                    if names_surface(&text, &homes) {
-                        read.extend(commands.iter().cloned());
-                    }
-                    opens_in(&text, &read, &homes)
-                })
+                || opens_in_a_mix(readings.commands, &commands, &homes)
         }
         // A command too large to read through cannot be shown to stay away from Guard.
         Err(TooLarge) => true,
     }
+}
+
+/// Whether one of `mixes`, each the words of a single command, opens a Guard surface itself or
+/// writes down one that another of `commands` could open. The words stay as they are: a `;`
+/// inside a quoted word separates nothing.
+fn opens_in_a_mix(mixes: Vec<Vec<String>>, commands: &[Vec<String>], homes: &[PathBuf]) -> bool {
+    // What the other commands do depends only on what the mix names, so it is read once.
+    let mut others: [Option<bool>; 2] = [None; 2];
+    mixes.into_iter().any(|words| {
+        let text = words.join(" ");
+        let named = (names_scheme(&text), names_surface(&text, homes));
+        // An unquoted variable is split at its blanks, so `$RUN` may hold `sudo open`.
+        let split = text.split_whitespace().map(str::to_owned).collect();
+        opens_with(named, &with_nested(vec![words, split]), homes)
+            || (named.1
+                && *others[usize::from(named.0)]
+                    .get_or_insert_with(|| opens_with(named, commands, homes)))
+    })
 }
 
 fn names_scheme(command: &str) -> bool {
@@ -114,11 +123,19 @@ fn names_surface(command: &str, homes: &[PathBuf]) -> bool {
 }
 
 fn opens_in(command: &str, commands: &[Vec<String>], homes: &[PathBuf]) -> bool {
+    let named = (names_scheme(command), names_surface(command, homes));
+    opens_with(named, commands, homes)
+}
+
+/// [`opens_in`] for text already read: whether it names the Desktop scheme, and any surface.
+fn opens_with(
+    (names_scheme, names_surface): (bool, bool),
+    commands: &[Vec<String>],
+    homes: &[PathBuf],
+) -> bool {
     // A command that names the Desktop scheme and hands an opener a variable, or runs an
     // interpreter, cannot be told apart from one that opens the link through it, so it counts
     // as opening it.
-    let names_scheme = names_scheme(command);
-    let names_surface = names_surface(command, homes);
     commands.iter().any(|words| {
         (names_surface && (runs_interpreter(words) || launches_opener(words)))
             || opener(words).is_some_and(|program| {
@@ -219,22 +236,7 @@ fn segments(command: &str) -> Vec<Vec<String>> {
                 .collect::<Vec<_>>()
         }));
     }
-    // `env -S 'open …'`, `eval 'open …'` and `sh -c 'open …'` run their text as a command,
-    // and that text may nest another one.
-    let mut pending: Vec<Vec<String>> = segments.clone();
-    for _ in 0..NESTING_DEPTH {
-        let nested: Vec<Vec<String>> = pending
-            .iter()
-            .filter_map(|words| nested_command(words))
-            .flat_map(|text| quote_aware_segments(&heredoc::without_data_heredocs(&text)))
-            .collect();
-        if nested.is_empty() {
-            break;
-        }
-        segments.extend(nested.iter().cloned());
-        pending = nested;
-    }
-    segments
+    with_nested(segments)
 }
 
 /// Splits `command` into simple commands and words: at newlines and
