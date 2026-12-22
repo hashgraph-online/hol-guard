@@ -8782,6 +8782,10 @@
    {
     "sha256": "9cda655f6111a268f606e461bdd8d64b2fa5fb80af4e9e4420b50f2837cbb7ae",
     "reason": "Hold file names to whole names, take an unnamed subtask reply only when it was the single subtask, and pin the re-exported Windows launcher helper"
+   },
+   {
+    "sha256": "68c245b46fa084f108ce442a973dd9256d77cba40790d3ff03e700840eb50882",
+    "reason": "Require completed zero-exit non-aborted host results for unnamed delegated reports."
    }
   ]
  }

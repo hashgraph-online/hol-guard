@@ -10,7 +10,8 @@ from .command_outputs import _text
 
 # One subtask's section of the task tool's result, keyed by the name the call
 # assigned it, so a reply can be matched to the assignment it answers.
-TASK_RESULT_SECTION = re.compile(r'<task-result\b[^>]*\bid="([^"]*)"[^>]*>(.*?)</task-result>', re.DOTALL)
+TASK_RESULT_SECTION = re.compile(r'(<task-result\b[^>]*\bid="([^"]*)"[^>]*>)(.*?)</task-result>', re.DOTALL)
+TASK_RESULT_STATUS = re.compile(r'\sstatus="([^"]*)"')
 # The subtask's own reply inside its section, apart from the assignment text and
 # the status attributes the host renders around it.
 TASK_OUTPUT_SECTION = re.compile(r"<output>(.*?)</output>", re.DOTALL)
@@ -72,7 +73,18 @@ def _unnamed_report(call: dict[str, Any], entries: list[object], label: str, rea
     records = [record for record in results if isinstance(record, dict) and record.get("id") == label]
     if len(records) != 1:
         return None
-    index, output = records[0].get("index"), records[0].get("output")
+    record = records[0]
+    # The pinned OMP synchronous result serializes the abort flag explicitly.
+    # Its renderer calls a run completed only at zero exit without an error.
+    exit_code = record.get("exitCode")
+    if (
+        type(exit_code) is not int
+        or exit_code != 0
+        or record.get("aborted") is not False
+        or record.get("error", "") != ""
+    ):
+        return None
+    index, output = record.get("index"), record.get("output")
     if type(index) is not int or not 0 <= index < len(entries) or not isinstance(output, str):
         return None
     entry = entries[index]
@@ -101,11 +113,15 @@ def _credential_reports(call: dict[str, Any], read_names: set[str], *, only_subt
         entry["name"]: entry.get("task") for entry in entries if isinstance(entry, dict) and entry.get("name")
     }
     reports: list[str] = []
-    for label, section in TASK_RESULT_SECTION.findall(text):
+    for header, label, section in TASK_RESULT_SECTION.findall(text):
         if label in assignments:
             if any(_names_the_file(assignments[label], name, stem_in_any_case=True) for name in read_names):
                 reports.extend(TASK_OUTPUT_SECTION.findall(section))
-        elif only_subtask and (report := _unnamed_report(call, entries, label, read_names)) is not None:
+        elif (
+            only_subtask
+            and TASK_RESULT_STATUS.findall(header) == ["completed"]
+            and (report := _unnamed_report(call, entries, label, read_names)) is not None
+        ):
             reports.append(report)
     return reports
 
