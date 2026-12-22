@@ -104,7 +104,7 @@
     },
     {
       "name": "debug_breakpoint_enable",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "debug_resolve",
