@@ -793,9 +793,9 @@ fn inner_failure(batch: &mut NativeCommandObservationBatchV1) -> bool {
     expired
 }
 
-pub(crate) use floor::strengthen;
 use floor::{add_authority_repair_hint, evaluation_error_reason, rank, rule_floor};
 pub(crate) use floor::{explain_expired_proof, TIMED_OUT_REVIEW_REASON};
+pub(crate) use floor::{explain_timed_out_review, strengthen};
 pub(crate) use precedence::settle_with_explicit_allow;
 pub(crate) use unmodeled::without_output_redirections;
 pub(crate) use unmodeled::{
@@ -803,7 +803,7 @@ pub(crate) use unmodeled::{
     local_pythonpath, prefix_reads_a_program_file, python_is_builtin_only, python_stdin,
     unread_file_interpreter, without_local_pythonpath, without_python_timeouts, Handover,
 };
-pub(crate) use unmodeled::{may_leave_a_link, parameters_only_root_paths};
+pub(crate) use unmodeled::{may_leave_a_link, parameters_only_root_paths, refused_in_foreground};
 
 #[cfg(test)]
 #[path = "native_command_controls_tests.rs"]

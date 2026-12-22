@@ -177,7 +177,8 @@ fn composed_profile_orders_denials_last_and_covers_credentials() {
         &lines[..3],
         ["(version 1)", "(deny default)", "(deny file-link)"]
     );
-    assert!(!profile.contains("network"));
+    let network: Vec<&&str> = lines.iter().filter(|l| l.contains("network")).collect();
+    assert_eq!(network, [&super::super::workspace_grant::TCP_BIND_ONLY]);
     let credential = lines
         .iter()
         .rposition(|line| line.starts_with("(deny file-read* file-write* (regex"))

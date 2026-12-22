@@ -1,6 +1,6 @@
 //! Seatbelt composition for `workspace-contained-v1`, kept apart from
-//! `compose_macos_profile` so the existing profile bytes stay fixed.
-use super::super::workspace_grant::GrantRules;
+//! `compose_macos_profile`, which the read-only runs and pytest use.
+use super::super::workspace_grant::{GrantRules, TCP_BIND_ONLY};
 use super::*;
 use crate::harness_config_names::{
     GITHUB_AGENT_DIRECTORIES, HARNESS_CONFIG_FILES, HARNESS_DIRECTORIES, HARNESS_INSTRUCTION_FILES,
@@ -326,8 +326,10 @@ pub(super) fn denial_patterns(
 
 /// The network a run's inline Node source needs when it serves and fetches
 /// only on literal loopback ports, derived again from the exact command
-/// about to run: each port may be bound, accepted on and connected to on
-/// the loopback address. Every other address stays denied by default.
+/// about to run: each port may be bound and accepted on, and connected to on
+/// the loopback address. macOS does not limit binding and accepting to
+/// loopback (see `workspace_grant::loopback_any_port`), so a server that binds
+/// a wildcard address on its port also answers the machine's other addresses.
 pub(super) fn loopback_rules(ports: &[u16]) -> Vec<String> {
     ports
         .iter()
@@ -646,6 +648,7 @@ pub(super) fn compose_with(
     for pattern in denial_patterns(workspace, &input.write_denials)? {
         lines.push(regex_rule("file-write*", &pattern));
     }
+    lines.push(TCP_BIND_ONLY.to_owned());
     // The daemon's state is read again here, at launch: the port it settled
     // on may have changed since the command was judged.
     let home = std::env::var("HOME").ok();
@@ -748,8 +751,8 @@ pub(super) fn compose_with(
     lines.extend(super::workspace_box_marks::rules(input)?);
     let profile = super::super::denial_tag::tagged(lines, input.denial_tag.as_deref())?.join("\n");
     // The self-check before each run (GSB-T066): whatever composed the
-    // profile, the box may hold only loopback network by port. Anything
-    // else is a composition fault, and the run fails closed.
+    // profile, the box may hold only the rules `network_rule_is_loopback`
+    // names. Anything else is a composition fault, and the run fails closed.
     if !profile.lines().all(network_rule_is_loopback) {
         return Err(invalid());
     }
@@ -758,8 +761,12 @@ pub(super) fn compose_with(
 
 /// Whether `line`, when it allows a network operation, allows exactly one
 /// loopback endpoint: `localhost:<port>` or the `localhost:*` of an approved
-/// loopback grant. Every other line passes.
+/// loopback grant. The one other network line it takes is [`TCP_BIND_ONLY`],
+/// character for character. Every line that allows no network passes.
 pub(super) fn network_rule_is_loopback(line: &str) -> bool {
+    if line == TCP_BIND_ONLY {
+        return true;
+    }
     let line = line.trim();
     let Some(allowed) = line.strip_prefix("(allow ") else {
         return true;
@@ -808,6 +815,7 @@ mod tests {
         for line in [
             "(allow network-outbound (remote ip \"localhost:48123\"))",
             "(allow network-bind (local ip \"localhost:*\"))",
+            "(allow network-bind (local tcp \"localhost:*\"))",
             "(allow network-inbound (local ip \"localhost:3000\"))",
             "(deny network*)",
             "(allow file-read* (literal \"/w/network\"))",
@@ -820,6 +828,14 @@ mod tests {
             "(allow network-outbound)",
             "(allow network-outbound (remote ip \"*:443\"))",
             "(allow network-outbound (remote tcp \"*:*\"))",
+            "(allow network-bind)",
+            "(allow network-bind (local tcp \"*:*\"))",
+            "(allow network-bind (local tcp \"localhost:8080\"))",
+            "(allow network-bind (local udp \"localhost:*\"))",
+            "(allow network-bind (local tcp \"localhost:*\") (local ip \"*:*\"))",
+            "(allow network-bind (local tcp \"localhost:*\"))(allow network-inbound)",
+            "(allow network-inbound (local tcp \"localhost:*\"))",
+            "(allow network-outbound (remote tcp \"localhost:*\"))",
             "(allow network-outbound (remote ip \"localhost:0\"))",
             "(allow network-outbound (remote ip \"localhost:1)) (allow network*\"))",
             "(allow network-outbound (remote unix-socket (path-literal \"/var/run/x\")))",
