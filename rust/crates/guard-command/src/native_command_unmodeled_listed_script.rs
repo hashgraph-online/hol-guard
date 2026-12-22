@@ -253,7 +253,7 @@ fn expansion_assigns(peer: &str, heredoc: bool) -> bool {
 /// `for PATH in ./bin`, `printf -v PATH`) could change which program a later
 /// name runs or what it loads. Every variable that does is spelled in
 /// capitals, apart from the lists zsh ties to them.
-fn chooses_a_program(peer: &str) -> bool {
+pub(crate) fn chooses_a_program(peer: &str) -> bool {
     let Some(words) = split_unquoted(peer, char::is_whitespace) else {
         return true;
     };
@@ -346,7 +346,7 @@ fn names_the_file(word: &str, script: &str) -> bool {
 /// for a list that never leaves the one it starts in. `None` when the text
 /// does not settle where a launch runs: a directory this scan cannot name or
 /// find, or one entered later, in a group, in a pipe or in the background.
-pub(super) fn entered_first(
+pub(crate) fn entered_first(
     shell: &str,
     commands: &[&str],
     context: PathContext<'_>,

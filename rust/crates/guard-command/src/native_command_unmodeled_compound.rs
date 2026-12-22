@@ -9,9 +9,9 @@ use crate::pretool::PathContext;
 use crate::CanonicalCommandV1;
 
 #[path = "native_command_unmodeled_inline_sources.rs"]
-mod inline_sources;
+pub(super) mod inline_sources;
 #[path = "native_command_unmodeled_listed_script.rs"]
-mod listed_script;
+pub(super) mod listed_script;
 #[cfg(test)]
 use inline_sources::changes_directory;
 pub(super) use inline_sources::listed_inline_sources;
@@ -329,7 +329,7 @@ fn could_expand(word: &str) -> bool {
 /// The text between the characters `split` picks out that stand outside
 /// quotes, so an inline program such as `'console.log(a); b()'` stays whole.
 /// `None` when a quote is left open.
-fn split_unquoted(shell: &str, split: impl Fn(char) -> bool) -> Option<Vec<&str>> {
+pub(super) fn split_unquoted(shell: &str, split: impl Fn(char) -> bool) -> Option<Vec<&str>> {
     let (mut pieces, mut start) = (Vec::new(), 0);
     let (mut single, mut double, mut escaped) = (false, false, false);
     for (index, character) in shell.char_indices() {

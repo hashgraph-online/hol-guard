@@ -68,6 +68,8 @@ mod heredoc_lead;
 mod home;
 #[path = "native_command_unmodeled_inner.rs"]
 mod inner;
+#[path = "native_command_unmodeled_inline_shell.rs"]
+mod inline_shell;
 #[path = "native_command_unmodeled_kubernetes.rs"]
 mod kubernetes;
 #[path = "native_command_link_makers.rs"]
@@ -275,6 +277,9 @@ impl CompiledNativeCommandControls {
                         self.piece_observations(command, deadline, context, environment);
                     pieces::merge(&mut batch, observed);
                     (batch, pieces::stronger(Some(floor), piece_floor))
+                })
+                .or_else(|| {
+                    self.inline_shell_observations(command, deadline, context, environment)
                 })
                 .ok_or(error),
             observed => observed.map(|batch| (batch, None)),

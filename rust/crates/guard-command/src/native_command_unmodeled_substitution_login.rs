@@ -46,14 +46,20 @@ pub(super) fn keeps_the_forge_login(
 fn prints_a_stored_login(inner: &str) -> bool {
     let words: Vec<&str> = inner
         .split_whitespace()
-        .filter(|word| *word != "2>/dev/null")
+        .filter(|word| !matches!(*word, "2>/dev/null" | "2>&1"))
         .collect();
-    let Some(options) = words.strip_prefix(&["gh", "auth", "token"]) else {
-        return false;
+    // `gh auth status --show-token` prints the same logins among other lines.
+    let (options, status) = match words.as_slice() {
+        ["gh", "auth", "token", options @ ..] => (options, false),
+        ["gh", "auth", "status", options @ ..] => (options, true),
+        _ => return false,
     };
     let (mut account, mut host) = (false, false);
     let mut rest = options.iter();
     while let Some(option) = rest.next() {
+        if status && matches!(*option, "-t" | "--show-token" | "-a" | "--active") {
+            continue;
+        }
         let (name, value) = match option.split_once('=') {
             Some((name, value)) if name.starts_with("--") => (name, Some(value)),
             _ => (*option, rest.next().copied()),
@@ -62,7 +68,7 @@ fn prints_a_stored_login(inner: &str) -> bool {
             return false;
         };
         let (seen, known) = match name {
-            "-u" | "--user" => (&mut account, account_name(value)),
+            "-u" | "--user" if !status => (&mut account, account_name(value)),
             // Any other host has a login of its own, which `GH_TOKEN` would
             // then send to github.com.
             "-h" | "--hostname" => (&mut host, value.trim_matches('"') == "github.com"),
