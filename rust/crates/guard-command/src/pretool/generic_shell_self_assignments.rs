@@ -6,7 +6,8 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::nested::NESTING_DEPTH;
+use super::nested::{may_run_named_program, NESTING_DEPTH};
+use super::SURFACE_SCHEMES;
 
 /// Work allowed beyond the command's own length: bytes written and references followed.
 pub(super) const EXPANSION_BUDGET: usize = 16 * crate::MAX_COMMAND_BYTES;
@@ -19,9 +20,6 @@ const MAX_READINGS: usize = 64;
 
 /// The most ways one command's values are combined.
 const MAX_MIXES: usize = 256;
-
-/// Stands for the `$` of a reference left in place, so a later round does not enter it again.
-const HELD: char = '\u{e000}';
 
 /// The expansion passed its budget, so the text the shell would see is not known.
 #[derive(Debug, PartialEq, Eq)]
@@ -66,13 +64,24 @@ pub(super) fn with_assignments_expanded(
         return Ok(Readings::default());
     }
     let count = values.values().map(Vec::len).max().unwrap_or(0);
+    // Nothing here can open an address, so neither the mixes nor a long list of values matter.
+    let may_open = segments.iter().any(|words| may_run_named_program(words));
     if count > MAX_READINGS {
-        return Err(TooLarge);
+        return if may_open {
+            Err(TooLarge)
+        } else {
+            Ok(Readings::default())
+        };
     }
+    let held = ('\u{e000}'..='\u{f8ff}')
+        .chain('\u{f0000}'..='\u{ffffd}')
+        .find(|marker| !command.contains(*marker))
+        .ok_or(TooLarge)?;
     let mut expansion = Expansion {
         values: &values,
         first: 0,
         mix: BTreeMap::new(),
+        held,
         entered: HashMap::new(),
         budget: command.len().saturating_add(EXPANSION_BUDGET),
     };
@@ -84,7 +93,11 @@ pub(super) fn with_assignments_expanded(
             texts.push(reading);
         }
     }
-    let commands = expansion.mixed(segments)?;
+    let commands = if may_open {
+        expansion.mixed(segments)?
+    } else {
+        Vec::new()
+    };
     Ok(Readings { texts, commands })
 }
 
@@ -94,13 +107,17 @@ struct Expansion<'a> {
     first: usize,
     /// The names that start from a value of their own instead.
     mix: BTreeMap<&'a str, usize>,
+    /// Stands for the `$` of a reference left in place, so a later round does not enter it
+    /// again. The command does not contain it.
+    held: char,
     /// How many of a name's values the current chain is inside.
     entered: HashMap<&'a str, usize>,
     budget: usize,
 }
 
 impl<'a> Expansion<'a> {
-    /// Every mix of values for each command that uses more than one reassigned name.
+    /// Every mix of values for each command that uses more than one reassigned name and whose
+    /// text could spell an address.
     fn mixed(&mut self, segments: &[Vec<String>]) -> Result<Vec<Vec<String>>, TooLarge> {
         let mut commands: Vec<Vec<String>> = Vec::new();
         let mut read: HashSet<Vec<String>> = HashSet::new();
@@ -109,8 +126,8 @@ impl<'a> Expansion<'a> {
             if !seen.insert(words.as_slice()) {
                 continue;
             }
-            let names = self.reassigned_names(words)?;
-            if names.len() < 2 {
+            let (names, spells) = self.reassigned_names(words)?;
+            if names.len() < 2 || !spells {
                 continue;
             }
             let mixes = names
@@ -140,20 +157,24 @@ impl<'a> Expansion<'a> {
         Ok(commands)
     }
 
-    /// The names with several values that `words` refer to, directly or through other values.
-    fn reassigned_names(&mut self, words: &[String]) -> Result<Vec<&'a str>, TooLarge> {
+    /// The names with several values that `words` refer to, directly or through other values, and
+    /// whether all that text together has the characters of one of [`SURFACE_SCHEMES`] and its
+    /// colon. Without them no mix of the values is an address, however many there are.
+    fn reassigned_names(&mut self, words: &[String]) -> Result<(Vec<&'a str>, bool), TooLarge> {
         let values = self.values;
         let mut found: Vec<&'a str> = Vec::new();
         let mut reached: HashSet<&'a str> = HashSet::new();
         let mut pending: Vec<&str> = words.iter().map(String::as_str).collect();
+        let mut letters: HashSet<char> = HashSet::new();
         while let Some(text) = pending.pop() {
+            letters.extend(text.chars().map(|c| c.to_ascii_lowercase()));
             for (at, _) in text.match_indices('$') {
                 let Some((&name, held)) =
                     reference(&text[at..]).and_then(|(name, _)| values.get_key_value(name))
                 else {
                     continue;
                 };
-                self.charge(1)?;
+                self.charge(name.len())?;
                 if !reached.insert(name) {
                     continue;
                 }
@@ -166,7 +187,13 @@ impl<'a> Expansion<'a> {
                 }
             }
         }
-        Ok(found)
+        // A backslash may start an escape that stands for any character.
+        let spells = letters.contains(&'\\')
+            || letters.contains(&':')
+                && SURFACE_SCHEMES
+                    .iter()
+                    .any(|scheme| scheme.chars().all(|c| letters.contains(&c)));
+        Ok((found, spells))
     }
 
     fn read(&mut self, command: &str) -> Result<String, TooLarge> {
@@ -183,7 +210,7 @@ impl<'a> Expansion<'a> {
                 break;
             }
         }
-        Ok(text.replace(HELD, "$"))
+        Ok(text.replace(self.held, "$"))
     }
 
     fn write(&mut self, text: &str, out: &mut String, chain: usize) -> Result<(), TooLarge> {
@@ -205,13 +232,13 @@ impl<'a> Expansion<'a> {
             if entered < values.len() {
                 let first = self.mix.get(name).copied().unwrap_or(self.first);
                 let value = &values[(first + entered) % values.len()];
-                self.charge(1)?;
+                self.charge(len)?;
                 self.entered.insert(name, entered + 1);
                 self.write(value, out, chain + 1)?;
                 self.entered.insert(name, entered);
             } else {
-                self.charge(HELD.len_utf8())?;
-                out.push(HELD);
+                self.charge(self.held.len_utf8())?;
+                out.push(self.held);
                 self.push(&rest[1..len], out)?;
             }
             rest = &rest[len..];

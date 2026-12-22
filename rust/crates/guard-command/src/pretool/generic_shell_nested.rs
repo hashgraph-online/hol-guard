@@ -1,7 +1,7 @@
 //! Commands that run text as a command of their own (`env -S`, `eval`, `sh -c`), and
 //! interpreters that run code from their command line.
 
-use super::{program_name, PREFIXES};
+use super::{launches_opener, opener, program_name, LAUNCHERS, PREFIXES};
 
 /// How many commands inside commands are read.
 pub(super) const NESTING_DEPTH: usize = 4;
@@ -165,4 +165,29 @@ pub(super) fn runs_interpreter(words: &[String]) -> bool {
         after_option = word.starts_with('-');
     }
     false
+}
+
+/// Shell words that stand before a program without being one.
+const KEYWORDS: &[&str] = &[
+    "!", "{", "(", "if", "then", "elif", "else", "while", "until", "do", "coproc",
+];
+
+/// Whether `words` may run an opener or an interpreter, or a program or text this check cannot
+/// name. Only a command whose program is written out and runs nothing else is ruled out.
+pub(super) fn may_run_named_program(words: &[String]) -> bool {
+    if runs_interpreter(words) || launches_opener(words) || opener(words).is_some() {
+        return true;
+    }
+    words
+        .iter()
+        .find(|word| !is_assignment(word) && !KEYWORDS.contains(&word.as_str()))
+        .is_some_and(|word| {
+            let name = program_name(word);
+            let name = name.as_str();
+            word.contains(['$', '`'])
+                || matches!(name, "eval" | "source" | "." | "builtin" | "trap" | "alias")
+                || [PREFIXES, LAUNCHERS, SHELLS]
+                    .iter()
+                    .any(|programs| programs.contains(&name))
+        })
 }

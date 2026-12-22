@@ -90,10 +90,12 @@ fn every_value_of_a_name_is_read() {
     assert_eq!(readings("echo $A"), Ok(Vec::new()));
     let values = |count: usize| {
         let assigned: String = (0..count).map(|value| format!("A={value}; ")).collect();
-        readings(&format!("{assigned}echo $A"))
+        readings(&format!("{assigned}open $A"))
     };
     assert_eq!(values(MAX_READINGS).unwrap().len(), MAX_READINGS);
     assert_eq!(values(MAX_READINGS + 1), Err(TooLarge));
+    let counter: String = (0..200).map(|value| format!("A={value}; ")).collect();
+    assert_eq!(readings(&format!("{counter}echo $A")), Ok(Vec::new()));
 }
 
 #[test]
@@ -110,20 +112,44 @@ fn a_command_is_read_with_every_mix_of_the_values_it_uses() {
             commands
         })
     };
-    let command = "A=one; A=two; B='$C'; C=x; C=y; D=1; D=2; echo $A-$B";
+    let command = "A=one; A=two; B='$C'; C=x; C=y; D=1; D=2; echo http:$A-$B; open x";
     assert_eq!(
         mixes(command).unwrap(),
-        ["echo one-x", "echo one-y", "echo two-x", "echo two-y"]
+        [
+            "echo http:one-x",
+            "echo http:one-y",
+            "echo http:two-x",
+            "echo http:two-y"
+        ]
     );
     // One reassigned name is already covered by the readings of the whole text.
-    assert_eq!(mixes("A=one; A=two; B=x; echo $A-$B"), Ok(Vec::new()));
-    let names = |count: usize| {
+    assert_eq!(
+        mixes("A=one; A=two; B=x; echo http:$A-$B; open x"),
+        Ok(Vec::new())
+    );
+    let names = |label: &str, tail: &str, count: usize| {
         let assigned: String = (0..count)
             .map(|name| format!("N{name}=a; N{name}=b; "))
             .collect();
         let used: String = (0..count).map(|name| format!("$N{name} ")).collect();
-        mixes(&format!("{assigned}echo {used}"))
+        mixes(&format!("{assigned}echo {label} {used}{tail}"))
     };
-    assert_eq!(names(8).unwrap().len(), MAX_MIXES);
-    assert_eq!(names(9), Err(TooLarge));
+    assert_eq!(names("http:", "; open x", 8).unwrap().len(), MAX_MIXES);
+    assert_eq!(names("http:", "; open x", 9), Err(TooLarge));
+    // The program may itself come from a variable.
+    assert_eq!(names("http:", "; $RUN x", 9), Err(TooLarge));
+    assert_eq!(
+        names("http:", "; if true; then $RUN x; fi", 9),
+        Err(TooLarge)
+    );
+    assert_eq!(names("'\\x68'", "; open x", 9), Err(TooLarge));
+    // Too many mixes say nothing when no address can be spelled, or nothing could open it.
+    assert_eq!(names("sum:", "; open x", 9), Ok(Vec::new()));
+    assert_eq!(names("http:", "", 9), Ok(Vec::new()));
+}
+
+#[test]
+fn a_private_use_character_of_the_command_is_kept() {
+    let expanded = expand("P='$P'; echo $P \u{e000}").unwrap();
+    assert!(expanded.ends_with("echo $P \u{e000}"), "{expanded}");
 }

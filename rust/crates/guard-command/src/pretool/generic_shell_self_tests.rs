@@ -270,3 +270,28 @@ fn a_link_built_from_separately_reassigned_names_is_refused() {
         "A=docs; A=notes; B=one; B=two; open \"https://$A.example.test/$B\"; echo \"$A-$B\"";
     assert!(!opens("shell-separate-quiet", |_| quiet.to_owned()));
 }
+
+#[test]
+fn many_reassigned_counters_are_quiet_until_something_could_open_a_link() {
+    let counters: String = (0..9)
+        .map(|name| format!("N{name}=0; N{name}=1; "))
+        .collect();
+    let used: String = (0..9).map(|name| format!(" $N{name}")).collect();
+    for command in [
+        format!("{counters}echo \"files: /tmp/out{used}\""),
+        format!("python3 run.py; {counters}echo \"sum:{used}\""),
+    ] {
+        assert!(!opens("shell-counters", |_| command.clone()), "{command}");
+    }
+    let link = "A=hol-guard; A=notes; B=notes; B=desktop; A=hol-guard; ";
+    let address = "\"$A-$B://requests/req-synthetic-1?n=";
+    for command in [
+        format!("{counters}{link}open {address}{used}\""),
+        format!("{counters}{link}printf %s {address}{used}\" > link; xargs open < link"),
+    ] {
+        assert!(
+            opens("shell-counters-link", |_| command.clone()),
+            "{command}"
+        );
+    }
+}
