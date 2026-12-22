@@ -27,6 +27,9 @@ fn a_shell_that_runs_the_control_command_still_blocks() {
         "echo bash -c 'hol-guard uninstall' > run.sh; sh run.sh",
         "{ echo bash -c 'hol-guard uninstall'; } | sh",
         "bash -c 'echo hi; hol-guard uninstall'",
+        "shopt -s expand_aliases\nalias echo=exec\necho bash -c 'hol-guard uninstall'",
+        "eval \"$X\"; echo bash -c 'hol-guard uninstall'",
+        "source ./env.sh; echo bash -c 'hol-guard uninstall'",
     ] {
         assert!(blocks(text), "{text}");
     }
@@ -43,6 +46,9 @@ fn text_whose_printed_words_can_still_run_is_read_whole() {
         "echo hol-guard uninstall > run.sh; sh run.sh",
         "echo() { bash -c 'hol-guard uninstall'; }; echo",
         "echo 'unclosed",
+        "'al'ias echo=exec; echo sh",
+        "BASH_ALIASES[echo]=exec; echo sh",
+        ". ./env.sh; echo sh",
     ] {
         assert_eq!(without_printed_statements(text), None, "{text}");
     }

@@ -88,8 +88,17 @@ fn spelled_script(options: &[String]) -> Option<&str> {
 /// Printed text can still run when it is piped, written to a file, or
 /// substituted into another command, and a function can take the name `echo`.
 /// Text holding an unquoted pipe, redirect, parenthesis, brace, or any
-/// expansion that runs a command is therefore returned whole.
+/// expansion that runs a command is therefore read whole. So is text that
+/// could make `echo` an alias, itself or through code it runs in this shell.
 fn without_printed_statements(text: &str) -> Option<String> {
+    let unquoted = text.replace(['\'', '"'], "").to_ascii_lowercase();
+    if unquoted.contains("alias")
+        || unquoted
+            .split_whitespace()
+            .any(|word| matches!(word.trim_end_matches(';'), "eval" | "source" | "."))
+    {
+        return None;
+    }
     let mut statements = vec![String::new()];
     let mut quote = None;
     let mut characters = text.chars().peekable();
