@@ -15374,6 +15374,52 @@ function siteText(sites, page) {
   const elsewhere = page !== null && sites.some((site) => !covers(site, page));
   return elsewhere ? `${text2}, not the open page's site` : text2;
 }
+const SECRETS = {
+  password: { noun: "Password", into: "Types into a password field" },
+  one_time_code: { noun: "One-time code", into: "Types a one-time code" },
+  payment: { noun: "Payment details", into: "Types payment details" },
+  sign_in_details: { noun: "Sign-in details", into: "Uses sign-in details" }
+};
+const LOSS = {
+  password: "sign in as you",
+  one_time_code: "sign in as you",
+  payment: "pay with your card",
+  sign_in_details: "sign in as you"
+};
+const SAVED_NAME = /^[a-z0-9][a-z0-9_-]{0,47}$/;
+const MAX_SAVED = 8;
+function parseBrowserSecret(value) {
+  if (typeof value !== "object" || value === null) return null;
+  const record2 = value;
+  const kind = record2.kind;
+  if (typeof kind !== "string" || !Object.hasOwn(SECRETS, kind)) return null;
+  const saved = Array.isArray(record2.saved) ? record2.saved : [];
+  return {
+    kind,
+    saved: saved.filter((name) => typeof name === "string" && SAVED_NAME.test(name)).slice(0, MAX_SAVED),
+    first_here: record2.first_here === true
+  };
+}
+function browserSecretSummary(secret) {
+  const noun = SECRETS[secret.kind].noun;
+  if (secret.saved.length === 0) return noun;
+  return `${noun} saved as ${secret.saved.join(", ")}`;
+}
+const SECRET_DOUBT_WHERE = {
+  "left-granted-site": "outside the site you allowed",
+  "first-visit": "a site this task only just reached"
+};
+function browserSecretEntryConsequence(kind, site, doubt) {
+  const on = site ?? "this page";
+  const into = SECRETS[kind].into;
+  if (doubt) {
+    return {
+      tone: "danger",
+      text: `${into} on ${on}, ${SECRET_DOUBT_WHERE[doubt]}. If this is not the site you meant, whoever runs it gets it and can ${LOSS[kind]}.`
+    };
+  }
+  return { tone: "care", text: `${into} on ${on}. ${kind === "sign_in_details" ? "They go" : "What is typed goes"} to that site.` };
+}
 const STEP_TEXT = {
   pay: "pays for something or sends payment details",
   delete: "deletes something you may not be able to get back",
@@ -15643,6 +15689,7 @@ function parseBrowserCard(value) {
     choices: Array.isArray(value.choices) ? value.choices.filter((choice) => typeof choice === "string") : [],
     steps: [],
     step: parseBrowserStep(value.step),
+    secret: parseBrowserSecret(value.secret),
     if_you_allow: cardLineOrNull(value.if_you_allow, "If you allow: "),
     always_allow_label: cardLineOrNull(value.always_allow_label, "Always allow ")
   };
@@ -15704,20 +15751,6 @@ function browserSecretUploadConsequence(site) {
     tone: "danger",
     text: `Sends what looks like a key or sign-in file to ${site ?? "the page"}. Whoever receives it may be able to sign in as you, and it cannot be taken back once sent.`
   };
-}
-const PASSWORD_DOUBT_WHERE = {
-  "left-granted-site": "outside the site you allowed",
-  "first-visit": "a site this task only just reached"
-};
-function browserPasswordEntryConsequence(site, doubt) {
-  const on = site ?? "this page";
-  if (doubt) {
-    return {
-      tone: "danger",
-      text: `Types into a password field on ${on}, ${PASSWORD_DOUBT_WHERE[doubt]}. If this is not the site you meant, whoever runs it gets what is typed and can sign in as you.`
-    };
-  }
-  return { tone: "care", text: `Types into a password field on ${on}. What is typed goes to that site.` };
 }
 function browserConsequence(verb, site, hasCode = true, inputShown = true, runsCode = false, signInHeaders = false) {
   const on = site ?? "the page";
@@ -38415,6 +38448,12 @@ function BrowserRiskChips({ chips }) {
     )) })
   ] });
 }
+function BrowserSecretRow({ secret }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniKey, label: "Secret", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-secret": secret.kind, className: "break-words text-brand-dark", children: browserSecretSummary(secret) }),
+    secret.saved.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 text-xs text-muted-foreground", children: "Guard types it from this device, in a browser Guard started. The agent sees only the name." })
+  ] });
+}
 function asciiHost(host) {
   try {
     return new URL(`http://${host}`).hostname;
@@ -38482,12 +38521,15 @@ function PageAddress({ address, origin }) {
     ] })
   ] });
 }
-function BrowserSiteLine({ site }) {
+function BrowserSiteLine({
+  site,
+  firstSecret = false
+}) {
   const label = browserSiteLabel(site.origin);
   const addressFlags = site.address_flags ?? [];
   const plaintext = site.origin !== null && /^http:\/\//i.test(site.origin) && !addressFlags.includes("local_network") && !isLoopbackOrigin(site.origin);
   const looksLike = site.looks_like ?? null;
-  const showFlags = looksLike !== null || plaintext || site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
+  const showFlags = looksLike !== null || plaintext || firstSecret || site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
   let siteContent;
   if (label !== null) {
     siteContent = /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
@@ -38509,6 +38551,7 @@ function BrowserSiteLine({ site }) {
       ] }) }),
       addressFlags.map((flag) => /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: flag === "ip_address" ? "note" : "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-address-flag": flag, children: browserAddressFlagLabel(flag) }) }, flag)),
       plaintext && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-plaintext": "", children: "Not encrypted (http). Others on the network can see it" }) }),
+      firstSecret && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "First time on this site" }),
       site.first_visit_in_task && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "note", children: "First visit in this task" }),
       site.left_granted_site && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Outside the site you allowed" })
     ] })
@@ -38531,10 +38574,11 @@ function sendsSecret(files) {
   const pastShown = !files.core && files.moreSensitive > 0;
   return pastShown || files.files.some((file) => file.looksSensitive);
 }
-function typesPassword(card) {
-  return card.verb === "type" && card.risk_chips.includes("password_field");
+function movedSecret(card) {
+  if (card.secret) return card.secret.kind;
+  return card.verb === "type" && card.risk_chips.includes("password_field") ? "password" : null;
 }
-function passwordSiteDoubt(card) {
+function secretSiteDoubt(card) {
   if (card.site.left_granted_site) return "left-granted-site";
   if (card.site.first_visit_in_task) return "first-visit";
   return null;
@@ -38542,9 +38586,10 @@ function passwordSiteDoubt(card) {
 function leadNote(card, files, explanation) {
   const site = browserSiteLabel(card.site.origin);
   if (sendsSecret(files)) return { ...explanation, consequence: browserSecretUploadConsequence(site) };
-  if (typesPassword(card)) {
+  const secret = movedSecret(card);
+  if (secret !== null && !card.step) {
     const receiver = card.site.registrable_domain ?? site;
-    return { ...explanation, consequence: browserPasswordEntryConsequence(receiver, passwordSiteDoubt(card)) };
+    return { ...explanation, consequence: browserSecretEntryConsequence(secret, receiver, secretSiteDoubt(card)) };
   }
   return explanation;
 }
@@ -38572,9 +38617,10 @@ function BrowserCallCard(props) {
         isWatchOnlyObservation(item) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mx-4 mb-3 text-sm font-medium text-brand-dark sm:mx-5", children: "Watch let this call through. Guard would have stopped it." }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ConsequenceNote, { explanation: note }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-slate-100 px-4 py-2.5 sm:px-5", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSiteLine, { site: card.site }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSiteLine, { site: card.site, firstSecret: card.secret?.first_here === true }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserCookieRows, { facts: explanation.facts }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProfileLine, { profile: card.profile_line }),
+          card.secret && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSecretRow, { secret: card.secret }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             BrowserInputPreview,
             {

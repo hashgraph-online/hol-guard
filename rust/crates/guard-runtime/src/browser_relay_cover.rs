@@ -171,6 +171,7 @@ pub(crate) fn arm(message: &serde_json::Value) {
 pub(crate) fn close(call: &str) {
     with(|covers| covers.close(call));
     crate::browser_relay_call_cover::close(call);
+    crate::browser_fill_relay::close(call);
 }
 
 /// Closes the cover of the call `message` when it was not written or never answered, so an

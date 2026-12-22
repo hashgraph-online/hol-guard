@@ -1442,6 +1442,17 @@ export type GuardBrowserCardFileV1 = {
   strict?: "secret_shaped" | "outside_workspace";
 };
 
+export type GuardBrowserSecretKindV1 = "password" | "one_time_code" | "payment" | "sign_in_details";
+
+/** A secret the step types or sends. The card names it and never holds it (BPN-T075). */
+export type GuardBrowserCardSecretV1 = {
+  kind: GuardBrowserSecretKindV1;
+  /** Names of the saved secrets Guard would type. */
+  saved: string[];
+  /** Guard has no earlier approval of this kind of secret on this site. */
+  first_here: boolean;
+};
+
 export type GuardBrowserCardV1 = {
   headline: string;
   verb: GuardBrowserVerbV1;
@@ -1478,6 +1489,8 @@ export type GuardBrowserCardV1 = {
   steps: string[];
   /** The high-stakes step this card asks about, or null for a routine step. */
   step?: GuardBrowserCardStepV1 | null;
+  /** The secret this step types or sends, or null when it moves none. */
+  secret?: GuardBrowserCardSecretV1 | null;
   /** What happens if the person allows the step, and what Guard still checks later. */
   if_you_allow?: string | null;
   /** The Always allow button, naming what the saved answer covers. */

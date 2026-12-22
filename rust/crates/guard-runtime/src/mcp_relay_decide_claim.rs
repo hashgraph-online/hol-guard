@@ -151,7 +151,7 @@ fn spend(
         &mut |connection| {
             // Read under the claim's write lock, so a stop given while the claim was held, or
             // right up to its commit, leaves the saved approval unspent.
-            let answer = match live::refusal(&context.request, Some(connection)) {
+            let answer = match live::claim_refusal(&context.request, connection) {
                 Ok(None) => after_claim(connection, context, policy_store, started),
                 Ok(refusal) => {
                     held_session = refusal;
