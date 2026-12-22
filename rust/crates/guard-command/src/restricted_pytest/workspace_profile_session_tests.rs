@@ -247,3 +247,34 @@ fn a_guard_home_inside_the_workspace_is_never_read_or_written() {
         .unwrap();
     assert!(last.starts_with(&rule[..rule.len() - 1]), "{last}");
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_box_reads_the_system_pythons_packages_and_cannot_change_them() {
+    let sites = super::user_site::homebrew_sites();
+    let Some(site) = sites.first() else {
+        return;
+    };
+    let workspace = tempfile::tempdir().unwrap();
+    let workspace = workspace.path().canonicalize().unwrap();
+    let request = input(&workspace.to_string_lossy());
+    let profile =
+        workspace_profile::compose(&request, &existing(MAC_ROOTS), &existing(MAC_FILES)).unwrap();
+    let site = site.display();
+    assert!(contained(&workspace, &profile, &format!("ls '{site}'")));
+    let planted = format!("{site}/guard-box-probe.pth");
+    assert!(!contained(
+        &workspace,
+        &profile,
+        &format!(": > '{planted}'")
+    ));
+    assert!(!Path::new(&planted).exists());
+}
+
+#[test]
+fn a_workspace_run_is_granted_no_other_user_site() {
+    let workspace = tempfile::tempdir().unwrap();
+    let mut request = input(&workspace.path().to_string_lossy());
+    request.user_site_root = Some(std::path::PathBuf::from("/private"));
+    assert!(workspace_profile::compose(&request, &[], &[]).is_err());
+}

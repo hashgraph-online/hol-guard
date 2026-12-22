@@ -88,12 +88,17 @@ impl Launch<'_> {
         journal: Option<&super::journal::Keeper>,
     ) -> Outcome<i32> {
         let private_root = path_text(&self.private.path)?;
+        // The account's `pip --user` packages, read-only. A run whose link
+        // cannot be made goes without them.
+        let user_site = super::pytest::link_user_site(&self.private.path)
+            .ok()
+            .flatten();
         let mut environment = restricted_environment(
             self.workspace_text,
             self.workspace_text,
             &private_root,
             &[],
-            None,
+            user_site.as_deref(),
             &[],
         )?;
         super::egress::write_git_config(&self.private.path, self.egress).map_err(|_| {
@@ -163,6 +168,7 @@ impl Launch<'_> {
                 "allowed_executables": [],
                 "read_only_roots": self.plan.read_only_roots,
                 "output_roots": [],
+                "user_site_root": user_site,
                 "exec_roots": exec_roots,
                 "write_denials": self.write_denials,
                 "linked_git": self.plan.linked_git,

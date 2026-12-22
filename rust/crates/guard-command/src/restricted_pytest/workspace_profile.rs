@@ -408,6 +408,13 @@ pub(super) fn compose_with(
         input.guard_home.as_deref(),
     ));
     roots.extend_from_slice(system_roots);
+    roots.extend(super::user_site::homebrew_sites());
+    if let Some(root) = &input.user_site_root {
+        if !super::user_site::grantable(root) {
+            return Err(invalid());
+        }
+        roots.push(root.clone());
+    }
     roots.extend(extra_reads.iter().cloned());
     let mut metadata = vec![PathBuf::from("/")];
     metadata.extend(ancestor_paths(&roots));
