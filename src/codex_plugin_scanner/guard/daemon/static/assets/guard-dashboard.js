@@ -14959,8 +14959,10 @@ function temporaryMcpDurationsFor(options, target2) {
 function fallbackDuration(durations) {
   return durations.includes("once") ? "once" : durations[0] ?? "once";
 }
-function defaultTemporaryMcpDuration(options) {
-  return fallbackDuration(temporaryMcpDurationsFor(options, defaultTemporaryMcpTarget(options)));
+function temporaryMcpDurationForPick(options, target2, duration) {
+  if (options === null) return "once";
+  const durations = temporaryMcpDurationsFor(options, target2);
+  return durations.includes(duration) ? duration : fallbackDuration(durations);
 }
 function durableSiteGrantFields(options) {
   if (options === null || !options.allowed_targets.includes(DURABLE_TARGET)) return null;
@@ -14971,7 +14973,7 @@ function validTemporaryMcpSelection(options, target2, duration) {
   if (options === null) return { target: "exact", duration: "once" };
   const pickedTarget = options.allowed_targets.includes(target2) ? target2 : defaultTemporaryMcpTarget(options);
   const durations = temporaryMcpDurationsFor(options, pickedTarget);
-  return { target: pickedTarget, duration: durations.includes(duration) ? duration : fallbackDuration(durations) };
+  return { target: pickedTarget, duration: durations.includes(duration) ? duration : "once" };
 }
 function temporaryMcpTargetLabel(target2, options) {
   const site = options.target_label ?? "this site";
@@ -15051,6 +15053,7 @@ function summaryCoverage(options, target2) {
 }
 function temporaryMcpSummary(options, target2, duration) {
   if (target2 === GATE_SESSION_TARGET || target2 === GATE_ALWAYS_TARGET) {
+    if (duration === "once") return ["Allow", options.server_name, "This call only"].join(" · ");
     return ["Allow", options.server_name, "Use your own browser", temporaryMcpDurationLabel(duration)].join(" · ");
   }
   return ["Allow", options.server_name, summaryCoverage(options, target2), options.target_label, temporaryMcpDurationLabel(duration)].filter(nonEmpty$1).join(" · ");
@@ -41233,13 +41236,15 @@ function useTemporaryMcpGrant(item, subjectKey, suppressed) {
   const [target2, setTarget] = reactExports.useState(
     () => options ? defaultTemporaryMcpTarget(options) : "exact"
   );
-  const [duration, setDuration] = reactExports.useState(
-    () => options ? defaultTemporaryMcpDuration(options) : "once"
-  );
+  const [duration, setDuration] = reactExports.useState("once");
   reactExports.useEffect(() => {
     setTarget(options ? defaultTemporaryMcpTarget(options) : "exact");
-    setDuration(options ? defaultTemporaryMcpDuration(options) : "once");
+    setDuration("once");
   }, [subjectKey]);
+  const pickTarget = (picked) => {
+    setTarget(picked);
+    setDuration(temporaryMcpDurationForPick(options, picked, duration));
+  };
   const selection = validTemporaryMcpSelection(options, target2, duration);
   const fields2 = buildTemporaryMcpResolutionFields(options, selection.target, selection.duration, suppressed);
   const granting = Object.keys(fields2).length > 0;
@@ -41247,7 +41252,7 @@ function useTemporaryMcpGrant(item, subjectKey, suppressed) {
     options,
     target: selection.target,
     duration: selection.duration,
-    setTarget,
+    setTarget: pickTarget,
     setDuration,
     fields: fields2,
     /** What the Always choice files: the durable site grant, or null for the exact call only. */
@@ -41353,17 +41358,21 @@ function targetDescription(target2, category) {
       return "Eligible routine browser calls from this exact server. High-risk calls stay blocked.";
   }
 }
-function expiryNote(duration, expiry) {
+function expiryNote(target2, duration, expiry) {
   if (duration === "always") return "Stays until you remove it in Guard. A new driver version asks again.";
   if (expiry === null) return null;
+  if (duration === "session" && target2 === "own-browser-session") {
+    return `Covers this agent session only and ends by ${expiry} at the latest. The Guard service sets the final expiry.`;
+  }
   if (duration === "session") {
     return `Covers this browser session only and ends by ${expiry} at the latest. The Guard service sets the final expiry.`;
   }
   return `Expires around ${expiry}. The Guard service sets the final expiry.`;
 }
 function TemporaryMcpApprovalControls(props) {
-  const expiry = expiryNote(props.duration, temporaryMcpExpiryLabel(props.duration, void 0, props.target));
-  const durations = temporaryMcpDurationsFor(props.options, props.target);
+  const expiry = expiryNote(props.target, props.duration, temporaryMcpExpiryLabel(props.duration, void 0, props.target));
+  const lasting = temporaryMcpDurationsFor(props.options, props.target);
+  const durations = lasting.includes("once") || !props.options.allowed_durations.includes("once") ? lasting : ["once", ...lasting];
   const durationColumns = durations.length > 4 ? "sm:grid-cols-5" : "sm:grid-cols-4";
   const descriptionId = "temporary-mcp-boundary";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 space-y-5", children: [

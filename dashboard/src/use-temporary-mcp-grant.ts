@@ -15,11 +15,11 @@ import type {
 } from "./guard-types";
 import {
   buildTemporaryMcpResolutionFields,
-  defaultTemporaryMcpDuration,
   defaultTemporaryMcpTarget,
   durableSiteGrantFields,
   temporaryMcpAllowButtonLabel,
   temporaryMcpApprovalOptions,
+  temporaryMcpDurationForPick,
   validTemporaryMcpSelection,
 } from "./temporary-mcp-approval";
 
@@ -38,14 +38,19 @@ export function useTemporaryMcpGrant(
   const [target, setTarget] = useState<GuardTemporaryMcpGrantTarget>(() =>
     options ? defaultTemporaryMcpTarget(options) : "exact",
   );
-  const [duration, setDuration] = useState<GuardTemporaryMcpGrantDuration>(() =>
-    options ? defaultTemporaryMcpDuration(options) : "once",
-  );
+  const [duration, setDuration] = useState<GuardTemporaryMcpGrantDuration>("once");
 
   useEffect(() => {
     setTarget(options ? defaultTemporaryMcpTarget(options) : "exact");
-    setDuration(options ? defaultTemporaryMcpDuration(options) : "once");
+    setDuration("once");
   }, [subjectKey]);
+
+  // The card starts on Allow once, also when no target it offers takes "once". Only a target the
+  // reviewer picks brings a longer duration with it, so the Allow button never widens on its own.
+  const pickTarget = (picked: GuardTemporaryMcpGrantTarget) => {
+    setTarget(picked);
+    setDuration(temporaryMcpDurationForPick(options, picked, duration));
+  };
 
   // A refreshed card may stop offering the current pick; fall back to its defaults.
   const selection = validTemporaryMcpSelection(options, target, duration);
@@ -55,7 +60,7 @@ export function useTemporaryMcpGrant(
     options,
     target: selection.target,
     duration: selection.duration,
-    setTarget,
+    setTarget: pickTarget,
     setDuration,
     fields,
     /** What the Always choice files: the durable site grant, or null for the exact call only. */

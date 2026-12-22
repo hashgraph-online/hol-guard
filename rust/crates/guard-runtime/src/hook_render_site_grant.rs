@@ -106,7 +106,7 @@ pub(super) fn answer(
     if !unblocked(lookup, &selectors.deny, &evaluate) {
         return None;
     }
-    let mut gate = crate::browser_own_gate::Gate::before(&selectors.grant);
+    let mut gate = crate::browser_own_gate::Gate::default();
     for selector in &selectors.grant {
         if !gate.reads(selector) {
             continue;
