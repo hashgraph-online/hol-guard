@@ -917,11 +917,6 @@ pub(super) fn convert(
         || removal::rsync_replaces_work(issued, sent_text, context, execution_environment)
         // Nor may a wrapper word hide the command those screens would hold.
         || started::keeps_review(shaped, &workspace, context, execution_environment)
-        // Nor would it undo a write over a file the command moved aside.
-        || entry::overwrites_what_it_moved(
-            command_text.unwrap_or(&issued.normalized_text),
-            Path::new(cwd),
-        )
         // Nor may a program start the hook an add typed here is held for.
         || entry::program_adds_hooked_worktree(issued, launch_context, execution_environment)
     {
@@ -959,6 +954,14 @@ pub(super) fn convert(
             )
             .into();
         }
+        return;
+    }
+    // Nor would the sandbox undo a write over a file the command moved aside.
+    if entry::written_over::overwrites_what_it_moved(
+        command_text.unwrap_or(&issued.normalized_text),
+        Path::new(cwd),
+    ) {
+        entry::written_over::ask(result);
         return;
     }
     mark_contained(result);

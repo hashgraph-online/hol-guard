@@ -36,10 +36,9 @@ mod tests;
 #[path = "workspace_contained_entry_harm_variables.rs"]
 mod variables;
 #[path = "workspace_contained_entry_harm_written_over.rs"]
-mod written_over;
+pub(in crate::pretool) mod written_over;
 
 pub(super) use variables::piped_inputs;
-pub(in crate::pretool) use written_over::overwrites_what_it_moved;
 
 /// Whether `model`, about to enter the sandbox, keeps its decision, as it is
 /// written or as its quoting reads once it is spelled plainly.
