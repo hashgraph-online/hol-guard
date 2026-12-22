@@ -385,6 +385,7 @@ def test_essh_rules_are_inert_until_local_admin_enable(tmp_path: Path) -> None:
 # hook always stopped these for review; the login rule now names them, and none of
 # the option rules that these spellings switch off matches.
 REMOTE_LOGIN_COMMANDS: tuple[str, ...] = (
+    "echo uptime | ssh -n host.example",
     "ssh host.example",
     "ssh -voProxyCommand=none host.example",
     "ssh -oProxyCommand=none host.example",
@@ -408,7 +409,7 @@ def test_plain_remote_logins_match_only_the_login_rule(tmp_path: Path) -> None:
     )
     for command in REMOTE_LOGIN_COMMANDS:
         evaluation = real_native_command_evaluation(command, cwd=tmp_path).evaluation
-        assert {match.rule.rule_id for match in evaluation.matches} == {login}, command
+        assert {owned.match.rule.rule_id for owned in evaluation.matches} == {login}, command
 
 
 REMOTE_SAFE_COMMANDS: tuple[str, ...] = (
@@ -426,7 +427,6 @@ REMOTE_SAFE_COMMANDS: tuple[str, ...] = (
     "ssh-keygen -F host.example",
     "ssh-add -l",
     "sshpass -V",
-    "echo uptime | ssh -n host.example",
     "scp -h",
     "scp -vo StrictHostKeyChecking=no source",
     "rsync -av ./out/ host.example:/srv/app/",

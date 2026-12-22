@@ -32,11 +32,16 @@ pub(in crate::pretool) fn as_null_device(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut read = String::with_capacity(text.len() + 16);
     let (mut quote, mut copied, mut index) = (None, 0, 0);
+    // Where the last escaped character ends. An escaped space joins words.
+    let mut escaped = 0;
     while index < bytes.len() {
         let current = bytes[index];
         match (quote, current) {
             (Some(open), _) if current == open => quote = None,
-            (Some(b'"') | None, b'\\') => index += 1,
+            (Some(b'"') | None, b'\\') => {
+                index += 1;
+                escaped = index + 1;
+            }
             // A quote inside a double-quoted `$(...)` opens a word of its own.
             (Some(b'"'), b'$') if bytes.get(index + 1) == Some(&b'(') => return None,
             (None, b'\'' | b'"') => quote = Some(current),
@@ -44,8 +49,9 @@ pub(in crate::pretool) fn as_null_device(text: &str) -> Option<String> {
                 let kept = text[..index].trim_end_matches('0');
                 let named = kept.len() < index;
                 // `web0<&-` closes input too, but `web0` is an argument.
-                let whole =
-                    kept.is_empty() || kept.ends_with([' ', '\t', '\n', ';', '&', '|', '(', ')']);
+                let whole = kept.is_empty()
+                    || kept.len() != escaped
+                        && kept.ends_with([' ', '\t', '\n', ';', '&', '|', '(', ')']);
                 let closes = if named {
                     whole
                 } else {

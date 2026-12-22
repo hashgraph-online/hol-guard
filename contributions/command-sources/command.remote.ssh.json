@@ -832,7 +832,7 @@
           "SSH remote execution command"
         ],
         "default_mode": "review",
-        "description": "Identifies SSH and mosh commands that name only a destination, which open a login shell that can run any command on the remote host.",
+        "description": "Identifies SSH and mosh commands that name only a destination, which open a login shell that can run any command on the remote host. A login that reads another configuration file, writes a log file or names its own transport program stays outside this rule.",
         "family": null,
         "matcher": {
           "config": {},
@@ -845,6 +845,8 @@
                   "ssh.exe"
                 ],
                 "forbidden_flags": [
+                  "-E",
+                  "-F",
                   "-G",
                   "-N",
                   "-O",
@@ -889,6 +891,7 @@
                 ],
                 "forbidden_flags": [
                   "--help",
+                  "--ssh",
                   "--version"
                 ],
                 "minimum_operands": 1,
@@ -2030,6 +2033,105 @@
             },
             "title": "Login that keeps a shared session",
             "variant_id": "owned-by-persistent-session"
+          },
+          {
+            "matcher": {
+              "config": {
+                "cluster_options_with_values": [
+                  "-B",
+                  "-D",
+                  "-E",
+                  "-F",
+                  "-I",
+                  "-J",
+                  "-L",
+                  "-O",
+                  "-P",
+                  "-Q",
+                  "-R",
+                  "-S",
+                  "-W",
+                  "-b",
+                  "-c",
+                  "-e",
+                  "-i",
+                  "-l",
+                  "-m",
+                  "-o",
+                  "-p",
+                  "-w"
+                ],
+                "executables": [
+                  "ssh",
+                  "ssh.cmd",
+                  "ssh.exe"
+                ],
+                "forbidden_flags": [],
+                "ignored_values": [],
+                "option_names": [
+                  "-o"
+                ],
+                "required_key_values": [
+                  [
+                    "sessiontype",
+                    "none"
+                  ]
+                ],
+                "value_keys": [
+                  "sessiontype"
+                ]
+              },
+              "op": "option-value-key.v1"
+            },
+            "title": "Connection that opens no remote session",
+            "variant_id": "opens-no-session"
+          },
+          {
+            "matcher": {
+              "config": {
+                "cluster_options_with_values": [
+                  "-B",
+                  "-D",
+                  "-E",
+                  "-F",
+                  "-I",
+                  "-J",
+                  "-L",
+                  "-O",
+                  "-P",
+                  "-Q",
+                  "-R",
+                  "-S",
+                  "-W",
+                  "-b",
+                  "-c",
+                  "-e",
+                  "-i",
+                  "-l",
+                  "-m",
+                  "-o",
+                  "-p",
+                  "-w"
+                ],
+                "executables": [
+                  "ssh",
+                  "ssh.cmd",
+                  "ssh.exe"
+                ],
+                "forbidden_flags": [],
+                "ignored_values": [],
+                "option_names": [
+                  "-o"
+                ],
+                "required_key_values": [],
+                "value_keys": [
+                  "include"
+                ]
+              },
+              "op": "option-value-key.v1"
+            },
+            "title": "Login that reads another configuration file",
+            "variant_id": "reads-another-configuration"
           }
         ],
         "safer_alternatives": [

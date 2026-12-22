@@ -137,6 +137,8 @@ fn only_a_closed_standard_input_is_read_as_null() {
         ("ls <&-", "ls </dev/null"),
         ("ls 0<&-;pwd", "ls </dev/null;pwd"),
         ("ls <&- && pwd 00>&-", "ls </dev/null && pwd </dev/null"),
+        (r"ls a\ <&-", r"ls a\ </dev/null"),
+        (r"ls a\\ 0<&-", r"ls a\\ </dev/null"),
     ] {
         assert_eq!(as_null_device(text).as_deref(), Some(read));
     }
@@ -146,6 +148,9 @@ fn only_a_closed_standard_input_is_read_as_null() {
         "ls 3<&-",
         "ls 10<&-",
         "ls web0<&-",
+        // The escaped space joins the zero to the word before it.
+        r"ls a\ 0<&-",
+        r"ls a\ 0>&-",
         "ls <&-3",
         "ls <&-x",
         "ls < -",

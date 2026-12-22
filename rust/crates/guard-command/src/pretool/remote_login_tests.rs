@@ -63,6 +63,15 @@ fn an_enabled_login_hides_nothing_beside_it() {
         "ssh web-1; rm -rf /",
         "ssh -o ProxyCommand='sh -c id' host.example",
         "ssh -A host.example",
+        // A configuration file can name a program to run on this machine.
+        "ssh -F ./custom.conf host.example",
+        "ssh -o Include=./custom.conf host.example",
+        "ssh -o KnownHostsCommand='sh -c id' host.example",
+        "ssh -I ./provider.so host.example",
+        // The log is appended to whatever file it names.
+        "ssh -E ~/.zshrc host.example",
+        "mosh --ssh='sh -c id' host.example",
+        "ssh host.example > ~/.zshrc",
     ] {
         assert_ne!(decide(&enabled, command).0, "allow", "{command}");
     }
