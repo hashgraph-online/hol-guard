@@ -99,6 +99,11 @@ fn an_import_after_a_directory_change_is_unread() {
     assert!(held("cd sub && ", "import helper"));
     assert!(held("cd sub && ", "x = 1; from helper import X"));
     assert!(held("pushd sub && ", "import helper"));
+    assert!(held("cd sub && ", "__import__('helper')"));
+    assert!(held(
+        "cd sub && ",
+        "import_module = __import__('importlib').import_module\nimport_module('helper')"
+    ));
     assert!(!held("cd sub && ", "print(1)"));
     assert!(!held("cd sub && ", "print('import helper')"));
     assert!(!held("", "import helper"));

@@ -2,7 +2,10 @@
 //! store, however it reached the interpreter: a script file, or text fed on
 //! standard input.
 
-use super::{code_lines, python_network, Language, CREDENTIAL_STORE, NODE_NETWORK, PYTHON_IMPORT};
+use super::{
+    code_lines, constant_import, python_network, Language, CREDENTIAL_STORE, NODE_NETWORK,
+    PYTHON_IMPORT,
+};
 use regex::Regex;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -18,13 +21,15 @@ pub(in crate::pretool) fn source_clean(language: Language, source: &str) -> bool
     !network && !CREDENTIAL_STORE.is_match(&code)
 }
 
-/// Whether the Python program that is the first of `sources` imports a module.
+/// Whether the Python program that is the first of `sources` imports a module,
+/// with a statement or a call that names it (`__import__('helper')`).
 /// After a directory change the scan has no folder to look for it in, so what
 /// that module does is unread.
 pub(super) fn imports(sources: &[String]) -> bool {
-    sources
-        .first()
-        .is_some_and(|source| PYTHON_IMPORT.is_match(&code_lines(Language::Python, source)))
+    sources.first().is_some_and(|source| {
+        let code = code_lines(Language::Python, source);
+        PYTHON_IMPORT.is_match(&code) || constant_import::names(&code).next().is_some()
+    })
 }
 
 /// Whether the projected command is only the Python interpreter, or that
