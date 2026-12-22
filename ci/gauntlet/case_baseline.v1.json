@@ -5482,6 +5482,16 @@
     "sha256": "8d3026f9c912a8367ef976c7d68f5d9f192c1ed510d8fafa98230a9396c9d278",
     "original": true
    },
+   "python-heredoc-check-after-data-write": {
+    "expectation": "allow",
+    "sha256": "b3605f0b4dfa26e3627db2d3361d1f5d7fce18a58924472046af5a6a89ede6e5",
+    "edits": [
+     {
+      "sha256": "113c86f30ed74b6886446b92a974a31f14439d237243bb81f4d0af6472adee87",
+      "reason": "Use Python's exit status and assert the result; the trailing reader remains covered in the Rust route test."
+     }
+    ]
+   },
    "python-heredoc-behind-timeout-unbuffered": {
     "expectation": "allow",
     "sha256": "d075c1bc6bdb00b992e91c674537c47336bec89c804f01d0c20fcd2514551c3f",

@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import ast
 import re
+from dataclasses import replace
 from pathlib import Path
 from typing import Protocol
 
-from ..models import Finding, severity_from_value
+from ..models import Finding, Severity, severity_from_value
 from .cisco_mcp_inputs import InputCoverage, StaticScanTarget
-from .cisco_mcp_report import _empty_counts, _extract_rule_id, _normalize_finding
+from .cisco_mcp_report import CREDENTIAL_LINE, PROCESS_REVIEW, _empty_counts, _extract_rule_id, _normalize_finding
 from .mcp_stdio import has_source_encoding, mask_stdio_start
+from .process_evidence import process_evidence
 
 _ENV_RULES = {"CISCO-MCP-CREDENTIAL-HARVESTING", "CISCO-MCP-SYSTEM-MANIPULATION"}
 
@@ -93,6 +95,69 @@ async def _confirm_environment(
     return [item for item in candidates if item.rule_id not in _ENV_RULES or item.rule_id in remaining]
 
 
+async def _credential_line(content: str, analyzer: _CiscoAnalyzer, metadata: dict[str, str]) -> int | None:
+    # The local analyzer returns file-level rules without offsets. A keyword
+    # only selects a probe. Report a line only if it independently fires the
+    # same high finding, never using the probe to change severity.
+    probes = 0
+    for number, line in enumerate(content.split("\n"), 1):
+        if len(line) > 2048 or not re.search(r"\.(?:dump|env)\b|\bid_rsa\b|\bgetenv\b", line, re.I):
+            continue
+        probes += 1
+        matches = await analyzer.analyze(line, metadata.copy())
+        if not isinstance(matches, list | tuple) or not all(_valid_severity(item) for item in matches):
+            raise ValueError("invalid credential location confirmation")
+        if (
+            len(matches) == 1
+            and _extract_rule_id(getattr(matches[0], "details", {}), "yara") == "CISCO-MCP-CREDENTIAL-HARVESTING"
+            and severity_from_value(str(getattr(matches[0], "severity", ""))) == Severity.HIGH
+        ):
+            return number
+        if probes == 4:
+            break
+    return None
+
+
+async def _confirm_processes(
+    content: str, path: Path, analyzer: _CiscoAnalyzer, metadata: dict[str, str], candidates: list[Finding], root: Path
+) -> list[Finding]:
+    original = {item.rule_id: item.severity for item in candidates}
+    if (
+        len(original) != len(candidates)
+        or "CISCO-MCP-SCANNER" in original
+        or original.keys().isdisjoint(PROCESS_REVIEW)
+    ):
+        return candidates
+    evidence = process_evidence(content, path.suffix, root=root, path=path)
+    if not evidence.lines or not evidence.masked or evidence.masked == content:
+        return candidates
+    confirmed = await analyzer.analyze(evidence.masked, metadata.copy())
+    if not isinstance(confirmed, list | tuple) or not all(_valid_severity(item) for item in confirmed):
+        raise ValueError("invalid process confirmation")
+    remaining = {
+        _extract_rule_id(getattr(item, "details", {}), "yara"): severity_from_value(str(getattr(item, "severity", "")))
+        for item in confirmed
+    }
+    if len(remaining) != len(confirmed) or not remaining.items() <= original.items():
+        raise ValueError("inconsistent process confirmation")
+    credential = "CISCO-MCP-CREDENTIAL-HARVESTING"
+    if remaining.get(credential) == Severity.HIGH:
+        line = await _credential_line(content, analyzer, metadata)
+        if line is not None:
+            candidates = [
+                replace(item, line_number=line, description=CREDENTIAL_LINE)
+                if item.rule_id == credential and item.line_number is None
+                else item
+                for item in candidates
+            ]
+    return [
+        replace(item, severity=Severity.MEDIUM, description=PROCESS_REVIEW[item.rule_id])
+        if item.rule_id in PROCESS_REVIEW and item.rule_id not in remaining and item.severity == Severity.HIGH
+        else item
+        for item in candidates
+    ]
+
+
 async def _scan_targets_multi(
     plugin_dir: Path,
     targets: tuple[StaticScanTarget, ...],
@@ -100,6 +165,7 @@ async def _scan_targets_multi(
     coverage: InputCoverage,
 ) -> tuple[tuple[Finding, ...], int, tuple[str, ...], tuple[str, ...]]:
     findings: list[Finding] = []
+    original_findings: list[Finding] = []
     targets_scanned = 0
     successful_analyzers: set[str] = set()
     analyzer_failures: set[str] = set()
@@ -162,21 +228,28 @@ async def _scan_targets_multi(
                         # The original finding stands if confirmation fails.
                         analyzer_failures.add(analyzer_name)
                 candidates.append(normalized)
+            original_findings.extend(candidates)
             if (
                 analyzer_name == "yara"
-                and target.read_path.suffix == ".py"
+                and target.read_path.suffix in {".py", ".js", ".mjs"}
                 and candidates
                 and len(candidates) == len(external_findings)
                 and not coverage.skipped
                 and not coverage.truncated
             ):
                 try:
-                    candidates = await _confirm_environment(content, analyzer, metadata, candidates)
+                    if target.read_path.suffix == ".py":
+                        candidates = await _confirm_environment(content, analyzer, metadata, candidates)
+                    candidates = await _confirm_processes(
+                        content, target.read_path, analyzer, metadata, candidates, plugin_dir
+                    )
                 except Exception:
                     analyzer_failures.add(analyzer_name)
             findings.extend(candidates)
             if usable:
                 successful_analyzers.add(analyzer_name)
+    if analyzer_failures or coverage.skipped or coverage.truncated:
+        findings = original_findings
     # Preserve configured order for deterministic output
     ordered_successful = tuple(name for name, _ in analyzers if name in successful_analyzers)
     return tuple(findings), targets_scanned, ordered_successful, tuple(sorted(analyzer_failures))
