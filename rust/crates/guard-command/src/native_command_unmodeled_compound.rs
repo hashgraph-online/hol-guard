@@ -12,9 +12,11 @@ use crate::CanonicalCommandV1;
 pub(super) mod inline_sources;
 #[path = "native_command_unmodeled_listed_script.rs"]
 pub(super) mod listed_script;
+#[path = "native_command_unmodeled_quoted_operand.rs"]
+mod quoted_operand;
 #[cfg(test)]
 use inline_sources::changes_directory;
-pub(super) use inline_sources::listed_inline_sources;
+pub(super) use inline_sources::{listed_inline_sources, past_reserved_words};
 
 /// Whether the only part of the command the parser could not read is a
 /// redirect into a literal path, so the launch it carries is the one the same
