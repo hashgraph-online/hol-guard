@@ -110,3 +110,27 @@ fn one_failed_walk_or_a_spent_deadline_fails_the_whole_index() {
     });
     assert!(collect(&planned, &[], soon()).is_err());
 }
+
+#[test]
+fn more_walks_than_threads_all_run_in_order() {
+    let (_directory, root) = prefix();
+    let names: Vec<_> = (0..WALKERS * 3)
+        .map(|index| format!("many/{index:02}"))
+        .collect();
+    for name in &names {
+        fs::create_dir_all(root.join(name)).unwrap();
+        fs::write(root.join(name).join("file"), "content").unwrap();
+    }
+    let planned = walks(
+        names.iter().map(|name| root.join(name)).collect(),
+        &root.join("work"),
+        &[],
+    );
+    let found = collect(&planned, &[], soon()).unwrap();
+    assert_eq!(found.len(), names.len());
+    for ((grants, _), name) in found.iter().zip(&names) {
+        assert!(grants
+            .iter()
+            .any(|(path, ..)| *path == root.join(name).join("file")));
+    }
+}

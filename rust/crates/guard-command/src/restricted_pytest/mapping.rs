@@ -47,6 +47,12 @@ type Result<T> = std::result::Result<T, &'static str>;
 /// The most files one plan may map.
 const MAX_MAPPINGS: usize = 1024;
 
+#[cfg(test)]
+thread_local! {
+    /// The files `inspect` went on to open, so a test can tell a skipped file from a refused one.
+    pub(super) static OPENED: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 fn check(deadline: Instant) -> Result<()> {
     if Instant::now() >= deadline {
         Err("Linux executable mapping inspection deadline exceeded.")
@@ -78,7 +84,7 @@ impl Inspector<'_> {
     /// Whether no further file can be admitted. `inspect` refuses every uncached file from here
     /// on, so opening and parsing the remaining optional modules would only spend the deadline.
     fn spent(&self) -> bool {
-        self.cache.len() >= MAX_MAPPINGS || self.total > self.byte_budget()
+        self.cache.len() >= MAX_MAPPINGS || self.total >= self.byte_budget()
     }
     fn inspect(&mut self, path: &Path) -> Result<(Value, Vec<String>)> {
         check(self.deadline)?;
@@ -88,6 +94,8 @@ impl Inspector<'_> {
         if self.cache.len() >= MAX_MAPPINGS {
             return Err("Too many executable mappings.");
         }
+        #[cfg(test)]
+        OPENED.with_borrow_mut(|opened| opened.push(path.to_path_buf()));
         let mut file = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)

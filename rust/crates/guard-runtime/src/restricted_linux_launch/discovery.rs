@@ -2,6 +2,7 @@
 use super::paths::{collect_system_with_candidates, collect_with_candidates, Candidates, Grant};
 use super::BoundaryResult as Result;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 /// Entries one discovery walk may visit.
@@ -9,6 +10,9 @@ pub(super) const ENTRY_LIMIT: usize = 240_000;
 /// The most entries one subtree of a system folder may hold and still be granted. Vendor trees
 /// such as an SDK or a language toolkit are far past it; the libraries a program loads are not.
 pub(super) const SYSTEM_SUBTREE_LIMIT: usize = 40_000;
+
+/// Walks that may run at the same time. A request can name any number of read-only folders.
+const WALKERS: usize = 8;
 
 /// One folder to index. `lenient_depth` is how many folders down an oversize subtree is dropped
 /// instead of failing the run; 0 grants everything or fails.
@@ -48,34 +52,43 @@ pub(super) fn walks(
     walks
 }
 
-/// Runs every walk at once and returns the results in the order of `walks`. On a cold disk a walk
-/// mostly waits for reads, so one after another they could spend the whole launch deadline.
-/// Each walk keeps its own entry limit and the shared deadline; the first failure in order wins.
+/// Runs the walks side by side, at most `WALKERS` at a time, and returns the results in the order
+/// of `walks`. On a cold disk a walk mostly waits for reads, so one after another they could spend
+/// the whole launch deadline. Each walk keeps its own entry limit and the shared deadline; the
+/// first failure in order wins.
 pub(super) fn collect(
     walks: &[Walk],
     required: &[PathBuf],
     deadline: Instant,
 ) -> Result<Vec<(Vec<Grant>, Candidates)>> {
-    std::thread::scope(|scope| {
-        let running: Vec<_> = walks
-            .iter()
-            .map(|walk| {
-                std::thread::Builder::new()
-                    .spawn_scoped(scope, move || collect_one(walk, required, deadline))
-            })
+    let next = AtomicUsize::new(0);
+    let run = || {
+        let mut found = Vec::new();
+        loop {
+            let at = next.fetch_add(1, Ordering::Relaxed);
+            let Some(walk) = walks.get(at) else {
+                return found;
+            };
+            found.push((at, collect_one(walk, required, deadline)));
+        }
+    };
+    let mut found = std::thread::scope(|scope| {
+        // This thread walks too, so a thread that cannot start only costs time.
+        let helpers: Vec<_> = (1..walks.len().min(WALKERS))
+            .filter_map(|_| std::thread::Builder::new().spawn_scoped(scope, run).ok())
             .collect();
-        running
-            .into_iter()
-            .zip(walks)
-            .map(|(thread, walk)| match thread {
-                Ok(thread) => thread
+        let mut found = run();
+        for helper in helpers {
+            found.extend(
+                helper
                     .join()
-                    .unwrap_or(Err("Linux workspace could not be indexed safely.")),
-                // No thread to spare: the same walk, on this one.
-                Err(_) => collect_one(walk, required, deadline),
-            })
-            .collect()
-    })
+                    .map_err(|_| "Linux workspace could not be indexed safely.")?,
+            );
+        }
+        Ok::<_, &'static str>(found)
+    })?;
+    found.sort_by_key(|(at, _)| *at);
+    found.into_iter().map(|(_, result)| result).collect()
 }
 
 fn collect_one(
