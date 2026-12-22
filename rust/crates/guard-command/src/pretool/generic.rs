@@ -655,6 +655,20 @@ fn evaluate_envelope(
         && signals.command.as_deref().is_some_and(|patch| {
             super::apply_patch_writes::routine_apply_patch(patch, home_dir, cwd)
         });
+    // An unproven patch over ordinary files is reviewed as a file write. Its
+    // body is content, so no command reading may see it.
+    let apply_patch_ordinary = !apply_patch_proven
+        && event == "PreToolUse"
+        && harness == "codex"
+        && signals.tool_name.as_deref() == Some("apply_patch")
+        && signals.url_values.is_empty()
+        && signals.path_values.is_empty()
+        && !signals.independent_sensitive_target
+        && signals
+            .command
+            .as_deref()
+            .is_some_and(|patch| super::apply_patch_writes::ordinary_patch(patch, home_dir, cwd));
+    let patch_is_data = apply_patch_proven || apply_patch_ordinary;
     // Oh My Pi sends an edit as `edit` with a hashline patch in `input`. Its
     // `+` rows are file content, so the patch has its own proof too.
     // Oh My Pi 18.8 copies the headers into `path`/`paths`; the proof reads
@@ -687,7 +701,7 @@ fn evaluate_envelope(
     if let Some(projected) = signals
         .command
         .as_deref()
-        .filter(|_| !search_scope_proven && !apply_patch_proven)
+        .filter(|_| !search_scope_proven && !patch_is_data)
         .and_then(env_prefix_projection::project_git_config_isolation)
     {
         let projected_payload = payload_with_command(
@@ -715,7 +729,7 @@ fn evaluate_envelope(
     if let Some(contained) = signals
         .command
         .as_deref()
-        .filter(|_| !search_scope_proven && !apply_patch_proven)
+        .filter(|_| !search_scope_proven && !patch_is_data)
         .and_then(|command| {
             heredoc_inline_route::contained(command, payload, context, |inline| {
                 evaluate_envelope(
@@ -738,7 +752,7 @@ fn evaluate_envelope(
     if let Some(split) = signals
         .command
         .as_deref()
-        .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
+        .filter(|_| project_redirects && !search_scope_proven && !patch_is_data)
         .and_then(|command| super::heredoc_page_dump::split(command, context.cwd))
     {
         let raw_text = signals.command.as_deref().unwrap_or_default();
@@ -785,7 +799,7 @@ fn evaluate_envelope(
     if let Some(contained) = signals
         .command
         .as_deref()
-        .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
+        .filter(|_| project_redirects && !search_scope_proven && !patch_is_data)
         .and_then(|command| {
             workspace_redirects::contained(
                 harness,
@@ -808,7 +822,7 @@ fn evaluate_envelope(
     if let Some(projected) = signals
         .command
         .as_deref()
-        .filter(|_| !search_scope_proven && !apply_patch_proven)
+        .filter(|_| !search_scope_proven && !patch_is_data)
         .and_then(|command| venv_activation_projection::verdict_target(command, context))
     {
         let projected_payload = payload_with_command(
@@ -865,7 +879,7 @@ fn evaluate_envelope(
     if let Some(projected) = signals
         .command
         .as_deref()
-        .filter(|_| !search_scope_proven && !apply_patch_proven)
+        .filter(|_| !search_scope_proven && !patch_is_data)
         .and_then(|command| env_prefix_projection::project(command, context))
     {
         let projected_payload = payload_with_command(
@@ -907,7 +921,7 @@ fn evaluate_envelope(
     if let Some(reviewed) = signals
         .command
         .as_deref()
-        .filter(|_| controls.is_some() && !search_scope_proven && !apply_patch_proven)
+        .filter(|_| controls.is_some() && !search_scope_proven && !patch_is_data)
         .and_then(|command| env_prefix_projection::project_reviewed(command, context))
     {
         let projected_payload = payload_with_command(
@@ -971,7 +985,7 @@ fn evaluate_envelope(
     if let Some(proven) = signals
         .command
         .as_deref()
-        .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
+        .filter(|_| project_redirects && !search_scope_proven && !patch_is_data)
         .and_then(|command| {
             process_substitution::proven(command, payload, context, |payload| {
                 evaluate_envelope(
@@ -1006,7 +1020,7 @@ fn evaluate_envelope(
     if let Some(rewritten) = signals
         .command
         .as_deref()
-        .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
+        .filter(|_| project_redirects && !search_scope_proven && !patch_is_data)
         .and_then(|command| {
             let git = git_output_redirect::as_redirects(command);
             redirect_tee::as_redirects(git.as_deref().unwrap_or(command)).or(git)
@@ -1042,7 +1056,7 @@ fn evaluate_envelope(
     if let Some(mut projection) = signals
         .command
         .as_deref()
-        .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
+        .filter(|_| project_redirects && !search_scope_proven && !patch_is_data)
         .and_then(|command| redirect_projection::project(command, context))
     {
         projection.sink_log = signals.command.as_deref().is_some_and(|command| {
@@ -1128,7 +1142,7 @@ fn evaluate_envelope(
     let command_decision = signals
         .command
         .as_deref()
-        .filter(|_| !search_scope_proven && !apply_patch_proven)
+        .filter(|_| !search_scope_proven && !patch_is_data)
         .map(|command| {
             super::evaluate_pre_tool_with_reported_guard_home(
                 &CommandModelRequestV1 {
@@ -1183,6 +1197,21 @@ fn evaluate_envelope(
             "allow",
             "native_exact_safe_file_write",
             "The Rust authority proved every file this patch adds or updates is an ordinary file in the verified workspace, a registered worktree, the verified user home, or a private user-owned temporary directory and clears sensitive-path checks.",
+        )
+    } else if apply_patch_ordinary {
+        let (reason_code, reason) = result::review_reason(PreToolActionTypeV1::FileWrite);
+        generic_result(
+            generic_action(
+                harness,
+                event,
+                PreToolActionTypeV1::FileWrite,
+                PreToolOperationV1::Write,
+                true,
+                false,
+            ),
+            "review",
+            reason_code,
+            reason,
         )
     } else if let Some(edit) = omp_hashline_edit {
         let action = generic_action(

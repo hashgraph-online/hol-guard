@@ -324,3 +324,16 @@ fn links_named_as_agent_instructions_stay_unproven() {
     let routine = patch(&["*** Update File: docs/rules.md"]);
     assert!(proven(&review("codex", &routine, &fixture)));
 }
+
+#[test]
+fn an_unproven_patch_over_ordinary_files_is_a_file_write_review() {
+    let fixture = fixture();
+    // The body is file content: a delete call in it is never read as a command.
+    let body = "*** Begin Patch\n*** Delete File: src/settings.ts\n*** Add File: src/clean.mjs\n+import { spawnSync } from \"node:child_process\";\n+spawnSync(\"rm\", [\"-rf\", dir]);\n*** End Patch";
+    let result = review("codex", body, &fixture);
+    assert_eq!(result.minimum_action, "review", "{result:?}");
+    assert_eq!(result.reason_code, "native_file_write_review");
+    let moved = "*** Begin Patch\n*** Update File: src/settings.ts\n*** Move to: src/other.ts\n@@\n-a\n+b\n*** End Patch";
+    let result = review("codex", moved, &fixture);
+    assert_eq!(result.reason_code, "native_file_write_review", "{result:?}");
+}
