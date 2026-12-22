@@ -149,8 +149,9 @@ export function validTemporaryMcpSelection(
 ): { target: GuardTemporaryMcpGrantTarget; duration: GuardTemporaryMcpGrantDuration } {
   if (options === null) return { target: "exact", duration: "once" };
   const pickedTarget = options.allowed_targets.includes(target) ? target : defaultTemporaryMcpTarget(options);
-  const durations = temporaryMcpDurationsFor(options, pickedTarget);
-  return { target: pickedTarget, duration: durations.includes(duration) ? duration : "once" };
+  // A longer choice belongs to the target the reviewer picked, never to the one that replaces it.
+  const kept = pickedTarget === target && temporaryMcpDurationsFor(options, pickedTarget).includes(duration);
+  return { target: pickedTarget, duration: kept ? duration : "once" };
 }
 
 export function temporaryMcpTargetLabel(

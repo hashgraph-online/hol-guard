@@ -1,6 +1,6 @@
 //! Read literal inline interpreter programs and syntax-only Node commands in lists.
 
-use super::{prefix, split_unquoted};
+use super::{listed_script, prefix, split_unquoted};
 use crate::pretool::PathContext;
 
 /// What a list of interpreter launches hands the owner scan.
@@ -23,12 +23,16 @@ pub(crate) struct ListedSources {
 /// spelled between the quotes once per name. On its own, `node -e '...' "$f"`
 /// is read and routed, but inside the loop the launch had no segments, so it
 /// looked like an interpreter running a file nobody read and blocked outright.
-/// A launch that names a script file, carries an environment of its own or
-/// hands its program to a shell is still refused. So is any text that changes
-/// directory or sources a file, since either moves where the program's
-/// imports resolve from.
+/// A launch that hands its program to a shell is still refused, and so is any
+/// text that sources a file.
+///
+/// `text` is the whole command with its redirects, when the caller lets a
+/// launch name its script file and the list start by entering a directory.
+/// Every launch is then read from the directory entered. Without it, both are
+/// refused, since either moves what the launch runs out of the text.
 pub(crate) fn listed_inline_sources(
     shell: &str,
+    text: Option<&str>,
     sources_files: bool,
     context: PathContext<'_>,
 ) -> Option<ListedSources> {
@@ -41,18 +45,34 @@ pub(crate) fn listed_inline_sources(
     .into_iter()
     .filter_map(past_reserved_words)
     .collect();
-    if sources_files || commands.iter().any(|command| changes_directory(command)) {
+    let mut moves = commands.iter().filter(|command| changes_directory(command));
+    if sources_files || moves.any(|command| text.is_none() || !enters_directory(command)) {
         return None;
     }
+    // A directory the text does not settle leaves every launch after it
+    // readable only in part, which is what an unproven startup says.
+    let directory = listed_script::entered_first(shell, &commands, context);
+    let start = context.cwd;
+    let context = PathContext {
+        cwd: directory
+            .as_ref()
+            .and_then(|path| path.as_deref())
+            .or(context.cwd),
+        ..context
+    };
     let mut sources = Vec::new();
     let mut checked = false;
-    let mut startup_unproven = false;
+    let mut scripts = false;
+    let mut startup_unproven = directory.is_none();
     let mut unproved_peer = false;
-    for launch in commands {
+    for &launch in &commands {
         if !prefix::interpreter_launch_reads_a_file(launch, false) {
             unproved_peer |= !syntax_check_peer(launch);
             continue;
         }
+        // `timeout 60 bash run.sh "$n"` runs what `bash run.sh "$n"` runs.
+        let launch =
+            crate::native_command_controls::behind_launcher_prefix(launch).unwrap_or(launch);
         if inline_source_expands(launch) {
             return None;
         }
@@ -80,12 +100,22 @@ pub(crate) fn listed_inline_sources(
         }
         let request = serde_json::from_value(serde_json::json!({ "command": launch })).ok()?;
         let model = crate::parse_command(&request).ok()?;
-        sources.extend(crate::pretool::sole_program_sources(&model, context)?);
+        if let Some(programs) = crate::pretool::sole_program_sources(&model, context) {
+            sources.extend(programs);
+            continue;
+        }
+        if listed_script::has_a_background_job(shell) {
+            return None;
+        }
+        let script = listed_script::listed_script(launch, &commands, text?, start, context)?;
+        scripts = true;
+        startup_unproven |= script.unread;
+        sources.extend(script.sources);
     }
     if checked && unproved_peer {
         return None;
     }
-    (checked || !sources.is_empty()).then_some(ListedSources {
+    (checked || scripts || !sources.is_empty()).then_some(ListedSources {
         programs: sources,
         startup_unproven,
     })
@@ -250,7 +280,7 @@ fn deno_eval_program_expands<'a>(words: &mut impl Iterator<Item = &'a str>) -> b
 /// The spelling and whether a shell word can expand into different text.
 /// Single quotes are literal only outside double quotes. Refuse escaped
 /// line continuations and ambiguous ANSI-C or locale quoting.
-fn shell_word(raw: &str) -> Option<(String, bool)> {
+pub(super) fn shell_word(raw: &str) -> Option<(String, bool)> {
     let mut word = String::new();
     let mut quote = None;
     let mut expanded = false;
@@ -327,11 +357,27 @@ fn past_reserved_words(piece: &str) -> Option<&str> {
 /// one that moves the shell to another directory, a word that hands its
 /// arguments back to the shell, or a word that could expand to either.
 pub(super) fn changes_directory(command: &str) -> bool {
-    let Some(words) = split_unquoted(command, char::is_whitespace) else {
-        return true;
-    };
+    enters_directory(command)
+        || run_word(command).is_none_or(|word| {
+            matches!(
+                word.trim_matches(['\'', '"']),
+                "eval" | "source" | "." | "trap" | "alias"
+            ) || word.contains(['$', '\\', '\'', '"'])
+        })
+}
+
+/// Whether the command is a plain `cd`, `pushd` or `popd`: it moves the
+/// shell and runs nothing.
+fn enters_directory(command: &str) -> bool {
+    run_word(command).is_some_and(|word| matches!(word, "cd" | "pushd" | "popd"))
+}
+
+/// The word the shell runs, past the variables the command sets and the
+/// prefixes that run the word after them. Empty when the command only sets
+/// variables, `None` when its words cannot be split.
+pub(super) fn run_word(command: &str) -> Option<&str> {
     let mut prefixed = false;
-    words
+    let word = split_unquoted(command, char::is_whitespace)?
         .into_iter()
         .filter(|word| !word.is_empty())
         .find(|word| {
@@ -343,16 +389,11 @@ pub(super) fn changes_directory(command: &str) -> bool {
                 return false;
             }
             !(prefixed && word.starts_with('-'))
-        })
-        .is_some_and(|word| {
-            matches!(
-                word.trim_matches(['\'', '"']),
-                "cd" | "pushd" | "popd" | "eval" | "source" | "." | "trap" | "alias"
-            ) || word.contains(['$', '\\', '\'', '"'])
-        })
+        });
+    Some(word.unwrap_or_default())
 }
 
-fn sets_a_variable(word: &str) -> bool {
+pub(super) fn sets_a_variable(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, _)| {
         name.chars()
             .next()
@@ -423,9 +464,12 @@ mod tests {
                 programs: Vec::new(),
                 startup_unproven: !npm_config_inert,
             });
-            assert_eq!(listed_inline_sources(syntax, false, context), expected);
             assert_eq!(
-                listed_inline_sources("node --check src/main.js; git add -A", false, context),
+                listed_inline_sources(syntax, None, false, context),
+                expected
+            );
+            assert_eq!(
+                listed_inline_sources("node --check src/main.js; git add -A", None, false, context),
                 expected
             );
             for refused in [
@@ -436,11 +480,11 @@ mod tests {
                 "node --check \"$file\"",
             ] {
                 assert!(
-                    listed_inline_sources(refused, false, context).is_none(),
+                    listed_inline_sources(refused, None, false, context).is_none(),
                     "{refused}"
                 );
             }
-            assert!(listed_inline_sources(syntax, true, context).is_none());
+            assert!(listed_inline_sources(syntax, None, true, context).is_none());
         }
     }
 }

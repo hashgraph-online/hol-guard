@@ -14972,8 +14972,8 @@ function durableSiteGrantFields(options) {
 function validTemporaryMcpSelection(options, target2, duration) {
   if (options === null) return { target: "exact", duration: "once" };
   const pickedTarget = options.allowed_targets.includes(target2) ? target2 : defaultTemporaryMcpTarget(options);
-  const durations = temporaryMcpDurationsFor(options, pickedTarget);
-  return { target: pickedTarget, duration: durations.includes(duration) ? duration : "once" };
+  const kept = pickedTarget === target2 && temporaryMcpDurationsFor(options, pickedTarget).includes(duration);
+  return { target: pickedTarget, duration: kept ? duration : "once" };
 }
 function temporaryMcpTargetLabel(target2, options) {
   const site = options.target_label ?? "this site";
