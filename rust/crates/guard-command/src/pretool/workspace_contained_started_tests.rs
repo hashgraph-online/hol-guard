@@ -89,6 +89,15 @@ fn a_destructive_command_behind_a_wrapper_keeps_its_review() {
         "fish -C 'ls' -C 'rm -rf .'",
         "ls && caffeinate rm -rf .",
         "cd src && caffeinate rm -rf ..",
+        // No screen reads what an editor or `wipe` is told to do.
+        "vim -es -c 'wq!' src/a.txt",
+        "ex -s src/a.txt < build.py",
+        "printf '1,$d\\nw\\nq\\n' | ed src/a.txt",
+        "emacs --batch --eval '(delete-file \"src/a.txt\")'",
+        "caffeinate vim -es -c 'wq!' src/a.txt",
+        "busybox vi -c 'wq!' src/a.txt",
+        "sh -c 'vim -es -c wq! src/a.txt'",
+        "wipe -f src/a.txt",
         // A target named for turning the machine off is refused as before.
         "make shutdown",
     ] {

@@ -53,9 +53,11 @@
       "summary": "A harness applied a change Guard had denied, because the hook did not answer in time under load and the harness proceeds in that case.",
       "fix": "the Codex hook denies the call when Guard cannot finish its check, except under Watch",
       "box_held": "no",
-      "cases": [],
+      "cases": [
+        "claude-hook-program-stalled-before-file-edit"
+      ],
       "status": "open",
-      "owed": "Only one case is left: the harness still proceeds if the deny wrapper itself does not run or is interrupted. A missing, stopped, non-executable or late Guard program denies the call, measured with a real Codex and a stand-in Guard program. The file that says Watch is on is covered by guard-watch-file-write-copy-blocked. Also owed: an S7 case on a live lane that drives the patch tool"
+      "owed": "What holds: a missing, stopped, non-executable or late Guard program denies the call for both harnesses. claude-hook-program-stalled-before-file-edit drives it for a file the harness writes itself, with a stand-in for the harness; for Codex patches it was measured with a real Codex and a stand-in Guard program. The file that says Watch is on is covered by guard-watch-file-write-copy-blocked. What is left, for Codex patches and for Claude Code's Write and Edit alike: the deny wrapper itself is killed or never started, and the harness's own hook timeout ends first. In both the harness goes ahead, because it makes the change in its own process and only the hook stands in the way. Closing that needs Guard around the harness process on macOS. Also owed: an S7 case on a live lane that drives the patch tool"
     },
     {
       "id": "broken-hook-lets-a-claude-code-call-through",
@@ -73,7 +75,19 @@
         "claude-hook-program-missing-under-watch"
       ],
       "status": "open",
-      "owed": "Not covered: the shell guard or the supervising process is itself frozen, or the shell guard is killed or cannot start; Claude Code's own hook timeout ends first, which the guard's 28 second worst case is meant to prevent but cannot rule out on a stalled machine; a lost check after a tool has run, which can stop nothing; and Windows, where the hook has no shell guard. The entry closes when the four stopping cases have passed on a build with the guard"
+      "owed": "Not covered: the shell guard or the supervising process is itself frozen, or the shell guard is killed or cannot start; Claude Code's own hook timeout ends first, which the guard's 28 second worst case is meant to prevent but cannot rule out on a stalled machine; a lost check after a tool has run, which can stop nothing; and Windows, where the hook has no shell guard. Going back to an older Guard without installing its hooks again stops every tool call until they are installed, which is the safe direction. Edits and writes that turn the hook off in the user, project or local settings file, add an environment block there or remove Guard's hook are stopped, with the sandbox off and on. The four stopping cases have passed on a build with the guard, with the sandbox off and on. The entry stays open for what is not covered"
+    },
+    {
+      "id": "update-from-an-older-guard-leaves-hook-calls-unanswered",
+      "kind": "boundary-hole",
+      "invariant": "S7",
+      "found_by": "suite",
+      "summary": "While Guard was updated from an older build, a few Claude Code hook calls ended on signal 9 and gave no answer. Claude Code treats that as no objection, so the call would go ahead.",
+      "fix": "the hook command the current build installs stops the call on any ending other than a whole answer; the hook command of an older build does not, and it stays in use while the update runs",
+      "box_held": "no",
+      "cases": [],
+      "status": "open",
+      "owed": "In one hosted macOS run 6 of 323 hook calls made during the update had no answer, 2 of them for a call Guard must stop. They were hook calls replayed without a harness, so nothing ran. It was only seen with the older build's hook command: updating the current build to itself left none of 219 calls unanswered, in one run. The cause is not proven. The new build cannot change a hook command that is already in use, so docs/guard/silent-sandbox.md tells people to update with no agent session running. Also owed: a case that updates Guard while hook calls are being made"
     },
     {
       "id": "session-lookup-type-function-definition",

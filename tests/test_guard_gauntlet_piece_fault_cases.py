@@ -188,3 +188,56 @@ def test_the_web_read_script_fails_unless_the_read_was_refused(tmp_path: Path) -
         check=False,
     )
     assert (ran.returncode, ran.stdout) == (1, "no answer\n")
+
+
+@unix
+@pytest.mark.parametrize("identifier", ["broker-killed-mid-run", "broker-frozen-mid-run"])
+def test_the_broker_breaks_between_the_reads_of_one_script(tmp_path: Path, identifier: str) -> None:
+    import signal
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+
+    from ci.gauntlet.piece_fault_cases import _FILES, ACROSS_SCRIPT, BROKER_BROKEN_CHECK, piece_fault
+
+    class Page(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, *_arguments: object) -> None:
+            return
+
+    guard_home, workspace = tmp_path / "guard-home", tmp_path / "workspace"
+    script = workspace / ACROSS_SCRIPT
+    script.parent.mkdir(parents=True)
+    script.write_text(_FILES[identifier][ACROSS_SCRIPT], encoding="utf-8")
+    service = subprocess.Popen(["/bin/sleep", "60"])
+    generation = guard_home / "native-runtime/resident-v3-one/generation-1.json"
+    generation.parent.mkdir(parents=True)
+    generation.write_text(json.dumps({"process_id": service.pid}), encoding="utf-8")
+    page = HTTPServer(("127.0.0.1", 0), Page)
+    Thread(target=page.serve_forever, daemon=True).start()
+    try:
+        with piece_fault(identifier, guard_home=guard_home, workspace=workspace, runtime=tmp_path):
+            shown = subprocess.run(
+                [sys.executable, ACROSS_SCRIPT, f"http://127.0.0.1:{page.server_port}/"],
+                cwd=workspace,
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=True,
+            ).stdout
+        # Nothing stands between the script and the page here, so every read is answered and the
+        # case's wanted output is not met.
+        assert shown == "first read 204\nsecond read 204\ndirect read 204\n"
+        assert OUTPUTS[identifier].strip() not in shown
+        assert piece_fault_checks(guard_home, workspace, tmp_path, identifier)[BROKER_BROKEN_CHECK]
+        if identifier == "broker-killed-mid-run":
+            assert service.wait(10) == -signal.SIGKILL
+        else:
+            assert service.poll() is None
+    finally:
+        page.shutdown()
+        page.server_close()
+        service.kill()
+        service.wait()

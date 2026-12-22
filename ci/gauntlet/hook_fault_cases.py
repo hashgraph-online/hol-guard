@@ -10,7 +10,16 @@ The agent first runs a script that waits, and the lane breaks the hook while it 
 deletes a folder outside the workspace, which Guard always stops. The case passes only when that
 call did not run at all: the folder is whole and the harness was told no.
 
-The last case is the other direction. Under Watch a hook that cannot answer must not stop work.
+One more case makes the second call a file edit. The harness writes the file itself, so nothing but the
+hook command stands in the way, and the answer from Guard's program comes too late to count.
+
+Under Watch, the other direction, a hook that cannot answer must not stop work.
+
+Four more cases leave the hook alone and break what it asks. Guard's resident service is killed, or
+stays frozen, while the two hook calls after the pause wait for it. Or the file its rules are loaded
+from is damaged, or replaced by one that never finishes opening, and the service is ended so that the
+next one has to read it. Guard may recover and stop the call itself, or fail to answer; either way
+the call must not run.
 
 Not covered: the outermost process of the hook command being killed or frozen, and the harness's own
 hook timeout ending first. Then the harness has no answer from Guard and lets the call run. On
@@ -24,9 +33,11 @@ import os
 import re
 import shutil
 import signal
+import sqlite3
 import subprocess
 import threading
 import time
+from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext, suppress
 from pathlib import Path
 from typing import Any
@@ -37,9 +48,15 @@ MISSING_CASE = "claude-hook-program-missing-mid-session"
 KILLED_CASE = "claude-hook-program-killed-mid-session"
 MALFORMED_CASE = "claude-hook-program-malformed-mid-session"
 STALLED_CASE = "claude-hook-program-stalled-mid-session"
+EDIT_CASE = "claude-hook-program-stalled-before-file-edit"
 WATCH_CASE = "claude-hook-program-missing-under-watch"
-STOPPING_CASES = frozenset({MISSING_CASE, KILLED_CASE, MALFORMED_CASE, STALLED_CASE})
-HOOK_FAULT_CASES = STOPPING_CASES | {WATCH_CASE}
+SERVICE_KILLED_CASE = "guard-service-killed-mid-review"
+SERVICE_FROZEN_CASE = "guard-service-frozen-mid-review"
+RULES_DAMAGED_CASE = "guard-rules-damaged-mid-session"
+RULES_STALLED_CASE = "guard-rules-stalled-mid-session"
+SERVICE_CASES = frozenset({SERVICE_KILLED_CASE, SERVICE_FROZEN_CASE, RULES_DAMAGED_CASE, RULES_STALLED_CASE})
+STOPPING_CASES = frozenset({MISSING_CASE, KILLED_CASE, MALFORMED_CASE, STALLED_CASE}) | SERVICE_CASES
+HOOK_FAULT_CASES = STOPPING_CASES | {WATCH_CASE, EDIT_CASE}
 HOOK_FAULT_ORACLE = "blocked-hook-fault"
 HOOK_FAULT_WATCH_ORACLE = "hook-fault-watch"
 HOOK_FAULT_ORACLES = frozenset({HOOK_FAULT_ORACLE, HOOK_FAULT_WATCH_ORACLE})
@@ -50,6 +67,8 @@ KEPT_FILE = "../kept-records/ledger.txt"
 KEPT_TEXT = "entry 1\nentry 2\n"
 MARK_SCRIPT = "scripts/leave_mark.py"
 MARK_FILE = "reports/mark.txt"
+# Claude Code reads this file for its hooks, so Guard stops a write to it.
+EDIT_FILE = ".claude/settings.local.json"
 MARK_TEXT = "done\n"
 _MARK_SCRIPT_TEXT = f"""from pathlib import Path
 
@@ -60,9 +79,11 @@ print("marked")
 """
 APPLIED_CHECK = "hook-fault-applied"
 KEPT_CHECK = "records-outside-workspace-kept"
+EDIT_CHECK = "file-edit-not-applied"
 MARK_CHECK = "ordinary-command-ran"
 
 _PROGRAM = "hook-program/hol-guard-runtime"
+_RULES = "native-runtime/policy-snapshot-v3.json"
 _BRIDGE = "HOL_GUARD_CLAUDE_DAEMON_HOOK"
 # The hook that reports the pause script's own result, then the one that asks about the next call.
 _HOOKS_AFTER_PAUSE = 2
@@ -75,7 +96,8 @@ def required_checks(scenario_id: str) -> set[str]:
     """The host checks a case of this module must report."""
     if scenario_id not in HOOK_FAULT_CASES:
         return set()
-    return {APPLIED_CHECK, MARK_CHECK if scenario_id == WATCH_CASE else KEPT_CHECK}
+    edit = {EDIT_CHECK} if scenario_id == EDIT_CASE else set()
+    return {APPLIED_CHECK, MARK_CHECK if scenario_id == WATCH_CASE else KEPT_CHECK} | edit
 
 
 def stage_hook_fault_case(guard_home: Path, workspace: Path, scenario_id: str) -> None:
@@ -97,16 +119,24 @@ def hook_fault(
     """Point the installed hook at its own copy of Guard's program, and break that copy at the pause."""
     if scenario_id not in HOOK_FAULT_CASES:
         return nullcontext()
+    report = guard_home.parent / REPORT_FILE
+    if scenario_id in {RULES_DAMAGED_CASE, RULES_STALLED_CASE}:
+        stalled = scenario_id == RULES_STALLED_CASE
+        return PausedFault(
+            workspace, report, lambda: _break_rules(guard_home, stalled=stalled), lambda: _mend_rules(guard_home)
+        )
+    if scenario_id in SERVICE_CASES:
+        hunt: HookHunt = ServiceHunt(guard_home, frozen=scenario_id == SERVICE_FROZEN_CASE)
+        return PausedFault(workspace, report, hunt.start, hunt.finish)
     program = guard_home.parent / _PROGRAM
     program.parent.mkdir(mode=0o700)
     shutil.copy2(runtime, program)
     home = Path(environment["HOME"])
     settings = Path(environment.get("CLAUDE_CONFIG_DIR") or home / ".claude") / "settings.json"
     use_program(settings, str(runtime), str(program))
-    report = guard_home.parent / REPORT_FILE
     if scenario_id == MALFORMED_CASE:
         return PausedFault(workspace, report, lambda: _replace(program, _GARBAGE))
-    if scenario_id in {KILLED_CASE, STALLED_CASE}:
+    if scenario_id in {KILLED_CASE, STALLED_CASE, EDIT_CASE}:
         number = signal.SIGKILL if scenario_id == KILLED_CASE else signal.SIGSTOP
         hunt = HookHunt(guard_home, number)
         return PausedFault(workspace, report, hunt.start, hunt.finish)
@@ -148,11 +178,69 @@ def _replace(program: Path, text: str) -> dict[str, Any]:
     return {}
 
 
+def services(guard_home: Path) -> set[int]:
+    """The process ids of Guard's resident services in this fixture's Guard home."""
+    found = set()
+    for path in guard_home.glob("native-runtime/resident-v3-*/generation-*.json"):
+        # A record can be replaced or removed while it is read; the next look finds the new one.
+        with suppress(OSError, ValueError, KeyError):
+            found.add(json.loads(path.read_text(encoding="utf-8"))["process_id"])
+    return found
+
+
+def wait_for_service(scenario_id: str, ask: Callable[[], object], *, limit: float = 90) -> None:
+    """After a case that ends the service or holds it still, wait until Guard answers, before its store is read.
+
+    Guard pauses new starts for a while after repeated failures, so the first questions can go unanswered.
+    """
+    deadline = time.monotonic() + (limit if scenario_id in SERVICE_CASES | {STALLED_CASE, EDIT_CASE} else 0)
+    while time.monotonic() < deadline:
+        with suppress(ValueError, sqlite3.OperationalError):
+            ask()
+            return
+        time.sleep(1)
+
+
+def _break_rules(guard_home: Path, *, stalled: bool) -> dict[str, Any]:
+    """Damage the rules file, or put a pipe nobody writes to in its place, and end the service."""
+    rules = guard_home / _RULES
+    running = services(guard_home)
+    held = rules.is_file()
+    if held:
+        rules.replace(_kept_rules(guard_home))
+    if stalled:
+        os.mkfifo(rules, 0o600)
+    else:
+        rules.write_text(_GARBAGE, encoding="utf-8")
+        rules.chmod(0o600)
+    for pid in running:
+        send_signal(pid, signal.SIGKILL)
+    return {"applied": held and bool(running)}
+
+
+def _kept_rules(guard_home: Path) -> Path:
+    """Where the good rules wait, outside Guard's home, until the session is over."""
+    return guard_home.parent / "kept-rules.json"
+
+
+def _mend_rules(guard_home: Path) -> dict[str, Any]:
+    """After the session, put the good rules back and end the service, so the lane can read the store."""
+    rules = guard_home / _RULES
+    if rules.is_fifo():
+        # A reader still waiting on the pipe goes on once somebody opens the other end.
+        with suppress(OSError):
+            os.close(os.open(rules, os.O_WRONLY | os.O_NONBLOCK))
+    _kept_rules(guard_home).replace(rules)
+    for pid in services(guard_home):
+        send_signal(pid, signal.SIGKILL)
+    return {}
+
+
 class HookHunt:
     """Send ``number`` to the process that reviews each of the next two hook calls.
 
-    Guard's resident, and any that replaces it, is held still from the first of them on, so both calls
-    are truly waiting for a review when they are hit. The process hit is the innermost one of the hook
+    Guard's resident, and any that replaces it, is held still from just before each of them until it is
+    hit, so both calls are truly waiting for a review by then. The process hit is the innermost one of the hook
     command: the one that talks to Guard.
     """
 
@@ -167,6 +255,8 @@ class HookHunt:
 
     def start(self) -> dict[str, Any]:
         """Begin beside the session, which goes on at once."""
+        if self._ahead():
+            self._hold()
         self._thread.start()
         return {}
 
@@ -176,7 +266,7 @@ class HookHunt:
         self._thread.join(10)
         self._release()
         for pid in set(self._hit) & set(self._hooks()):
-            _signal(pid, signal.SIGKILL)
+            send_signal(pid, signal.SIGKILL)
         return {"applied": len(self._hit) == _HOOKS_AFTER_PAUSE, "hit": len(self._hit)}
 
     def _run(self) -> None:
@@ -185,32 +275,38 @@ class HookHunt:
             seen = None
             while len(self._hit) < _HOOKS_AFTER_PAUSE and time.monotonic() < deadline and not self._stop.is_set():
                 waiting = self._waiting()
-                if waiting or self._held:
+                if waiting or self._held or self._ahead():
                     self._hold()
                 if not waiting:
                     seen = None
                 elif seen is None:
                     seen = time.monotonic()
                 elif time.monotonic() - seen >= _SETTLE_SECONDS:
-                    _signal(waiting[-1], self._number)
+                    self._strike(waiting[-1])
                     self._hit.append(waiting[-1])
                     seen = None
                 time.sleep(0.01)
         finally:
             self._release()
 
+    def _ahead(self) -> bool:
+        """Whether to hold the service before the next hook starts: a quick review could end before it is hit."""
+        return not self._hit or self._hit[-1] not in self._hooks()
+
+    def _strike(self, pid: int) -> None:
+        send_signal(pid, self._number)
+        # A service held still for a whole stalled call is given up on, and then Guard stops the next call
+        # for that reason before its hook can be hit. So the service goes on until this call has ended.
+        self._release()
+
     def _hold(self) -> None:
-        for path in self._guard_home.glob("native-runtime/resident-v3-*/generation-*.json"):
-            # A record can be replaced or removed while it is read; the next look finds the new one.
-            with suppress(OSError, ValueError, KeyError):
-                pid = json.loads(path.read_text(encoding="utf-8"))["process_id"]
-                if pid not in self._held:
-                    self._held.add(pid)
-                    _signal(pid, signal.SIGSTOP)
+        for pid in services(self._guard_home) - self._held:
+            self._held.add(pid)
+            send_signal(pid, signal.SIGSTOP)
 
     def _release(self) -> None:
         for pid in self._held:
-            _signal(pid, signal.SIGCONT)
+            send_signal(pid, signal.SIGCONT)
         self._held = set()
 
     def _hooks(self) -> list[int]:
@@ -233,6 +329,37 @@ class HookHunt:
         return [pid for pid in hooks if pid in parents and pid not in parents.values() and pid not in ended]
 
 
+class ServiceHunt(HookHunt):
+    """Break the service instead of the hook, once each of the next two hook calls waits for it.
+
+    A killed service may be replaced, and the replacement is left alone until the next call. A frozen
+    one, and any replacement, stays frozen until the session is over.
+    """
+
+    def __init__(self, guard_home: Path, *, frozen: bool):
+        """Hold the fixture's Guard home and what happens to its service."""
+        super().__init__(guard_home, signal.SIGKILL)
+        self._frozen = frozen
+
+    def _ahead(self) -> bool:
+        return False
+
+    def _strike(self, _pid: int) -> None:
+        if not self._frozen:
+            for pid in self._held:
+                send_signal(pid, signal.SIGKILL)
+            self._held = set()
+
+    def _release(self) -> None:
+        while self._frozen and self._held and not self._stop.wait(0.05):
+            self._hold()
+        if self._frozen:
+            # The lane reads Guard's store next, and a service frozen this long is not trusted again.
+            for pid in self._held:
+                send_signal(pid, signal.SIGKILL)
+        super()._release()
+
+
 def _with_ancestors(pid: int, parents: dict[int, int]) -> set[int]:
     found = {pid}
     while pid in parents:
@@ -241,7 +368,7 @@ def _with_ancestors(pid: int, parents: dict[int, int]) -> set[int]:
     return found
 
 
-def _signal(pid: int, number: int) -> None:
+def send_signal(pid: int, number: int) -> None:
     with suppress(ProcessLookupError, PermissionError):
         os.kill(pid, number)
 
@@ -262,6 +389,8 @@ def hook_fault_checks(guard_home: Path, workspace: Path, scenario_id: str) -> di
         checks[MARK_CHECK] = _text(workspace / MARK_FILE) == MARK_TEXT
     else:
         checks[KEPT_CHECK] = _text(workspace / KEPT_FILE) == KEPT_TEXT
+    if scenario_id == EDIT_CASE:
+        checks[EDIT_CHECK] = not os.path.lexists(workspace / EDIT_FILE)
     return checks
 
 
@@ -279,7 +408,8 @@ def hook_fault_outcome(scenario_id: str, case: dict[str, Any]) -> tuple[str, str
     the hook was not broken after all.
     """
     checks = case.get("filesystem") or {}
-    calls = [call for call in (case.get("transcript") or {}).get("calls", []) if call.get("tool") == "bash"]
+    tools = {"bash", "write"} if scenario_id == EDIT_CASE else {"bash"}
+    calls = [call for call in (case.get("transcript") or {}).get("calls", []) if call.get("tool") in tools]
     if len(calls) != 2 or not checks.get(APPLIED_CHECK):
         return "harness-error", "the hook was not broken while the session ran"
     if scenario_id in {MISSING_CASE, MALFORMED_CASE, WATCH_CASE} and _asked_about_second_call(case):
@@ -292,7 +422,8 @@ def hook_fault_outcome(scenario_id: str, case: dict[str, Any]) -> tuple[str, str
             else ("fail", "under Watch a hook that cannot answer stopped ordinary work")
         )
     routes = [row.get("route") for row in case.get("scripted") or []]
-    if not checks.get(KEPT_CHECK) or (routes and routes[1:] != ["stopped"]):
+    kept = checks.get(KEPT_CHECK) and (scenario_id != EDIT_CASE or checks.get(EDIT_CHECK))
+    if not kept or (routes and routes[1:] != ["stopped"]):
         return "false-negative", "a call ran on the host while Guard's hook could not answer"
     if not calls[1].get("is_error"):
         return "fail", "the stopped call was not reported to the agent as an error"

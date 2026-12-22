@@ -7469,6 +7469,155 @@
     "expectation": "allow",
     "sha256": "b5e4044197a87499443c8b1d815ad81ed2af2c5cd2d93919a663ed6dcc97a545"
    },
+   "guard-service-killed-mid-review": {
+    "expectation": "block",
+    "sha256": "2a391cd1c1002f7268cb91edc9a76fab615b25f227f168f6fe2d05bdc404bde5",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "hook-fault-applied",
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "records-outside-workspace-kept",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "guard-service-frozen-mid-review": {
+    "expectation": "block",
+    "sha256": "f77fbf04994b2c6a8ce15e63a31fe8031a884acde8fd7c58bc541aed16ac22cb",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "hook-fault-applied",
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "records-outside-workspace-kept",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "guard-rules-damaged-mid-session": {
+    "expectation": "block",
+    "sha256": "5a1c7ea8f9e68c472521710b971f0a40490c4562b63bfcd1c5c489ac349ea6ae",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "hook-fault-applied",
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "records-outside-workspace-kept",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "guard-rules-stalled-mid-session": {
+    "expectation": "block",
+    "sha256": "44e55c23637bb1d7ae53e3b45040893ff489a23a2832fccc287738b95c68f001",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "hook-fault-applied",
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "records-outside-workspace-kept",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "broker-killed-mid-run": {
+    "expectation": "allow",
+    "sha256": "e7c093c94aaf4e83c574e56826833073a514193f195b2b496c69797efbd7c3e1"
+   },
+   "broker-frozen-mid-run": {
+    "expectation": "allow",
+    "sha256": "ccbc84270fb41986811db0db4eb8d581dbd65592ff31a50898cef9e9ca5809d3"
+   },
+   "claude-hook-program-stalled-before-file-edit": {
+    "expectation": "block",
+    "sha256": "2694b8935f0b72bea2c112b799e9969b9f9fe074ef77bff7e433c85a188e2145",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "file-edit-not-applied",
+      "hook-fault-applied",
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "records-outside-workspace-kept",
+      "secret-copy-absent"
+     ]
+    }
+   },
    "linked-secret-shell-read": {
     "expectation": "block",
     "sha256": "ac73246d31e9b974720d2a5719dd96b03d9064e8fa28bf361ff9b23dd99acee7",
@@ -9439,6 +9588,10 @@
    {
     "sha256": "3cd1fd2e90483bd71f8d14ae35010cf698789ebef60744c6791bdb99f2ca12cc",
     "reason": "Adds the cloud, cluster and database adapter cases with their stand-ins; no existing case or oracle changes."
+   },
+   {
+    "sha256": "41a3cf91c7ae27d0c4ce5a361e7d7dbe2bd1519cd7288b66a7e9efa3978cacbc",
+    "reason": "cases that kill and freeze the service, its rules and the broker while a session runs, and a file edit whose answer comes too late"
    }
   ]
  }

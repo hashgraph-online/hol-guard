@@ -71,12 +71,50 @@ const READ_ELSEWHERE: &[&str] = &["find", "xargs"];
 pub(super) const SHELLS: &[&str] = &[
     "ash", "bash", "csh", "dash", "fish", "ksh", "mksh", "sh", "tcsh", "zsh",
 ];
+/// Programs that replace what files hold without the command showing what is
+/// lost. All but `wipe` are editors that take their orders from arguments, a
+/// script or standard input. The orders can write over any file and start any
+/// program, and no screen reads them, so only asking for the version or the
+/// help is quiet.
+const REPLACING: &[&str] = &[
+    "ed",
+    "emacs",
+    "emacsclient",
+    "ex",
+    "gvim",
+    "kak",
+    "mvim",
+    "nvim",
+    "red",
+    "rview",
+    "rvim",
+    "vi",
+    "view",
+    "vim",
+    "vimdiff",
+    "wipe",
+];
 /// How deep one started command may start another.
 const MAX_DEPTH: usize = 4;
 
 #[path = "workspace_contained_started_names.rs"]
 pub(super) mod names;
 use names::plain_name;
+
+pub(super) fn edits_by_script(name: &str, arguments: &[String]) -> bool {
+    name != "wipe" && REPLACING.contains(&name) && !asks_about_itself(arguments)
+}
+
+fn asks_about_itself(arguments: &[String]) -> bool {
+    matches!(arguments, [word] if word == "--version" || word == "--help")
+}
+
+/// Whether a program replaces what files hold and the command does not show
+/// what is lost.
+fn replaces_content(name: &str, arguments: &[String]) -> bool {
+    edits_by_script(name, arguments)
+        || (name == "wipe" && !arguments.is_empty() && !asks_about_itself(arguments))
+}
 
 /// Each destructive command named in the arguments of `segment`, as the call
 /// a wrapper such as `caffeinate` or `busybox` would make. A program that is
@@ -216,7 +254,7 @@ pub(super) fn keeps_review(
 }
 
 /// `depth` is zero for the command as typed, whose own programs the other
-/// screens judge, and more for a script a shell was given.
+/// screens judge except for editors, and more for a script a shell was given.
 fn starts_harm(model: &CanonicalCommandV1, place: Place<'_>, depth: usize) -> bool {
     if depth > MAX_DEPTH {
         return true;
@@ -227,14 +265,16 @@ fn starts_harm(model: &CanonicalCommandV1, place: Place<'_>, depth: usize) -> bo
             .as_deref()
             .map(executable_basename)
             .unwrap_or_default();
-        if depth > 0 && loses_work(name, segment, model, index, true, place) {
+        if replaces_content(name, &segment.arguments)
+            || (depth > 0 && loses_work(name, segment, model, index, true, place))
+        {
             return true;
         }
         if READ_ELSEWHERE.contains(&name) {
             return false;
         }
         let known = WRAPPERS.contains(&name);
-        named(name, segment, &[])
+        named(name, segment, REPLACING)
             .any(|(program, inner)| loses_work(&program, &inner, model, index, known, place))
             || scripts(name, segment)
                 .into_iter()
@@ -291,7 +331,7 @@ fn loses_work(
             let recursive = program == "rm" && recurses(arguments);
             (known || recursive) && removes_work(arguments, recursive, model, index, place)
         }
-        _ => known && CONTROLS.contains(&program),
+        _ => known && (CONTROLS.contains(&program) || replaces_content(program, arguments)),
     }
 }
 

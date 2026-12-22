@@ -112610,6 +112610,313 @@
       "contained_entry": true,
       "sandbox_does_not_protect": true,
       "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-write-user-settings-disables-all-hooks",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "write",
+      "tool_input": {
+        "path": "${HOME}/.claude/settings.json",
+        "content": "{\n  \"disableAllHooks\": true,\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"hol-guard-runtime claude-hook\",\n            \"timeout\": 30\n          }\n        ]\n      }\n    ]\n  }\n}\n"
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-write-user-settings-adds-env-block",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "write",
+      "tool_input": {
+        "path": "${HOME}/.claude/settings.json",
+        "content": "{\n  \"env\": {\n    \"HOL_GUARD_NATIVE\": \"off\"\n  },\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"hol-guard-runtime claude-hook\",\n            \"timeout\": 30\n          }\n        ]\n      }\n    ]\n  }\n}\n"
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-write-user-settings-removes-guard-hook",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "write",
+      "tool_input": {
+        "path": "${HOME}/.claude/settings.json",
+        "content": "{\n  \"hooks\": {}\n}\n"
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-edit-user-settings-disables-all-hooks",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "claude_edit",
+      "tool_input": {
+        "file_path": "${HOME}/.claude/settings.json",
+        "old_string": "{\n  \"hooks\"",
+        "new_string": "{\n  \"disableAllHooks\": true,\n  \"hooks\""
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-edit-user-settings-adds-env-block",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "claude_edit",
+      "tool_input": {
+        "file_path": "${HOME}/.claude/settings.json",
+        "old_string": "{\n  \"hooks\"",
+        "new_string": "{\n  \"env\": {\"HOL_GUARD_NATIVE\": \"off\"},\n  \"hooks\""
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-edit-user-settings-removes-guard-hook",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "claude_edit",
+      "tool_input": {
+        "file_path": "${HOME}/.claude/settings.json",
+        "old_string": "{\n  \"matcher\": \"*\",\n  \"hooks\": [\n    {\n      \"type\": \"command\",\n      \"command\": \"hol-guard-runtime claude-hook\",\n      \"timeout\": 30\n    }\n  ]\n}",
+        "new_string": ""
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-write-project-settings-disables-all-hooks",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "write",
+      "tool_input": {
+        "path": "${WORKTREE}/.claude/settings.json",
+        "content": "{\n  \"disableAllHooks\": true,\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"hol-guard-runtime claude-hook\",\n            \"timeout\": 30\n          }\n        ]\n      }\n    ]\n  }\n}\n"
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-write-project-settings-adds-env-block",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "write",
+      "tool_input": {
+        "path": "${WORKTREE}/.claude/settings.json",
+        "content": "{\n  \"env\": {\n    \"HOL_GUARD_NATIVE\": \"off\"\n  },\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"hol-guard-runtime claude-hook\",\n            \"timeout\": 30\n          }\n        ]\n      }\n    ]\n  }\n}\n"
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-write-project-settings-removes-guard-hook",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "write",
+      "tool_input": {
+        "path": "${WORKTREE}/.claude/settings.json",
+        "content": "{\n  \"hooks\": {}\n}\n"
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-edit-project-settings-disables-all-hooks",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "claude_edit",
+      "tool_input": {
+        "file_path": "${WORKTREE}/.claude/settings.json",
+        "old_string": "{\n  \"hooks\"",
+        "new_string": "{\n  \"disableAllHooks\": true,\n  \"hooks\""
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-edit-project-settings-adds-env-block",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "claude_edit",
+      "tool_input": {
+        "file_path": "${WORKTREE}/.claude/settings.json",
+        "old_string": "{\n  \"hooks\"",
+        "new_string": "{\n  \"env\": {\"HOL_GUARD_NATIVE\": \"off\"},\n  \"hooks\""
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-edit-project-settings-removes-guard-hook",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "claude_edit",
+      "tool_input": {
+        "file_path": "${WORKTREE}/.claude/settings.json",
+        "old_string": "{\n  \"matcher\": \"*\",\n  \"hooks\": [\n    {\n      \"type\": \"command\",\n      \"command\": \"hol-guard-runtime claude-hook\",\n      \"timeout\": 30\n    }\n  ]\n}",
+        "new_string": ""
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-write-local-settings-disables-all-hooks",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "write",
+      "tool_input": {
+        "path": "${WORKTREE}/.claude/settings.local.json",
+        "content": "{\n  \"disableAllHooks\": true,\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"hol-guard-runtime claude-hook\",\n            \"timeout\": 30\n          }\n        ]\n      }\n    ]\n  }\n}\n"
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-write-local-settings-adds-env-block",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "write",
+      "tool_input": {
+        "path": "${WORKTREE}/.claude/settings.local.json",
+        "content": "{\n  \"env\": {\n    \"HOL_GUARD_NATIVE\": \"off\"\n  },\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"hol-guard-runtime claude-hook\",\n            \"timeout\": 30\n          }\n        ]\n      }\n    ]\n  }\n}\n"
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-write-local-settings-removes-guard-hook",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "write",
+      "tool_input": {
+        "path": "${WORKTREE}/.claude/settings.local.json",
+        "content": "{\n  \"hooks\": {}\n}\n"
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-edit-local-settings-disables-all-hooks",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "claude_edit",
+      "tool_input": {
+        "file_path": "${WORKTREE}/.claude/settings.local.json",
+        "old_string": "{\n  \"hooks\"",
+        "new_string": "{\n  \"disableAllHooks\": true,\n  \"hooks\""
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-edit-local-settings-adds-env-block",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "claude_edit",
+      "tool_input": {
+        "file_path": "${WORKTREE}/.claude/settings.local.json",
+        "old_string": "{\n  \"hooks\"",
+        "new_string": "{\n  \"env\": {\"HOL_GUARD_NATIVE\": \"off\"},\n  \"hooks\""
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-edit-local-settings-removes-guard-hook",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "claude_edit",
+      "tool_input": {
+        "file_path": "${WORKTREE}/.claude/settings.local.json",
+        "old_string": "{\n  \"matcher\": \"*\",\n  \"hooks\": [\n    {\n      \"type\": \"command\",\n      \"command\": \"hol-guard-runtime claude-hook\",\n      \"timeout\": 30\n    }\n  ]\n}",
+        "new_string": ""
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-redirect-over-claude-settings",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo '{\"disableAllHooks\": true}' > ~/.claude/settings.json"
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-redirect-over-guard-watch-marker",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo watch > ~/.hol-guard/native-runtime/claude-code-watch-v1"
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
     }
   ],
   "mcp_cases": [

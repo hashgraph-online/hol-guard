@@ -141,7 +141,8 @@ pub(crate) fn begin(
 }
 
 /// Check one finished run, whose processes have ended. The note stays when the
-/// check cannot finish, so the next run tries again.
+/// check fails. A search for new repositories that ran out of time says where
+/// instead: a later one could move a repository its owner made since.
 pub(crate) fn finish(guard_home: &Path, record: &Path) -> Result<Vec<String>, Unchecked> {
     let written = match record::read(guard_home, record) {
         Ok(Some(written)) => written,

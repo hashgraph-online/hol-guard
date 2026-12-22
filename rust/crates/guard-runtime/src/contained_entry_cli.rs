@@ -13,6 +13,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use guard_command::contained_entry::{self, HARNESSES};
+use guard_command::harness_identity::canonical_harness_id;
 use serde_json::json;
 
 pub(crate) const COMMAND: &str = "sandbox";
@@ -288,6 +289,25 @@ pub(crate) fn ensure_guard_home(home: &Path) -> std::io::Result<()> {
     builder.create(home)
 }
 
+/// Every spelling of each named harness. A hook may report itself as `omp` or
+/// as `oh-my-pi`, so a choice for one name has to hold for the other: turning
+/// only one off would leave the same agent on under its second name.
+pub(crate) fn every_spelling<'a>(names: impl IntoIterator<Item = &'a str>) -> BTreeSet<String> {
+    let mut spelled = BTreeSet::new();
+    for name in names {
+        spelled.insert(name.to_owned());
+        if let Some(harness) = canonical_harness_id(name) {
+            spelled.extend(
+                HARNESSES
+                    .iter()
+                    .filter(|other| canonical_harness_id(other) == Some(harness))
+                    .map(|other| (*other).to_owned()),
+            );
+        }
+    }
+    spelled
+}
+
 /// Apply the action and return the harnesses contained entry is on for.
 /// `status` only reads: the gate is replaced by rename, so a read needs no
 /// lock. `off` creates a Guard home that is not there, to record the choice. `on` clears a harness's earlier decline; `off` records one,
@@ -306,7 +326,7 @@ fn apply(options: &Options, home: &Path) -> std::io::Result<BTreeSet<String>> {
             .map(|harness| (*harness).to_owned())
             .collect()
     } else {
-        options.harnesses.clone()
+        every_spelling(options.harnesses.iter().map(String::as_str))
     };
     contained_entry::update(home, |current| {
         let mut next = current.clone();

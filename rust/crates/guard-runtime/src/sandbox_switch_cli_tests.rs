@@ -77,6 +77,23 @@ fn on_turns_entry_and_broker_on_together_and_off_returns_both() {
 }
 
 #[test]
+fn one_spelling_of_a_harness_switches_the_other_too() {
+    for (named, other) in [("oh-my-pi", "omp"), ("omp", "oh-my-pi")] {
+        let home = tempfile::tempdir().unwrap();
+        let entry = |name| contained_entry::enabled(Some(home.path()), name);
+        let network = |name| broker::enabled(home.path(), name).is_some();
+        let (code, _, _) = run(home.path(), &["on", "--harness", named], true);
+        assert_eq!(code, 0);
+        assert!(entry(named) && entry(other), "{named}");
+        assert!(network(named) && network(other), "{named}");
+        let (code, _, _) = run(home.path(), &["off", "--harness", named], true);
+        assert_eq!(code, 0);
+        assert!(!entry(named) && !entry(other), "{named}");
+        assert!(!network(named) && !network(other), "{named}");
+    }
+}
+
+#[test]
 fn on_keeps_another_harnesss_broker_settings() {
     let home = tempfile::tempdir().unwrap();
     run(home.path(), &["on", "--harness", "cursor"], true);
