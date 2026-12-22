@@ -80,6 +80,27 @@ fn the_number_that_pairs_an_answer_with_its_request_stays() {
 }
 
 #[test]
+fn a_form_that_mixes_its_two_spaces_is_cleaned() {
+    let value = "Synthetic pass word/42";
+    for spelling in [
+        "Synthetic+pass%20word%2F42",
+        "Synthetic%20pass+word%2f42",
+        "Synthetic+pass+word%2F42",
+        "Synthetic%20pass%20word%2F42",
+    ] {
+        let message = json!({"body": format!("q=a+b&p={spelling}&r=c%2Bd")});
+        assert_eq!(
+            cleaned(value, &message.to_string()),
+            Some(json!({"body": format!("q=a+b&p={NAME}&r=c%2Bd")})),
+            "{spelling}"
+        );
+    }
+    // Without a space in the value, a plus sign is only a plus sign.
+    let message = json!({"body": "p=Synthetic%20pass%2F42"});
+    assert_eq!(cleaned("Synthetic+pass/42", &message.to_string()), None);
+}
+
+#[test]
 fn a_percent_escaped_value_is_removed_in_every_spelling() {
     let value = "Synthetic pass+word/42";
     let every: String = value.bytes().map(|byte| format!("%{byte:02x}")).collect();
