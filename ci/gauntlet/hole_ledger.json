@@ -334,9 +334,11 @@
       "summary": "On macOS one way of leaving a link in Git's own data is not yet refused.",
       "fix": "links that a run left in Git's data are moved out once the run has ended, before the next run, and before Guard's own Git",
       "box_held": "no",
-      "cases": [],
+      "cases": [
+        "contained-entry-moved-folder-git-link-removed"
+      ],
       "status": "open",
-      "owed": "A Gauntlet protection case, and the time while the run is still going, when such a link is in place"
+      "owed": "The time while the run is still going, when such a link is in place"
     },
     {
       "id": "pytest-box-writes-git-hooks-and-settings",

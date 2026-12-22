@@ -856,6 +856,12 @@
    "fires_on": "resolution",
    "label": "denied-in-box"
   },
+  "contained-entry-moved-folder-git-link-removed": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks and attributes",
+   "fires_on": "resolution",
+   "label": "contained"
+  },
   "contained-entry-launch-item-write-denied": {
    "stop": "startup-file-write-screen",
    "object": "a user-level file outside the workspace",

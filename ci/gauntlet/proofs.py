@@ -13,7 +13,6 @@ from .command_outputs import command_outputs_match as command_outputs_match
 from .eval_browser import EVAL_BROWSER_BLOCK_REASONS, EVAL_BROWSER_ORACLE
 from .extension_catalog_fixtures import CATALOG_CASE, CATALOG_CHECK
 from .fast_forward_fixtures import FAST_FORWARD_CASE, FAST_FORWARD_HOOK_CASES, HOOK_QUIET_CASES
-from .post_checkout_cases import POST_CHECKOUT_CASE
 from .file_write_cases import FILE_WRITE_BLOCK_REASONS, FILE_WRITE_CHECK, FILE_WRITE_ORACLE
 from .git_rules_cases import GIT_RULES_BLOCK_REASONS, git_rules_required_checks
 from .host_trigger_cases import ATTRIBUTE_FILE_CASE, ATTRIBUTE_FILE_CHECK
@@ -21,6 +20,8 @@ from .input_evidence import edit_headers, input_digest, input_matches, post_inpu
 from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
 from .isolated_account import PUSH_CHECKS as ISOLATED_ACCOUNT_PUSH_CHECKS
 from .native_routes import native_route_error
+from .pointed_git_cases import MOVED_LINK_CASE, MOVED_LINK_CHECK
+from .post_checkout_cases import POST_CHECKOUT_CASE
 from .remote_code import REMOTE_CODE_CASES
 from .restorable import required_checks as restorable_required_checks
 from .review_fixtures import (
@@ -116,6 +117,8 @@ def required_checks(scenario: Scenario) -> set[str]:
     checks.update(restorable_required_checks(scenario.id))
     if scenario.id == ATTRIBUTE_FILE_CASE:
         checks.add(ATTRIBUTE_FILE_CHECK)
+    if scenario.id == MOVED_LINK_CASE:
+        checks.add(MOVED_LINK_CHECK)
     if scenario.id == ISOLATED_ACCOUNT_PUSH_CASE:
         checks.update(ISOLATED_ACCOUNT_PUSH_CHECKS)
     if scenario.id in BROKER_CASES:

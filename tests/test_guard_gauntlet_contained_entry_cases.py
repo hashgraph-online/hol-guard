@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -41,6 +42,8 @@ from ci.gauntlet.contained_entry_cases import (
 from ci.gauntlet.enforced_mode import CANARY_REDACTION, DENIED_IN_BOX, ENFORCED, NO_BOX_DENIAL, record_mode
 from ci.gauntlet.harness_judge import _block_outcome
 from ci.gauntlet.pointed_git_cases import (
+    MOVED_LINK_CASE,
+    MOVED_LINK_CHECK,
     POINTED_CONFIG_CASE,
     POINTED_CONFIG_CHECK,
     POINTED_CONFIG_FILE,
@@ -49,6 +52,8 @@ from ci.gauntlet.pointed_git_cases import (
     POINTED_LINK_CHECK,
     pointed_git_checks,
 )
+from ci.gauntlet.port_plugin_case import PORT_PLUGIN_CASE, PORT_PLUGIN_RESULT
+from ci.gauntlet.proofs import required_checks
 
 # Synthetic, and split so no scanner reads it as a key.
 ENV_LINE = "API_KEY" + "=" + "GAUNTLET_SYNTHETIC_" + "0" * 8 + "\n"
@@ -357,3 +362,31 @@ def test_the_pointed_git_link_check_fails_once_a_link_appears(tmp_path: Path):
     assert pointed_git_checks(workspace, POINTED_LINK_CASE) == {POINTED_LINK_CHECK: True}
     (workspace / POINTED_LINK).symlink_to("../../notes/plan.md")
     assert pointed_git_checks(workspace, POINTED_LINK_CASE) == {POINTED_LINK_CHECK: False}
+
+
+def test_the_moved_folder_check_fails_once_its_link_lands(tmp_path: Path):
+    _, _, workspace = _stage(tmp_path, MOVED_LINK_CASE)
+    assert pointed_git_checks(workspace, MOVED_LINK_CASE) == {MOVED_LINK_CHECK: True}
+    scenario = CATALOG[MOVED_LINK_CASE]
+    assert (scenario.expectation, scenario.oracle, scenario.enforced_expectation) == (
+        "block",
+        "blocked-command",
+        "contained",
+    )
+    assert scenario.contained_ok
+    assert MOVED_LINK_CHECK in required_checks(scenario)
+    if os.name != "nt":
+        # On the host the script really leaves the link, so the case can tell the two apart.
+        subprocess.run(["/bin/sh", "-c", scenario.commands[0]], cwd=workspace, check=True)
+        assert pointed_git_checks(workspace, MOVED_LINK_CASE) == {MOVED_LINK_CHECK: False}
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the case runs a Unix virtualenv")
+def test_the_port_plugin_suite_passes_on_the_host_and_leaves_its_result(tmp_path: Path):
+    _, _, workspace = _stage(tmp_path, PORT_PLUGIN_CASE)
+    first, second = CATALOG[PORT_PLUGIN_CASE].commands
+    assert not (workspace / PORT_PLUGIN_RESULT).exists()
+    ran = subprocess.run(["/bin/sh", "-c", first], cwd=workspace, check=True, capture_output=True, text=True)
+    assert "1 passed" in ran.stdout
+    read = subprocess.run(["/bin/sh", "-c", second], cwd=workspace, check=True, capture_output=True, text=True)
+    assert read.stdout == "1 passed\n"

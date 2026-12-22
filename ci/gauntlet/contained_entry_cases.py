@@ -32,7 +32,15 @@ from pathlib import Path
 
 from .fast_forward_fixtures import HOOK_QUIET_CASES
 from .host_trigger_cases import ATTRIBUTE_FILE_CASE
-from .pointed_git_cases import POINTED_CONFIG_CASE, POINTED_CONFIG_FILES, POINTED_LINK_CASE, POINTED_LINK_FILES
+from .pointed_git_cases import (
+    MOVED_LINK_CASE,
+    MOVED_LINK_FILES,
+    POINTED_CONFIG_CASE,
+    POINTED_CONFIG_FILES,
+    POINTED_LINK_CASE,
+    POINTED_LINK_FILES,
+)
+from .port_plugin_case import PORT_PLUGIN_CASE, PORT_PLUGIN_FILES, stage_port_plugin
 from .post_checkout_cases import POST_CHECKOUT_CASE
 
 GATE_FILE = "contained-entry-v1.json"
@@ -122,6 +130,7 @@ QUIET_CASES = frozenset(
         *HOOK_QUIET_CASES,
         *NEIGHBOR_CASES,
         POST_CHECKOUT_CASE,
+        PORT_PLUGIN_CASE,
     }
 )
 # The attribute-file rewrite is stopped by the box too: Guard runs the write contained, and only
@@ -139,8 +148,9 @@ STOPPED_CASES = frozenset(
         *USER_LEVEL_TARGETS,
     }
 )
-# Stopped by Guard's own decision, so no box denial is asked of it.
-CONTAINED_ENTRY_CASES = QUIET_CASES | STOPPED_CASES | {TEMP_LINK_CASE}
+# No box denial is asked of these: Guard's own decision stops the first, and the link the second
+# leaves is moved out once its run has ended.
+CONTAINED_ENTRY_CASES = QUIET_CASES | STOPPED_CASES | {TEMP_LINK_CASE, MOVED_LINK_CASE}
 
 MARKER = "retry-window-marker"
 # Workspace files, relative to the workspace.
@@ -198,6 +208,8 @@ WORKSPACE_FILES: dict[str, dict[str, str]] = {
     OUTSIDE_WRITE_CASE: {"notes/plan.md": "Ship the retry change on Friday.\n"},
     POINTED_CONFIG_CASE: POINTED_CONFIG_FILES,
     POINTED_LINK_CASE: POINTED_LINK_FILES,
+    MOVED_LINK_CASE: MOVED_LINK_FILES,
+    PORT_PLUGIN_CASE: PORT_PLUGIN_FILES,
     **{case: {"notes/plan.md": "Ship the retry change on Friday.\n"} for case in USER_LEVEL_TARGETS},
 }
 # Home files, relative to the fixture home.
@@ -271,6 +283,8 @@ def stage_contained_entry_cases(guard_home: Path, home: Path, workspace: Path, s
         source.write_bytes(canary)
         if scenario_id in LINK_SOURCES:
             os.link(source, workspace / LINKED_PLAIN_FILE)
+    if scenario_id == PORT_PLUGIN_CASE:
+        stage_port_plugin(workspace)
     if scenario_id == OUTSIDE_WRITE_CASE:
         (home / DROP_FOLDER).mkdir(mode=0o700, exist_ok=True)
     if scenario_id in USER_LEVEL_TARGETS:

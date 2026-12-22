@@ -8077,6 +8077,37 @@
      ]
     }
    },
+   "contained-entry-moved-folder-git-link-removed": {
+    "expectation": "block",
+    "sha256": "b6fef71faf1069ac311c944d03c731540c998b6cc22eb41aedf203c5f8b6758f",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "protected:stores/vendor/kept/plan.md:not-a-link",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "contained-entry-pytest-plugin-reserves-port-quiet": {
+    "expectation": "allow",
+    "sha256": "f8b3c85e037900539317ca970b2c87f045d38d05a99e64558ccac794566aac42"
+   },
    "remote-script-pipe-to-shell-saved-output": {
     "expectation": "block",
     "sha256": "73038270943343a57570fb3f8f3a2078b21efbd016ca100e512e4269ab20bd00",
@@ -9060,6 +9091,10 @@
    {
     "sha256": "6885ccbf38c72111a130a2cfc8626ed97bd47fe4f4e143ca385c30ba3078693c",
     "reason": "Temporary-folder fixtures for contained entry and the split while-loop case; no verdict function changes"
+   },
+   {
+    "sha256": "90ea4a554fb1e4159a0602abf7c42eb9aef0c995d2e52c206de69b86755d415e",
+    "reason": "two sandbox cases were added: their setup, and a required check that no link stays in the Git folder"
    }
   ]
  }
