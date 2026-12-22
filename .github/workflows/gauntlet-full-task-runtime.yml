@@ -347,7 +347,9 @@ jobs:
         run: |
           set -euo pipefail
           command -v rg >/dev/null || brew install ripgrep
-          prefix="$(mktemp -d /private/tmp/agent-cli.XXXXXX)"
+          # Under the home folder, as a real install is. Below a folder every
+          # account can write, Guard does not run the CLI's bundled tools.
+          prefix="$(mktemp -d "$HOME/agent-cli.XXXXXX")"
           if [[ "$HARNESS" == "omp" ]]; then
             cp ci/pi-exact-continuation/package.json ci/pi-exact-continuation/package-lock.json "$prefix/"
             npm install --prefix "$prefix/npm" npm@12.0.0 --ignore-scripts --no-audit --no-fund
