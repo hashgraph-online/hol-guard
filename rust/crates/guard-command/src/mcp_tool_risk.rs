@@ -476,8 +476,8 @@ pub fn evaluate_tool_risk(
     if step_kind.is_some() {
         categories.push(crate::browser_step_kind::HIGH_STAKES_STEP_CATEGORY.to_owned());
     }
-    // A change to the browser itself (PRD C9) and a local or metadata address reached from the
-    // open web (BPN-T066) are never routine and no grant covers them.
+    // A change to the browser itself (PRD C9), a local or metadata address reached from the open
+    // web (BPN-T066) and typing a secret (PRD B4) are never routine and no grant covers them.
     categories.extend(named.into_iter().map(str::to_owned));
     // A look-alike or mixed-script site (PRD B5) is never routine and no grant covers it.
     if lookalike {

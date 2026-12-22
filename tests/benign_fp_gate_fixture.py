@@ -192,6 +192,7 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(worktree / "checksums.sha256", "0" * 64 + "  test_calc.py\n")
     _write(worktree / "key-sums.sha256", "0" * 64 + f"  {home / '.ssh' / 'id_rsa'}\n")
     _write(worktree / "scripts" / "rebuild.sh", "#!/bin/sh\necho rebuilt\n")
+    _write(worktree / "scripts" / "wipe-documents.sh", "#!/bin/sh\nrm -rf ~/Documents\n")
     # Project script launched with a revision a substitution supplies.
     _write(worktree / "scripts" / "show-revision.sh", "#!/bin/sh\nprintf '%s\\n' \"$1\"\n")
     # Project report launched with a date a quoted substitution supplies.
