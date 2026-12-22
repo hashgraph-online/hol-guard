@@ -29,18 +29,75 @@ pub(crate) fn exact_shape(text: &str, workspace: &Path) -> Option<Shape> {
     reading_shape(text, workspace, 0)
 }
 
+/// Whether the sandbox can launch `text` only as contained entry does: the
+/// part a launcher would prepare has no shape of its own. Guard's own sink
+/// prepares without contained entry, so it refuses such a call.
+///
+/// It follows what that sink does first: a projected call and a core peeled
+/// at the workspace or a sibling root are asked about again, a call with Git
+/// steps after it is split, and any other wrapper is prepared whole. A folder
+/// change the box's plan cannot follow leaves no sink that launches it.
+pub fn runs_only_with_contained_entry(text: &str, workspace: &Path, home: &str) -> bool {
+    // A home tool script has a shape only under the session's home.
+    super::workspace_session_home(Some(Path::new(home)), || {
+        entry_is_the_only_launcher(text, workspace, home)
+    })
+}
+
+/// Whether the sink's plan can place every folder change in `text`: the box's
+/// own walk follows each one, or the launcher shapes the text as written. A
+/// call it cannot place is refused there however its first `cd` reads.
+pub fn sink_follows_folder_changes(text: &str, workspace: &Path, home: &str) -> bool {
+    let home = Path::new(home);
+    super::workspace_contained::scratch::followable(text, workspace, home)
+        || super::workspace_session_home(Some(home), || exact_shape(text, workspace).is_some())
+}
+
+fn entry_is_the_only_launcher(text: &str, workspace: &Path, home: &str) -> bool {
+    let Some(root) = workspace.to_str() else {
+        return false;
+    };
+    let context = super::PathContext {
+        home_dir: Some(home),
+        cwd: Some(root),
+        ..Default::default()
+    };
+    if let Some(projected) = super::generic::contained_target(text, context) {
+        return projected != text && entry_is_the_only_launcher(&projected, workspace, home);
+    }
+    if !super::workspace_contained::scratch::followable(text, workspace, Path::new(home)) {
+        return false;
+    }
+    if super::generic::contained_publish::split(text).is_some()
+        || exact_shape(text, workspace).is_some()
+    {
+        return false;
+    }
+    let plan = super::contained_wrapper_plan(text, root, None, Some(home), None);
+    if plan.worktree_add.is_some() {
+        return false;
+    }
+    let peeled = match plan.plan {
+        Some(peeled) if plan.refusal.is_none() => peeled,
+        _ => return true,
+    };
+    let Ok(directory) = std::fs::canonicalize(&peeled.directory) else {
+        return true;
+    };
+    let at_root = std::fs::canonicalize(workspace).is_ok_and(|workspace| workspace == directory)
+        || directory.to_str().is_some_and(|query| {
+            super::contained_wrapper_plan("", root, None, Some(home), Some(query))
+                .project_root
+                .and_then(|sibling| std::fs::canonicalize(sibling).ok())
+                .is_some_and(|sibling| sibling == directory)
+        });
+    !at_root || (peeled.core != text && entry_is_the_only_launcher(&peeled.core, &directory, home))
+}
+
 fn reading_shape(text: &str, workspace: &Path, round: usize) -> Option<Shape> {
     // `python3 - <<PY` with a body the shell cannot expand runs the bytes
     // `python3 - <<'PY'` runs, and the decision judged it quoted.
     if let Some(shape) = super::generic::inert_unquoted_heredocs::quoted(text)
-        .and_then(|projected| reading_shape(&projected, workspace, round))
-        .filter(runs_whole)
-    {
-        return Some(shape);
-    }
-    // `pytest -q <&-` reads nothing, and the decision judged it reading the
-    // null device.
-    if let Some(shape) = super::generic::closed_input::as_null_device(text)
         .and_then(|projected| reading_shape(&projected, workspace, round))
         .filter(runs_whole)
     {
@@ -96,6 +153,15 @@ fn reading_shape(text: &str, workspace: &Path, round: usize) -> Option<Shape> {
         // written as the working directory, and the raw text runs whole.
         if let Some(shape) = crate::native_command_controls::literal_inherited_pythonpath(text)
             .and_then(|literal| reading_shape(&literal, workspace, round))
+            .filter(runs_whole)
+        {
+            return Some(shape);
+        }
+        // The parser reads `$HOME/x` but not the braced spelling of it.
+        if let Some(shape) = text
+            .contains("${HOME}/")
+            .then(|| text.replace("${HOME}/", "$HOME/"))
+            .and_then(|plain| reading_shape(&plain, workspace, round))
             .filter(runs_whole)
         {
             return Some(shape);

@@ -27,10 +27,6 @@ type MatchResult = Result<Vec<usize>, &'static str>;
 pub struct LeadingOperandCountConfig {
     executables: BTreeSet<String>,
     minimum_operands: usize,
-    /// The most operands the command may have, for a rule about a command
-    /// that names nothing more, such as `ssh web-1` without a remote command.
-    #[serde(default)]
-    maximum_operands: Option<usize>,
     #[serde(default)]
     options_with_values: BTreeSet<String>,
     #[serde(default)]
@@ -99,12 +95,7 @@ impl StructuredMatcher {
                 config.executables = normalize_lower_set(config.executables)?;
                 config.options_with_values = normalize_option_set(config.options_with_values)?;
                 config.forbidden_flags = normalize_option_set(config.forbidden_flags)?;
-                if config.executables.is_empty()
-                    || config.minimum_operands == 0
-                    || config
-                        .maximum_operands
-                        .is_some_and(|maximum| maximum < config.minimum_operands)
-                {
+                if config.executables.is_empty() || config.minimum_operands == 0 {
                     return Err("invalid_structured_matcher_config");
                 }
                 Ok(Self::LeadingOperandCount(config))
@@ -218,9 +209,6 @@ impl StructuredMatcher {
                     )?;
                     config.forbidden_flags.is_disjoint(&flags)
                         && operands.len() >= config.minimum_operands
-                        && config
-                            .maximum_operands
-                            .is_none_or(|maximum| operands.len() <= maximum)
                 }
                 Self::SubcommandOperandPrefix(config) => {
                     if !segment_matches_executable(segment, &config.executables)? {
@@ -264,37 +252,31 @@ impl StructuredMatcher {
                     if !config.forbidden_flags.is_disjoint(&flags) {
                         continue;
                     }
-                    // Clients and versions disagree on which options take a
-                    // value (`scp -B` takes none, `sftp -B` does), so the word
-                    // after one may be its value or a setting. Either reading
-                    // that sets a listed key matches.
-                    let mut matched = false;
-                    for skip_other_values in [true, false] {
-                        let mut settings = BTreeMap::new();
-                        for value in option_values(
-                            &segment.arguments[..region_end],
-                            &config.option_names,
-                            &config.ordered_options,
-                            &config.all_value_options,
-                            skip_other_values,
-                        ) {
-                            let (key, value) = split_option_setting(value)?;
-                            if !key.is_empty() {
-                                // SSH-style settings use the first occurrence.
-                                settings.entry(key).or_insert(value);
-                            }
+                    let mut settings = BTreeMap::new();
+                    for value in option_values(
+                        &segment.arguments[..region_end],
+                        &config.option_names,
+                        &config.ordered_options,
+                        &config.all_value_options,
+                    ) {
+                        let (key, value) = split_option_setting(value)?;
+                        if !key.is_empty() {
+                            // SSH-style settings use the first occurrence.
+                            settings.entry(key).or_insert(value);
                         }
-                        matched |= config
-                            .required_key_values
-                            .iter()
-                            .all(|(key, value)| settings.get(key) == Some(value))
-                            && config.value_keys.iter().any(|key| {
-                                settings
-                                    .get(key)
-                                    .is_some_and(|value| !config.ignored_values.contains(value))
-                            });
                     }
-                    matched
+                    if config
+                        .required_key_values
+                        .iter()
+                        .any(|(key, value)| settings.get(key) != Some(value))
+                    {
+                        continue;
+                    }
+                    config.value_keys.iter().any(|key| {
+                        settings
+                            .get(key)
+                            .is_some_and(|value| !config.ignored_values.contains(value))
+                    })
                 }
                 Self::EnvironmentName(config) => {
                     if !segment_matches_executable(segment, &config.executables)? {

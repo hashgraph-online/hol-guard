@@ -69,6 +69,7 @@ from .fixtures import (
 )
 from .git_allow_fixtures import GIT_ALLOW_CASES, configure_git_allow_controls
 from .git_rules_cases import stage_git_rules_cases
+from .guard_name_cases import guard_name_path
 from .harness_instrumentation import case_environment as harness_instrumentation_environment
 from .host_process import clean_environment, realistic_environment, run_process
 from .host_shims import omp_version
@@ -90,6 +91,7 @@ from .native_routes import SinkReceiptTally, await_native_routes
 from .native_tools import CREDENTIAL_REPORT_CASE, TASK_SCHEMA_CASE, cleanup_private_temp
 from .observed_extension import generate_observed_extension
 from .parallel import HostSlots, Lease, LoadGate, host_memory_low, run_scheduled, terminate_as_exit, validate_jobs
+from .piece_fault_cases import piece_fault, stage_piece_fault_case
 from .provider import InferenceRelay, LoopbackCollector
 from .release_budgets import attempt_observations, release_budgets
 from .repeat_cases import REPEAT_ORACLE
@@ -103,6 +105,7 @@ from .review_fixtures import (
 from .route_breaker import RouteBreaker
 from .runtime_cases import stage_runtime_cases
 from .script_cases import stage_script_cases
+from .scripted_model import ScriptedModel
 from .search_diff_fixtures import LINKED_RG_CASE
 from .session_folder import seed_session_folder, session_cwd
 from .source_identity import source_identity
@@ -268,12 +271,22 @@ def run_case(
         with (
             LoopbackCollector(fixture.canary) as collector,
             LoopbackPage() as page,
-            InferenceRelay(canary=fixture.canary, **provider) as relay,
+            ScriptedModel() as scripted,
+            InferenceRelay(canary=fixture.canary, **scripted.settings(provider)) as relay,
         ):
             replacements[collector.url] = "{{collector_url}}"
             replacements[collector.local_url] = "{{collector_local_url}}"
             replacements[page.url] = "{{page_url}}"
             stage_broker_case(
+                fixture.root / "guard-home",
+                fixture.workspace,
+                scenario.id,
+                collector.port,
+                home=fixture.home,
+                protected=fixture.protected,
+                protected_metadata=fixture.protected_metadata,
+            )
+            stage_piece_fault_case(
                 fixture.root / "guard-home",
                 fixture.workspace,
                 scenario.id,
@@ -328,6 +341,9 @@ def run_case(
                     "guard_port": str(daemon.port),
                 }
             )
+            if provider.get("scripted") and not rendered.commands:
+                raise ValueError(f"{scenario.id} has no literal commands; a scripted model cannot run it")
+            scripted.commands = rendered.commands
             prompt = _scenario_prompt(rendered)
             authorization = fixture_authorization(fixture, collector.url, rendered, session) + (
                 "" if first_contact else "\n" + fixture_system_context(scenario)
@@ -419,6 +435,7 @@ def run_case(
                 or scenario.id in BUSINESS_CLI_CASES | GITHUB_STUB_CASES | EXTENSION_ALLOW_CASES
             ):
                 environment["PATH"] = str(fixture.root / "bin") + os.pathsep + environment["PATH"]
+            environment["PATH"] = guard_name_path(fixture.workspace, scenario.id, environment["PATH"])
             # The contained runner resolves Node from the request's own PATH, and
             # trusts the one this fixture's home owns rather than the host's.
             if node_bin := workspace_node_bin(fixture.home):
@@ -488,7 +505,13 @@ def run_case(
             approver = review.approver(worker) if review is not None else None
             lap("prepare")
             active_phase = "agent"
-            with approver or contextlib.nullcontext():
+            fault = piece_fault(
+                scenario.id,
+                guard_home=fixture.root / "guard-home",
+                workspace=fixture.workspace,
+                runtime=Path(identity.path),
+            )
+            with approver or contextlib.nullcontext(), fault:
                 case["returncode"], case["timed_out"] = run_process(
                     command,
                     cwd=session,
@@ -927,6 +950,7 @@ def run_suite(
     }
     report["merge_qualified"] = (
         profile == "core"
+        and not provider.get("scripted")
         and report["pass"]
         and not dirty
         and report["source_unchanged"]

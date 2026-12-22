@@ -232,6 +232,9 @@ pub(in crate::pretool) fn runners_admitted(
     }) else {
         return false;
     };
+    if model.segments.is_empty() {
+        return false;
+    }
     let tools = installed_tools(&model, workspace, false);
     if tools.is_none() && model.segments.iter().any(|s| runner_arguments(s).is_some()) {
         return false;
