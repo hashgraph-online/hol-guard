@@ -349,3 +349,30 @@ fn a_staging_clone_must_match_every_planned_entry() {
     std::os::unix::fs::symlink("elsewhere", clone.join("sub/file")).unwrap();
     assert!(plan.verify_trees(&capture, &trees).is_err());
 }
+
+/// The clone is checked by stat, which an access list does not show, so the
+/// clone call itself has to refuse a file the list keeps from being read. The
+/// capture then fails instead of promising a restore it could not do.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_file_an_access_list_keeps_unread_fails_the_capture() {
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let denied = root.path().join("src/lib.rs");
+    let chmod = |arguments: &[&str]| {
+        let status = std::process::Command::new("/bin/chmod")
+            .args(arguments)
+            .arg(&denied)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    };
+    chmod(&["+a", "everyone deny read"]);
+    let journal = Journal::open(home.path()).unwrap();
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default());
+    let refused = fs::read(&denied).is_err();
+    chmod(&["-N"]);
+    assert!(refused, "the access list did not apply");
+    assert!(snapshot.is_err());
+}
