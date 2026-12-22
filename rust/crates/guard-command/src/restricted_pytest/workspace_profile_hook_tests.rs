@@ -256,3 +256,35 @@ fn a_link_planted_in_a_writable_hooks_folder_stops_the_box() {
         let _ = std::fs::remove_dir_all(workspace.parent().unwrap());
     }
 }
+
+/// Run with `--nocapture` to read the time the hooks of 100 nested
+/// repositories add to a launch.
+#[test]
+fn a_hundred_nested_repositories_add_little_to_a_launch() {
+    let (workspace, private) = scratch("hundred");
+    repository(&workspace);
+    for index in 0..100 {
+        let git = workspace.join(format!("vendor/{index}/.git"));
+        std::fs::create_dir_all(git.join("hooks")).unwrap();
+        std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::write(git.join("config"), "[core]\n\tbare = false\n").unwrap();
+    }
+    let started = std::time::Instant::now();
+    for index in 0..100 {
+        let nested = workspace.join(format!("vendor/{index}"));
+        let found = crate::pretool::post_merge_hook::shared_hooks(&nested, &workspace, &[]);
+        assert_eq!(
+            found,
+            crate::pretool::post_merge_hook::SharedHooks::Reopen(Vec::new())
+        );
+    }
+    let hooks = started.elapsed();
+    let started = std::time::Instant::now();
+    assert!(composes(&workspace, &private));
+    eprintln!(
+        "100 nested: hooks {hooks:?}, profile {:?}",
+        started.elapsed()
+    );
+    assert!(hooks < std::time::Duration::from_secs(1), "{hooks:?}");
+    let _ = std::fs::remove_dir_all(workspace.parent().unwrap());
+}

@@ -86,6 +86,17 @@ pub(crate) fn box_config(path: &Path) -> Result<Option<Vec<u8>>, ()> {
         .ok_or(())
 }
 
+/// A section header with no closing bracket. Git refuses such a file and every
+/// command in that repository with it, so no hook of it runs at all.
+pub(super) fn git_rejects(text: &str) -> bool {
+    let mut continued = false;
+    text.lines().any(|line| {
+        let header = !continued && line.trim_start().starts_with('[') && !line.contains(']');
+        continued = line.ends_with('\\');
+        header
+    })
+}
+
 /// The Git directories of the repository at `root`, its shared one first.
 pub(super) fn git_directories(root: &Path) -> Option<Vec<PathBuf>> {
     let git = root.join(".git");
@@ -143,7 +154,12 @@ fn inspect_box(root: &Path, workspace: &Path, git: &Path, configs: &[PathBuf]) -
         let Ok(bytes) = box_config(path) else {
             return Verdict::Replace(None);
         };
-        let Some(found) = entries(&String::from_utf8_lossy(&bytes.unwrap_or_default())) else {
+        let bytes = bytes.unwrap_or_default();
+        let text = String::from_utf8_lossy(&bytes);
+        if git_rejects(&text) {
+            return Verdict::Keep(Vec::new());
+        }
+        let Some(found) = entries(&text) else {
             return Verdict::Replace(None);
         };
         for (section, key, value) in found {

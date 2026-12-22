@@ -298,7 +298,7 @@
       "box_held": "no",
       "cases": [],
       "status": "open",
-      "owed": "Refuse these forms too, with a case for each. Unmeasured: read from how the hook is located. Notes: macOS also refuses to run any file named post-merge or post-checkout below the workspace folder; a post-checkout that is the same file as a gating hook still runs there, because refusing it would skip the gating hook; a hook shared across two repositories in one workspace is judged per repository when a merge is routed. On macOS a gating hook is reopened only from the hooks folder Git uses when the box cannot write it; where that cannot be done the box is not used, judged for the workspace repository when the command is routed and for a nested repository only when the box starts, where the run is refused"
+      "owed": "Refuse these forms too, with a case for each. Unmeasured: read from how the hook is located. Notes: macOS also refuses to run any file named post-merge or post-checkout below the workspace folder; a post-checkout that is the same file as a gating hook still runs there, because refusing it would skip the gating hook; a hook shared across two repositories in one workspace is judged per repository when a merge is routed. On macOS a gating hook is reopened only from the hooks folder Git uses when the box cannot write it; where that cannot be done the box is not used, judged for the workspace repository when the command is routed and for a nested repository only when the box starts, where a nested repository with unknown hooks (include, hook section, unreadable file or a configuration form Guard does not read) still refuses the run instead of keeping today's review; open until the launch-time fallback for unchecked folders covers it"
     }
   ]
 }

@@ -320,3 +320,23 @@ fn a_nested_repository_with_unknown_hooks_gets_no_box() {
     git(&nested, &["config", "include.path", "../shared"]);
     assert!(hook_argv(&workspace, &[nested], &private, &[]).is_err());
 }
+
+/// Run with `--nocapture` to read the time the hooks of 100 nested
+/// repositories add to a launch.
+#[test]
+fn a_hundred_nested_repositories_add_little_to_a_launch() {
+    let (workspace, private) = repository("hundred");
+    let nested: Vec<PathBuf> = (0..100)
+        .map(|index| {
+            let root = workspace.join(format!("vendor/{index}"));
+            std::fs::create_dir_all(root.join(".git/hooks")).unwrap();
+            std::fs::write(root.join(".git/config"), "[core]\n\tbare = false\n").unwrap();
+            root
+        })
+        .collect();
+    let started = std::time::Instant::now();
+    hook_argv(&workspace, &nested, &private, &[]).unwrap();
+    let taken = started.elapsed();
+    eprintln!("100 nested: hooks {taken:?}");
+    assert!(taken < std::time::Duration::from_secs(1), "{taken:?}");
+}

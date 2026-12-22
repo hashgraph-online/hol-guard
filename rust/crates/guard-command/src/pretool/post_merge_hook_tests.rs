@@ -211,3 +211,48 @@ fn a_linked_post_checkout_hook_is_named_only_inside_the_repository() {
     assert!(skipped_hook_notice("git switch -c x", &root).is_none());
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_broken_or_partial_repository_is_not_unknown() {
+    let plain = repository("nested-cases", "");
+    for (name, config, serves) in [
+        ("missing", None, true),
+        ("empty", Some(""), true),
+        ("garbage", Some("not a configuration\n"), true),
+        ("unterminated", Some("[core\n\tbare = false\n"), true),
+        ("include", Some("[include]\n\tpath = extra\n"), false),
+        ("hook", Some("[hook \"x\"]\n\tcommand = true\n"), false),
+    ] {
+        let root = plain.join(name);
+        fs::create_dir_all(root.join(".git")).unwrap();
+        fs::write(root.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        if let Some(config) = config {
+            fs::write(root.join(".git/config"), config).unwrap();
+        }
+        let found = shared_hooks(&root, &plain, &[]) != SharedHooks::Unservable;
+        // Linux reads no `hook.` section: its stand-in folder holds only files.
+        let expected = serves || (name == "hook" && !cfg!(target_os = "macos"));
+        let found = if cfg!(target_os = "macos") {
+            found
+        } else {
+            !matches!(
+                box_hooks(&root, &plain),
+                BoxHooks::Replaced { folder: None, .. }
+            )
+        };
+        assert_eq!(found, expected, "{name}");
+    }
+    let dangling = plain.join("dangling");
+    fs::create_dir_all(&dangling).unwrap();
+    fs::write(dangling.join(".git"), "gitdir: ../nowhere\n").unwrap();
+    assert!(box_serves_hooks(&dangling));
+    assert_eq!(
+        box_hooks(&dangling, &plain),
+        BoxHooks::AsConfigured(Vec::new())
+    );
+    let fixture = plain.join("bare.git");
+    fs::create_dir_all(fixture.join("objects")).unwrap();
+    fs::write(fixture.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    assert!(box_serves_hooks(&fixture));
+    fs::remove_dir_all(plain).unwrap();
+}

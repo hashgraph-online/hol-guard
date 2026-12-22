@@ -3,7 +3,7 @@
 //! hook running without starting the withheld one, or does not run at all.
 
 #[cfg(target_os = "macos")]
-use super::linux_box::{git_directories, WITHHELD_HOOKS};
+use super::linux_box::{git_directories, git_rejects, WITHHELD_HOOKS};
 use super::*;
 use crate::restricted_command::RestrictedPytestError;
 use crate::restricted_pytest::PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE;
@@ -31,7 +31,7 @@ pub(crate) fn unservable_hooks() -> RestrictedPytestError {
 pub(crate) fn box_serves_hooks(workspace: &Path) -> bool {
     #[cfg(target_os = "macos")]
     {
-        shared_hooks(workspace, workspace) != SharedHooks::Unservable
+        shared_hooks(workspace, workspace, &resolve(workspace).refused) != SharedHooks::Unservable
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -42,26 +42,49 @@ pub(crate) fn box_serves_hooks(workspace: &Path) -> bool {
     }
 }
 
+/// Where `repository`'s hooks are when [`hooks_folder`] cannot say: a
+/// submodule's `.git` file, say. Off where Git finds no repository to run a
+/// hook from, and `None` only where an include, a `hook.` section, an
+/// unreadable file or a form this reader does not take leaves them unknown.
+#[cfg(target_os = "macos")]
+fn nested_hooks_folder(repository: &Path) -> Option<HooksFolder> {
+    let marker = repository.join(".git");
+    if marker.is_file() {
+        box_config(&marker).ok()?;
+    }
+    let Some(directories) = git_directories(repository) else {
+        return Some(HooksFolder::Off);
+    };
+    let mut texts = Vec::new();
+    for (index, directory) in directories.iter().enumerate() {
+        for file in ["config", "config.worktree"] {
+            if index > 0 && file == "config" {
+                continue;
+            }
+            if let Some(bytes) = box_config(&directory.join(file)).ok()? {
+                texts.push(String::from_utf8_lossy(&bytes).into_owned());
+            }
+        }
+    }
+    if texts.iter().any(|text| git_rejects(text)) {
+        return Some(HooksFolder::Off);
+    }
+    hooks_folder_in(repository, directories.into_iter().next()?, texts)
+}
+
 /// Only the hooks folder Git really uses for `repository` counts. A gating
 /// hook is reopened only when the box cannot write that folder, so no link
 /// planted in it can name a program to reopen, and never when the merge route
 /// refused the file it leads to.
 #[cfg(target_os = "macos")]
-pub(crate) fn shared_hooks(repository: &Path, workspace: &Path) -> SharedHooks {
+pub(crate) fn shared_hooks(
+    repository: &Path,
+    workspace: &Path,
+    merge_refused: &[PathBuf],
+) -> SharedHooks {
     let none = SharedHooks::Reopen(Vec::new());
-    let found = match hooks_folder(repository) {
-        Some(found) => Some(found),
-        // A submodule's `.git` file, which names no shared directory.
-        None if repository.join(".git").is_file() && linked_worktree_dirs(repository).is_none() => {
-            let Some(mut directories) = git_directories(repository) else {
-                return none;
-            };
-            submodule_hooks_folder(repository, directories.remove(0))
-        }
-        None => None,
-    };
+    let found = hooks_folder(repository).or_else(|| nested_hooks_folder(repository));
     let (folder, git) = match found {
-        None if fs::symlink_metadata(repository.join(".git")).is_err() => return none,
         None => return SharedHooks::Unservable,
         Some(HooksFolder::Off) => return none,
         Some(HooksFolder::At { folder, git, .. }) => (folder, git),
@@ -74,7 +97,6 @@ pub(crate) fn shared_hooks(repository: &Path, workspace: &Path) -> SharedHooks {
         && folder
             .components()
             .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"));
-    let merge_refused = resolve(workspace).refused;
     let withheld: Vec<PathBuf> = WITHHELD_HOOKS
         .iter()
         .filter_map(|name| folder.join(name).canonicalize().ok())
@@ -103,18 +125,11 @@ pub(crate) fn shared_hooks(repository: &Path, workspace: &Path) -> SharedHooks {
     SharedHooks::Reopen(reopened)
 }
 
-#[cfg(target_os = "macos")]
-fn submodule_hooks_folder(repository: &Path, git: PathBuf) -> Option<HooksFolder> {
-    let mut texts = Vec::new();
-    for file in ["config", "config.worktree"] {
-        if let Some(bytes) = box_config(&git.join(file)).ok()? {
-            texts.push(String::from_utf8(bytes).ok()?);
-        }
-    }
-    hooks_folder_in(repository, git, texts)
-}
-
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn shared_hooks(_repository: &Path, _workspace: &Path) -> SharedHooks {
+pub(crate) fn shared_hooks(
+    _repository: &Path,
+    _workspace: &Path,
+    _merge_refused: &[PathBuf],
+) -> SharedHooks {
     SharedHooks::Reopen(Vec::new())
 }

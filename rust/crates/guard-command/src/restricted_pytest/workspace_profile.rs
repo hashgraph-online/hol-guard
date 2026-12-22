@@ -174,8 +174,9 @@ fn reopened_hooks(
     nested: &std::collections::BTreeSet<PathBuf>,
 ) -> Result<Vec<PathBuf>, RestrictedPytestError> {
     let mut reopened = std::collections::BTreeSet::new();
+    let merge_refused = crate::pretool::post_merge_hook::resolve(workspace).refused;
     for repository in std::iter::once(workspace).chain(nested.iter().map(PathBuf::as_path)) {
-        match shared_hooks(repository, workspace) {
+        match shared_hooks(repository, workspace, &merge_refused) {
             SharedHooks::Reopen(hooks) => reopened.extend(hooks),
             SharedHooks::Unservable => return Err(unservable_hooks()),
         }
