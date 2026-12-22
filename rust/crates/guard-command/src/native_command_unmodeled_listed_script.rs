@@ -155,10 +155,10 @@ fn is_a_link(path: &Path) -> bool {
     match std::fs::symlink_metadata(path) {
         Ok(found) => {
             #[cfg(unix)]
-            let shared = found.is_file() && std::os::unix::fs::MetadataExt::nlink(&found) > 1;
-            #[cfg(not(unix))]
-            let shared = false;
-            found.file_type().is_symlink() || shared
+            if found.is_file() && std::os::unix::fs::MetadataExt::nlink(&found) > 1 {
+                return true;
+            }
+            found.file_type().is_symlink()
         }
         Err(error) => error.kind() != std::io::ErrorKind::NotFound,
     }
@@ -270,14 +270,17 @@ fn chooses_a_program(peer: &str) -> bool {
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
             && !matches!(name, "path" | "cdpath" | "fpath" | "module_path")
     };
-    let Some(at) = words
-        .iter()
-        .position(|word| matches!(*word, "read" | "for" | "printf" | "wait" | "set"))
+    // Only the word that runs counts: `echo read PATH` prints its operands.
+    let Some(builtin) = super::inline_sources::run_word(peer)
+        .filter(|word| matches!(*word, "read" | "for" | "printf" | "wait" | "set"))
     else {
         return false;
     };
+    let Some(at) = words.iter().position(|word| *word == builtin) else {
+        return true;
+    };
     let given = &words[at + 1..];
-    match words[at] {
+    match builtin {
         "for" => !given.first().is_some_and(|name| harmless(name)),
         // An option that takes a value leaves that value among the names,
         // where a number or a quoted word is not a harmless one.
@@ -290,11 +293,17 @@ fn chooses_a_program(peer: &str) -> bool {
                 "-e" | "-u" | "-x" | "-eu" | "-euo" | "-o" | "pipefail"
             )
         }),
-        _ => given.iter().any(|word| {
-            let word = word.trim_start_matches(['\'', '"', '\\']);
-            word.starts_with("-v") || word.starts_with("-p")
-        }),
+        // The first word that is no option is the format, and `printf`
+        // prints every word after it.
+        "printf" => given.first().is_some_and(|word| names_a_variable(word)),
+        _ => given.iter().any(|word| names_a_variable(word)),
     }
+}
+
+/// Whether a word is `printf -v` or `wait -p`, alone, attached or quoted.
+fn names_a_variable(word: &str) -> bool {
+    let word = word.trim_start_matches(['\'', '"', '\\']);
+    word.starts_with("-v") || word.starts_with("-p")
 }
 
 /// Whether another command of the list names the script and is not known to

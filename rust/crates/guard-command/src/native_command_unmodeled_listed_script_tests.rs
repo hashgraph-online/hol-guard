@@ -183,6 +183,9 @@ fn a_program_that_may_write_the_script_leaves_startup_unproven() {
         "bash app/run.sh > out.txt; python3 app/tool.py",
         "read PATH; for n in 1 2; do python3 app/tool.py $n; done > out.txt",
         "read -r x PATH; python3 app/tool.py > out.txt",
+        "IFS= read -r PATH; python3 app/tool.py > out.txt",
+        "while read PATH; do python3 app/tool.py; done > out.txt",
+        "printf '-v' PATH ./bin; python3 app/tool.py > out.txt",
         "read path; python3 app/tool.py > out.txt",
         "for PATH in ./bin; do python3 app/tool.py; done > out.txt",
         "printf -v PATH ./bin; python3 app/tool.py > out.txt",
@@ -197,6 +200,8 @@ fn a_program_that_may_write_the_script_leaves_startup_unproven() {
     for text in [
         "cd app || exit 1; for n in 1 2; do bash run.sh $n; done > out.txt",
         "for n in 1 2; do bash app/run.sh $n; bash app/run.sh $n; sleep 1; done > out.txt",
+        "echo read PATH; for n in 1 2; do python3 app/tool.py $n; done > out.txt",
+        "printf '%s\n' -version; python3 app/tool.py > out.txt",
         "printf '%s\n' '${PATH:=./bin}'; for n in 1 2; do python3 app/tool.py $n; done > out.txt",
         "set -euo pipefail; while read -r line; do bash app/run.sh $line; done > out.txt",
         "for n in 1 2; do timeout 5 bash app/run.sh $n | tail -3; done > out.txt",
