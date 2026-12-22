@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::restricted_pytest::profiles::workspace_profile::links::{
-    linked_protected_aliases, BOUNDS,
+    linked_protected_aliases, race, BOUNDS,
 };
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
@@ -122,5 +122,109 @@ fn an_unreadable_folder_refuses_the_shared_walk_too() {
     assert_eq!(shared.0, None);
     assert!(shared.1.is_err());
     std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Searches `roots` in one call and checks each root's masks against the walk
+/// of that root alone.
+fn each_root_matches(roots: &[&Path]) -> Vec<Vec<(PathBuf, bool)>> {
+    let mut collector = Collector::new(roots, MAX_ENTRIES).unwrap();
+    linked_protected_aliases_observed(roots, BOUNDS, &mut collector).unwrap();
+    roots
+        .iter()
+        .map(|root| {
+            let shared = collector.take(root);
+            assert_eq!(
+                shared,
+                credential_masks_within(root, Unreadable::Refuse, MAX_ENTRIES),
+                "{}",
+                root.display()
+            );
+            shared.unwrap()
+        })
+        .collect()
+}
+
+#[test]
+fn a_linked_worktree_and_its_checkout_each_keep_their_own_masks() {
+    let base = tree("worktree");
+    for name in [
+        "checkout/.git/config",
+        "checkout/.git/worktrees/side/HEAD",
+        "checkout/.env",
+        "checkout/src/main.rs",
+        "side/certs/server.pem",
+        "side/src/main.rs",
+    ] {
+        put(&base, name);
+    }
+    std::fs::write(
+        base.join("side/.git"),
+        "gitdir: ../checkout/.git/worktrees/side\n",
+    )
+    .unwrap();
+    let (side, checkout) = (base.join("side"), base.join("checkout"));
+    let masks = each_root_matches(&[&side, &checkout]);
+    assert!(masks[0].contains(&(side.join("certs/server.pem"), false)));
+    assert!(masks[1].contains(&(checkout.join(".env"), false)));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn a_root_inside_another_root_keeps_its_own_masks() {
+    let outer = tree("nested");
+    for name in [
+        ".env",
+        "inner/.env",
+        "inner/certs/server.pem",
+        "secrets/inner/.npmrc",
+        "secrets/inner/plain.txt",
+    ] {
+        put(&outer, name);
+    }
+    // One root in plain sight of the outer one, one under a folder it hides.
+    let (inner, covered) = (outer.join("inner"), outer.join("secrets/inner"));
+    let masks = each_root_matches(&[&outer, &inner, &covered]);
+    assert!(masks[0].contains(&(inner.join(".env"), false)));
+    assert!(masks[1].contains(&(inner.join(".env"), false)));
+    assert!(masks[2].contains(&(covered.join(".npmrc"), false)));
+    let _ = std::fs::remove_dir_all(&outer);
+}
+
+/// A folder removed mid-walk starts the search over. The masks are those of
+/// the second walk alone: nothing the first saw and lost, nothing it missed.
+#[test]
+fn masks_after_a_restart_come_from_the_second_walk() {
+    let root = tree("restart");
+    for name in [".env", "marker.txt", "x1/entry", "x2/entry"] {
+        put(&root, name);
+    }
+    let looks = std::rc::Rc::new(std::cell::Cell::new(0));
+    let counted = looks.clone();
+    let mut changed = false;
+    race::on_entry(move |root, relative| {
+        if relative == "marker.txt" {
+            counted.set(counted.get() + 1);
+        }
+        // The root is listed whole before either folder is entered.
+        if relative.contains('/') && !changed {
+            changed = true;
+            std::fs::remove_file(root.join(".env")).unwrap();
+            std::fs::write(root.join("late.pem"), "x").unwrap();
+            for folder in ["x1", "x2"] {
+                std::fs::remove_dir_all(root.join(folder)).unwrap();
+            }
+        }
+    });
+    let roots = [root.as_path()];
+    let mut collector = Collector::new(&roots, MAX_ENTRIES).unwrap();
+    let searched = linked_protected_aliases_observed(&roots, BOUNDS, &mut collector);
+    race::done();
+    searched.unwrap();
+    assert_eq!(looks.get(), 2);
+    assert_eq!(
+        collector.take(&root),
+        Some(vec![(root.join("late.pem"), false)])
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

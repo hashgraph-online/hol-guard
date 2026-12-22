@@ -468,7 +468,7 @@ mod credential_tests;
 mod names;
 #[cfg(test)]
 #[path = "workspace_profile_links_race.rs"]
-mod race;
+pub(in crate::restricted_pytest) mod race;
 #[cfg(test)]
 #[path = "workspace_profile_links_tests.rs"]
 mod tests;

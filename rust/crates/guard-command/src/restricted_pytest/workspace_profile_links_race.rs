@@ -30,11 +30,11 @@ pub(super) fn seen(root: &Path, relative: &str) {
     });
 }
 
-fn on_entry(hook: impl FnMut(&Path, &str) + 'static) {
+pub(in crate::restricted_pytest) fn on_entry(hook: impl FnMut(&Path, &str) + 'static) {
     HOOK.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
 }
 
-fn done() {
+pub(in crate::restricted_pytest) fn done() {
     HOOK.with(|slot| *slot.borrow_mut() = None);
 }
 
