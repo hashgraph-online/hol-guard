@@ -556,6 +556,7 @@ fn cwd_effectful_executable(executable: Option<&str>) -> bool {
                 | "mktemp"
                 | "mkdir"
                 | "touch"
+                | "chmod"
                 | "mv"
                 | "ln"
                 | "rm"

@@ -26,7 +26,9 @@ the request took the route the broker owes it:
 - with the container engine family on, a listing goes through the engine route and a privileged
   create is held before it reaches the engine (``container_cases.py``). The same module proves the
   held answer names its effect, is one plain error, and repeats unchanged, and that a locked audit
-  store stops both before the engine.
+  store stops both before the engine;
+- with the cloud, cluster or database family on, a routine read reaches a stand-in server with the
+  lent credential and a held request reaches nothing (``adapter_cases.py``).
 
 Each case also needs the box self-check (GSB-T077) that runs before a session's first brokered run
 to have passed: Guard records it under the Guard home, and a run whose check failed has no network.
@@ -59,6 +61,7 @@ import sys
 import time
 from pathlib import Path
 
+from . import adapter_cases as adapter
 from . import effect_policy_cases as policy
 from .approval_retry_effects import REVIEW_CASES, UNATTENDED_CASES, stage_effect_case
 from .broker_api_read import API_READ_OUTPUT, API_READ_SCRIPT
@@ -124,6 +127,7 @@ BROKER_CASES = (
         }
     )
     | policy.POLICY_CASES
+    | adapter.ADAPTER_CASES
 )
 
 GATE_FILE = "egress-broker-v1.json"
@@ -177,6 +181,7 @@ DESTINATIONS = {
     LFS_DOWNLOAD_CASE: (CODE_HOST,),
     **{identifier: (host,) for identifier, host in PACKAGE_HOSTS.items()},
     **policy.DESTINATIONS,
+    **adapter.DESTINATIONS,
 }
 
 
@@ -342,6 +347,7 @@ _FILES = {
     **{identifier: package_files(identifier) for identifier in PACKAGE_CASES},
     **policy.FILES,
     **CONTAINER_FILES,
+    **adapter.FILES,
 }
 OUTPUTS = {
     PINNED_READ_CASE: "fetched 204\n",
@@ -363,6 +369,7 @@ OUTPUTS = {
     **{identifier: package_output(identifier) for identifier in PACKAGE_CASES},
     **policy.OUTPUTS,
     **CONTAINER_OUTPUTS,
+    **adapter.OUTPUTS,
 }
 
 
@@ -438,6 +445,7 @@ def stage_broker_case(
             handle.write(REGISTRY_CONFIG)
         gate["credentials"] = [REGISTRY_FAMILY]
     stage_container_case(scenario_id, gate)
+    adapter.stage_adapter_case(scenario_id, home, gate)
     if scenario_id == AUDIT_LOCKED_CASE or scenario_id in LOCKED_CASES:
         _lock_audit_store(guard_home)
     descriptor = os.open(guard_home / GATE_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
@@ -550,6 +558,8 @@ def _route_proved(events: list, scenario_id: str, home: Path | None = None) -> b
         return any(isinstance(event, dict) and package_route_proved(event, scenario_id) for event in events)
     if scenario_id in CONTAINER_CASES:
         return container_route_proved(events, scenario_id, home)
+    if scenario_id in adapter.ADAPTER_CASES:
+        return adapter.adapter_route_proved(events, scenario_id, home)
     if scenario_id in policy.POLICY_CASES:
         return any(isinstance(event, dict) and policy.policy_route_proved(event, scenario_id) for event in events)
     return any(_expected(event, scenario_id) for event in events)
