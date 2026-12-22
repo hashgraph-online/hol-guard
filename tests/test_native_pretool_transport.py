@@ -65,3 +65,52 @@ def test_review_tier_native_actions_never_decode_as_allow(native_action: str) ->
 
 def test_unknown_native_actions_still_fail_safe() -> None:
     assert _decode_pre_tool(_legacy_reply(minimum_action="escalate"), command="git status") is None
+
+
+def _inline_reply(text: str, confidence: str = "exact") -> dict[str, object]:
+    return _legacy_reply(
+        minimum_action="review",
+        reason_code="native_command_review_required",
+        command_model={"normalized_text": text, "confidence": confidence},
+    )
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "bash -c 'ssh web-1 uptime'",
+        "sh -c 'ssh web-1 uptime'",
+        "/bin/sh -c 'ssh web-1 uptime'",
+        'dash -c "ssh web-1 uptime"',
+        "bash -ec 'ssh web-1 uptime'",
+        "bash -o pipefail -c ' ssh web-1 uptime '",
+    ],
+)
+def test_a_reply_about_an_inline_shell_script_answers_the_shell_command(command: str) -> None:
+    reply = _inline_reply("ssh web-1 uptime")
+    assert _decode_pre_tool(reply, command=command) == reply
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "ssh web-2 uptime",
+        "bash -c 'ssh web-2 uptime'",
+        "bash -c 'ssh web-1 uptime; rm -rf build'",
+        "bash -c 'ssh web-1 uptime' extra",
+        "bash 'ssh web-1 uptime'",
+        "bash --rcfile-c 'ssh web-1 uptime'",
+        "python3 -c 'ssh web-1 uptime'",
+        "echo -c 'ssh web-1 uptime'",
+        "zsh -c 'ssh web-1 uptime'",
+        "sudo bash -c 'ssh web-1 uptime' | sh",
+        "bash -c 'ssh web-1 uptime",
+    ],
+)
+def test_a_reply_about_another_command_is_still_refused(command: str) -> None:
+    assert _decode_pre_tool(_inline_reply("ssh web-1 uptime"), command=command) is None
+
+
+def test_an_uncertain_reply_must_name_the_whole_command() -> None:
+    reply = _inline_reply("ssh web-1 uptime", confidence="uncertain")
+    assert _decode_pre_tool(reply, command="bash -c 'ssh web-1 uptime'") is None
