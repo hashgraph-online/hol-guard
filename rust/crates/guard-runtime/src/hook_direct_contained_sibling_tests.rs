@@ -129,3 +129,45 @@ fn a_cwd_argument_is_decided_as_the_directory_change_the_sink_runs() {
     assert_eq!(decided(report.display().to_string()), Some(true));
     assert_eq!(decided("@sub".to_owned()), None);
 }
+
+/// Every call contained entry can admit reaches a launcher that runs it: the
+/// native sink, or Guard's own sink for a shape it prepares itself.
+#[test]
+fn no_admitted_form_reaches_a_launcher_that_refuses_it() {
+    let fixture = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+    let root = fs::canonicalize(fixture.path()).unwrap();
+    fs::create_dir_all(root.join("home/app/.git")).unwrap();
+    fs::create_dir_all(root.join("home/app/sub")).unwrap();
+    fs::create_dir_all(root.join("scratch")).unwrap();
+    let (workspace, home) = (root.join("home/app"), root.join("home"));
+    let (workspace, home) = (workspace.to_str().unwrap(), home.to_str().unwrap());
+    let scratch = root.join("scratch");
+    let scratch = scratch.to_str().unwrap();
+    let denial = json!({
+        "decision": "deny",
+        "policy_action": "sandbox-required",
+        "reason_code": "native_workspace_containment_required",
+        "required_execution_profile": WORKSPACE_PROFILE,
+    });
+    let runtime_only = |command: &str| {
+        let input = json!({ "command": command }).as_object().unwrap().clone();
+        super::only_the_runtime_sink_launches(&denial, &input, workspace, home)
+    };
+    let reaches_native = |command: &str| {
+        let input = json!({ "command": command }).as_object().unwrap().clone();
+        native_shape(&denial, &input, workspace, home) || runtime_only(command)
+    };
+    for command in [
+        format!("cd {scratch} && python3 s.py"),
+        format!("cd {scratch} && bash s.sh | head -5"),
+        format!("ls {scratch}; cd {scratch}"),
+        "cdk deploy".to_owned(),
+        "grep -C 3 needle notes".to_owned(),
+    ] {
+        assert!(reaches_native(&command), "{command}");
+    }
+    // Guard's own sink prepares these, so their route does not move.
+    for command in ["pytest -q", "cd sub && pytest", "pytest && git push"] {
+        assert!(!runtime_only(command), "{command}");
+    }
+}

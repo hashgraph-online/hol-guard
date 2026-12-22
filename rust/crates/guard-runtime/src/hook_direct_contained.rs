@@ -203,7 +203,8 @@ pub(crate) fn native_sink(
     workspace: &str,
     home: &str,
 ) -> Option<String> {
-    if !native_shape(response, original, workspace, home)
+    if !(native_shape(response, original, workspace, home)
+        || only_the_runtime_sink_launches(response, original, workspace, home))
         || std::env::var_os(NATIVE_SINK_SWITCH).is_some_and(|value| value == "0")
     {
         return None;
@@ -457,6 +458,8 @@ fn routed_response(original: &Map<String, Value>, command: &[String]) -> Value {
 
 #[path = "hook_direct_contained_projection.rs"]
 mod projection;
+#[cfg(unix)]
+pub(crate) use projection::only_the_runtime_sink_launches;
 
 #[cfg(unix)]
 #[path = "hook_direct_contained_request.rs"]

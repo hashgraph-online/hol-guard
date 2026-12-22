@@ -136,9 +136,15 @@ fn wrapped(
         return Err(Failure::unauthorized_at("peeled_no_receipt"));
     }
     let home = authority.arguments.home.to_str();
-    let (root, at_root) = home
-        .and_then(|home| rooted(&peeled.directory, workspace, home))
-        .ok_or_else(|| Failure::unauthorized_at("peeled_authorize"))?;
+    let Some((root, at_root)) = home.and_then(|home| rooted(&peeled.directory, workspace, home))
+    else {
+        // A `cd` into no workspace or repository has no root to run the core
+        // from, so the text runs whole in the box, as issued.
+        if receipt_matches(receipt) {
+            return run_workspace_contained(payload, workspace, authority, receipt, signals);
+        }
+        return Err(Failure::unauthorized_at("peeled_authorize"));
+    };
     if !at_root {
         // The workspace sandbox starts only at its root, where the resident
         // classified the whole text, so the `cd` runs inside it as issued.

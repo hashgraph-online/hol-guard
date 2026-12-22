@@ -29,6 +29,28 @@ pub(crate) fn exact_shape(text: &str, workspace: &Path) -> Option<Shape> {
     reading_shape(text, workspace, 0)
 }
 
+/// Whether the sandbox can launch the issued `text` only as contained entry
+/// does: whole, from the workspace, with no shape of its own. A launcher that
+/// prepares without contained entry refuses such a call, so it must go to one
+/// that reads the gate. False for text a launcher peels, projects or splits
+/// first, since the part it prepares may have a shape of its own.
+pub fn runs_only_with_contained_entry(text: &str, workspace: &Path, home: &str) -> bool {
+    let Some(root) = workspace.to_str() else {
+        return false;
+    };
+    let plan = super::contained_wrapper_plan(text, root, None, Some(home), None);
+    let context = super::PathContext {
+        home_dir: Some(home),
+        cwd: Some(root),
+        ..Default::default()
+    };
+    plan.worktree_add.is_none()
+        && (plan.refusal.is_some() || plan.plan.is_none())
+        && super::generic::contained_publish::split(text).is_none()
+        && super::generic::contained_target(text, context).is_none()
+        && exact_shape(text, workspace).is_none()
+}
+
 fn reading_shape(text: &str, workspace: &Path, round: usize) -> Option<Shape> {
     // `python3 - <<PY` with a body the shell cannot expand runs the bytes
     // `python3 - <<'PY'` runs, and the decision judged it quoted.
