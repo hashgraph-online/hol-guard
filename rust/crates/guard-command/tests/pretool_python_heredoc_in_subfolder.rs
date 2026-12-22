@@ -51,9 +51,13 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
     (root.clone(), FixtureCleanup(root))
 }
 
-/// `path` as one word of a command, whatever the build directory is called.
+/// `path` as one quoted word of a command. A build directory whose name has an
+/// apostrophe gets double quotes: the folder of a `cd` is read as one quoted
+/// piece, not as the pieces `'\''` makes.
 fn quoted(path: &Path) -> String {
-    format!("'{}'", fixture::shell_word(path).replace('\'', r"'\''"))
+    let word = fixture::shell_word(path);
+    let quote = if word.contains('\'') { '"' } else { '\'' };
+    format!("{quote}{word}{quote}")
 }
 
 fn outcome(root: &Path, command: &str) -> (String, String) {
