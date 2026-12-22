@@ -44,6 +44,10 @@
       "may_pass": true
     },
     "omp-native-shell-home-spelled-bun-entry-with-cwd": "The case worker exits before its result on the Linux runner.",
+    "omp-native-shell-inline-python-git-status": {
+      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
+      "may_pass": true
+    },
     "omp-native-shell-inline-python-in-a-loop-or-group": {
       "reason": "On the Linux runner preparing the box can run out of its time budget (native_budget_spent_*), so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true

@@ -109,7 +109,6 @@ impl Fixture {
         }
     }
 
-    /// Whether this host starts the workspace sandbox at all.
     /// Whether this host has the box. `GUARD_REQUIRE_BOX` makes its absence a
     /// failure, so a run that claims to cover the box cannot pass without it.
     fn sandboxed(&self) -> bool {
@@ -371,22 +370,29 @@ fn entry_off_or_declined_runs_none_of_it() {
 /// Point the fixture's daemon at one that runs `before` and then answers
 /// `body`. The sink's ask after planning is the one that reaches it.
 fn answer_after(fixture: &Fixture, body: Value, before: impl Fn() + Send + 'static) {
+    answer_each(fixture, move |_| {
+        before();
+        body.clone()
+    });
+}
+
+/// The daemon's answer to each request, read from the request's own body.
+fn answer_each(fixture: &Fixture, answer: impl Fn(&str) -> Value + Send + 'static) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     write_private(
         &fixture.guard.state_path,
         &json!({"host": "127.0.0.1", "port": port}).to_string(),
     );
-    let body = body.to_string();
     std::thread::spawn(move || {
         while let Ok((stream, _)) = listener.accept() {
             let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
             let Ok(mut writer) = stream.try_clone() else {
                 continue;
             };
-            if read_request(&mut BufReader::new(stream)).is_some() {
-                before();
-                write_response(&mut writer, 200, &body, true);
+            if let Some(request) = read_request(&mut BufReader::new(stream)) {
+                let asked = String::from_utf8_lossy(&request.body).into_owned();
+                write_response(&mut writer, 200, &answer(&asked).to_string(), true);
             }
         }
     });
@@ -412,6 +418,29 @@ fn a_script_whose_second_receipt_is_denied_does_not_run() {
     answer_after(&fixture, denied, || {});
     assert!(fixture.run(&command).is_err());
     assert_eq!(fixture.written("ran"), "");
+}
+
+/// The sink repeats only the checks over the text. Loss, reach and unread code
+/// are judged by the decision it asks for again, on the command it launches.
+#[test]
+fn a_command_changed_after_its_decision_is_judged_again_as_it_is_launched() {
+    let fixture = Fixture::new("entry-run-changed", Some("omp"));
+    if !fixture.sandboxed() {
+        return;
+    }
+    let decided = "echo ran > ran";
+    answer_each(&fixture, |asked| {
+        if asked.contains("kept") {
+            json!({"decision": "deny", "policy_action": "require-reapproval"})
+        } else {
+            Value::Object(receipt())
+        }
+    });
+    assert_eq!(fixture.run(decided).unwrap(), 0);
+    assert_eq!(fixture.written("ran"), "ran\n");
+    std::fs::write(fixture.workspace.join("kept"), "work\n").unwrap();
+    assert!(fixture.run("echo ran > ran; echo x > kept").is_err());
+    assert_eq!(fixture.written("kept"), "work\n");
 }
 
 #[test]

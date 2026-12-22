@@ -225,8 +225,9 @@ impl Walk<'_> {
 }
 
 /// `text` with each `xargs` that starts a program which only reads taken out,
-/// so the program is judged with the operands the command shows. `None` when
-/// there is none, or when an option names a file or cannot be told.
+/// so the program is judged with the operands the command shows. One a `find`
+/// starts is written out after it the same way. `None` when there is neither,
+/// or when an option names a file or cannot be told.
 pub(in crate::pretool) fn without_xargs(text: &str) -> Option<String> {
     use crate::parser_segments::{shell_tokens, split_execution_segments};
     let mut characters: Vec<char> = text.chars().collect();
@@ -235,8 +236,14 @@ pub(in crate::pretool) fn without_xargs(text: &str) -> Option<String> {
         let own: String = characters.get(part.start..part.end)?.iter().collect();
         let words = shell_tokens(&own, false).ok()?;
         let words: Vec<&str> = words.iter().map(String::as_str).collect();
-        let Some((&"xargs", rest)) = words.split_first() else {
-            continue;
+        let rest = match words.split_first() {
+            Some((&"xargs", rest)) => rest,
+            Some((&"find", rest)) if rest.contains(&"-exec") => {
+                exec_apart(&mut characters[part.start..part.end], rest)?;
+                changed = true;
+                continue;
+            }
+            _ => continue,
         };
         let options = options::operands(rest, &options::XARGS)?;
         let program = rest.get(options)?;
@@ -266,6 +273,57 @@ pub(in crate::pretool) fn without_xargs(text: &str) -> Option<String> {
         changed = true;
     }
     changed.then(|| characters.into_iter().collect())
+}
+
+const FIND_CHOOSES: &[&str] = &[
+    "-P",
+    "-a",
+    "-iname",
+    "-ipath",
+    "-maxdepth",
+    "-mindepth",
+    "-mtime",
+    "-name",
+    "-not",
+    "-o",
+    "-path",
+    "-prune",
+    "-size",
+    "-type",
+];
+
+/// Write the one program that `find` runs in `text` out as a command after it,
+/// when that program only reads and nothing follows it. `None` for a `find` with
+/// any option but these, which choose files below the folders it is given: some
+/// others follow links or take the folders from a file.
+fn exec_apart(text: &mut [char], rest: &[&str]) -> Option<()> {
+    let at = rest.iter().position(|word| *word == "-exec")?;
+    let other = |word: &&str| word.starts_with('-') && !FIND_CHOOSES.contains(word);
+    let (end, inner) = rest[at + 1..].split_last()?;
+    if !super::super::super::unread::XARGS_READERS.contains(inner.first()?)
+        || !matches!(*end, "+" | ";" | "\\;")
+        || rest[..at].iter().any(other)
+        || inner
+            .iter()
+            .any(|word| matches!(*word, "+" | ";" | "\\;" | "-exec"))
+    {
+        return None;
+    }
+    let spelled: String = text.iter().collect();
+    let once = |word: &str| {
+        let mut found = spelled.match_indices(word).map(|(at, _)| at);
+        found.next().filter(|_| found.next().is_none())
+    };
+    let exec = spelled[..once(" -exec ")?].chars().count() + 1;
+    let length = spelled.trim_end().chars().count();
+    let place = spelled[..once(" {} ")?].chars().count() + 1;
+    text[exec..exec + "-exec".len()].fill(' ');
+    text[exec] = ';';
+    // Any file under the folders `find` was given, which it names itself.
+    text[place] = '.';
+    text[place + 1] = ' ';
+    text[length - usize::from(!end.ends_with('+')) - 1..].fill(' ');
+    Some(())
 }
 
 fn destroys(words: &[&str]) -> bool {

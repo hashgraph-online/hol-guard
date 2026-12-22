@@ -17,6 +17,8 @@ use linux_box::shares_a_gating_hook;
 #[path = "post_merge_hook_configs.rs"]
 mod configs;
 use configs::{counted_configs, Counted};
+#[path = "post_merge_hook_memo.rs"]
+pub(in crate::pretool) mod memo;
 #[path = "post_merge_hook_shared.rs"]
 mod shared;
 pub(crate) use linux_box::WITHHELD_HOOKS;
@@ -24,6 +26,8 @@ pub(crate) use linux_box::{box_config, box_hooks, BoxHooks, GATING_HOOKS};
 #[cfg(unix)]
 pub(crate) use shared::unservable_hooks;
 pub(crate) use shared::{box_serves_hooks, hooks_folders, shared_hooks, SharedHooks};
+#[cfg(unix)]
+pub(crate) use shared::{refused_by_name, refused_nested};
 #[path = "post_merge_hook_commit.rs"]
 mod commit;
 pub(crate) use commit::{sets_an_alias, shared_commit_keeps_review, takes_a_value};
@@ -48,6 +52,7 @@ pub(crate) fn resolve(root: &Path) -> PostMergeHook {
 }
 
 /// Where the repository's own configuration has Git look for hooks.
+#[derive(Clone)]
 enum HooksFolder {
     /// `core.hooksPath = /dev/null`.
     Off,
@@ -85,14 +90,14 @@ fn hooks_folder(root: &Path) -> Option<HooksFolder> {
 fn hooks_folder_in(root: &Path, git: PathBuf, configs: Vec<String>) -> Option<HooksFolder> {
     let mut configured = None;
     for text in configs {
-        for (section, key, value) in entries(&text)? {
+        for (section, key, value) in entries(&text)?.iter() {
             // An include can name the hooks folder; a `hook.` section can
             // name a hook command without any file.
             if (section.starts_with("include") && key == "path") || section.starts_with("hook") {
                 return None;
             }
             if section == "core" && key == "hookspath" {
-                configured = Some(value);
+                configured = Some(value.clone());
             }
         }
     }
@@ -331,6 +336,7 @@ fn names_a_merging_alias(root: &Path, setting: &str) -> bool {
 /// because the sandbox could not keep the `post-merge` hook from running. A
 /// script file or build target that merges is not seen here.
 pub(crate) fn keeps_review(model: &CanonicalCommandV1, root: &Path) -> bool {
+    let _pass = memo::begin();
     // The parser leaves a command it cannot take apart with no segments, such
     // as one behind `env`, `nohup` or a redirect: its words are read instead.
     let merges: Vec<bool> = if model.segments.is_empty() {

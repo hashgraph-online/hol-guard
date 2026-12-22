@@ -205,7 +205,7 @@ fn withheld(
     // not, with its link count. One may gain a second name and lose this one
     // before the search ends.
     let mut seen: BTreeMap<PathBuf, BTreeMap<FileId, u64>> = BTreeMap::new();
-    // The names of those seen in a package tree under a credential name only.
+    // The names of those seen in a package tree under a credential name.
     let mut packaged: BTreeSet<PathBuf> = BTreeSet::new();
     let mut hooks = HookScripts::default();
     let mut attempts = 0;
@@ -238,6 +238,9 @@ fn withheld(
                 found.visit(path, relative);
                 let protected = set.is_match(&format!("{PLACEHOLDER_ROOT}/{relative}"));
                 hooks.note(root, path, relative, protected);
+                // A Python environment is linked from a store as well.
+                let installed =
+                    entry.package || relative.split('/').any(|part| part == "site-packages");
                 if !protected {
                     // In a package tree only the file's own name is screened:
                     // a package named for a secrets service holds its code,
@@ -253,7 +256,7 @@ fn withheld(
                         .any(|part| part.eq_ignore_ascii_case(".git"));
                     if credentials && !entry.link && !in_git && credential_named(root, screened) {
                         named.insert((path.to_path_buf(), root.as_path()));
-                        if entry.package {
+                        if installed {
                             packaged.insert(path.to_path_buf());
                         }
                         // One that vanished before its identity was known may
@@ -309,6 +312,12 @@ fn withheld(
                         }
                     }
                 } else {
+                    // A pattern may cover a credential name too. The store
+                    // explains its other name just the same.
+                    let base = relative.rsplit('/').next().unwrap_or(relative);
+                    if credentials && installed && credential_named(root, base) {
+                        packaged.insert(path.to_path_buf());
+                    }
                     match (entry.metadata)() {
                         Stat::File(metadata) => keep_seen(&mut seen, path, &metadata),
                         // A protected file that vanished before its identity

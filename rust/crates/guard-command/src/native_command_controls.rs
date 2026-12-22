@@ -803,7 +803,7 @@ pub(crate) use unmodeled::{
     local_pythonpath, prefix_reads_a_program_file, python_is_builtin_only, python_stdin,
     unread_file_interpreter, without_local_pythonpath, without_python_timeouts, Handover,
 };
-pub(crate) use unmodeled::{may_leave_a_link, parameters_only_root_paths, refused_in_foreground};
+pub(crate) use unmodeled::{foreground_text, may_leave_a_link, parameters_only_root_paths};
 
 #[cfg(test)]
 #[path = "native_command_controls_tests.rs"]

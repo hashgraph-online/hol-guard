@@ -212,7 +212,14 @@ fn led_root(command: &str, workspace: &str, home_dir: Option<&str>) -> Option<Pa
         return None;
     }
     let root = contained_wrapper::sibling_project_root(&target, home)?;
-    std::fs::canonicalize(root).ok()
+    let root = std::fs::canonicalize(root).ok()?;
+    // Hidden folders below home hold the state of agents and tools.
+    let below = root.strip_prefix(std::fs::canonicalize(home).ok()?);
+    let hidden = below.is_ok_and(|below| {
+        let mut parts = below.iter();
+        parts.any(|part| part.as_encoded_bytes().starts_with(b"."))
+    });
+    (!hidden).then_some(root)
 }
 
 /// The directory `command` enters first, when it is spelled in full: an
