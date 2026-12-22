@@ -9,6 +9,7 @@
 //! a command that fails on its first denied write.
 
 use super::credentials::patterns;
+use super::git_folders;
 use super::profiles::workspace_profile::{
     bare_head_pattern, git_exec_pattern, protected_patterns, ref_store_repository_pattern,
 };
@@ -71,6 +72,8 @@ struct Denials {
     only: Option<Regex>,
     /// Whether the workspace's disk folds case, so prefixes compare folded.
     fold: bool,
+    /// Where to look for Git folders not named `.git`, and what each protects.
+    git_folders: Option<(PathBuf, Vec<&'static str>)>,
 }
 
 /// `path` lowercased, for comparisons that hold on a case-insensitive disk.
@@ -138,6 +141,7 @@ impl Denials {
                 workspace.join(".git/logs/HEAD"),
             ],
             only: None,
+            git_folders: Some((workspace.to_path_buf(), git_folders::entries()?)),
         })
     }
 
@@ -151,6 +155,7 @@ impl Denials {
             own_heads: linked.heads(),
             only: Some(Regex::new(&linked.overlay_pattern()?).map_err(|_| invalid())?),
             fold: true,
+            git_folders: None,
         })
     }
 
@@ -174,6 +179,10 @@ impl Denials {
                 .any(|prefix| path_folded.starts_with(prefix) || prefix.starts_with(&path_folded))
             || (self.head.is_match(&text) && !self.own_heads.iter().any(|own| path == own))
             || self.only.as_ref().is_some_and(|only| !only.is_match(&text))
+            || self
+                .git_folders
+                .as_ref()
+                .is_some_and(|(root, entries)| git_folders::protects(root, path, entries))
     }
 }
 

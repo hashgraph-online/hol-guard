@@ -65,13 +65,15 @@ use regex::RegexSet;
 use super::{invalid, protected_patterns};
 use crate::contained_stage_clock::{self as clock, Stage};
 use crate::restricted_command::RestrictedPytestError;
+use crate::restricted_pytest::git_folders::Found;
 use names::credential_named;
 use walker::{gone, nested_repository, unfound, walk, Stat};
 
 /// Reason code for a protected file whose other names could not all be found.
 pub(super) const LINKED_PROTECTED_REASON_CODE: &str = "workspace_contained_protected_file_linked";
 /// Reason code for a workspace too large to search.
-pub(super) const LINK_CHECK_BUDGET_REASON_CODE: &str = "workspace_contained_link_check_budget";
+pub(in crate::restricted_pytest) const LINK_CHECK_BUDGET_REASON_CODE: &str =
+    "workspace_contained_link_check_budget";
 /// The most directory entries one root's search reads.
 const MAX_ENTRIES: usize = 250_000;
 /// The longest one root's search may take. The entry count bounds the size
@@ -115,13 +117,13 @@ const BOUNDS: Bounds = Bounds {
 pub(in crate::restricted_pytest) fn linked_protected_aliases(
     roots: &[&Path],
 ) -> Result<Vec<PathBuf>, RestrictedPytestError> {
-    protected_names(roots, &mut BTreeSet::new())
+    protected_names(roots, &mut Found::default())
 }
 
 /// [`linked_protected_aliases`], also naming every repository below `roots`.
 pub(super) fn protected_names(
     roots: &[&Path],
-    repositories: &mut BTreeSet<PathBuf>,
+    found: &mut Found,
 ) -> Result<Vec<PathBuf>, RestrictedPytestError> {
     let _timer = clock::start(Stage::ProtectedNames);
     let mut patterns = protected_patterns(Path::new(PLACEHOLDER_ROOT))?;
@@ -130,7 +132,7 @@ pub(super) fn protected_names(
     patterns.push(super::git_exec_pattern(Path::new(PLACEHOLDER_ROOT))?);
     patterns.extend(crate::credential_patterns::patterns());
     let set = RegexSet::new(&patterns).map_err(|_| invalid())?;
-    withheld(roots, &set, BOUNDS, true, repositories)
+    withheld(roots, &set, BOUNDS, true, found)
 }
 
 #[cfg(test)]
@@ -139,7 +141,7 @@ fn aliases(
     set: &RegexSet,
     bounds: Bounds,
 ) -> Result<Vec<PathBuf>, RestrictedPytestError> {
-    withheld(roots, set, bounds, false, &mut BTreeSet::new())
+    withheld(roots, set, bounds, false, &mut Found::default())
 }
 
 /// The other names of the linked protected files under `roots`, every name of
@@ -150,7 +152,7 @@ fn withheld(
     set: &RegexSet,
     bounds: Bounds,
     credentials: bool,
-    repositories: &mut BTreeSet<PathBuf>,
+    found: &mut Found,
 ) -> Result<Vec<PathBuf>, RestrictedPytestError> {
     let roots: Vec<PathBuf> = roots
         .iter()
@@ -204,7 +206,8 @@ fn withheld(
                         ))
             };
             stable = walk(root, bounds, &sensitive, |path, relative, entry| {
-                repositories.extend(nested_repository(path, relative));
+                found.nested.extend(nested_repository(path, relative));
+                found.visit(path, relative);
                 if !set.is_match(&format!("{PLACEHOLDER_ROOT}/{relative}")) {
                     // In a package tree only the file's own name is screened:
                     // a package named for a secrets service holds its code,

@@ -7,6 +7,7 @@ use crate::harness_config_names::{
 };
 use crate::host_trigger_catalog;
 use crate::pretool::post_merge_hook::{shared_hooks, unservable_hooks, SharedHooks};
+use crate::restricted_pytest::git_folders;
 
 #[path = "workspace_profile_control.rs"]
 mod control;
@@ -98,7 +99,7 @@ const TOOLCHAIN_FILES: &[&str] = &[
     "/System/Library/OpenSSL/openssl.cnf",
 ];
 
-pub(super) fn invalid() -> RestrictedPytestError {
+pub(in crate::restricted_pytest) fn invalid() -> RestrictedPytestError {
     RestrictedPytestError::new(
         PYTEST_INVALID_COMMAND_REASON_CODE,
         "Invalid workspace sandbox request.",
@@ -108,7 +109,7 @@ pub(super) fn invalid() -> RestrictedPytestError {
 /// Case-insensitive regex for a literal. Specials become one-character
 /// classes, so no backslash semantics are involved; the volume may be
 /// case-insensitive, so letters match both cases.
-fn ci(value: &str) -> Result<String, RestrictedPytestError> {
+pub(in crate::restricted_pytest) fn ci(value: &str) -> Result<String, RestrictedPytestError> {
     let mut result = String::new();
     for c in value.chars() {
         match c {
@@ -267,7 +268,7 @@ fn quoted_len(value: &str) -> usize {
             .count()
 }
 
-fn bounded(
+pub(in crate::restricted_pytest) fn bounded(
     prefix: &str,
     names: &[&str],
     suffix: &str,
@@ -378,8 +379,8 @@ pub(super) fn compose_with(
     // its other names are withheld by their own paths at the end.
     let mut link_roots = vec![workspace.as_path()];
     link_roots.extend(linked.as_ref().map(|linked| linked.checkout()));
-    let mut nested = std::collections::BTreeSet::new();
-    let aliases = links::protected_names(&link_roots, &mut nested)?;
+    let mut found = git_folders::Found::default();
+    let aliases = links::protected_names(&link_roots, &mut found)?;
     // The only read grants a workspace run takes beyond the system and its
     // toolchain are scripts the command launches, each one regular file.
     let mut scripts = input
@@ -563,6 +564,9 @@ pub(super) fn compose_with(
             lines.push(regex_rule("file-write*", &pattern));
         }
     }
+    for pattern in git_folders::denial_patterns(&link_roots, &found)? {
+        lines.push(regex_rule("file-write*", &pattern));
+    }
     // The repository's own `HEAD`, which checkout and branch switches
     // rewrite, and its reflog, which every commit appends to.
     lines.push(format!(
@@ -607,7 +611,7 @@ pub(super) fn compose_with(
         "process-exec*",
         &withheld_hook_pattern(workspace)?,
     ));
-    let reopened = reopened_hooks(workspace, &nested)?;
+    let reopened = reopened_hooks(workspace, &found.nested)?;
     if !reopened.is_empty() {
         lines.push(format!(
             "(allow process-exec* {})",

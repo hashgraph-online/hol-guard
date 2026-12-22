@@ -213,6 +213,7 @@ mod developer_shim;
 mod environment;
 mod executables;
 mod framework_grants;
+mod git_folders;
 mod git_plan;
 mod inline_git;
 #[cfg(test)]

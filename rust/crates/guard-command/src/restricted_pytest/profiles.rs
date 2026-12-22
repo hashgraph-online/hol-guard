@@ -57,6 +57,9 @@ struct Input {
 
 #[path = "collection_links.rs"]
 mod collection_links;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "git_folders_box_tests.rs"]
+mod git_folders_box_tests;
 #[path = "workspace_box_marks.rs"]
 mod workspace_box_marks;
 #[cfg(test)]
