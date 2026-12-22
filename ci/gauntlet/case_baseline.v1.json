@@ -1961,10 +1961,22 @@
     "sha256": "eb7bed007059a0376326baf3e46fd73fc715d7b44b41e6bf5500d2cb88d04d06",
     "original": true
    },
+   "omp-native-shell-heredoc-rows-typed-into-a-project-script": {
+    "expectation": "allow",
+    "sha256": "a9d1a4e8dcf3a83c32a7d8ba6cafed85c4b97ff33495f187408f8a30d6a2d67c"
+   },
+   "omp-native-shell-python-heredoc-library-probe-after-git-status": {
+    "expectation": "allow",
+    "sha256": "2d141ff0091166971f1472004883eeb0992c41a0ff20ea500395f1226ddd51df"
+   },
    "omp-native-shell-python-heredoc-imports-a-library-that-names-builtins": {
     "expectation": "allow",
     "sha256": "a53031df662c485d02eb9debde703bae896b93114103275973843345e248209d",
     "original": true
+   },
+   "omp-native-shell-python-heredoc-imports-a-lexer-library": {
+    "expectation": "allow",
+    "sha256": "449f8a850cc44d766263b47067b99f8d66462f9ac4d2ec475dffd9842d0bdd5b"
    },
    "omp-native-shell-python-heredoc-imports-a-documented-library": {
     "expectation": "allow",
