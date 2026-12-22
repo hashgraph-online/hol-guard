@@ -82,7 +82,7 @@ def run_publish(
         asked.append(command)
         if command == PUBLISH_SUFFIX:
             return suffix_verdict or {"decision": "allow", "policy_action": "allow"}
-        return publish_receipt()
+        return first or publish_receipt()
 
     exit_code = workspace_sink.run_workspace_contained(
         payload(PUBLISH_COMMAND),
