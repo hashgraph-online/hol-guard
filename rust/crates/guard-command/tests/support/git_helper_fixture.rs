@@ -103,9 +103,9 @@ pub fn evaluate_with_node(
     )
 }
 
-/// As [`evaluate_with_node`], with a Python the workspace sandbox may run as
-/// well. Hosted runners keep Python in a tool cache the sandbox refuses to
-/// execute from, just as they do Node.
+/// As [`evaluate_with_node`], with the system's own Python found first. The
+/// contained Python profiles start only a system interpreter or a virtual
+/// environment of an approved one, not a version manager's bare install.
 #[cfg(unix)]
 pub fn evaluate_with_node_and_python(
     harness: &str,
@@ -120,13 +120,33 @@ pub fn evaluate_with_node_and_python(
         ".nvm/versions/node/v25.2.1/bin",
         &["node", "npm", "npx"],
     );
-    let python = stand_ins(home, ".pyenv/versions/3.12.8/bin", &["python3"]);
     let path = format!(
-        "{}:{}:{}",
+        "{}:/usr/bin:/bin:{}",
         node.display(),
-        python.display(),
         std::env::var("PATH").unwrap()
     );
+    evaluate_on_path(
+        (harness, event),
+        payload,
+        (controls, None),
+        (home.to_str(), cwd, true),
+        path,
+    )
+}
+
+/// As [`evaluate_with_node_and_python`], with a version manager's Python found
+/// first, which the contained Python profiles refuse to start.
+#[cfg(unix)]
+pub fn evaluate_with_managed_python(
+    harness: &str,
+    event: &str,
+    payload: &serde_json::Value,
+    controls: Option<&guard_command::native_command_controls::CompiledNativeCommandControls>,
+    home: &std::path::Path,
+    cwd: Option<&str>,
+) -> guard_contracts::PreToolResultV1 {
+    let python = stand_ins(home, ".pyenv/versions/3.12.8/bin", &["python3"]);
+    let path = format!("{}:{}", python.display(), std::env::var("PATH").unwrap());
     evaluate_on_path(
         (harness, event),
         payload,

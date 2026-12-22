@@ -133,6 +133,41 @@ fn a_file_one_run_leaves_in_the_session_temp_directory_is_there_for_the_next() {
     std::fs::remove_dir_all(tmp).unwrap();
 }
 
+/// The next session takes a spare package cache from Guard's home, so no box
+/// may read one, write one or put its own in that place.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_box_cannot_reach_the_spare_package_caches() {
+    let root = std::env::temp_dir().join(format!("guard-wp-spares-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("app")).unwrap();
+    std::fs::create_dir_all(root.join("guard")).unwrap();
+    let root = root.canonicalize().unwrap();
+    let workspace = root.join("app");
+    let guard_home = root.join("guard");
+    let spares = crate::contained_cache_spare::root(&guard_home);
+    std::fs::create_dir_all(spares.join("spare")).unwrap();
+    std::fs::write(spares.join("spare/entry"), "host").unwrap();
+    let mut value = input(workspace.to_str().unwrap());
+    value.private_root = root.join("private");
+    value.guard_home = Some(guard_home);
+    let profile =
+        workspace_profile::compose(&value, &existing(MAC_ROOTS), &existing(MAC_FILES)).unwrap();
+    for command in [
+        format!("cat '{}'", spares.join("spare/entry").display()),
+        format!("echo x > '{}'", spares.join("spare/entry").display()),
+        format!("mkdir '{}'", spares.join("planted").display()),
+        format!("mv '{}' taken", spares.join("spare").display()),
+    ] {
+        assert!(!contained(&workspace, &profile, &command), "{command}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(spares.join("spare/entry")).unwrap(),
+        "host"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn a_protected_file_cannot_be_staged_in_the_session_temp_directory_and_moved_in() {
@@ -211,4 +246,35 @@ fn a_guard_home_inside_the_workspace_is_never_read_or_written() {
         .find(|line| !line.trim().is_empty())
         .unwrap();
     assert!(last.starts_with(&rule[..rule.len() - 1]), "{last}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_box_reads_the_system_pythons_packages_and_cannot_change_them() {
+    let sites = super::user_site::homebrew_sites();
+    let Some(site) = sites.first() else {
+        return;
+    };
+    let workspace = tempfile::tempdir().unwrap();
+    let workspace = workspace.path().canonicalize().unwrap();
+    let request = input(&workspace.to_string_lossy());
+    let profile =
+        workspace_profile::compose(&request, &existing(MAC_ROOTS), &existing(MAC_FILES)).unwrap();
+    let site = site.display();
+    assert!(contained(&workspace, &profile, &format!("ls '{site}'")));
+    let planted = format!("{site}/guard-box-probe.pth");
+    assert!(!contained(
+        &workspace,
+        &profile,
+        &format!(": > '{planted}'")
+    ));
+    assert!(!Path::new(&planted).exists());
+}
+
+#[test]
+fn a_workspace_run_is_granted_no_other_user_site() {
+    let workspace = tempfile::tempdir().unwrap();
+    let mut request = input(&workspace.path().to_string_lossy());
+    request.user_site_root = Some(std::path::PathBuf::from("/private"));
+    assert!(workspace_profile::compose(&request, &[], &[]).is_err());
 }

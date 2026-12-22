@@ -90,7 +90,13 @@ def _link_user_site(source: Mapping[str, str], private_home: Path) -> Path | Non
     return Path(target)
 
 
-def _backend_argv(plan: RestrictedPytestPlan, *, private_root: Path, user_site_root: Path | None = None) -> list[str]:
+def _backend_argv(
+    plan: RestrictedPytestPlan,
+    *,
+    private_root: Path,
+    user_site_root: Path | None = None,
+    box_marks: Mapping[str, object] | None = None,
+) -> list[str]:
     if plan.output_roots:
         if plan.profile_version != "node-build-output-v1":
             raise RestrictedPytestError(PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE, "Unexpected output grants.")
@@ -101,7 +107,7 @@ def _backend_argv(plan: RestrictedPytestPlan, *, private_root: Path, user_site_r
     if plan.read_only_roots and plan.profile_version not in READ_ONLY_ROOT_PROFILES:
         raise RestrictedPytestError(PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE, "Unexpected extra read grants.")
     if plan.backend == "macos-seatbelt":
-        profile = _macos_profile(plan, private_root=private_root, user_site_root=user_site_root)
+        profile = _macos_profile(plan, private_root=private_root, user_site_root=user_site_root, box_marks=box_marks)
         return [str(plan.backend_executable), "-p", profile, "--", *plan.command]
     if plan.backend != "linux-bubblewrap":
         raise RestrictedPytestError(PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE, "Unexpected restricted backend.")
@@ -124,8 +130,14 @@ def _profile_fields(plan: RestrictedPytestPlan, private_root: Path) -> Mapping[s
     } | {"private_root": private_root}
 
 
-def _macos_profile(plan: RestrictedPytestPlan, *, private_root: Path, user_site_root: Path | None = None) -> str:
-    fields = dict(_profile_fields(plan, private_root))
+def _macos_profile(
+    plan: RestrictedPytestPlan,
+    *,
+    private_root: Path,
+    user_site_root: Path | None = None,
+    box_marks: Mapping[str, object] | None = None,
+) -> str:
+    fields = {**_profile_fields(plan, private_root), **(box_marks or {})}
     if user_site_root is not None:
         fields["user_site_root"] = user_site_root
     return restricted_native("macos_profile", fields, str)
