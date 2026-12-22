@@ -57,7 +57,7 @@ pub(crate) fn launches_outside_exec_roots<'a>(
     let shimless_for_rm = without_package_shims(search_path, workspace, true);
     launches.into_iter().any(|(program, places)| {
         places.iter().any(|place| {
-            unreachable_from(
+            let answer = unreachable_from(
                 program,
                 place.as_deref(),
                 (
@@ -71,7 +71,16 @@ pub(crate) fn launches_outside_exec_roots<'a>(
                 ),
                 workspace,
                 &reaches,
-            )
+            );
+            if answer {
+                use std::io::Write as _;
+                if let Ok(mut log) = std::fs::OpenOptions::new().append(true).create(true).open("/tmp/gsr-reach.log") {
+                    let found = match locate(program, search_path, place.as_deref()) { Lookup::Found(p) => Some(p), _ => None };
+                    let inside = match locate(program, sandbox_path.as_str(), place.as_deref()) { Lookup::Found(p) => p.canonicalize().ok(), _ => None };
+                    let _ = writeln!(log, "program={program} found={found:?} canonical={:?} inside={inside:?}\nsession_path={search_path}\nbox_path={sandbox_path}", found.as_ref().and_then(|p| p.canonicalize().ok()));
+                }
+            }
+            answer
         })
     })
 }
