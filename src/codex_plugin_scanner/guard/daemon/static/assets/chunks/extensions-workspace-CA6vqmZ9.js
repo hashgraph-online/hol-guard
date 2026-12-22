@@ -11107,10 +11107,11 @@ function useLiveStrip(onChanged) {
           onChanged();
         },
         (error) => setMessage({ text: browserErrorMessage(codeOf(error)), tone: "error" })
-      ).then(() => {
+      ).finally(() => {
         generation.current += 1;
-        return read();
-      }).finally(() => setBusy(false));
+        setBusy(false);
+        void read();
+      });
     },
     [onChanged, read]
   );
@@ -11196,7 +11197,7 @@ function LiveSession(props) {
     ] }),
     live.state === "paused" ? /* @__PURE__ */ jsxRuntimeExports.jsx(PauseCard, { ...props }) : null,
     live.state === "stopped" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/75", children: "This session cannot use the browser again. A new agent session starts fresh." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 grid gap-4 sm:grid-cols-2", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(SiteList$1, { title: "Can read", none: "No site yet", sites: live.readSites }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(SiteList$1, { title: "Sites opened", none: "No site yet", sites: live.readSites }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(SiteList$1, { title: "Can act on", none: "No site. Guard decides each step.", sites: live.actSites })
     ] }),
     live.asks.length === 0 ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3", children: [
@@ -11351,18 +11352,17 @@ function BrowserAreaWorkspace() {
   const asks = useAskAgain(reload);
   const strip = useLiveStrip(reload);
   reactExports.useEffect(() => {
-    let live2 = true;
+    let live = true;
     fetchBrowserArea().then(
-      (data) => live2 && setLoad({ kind: "ready", data }),
-      (error) => live2 && setLoad({ kind: "error", code: error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed" })
+      (data) => live && setLoad({ kind: "ready", data }),
+      (error) => live && setLoad({ kind: "error", code: error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed" })
     );
     return () => {
-      live2 = false;
+      live = false;
     };
   }, [attempt]);
   const { start } = change;
   const onChange = reactExports.useCallback((request2) => void start(request2), [start]);
-  const live = /* @__PURE__ */ jsxRuntimeExports.jsx(LiveStripSection, { state: strip, busy: change.busy, onChange });
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "w-full space-y-6", "data-testid": "browser-area-workspace", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       WorkspacePageHeader,
@@ -11385,14 +11385,11 @@ function BrowserAreaWorkspace() {
     ),
     /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserChangePanel, { change }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(AskAgainStatus, { announcement: asks.announcement }),
-    load.kind === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadingState, { label: "Loading browser protection" }) : load.kind === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Guard could not load browser protection", detail: browserErrorMessage(load.code), reference: load.code, onRetry: reload }),
-      live
-    ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx(LiveStripSection, { state: strip, busy: change.busy, onChange }),
+    load.kind === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadingState, { label: "Loading browser protection" }) : load.kind === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Guard could not load browser protection", detail: browserErrorMessage(load.code), reference: load.code, onRetry: reload }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserHero, { summary: browserHeroSummary(load.data) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex justify-end", children: /* @__PURE__ */ jsxRuntimeExports.jsx(DensityControl, { density, onSelect: setDensity }) }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-10", children: [
-        live,
         /* @__PURE__ */ jsxRuntimeExports.jsx(SessionsSection, { sessions: load.data.sessions, density }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           ConnectionsSection,

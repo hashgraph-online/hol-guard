@@ -21,7 +21,12 @@ pub(super) fn setting(managed: Option<&ManagedInput>, home: &Map<String, Value>)
 
 /// The effective cap. Settings that cannot be read give the default.
 pub(crate) fn browser_ask_cap(guard_home: &Path) -> usize {
-    super::effective_config(guard_home, None, &ManagedPolicySource::native())
+    browser_ask_cap_under(guard_home, &ManagedPolicySource::native())
+}
+
+/// [`browser_ask_cap`] under the managed policy `source` reads.
+pub(super) fn browser_ask_cap_under(guard_home: &Path, source: &ManagedPolicySource) -> usize {
+    super::effective_config(guard_home, None, source)
         .ok()
         .and_then(|config| config.get(BROWSER_ASK_CAP).and_then(Value::as_i64))
         .and_then(|cap| usize::try_from(cap).ok())

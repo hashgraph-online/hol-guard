@@ -185,6 +185,28 @@ test("Stop ends the session at once", async ({ page }) => {
   expect(posted).toEqual([{ path: "/v1/browser/live/control", body: { action: "stop", session: "live-one" } }]);
 });
 
+test("a refresh that hangs after Stop does not hold the other buttons", async ({ page }) => {
+  const posted: Posted[] = [];
+  await mount(page, posted);
+  await page.goto(`/extensions/browser?${DAEMON}`);
+
+  const stop = page.getByRole("button", { name: "Stop claude-code" });
+  await expect(stop).toBeVisible();
+  await page.route((url) => url.pathname === "/v1/browser/live", () => new Promise(() => undefined));
+  await stop.click();
+  await expect(page.getByText("The session is stopped. It cannot use the browser again.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop all" })).toBeEnabled();
+});
+
+test("Stop is in reach while the rest of the page still loads", async ({ page }) => {
+  await mount(page, []);
+  await page.route((url) => url.pathname.startsWith("/v1/browser/") && !url.pathname.startsWith("/v1/browser/live"), () => new Promise(() => undefined));
+  await page.goto(`/extensions/browser?${DAEMON}`);
+
+  await expect(page.getByRole("button", { name: "Stop claude-code" })).toBeEnabled();
+  await expect(page.getByText("Loading browser protection")).toBeVisible();
+});
+
 test("blocking the site on the pause card continues the session only after the block is confirmed", async ({ page }) => {
   const posted: Posted[] = [];
   await mount(page, posted);

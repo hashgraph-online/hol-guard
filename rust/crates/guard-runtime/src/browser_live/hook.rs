@@ -75,6 +75,16 @@ pub(crate) fn only_recorded(envelope: &GuardHookEnvelopeV2, harness: &str, event
             }))
 }
 
+/// Whether `result` is the refusal a stop or a pause left.
+pub(crate) fn refused(result: &PreToolResultV1) -> bool {
+    [
+        control::STOPPED_REASON,
+        control::PAUSED_REASON,
+        control::UNREADABLE_REASON,
+    ]
+    .contains(&result.reason_code.as_str())
+}
+
 /// Refuses the call of a stopped or paused session, and lists a call Guard lets through.
 pub(crate) fn apply_to_envelope(
     envelope: &GuardHookEnvelopeV2,

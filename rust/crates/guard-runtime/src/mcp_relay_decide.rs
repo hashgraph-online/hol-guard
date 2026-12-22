@@ -123,6 +123,10 @@ pub(crate) struct McpRelayDecideRequestV1 {
     /// resident that predates it rejects the field, so the call fails closed until it restarts.
     #[serde(default)]
     pub(crate) noise_session: Option<String>,
+    /// BPN-T070: how many times the user had stopped every browser session when this relay
+    /// started, sent beside `noise_session`. A later stop reaches a session no call has named yet.
+    #[serde(default)]
+    pub(crate) browser_stops: Option<i64>,
 }
 
 pub(crate) use page::BrowserPageV1;

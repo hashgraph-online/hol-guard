@@ -80,6 +80,8 @@ pub(super) fn relay_facts(
         identity_hash: identity.identity_hash,
     })
     .ok()?;
+    let browser_stops =
+        crate::browser_live::relay::stops_at_start(std::path::Path::new(&guard_home));
     Some(RelayFacts {
         guard_home,
         workspace,
@@ -109,6 +111,7 @@ pub(super) fn relay_facts(
         // A failed draw leaves the session unset: the resident then counts
         // this relay's calls from zero, which can only add reviews.
         noise_session: noise_session(),
+        browser_stops,
     })
 }
 
@@ -260,9 +263,14 @@ pub(super) fn decide_request(
         .as_ref()
         .filter(|_| is_browser_call(name, &facts.server_name))
     {
-        request
-            .as_object_mut()?
-            .insert("noise_session".to_owned(), Value::String(session.clone()));
+        let fields = request.as_object_mut()?;
+        fields.insert("noise_session".to_owned(), Value::String(session.clone()));
+        let stops = facts.browser_stops.or_else(|| {
+            crate::browser_live::relay::stops_at_start(std::path::Path::new(&facts.guard_home))
+        });
+        if let Some(stops) = stops {
+            fields.insert("browser_stops".to_owned(), json!(stops));
+        }
     }
     Some((request, expected))
 }

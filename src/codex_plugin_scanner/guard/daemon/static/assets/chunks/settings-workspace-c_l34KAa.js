@@ -1840,6 +1840,10 @@ function BrowserSettings(props) {
     )
   ] });
 }
+function wholeNumber(text2) {
+  const value = Math.trunc(Number(text2));
+  return Number.isSafeInteger(value) ? value : 0;
+}
 const STATUS_PATH = "/v1/cloud-actions/status";
 async function failureMessage(response, fallback) {
   const payload = await response.json().catch(() => null);
@@ -7789,8 +7793,7 @@ function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite = writeS
   }, []);
   const handleNumberChange = reactExports.useCallback(
     (key2) => (event) => {
-      const parsed2 = Number.parseInt(event.target.value, 10);
-      const value = Number.isNaN(parsed2) ? 0 : parsed2;
+      const value = wholeNumber(event.target.value);
       setDraft((settings) => settings === null ? settings : { ...settings, [key2]: value });
       setSaveError(null);
     },

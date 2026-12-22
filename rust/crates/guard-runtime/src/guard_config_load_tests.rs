@@ -246,6 +246,18 @@ fn the_browser_ask_cap_never_comes_from_a_project_file() {
 #[test]
 fn an_unset_browser_ask_cap_is_five() {
     let root = scratch("browser-ask-cap-default");
-    assert_eq!(super::browser_ask_cap(&root.join("home")), 5);
+    // A machine root of the test's own, so a policy on this machine does not answer.
+    let source = super::ManagedPolicySource {
+        machine_root: Some(root.join("machine")),
+        registry: crate::managed_policy_registry::RegistryAuthority::Fixed(
+            crate::managed_policy_registry::RegistryRead::Missing,
+        ),
+        write_cache: false,
+        ..super::ManagedPolicySource::native()
+    };
+    assert_eq!(
+        super::browser_cap::browser_ask_cap_under(&root.join("home"), &source),
+        5
+    );
     let _ = fs::remove_dir_all(root);
 }

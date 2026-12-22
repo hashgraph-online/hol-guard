@@ -58,8 +58,5 @@ fn status_shows_the_id_a_stop_takes() {
         json!({"sessions": [{"session": "abc", "harness": "codex", "state": "paused"}]}),
     ]);
     let outcome = drive(&["status"], &mut daemon, &mut prompt(false, ""));
-    assert_eq!(
-        outcome.out,
-        "No live browser sessions.\nabc  codex  paused\nLive browser grants: 0\n"
-    );
+    assert_eq!(outcome.out, "abc  codex  paused\nLive browser grants: 0\n");
 }

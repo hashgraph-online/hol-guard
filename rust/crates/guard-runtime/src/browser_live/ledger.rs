@@ -25,29 +25,33 @@ pub(crate) struct Ask<'a> {
     pub(crate) call_digest: &'a str,
 }
 
-/// The different asks a session raised since a moment, by call digest.
+/// The different asks a session raised in the window, by call digest.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Window {
     asks: BTreeMap<String, Option<String>>,
 }
 
 impl Window {
-    /// The asks of every name in `names` after `since_unix`.
-    pub(crate) fn read(
+    /// The asks every name in `names` raised in the last [`WINDOW_SECONDS`] and since the user last
+    /// continued the session. The continue is a place in the ledger, not a time, so an ask in the
+    /// same second still counts.
+    pub(crate) fn of(
         connection: &Connection,
         names: &BTreeSet<String>,
-        since_unix: i64,
+        now_unix: i64,
     ) -> rusqlite::Result<Self> {
+        let resumed = super::control::read(connection, names)?.map_or(0, |held| held.resumed_ask);
         let mut asks = BTreeMap::new();
         if !super::has_table(connection, "browser_ask_ledger")? {
             return Ok(Self::default());
         }
         let mut statement = connection.prepare(
             "select call_digest, site from browser_ask_ledger \
-             where session_key = ?1 and asked_unix > ?2",
+             where session_key = ?1 and asked_unix > ?2 and id > ?3",
         )?;
         for name in names {
-            let rows = statement.query_map(params![name, since_unix], |row| {
+            let since = now_unix - WINDOW_SECONDS;
+            let rows = statement.query_map(params![name, since, resumed], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
             })?;
             for row in rows {
@@ -80,6 +84,18 @@ impl Window {
     }
 }
 
+/// The place of the last ask in the ledger. Ids only grow, so every later ask is after it.
+pub(super) fn last_ask(connection: &Connection) -> rusqlite::Result<i64> {
+    if !super::has_table(connection, "browser_ask_ledger")? {
+        return Ok(0);
+    }
+    connection.query_row(
+        "select coalesce(max(id), 0) from browser_ask_ledger",
+        [],
+        |row| row.get(0),
+    )
+}
+
 /// Writes the ask, unless the same call already stands in the window, and drops old rows.
 pub(crate) fn record_in(
     connection: &Connection,
@@ -91,9 +107,7 @@ pub(crate) fn record_in(
         params![now_unix - KEEP_SECONDS],
     )?;
     let names = super::aliases(connection, ask.session_key, now_unix)?;
-    let resumed = super::control::read(connection, &names)?.map_or(0, |held| held.resumed_unix);
-    let since = resumed.max(now_unix - WINDOW_SECONDS);
-    if Window::read(connection, &names, since)?.holds(ask.call_digest) {
+    if Window::of(connection, &names, now_unix)?.holds(ask.call_digest) {
         return Ok(false);
     }
     connection.execute(

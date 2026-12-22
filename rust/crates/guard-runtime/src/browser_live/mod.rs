@@ -18,7 +18,8 @@
 //! A session is named by the digest a `session-site` grant names it by. One harness session can
 //! have two: the one its hook payload names, and one per relay process. The pairs a session
 //! handoff leaves (`relay_session_handoff.rs`) join them, and [`aliases`] follows those joins, so
-//! a stop on either name stops both.
+//! a stop on either name stops both. A pair expires, so a change of state also keeps the join in
+//! the rows it writes: a continue then releases every name the pause was written under.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -61,7 +62,9 @@ create table if not exists browser_session_control (
     reason text not null,
     site text,
     changed_unix integer not null,
-    resumed_unix integer not null default 0
+    resumed_ask integer not null default 0,
+    stops integer not null default 0,
+    joined text not null
 );
 create table if not exists browser_live_sessions (
     session_key text primary key,
@@ -151,10 +154,20 @@ pub(crate) fn aliases(
     }
 }
 
-/// The live pairs of a relay's session and the harness session it serves.
+/// The live pairs of a relay's session and the harness session it serves, and the names a change
+/// of state was written under together.
 fn pairs(connection: &Connection, now_unix: i64) -> rusqlite::Result<Vec<(String, String)>> {
+    let mut pairs = Vec::new();
+    if has_table(connection, "browser_session_control")? {
+        let mut statement = connection.prepare(
+            "select session_key, joined from browser_session_control where session_key <> joined",
+        )?;
+        for row in statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))? {
+            pairs.push(row?);
+        }
+    }
     if !has_table(connection, "guard_relay_session_pairs")? {
-        return Ok(Vec::new());
+        return Ok(pairs);
     }
     let mut statement = connection.prepare(
         "select distinct relay_session, session_ref_digest from guard_relay_session_pairs \
@@ -163,7 +176,6 @@ fn pairs(connection: &Connection, now_unix: i64) -> rusqlite::Result<Vec<(String
     let rows = statement.query_map(params![now_unix], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
     })?;
-    let mut pairs = Vec::new();
     for row in rows {
         let (relay, hook) = row?;
         if let Some(relay) = crate::browser_grant_scope::session_ref_digest(Some(&relay)) {

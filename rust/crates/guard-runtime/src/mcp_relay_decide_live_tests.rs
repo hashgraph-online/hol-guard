@@ -175,3 +175,20 @@ fn a_stop_refuses_the_session_with_one_plain_line() {
     let other = request(home.path(), None);
     assert_eq!(refusal(&other, Some(&store.connection)), Ok(None));
 }
+
+#[test]
+fn a_stop_of_every_session_refuses_a_relay_no_call_has_named() {
+    let home = home();
+    let mut task = request(home.path(), Some(&"a".repeat(32)));
+    let store = open(home.path()).unwrap();
+    let every = control::EVERY_SESSION;
+    apply(&store.connection, every, "", Change::Stop, now_unix()).unwrap();
+    let mut answered = |stops| {
+        task.browser_stops = stops;
+        refusal(&task, Some(&store.connection)).unwrap()
+    };
+    let stopped = Some((control::STOPPED_REASON, control::STOPPED_LINE));
+    assert_eq!(answered(Some(0)), stopped, "started before the stop");
+    assert_eq!(answered(Some(1)), None, "started after it");
+    assert_eq!(answered(None), None, "a relay that sends no count");
+}

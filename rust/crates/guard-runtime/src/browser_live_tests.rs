@@ -8,6 +8,9 @@ use super::call::{Call, HOOK_ROUTE, MCP_ROUTE};
 use super::control::{self, Cause, Change, State};
 use super::{aliases, prepare, strip};
 
+#[path = "browser_live_rejoin_tests.rs"]
+mod rejoin;
+
 const NOW: i64 = 1_900_000_000;
 const RELAY: &str = "0123456789abcdef0123456789abcdef";
 
@@ -320,14 +323,6 @@ fn a_held_session_refuses_the_commands_of_its_relay() {
 }
 
 #[test]
-fn stop_all_reaches_only_relays_that_were_already_running() {
-    let store = store();
-    control::apply(&store, control::EVERY_SESSION, "", Change::Stop, NOW).expect("stop");
-    assert!(control::stopped_all_since(&store, NOW - 10).expect("read"));
-    assert!(!control::stopped_all_since(&store, NOW + 1).expect("read"));
-}
-
-#[test]
 fn the_strip_lists_the_last_twenty_actions_newest_first_and_the_read_list() {
     let store = store();
     for number in 0..25 {
@@ -431,8 +426,9 @@ fn the_strip_lists_only_this_sessions_unanswered_asks() {
 fn the_protocol_relay_asks_about_its_own_session_and_a_later_stop_of_all() {
     let home = tempfile::tempdir().unwrap();
     let file = home.path().join(crate::local_store_read::STORE_FILE_NAME);
-    let stopped = |key: &str, started: i64| super::relay::stopped(home.path(), Some(key), started);
-    assert!(!stopped("own", NOW), "no store yet");
+    let stopped =
+        |key: &str, stops: i64| super::relay::stopped(home.path(), Some(key), Some(stops));
+    assert!(!stopped("own", 0), "no store yet");
     let connection = Connection::open(file).unwrap();
     prepare(&connection).unwrap();
     let change = |key: &str, change: Change<'_>, now: i64| {
@@ -443,11 +439,11 @@ fn the_protocol_relay_asks_about_its_own_session_and_a_later_stop_of_all() {
         site: None,
     };
     change("own", pause, NOW);
-    assert!(!stopped("own", NOW), "a pause keeps the connection");
+    assert!(!stopped("own", 0), "a pause keeps the connection");
     change("own", Change::Stop, NOW);
-    assert!(stopped("own", NOW));
-    assert!(!stopped("other", NOW));
+    assert!(stopped("own", 0));
+    assert!(!stopped("other", 0));
     change(control::EVERY_SESSION, Change::Stop, NOW + 5);
-    assert!(stopped("other", NOW));
-    assert!(!stopped("later", NOW + 6), "a relay started after it runs");
+    assert!(stopped("other", 0));
+    assert!(!stopped("later", 1), "a relay started after it runs");
 }

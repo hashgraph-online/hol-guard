@@ -137,13 +137,10 @@ fn spend(
     // `claim_evidence_binding(connection, bundle=False)`.
     let binding = ClaimEvidenceBindingV1::default();
     let connection = open_for_claim(&request.guard_home)?;
-    // A stop given while the claim was held leaves the saved approval unspent.
-    if let Some(refusal) = live::refusal(&context.request, Some(&connection))? {
-        return Ok(live::answer(&context.request, refusal));
-    }
     let now = store::utc_now().ok_or(CLAIM_STORE)?;
     let decisions = [Value::Object(pending.clone())];
     let mut refused = None;
+    let mut held_session = None;
     let claimed = claim_approval_reuse_decisions_then(
         &connection,
         &decisions,
@@ -151,22 +148,41 @@ fn spend(
         &evidence,
         &|connection, members| evidence_is_bound(connection, members, &evidence, Some(&binding)),
         false,
-        &mut |connection| match after_claim(connection, context, policy_store, started) {
-            Ok(answer) => Ok(Some(answer)),
-            Err(reason) => {
-                refused = Some(reason);
-                Ok(None)
+        &mut |connection| {
+            // Read under the claim's write lock, so a stop given while the claim was held, or
+            // right up to its commit, leaves the saved approval unspent.
+            let answer = match live::refusal(&context.request, Some(connection)) {
+                Ok(None) => after_claim(connection, context, policy_store, started),
+                Ok(refusal) => {
+                    held_session = refusal;
+                    return Ok(None);
+                }
+                Err(reason) => Err(reason),
+            };
+            match answer {
+                Ok(answer) => Ok(Some(answer)),
+                Err(reason) => {
+                    refused = Some(reason);
+                    Ok(None)
+                }
             }
         },
     );
+    if let Some(refusal) = held_session {
+        return Ok(live::answer(&context.request, refusal));
+    }
     match claimed {
         Ok(Some(Spent::Answer(answer))) => Ok(answer),
         Ok(Some(Spent::Ask(requeue))) => {
             let Requeue {
-                fresh,
+                mut fresh,
                 prepared,
                 append,
             } = *requeue;
+            // BPN-T069: an ask past the cap pauses the session, and its card is never written.
+            if let Some(refusal) = live::over_cap(&context.request, &fresh) {
+                return live::refuse(&context.request, &mut fresh, refusal, policy_store);
+            }
             let routed = prepared.write(&context.request)?;
             let answer = settle(&context.request, &fresh, routed, Some(append), policy_store);
             if let (Ok(_), Some(live)) = (&answer, fresh.live.as_ref()) {

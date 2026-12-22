@@ -126,11 +126,12 @@ export function useLiveStrip(onChanged: () => void): LiveStripState {
           },
           (error: unknown) => setMessage({ text: browserErrorMessage(codeOf(error)), tone: "error" }),
         )
-        .then(() => {
+        .finally(() => {
+          // The buttons come back with the answer. A slow refresh must not hold Stop.
           generation.current += 1;
-          return read();
-        })
-        .finally(() => setBusy(false));
+          setBusy(false);
+          void read();
+        });
     },
     [onChanged, read],
   );
@@ -257,7 +258,7 @@ function LiveSession(props: Controls & { live: BrowserLiveSession }) {
         <p className="mt-2 text-sm text-brand-dark/75">This session cannot use the browser again. A new agent session starts fresh.</p>
       ) : (
         <div className="mt-3 grid gap-4 sm:grid-cols-2">
-          <SiteList title="Can read" none="No site yet" sites={live.readSites} />
+          <SiteList title="Sites opened" none="No site yet" sites={live.readSites} />
           <SiteList title="Can act on" none="No site. Guard decides each step." sites={live.actSites} />
         </div>
       )}

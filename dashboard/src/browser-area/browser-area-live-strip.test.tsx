@@ -55,7 +55,7 @@ function strip(state: Partial<LiveStripState>, busy = false): string {
 // A running session shows its browser, both lists, its steps and asks, and can be paused or stopped.
 const running = strip({ sessions: [sessions[0]] });
 assert.match(running, /Throwaway browser/);
-assert.match(running, /Can read[\s\S]*docs\.example\.test[\s\S]*Can act on[\s\S]*shop\.example\.test/);
+assert.match(running, /Sites opened[\s\S]*docs\.example\.test[\s\S]*Can act on[\s\S]*shop\.example\.test/);
 assert.match(running, /Last 20 steps/);
 assert.match(running, /Waiting for your answer[\s\S]*Payment step/);
 assert.match(running, /aria-label="Pause claude-code"/);

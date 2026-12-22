@@ -140,7 +140,7 @@ fn stop_all_stops_each_session_and_marks_relays_no_call_has_named() {
     };
     assert_eq!((stop.sessions, stop.grants.len()), (2, 4));
     assert_eq!(states(&store), pairs([("s", "stopped"), ("t", "stopped")]));
-    assert!(control::stopped_all_since(&store, NOW).expect("marker"));
+    assert_eq!(control::stops_of_all(&store).expect("marker"), 1);
     // A second stop finds nothing left to stop.
     let Step::Stopped(again) = control(&store, json!({"action": "stop", "all": true})) else {
         panic!("not a stop");

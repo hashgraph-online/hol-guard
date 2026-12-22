@@ -48,7 +48,6 @@ export function BrowserAreaWorkspace() {
 
   const { start } = change;
   const onChange = useCallback((request: ChangeRequest) => void start(request), [start]);
-  const live = <LiveStripSection state={strip} busy={change.busy} onChange={onChange} />;
 
   return (
     <div className="w-full space-y-6" data-testid="browser-area-workspace">
@@ -69,13 +68,11 @@ export function BrowserAreaWorkspace() {
       />
       <BrowserChangePanel change={change} />
       <AskAgainStatus announcement={asks.announcement} />
+      <LiveStripSection state={strip} busy={change.busy} onChange={onChange} />
       {load.kind === "loading" ? (
         <ExtensionsLoadingState label="Loading browser protection" />
       ) : load.kind === "error" ? (
-        <>
-          <ExtensionsLoadError title="Guard could not load browser protection" detail={browserErrorMessage(load.code)} reference={load.code} onRetry={reload} />
-          {live}
-        </>
+        <ExtensionsLoadError title="Guard could not load browser protection" detail={browserErrorMessage(load.code)} reference={load.code} onRetry={reload} />
       ) : (
         <>
           <BrowserHero summary={browserHeroSummary(load.data)} />
@@ -83,7 +80,6 @@ export function BrowserAreaWorkspace() {
             <DensityControl density={density} onSelect={setDensity} />
           </div>
           <div className="space-y-10">
-            {live}
             <SessionsSection sessions={load.data.sessions} density={density} />
             <ConnectionsSection
               connections={load.data.connections}

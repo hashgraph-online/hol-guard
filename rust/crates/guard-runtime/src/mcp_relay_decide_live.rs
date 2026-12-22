@@ -39,7 +39,8 @@ pub(super) fn call(
     ))
 }
 
-/// The refusal a stop or a pause of this call's session leaves. A state that cannot be read defers
+/// The refusal a stop or a pause of this call's session leaves, or a stop of every session given
+/// since its relay started. A state that cannot be read defers
 /// the call, which the relay refuses.
 pub(super) fn refusal(
     request: &McpRelayDecideRequestV1,
@@ -49,7 +50,14 @@ pub(super) fn refusal(
     let (Some(connection), Some(key)) = (connection, key) else {
         return Ok(None);
     };
-    control::refusal(connection, &key, now_unix()).map_err(|_| store::STORE_UNREADABLE)
+    let own = control::refusal(connection, &key, now_unix());
+    let refusal = own.and_then(|own| match (own, request.browser_stops) {
+        (None, Some(before)) if control::stops_of_all(connection)? > before => {
+            Ok(Some((control::STOPPED_REASON, control::STOPPED_LINE)))
+        }
+        (own, _) => Ok(own),
+    });
+    refusal.map_err(|_| store::STORE_UNREADABLE)
 }
 
 /// The refusal that replaces the card of an ask past the cap.

@@ -12,13 +12,14 @@
 
 use std::collections::BTreeSet;
 
+use rusqlite::{Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
 
 use crate::browser_live::control::{self, Cause, Change, State};
 use crate::browser_live::{self, strip};
 use crate::browser_routes::{
-    error, every_live_grant, live_grants, ok, read_body, unavailable, BrowserContext, LiveGrant,
-    RouteAnswer, Step, INVALID_REQUEST,
+    error, every_live_grant, ok, read_body, unavailable, BrowserContext, LiveGrant, RouteAnswer,
+    Step, INVALID_REQUEST,
 };
 
 pub(crate) const LIVE: &str = "/v1/browser/live";
@@ -62,7 +63,7 @@ pub(crate) fn stopped(stop: &SessionStop, cleared: &[Option<i64>]) -> RouteAnswe
 }
 
 fn list(context: &BrowserContext<'_>) -> Result<RouteAnswer, RouteAnswer> {
-    let grants: Vec<String> = live_grants(context)?
+    let grants: Vec<String> = every_live_grant(context)?
         .into_iter()
         .map(|grant| grant.artifact_id)
         .collect();
@@ -116,7 +117,9 @@ fn change(context: &BrowserContext<'_>, body: &[u8]) -> Result<Step, RouteAnswer
     let now = context.now_unix();
     let connection = context.connection;
     browser_live::prepare(connection).map_err(unavailable)?;
-    let transaction = connection.unchecked_transaction().map_err(unavailable)?;
+    // The write lock comes before the first read, so two changes at once are applied in turn.
+    let transaction = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
+        .map_err(unavailable)?;
     let mut listed = strip::sessions(&transaction, now).map_err(unavailable)?;
     let every = matches!(asked, Asked::StopAll);
     let change = match asked {

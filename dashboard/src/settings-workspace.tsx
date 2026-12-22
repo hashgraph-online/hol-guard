@@ -97,6 +97,7 @@ import { isLocalSettingsTabKey, type LocalSettingsTabKey } from "./settings/sett
 import { ApprovalPasswordSection } from "./settings/approval-password-copy";
 import { CloudReviewSettings } from "./settings/cloud-review-settings";
 import { BrowserSettings } from "./settings/browser-settings";
+import { wholeNumber } from "./settings/whole-number";
 import { CloudActionsSettings } from "./settings/cloud-actions-settings";
 import { ContextAssistanceSettings } from "./context-assistance/settings-panel";
 import { ContextDataRepairPanel } from "./context-assistance/data-repair-panel";
@@ -738,8 +739,7 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
 
   const handleNumberChange = useCallback(
     (key: keyof GuardSettings) => (event: ChangeEvent<HTMLInputElement>) => {
-      const parsed = Number.parseInt(event.target.value, 10);
-      const value = Number.isNaN(parsed) ? 0 : parsed;
+      const value = wholeNumber(event.target.value);
       setDraft((settings) => settings === null ? settings : { ...settings, [key]: value });
       setSaveError(null);
     },

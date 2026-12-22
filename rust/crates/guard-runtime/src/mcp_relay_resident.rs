@@ -82,6 +82,9 @@ pub(crate) struct RelayFacts {
     /// `None` when the random draw failed: the relay then sends no session
     /// rather than refusing every call.
     noise_session: Option<String>,
+    /// How many times the user had stopped every browser session when this relay started
+    /// (BPN-T070), sent on browser calls. `None` while the store cannot be read.
+    browser_stops: Option<i64>,
 }
 
 /// The process facts the proxy reads from its own environment.

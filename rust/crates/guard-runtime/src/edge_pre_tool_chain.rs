@@ -1,7 +1,7 @@
 //! The pre-tool verdict chain, shared by the hook and by the steps of a
 //! chained command judged one at a time.
 
-pub(super) use crate::browser_live::hook::only_recorded;
+use crate::browser_live::hook::{only_recorded, refused};
 use crate::policy_enforcement::AdmittedPolicySnapshot;
 use crate::{git_rules, runtime_known_vulnerable as runtime_risk};
 use guard_contracts::{GuardHookEnvelopeV2, PreToolResultV1};
@@ -90,6 +90,21 @@ pub(super) fn evaluate_pre_tool_chain(
     );
     let evaluated = crate::browser_live::hook::apply_to_envelope(envelope, harness, evaluated);
     let evaluated = crate::policy_enforcement::deferred_prompt_review(evaluated);
+    Ok(evaluated)
+}
+
+/// The pre-tool chain, with the Watch flag settled around it: a call of a stopped or paused browser
+/// session is answered as in Protect. The chain reads the session's state again, so a stop given
+/// while it ran is enforced too.
+pub(super) fn evaluate_settling_watch(
+    envelope: &mut GuardHookEnvelopeV2,
+    harness: &str,
+    event_name: &str,
+    policy_snapshot: Option<&AdmittedPolicySnapshot>,
+) -> Result<PreToolResultV1, String> {
+    envelope.recording_only = only_recorded(envelope, harness, event_name);
+    let evaluated = evaluate_pre_tool_chain(envelope, harness, event_name, policy_snapshot)?;
+    envelope.recording_only &= !refused(&evaluated);
     Ok(evaluated)
 }
 

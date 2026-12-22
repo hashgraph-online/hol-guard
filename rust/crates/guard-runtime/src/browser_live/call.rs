@@ -1,6 +1,8 @@
 //! The facts of one browser call that the ledger, the cap and the strip record.
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::OnceLock;
 
 use guard_command::browser_first_party_drivers::{
     first_party_server_driver, BROWSERBASE_DRIVER_ID,
@@ -26,6 +28,43 @@ pub(crate) struct Call {
     pub(crate) site: Option<String>,
     verb: &'static str,
     digest: String,
+}
+
+/// How many records may wait to be written. More than that are dropped, never waited for.
+const MAX_WAITING: usize = 1024;
+
+/// What the recorder writes for a call.
+enum Record {
+    Seen(Call),
+    Acted(Call),
+}
+
+/// Hands `record` to the one thread that writes them, so a session's steps are listed in the order
+/// Guard let them through.
+fn record_soon(record: Record) {
+    static RECORDER: OnceLock<SyncSender<Record>> = OnceLock::new();
+    let recorder = RECORDER.get_or_init(|| {
+        let (sender, records) = sync_channel(MAX_WAITING);
+        let _ = std::thread::Builder::new()
+            .name("guard-browser-strip".to_owned())
+            .spawn(move || records.iter().for_each(|record: Record| record.write()));
+        sender
+    });
+    let _ = recorder.try_send(record);
+}
+
+impl Record {
+    fn write(self) {
+        let now = super::now_unix();
+        let (Self::Seen(call) | Self::Acted(call)) = &self;
+        let Some(store) = super::open(&call.guard_home) else {
+            return;
+        };
+        let _ = match &self {
+            Self::Seen(call) => call.seen(&store.connection, now),
+            Self::Acted(call) => call.acted_in(&store.connection, now),
+        };
+    }
 }
 
 /// The word for the step `intent` takes: the high-stakes step when it takes one, else its class.
@@ -93,17 +132,10 @@ impl Call {
         })
     }
 
-    /// Lists the session of a call Guard blocks, on its own thread, so `stop --all` reaches a
-    /// session none of whose calls went through.
+    /// Lists the session of a call Guard blocks, on the recorder's thread, so `stop --all` reaches
+    /// a session none of whose calls went through.
     pub(crate) fn listed_soon(&self) {
-        let call = self.clone();
-        let _ = std::thread::Builder::new()
-            .name("guard-browser-strip".to_owned())
-            .spawn(move || {
-                if let Some(store) = super::open(&call.guard_home) {
-                    let _ = call.seen(&store.connection, super::now_unix());
-                }
-            });
+        record_soon(Record::Seen(self.clone()));
     }
 
     /// Records the ask this call raised, once its card is the call's answer. A store that cannot
@@ -139,21 +171,10 @@ impl Call {
         ledger::record_in(connection, &ask, now_unix)
     }
 
-    /// Records the step in the session's last actions, once the call is let through.
-    pub(crate) fn acted(&self) {
-        let now = super::now_unix();
-        if let Some(store) = super::open(&self.guard_home) {
-            let _ = self.acted_in(&store.connection, now);
-        }
-    }
-
-    /// `acted` on its own thread: the answer does not wait for it, and a claim still holding its
-    /// transaction commits first.
+    /// Records the step in the session's last actions, once the call is let through. The answer
+    /// does not wait for it, and a claim still holding its transaction commits first.
     pub(crate) fn acted_soon(&self) {
-        let call = self.clone();
-        let _ = std::thread::Builder::new()
-            .name("guard-browser-strip".to_owned())
-            .spawn(move || call.acted());
+        record_soon(Record::Acted(self.clone()));
     }
 
     pub(crate) fn acted_in(&self, connection: &Connection, now_unix: i64) -> rusqlite::Result<()> {
@@ -179,8 +200,8 @@ impl Call {
 
     /// Counts this ask before its card is raised. One past the cap pauses the session instead, and
     /// the refusal that replaces its card is returned. The check and the count are one write, so
-    /// two calls at once cannot both take the last place. The refusal stands even when the pause cannot be written: the asks still in the
-    /// window refuse the next one too.
+    /// two calls at once cannot both take the last place. The refusal stands even when the pause
+    /// cannot be written: the asks still in the window refuse the next one too.
     pub(crate) fn over_cap(&self, cap: usize) -> Option<(&'static str, &'static str)> {
         let now = super::now_unix();
         let store = super::open(&self.guard_home)?;

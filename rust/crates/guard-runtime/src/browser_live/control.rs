@@ -7,7 +7,8 @@
 //!
 //! While either stands, every browser call of the session is refused with one plain line, on the
 //! hook route and on the relay route, and a stop also drops the relay's browser connection. A
-//! state is written under every name the session has, so it still holds once a pair expires.
+//! state is written under every name the session has, so it still holds once a pair expires, and
+//! the rows stay joined, so a continue releases all of them.
 //! Nothing here can allow a call: continuing only lifts the refusal, and the call is then decided
 //! as any other.
 
@@ -15,7 +16,7 @@ use std::collections::BTreeSet;
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-use super::ledger::{Window, WINDOW_SECONDS};
+use super::ledger::{self, Window};
 
 pub(crate) const STOPPED_REASON: &str = "browser_session_stopped";
 pub(crate) const PAUSED_REASON: &str = "browser_session_paused";
@@ -84,7 +85,10 @@ pub(crate) struct Control {
     /// The site that raised the most asks, when the cap paused the session.
     pub(crate) site: Option<String>,
     pub(crate) changed_unix: i64,
-    pub(crate) resumed_unix: i64,
+    /// The last ledger row before the user continued. Asks up to it no longer count.
+    pub(crate) resumed_ask: i64,
+    /// How many stops were given. A relay compares it with the count it started at.
+    stops: i64,
 }
 
 impl Control {
@@ -108,7 +112,7 @@ pub(crate) fn read(
         return Ok(None);
     }
     let mut statement = connection.prepare(
-        "select state, reason, site, changed_unix, resumed_unix \
+        "select state, reason, site, changed_unix, resumed_ask, stops \
          from browser_session_control where session_key = ?1",
     )?;
     let mut held: Option<Control> = None;
@@ -123,16 +127,19 @@ pub(crate) fn read(
                     },
                     site: row.get(2)?,
                     changed_unix: row.get(3)?,
-                    resumed_unix: row.get(4)?,
+                    resumed_ask: row.get(4)?,
+                    stops: row.get(5)?,
                 })
             })
             .optional()?;
         held = match (held, row) {
             (Some(held), Some(row)) => {
-                let resumed_unix = held.resumed_unix.max(row.resumed_unix);
+                let resumed_ask = held.resumed_ask.max(row.resumed_ask);
+                let stops = held.stops.max(row.stops);
                 let strictest = if row.state > held.state { row } else { held };
                 Some(Control {
-                    resumed_unix,
+                    resumed_ask,
+                    stops,
                     ..strictest
                 })
             }
@@ -178,19 +185,25 @@ pub(crate) fn apply(
         params![now_unix - KEEP_SECONDS],
     )?;
     let held = read(connection, &names)?;
-    let resumed = held.as_ref().map_or(0, |held| held.resumed_unix);
+    let resumed = held.as_ref().map_or(0, |held| held.resumed_ask);
+    let stops = held.as_ref().map_or(0, |held| held.stops) + i64::from(change == Change::Stop);
     let stopped = held.is_some_and(|held| held.state == State::Stopped);
     let (state, cause, site, resumed) = match change {
         Change::Stop => (State::Stopped, Cause::User, None, resumed),
         _ if stopped => return Ok(names),
         Change::Pause { cause, site } => (State::Paused, cause, site, resumed),
-        Change::Continue => (State::Running, Cause::User, None, now_unix),
+        Change::Continue => (
+            State::Running,
+            Cause::User,
+            None,
+            ledger::last_ask(connection)?,
+        ),
     };
     for name in &names {
         connection.execute(
             "insert or replace into browser_session_control \
-             (session_key, harness, state, reason, site, changed_unix, resumed_unix) \
-             values (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+             (session_key, harness, state, reason, site, changed_unix, resumed_ask, stops, joined) \
+             values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 name,
                 harness,
@@ -198,21 +211,20 @@ pub(crate) fn apply(
                 cause.name(),
                 site,
                 now_unix,
-                resumed
+                resumed,
+                stops,
+                key
             ],
         )?;
     }
     Ok(names)
 }
 
-/// Whether `stop --all` was given at or after `since_unix`.
-pub(crate) fn stopped_all_since(
-    connection: &Connection,
-    since_unix: i64,
-) -> rusqlite::Result<bool> {
+/// How many times `stop --all` was given. A relay keeps the count it started at, so a stop given
+/// in the second it started is told apart from one given just before.
+pub(crate) fn stops_of_all(connection: &Connection) -> rusqlite::Result<i64> {
     let names = BTreeSet::from([EVERY_SESSION.to_owned()]);
-    Ok(read(connection, &names)?
-        .is_some_and(|held| held.state == State::Stopped && held.changed_unix >= since_unix))
+    Ok(read(connection, &names)?.map_or(0, |held| held.stops))
 }
 
 /// Whether `call_digest` would be one more different ask than `cap` allows, and then the site that
@@ -226,8 +238,7 @@ pub(crate) fn over_cap(
     now_unix: i64,
 ) -> rusqlite::Result<Option<Option<String>>> {
     let names = super::aliases(connection, key, now_unix)?;
-    let resumed = read(connection, &names)?.map_or(0, |held| held.resumed_unix);
-    let window = Window::read(connection, &names, resumed.max(now_unix - WINDOW_SECONDS))?;
+    let window = Window::of(connection, &names, now_unix)?;
     if window.len() < cap || window.holds(call_digest) {
         return Ok(None);
     }

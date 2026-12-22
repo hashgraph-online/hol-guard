@@ -84,8 +84,9 @@ pub(super) fn site_row_line(row: &Map<String, Value>) -> String {
 
 pub(super) fn status(answer: &Map<String, Value>) -> String {
     let sessions = rows(answer.get("sessions"));
+    let live = rows(answer.get("live"));
     let mut text = String::new();
-    if sessions.is_empty() {
+    if sessions.is_empty() && live.is_empty() {
         text.push_str("No live browser sessions.\n");
     }
     for session in &sessions {
@@ -105,7 +106,7 @@ pub(super) fn status(answer: &Map<String, Value>) -> String {
             show(session.get("profile_mode")),
         ));
     }
-    for live in rows(answer.get("live")) {
+    for live in live {
         text.push_str(&format!(
             "{}  {}  {}\n",
             show(live.get("session")),

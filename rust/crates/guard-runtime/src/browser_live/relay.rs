@@ -1,8 +1,8 @@
 //! The stop and the pause the protocol relay of this process asks about while a driver is
 //! connected (BPN-T069, BPN-T070).
 
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use guard_browser_relay::stop::StopCheck;
@@ -62,21 +62,42 @@ impl SessionHold {
     }
 }
 
+/// How many times `stop --all` had been given when this process first asked, which the relay does
+/// as it starts. A store that cannot be read yet is asked again at the next use.
+pub(crate) fn stops_at_start(guard_home: &Path) -> Option<i64> {
+    static STOPS: OnceLock<i64> = OnceLock::new();
+    if let Some(stops) = STOPS.get() {
+        return Some(*stops);
+    }
+    let stops = stops_now(guard_home)?;
+    Some(*STOPS.get_or_init(|| stops))
+}
+
+fn stops_now(guard_home: &Path) -> Option<i64> {
+    match open_read_only(&guard_home.join(STORE_FILE_NAME)) {
+        Ok(None) => Some(0),
+        Ok(Some(connection)) => control::stops_of_all(&connection).ok(),
+        Err(_) => None,
+    }
+}
+
 /// Whether the user stopped this process's browser session, or every session since it started.
 /// A pause keeps the connection: its commands are refused one by one until the user continues.
 /// So is every command while the store cannot be read, which closes nothing ([`SessionHold`]).
 pub(crate) fn stop_check(guard_home: PathBuf) -> Arc<StopCheck> {
-    let started = super::now_unix();
+    stops_at_start(&guard_home);
     let session = crate::mcp_relay_resident::request::noise_session();
     let key = crate::browser_grant_scope::session_ref_digest(session.as_deref());
-    Arc::new(move || stopped(&guard_home, key.as_deref(), started))
+    Arc::new(move || stopped(&guard_home, key.as_deref(), stops_at_start(&guard_home)))
 }
 
-pub(super) fn stopped(guard_home: &std::path::Path, key: Option<&str>, started: i64) -> bool {
+pub(super) fn stopped(guard_home: &Path, key: Option<&str>, stops_at_start: Option<i64>) -> bool {
     let Ok(Some(connection)) = open_read_only(&guard_home.join(STORE_FILE_NAME)) else {
         return false;
     };
     let own = key.and_then(|key| control::refusal(&connection, key, super::now_unix()).ok()?);
     own.is_some_and(|(reason, _)| reason == control::STOPPED_REASON)
-        || control::stopped_all_since(&connection, started).unwrap_or(false)
+        || stops_at_start.is_some_and(|before| {
+            control::stops_of_all(&connection).is_ok_and(|stops| stops > before)
+        })
 }
