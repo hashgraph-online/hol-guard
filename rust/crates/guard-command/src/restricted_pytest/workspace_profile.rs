@@ -155,6 +155,15 @@ fn catalog(names: Option<Vec<&'static str>>) -> Result<Vec<&'static str>, Restri
     names.filter(|names| !names.is_empty()).ok_or_else(invalid)
 }
 
+/// Any `post-merge` program below the workspace's own folder.
+pub(super) fn nested_post_merge_pattern(workspace: &Path) -> Result<String, RestrictedPytestError> {
+    Ok(format!(
+        "^{}/.+/{}$",
+        ci(&workspace.to_string_lossy())?,
+        ci("post-merge")?
+    ))
+}
+
 /// A file named `HEAD` lets a later host Git take its directory for a bare
 /// repository and load the `config` beside it, so none may be planted.
 pub(crate) fn bare_head_pattern(root: &Path) -> Result<String, RestrictedPytestError> {
@@ -571,6 +580,11 @@ pub(super) fn compose_with(
             filter(&post_merge, "literal")
         ));
     }
+    // Nor is a submodule's or a nested repository's, in any folder.
+    lines.push(regex_rule(
+        "process-exec*",
+        &nested_post_merge_pattern(workspace)?,
+    ));
     for pattern in denial_patterns(workspace, &input.write_denials)? {
         lines.push(regex_rule("file-write*", &pattern));
     }

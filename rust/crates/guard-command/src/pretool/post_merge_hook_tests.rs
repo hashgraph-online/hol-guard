@@ -14,6 +14,13 @@ fn hook(path: &Path) {
     fs::write(path, "#!/bin/sh\n").unwrap();
 }
 
+fn hidden_in_box(root: &Path) -> Vec<PathBuf> {
+    match box_hooks(root, root) {
+        BoxHooks::AsConfigured(hidden) => hidden,
+        BoxHooks::Replaced { .. } => Vec::new(),
+    }
+}
+
 #[test]
 fn the_default_hook_is_refused_and_hidden() {
     let root = repository("default", "");
@@ -22,7 +29,7 @@ fn the_default_hook_is_refused_and_hidden() {
     let found = resolve(&root);
     assert!(found.sandbox_safe);
     assert_eq!(found.refused, vec![file.clone()]);
-    assert_eq!(found.hidden, vec![file]);
+    assert_eq!(hidden_in_box(&root), vec![file]);
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -33,7 +40,7 @@ fn a_tracked_hooks_folder_keeps_the_review_even_before_it_holds_the_hook() {
     hook(&root.join(".githooks/post-merge"));
     let found = resolve(&root);
     assert!(!found.sandbox_safe);
-    assert!(found.hidden.is_empty());
+    assert!(hidden_in_box(&root).is_empty());
     assert_eq!(found.refused, vec![root.join(".githooks/post-merge")]);
     fs::remove_dir_all(root).unwrap();
 }
@@ -46,7 +53,7 @@ fn a_self_ignored_hooks_folder_hides_only_its_post_merge() {
     fs::write(root.join(".husky/_/.gitignore"), "*").unwrap();
     let found = resolve(&root);
     assert!(found.sandbox_safe);
-    assert_eq!(found.hidden, vec![root.join(".husky/_/post-merge")]);
+    assert_eq!(hidden_in_box(&root), vec![root.join(".husky/_/post-merge")]);
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -59,7 +66,7 @@ fn a_linked_hook_hides_nothing_tracked_and_never_refuses_outside_the_repository(
     symlink(&script, &link).unwrap();
     let found = resolve(&root);
     assert_eq!(found.sandbox_safe, cfg!(target_os = "macos"));
-    assert!(found.hidden.is_empty());
+    assert!(hidden_in_box(&root).is_empty());
     assert_eq!(found.refused, vec![link.clone(), script]);
     fs::remove_file(&link).unwrap();
     symlink("/bin/sh", &link).unwrap();

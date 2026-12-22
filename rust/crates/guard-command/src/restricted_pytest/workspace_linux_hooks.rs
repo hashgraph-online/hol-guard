@@ -51,24 +51,46 @@ fn bound(source: &Path, target: &Path) -> [String; 3] {
     ]
 }
 
+/// The mounts for the workspace's own repository and each one nested in it.
 /// `masked` names the files already hidden; a hidden configuration is not
 /// copied back into view.
 pub(super) fn hook_argv(
     workspace: &Path,
+    nested: &[PathBuf],
     private_root: &Path,
     masked: &[PathBuf],
 ) -> Result<Vec<String>, RestrictedPytestError> {
     let mut argv = Vec::new();
-    let BoxHooks::Replaced { folder, configs } = post_merge_hook::box_hooks(workspace) else {
-        for hook in post_merge_hook::resolve(workspace).hidden {
-            argv.extend(bound(Path::new("/dev/null"), &hook));
+    let repositories = std::iter::once(workspace).chain(nested.iter().map(PathBuf::as_path));
+    for (index, repository) in repositories.enumerate() {
+        match post_merge_hook::box_hooks(repository, workspace) {
+            BoxHooks::AsConfigured(hidden) => {
+                for hook in hidden {
+                    argv.extend(bound(Path::new("/dev/null"), &hook));
+                }
+            }
+            BoxHooks::Replaced { folder, configs } => argv.extend(stand_in(
+                &private_root.join(format!("hooks-{index}")),
+                folder.as_deref(),
+                &configs,
+                masked,
+            )?),
         }
-        return Ok(argv);
-    };
-    let view = private_root.join("hooks-view");
+    }
+    Ok(argv)
+}
+
+/// A hooks folder under `view` holding every hook of `folder` but
+/// `post-merge`, and a copy of each configuration that names it.
+fn stand_in(
+    view: &Path,
+    folder: Option<&Path>,
+    configs: &[PathBuf],
+    masked: &[PathBuf],
+) -> Result<Vec<String>, RestrictedPytestError> {
     std::fs::DirBuilder::new()
         .mode(0o700)
-        .create(&view)
+        .create(view)
         .map_err(|_| failed())?;
     if let Some(folder) = folder {
         for name in HOOKS {
@@ -85,22 +107,22 @@ pub(super) fn hook_argv(
             write_new(&view.join(name), 0o700, script.as_bytes())?;
         }
     }
-    argv.extend(bound(&view, &view));
-    let folder = view
+    let mut argv = bound(view, view).to_vec();
+    let named = view
         .to_str()
         .ok_or_else(failed)?
         .replace('\\', "\\\\")
         .replace('"', "\\\"");
-    let setting = format!("\n[core]\n\thooksPath = \"{folder}\"\n");
+    let setting = format!("\n[core]\n\thooksPath = \"{named}\"\n");
     for (index, config) in configs.iter().enumerate() {
         let mut text = post_merge_hook::box_config(config)
             .map_err(|()| failed())?
             .ok_or_else(failed)?;
-        if masked.contains(config) {
+        if masked.iter().any(|path| config.starts_with(path)) {
             text.clear();
         }
         text.extend_from_slice(setting.as_bytes());
-        let copy = private_root.join(format!("hooks-config-{index}"));
+        let copy = view.with_extension(format!("config-{index}"));
         write_new(&copy, 0o600, &text)?;
         argv.extend(bound(&copy, config));
     }

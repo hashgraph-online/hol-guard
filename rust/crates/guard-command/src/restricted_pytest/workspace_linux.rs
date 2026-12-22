@@ -260,7 +260,7 @@ mod hooks;
 #[path = "workspace_linux_masks.rs"]
 mod masks;
 use super::profiles::workspace_profile::links::linked_protected_aliases;
-use masks::{credential_masks, Unreadable};
+use masks::{credential_masks, credential_masks_listing, Unreadable};
 
 fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     let paths = [
@@ -312,8 +312,10 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     let mut link_roots = vec![input.workspace.as_path()];
     link_roots.extend(shared.as_ref().map(|(linked, _, _)| linked.checkout()));
     let aliases = linked_protected_aliases(&link_roots)?;
+    let mut repositories = Vec::new();
     let mut masks =
-        credential_masks(&input.workspace, Unreadable::Refuse).ok_or_else(uninspected)?;
+        credential_masks_listing(&input.workspace, Unreadable::Refuse, &mut repositories)
+            .ok_or_else(uninspected)?;
     masks.extend(aliases.into_iter().map(|alias| (alias, false)));
     if let Some((linked, _, _)) = shared {
         masks.extend(
@@ -418,8 +420,10 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     argv.extend(overlay_argv(&workspace, &input.upper, &input.work));
     let masked: Vec<PathBuf> = masks.iter().map(|(path, _)| path.clone()).collect();
     argv.extend(masks::mount_argv(masks, documents));
+    repositories.sort();
     argv.extend(hooks::hook_argv(
         &input.workspace,
+        &repositories,
         &input.private_root,
         &masked,
     )?);

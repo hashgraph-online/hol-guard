@@ -57,9 +57,9 @@ fn a_tracked_configured_folder_keeps_every_hook_but_post_merge() {
     hook(&workspace.join(".githooks/post-merge"), "merged");
     hook(&workspace.join(".githooks/pre-commit"), "committed");
     git(&workspace, &["config", "core.hooksPath", ".githooks"]);
-    let argv = hook_argv(&workspace, &private, &[]).unwrap();
-    assert!(private.join("hooks-view/pre-commit").is_file());
-    assert!(!private.join("hooks-view/post-merge").exists());
+    let argv = hook_argv(&workspace, &[], &private, &[]).unwrap();
+    assert!(private.join("hooks-0/pre-commit").is_file());
+    assert!(!private.join("hooks-0/post-merge").exists());
     merge_and_commit_with(&workspace, &argv);
     assert!(!workspace.join("merged").exists());
     assert!(workspace.join("committed").exists());
@@ -75,7 +75,7 @@ fn a_hook_linked_to_a_tracked_file_is_withheld() {
     )
     .unwrap();
     hook(&workspace.join(".git/hooks/pre-commit"), "committed");
-    let argv = hook_argv(&workspace, &private, &[]).unwrap();
+    let argv = hook_argv(&workspace, &[], &private, &[]).unwrap();
     merge_and_commit_with(&workspace, &argv);
     assert!(!workspace.join("merged").exists());
     assert!(workspace.join("committed").exists());
@@ -86,12 +86,12 @@ fn an_included_configuration_runs_no_hook_and_a_hidden_one_is_not_copied() {
     let (workspace, private) = repository("included");
     git(&workspace, &["config", "include.path", "../shared"]);
     let config = workspace.join(".git/config");
-    let argv = hook_argv(&workspace, &private, std::slice::from_ref(&config)).unwrap();
-    assert!(std::fs::read_dir(private.join("hooks-view"))
+    let argv = hook_argv(&workspace, &[], &private, std::slice::from_ref(&config)).unwrap();
+    assert!(std::fs::read_dir(private.join("hooks-0"))
         .unwrap()
         .next()
         .is_none());
-    let copy = std::fs::read_to_string(private.join("hooks-config-0")).unwrap();
+    let copy = std::fs::read_to_string(private.join("hooks-0.config-0")).unwrap();
     assert!(copy.starts_with("\n[core]"), "{copy}");
     assert_eq!(argv.len(), 6);
 }
@@ -100,9 +100,52 @@ fn an_included_configuration_runs_no_hook_and_a_hidden_one_is_not_copied() {
 fn a_repository_with_an_ordinary_hooks_folder_is_left_alone() {
     let (workspace, private) = repository("ordinary");
     hook(&workspace.join(".git/hooks/pre-commit"), "committed");
-    assert!(hook_argv(&workspace, &private, &[]).unwrap().is_empty());
+    assert!(hook_argv(&workspace, &[], &private, &[])
+        .unwrap()
+        .is_empty());
     hook(&workspace.join(".git/hooks/post-merge"), "merged");
-    let argv = hook_argv(&workspace, &private, &[]).unwrap();
+    let argv = hook_argv(&workspace, &[], &private, &[]).unwrap();
     assert_eq!(argv[1], "/dev/null");
-    assert!(!private.join("hooks-view").exists());
+    assert!(!private.join("hooks-0").exists());
+}
+
+#[test]
+fn a_nested_repository_keeps_every_hook_but_post_merge() {
+    let (workspace, private) = repository("nested");
+    let nested = workspace.join("vendor/lib");
+    std::fs::create_dir_all(&nested).unwrap();
+    git(&nested, &["init", "-q"]);
+    hook(&nested.join(".githooks/post-merge"), "merged");
+    hook(&nested.join(".githooks/pre-commit"), "committed");
+    git(&nested, &["config", "core.hooksPath", ".githooks"]);
+    let mut found = Vec::new();
+    super::super::masks::credential_masks_listing(
+        &workspace,
+        super::super::masks::Unreadable::Refuse,
+        &mut found,
+    )
+    .unwrap();
+    assert_eq!(found, vec![nested.clone()]);
+    let argv = hook_argv(&workspace, &found, &private, &[]).unwrap();
+    merge_and_commit_with(&nested, &argv);
+    assert!(!nested.join("merged").exists());
+    assert!(nested.join("committed").exists());
+}
+
+#[test]
+fn a_submodules_own_untracked_post_merge_is_hidden() {
+    let (workspace, private) = repository("submodule");
+    let store = workspace.join(".git/modules/lib");
+    let nested = workspace.join("lib");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::create_dir_all(store.parent().unwrap()).unwrap();
+    let pointer = format!("--separate-git-dir={}", store.display());
+    git(&nested, &["init", "-q", &pointer]);
+    hook(&store.join("hooks/post-merge"), "merged");
+    let argv = hook_argv(&workspace, std::slice::from_ref(&nested), &private, &[]).unwrap();
+    let hidden = store
+        .join("hooks/post-merge")
+        .to_string_lossy()
+        .into_owned();
+    assert_eq!(argv, ["--ro-bind", "/dev/null", &hidden]);
 }

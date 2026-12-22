@@ -21,8 +21,6 @@ pub(crate) struct PostMergeHook {
     pub(crate) sandbox_safe: bool,
     /// Paths macOS refuses to start: the named hook and what it links to.
     pub(crate) refused: Vec<PathBuf>,
-    /// Files Linux can hide without changing a file Git tracks.
-    pub(crate) hidden: Vec<PathBuf>,
 }
 
 /// Anything unreadable or unresolved leaves the hook unsafe for the sandbox.
@@ -82,7 +80,6 @@ fn inspect(root: &Path) -> Option<PostMergeHook> {
             return Some(PostMergeHook {
                 sandbox_safe: kept,
                 refused: vec![named],
-                hidden: Vec::new(),
             });
         }
         Err(_) => return None,
@@ -93,11 +90,6 @@ fn inspect(root: &Path) -> Option<PostMergeHook> {
         return None;
     }
     let hideable = !metadata.file_type().is_symlink() || target.starts_with(&git);
-    let hidden = if kept && hideable && target.is_file() {
-        vec![target.clone()]
-    } else {
-        Vec::new()
-    };
     let mut refused = vec![named];
     if !refused.contains(&target) {
         refused.push(target);
@@ -105,7 +97,6 @@ fn inspect(root: &Path) -> Option<PostMergeHook> {
     Some(PostMergeHook {
         sandbox_safe: kept && (hideable || cfg!(target_os = "macos")),
         refused,
-        hidden,
     })
 }
 

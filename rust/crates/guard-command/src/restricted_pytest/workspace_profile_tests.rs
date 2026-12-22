@@ -15,6 +15,25 @@ fn git_regex(workspace: &str) -> Regex {
 }
 
 #[test]
+fn a_nested_repositorys_post_merge_hook_cannot_start_in_any_folder() {
+    let pattern = workspace_profile::nested_post_merge_pattern(Path::new("/w/proj")).unwrap();
+    let re = Regex::new(&pattern).unwrap();
+    for denied in [
+        "/w/proj/vendor/lib/.githooks/post-merge",
+        "/w/proj/.git/modules/lib/hooks/Post-Merge",
+    ] {
+        assert!(re.is_match(denied), "{denied}");
+    }
+    for quiet in [
+        "/w/proj/vendor/lib/.githooks/pre-commit",
+        "/w/proj/vendor/lib/.githooks/post-merge.sample",
+        "/w/other/.githooks/post-merge",
+    ] {
+        assert!(!re.is_match(quiet), "{quiet}");
+    }
+}
+
+#[test]
 fn git_execution_config_is_denied_at_any_depth_and_case() {
     let re = git_regex("/w/proj");
     for denied in [

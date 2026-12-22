@@ -15,8 +15,9 @@ pub(crate) const MAX_BOX_CONFIG_BYTES: u64 = 4 * 1024 * 1024;
 /// What a Linux box does with the repository's hooks.
 #[derive(Debug, PartialEq)]
 pub(crate) enum BoxHooks {
-    /// The configured folder cannot start a tracked `post-merge` hook.
-    AsConfigured,
+    /// The configured folder cannot start a tracked `post-merge` hook. Any
+    /// untracked one it holds is named, to be hidden.
+    AsConfigured(Vec<PathBuf>),
     /// The box's Git reads a stand-in folder: every hook of the named folder
     /// except `post-merge`, or no hook when the folder cannot be resolved.
     Replaced {
@@ -44,15 +45,38 @@ pub(crate) fn box_config(path: &Path) -> Result<Option<Vec<u8>>, ()> {
         .ok_or(())
 }
 
-pub(crate) fn box_hooks(root: &Path) -> BoxHooks {
-    let directories = match fs::symlink_metadata(root.join(".git")) {
-        Ok(metadata) if metadata.is_dir() => vec![root.join(".git")],
-        Ok(_) => match linked_worktree_dirs(root) {
-            Some((common, admin)) => vec![common, admin],
-            None => return BoxHooks::AsConfigured,
-        },
-        Err(_) => return BoxHooks::AsConfigured,
+/// The Git directories of the repository at `root`, its shared one first.
+fn git_directories(root: &Path) -> Option<Vec<PathBuf>> {
+    let git = root.join(".git");
+    if fs::metadata(&git).ok()?.is_dir() {
+        return Some(vec![git]);
+    }
+    if let Some((common, admin)) = linked_worktree_dirs(root) {
+        return Some(vec![common, admin]);
+    }
+    // A submodule's `.git` file names its directory and no shared one.
+    let pointer = String::from_utf8(box_config(&git).ok()??).ok()?;
+    let target = pointer.strip_prefix("gitdir:")?.trim();
+    Some(vec![root.join(target).canonicalize().ok()?])
+}
+
+/// `workspace` is what the box can write; a repository nested in it may keep
+/// its Git directory or hooks anywhere inside.
+pub(crate) fn box_hooks(root: &Path, workspace: &Path) -> BoxHooks {
+    let untouched = BoxHooks::AsConfigured(Vec::new());
+    let Some(directories) = git_directories(root) else {
+        return untouched;
     };
+    // A nested repository whose directory is outside the box has no Git there.
+    let outside = |directory: &PathBuf| {
+        root != workspace
+            && !directory
+                .canonicalize()
+                .is_ok_and(|real| real.starts_with(workspace))
+    };
+    if directories.iter().any(outside) {
+        return untouched;
+    }
     let mut configs = vec![directories[0].join("config")];
     configs.extend(
         directories
@@ -60,25 +84,30 @@ pub(crate) fn box_hooks(root: &Path) -> BoxHooks {
             .map(|directory| directory.join("config.worktree"))
             .filter(|path| fs::symlink_metadata(path).is_ok()),
     );
-    match folder_to_replace(root, &directories[0], &configs) {
-        Some(folder) => BoxHooks::Replaced { folder, configs },
-        None => BoxHooks::AsConfigured,
+    match inspect_box(root, workspace, &directories[0], &configs) {
+        Verdict::Keep(hidden) => BoxHooks::AsConfigured(hidden),
+        Verdict::Replace(folder) => BoxHooks::Replaced { folder, configs },
     }
 }
 
-/// `None` leaves the configuration alone; `Some(None)` runs no hook at all.
-fn folder_to_replace(root: &Path, git: &Path, configs: &[PathBuf]) -> Option<Option<PathBuf>> {
+enum Verdict {
+    Keep(Vec<PathBuf>),
+    /// `None` runs no hook at all.
+    Replace(Option<PathBuf>),
+}
+
+fn inspect_box(root: &Path, workspace: &Path, git: &Path, configs: &[PathBuf]) -> Verdict {
     let mut configured = None;
     for path in configs {
         let Ok(bytes) = box_config(path) else {
-            return Some(None);
+            return Verdict::Replace(None);
         };
         let Some(found) = entries(&String::from_utf8_lossy(&bytes.unwrap_or_default())) else {
-            return Some(None);
+            return Verdict::Replace(None);
         };
         for (section, key, value) in found {
             if section.starts_with("include") && key == "path" {
-                return Some(None);
+                return Verdict::Replace(None);
             }
             if section == "core" && key == "hookspath" {
                 configured = Some(value);
@@ -86,29 +115,42 @@ fn folder_to_replace(root: &Path, git: &Path, configs: &[PathBuf]) -> Option<Opt
         }
     }
     if configured.as_deref() == Some("/dev/null") {
-        return None;
+        return Verdict::Keep(Vec::new());
     }
-    let (Ok(root), Ok(git)) = (root.canonicalize(), git.canonicalize()) else {
-        return Some(None);
+    let (Ok(root), Ok(workspace), Ok(git)) = (
+        root.canonicalize(),
+        workspace.canonicalize(),
+        git.canonicalize(),
+    ) else {
+        return Verdict::Replace(None);
     };
     let default = git.join("hooks");
     let folder = match configured {
         None => default.clone(),
-        Some(value) if value.is_empty() || value.starts_with('~') => return Some(None),
+        Some(value) if value.is_empty() || value.starts_with('~') => return Verdict::Replace(None),
         Some(value) => root.join(value),
     };
     let folder = folder.canonicalize().unwrap_or(folder);
-    if !folder.starts_with(&root) && !folder.starts_with(&git) {
-        return Some(None);
+    if !folder.starts_with(&workspace) && !folder.starts_with(&git) {
+        return Verdict::Replace(None);
     }
     let kept = folder == default || ignores_itself(&folder);
     let named = folder.join("post-merge");
-    let hideable = match fs::symlink_metadata(&named) {
-        Err(error) if error.kind() == ErrorKind::NotFound => true,
-        Err(_) => false,
-        Ok(metadata) => named
-            .canonicalize()
-            .is_ok_and(|target| !metadata.file_type().is_symlink() || target.starts_with(&git)),
+    let metadata = match fs::symlink_metadata(&named) {
+        Err(error) if error.kind() == ErrorKind::NotFound && kept => {
+            return Verdict::Keep(Vec::new())
+        }
+        Err(_) => return Verdict::Replace(Some(folder)),
+        Ok(metadata) => metadata,
     };
-    (!(kept && hideable)).then_some(Some(folder))
+    match named.canonicalize() {
+        Ok(target) if kept && (!metadata.file_type().is_symlink() || target.starts_with(&git)) => {
+            Verdict::Keep(if target.is_file() {
+                vec![target]
+            } else {
+                Vec::new()
+            })
+        }
+        _ => Verdict::Replace(Some(folder)),
+    }
 }
