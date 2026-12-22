@@ -22,6 +22,7 @@ from .harness_context import HarnessContext
 from .mdm.runtime_request import runtime_answer, runtime_offers
 
 _PLAN_FEATURE = "native-hook-removal-plan-v1"
+_POST_STATE_FEATURE = "native-hook-removal-post-state-v1"
 _PREFLIGHT_FEATURE = "native-hook-removal-preflight-v1"
 _START_FEATURE = "native-hook-removal-start-v1"
 _ACK_FEATURE = "native-hook-removal-receipt-ack-v1"
@@ -94,12 +95,7 @@ def removal_plan_request(context: HarnessContext, harnesses: tuple[str, ...], ac
 
 
 def removal_plans(context: HarnessContext, harnesses: tuple[str, ...], active: set[str]) -> list[object]:
-    return removal_scan(context, harnesses, active)[0]
-
-
-def removal_scan(
-    context: HarnessContext, harnesses: tuple[str, ...], active: set[str]
-) -> tuple[list[object], bool | None]:
+    """Legacy previews only. A plan is never proof of successful removal."""
     plan = removal_plan_request(context, harnesses, active)
     answer = _runtime({"op": "plan", "plan": plan}, feature=_PLAN_FEATURE)
     rows = answer.get("plans")
@@ -108,7 +104,20 @@ def removal_scan(
     clean = answer.get("clean")
     if "clean" in answer and (not isinstance(clean, bool) or clean != (bool(harnesses) and not rows)):
         raise SweepUnavailableError("native hook removal verification malformed")
-    return rows, clean if isinstance(clean, bool) else None
+    return rows
+
+
+def removal_scan(context: HarnessContext, harnesses: tuple[str, ...], active: set[str]) -> dict[str, object]:
+    plan = removal_plan_request(context, harnesses, active)
+    answer = _runtime({"op": "post-state", "plan": plan}, feature=_POST_STATE_FEATURE)
+    rows = answer.get("remaining_harnesses")
+    if (
+        set(answer) != {"remaining_harnesses", "clean"}
+        or not isinstance(rows, list)
+        or answer["clean"] is not (bool(harnesses) and not rows)
+    ):
+        raise SweepUnavailableError("native hook removal verification malformed")
+    return answer
 
 
 def supports_removal_preflight() -> bool:

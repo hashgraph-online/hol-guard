@@ -2,10 +2,8 @@
 
 Python forwards the raw harness hook payload plus the host facts the resident
 may not read (home, cwd, ``PATH``); the resident prepares the payload, builds the
-typed action envelope, and derives command text views. There is no Python
-implementation behind this module: anything but a bound, strictly decoded ``ok``
-answer raises ``NativeHookAdapterError`` (infrastructure) or the same
-``ValueError`` family the in-process adapters raised (payload rejection).
+typed action envelope, and derives command text views. Infrastructure failures
+raise ``NativeHookAdapterError`` and rejected payloads raise ``ValueError``.
 
 Payload values travel in an order-preserving tagged form (``["d", key, value,
 ...]`` objects, ``["l", item, ...]`` lists, raw scalars) because the envelope
@@ -177,22 +175,22 @@ def _remaining_seconds(deadline: float | None) -> float:
     return min(_TIMEOUT_SECONDS, remaining)
 
 
-def _build_request(build: _Builder, max_bytes: int = _MAX_REQUEST_BYTES) -> tuple[dict[str, object], _Tagger]:
-    """Build the request, shrinking pass-through blobs only when it is over ``max_bytes``."""
+def _build_request(build: _Builder) -> tuple[dict[str, object], _Tagger]:
+    """Shrink pass-through blobs only when the request exceeds the adapter cap."""
 
     built = build(False)
     if built is None:
         raise NativeHookAdapterError("native_hook_adapter_request_invalid")
     query, tagger = built
     request: dict[str, object] = {"schema": _REQUEST_SCHEMA, "request_id": "", "query": query}
-    if _request_bytes(request) <= max_bytes:
+    if _request_bytes(request) <= _MAX_REQUEST_BYTES:
         return request, tagger
     shrunk = build(True)
     if shrunk is None:
         raise NativeHookAdapterError(_REQUEST_TOO_LARGE)
     query, tagger = shrunk
     request = {"schema": _REQUEST_SCHEMA, "request_id": "", "query": query}
-    if _request_bytes(request) > max_bytes:
+    if _request_bytes(request) > _MAX_REQUEST_BYTES:
         raise NativeHookAdapterError(_REQUEST_TOO_LARGE)
     return request, tagger
 
@@ -351,25 +349,26 @@ def _without_pass_through_blobs(payload: Mapping[str, object]) -> dict[str, obje
     return {key: _REDACTED if key in _PASS_THROUGH_ROOT_KEYS else value for key, value in payload.items()}
 
 
-def _envelope_call(
+def _envelope_facts(
     harness: str,
     event_name: str,
     payload: Mapping[str, object],
-    query: Callable[[dict[str, object]], dict[str, object]],
-    keys: frozenset[str],
     *,
     workspace: Path | str | None,
     home_dir: Path | str | None,
-    guard_home: Path | str | None,
-    deadline: float | None,
-) -> dict[str, object]:
-    """Send ``query(envelope)`` for one hook payload; the answer must carry exactly ``keys``."""
-
-    build = _envelope_builder(harness, event_name, payload, query, workspace=workspace, home_dir=home_dir)
-    result = _call(build, guard_home=guard_home, deadline=deadline, shape="envelope")
-    if not isinstance(result, dict) or set(result) != keys:
-        raise NativeHookAdapterError(_INVALID)
-    return result
+) -> _Built:
+    """Encode the same host and payload facts for the adapter and store."""
+    tagger = _Tagger()
+    return {
+        "harness": harness,
+        "event_name": event_name,
+        "payload": _tagged(tagger, payload),
+        "workspace": _optional_text(workspace),
+        "home_dir": _optional_text(home_dir),
+        "devin_project_dir": os.environ.get("DEVIN_PROJECT_DIR") or None,
+        "path_env": os.environ.get("PATH") or None,
+        "host": _host_facts(),
+    }, tagger
 
 
 def _envelope_builder(
@@ -381,24 +380,14 @@ def _envelope_builder(
     workspace: Path | str | None,
     home_dir: Path | str | None,
 ) -> _Builder:
-    """Build ``query(envelope)`` for one hook payload, optionally without its pass-through blobs."""
+    """Share request framing between live revalidation and action normalization."""
 
     def build(shrunk: bool) -> _Built | None:
-        source: Mapping[str, object] | None = _without_pass_through_blobs(payload) if shrunk else payload
+        source = _without_pass_through_blobs(payload) if shrunk else payload
         if source is None:
             return None
-        tagger = _Tagger()
-        envelope: dict[str, object] = {
-            "harness": harness,
-            "event_name": event_name,
-            "payload": _tagged(tagger, source),
-            "workspace": _optional_text(workspace),
-            "home_dir": _optional_text(home_dir),
-            "devin_project_dir": os.environ.get("DEVIN_PROJECT_DIR") or None,
-            "path_env": os.environ.get("PATH") or None,
-            "host": _host_facts(),
-        }
-        return query(envelope), tagger
+        facts, tagger = _envelope_facts(harness, event_name, source, workspace=workspace, home_dir=home_dir)
+        return query(facts), tagger
 
     return build
 
@@ -415,47 +404,18 @@ def native_action_envelope(
 ) -> dict[str, object]:
     """Return the resident's typed action envelope (``GuardActionEnvelope.to_dict`` shape)."""
 
-    return _envelope_call(
+    build = _envelope_builder(
         harness,
         event_name,
         payload,
-        lambda envelope: {"kind": "action_envelope", **envelope},
-        _ENVELOPE_KEYS,
-        workspace=workspace,
-        home_dir=home_dir,
-        guard_home=guard_home,
-        deadline=deadline,
-    )
-
-
-def native_review_query(
-    harness: str,
-    payload: Mapping[str, object],
-    review: Mapping[str, object],
-    *,
-    workspace: Path | str | None,
-    home_dir: Path | str | None,
-) -> dict[str, object]:
-    """Return the ``review_request`` query the resident builds one paused ``PreToolUse``'s request from.
-
-    ``review`` carries the pause's own facts (native result, receipt, request ID, binding).
-    """
-
-    build = _envelope_builder(
-        harness,
-        "PreToolUse",
-        payload,
-        lambda envelope: {"envelope": envelope, **review},
+        lambda facts: {"kind": "action_envelope", **facts},
         workspace=workspace,
         home_dir=home_dir,
     )
-    # The query rides inside a Guard store request with the same byte cap, so
-    # it leaves room for the queue call's own arguments.
-    request, _tagger = _build_request(build, _MAX_REQUEST_BYTES - _STORE_CALL_RESERVE_BYTES)
-    query = request["query"]
-    if not isinstance(query, dict):
+    result = _call(build, guard_home=guard_home, deadline=deadline, shape="envelope")
+    if not isinstance(result, dict) or set(result) != _ENVELOPE_KEYS:
         raise NativeHookAdapterError(_INVALID)
-    return query
+    return result
 
 
 def _plain(query: dict[str, object]) -> _Builder:
@@ -535,6 +495,5 @@ __all__ = [
     "hook_adapter_memo",
     "native_action_envelope",
     "native_command_text",
-    "native_review_query",
     "native_workspace_label",
 ]
