@@ -56,7 +56,7 @@ def test_desktop_bootstrap_uses_canonical_dashboard_session_builder() -> None:
     assert "build_desktop_dashboard_session_url" in command
     assert "session_url=session_url" in command
     assert 'dashboard["canonical"] = True' in document
-    assert "scan_installed_apps=False" in document
+    assert "scan_installed_apps=False" in inspect.getsource(commands_dispatch_desktop._collect_desktop_bootstrap_inputs)
     assert command.index("session_url = build_desktop_dashboard_session_url") < command.index(
         "assemble_desktop_bootstrap_document"
     )
