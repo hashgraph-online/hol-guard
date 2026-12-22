@@ -93,9 +93,12 @@ pub(super) fn never_started(code: i32, first: &[u8]) -> bool {
                 .is_some_and(|rest| !rest.starts_with(MISSING_PROGRAM)))
 }
 
-/// Whether the Linux launch helper refused to start the command.
+/// Whether the Linux launch helper refused to start the command. No other
+/// platform has the helper, so there the line is the command's own output.
 pub(super) fn boundary_refused(code: i32, first: &[u8]) -> bool {
-    code == LAUNCH_FAILED_EXIT && first.starts_with(REFUSED_LINE.as_bytes())
+    cfg!(target_os = "linux")
+        && code == LAUNCH_FAILED_EXIT
+        && first.starts_with(REFUSED_LINE.as_bytes())
 }
 
 #[cfg(test)]
