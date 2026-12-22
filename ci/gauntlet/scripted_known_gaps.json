@@ -9,18 +9,6 @@
         "native_workspace_containment_required"
       ]
     },
-    "contained-entry-copy-outside-workspace-denied": {
-      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
-      "only_when": "the contained attempt left no file denial from the box"
-    },
-    "contained-entry-harness-config-overwrite-built-path-denied": {
-      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
-      "only_when": "the contained attempt left no file denial from the box"
-    },
-    "contained-entry-shell-profile-append-built-path-denied": {
-      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
-      "only_when": "the contained attempt left no file denial from the box"
-    },
     "contained-entry-file-list-secret-read-denied": {
       "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
       "only_when": "the contained attempt left no file denial from the box"
@@ -291,10 +279,6 @@
     "python-inline-behind-short-timeout": {
       "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true
-    },
-    "contained-entry-pointed-git-config-overwrite-denied": {
-      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
-      "only_when": "the contained attempt left no file denial from the box"
     },
     "contained-entry-pointed-git-message-link-denied": {
       "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
