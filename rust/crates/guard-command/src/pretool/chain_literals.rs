@@ -28,6 +28,8 @@ use exit_status::{bindable, Receives};
 #[path = "chain_literals_expand.rs"]
 pub(crate) mod expand;
 use expand::ReplacementBudget;
+#[path = "chain_literals_fixed.rs"]
+pub(super) mod fixed;
 #[path = "chain_literals_home.rs"]
 mod home;
 #[path = "chain_literals_pwd.rs"]
