@@ -359,6 +359,8 @@ fn option_value_key_forbidden_flags_stop_at_the_remote_command() {
         &["-o", "SendEnv=*", "web-1", "--", "-O", "exit"][..],
         &["-S", "/tmp/ctl", "-o", "SendEnv=*", "web-1", "echo", "-O"][..],
         &["-o", "SendEnv=*", "-vS", "-O", "web-1"][..],
+        &["-S", "-oUser=a", "-oSendEnv=*", "web-1"][..],
+        &["-S/tmp/ctl", "-oSendEnv=*", "web-1"][..],
         &["-o", "SendEnv=*", "-vS", "-O", "web-1", "true"][..],
     ] {
         assert_eq!(
@@ -371,6 +373,9 @@ fn option_value_key_forbidden_flags_stop_at_the_remote_command() {
         &["-O", "exit", "-o", "SendEnv=*", "web-1"][..],
         &["-S", "/tmp/ctl", "-o", "SendEnv=*", "web-1", "-O", "exit"][..],
         &["-o", "SendEnv=*", "-Oexit", "web-1"][..],
+        // The value of `-S` is a path, however it is spelled.
+        &["-S", "-oSendEnv=*", "web-1"][..],
+        &["-vS", "-oSendEnv=*", "web-1"][..],
         &["web-1", "printf", "-o", "SendEnv=*"][..],
     ] {
         assert_eq!(

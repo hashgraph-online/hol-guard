@@ -77,10 +77,10 @@ pub(super) fn option_values<'a>(
             .find(|option| argument.starts_with(option.as_str()));
         let clustered_match = clustered_short_value(argument, cluster_options_with_values);
         let Some(matched_option) = matched_option else {
-            if let Some((option, value)) = clustered_match {
-                if option_names.contains(&option) {
+            if let Some((option, value)) = &clustered_match {
+                if option_names.contains(option) {
                     if !value.is_empty() {
-                        values.push(value);
+                        values.push(*value);
                     } else if let Some(value) = arguments.get(index + 1) {
                         values.push(value);
                         index += 2;
@@ -88,7 +88,11 @@ pub(super) fn option_values<'a>(
                     }
                 }
             }
-            index += 1;
+            // Another option's separate value is not a setting, even when it
+            // is spelled like one: `-i -oName=value` names an identity file.
+            let takes_next = cluster_options_with_values.contains(argument)
+                || clustered_match.is_some_and(|(_, value)| value.is_empty());
+            index += if takes_next { 2 } else { 1 };
             continue;
         };
         if argument == matched_option {

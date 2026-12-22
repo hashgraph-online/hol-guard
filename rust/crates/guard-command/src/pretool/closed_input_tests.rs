@@ -139,6 +139,9 @@ fn only_a_closed_standard_input_is_read_as_null() {
         ("ls <&- && pwd 00>&-", "ls </dev/null && pwd </dev/null"),
         (r"ls a\ <&-", r"ls a\ </dev/null"),
         (r"ls a\\ 0<&-", r"ls a\\ </dev/null"),
+        // The shell removes a line continuation before it splits words.
+        ("ls a \\\n0<&-", "ls a \\\n</dev/null"),
+        ("ls a \\\n\\\n0<&-", "ls a \\\n\\\n</dev/null"),
     ] {
         assert_eq!(as_null_device(text).as_deref(), Some(read));
     }
@@ -150,6 +153,9 @@ fn only_a_closed_standard_input_is_read_as_null() {
         "ls web0<&-",
         // The escaped space joins the zero to the word before it.
         r"ls a\ 0<&-",
+        "ls a\\\n0<&-",
+        "ls a\\ \\\n0<&-",
+        "ls 3\\\n<&-",
         r"ls a\ 0>&-",
         "ls <&-3",
         "ls <&-x",

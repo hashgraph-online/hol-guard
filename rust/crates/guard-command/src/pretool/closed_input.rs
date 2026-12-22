@@ -34,13 +34,24 @@ pub(in crate::pretool) fn as_null_device(text: &str) -> Option<String> {
     let (mut quote, mut copied, mut index) = (None, 0, 0);
     // Where the last escaped character ends. An escaped space joins words.
     let mut escaped = 0;
+    // The last run of line continuations, which the shell removes.
+    let mut continued = (0, 0);
     while index < bytes.len() {
         let current = bytes[index];
         match (quote, current) {
             (Some(open), _) if current == open => quote = None,
             (Some(b'"') | None, b'\\') => {
+                if bytes.get(index + 1) == Some(&b'\n') {
+                    let start = if continued.1 == index {
+                        continued.0
+                    } else {
+                        index
+                    };
+                    continued = (start, index + 2);
+                } else {
+                    escaped = index + 2;
+                }
                 index += 1;
-                escaped = index + 1;
             }
             // A quote inside a double-quoted `$(...)` opens a word of its own.
             (Some(b'"'), b'$') if bytes.get(index + 1) == Some(&b'(') => return None,
@@ -49,15 +60,20 @@ pub(in crate::pretool) fn as_null_device(text: &str) -> Option<String> {
                 let kept = text[..index].trim_end_matches('0');
                 let named = kept.len() < index;
                 // `web0<&-` closes input too, but `web0` is an argument.
-                let whole = kept.is_empty()
-                    || kept.len() != escaped
-                        && kept.ends_with([' ', '\t', '\n', ';', '&', '|', '(', ')']);
+                let before = if kept.len() == continued.1 {
+                    &text[..continued.0]
+                } else {
+                    kept
+                };
+                let whole = before.is_empty()
+                    || before.len() != escaped
+                        && before.ends_with([' ', '\t', '\n', ';', '&', '|', '(', ')']);
                 let closes = if named {
                     whole
                 } else {
                     // `3<&-` closes another descriptor and `<><&-` is no closure.
                     current == b'<'
-                        && !kept.ends_with(|last: char| {
+                        && !before.ends_with(|last: char| {
                             last.is_ascii_digit() || matches!(last, '<' | '>' | '}')
                         })
                 };
