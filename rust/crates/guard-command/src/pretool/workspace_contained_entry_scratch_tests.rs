@@ -97,13 +97,19 @@ fn a_folder_the_box_may_not_read_keeps_the_decision() {
 
 #[test]
 fn folders_the_box_already_sees_stay_quiet() {
-    let ws = workspace("scratch-seen", true);
-    let dep = folder(&ws, "dep");
+    // A manifest may name a sibling only when the folder holding both is not
+    // a broad one, so the two share a folder of their own: directly in the
+    // Linux temporary directory the dependency is not a root.
+    let base = folder(&workspace("scratch-seen-base", false), "projects");
+    let ws = base.join("app");
+    let dep = base.join("dep");
+    std::fs::create_dir_all(ws.join(".git")).unwrap();
+    std::fs::create_dir(&dep).unwrap();
+    mode(&dep, 0o700);
     std::fs::write(dep.join("Cargo.toml"), "[package]\nname = \"dep\"\n").unwrap();
-    let name = dep.file_name().unwrap().to_str().unwrap();
     std::fs::write(
         ws.join("Cargo.toml"),
-        format!("[dependencies]\ndep = {{ path = \"../{name}\" }}\n"),
+        "[dependencies]\ndep = { path = \"../dep\" }\n",
     )
     .unwrap();
     // A write makes this no scratch read, so only visibility can pass it.
