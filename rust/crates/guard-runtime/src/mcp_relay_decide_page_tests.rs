@@ -280,6 +280,11 @@ fn a_quiet_mock_probes_an_unconfirmed_or_unknown_page() {
     let mut granted = resolved(GuardAction::Allow, GRANT_SOURCE).decision;
     mark_confirmed(&confirmed, &mut granted);
     assert!(granted_on_confirmed(&granted));
+    // A saved secret's own approval shares the grant's source, and grants no site.
+    let mut typed = resolved(GuardAction::Allow, GRANT_SOURCE).decision;
+    typed.summary = crate::browser_fill::BOUND.to_owned();
+    mark_confirmed(&confirmed, &mut typed);
+    assert!(!granted_on_confirmed(&typed));
     // Any other quiet loopback action names its own address, and a review already asks.
     let mut routine = resolved(GuardAction::Allow, LOOPBACK_SOURCE).decision;
     routine.risk_categories = vec!["browser_navigation".to_owned()];
