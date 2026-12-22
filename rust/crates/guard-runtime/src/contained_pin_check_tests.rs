@@ -91,7 +91,6 @@ fn a_box_that_connects_and_dies_says_nothing() {
     }
 }
 
-#[cfg(target_os = "linux")]
 /// Closing ends the wait even when the socket has no name left to connect to.
 #[test]
 fn a_listener_whose_socket_name_is_gone_still_closes() {
@@ -114,5 +113,6 @@ fn a_listener_whose_socket_name_is_gone_still_closes() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[path = "contained_pin_check_box_tests.rs"]
 mod boxed;

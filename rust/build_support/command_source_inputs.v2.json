@@ -1147,6 +1147,7 @@
       "src/pretool/workspace_contained_launch.rs",
       "src/pretool/workspace_contained_launch_tests.rs",
       "src/pretool/workspace_contained_links.rs",
+      "src/pretool/workspace_contained_login.rs",
       "src/pretool/workspace_contained_lookups.rs",
       "src/pretool/workspace_contained_named_reads.rs",
       "src/pretool/workspace_contained_named_reads_tests.rs",
