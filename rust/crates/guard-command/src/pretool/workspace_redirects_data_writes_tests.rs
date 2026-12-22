@@ -122,6 +122,10 @@ fn a_program_that_can_run_a_file_is_not_reached() {
         "import os\nos.posix_spawn('/usr/bin/python3', ['python3', 'a.json'], {})",
         "from os import execvp as run\nrun('python3', ['python3', 'a.json'])",
         "import asyncio\nasyncio.create_subprocess_exec('python3', 'a.json')",
+        "import os\nrun = os.system\nrun('python3 a.json')",
+        "import os\nrun = os . execvp\nrun('python3', ['python3', 'a.json'])",
+        "import os\ngetattr(os, 'sys' + 'tem')('python3 a.json')",
+        "import os\nos.__dict__['system']('python3 a.json')",
     ] {
         assert!(!after_write(body), "{body}");
     }
@@ -130,6 +134,7 @@ fn a_program_that_can_run_a_file_is_not_reached() {
         "import os, re\nprint(re.findall('import', open('a.json').read()), os.getcwd())",
         "from pathlib import Path\nassert 'the loader system' in Path('a.json').read_text()",
         "import sqlite3\nsqlite3.connect(':memory:').execute('select 1')",
+        "text = open('a.json').read()\nassert text.endswith('system.')\nprint(text.count('exec'))",
     ] {
         assert!(after_write(body), "{body}");
     }

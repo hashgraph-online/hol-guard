@@ -42,6 +42,10 @@ static RUNS_A_FILE: LazyLock<Regex> = LazyLock::new(|| {
         r"|c?[Pp]ickle|\w*[Uu]npickler|marshal|shelve|dill|cloudpickle|joblib",
         r"|\w*subprocess\w*|multiprocessing|pty|\w*[Pp]open\w*)\b",
         r"|\b(?:system|startfile|\w*spawn\w*|exec(?:l|le|lp|lpe|v|ve|vp|vpe|file)?)\s*\(",
+        // The same function under another name (`run = os.system`), or looked
+        // up by one (`getattr(os, 'system')`).
+        r"|\.\s*(?:system|startfile|\w*spawn\w*|exec(?:l|le|lp|lpe|v|ve|vp|vpe|file)?)\b",
+        r"|\b(?:getattr|__getattribute__|__dict__|vars|attrgetter|methodcaller|webbrowser)\b",
         r"|\bfrom\s+(?:os|posix)\s+import\b",
     ))
     .unwrap()
