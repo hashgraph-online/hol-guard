@@ -43,6 +43,8 @@ use super::{rank, rule_floor, CompiledNativeCommandControls};
 use crate::pretool::generic::workspace_redirects;
 use crate::CanonicalCommandV1;
 
+#[path = "native_command_unmodeled_bound.rs"]
+mod bound;
 #[path = "native_command_unmodeled_case.rs"]
 mod case_labels;
 #[path = "native_command_unmodeled_compound.rs"]
@@ -74,6 +76,11 @@ mod kubernetes;
 mod link_makers;
 #[path = "native_command_unmodeled_literal_redirects.rs"]
 mod literal_redirects;
+#[path = "native_command_unmodeled_nested.rs"]
+mod nested;
+#[cfg(test)]
+#[path = "native_command_unmodeled_nested_tests.rs"]
+mod nested_tests;
 #[path = "native_command_unmodeled_operands.rs"]
 mod operands;
 #[path = "native_command_unmodeled_parameter_input.rs"]
@@ -243,6 +250,28 @@ impl CompiledNativeCommandControls {
                 return self.observe_command(&bare, deadline, context, environment);
             }
         }
+        let (mut batch, floor) = self.observe_whole(command, deadline, context, environment)?;
+        // Each command of a script of several, and each one written inside
+        // another, keeps the rules that own it too.
+        let bound = bound::with_bound_programs(source);
+        if floor.is_some() || bound.is_some() || nested::may_hold_a_command(source) {
+            let (observed, piece_floor) =
+                self.piece_observations(command, bound, deadline, context, environment);
+            pieces::merge(&mut batch, observed);
+            return Ok((batch, pieces::stronger(floor, piece_floor)));
+        }
+        Ok((batch, floor))
+    }
+
+    /// `observe_command` for `command` read as one text, without the commands
+    /// a script holds.
+    pub(super) fn observe_whole(
+        &self,
+        command: &CanonicalCommandV1,
+        deadline: Option<Instant>,
+        context: crate::pretool::PathContext<'_>,
+        environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    ) -> Result<(NativeCommandObservationBatchV1, Option<&'static str>), &'static str> {
         match self.program.observe_in_with_dispatch(
             command,
             &self.active_extensions,
@@ -262,17 +291,13 @@ impl CompiledNativeCommandControls {
                     // that program that fails or runs out of time keeps the
                     // floor and records why, so the caller settles the
                     // failure on top of it (see `inner_failure`).
-                    // Each top-level command of a script of several does too.
-                    let mut batch = self
+                    let batch = self
                         .inner_program_observations(command, deadline, context, environment)
                         .unwrap_or_else(|error| NativeCommandObservationBatchV1 {
                             evaluation_error: Some(error.to_owned()),
                             ..NativeCommandObservationBatchV1::default()
                         });
-                    let (observed, piece_floor) =
-                        self.piece_observations(command, deadline, context, environment);
-                    pieces::merge(&mut batch, observed);
-                    (batch, pieces::stronger(Some(floor), piece_floor))
+                    (batch, Some(floor))
                 })
                 .ok_or(error),
             observed => observed.map(|batch| (batch, None)),

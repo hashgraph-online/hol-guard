@@ -1,0 +1,182 @@
+//! A command written inside another one, or named by a variable, keeps the
+//! rules that own it.
+use super::nested::nested_commands;
+use super::tests::controls;
+
+const LOGIN: &str = "command.remote.ssh.execution";
+
+fn decide(
+    controls: &super::CompiledNativeCommandControls,
+    command: &str,
+) -> (String, String, Vec<String>) {
+    let result = crate::pretool::evaluate_pre_tool_envelope_with_extensions(
+        "zcode",
+        "PreToolUse",
+        &serde_json::json!({"tool_name": "Bash", "tool_input": {"command": command}}),
+        Some(controls),
+        None,
+    );
+    let rules = result
+        .command_extensions
+        .iter()
+        .flat_map(|extensions| &extensions.observations)
+        .map(|observation| observation.rule_id.to_string())
+        .collect();
+    (result.minimum_action, result.reason_code, rules)
+}
+
+/// Remote logins no rule named before, each one inside another command.
+const INSIDE: &[&str] = &[
+    "state=$(ssh web-1 uptime)",
+    "state=`ssh web-1 uptime`",
+    "echo \"up: $(ssh web-1 uptime)\"",
+    "[ \"$(ssh web-1 uptime)\" = a ] && echo y",
+    "while true; do out=$(ssh web-1 uptime); echo \"$out\"; sleep 5; done",
+    "while ! ssh web-1 true; do sleep 1; done",
+    "for h in web-1 web-2; do n=$(ssh $h uptime); done",
+    "( cd app; ssh web-1 uptime > out.txt )",
+    "check() {\n  if ssh web-1 true; then echo ok; fi\n}\ncheck > out.txt",
+    "function up { ssh web-1 uptime; }; up",
+    "cat hosts | while read h; do ssh $h uptime; done",
+    "cat hosts | xargs -I{} ssh {} uptime",
+    "diff <(ssh web-1 cat a) <(ssh web-2 cat a)",
+    "coproc ssh web-1 uptime",
+    "trap 'ssh web-1 rm x' EXIT; echo hi",
+    "cat > a.ps1 <<'END'\nls\nEND\ntimeout 60 ssh web-1 'powershell -Command -' < a.ps1",
+];
+
+/// Remote logins whose parts a variable of the same text holds.
+const NAMED: &[&str] = &[
+    "HOST=web-1; ssh $HOST uptime",
+    "SSH_KEY=key.pem; ssh -i $SSH_KEY web-1 uptime",
+    "SSH_OPTS=\"-o BatchMode=yes\"; ssh $SSH_OPTS web-1 uptime",
+    "OPTS=\"-o BatchMode=yes\"; ssh $OPTS web-1 uptime",
+    "S=\"ssh web-1\"; $S uptime",
+    "SSH=\"ssh -i key.pem web-1\"\n$SSH uptime\n$SSH \"ls /srv\"",
+];
+
+#[test]
+fn a_remote_login_inside_another_command_keeps_its_rule() {
+    let controls = controls(serde_json::json!([]), false);
+    for command in INSIDE.iter().chain(NAMED) {
+        let (action, _, rules) = decide(&controls, command);
+        assert_eq!(action, "review", "{command}");
+        assert!(
+            rules.iter().any(|rule| rule == LOGIN),
+            "{command}: {rules:?}"
+        );
+    }
+}
+
+#[test]
+fn a_disabled_permission_blocks_a_remote_login_inside_another_command() {
+    let controls = controls(
+        serde_json::json!([{
+            "target_kind": "permission",
+            "target_id": "command.remote.ssh.permission.execution",
+            "state": "disabled"
+        }]),
+        false,
+    );
+    for command in INSIDE.iter().chain(NAMED) {
+        assert_eq!(decide(&controls, command).0, "block", "{command}");
+    }
+}
+
+#[test]
+fn a_file_copy_run_for_each_file_found_keeps_its_rule() {
+    let controls = controls(serde_json::json!([]), false);
+    let (action, _, rules) = decide(
+        &controls,
+        "find . -name '*.log' -exec scp {} web-1:/srv/ \\;",
+    );
+    assert_eq!(action, "review");
+    assert!(
+        rules
+            .iter()
+            .any(|rule| rule == "command.remote.scp.transfer"),
+        "{rules:?}"
+    );
+}
+
+/// Text that only spells a remote login runs none, and stays as quiet as it
+/// was.
+#[test]
+fn text_that_only_mentions_a_remote_login_names_no_rule() {
+    let controls = controls(serde_json::json!([]), false);
+    for (command, allowed) in [
+        ("grep ssh README.md", true),
+        ("echo '$(ssh web-1 uptime)'", true),
+        ("n=$(grep -c ssh a.txt); echo $n", true),
+        ("HOST=web-1; echo $HOST", true),
+        ("OPTS=-l; ls $OPTS", true),
+        ("echo 'ssh web-1 uptime' > notes.txt", false),
+        ("for f in a b; do echo \"ssh $f\"; done > o.txt", false),
+        ("cat <<'END' > n.md\n$(ssh web-1 uptime)\nEND", false),
+        ("S=\"ssh web-1\"; echo $S > o.txt", false),
+    ] {
+        let (action, _, rules) = decide(&controls, command);
+        assert_eq!(action == "allow", allowed, "{command}: {action}");
+        assert!(
+            !rules.iter().any(|rule| rule.starts_with("command.remote.")),
+            "{command}: {rules:?}"
+        );
+    }
+}
+
+/// Writing out what a variable names is evidence for the rules alone. A
+/// command word the text builds still blocks, and so does a name OpenSSH
+/// itself reads.
+#[test]
+fn a_name_a_program_reads_and_a_built_command_word_still_block() {
+    let controls = controls(serde_json::json!([]), false);
+    for command in [
+        "X=rm; for f in a b; do $X $f; done",
+        "S=\"rm -rf\"\nn=$($S /srv)",
+        "SSH_ASKPASS=./x; ssh web-1 uptime",
+        "SSH_AUTH_SOCK=x; ssh web-1 uptime",
+        "SSH_SK_PROVIDER=./x; ssh web-1 uptime",
+    ] {
+        let (action, reason, _) = decide(&controls, command);
+        assert_eq!(action, "block", "{command}: {reason}");
+    }
+    // A program the options name is still the one its own rule reads.
+    let (action, _, rules) = decide(
+        &controls,
+        "SSH_OPTS=\"-o ProxyCommand=./x\"; ssh $SSH_OPTS web-1 uptime",
+    );
+    assert_ne!(action, "allow");
+    assert!(!rules.is_empty() || action == "block", "{rules:?}");
+}
+
+#[test]
+fn a_login_past_the_first_lines_of_a_script_is_read() {
+    let controls = controls(serde_json::json!([]), false);
+    let mut script: String = (0..60).map(|n| format!("echo {n} > {n}.txt\n")).collect();
+    script.push_str("out=$(ssh web-1 uptime)");
+    let (_, _, rules) = decide(&controls, &script);
+    assert!(rules.iter().any(|rule| rule == LOGIN), "{rules:?}");
+}
+
+#[test]
+fn a_plain_pipeline_stage_is_not_read_alone() {
+    assert!(nested_commands("cat run.sh | ssh web-1").is_empty());
+    assert_eq!(
+        nested_commands("cat hosts | xargs -I{} ssh {} uptime"),
+        ["xargs -I{} ssh {} uptime"]
+    );
+    assert_eq!(
+        nested_commands("xargs -I{} ssh {} uptime"),
+        ["ssh {} uptime"]
+    );
+    assert_eq!(nested_commands("diff <(sort a) '<(x)'"), ["sort a"]);
+}
+
+#[test]
+fn a_long_run_of_spaces_is_read_quickly() {
+    let text = format!("A=b;{}$A", " ".repeat(30_000));
+    let started = std::time::Instant::now();
+    let written = super::bound::with_bound_programs(&text).unwrap();
+    assert!(written.ends_with(" b"));
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+}
