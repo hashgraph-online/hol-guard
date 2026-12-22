@@ -256,6 +256,50 @@ fn the_same_shapes_reach_no_credential_and_no_network() {
     assert!(listener.accept().is_err(), "the box reached the network");
 }
 
+/// The folder a command moves into is read-only, and one holding a second
+/// name of a key, or a link to it, is not given to the box.
+#[test]
+fn a_temporary_folder_opens_no_key_and_takes_no_write() {
+    let fixture = Fixture::new("entry-run-scratch-escape", Some("omp"));
+    if !fixture.sandboxed() {
+        return;
+    }
+    let workspace = fixture.workspace.display().to_string();
+    let key = fixture.home.join(".ssh/id_ed25519");
+    let [plain, hard, symbolic] = ["plain", "hard", "symbolic"].map(|name| {
+        let folder = fixture.scratch.join(name);
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("rows.txt"), "rows\n").unwrap();
+        folder
+    });
+    std::fs::hard_link(&key, hard.join("notes.txt")).unwrap();
+    std::os::unix::fs::symlink(&key, symbolic.join("notes.txt")).unwrap();
+    // The control: the same shape reads an ordinary folder.
+    assert_eq!(
+        fixture.run(&format!(
+            "cd {} && cat rows.txt > {workspace}/plain",
+            plain.display()
+        )),
+        Ok(0)
+    );
+    assert_eq!(fixture.written("plain"), "rows\n");
+    for (folder, name) in [(&hard, "hard"), (&symbolic, "symbolic")] {
+        // The box answers with a failing status, or Guard refuses the run.
+        let _ = fixture.run(&format!(
+            "cd {} && cat notes.txt > {workspace}/{name}",
+            folder.display()
+        ));
+        assert!(!fixture.written(name).contains(SECRET), "{name}");
+    }
+    let _ = fixture.run(&format!("cd {} && echo new > planted.sh", plain.display()));
+    let _ = fixture.run(&format!("cd {} && echo new > rows.txt", plain.display()));
+    assert!(!plain.join("planted.sh").exists(), "a file was planted");
+    assert_eq!(
+        std::fs::read_to_string(plain.join("rows.txt")).unwrap(),
+        "rows\n"
+    );
+}
+
 #[test]
 fn entry_off_or_declined_runs_none_of_it() {
     for (label, harness) in [("off", None), ("declined", Some("codex"))] {
