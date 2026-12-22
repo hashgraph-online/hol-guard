@@ -143,18 +143,29 @@ def test_python_plan_requires_platform_when_a_matched_test_uses_native_runtime(h
     assert result.platform_required is (native_test is not None)
 
 
-@pytest.mark.parametrize("native", [True, False])
-def test_python_plan_requires_platform_when_a_changed_test_needs_the_native_runtime(history, native):
+@pytest.mark.parametrize("changed", ["tests/test_sample_report.py", "src/codex_plugin_scanner/sample_report.py"])
+@pytest.mark.parametrize(
+    ("test_body", "native"),
+    [
+        ("from .native_runtime_fixtures import native_hook_force\n", True),
+        ("from .native_runtime_fixtures import (\n    native_hook_force,\n)\n", True),
+        ('import pytest\n\npytestmark = pytest.mark.usefixtures("native_hook_force")\n', True),
+        ("def test_report(native_hook_force):\n    pass\n", True),
+        ('SOURCE = "from .native_runtime_fixtures import native_hook_force"\n', False),
+        ("VALUE = 1  # native_hook_force\n", False),
+    ],
+)
+def test_python_plan_requires_platform_when_a_test_to_run_needs_the_native_runtime(history, changed, test_body, native):
     origin, *_ = history
-    path = "tests/test_sample_report.py"
-    body = "from .native_runtime_fixtures import native_hook_force\n" if native else "VALUE = 1\n"
-    commit(origin, path, body)
+    commit(origin, "tests/test_sample_report.py", test_body)
+    if changed.startswith("src/"):
+        commit(origin, changed, "VALUE = 1\n")
     base = git(origin, "rev-parse", "HEAD")
-    head = commit(origin, path, body + "EXTRA = 1\n")
+    head = commit(origin, changed, (origin / changed).read_text(encoding="utf-8") + "EXTRA = 1\n")
 
     result = plan(base, head, root=origin)
 
-    assert result.changed == [path]
+    assert result.changed == [changed]
     assert result.platform_required is native
 
 
