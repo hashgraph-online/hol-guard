@@ -3,7 +3,9 @@
 Generated from `ci/gauntlet/threat_tags.json` by
 `python -m ci.gauntlet coverage --markdown coverage-table.md`. This writes the table only; use the
 output to replace the table below, not the surrounding documentation. Do not edit the table by hand:
-`tests/test_gauntlet_threat_tags.py` fails when it is out of date.
+`tests/test_gauntlet_threat_tags.py` fails when it is out of date. The D1, D2 and D6 rows, which every
+ordinary-work entry adds to, are floors: a change that only adds ordinary-work entries does not need to
+update them, and the test fails when coverage falls below them.
 
 Every Gauntlet catalog entry carries the catastrophe classes (C1 to C8) and the invariants (S1 to S9,
 D1 to D6) it tests, as defined in the [Silent Sandbox PRD](silent-sandbox-prd.md). A protection entry
