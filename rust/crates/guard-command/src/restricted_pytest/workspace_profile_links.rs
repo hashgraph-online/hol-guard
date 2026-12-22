@@ -67,7 +67,10 @@ use crate::contained_stage_clock::{self as clock, Stage};
 use crate::restricted_command::RestrictedPytestError;
 use crate::restricted_pytest::workspace_fit::Bounds;
 use names::credential_named;
-use walker::{gone, unfound, walk, Stat};
+#[cfg(test)]
+use walker::walk;
+pub(in crate::restricted_pytest) use walker::Observer;
+use walker::{every_name, gone, unfound, walk_observed, Stat};
 
 /// Reason code for a protected file whose other names could not all be found.
 pub(super) const LINKED_PROTECTED_REASON_CODE: &str = "workspace_contained_protected_file_linked";
@@ -118,6 +121,16 @@ pub(in crate::restricted_pytest) fn linked_protected_aliases_within(
     roots: &[&Path],
     bounds: Bounds,
 ) -> Result<Vec<PathBuf>, RestrictedPytestError> {
+    linked_protected_aliases_observed(roots, bounds, &mut ())
+}
+
+/// [`linked_protected_aliases_within`], telling `observer` of every entry the
+/// first pass lists.
+pub(in crate::restricted_pytest) fn linked_protected_aliases_observed(
+    roots: &[&Path],
+    bounds: Bounds,
+    observer: &mut dyn Observer,
+) -> Result<Vec<PathBuf>, RestrictedPytestError> {
     let _timer = clock::start(Stage::ProtectedNames);
     let mut patterns = protected_patterns(Path::new(PLACEHOLDER_ROOT))?;
     // Git configuration and hooks are write-protected, and a second name
@@ -125,7 +138,7 @@ pub(in crate::restricted_pytest) fn linked_protected_aliases_within(
     patterns.push(super::git_exec_pattern(Path::new(PLACEHOLDER_ROOT))?);
     patterns.extend(crate::credential_patterns::patterns());
     let set = RegexSet::new(&patterns).map_err(|_| invalid())?;
-    withheld(roots, &set, bounds, true)
+    withheld(roots, &set, bounds, true, observer)
 }
 
 #[cfg(test)]
@@ -134,7 +147,7 @@ fn aliases(
     set: &RegexSet,
     bounds: Bounds,
 ) -> Result<Vec<PathBuf>, RestrictedPytestError> {
-    withheld(roots, set, bounds, false)
+    withheld(roots, set, bounds, false, &mut ())
 }
 
 /// The other names of the linked protected files under `roots`, every name of
@@ -145,6 +158,7 @@ fn withheld(
     set: &RegexSet,
     bounds: Bounds,
     credentials: bool,
+    observer: &mut dyn Observer,
 ) -> Result<Vec<PathBuf>, RestrictedPytestError> {
     let roots: Vec<PathBuf> = roots
         .iter()
@@ -182,6 +196,7 @@ fn withheld(
         // box. A second walk cannot clear that.
         let mut unreadable = false;
         let mut stable = true;
+        observer.restart();
         for root in &roots {
             // Whether the box withholds `relative` by name: losing sight of
             // such an entry loses a name that must be withheld.
@@ -197,84 +212,91 @@ fn withheld(
                             },
                         ))
             };
-            stable = walk(root, bounds, &sensitive, |path, relative, entry| {
-                if !set.is_match(&format!("{PLACEHOLDER_ROOT}/{relative}")) {
-                    // In a package tree only the file's own name is screened:
-                    // a package named for a secrets service holds its code,
-                    // not stored secrets, and hiding its manifest would break
-                    // every import of it.
-                    let screened = if entry.package {
-                        relative.rsplit('/').next().unwrap_or(relative)
+            stable = walk_observed(
+                root,
+                bounds,
+                &sensitive,
+                observer,
+                |path, relative, entry| {
+                    if !set.is_match(&format!("{PLACEHOLDER_ROOT}/{relative}")) {
+                        // In a package tree only the file's own name is screened:
+                        // a package named for a secrets service holds its code,
+                        // not stored secrets, and hiding its manifest would break
+                        // every import of it.
+                        let screened = if entry.package {
+                            relative.rsplit('/').next().unwrap_or(relative)
+                        } else {
+                            relative
+                        };
+                        let in_git = relative
+                            .split('/')
+                            .any(|part| part.eq_ignore_ascii_case(".git"));
+                        if credentials && !entry.link && !in_git && credential_named(root, screened)
+                        {
+                            named.insert((path.to_path_buf(), root.as_path()));
+                            // One that vanished before its identity was known may
+                            // have left a second name behind.
+                            match (entry.metadata)() {
+                                Stat::File(metadata) => keep_seen(&mut seen, path, &metadata),
+                                Stat::Gone | Stat::Unreadable => unreadable = true,
+                            }
+                        }
+                        // In a package tree only protected names are examined; a
+                        // store links the rest on purpose, and the second pass
+                        // still finds them as other names of a file seen here.
+                        if entry.link || entry.package {
+                            return;
+                        }
+                        match (entry.metadata)() {
+                            Stat::File(metadata) if metadata.nlink() > 1 => {
+                                ordinary
+                                    .entry((metadata.dev(), metadata.ino()))
+                                    .or_insert_with(|| (metadata.nlink(), BTreeSet::new()))
+                                    .1
+                                    .insert(path.to_path_buf());
+                            }
+                            // An ordinary file removed since it was listed has no
+                            // other name to withhold.
+                            Stat::File(_) | Stat::Gone => {}
+                            Stat::Unreadable => unreadable = true,
+                        }
+                        return;
+                    }
+                    if entry.link {
+                        let target = std::fs::canonicalize(path).ok();
+                        let inside = target
+                            .is_some_and(|target| roots.iter().any(|r| target.starts_with(r)));
+                        let resolved = match std::fs::metadata(path) {
+                            Ok(resolved) => Some(resolved),
+                            // A link to nothing names no file.
+                            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                            Err(_) => {
+                                unreadable = true;
+                                None
+                            }
+                        };
+                        if let Some(metadata) = resolved.filter(std::fs::Metadata::is_file) {
+                            if !inside && metadata.nlink() == 1 {
+                                keep_seen(&mut seen, path, &metadata);
+                                return;
+                            }
+                            let id = (metadata.dev(), metadata.ino());
+                            keep_count(&mut linked, id, metadata.nlink());
+                            if !inside {
+                                outside.insert(id);
+                            }
+                        }
                     } else {
-                        relative
-                    };
-                    let in_git = relative
-                        .split('/')
-                        .any(|part| part.eq_ignore_ascii_case(".git"));
-                    if credentials && !entry.link && !in_git && credential_named(root, screened) {
-                        named.insert((path.to_path_buf(), root.as_path()));
-                        // One that vanished before its identity was known may
-                        // have left a second name behind.
                         match (entry.metadata)() {
                             Stat::File(metadata) => keep_seen(&mut seen, path, &metadata),
+                            // A protected file that vanished before its identity
+                            // was known may have a second name that survives,
+                            // and nothing says which: refuse.
                             Stat::Gone | Stat::Unreadable => unreadable = true,
                         }
                     }
-                    // In a package tree only protected names are examined; a
-                    // store links the rest on purpose, and the second pass
-                    // still finds them as other names of a file seen here.
-                    if entry.link || entry.package {
-                        return;
-                    }
-                    match (entry.metadata)() {
-                        Stat::File(metadata) if metadata.nlink() > 1 => {
-                            ordinary
-                                .entry((metadata.dev(), metadata.ino()))
-                                .or_insert_with(|| (metadata.nlink(), BTreeSet::new()))
-                                .1
-                                .insert(path.to_path_buf());
-                        }
-                        // An ordinary file removed since it was listed has no
-                        // other name to withhold.
-                        Stat::File(_) | Stat::Gone => {}
-                        Stat::Unreadable => unreadable = true,
-                    }
-                    return;
-                }
-                if entry.link {
-                    let target = std::fs::canonicalize(path).ok();
-                    let inside =
-                        target.is_some_and(|target| roots.iter().any(|r| target.starts_with(r)));
-                    let resolved = match std::fs::metadata(path) {
-                        Ok(resolved) => Some(resolved),
-                        // A link to nothing names no file.
-                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-                        Err(_) => {
-                            unreadable = true;
-                            None
-                        }
-                    };
-                    if let Some(metadata) = resolved.filter(std::fs::Metadata::is_file) {
-                        if !inside && metadata.nlink() == 1 {
-                            keep_seen(&mut seen, path, &metadata);
-                            return;
-                        }
-                        let id = (metadata.dev(), metadata.ino());
-                        keep_count(&mut linked, id, metadata.nlink());
-                        if !inside {
-                            outside.insert(id);
-                        }
-                    }
-                } else {
-                    match (entry.metadata)() {
-                        Stat::File(metadata) => keep_seen(&mut seen, path, &metadata),
-                        // A protected file that vanished before its identity
-                        // was known may have a second name that survives,
-                        // and nothing says which: refuse.
-                        Stat::Gone | Stat::Unreadable => unreadable = true,
-                    }
-                }
-            })?;
+                },
+            )?;
             if !stable {
                 break;
             }
@@ -361,42 +383,6 @@ fn withheld(
     found.extend(unaccounted);
     found.extend(named);
     Ok(found)
-}
-
-/// Every name under `roots` of the files `wanted` picks. The names of a file
-/// outside the roots cannot be checked against its link count, so a walk that
-/// lost sight of a directory, or met a file it could not identify, is not
-/// used: it is repeated once from the start, and then refuses.
-fn every_name(
-    roots: &[PathBuf],
-    bounds: Bounds,
-    wanted: impl Fn(&FileId) -> bool,
-) -> Result<BTreeMap<FileId, BTreeSet<PathBuf>>, RestrictedPytestError> {
-    for _ in 0..2 {
-        let mut names: BTreeMap<FileId, BTreeSet<PathBuf>> = BTreeMap::new();
-        let (mut stable, mut identified) = (true, true);
-        for root in roots {
-            stable &= walk(root, bounds, &|_, _| false, |path, _, entry| {
-                if entry.link {
-                    return;
-                }
-                match (entry.metadata)() {
-                    Stat::File(metadata) => {
-                        let id = (metadata.dev(), metadata.ino());
-                        if wanted(&id) {
-                            names.entry(id).or_default().insert(path.to_path_buf());
-                        }
-                    }
-                    Stat::Gone => {}
-                    Stat::Unreadable => identified = false,
-                }
-            })?;
-        }
-        if stable && identified {
-            return Ok(names);
-        }
-    }
-    Err(unfound())
 }
 
 /// Records a linked protected file with the most links any look at it saw, so

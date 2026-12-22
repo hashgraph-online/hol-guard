@@ -46,11 +46,11 @@ pub(crate) fn workspace_fits(workspace: &Path, home: Option<&Path>, bounds: Boun
         .and_then(|(common, _)| common.parent().map(Path::to_path_buf));
     let mut roots = vec![workspace];
     roots.extend(linked.as_deref());
-    links::linked_protected_aliases_within(&roots, bounds).is_ok()
-        && (!cfg!(target_os = "linux")
-            || roots
-                .iter()
-                .all(|root| super::workspace_linux::masks_fit(root)))
+    if cfg!(target_os = "linux") {
+        super::workspace_linux::walk_fits(&roots, bounds)
+    } else {
+        links::linked_protected_aliases_within(&roots, bounds).is_ok()
+    }
 }
 
 #[cfg(test)]

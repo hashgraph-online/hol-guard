@@ -269,14 +269,10 @@ fn overlay_argv(lower: &str, upper: &Path, work: &Path) -> Vec<String> {
 mod masks;
 #[path = "workspace_linux_pins.rs"]
 mod pins;
-use super::profiles::workspace_profile::links::linked_protected_aliases;
-use masks::{credential_masks, Unreadable};
+use super::profiles::workspace_profile::links::{linked_protected_aliases_observed, BOUNDS};
+pub(super) use masks::walk_fits;
+use masks::{credential_masks, Collector, Unreadable};
 pub use pins::PIN_CHECK_VERB;
-
-/// Whether the launch can list and hide every credential path under `root`.
-pub(super) fn masks_fit(root: &Path) -> bool {
-    credential_masks(root, Unreadable::Refuse).is_some()
-}
 
 fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     let paths = [
@@ -339,14 +335,16 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         return Err(invalid());
     }
     link_roots.extend(scratch);
-    let aliases = linked_protected_aliases(&link_roots)?;
-    let mut masks =
-        credential_masks(&input.workspace, Unreadable::Refuse).ok_or_else(uninspected)?;
+    // The workspace and the checkout it shares are refused when unreadable,
+    // as the hard-link search refuses them, so one walk serves both.
+    let mut whole = vec![input.workspace.as_path()];
+    whole.extend(shared.as_ref().map(|(linked, _, _)| linked.checkout()));
+    let mut collector = Collector::new(&whole, MAX_ENTRIES).ok_or_else(uninspected)?;
+    let aliases = linked_protected_aliases_observed(&link_roots, BOUNDS, &mut collector)?;
+    let mut masks = collector.take(&input.workspace).ok_or_else(uninspected)?;
     masks.extend(aliases.into_iter().map(|alias| (alias, false)));
     if let Some((linked, _, _)) = shared {
-        masks.extend(
-            credential_masks(linked.checkout(), Unreadable::Refuse).ok_or_else(uninspected)?,
-        );
+        masks.extend(collector.take(linked.checkout()).ok_or_else(uninspected)?);
     }
     // An installed dependency tree is granted whole, because the links a tool
     // directory inside it holds point at the packages beside them. The rest
