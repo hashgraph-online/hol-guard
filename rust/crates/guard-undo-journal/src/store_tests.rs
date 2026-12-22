@@ -39,6 +39,33 @@ fn a_call_that_kept_nothing_leaves_nothing() {
 }
 
 #[test]
+fn inaccessible_published_call_reports_cleanup_failure() {
+    // A privileged runner can still access an unsearchable directory.
+    if nix::unistd::geteuid().as_raw() == 0 {
+        return;
+    }
+    for commit in [true, false] {
+        let home = tempfile::tempdir().unwrap();
+        let journal = Journal::open(home.path()).unwrap();
+        let mut writer = journal
+            .begin("session-a", home.path(), Origin::Run)
+            .unwrap();
+        writer.publish().unwrap();
+        let session = journal
+            .sessions_dir()
+            .join(Journal::session_digest("session-a"));
+        fs::set_permissions(&session, fs::Permissions::from_mode(0o600)).unwrap();
+        let failed = if commit {
+            writer.commit().is_err()
+        } else {
+            writer.discard().is_err()
+        };
+        fs::set_permissions(&session, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(failed, "commit={commit}");
+    }
+}
+
+#[test]
 fn an_unfinished_call_is_never_listed() {
     let home = tempfile::tempdir().unwrap();
     let journal = Journal::open(home.path()).unwrap();

@@ -1474,3 +1474,6 @@ fn the_writer_takes_only_the_events_it_names() {
     assert!(writer.stop(5.0), "writer drained");
     assert!(store.calls().is_empty(), "{:?}", store.calls());
 }
+
+#[path = "hook_evidence_submission_tests.rs"]
+mod submission_tests;

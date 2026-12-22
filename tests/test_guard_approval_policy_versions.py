@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner import version as product_version_module
-from codex_plugin_scanner.guard import mcp_tool_calls as mcp_tool_calls_module
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.models import GuardArtifact
 from tests.guard_sensitive_read_support import sensitive_read_token
+from tests.legacy_mcp_driver import legacy_tool_calls as mcp_tool_calls_module
 
 
 def _config(tmp_path: Path) -> GuardConfig:

@@ -12,12 +12,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from codex_plugin_scanner.guard import mcp_tool_calls, native_approval_errors
-from codex_plugin_scanner.guard.mcp_tool_calls import RUNTIME_TOOL_CALL_CONNECTOR_SETUP_REQUIRED
-from codex_plugin_scanner.guard.native_mcp_tool_policy import (
+from codex_plugin_scanner.guard import native_approval_errors
+from tests.legacy_mcp_driver import legacy_tool_calls as mcp_tool_calls
+from tests.legacy_mcp_driver.legacy_policy import (
     NativeMcpToolPolicyError,
     _validated_decision,  # pyright: ignore[reportPrivateUsage]
 )
+from tests.legacy_mcp_driver.legacy_tool_calls import RUNTIME_TOOL_CALL_CONNECTOR_SETUP_REQUIRED
 
 IDENTITY = "5d0a8f3b9c2e47a1b6d4c8e2f0a1b3c5d7e9f1a3b5c7d9e1f3a5b7c9d1e3f5a7"
 CONNECTOR = {

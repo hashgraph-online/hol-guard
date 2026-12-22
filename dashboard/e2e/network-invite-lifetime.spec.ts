@@ -87,6 +87,31 @@ for (const success of [true, false]) test(`a late join reply cannot replace the 
   await expect(page.getByText(/Open All Clusters to check/)).toHaveCount(0);
 });
 
+test("returning after an update keeps a Cluster draft until cleared", async ({ page }) => {
+  await openNetwork(page);
+  await page.getByRole("button", { name: "Create a Cluster", exact: true }).click();
+  const name = page.getByLabel("Cluster name", { exact: true });
+  await name.fill("Unfinished Cluster");
+  await page.route("**/healthz", route => route.fulfill({ headers: { "X-Guard-Dashboard-Build": "new" }, body: "ok" }));
+  await page.evaluate(() => {
+    const meta = document.createElement("meta");
+    meta.name = "guard-dashboard-build";
+    meta.content = "old";
+    document.head.prepend(meta);
+    window.addEventListener("beforeunload", event => {
+      document.body.dataset.protected = String(event.defaultPrevented);
+    }, { once: true });
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(page.locator("body")).toHaveAttribute("data-protected", "true");
+  await expect(name).toHaveValue("Unfinished Cluster");
+  await name.fill("");
+  const reload = page.waitForEvent("framenavigated", frame => frame === page.mainFrame());
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await reload;
+  await expect(name).toHaveValue("");
+});
+
 test("retrying a status read preserves the scoped work name", async ({ page }) => {
   const { openTab } = await openNetwork(page);
   await page.getByRole("button", { name: "Labs", exact: true }).click();
@@ -101,4 +126,8 @@ test("retrying a status read preserves the scoped work name", async ({ page }) =
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(draft).toHaveValue("Design");
+  const canReload = () => page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  expect(await canReload()).toBe(false);
+  await draft.fill("");
+  expect(await canReload()).toBe(true);
 });

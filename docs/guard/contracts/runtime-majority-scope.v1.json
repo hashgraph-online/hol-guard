@@ -131,14 +131,6 @@
       {
         "module": "codex_plugin_scanner.guard.runtime.surface_server",
         "surface": "mcp_proxy_surface_tool_calls"
-      },
-      {
-        "module": "codex_plugin_scanner.guard.mcp_tool_call_evaluation",
-        "surface": "mcp_proxy_surface_tool_calls"
-      },
-      {
-        "module": "codex_plugin_scanner.guard.mcp_tool_calls",
-        "surface": "mcp_proxy_surface_tool_calls"
       }
     ],
     "exclusions": [
@@ -651,10 +643,9 @@
           "src/codex_plugin_scanner/guard/runtime/host_steps.py",
           "src/codex_plugin_scanner/guard/runtime/mcp_connection_identity.py",
           "src/codex_plugin_scanner/guard/runtime/mcp_server_contribution.py",
-          "src/codex_plugin_scanner/guard/runtime/package_json_scripts.py",
-          "src/codex_plugin_scanner/guard/runtime/skill_protection.py"
+          "src/codex_plugin_scanner/guard/runtime/package_json_scripts.py"
         ],
-        "reason": "Reviewed: runtime support modules used by supply-chain evaluation, contained execution, local-CLI/MCP grant decisions and secret-file-request services: js_semver, npm_policy_range, lockfile/manifest evaluation, package_json_scripts, contained_test_hook/wrapper/run_directory/command_prefix/authority/worktree_add, host_steps (the proven Git steps the workspace sink runs outside the sandbox), extension and mcp_server contribution, mcp_connection_identity, and skill_protection (skill-content findings for the MCP skill firewall). Each is imported by an in-scope decision, parser or containment module on the hook/run path."
+        "reason": "Reviewed: runtime support modules used by supply-chain evaluation, contained execution, local-CLI/MCP grant decisions and secret-file-request services: js_semver, npm_policy_range, lockfile/manifest evaluation, package_json_scripts, contained_test_hook/wrapper/run_directory/command_prefix/authority/worktree_add, host_steps (the proven Git steps the workspace sink runs outside the sandbox), extension and mcp_server contribution, and mcp_connection_identity. Each is imported by an in-scope decision, parser or containment module on the hook/run path."
       },
       {
         "path": [
@@ -670,7 +661,7 @@
           "src/codex_plugin_scanner/guard/trust_metadata_boundary.py",
           "src/codex_plugin_scanner/guard/policy_bundle_decisions.py"
         ],
-        "reason": "Reviewed: shared policy, inventory, store and consumer modules: consumer/service (runtime runner), capabilities, local_cli_* trust decisions (native_mcp_tool_policy), business_policy_document_import (policy snapshot publisher and recovery), store_* mixins on the policy/MCP/extension paths, skill_document_evidence, trust_metadata_boundary, inventory_item_description and policy_bundle_decisions (local_supply_chain policy-bundle handling)."
+        "reason": "Reviewed: shared policy, inventory, store and consumer modules: consumer/service (runtime runner), capabilities, local_cli_* trust decisions (native MCP relay), business_policy_document_import (policy snapshot publisher and recovery), store_* mixins on the policy/MCP/extension paths, skill_document_evidence, trust_metadata_boundary, inventory_item_description and policy_bundle_decisions (local_supply_chain policy-bundle handling)."
       },
       {
         "path": [
@@ -753,10 +744,9 @@
           "src/codex_plugin_scanner/guard/codex_hook_authority_record.py",
           "src/codex_plugin_scanner/guard/codex_hook_file_integrity.py",
           "src/codex_plugin_scanner/guard/codex_hook_integrity.py",
-          "src/codex_plugin_scanner/guard/codex_hook_manifest.py",
-          "src/codex_plugin_scanner/guard/local_authority_integrity.py"
+          "src/codex_plugin_scanner/guard/codex_hook_manifest.py"
         ],
-        "reason": "Codex launch validation and installer operations load the manifest and integrity clients lazily. codex_hook_integrity uses codex_hook_authority_record to request the key identity from the Rust runtime. codex_hook_recovery, codex_hook_repair_request, codex_publication_inverse, and runtime_transition call local_authority_integrity for record authentication. These calls keep the modules in runtime scope even though the bridge imports them on demand."
+        "reason": "Codex launch validation and installer operations load the manifest and integrity clients lazily. codex_hook_integrity uses codex_hook_authority_record to request the key identity from the Rust runtime. The native runtime constructs and authenticates recovery, repair request, publication inverse, and runtime transition records directly. The remaining manifest and integrity clients stay in runtime scope even though the bridge imports them on demand."
       },
       {
         "path": "src/codex_plugin_scanner/guard/protection_coverage.py",

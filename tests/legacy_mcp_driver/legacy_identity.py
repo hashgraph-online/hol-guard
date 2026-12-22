@@ -16,9 +16,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from .models import GuardArtifact
-from .native_context import _canonical_request_sha256, _is_sha256_digest, _resolve_digest_home
-from .native_execution import _resident_request
+from codex_plugin_scanner.guard.models import GuardArtifact
+from codex_plugin_scanner.guard.native_context import _canonical_request_sha256, _is_sha256_digest, _resolve_digest_home
+from codex_plugin_scanner.guard.native_execution import _resident_request
 
 NATIVE_MCP_TOOL_CALL_IDENTITY_FEATURE = "mcp-tool-call-identity-v1"
 _REQUEST_SCHEMA = "guard-mcp-tool-call-identity-request.v1"
@@ -71,7 +71,7 @@ def artifact_dto(artifact: GuardArtifact) -> dict[str, object]:
     return dto
 
 
-def native_tool_call_identity(
+def legacy_native_tool_call_identity(
     *,
     build: Mapping[str, object] | None = None,
     artifact: GuardArtifact | None = None,
@@ -176,3 +176,7 @@ __all__ = [
     "native_tool_call_identity",
     "server_identity_dto",
 ]
+
+
+# Historical test-driver names; no production import uses these aliases.
+native_tool_call_identity = legacy_native_tool_call_identity
