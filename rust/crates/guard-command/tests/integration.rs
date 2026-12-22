@@ -353,6 +353,7 @@ pub mod pretool_omp_agent_listing;
 pub mod pretool_omp_agent_skill_refs;
 pub mod pretool_omp_artifact_search;
 pub mod pretool_omp_bash_cwd;
+pub mod pretool_omp_bash_cwd_session_run;
 pub mod pretool_omp_device_docs;
 pub mod pretool_omp_eval_bash_cwd;
 pub mod pretool_omp_eval_commit_prelude;
