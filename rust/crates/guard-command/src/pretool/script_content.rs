@@ -24,9 +24,11 @@ pub(in crate::pretool) mod docstrings;
 pub(in crate::pretool) mod fed;
 pub(in crate::pretool) mod host_reach;
 mod launch;
+pub(in crate::pretool) mod linked_modules;
 mod loopback;
 mod loopback_bases;
 mod pure_urllib;
+mod python_comments;
 mod python_path_entries;
 mod workspace_imports;
 pub(in crate::pretool) use workspace_imports::clean_within;
@@ -887,6 +889,7 @@ fn assess_programs(
         else {
             continue;
         };
+        let complete = complete && !(fed_python && moved && !remote && fed::imports(&sources));
         let mut found = Findings::default();
         let workspace = super::workspace_contained::sandbox_directory(context);
         let graph = host_reach::Graph::of(&sources).within(workspace.as_deref());
@@ -1194,12 +1197,10 @@ fn read_graph_files(
         }
     };
     let mut queue = VecDeque::new();
-    if language == Language::Python {
-        python_search_paths::queue_startup_modules(paths, &mut seen, &mut queue);
-    }
+    let mut complete = language != Language::Python
+        || python_search_paths::queue_startup_modules(paths, &mut seen, &mut queue);
     let mut sources = Vec::new();
     let mut total = 0usize;
-    let mut complete = true;
     let mut next = Some(first);
     // Directories the program adds to `sys.path`, which every later import
     // searches too.
@@ -1255,7 +1256,10 @@ fn read_graph_files(
         }
         sources.push(source);
         while let Some(path) = queue.pop_front() {
-            let source = read_text(&path).filter(|source| total + source.len() <= MAX_TOTAL_BYTES);
+            let file = linked_modules::target(path.clone());
+            let source = read_text(&file)
+                .filter(|source| total + source.len() <= MAX_TOTAL_BYTES)
+                .filter(|_| language != Language::Python || !linked_modules::is_data(&file));
             if let (Some(source), Some(directory)) = (source, path.parent()) {
                 next = Some((source, Some(directory.to_path_buf())));
                 files.push(Some(path));
@@ -1392,7 +1396,7 @@ fn python_imports(source: &str, root: &Path, directory: &Path) -> Vec<PathBuf> {
             base.map(|base| python_module_files(base, &module))
                 .unwrap_or_default()
         })
-        .filter_map(|path| std::fs::canonicalize(path).ok())
+        .flat_map(linked_modules::locations)
         .collect()
 }
 
@@ -1406,7 +1410,7 @@ fn python_module_files(base: &Path, module: &str) -> Vec<PathBuf> {
     let parts: Vec<&str> = module.split('.').collect();
     let mut files: Vec<PathBuf> = (1..parts.len())
         .map(|depth| base.join(parts[..depth].join("/")).join("__init__.py"))
-        .filter(|candidate| candidate.is_file())
+        .filter(|candidate| linked_modules::may_load(candidate))
         .collect();
     let relative = parts.join("/");
     files.extend(
@@ -1415,7 +1419,7 @@ fn python_module_files(base: &Path, module: &str) -> Vec<PathBuf> {
             base.join(format!("{relative}.py")),
         ]
         .into_iter()
-        .filter(|candidate| candidate.is_file()),
+        .filter(|candidate| linked_modules::may_load(candidate)),
     );
     files
 }

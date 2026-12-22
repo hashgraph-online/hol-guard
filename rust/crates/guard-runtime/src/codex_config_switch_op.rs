@@ -3,13 +3,14 @@
 //! The command passes the user's home and `CODEX_HOME` as it was run, already
 //! made absolute against its own working folder; the Guard home is the one the
 //! resident verified for the request. The answer is the switch's state or the
-//! code of what stopped it and, when asked, the text to print.
+//! code of what stopped it and, when asked, the text to print. `lean on`
+//! without a size takes the one Guard tested.
 
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use super::{change, render_lean, render_lean_failure, status, Homes, Switch};
+use super::{change, render_lean, render_lean_failure, status, Homes, Switch, TESTED_LIMIT};
 use crate::runner_authority_detector::args_object;
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
 
@@ -54,10 +55,15 @@ pub(crate) fn dispatch(args: &Value, guard_home: &str) -> KindResult {
         home_dir,
         codex_home,
     };
+    let tested = json!(TESTED_LIMIT);
+    let limit = match args.get("limit") {
+        None | Some(Value::Null) if switch == Switch::Lean && action == "enable" => Some(&tested),
+        limit => limit,
+    };
     let answer = if action == "status" {
         status(switch, &homes)
     } else {
-        change(switch, &homes, action, args.get("limit"))
+        change(switch, &homes, action, limit)
     };
     Ok(match answer {
         Ok(state) => {

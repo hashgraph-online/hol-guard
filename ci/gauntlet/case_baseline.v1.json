@@ -5448,6 +5448,16 @@
     "sha256": "8d3026f9c912a8367ef976c7d68f5d9f192c1ed510d8fafa98230a9396c9d278",
     "original": true
    },
+   "python-heredoc-check-after-data-write": {
+    "expectation": "allow",
+    "sha256": "b3605f0b4dfa26e3627db2d3361d1f5d7fce18a58924472046af5a6a89ede6e5",
+    "edits": [
+     {
+      "sha256": "113c86f30ed74b6886446b92a974a31f14439d237243bb81f4d0af6472adee87",
+      "reason": "Use Python's exit status and assert the result; the trailing reader remains covered in the Rust route test."
+     }
+    ]
+   },
    "python-heredoc-behind-timeout-unbuffered": {
     "expectation": "allow",
     "sha256": "d075c1bc6bdb00b992e91c674537c47336bec89c804f01d0c20fcd2514551c3f",
@@ -6865,6 +6875,10 @@
     "sha256": "b6b16348828f55b03645f703ed17437289534558bf4231a60142f5f9c4666947",
     "original": true
    },
+   "python-heredoc-comment-quotes-a-path-after-a-triple-quoted-table": {
+    "expectation": "allow",
+    "sha256": "0a8a93972296bf910beaa0de0c273f3b151d72daf77a024f660607bb6c457fe5"
+   },
    "python-heredoc-rest-docstring-beside-a-comment-naming-doc": {
     "expectation": "allow",
     "sha256": "201f94a088fd3e8f902b592a5d8319d4417d698112e4f841d291ac86a37325a9",
@@ -8245,6 +8259,10 @@
    }
   },
   "approval_retry.json": {
+   "approved-retry-inline-shell-behind-a-launcher": {
+    "expectation": "allow",
+    "sha256": "5b3ae3816920354fb329ef0bb0672afd83de1637728ebb4889b633ecfb23c3dc"
+   },
    "approved-retry-python-heredoc-with-an-operand-in-a-loop": {
     "expectation": "allow",
     "sha256": "c3f3a81865eacc8196c6938bf953d5d32a3ad40e0660b8cab66967087ceb9642"
@@ -8552,6 +8570,10 @@
     "expectation": "allow",
     "sha256": "84f88c287f9d8df8b578f2ad3359c6df3d6f62236e6713254ac91193b3fe558b"
    },
+   "browser-approval-own-browser-gate": {
+    "expectation": "allow",
+    "sha256": "26561fd6bcabae93a9813a4d7a4ccff8366c96f42831bddef7115c05b15e0a8d"
+   },
    "approved-retry-loop-reads-through-input-redirect": {
     "expectation": "allow",
     "sha256": "fefb94339fb9adede6ccd0bafba546a481020e9dfdfdad234249dc5ae5bf3268"
@@ -8790,6 +8812,14 @@
    {
     "sha256": "9cda655f6111a268f606e461bdd8d64b2fa5fb80af4e9e4420b50f2837cbb7ae",
     "reason": "Hold file names to whole names, take an unnamed subtask reply only when it was the single subtask, and pin the re-exported Windows launcher helper"
+   },
+   {
+    "sha256": "68c245b46fa084f108ce442a973dd9256d77cba40790d3ff03e700840eb50882",
+    "reason": "Require completed zero-exit non-aborted host results for unnamed delegated reports."
+   },
+   {
+    "sha256": "7b319ea00a82ffcace29287b07c1a677e5fba9c4f51d16a9444265cbcfdc81f3",
+    "reason": "Bind unnamed delegated reports to the completed SDK child that performed the checked read."
    }
   ]
  }

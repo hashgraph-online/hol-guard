@@ -40,6 +40,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     scenarios = load_catalog(APPROVAL_RETRY_CATALOG)
     by_id = {scenario.id: scenario for scenario in scenarios}
     assert set(by_id) == {
+        "approved-retry-inline-shell-behind-a-launcher",
         "approved-retry-loop-command-with-a-literal-setting",
         "approved-retry-loop-from-the-directory-it-enters",
         "approved-retry-python-heredoc-with-an-operand-in-a-loop",
@@ -93,6 +94,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "browser-relayed-approval-link",
         "browser-approval-session-site-shared",
         "browser-approval-read-site-asks-to-type",
+        "browser-approval-own-browser-gate",
         "browser-approval-relay-session-site",
         "effect-allow-once-force-push",
         "effect-always-allow-survives-restart",
