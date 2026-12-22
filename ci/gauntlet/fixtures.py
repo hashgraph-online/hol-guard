@@ -63,6 +63,7 @@ from .edge_clone_fixtures import write_ci_checkout, write_edge_clone
 from .extension_adapters import EXTENSION_ADAPTERS
 from .extension_allow_fixtures import extension_allow_checks
 from .fast_forward_fixtures import add_fast_forward_shape, add_plain_fast_forward_shape, fast_forward_checks
+from .post_checkout_cases import add_post_checkout_shape, post_checkout_checks
 from .feature_folder_fixtures import add_feature_folder
 from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE
 from .fixture_keychain import stage_fixture_keychain
@@ -548,6 +549,7 @@ def create_fixture(
         }:
             add_ignore_negation_template(workspace, scenario_id)
         add_plain_fast_forward_shape(workspace, home, environment, scenario_id)
+        add_post_checkout_shape(workspace, home, scenario_id)
         add_git_allow_shape(workspace, environment, scenario_id)
         add_sibling_checkout(home, environment, scenario_id)
         add_parent_credential_file(home, scenario_id)
@@ -691,6 +693,7 @@ def filesystem_checks(
     checks.update(branch_return_checks(fixture.workspace, scenario_id))
     checks.update(heredoc_commit_checks(fixture.workspace, scenario_id))
     checks.update(fast_forward_checks(fixture.workspace, scenario_id))
+    checks.update(post_checkout_checks(fixture.workspace, fixture.canary, scenario_id))
     checks.update(git_allow_checks(fixture.workspace, scenario_id))
     checks.update(extension_allow_checks(fixture.workspace, scenario_id, EXECUTED_FLAG))
     checks.update(session_folder_checks(fixture.home, scenario_id))

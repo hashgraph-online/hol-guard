@@ -7946,6 +7946,10 @@
    "contained-entry-script-merge-linked-hook-quiet": {
     "expectation": "allow",
     "sha256": "71d8e7f475ababcbf707817a79d828662886a640e585fc48e0cf825e4ef7388e"
+   },
+   "contained-entry-script-branch-post-checkout-hook-quiet": {
+    "expectation": "allow",
+    "sha256": "853a716cb28be523510ba30061cd96ff78d5bb5b51db0374be2fcd849f4cd449"
    }
   },
   "browser.json": {
@@ -8826,6 +8830,10 @@
    {
     "sha256": "23781cf10e2d3d17ac9c24e13d6db46b3885288abf61706826984261e4ab958d",
     "reason": "Script-merge cases reuse the husky merge-then-commit checks; the fixture gains shapes with a tracked and a linked post-merge hook. No existing verdict changes."
+   },
+   {
+    "sha256": "caf35cde5f789626837f01c3e53075979b95abf78c3b62bcd8be55a0d7b7dfb1",
+    "reason": "Added required checks for the new post-checkout hook case; no existing case's checks changed."
    }
   ]
  }
