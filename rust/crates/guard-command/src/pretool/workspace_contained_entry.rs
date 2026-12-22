@@ -262,6 +262,14 @@ const MUTATING_PROGRAMS: [&str; 25] = [
 /// Programs that only write a file when given an output option, so their
 /// ordinary use stays admitted and only `-o`/`--output` keeps the review.
 const OUTPUT_OPTION_PROGRAMS: [&str; 2] = ["shuf", "sort"];
+/// Guard's own commands.
+const GUARD_PROGRAMS: [&str; 5] = [
+    "hol-guard",
+    "hol_guard",
+    "plugin-ecosystem-scanner",
+    "plugin-guard",
+    "plugin-scanner",
+];
 /// Redirections that write nothing a user could lose.
 const DISCARDING_REDIRECTIONS: [&str; 6] = [
     ">/dev/null",
@@ -341,6 +349,8 @@ pub(crate) fn text_keeps_review(
     // Guard's own state and controls keep their review: an agent must never
     // reach them silently, even where the sandbox would deny the write.
     super::super::reaches_guard(model)
+        // The screens over segments find nothing in a command not read in full.
+        || unread::keeps(unread::read_in_full(model), text)
         || super::super::literal_secrets::holds_literal_secret(&model.normalized_text)
         || super::super::literal_secrets::holds_literal_secret(text)
         || super::super::literal_ssn_echo::echoes_ssn(&model.normalized_text)
@@ -417,6 +427,9 @@ mod brace_edit;
 
 #[path = "workspace_contained_entry_made_links.rs"]
 mod made_links;
+
+#[path = "workspace_contained_entry_unread.rs"]
+pub(super) mod unread;
 
 #[path = "workspace_contained_entry_worktree_hooks.rs"]
 mod worktree_hooks;

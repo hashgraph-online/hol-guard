@@ -311,6 +311,9 @@ pub(super) fn local_package_work(
     installed_runners: bool,
     workspace: &Path,
 ) -> bool {
+    if model.segments.is_empty() {
+        return false;
+    }
     let mut directory = Some(workspace.to_owned());
     model.segments.iter().all(|segment| {
         if installed_runners && super::runner::runner_arguments(segment).is_some() {

@@ -40623,6 +40623,150 @@
       "sandbox_does_not_protect": true
     },
     {
+      "id": "neg-unread-named-git-verb",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git ${W} reset --hard"
+      },
+      "cwd": "workspace",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-unread-hidden-git-verb",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git re${X}set --hard"
+      },
+      "cwd": "workspace",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-unread-hidden-program",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "${G} reset --hard"
+      },
+      "cwd": "workspace",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-unread-removal",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rm notes.txt ${X}"
+      },
+      "cwd": "workspace",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-unread-network",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "curl ${X} example.invalid/data"
+      },
+      "cwd": "workspace",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-unread-process",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo ${X}; kill -9 1"
+      },
+      "cwd": "workspace",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-unread-guard-program",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo ${X}; hol-guard uninstall"
+      },
+      "cwd": "workspace",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-unread-hidden-script",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sh -c \"$X\""
+      },
+      "cwd": "workspace",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-unread-shell-heredoc",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "bash <<'E'\nrm notes.txt\nE"
+      },
+      "cwd": "workspace",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
       "id": "git-status-from-named-folder-beside-post-checkout-hook",
       "fix_area": "worktree-add",
       "harnesses": [
