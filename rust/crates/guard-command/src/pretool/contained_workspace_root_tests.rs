@@ -73,6 +73,64 @@ fn a_profile_is_chosen_only_for_a_runtime_it_would_start() {
     ));
 }
 
+#[test]
+fn a_package_test_is_judged_by_the_runtime_its_script_starts() {
+    let ws = workspace("runtime-script", false);
+    std::fs::write(
+        ws.join("package.json"),
+        r#"{"scripts":{"test":"bun test"}}"#,
+    )
+    .unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let bun = path_with(home, ".bun/bin", "bun");
+    let other_node = path_with(home, "unlisted/node", "node");
+    let path = format!("{}:{bun}", other_node.split(':').next().unwrap());
+    let package = "native_package_test_readonly_containment_required";
+    // The script starts Bun, so the unlisted Node beside it starts nothing.
+    for command in ["npm test", "bun run test"] {
+        assert!(plans(package, command, &ws, home, &path), "{command}");
+    }
+    // Vitest is launched under Node whichever runner names it.
+    let vitest = "native_vitest_readonly_containment_required";
+    assert!(!plans(vitest, "bun x vitest run", &ws, home, &path));
+}
+
+#[test]
+fn a_listed_python_keeps_its_evaluation_route() {
+    let ws = workspace("runtime-python", true);
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let system = "/usr/bin:/bin";
+    let eval = "native_python_eval_readonly_containment_required";
+    // A virtual environment with no pytest in it.
+    std::fs::create_dir_all(ws.join(".venv/bin")).unwrap();
+    std::fs::write(ws.join(".venv/pyvenv.cfg"), "home = /usr/bin\n").unwrap();
+    std::os::unix::fs::symlink("/usr/bin/python3", ws.join(".venv/bin/python")).unwrap();
+    for command in ["python3 -c 'print(1)'", ".venv/bin/python -c 'print(1)'"] {
+        assert!(plans(eval, command, &ws, home, system), "{command}");
+    }
+    if host() {
+        let decided = decide("python3 -c 'print(1)'", &ws, home, system, &[]);
+        assert_eq!(decided.reason_code, eval);
+    }
+}
+
+#[test]
+fn a_box_that_can_run_an_unlisted_node_still_takes_the_command() {
+    let ws = workspace("runtime-box", true);
+    // The box grants a tool directory only below folders no one else writes.
+    let home = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let home = home.path();
+    let path = path_with(home, "unlisted/bin", "node");
+    assert!(!plans(NODE_TEST, "node --test", &ws, home, &path));
+    if !host() {
+        return;
+    }
+    let entered = decide("node --test", &ws, home, &path, &["claude-code"]);
+    assert_eq!(entered.reason_code, CONTAINED, "{}", entered.minimum_action);
+}
+
 fn decide(command: &str, cwd: &Path, home: &Path, path: &str, on: &[&str]) -> PreToolResultV1 {
     let guard_home = tempfile::tempdir().unwrap();
     write(
