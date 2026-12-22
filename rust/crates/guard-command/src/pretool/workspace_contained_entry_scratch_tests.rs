@@ -94,3 +94,41 @@ fn a_folder_the_box_may_not_read_keeps_the_decision() {
         assert!(scratch::root(&command, &ws, None).is_none(), "{command}");
     }
 }
+
+#[test]
+fn folders_the_box_already_sees_stay_quiet() {
+    let ws = workspace();
+    let dep = folder(&ws, "dep");
+    std::fs::write(dep.join("Cargo.toml"), "[package]\nname = \"dep\"\n").unwrap();
+    let name = dep.file_name().unwrap().to_str().unwrap();
+    std::fs::write(
+        ws.join("Cargo.toml"),
+        format!("[dependencies]\ndep = {{ path = \"../{name}\" }}\n"),
+    )
+    .unwrap();
+    // A write makes this no scratch read, so only visibility can pass it.
+    let text = format!("ls && cd {} && touch made", dep.display());
+    assert_eq!(scratch::root(&text, &ws, None), None);
+    assert!(!keeps(&text, &ws));
+
+    let own = folder(&ws, "tree").join("claude-501/project/session-a");
+    let other = own.with_file_name("session-b");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    let guard = guard_home(&ws);
+    let _view =
+        crate::contained_box_view::open(Some(&guard), "claude-code", Some("session-a"), &ws, None);
+    assert!(!keeps(&format!("cd {} && ls", own.display()), &ws));
+    assert!(keeps(&format!("cd {} && ls", other.display()), &ws));
+}
+
+fn keeps(text: &str, ws: &Path) -> bool {
+    let model = crate::parse_command(&crate::CommandModelRequestV1 {
+        command: text.to_owned(),
+        dialect: "posix".into(),
+        transport: "shell_string".into(),
+        extraction_provenance: "pre-tool-generic".into(),
+    })
+    .unwrap();
+    scratch::entered(&model, text, ws, None).is_err()
+}

@@ -113,6 +113,18 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     else {
         return;
     };
+    let session = ["session_id", "conversation_id", "conversationId"]
+        .iter()
+        .take(if call.harness == "cursor" { 3 } else { 1 })
+        .find_map(|key| call.payload.get(*key).and_then(serde_json::Value::as_str))
+        .filter(|session| !session.is_empty());
+    let _view = crate::contained_box_view::open(
+        call.context.guard_home.map(Path::new),
+        call.harness,
+        session,
+        &workspace,
+        call.context.home_dir.map(Path::new),
+    );
     // A check that finished must find only risks the sandbox bounds. One that
     // ran out of time found nothing either way; the sink's second check
     // settles it before launch.

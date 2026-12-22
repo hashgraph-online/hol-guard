@@ -1,6 +1,14 @@
 //! Credential paths withheld by every contained-execution backend.
 use crate::contained_path_classes::SECRET;
 
+/// Whether the box's secret class withholds `path`. The patterns are compiled
+/// once; if they do not compile, every path is withheld.
+pub(crate) fn withholds(path: &str) -> bool {
+    static CLASS: std::sync::LazyLock<Option<regex::RegexSet>> =
+        std::sync::LazyLock::new(|| regex::RegexSet::new(patterns()).ok());
+    CLASS.as_ref().is_none_or(|class| class.is_match(path))
+}
+
 fn literal(value: &str) -> String {
     let mut result = String::new();
     for c in value.chars() {

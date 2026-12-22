@@ -95,6 +95,14 @@ pub fn create(harness: &str, session: &str) -> Option<PathBuf> {
     Some(path)
 }
 
+/// The session's directory when a run has already made it.
+pub fn existing(harness: &str, session: &str) -> Option<PathBuf> {
+    if harness.is_empty() || session.is_empty() || session.len() > MAX_SESSION_BYTES {
+        return None;
+    }
+    checked(&path_for(&parent()?, harness, session))
+}
+
 /// `path` when it is a session directory this user alone owns: in this
 /// user's closed directory of sessions, named for a session, a real
 /// directory rather than a link, and closed to group and others.

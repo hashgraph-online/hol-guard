@@ -615,6 +615,7 @@ pub mod aibom_trust_metadata;
 pub mod archive_inspection;
 pub mod composition_rules;
 pub mod contained_argv;
+pub mod contained_box_view;
 pub mod contained_entry;
 #[cfg(unix)]
 pub mod contained_execution;

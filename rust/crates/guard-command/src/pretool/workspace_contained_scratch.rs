@@ -12,6 +12,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use crate::contained_box_view as view;
 use crate::pretool::PathContext;
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 
@@ -168,10 +169,15 @@ impl Walk<'_> {
         let known =
             path.starts_with(self.workspace) || within(&self.scratch) || within(&self.sibling);
         if !known {
-            if index == 0 && sibling_repository(&path, self.home) {
+            let others = view::another_sessions(&path);
+            if index == 0 && !others && sibling_repository(&path, self.home) {
                 // The sink roots the box in the repository a leading `cd` enters.
                 self.sibling = Some(path.clone());
-            } else if self.scratch.is_none() && admissible(&path, self.workspace, self.home) {
+            } else if view::sees(&path, self.workspace, self.home) {
+            } else if !others
+                && self.scratch.is_none()
+                && admissible(&path, self.workspace, self.home)
+            {
                 self.scratch = Some(path.clone());
             } else {
                 return Err(Unseen);
@@ -190,8 +196,11 @@ impl Walk<'_> {
                     (Some(rest), Some(home)) => home.join(rest.trim_start_matches('/')),
                     _ => self.workspace.join(word),
                 };
-                std::fs::canonicalize(path)
-                    .is_ok_and(|path| path.is_dir() && !path.starts_with(self.workspace))
+                std::fs::canonicalize(path).is_ok_and(|path| {
+                    path.is_dir()
+                        && !path.starts_with(self.workspace)
+                        && !view::sees(&path, self.workspace, self.home)
+                })
             })
     }
 }
@@ -265,9 +274,7 @@ fn admissible(root: &Path, workspace: &Path, home: Option<&Path>) -> bool {
             .as_deref()
             .is_some_and(|home| home.starts_with(root) || root.starts_with(home))
         || crate::secret_path_probe::is_request_secret_path(text, None, None)
-        || crate::credential_patterns::patterns()
-            .iter()
-            .any(|pattern| regex::Regex::new(pattern).map_or(true, |p| p.is_match(text)))
+        || crate::credential_patterns::withholds(text)
     {
         return false;
     }
