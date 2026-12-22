@@ -2,6 +2,7 @@
 
 import importlib
 import os
+import pwd
 import shutil
 import subprocess
 import sys
@@ -137,6 +138,11 @@ def test_inside_the_real_box() -> None:
         assert result == 0
 
 
+def _account_uv_pythons() -> Path:
+    """uv's interpreter folder in the account's home; the test run's HOME is elsewhere."""
+    return Path(pwd.getpwuid(os.getuid()).pw_dir) / ".local" / "share" / "uv" / "python"
+
+
 def _run_pytest_in(venv: Path, project: Path, body: str) -> int:
     """Run one test through `venv`, giving it pytest without going online."""
     packages = venv / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
@@ -145,6 +151,8 @@ def _run_pytest_in(venv: Path, project: Path, body: str) -> int:
     for name in ("_pytest", "pytest", "pluggy", "iniconfig", "packaging", "pygments"):
         origin = Path(importlib.import_module(name).__file__ or "")
         shutil.copytree(origin.parent, packages / name, ignore=shutil.ignore_patterns("*.so", "__pycache__"))
+    # pytest still imports the single-file `py` module.
+    shutil.copy2(Path(importlib.import_module("py").__file__ or ""), packages / "py.py")
     (project / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
     (project / "test_it.py").write_text(body, encoding="utf-8")
     return run_restricted_pytest(
@@ -172,7 +180,7 @@ def test_an_interpreter_behind_a_linked_folder_runs(capfd: pytest.CaptureFixture
     """uv names its interpreters through a linked version folder."""
     _require_the_box()
     version = f"python{sys.version_info.major}.{sys.version_info.minor}"
-    managed = Path.home() / ".local" / "share" / "uv" / "python"
+    managed = _account_uv_pythons()
     managed.mkdir(parents=True, exist_ok=True)
     with (
         tempfile.TemporaryDirectory(prefix="guard-box-", dir=managed) as links,
@@ -198,14 +206,14 @@ def test_an_interpreter_behind_a_linked_folder_runs(capfd: pytest.CaptureFixture
     [
         ("writable by others", "can be changed by another user"),
         ("outside approved folders", "outside the workspace and trusted runtime roots"),
-        ("link loop", ""),
+        ("link loop", None),
     ],
 )
-def test_an_interpreter_the_box_must_not_run_is_refused(problem: str, message: str) -> None:
+def test_an_interpreter_the_box_must_not_run_is_refused(problem: str, message: str | None) -> None:
     _require_the_box()
     name = f"python{sys.version_info.major}.{sys.version_info.minor}"
     # The writable file sits in an approved folder, so only its permissions refuse it.
-    managed = Path.home() / ".local" / "share" / "uv" / "python"
+    managed = _account_uv_pythons()
     managed.mkdir(parents=True, exist_ok=True)
     with (
         tempfile.TemporaryDirectory(prefix=".guard-box-", dir=Path.cwd()) as project_text,
