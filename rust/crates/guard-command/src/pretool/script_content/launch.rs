@@ -8,19 +8,27 @@ use crate::pretool::PathContext;
 use crate::CommandSegmentV1;
 
 /// Whether a step can change the directory of the steps after it, spelled as
-/// itself or behind `builtin` or `command`.
+/// itself or behind `builtin` or `command`. `command -v cd` only looks it up.
 pub(super) fn changes_directory(segment: &CommandSegmentV1) -> bool {
-    let moves = |word: &str| {
-        matches!(
-            crate::pretool::executable_basename(word),
-            "cd" | "pushd" | "popd"
-        )
+    let Some(executable) = segment.executable.as_deref() else {
+        return false;
     };
-    segment.executable.as_deref().is_some_and(|value| {
-        moves(value)
-            || (matches!(value, "builtin" | "command")
-                && segment.arguments.iter().any(|word| moves(word)))
-    })
+    let mut wrapped = false;
+    for word in std::iter::once(executable).chain(segment.arguments.iter().map(String::as_str)) {
+        if wrapped && word.starts_with('-') {
+            if !word.starts_with("--") && word.contains(['v', 'V']) {
+                return false;
+            }
+        } else if matches!(word, "builtin" | "command") {
+            wrapped = true;
+        } else {
+            return matches!(
+                crate::pretool::executable_basename(word),
+                "cd" | "pushd" | "popd"
+            );
+        }
+    }
+    false
 }
 
 /// Whether `prior` is one step alone, a `cd` into the directory the hook

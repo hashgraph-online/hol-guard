@@ -121,7 +121,7 @@ fn an_import_after_a_cd_into_the_same_directory_is_read() {
     let project = home.join("project");
     std::fs::create_dir_all(project.join("sub")).unwrap();
     std::fs::write(project.join("helper.py"), "X = 1\n").unwrap();
-    let reaching = "import os\nos.system('launchctl load x.plist')\n";
+    let reaching = "import urllib.request\nurllib.request.urlopen('https://example.com')\n";
     std::fs::write(project.join("reaching.py"), reaching).unwrap();
     let context = crate::pretool::PathContext {
         home_dir: home.to_str(),
@@ -149,6 +149,13 @@ fn an_import_after_a_cd_into_the_same_directory_is_read() {
     }
     assert!(held("", "import reaching"));
     for lead in [
+        "command -v cd && ",
+        "command -V cd && ",
+        "command ls cd && ",
+    ] {
+        assert_eq!(held(lead, "import helper"), held("ls && ", "import helper"));
+    }
+    for lead in [
         format!("cd '{own}' && cd sub && "),
         format!("cd '{own}/sub' && "),
         format!("cd '{own}/sub/..' && "),
@@ -156,7 +163,8 @@ fn an_import_after_a_cd_into_the_same_directory_is_read() {
         format!("cd '{own}' && command cd sub && "),
         format!("cd '{own}' && eval 'cd sub' && "),
         "builtin cd sub && ".to_owned(),
-        "command cd sub && ".to_owned(),
+        format!("cd '{own}' && command -p -- cd sub && "),
+        format!("cd '{own}' && command builtin cd sub && "),
         format!("ls && cd '{own}' && "),
         format!("pushd '{own}' && "),
         format!("X=1 cd '{own}' && "),
