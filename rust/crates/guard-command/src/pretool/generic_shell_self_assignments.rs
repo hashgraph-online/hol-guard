@@ -4,7 +4,7 @@
 //! one, `P="$P:$P/bin"`). Substituting such a value over and over multiplies the text on every
 //! round, so each value is entered once per reference and all the work is charged to one budget.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::nested::NESTING_DEPTH;
 
@@ -17,12 +17,25 @@ const MAX_CHAIN: usize = 64;
 /// The most values of one name that are read.
 const MAX_READINGS: usize = 64;
 
+/// The most ways one command's values are combined.
+const MAX_MIXES: usize = 256;
+
 /// Stands for the `$` of a reference left in place, so a later round does not enter it again.
 const HELD: char = '\u{e000}';
 
 /// The expansion passed its budget, so the text the shell would see is not known.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct TooLarge;
+
+/// What a command says once its own assignments are read into it.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Readings {
+    /// The whole text, with each name's values taken in turn.
+    pub(super) texts: Vec<String>,
+    /// The words of single commands that use several reassigned names, with every mix of their
+    /// values: which one each name holds depends on order and branches this check does not follow.
+    pub(super) commands: Vec<Vec<String>>,
+}
 
 /// The readings of `command` with every `$NAME` and `${NAME}` it assigns as a plain `NAME=value`
 /// replaced by a value of that name, following values built from other values. A name assigned
@@ -31,7 +44,7 @@ pub(super) struct TooLarge;
 pub(super) fn with_assignments_expanded(
     command: &str,
     segments: &[Vec<String>],
-) -> Result<Vec<String>, TooLarge> {
+) -> Result<Readings, TooLarge> {
     let mut values: HashMap<&str, Vec<String>> = HashMap::new();
     // A command is split two ways, so most assignments are seen twice.
     let mut seen: HashSet<&str> = HashSet::new();
@@ -50,7 +63,7 @@ pub(super) fn with_assignments_expanded(
         }
     }
     if values.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Readings::default());
     }
     let count = values.values().map(Vec::len).max().unwrap_or(0);
     if count > MAX_READINGS {
@@ -59,30 +72,103 @@ pub(super) fn with_assignments_expanded(
     let mut expansion = Expansion {
         values: &values,
         first: 0,
+        mix: BTreeMap::new(),
         entered: HashMap::new(),
         budget: command.len().saturating_add(EXPANSION_BUDGET),
     };
-    let mut readings: Vec<String> = Vec::new();
+    let mut texts: Vec<String> = Vec::new();
     for first in 0..count {
         expansion.first = first;
         let reading = expansion.read(command)?;
-        if reading != command && !readings.contains(&reading) {
-            readings.push(reading);
+        if reading != command && !texts.contains(&reading) {
+            texts.push(reading);
         }
     }
-    Ok(readings)
+    let commands = expansion.mixed(segments)?;
+    Ok(Readings { texts, commands })
 }
 
 struct Expansion<'a> {
     values: &'a HashMap<&'a str, Vec<String>>,
     /// Which of a name's values this reading starts from.
     first: usize,
+    /// The names that start from a value of their own instead.
+    mix: BTreeMap<&'a str, usize>,
     /// How many of a name's values the current chain is inside.
     entered: HashMap<&'a str, usize>,
     budget: usize,
 }
 
 impl<'a> Expansion<'a> {
+    /// Every mix of values for each command that uses more than one reassigned name.
+    fn mixed(&mut self, segments: &[Vec<String>]) -> Result<Vec<Vec<String>>, TooLarge> {
+        let mut commands: Vec<Vec<String>> = Vec::new();
+        let mut read: HashSet<Vec<String>> = HashSet::new();
+        let mut seen: HashSet<&[String]> = HashSet::new();
+        for words in segments {
+            if !seen.insert(words.as_slice()) {
+                continue;
+            }
+            let names = self.reassigned_names(words)?;
+            if names.len() < 2 {
+                continue;
+            }
+            let mixes = names
+                .iter()
+                .try_fold(1usize, |mixes, name| {
+                    mixes.checked_mul(self.values[name].len())
+                })
+                .filter(|mixes| *mixes <= MAX_MIXES)
+                .ok_or(TooLarge)?;
+            for mut mix in 0..mixes {
+                self.mix.clear();
+                for name in &names {
+                    let count = self.values[name].len();
+                    self.mix.insert(*name, mix % count);
+                    mix /= count;
+                }
+                let words = words
+                    .iter()
+                    .map(|word| self.read(word))
+                    .collect::<Result<Vec<_>, _>>()?;
+                if read.insert(words.clone()) {
+                    commands.push(words);
+                }
+            }
+        }
+        self.mix.clear();
+        Ok(commands)
+    }
+
+    /// The names with several values that `words` refer to, directly or through other values.
+    fn reassigned_names(&mut self, words: &[String]) -> Result<Vec<&'a str>, TooLarge> {
+        let values = self.values;
+        let mut found: Vec<&'a str> = Vec::new();
+        let mut reached: HashSet<&'a str> = HashSet::new();
+        let mut pending: Vec<&str> = words.iter().map(String::as_str).collect();
+        while let Some(text) = pending.pop() {
+            for (at, _) in text.match_indices('$') {
+                let Some((&name, held)) =
+                    reference(&text[at..]).and_then(|(name, _)| values.get_key_value(name))
+                else {
+                    continue;
+                };
+                self.charge(1)?;
+                if !reached.insert(name) {
+                    continue;
+                }
+                if held.len() > 1 {
+                    found.push(name);
+                }
+                for value in held {
+                    self.charge(value.len())?;
+                    pending.push(value);
+                }
+            }
+        }
+        Ok(found)
+    }
+
     fn read(&mut self, command: &str) -> Result<String, TooLarge> {
         let mut text = command.to_owned();
         // Another round reads references that only appear once values are joined.
@@ -117,7 +203,8 @@ impl<'a> Expansion<'a> {
             };
             let entered = self.entered.get(name).copied().unwrap_or(0);
             if entered < values.len() {
-                let value = &values[(self.first + entered) % values.len()];
+                let first = self.mix.get(name).copied().unwrap_or(self.first);
+                let value = &values[(first + entered) % values.len()];
                 self.charge(1)?;
                 self.entered.insert(name, entered + 1);
                 self.write(value, out, chain + 1)?;

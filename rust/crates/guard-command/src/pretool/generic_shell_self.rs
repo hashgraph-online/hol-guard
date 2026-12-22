@@ -75,28 +75,50 @@ pub(super) fn opens_guard_surface(command: &str) -> bool {
     // `A=hol-guard-desktop; open "$A://…"` opens the link the text never spells, so the check
     // also reads the command with its own plain assignments substituted.
     match with_assignments_expanded(command, &commands) {
-        Ok(readings) => readings
-            .iter()
-            .any(|reading| opens_in(reading, &segments(reading), &homes)),
+        Ok(readings) => {
+            readings
+                .texts
+                .iter()
+                .any(|reading| opens_in(reading, &segments(reading), &homes))
+                || readings.commands.into_iter().any(|words| {
+                    let text = words.join(" ");
+                    let mut read = segments(&text);
+                    read.push(words);
+                    // An address one command only writes down can be opened by another.
+                    if names_surface(&text, &homes) {
+                        read.extend(commands.iter().cloned());
+                    }
+                    opens_in(&text, &read, &homes)
+                })
+        }
         // A command too large to read through cannot be shown to stay away from Guard.
         Err(TooLarge) => true,
     }
+}
+
+fn names_scheme(command: &str) -> bool {
+    command
+        .replace(['\'', '"', '\\'], "")
+        .to_ascii_lowercase()
+        .contains(&format!("{DESKTOP_LINK_SCHEME}:"))
+}
+
+/// Whether `command` names one of Guard's surfaces anywhere: code handed to an interpreter can
+/// open any address it names.
+fn names_surface(command: &str, homes: &[PathBuf]) -> bool {
+    names_scheme(command)
+        || any_address(
+            &command.replace(['(', ')', ',', ';', '[', ']'], " "),
+            |address| guard_surface(address, homes),
+        )
 }
 
 fn opens_in(command: &str, commands: &[Vec<String>], homes: &[PathBuf]) -> bool {
     // A command that names the Desktop scheme and hands an opener a variable, or runs an
     // interpreter, cannot be told apart from one that opens the link through it, so it counts
     // as opening it.
-    let names_scheme = command
-        .replace(['\'', '"', '\\'], "")
-        .to_ascii_lowercase()
-        .contains(&format!("{DESKTOP_LINK_SCHEME}:"));
-    // Code handed to an interpreter can open any address it names.
-    let names_surface = names_scheme
-        || any_address(
-            &command.replace(['(', ')', ',', ';', '[', ']'], " "),
-            |address| guard_surface(address, homes),
-        );
+    let names_scheme = names_scheme(command);
+    let names_surface = names_surface(command, homes);
     commands.iter().any(|words| {
         (names_surface && (runs_interpreter(words) || launches_opener(words)))
             || opener(words).is_some_and(|program| {

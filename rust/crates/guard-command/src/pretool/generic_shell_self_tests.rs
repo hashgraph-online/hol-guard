@@ -253,3 +253,20 @@ fn a_link_built_from_a_later_value_of_a_name_is_refused() {
     let quiet = "A=notes; echo $A; A=https://docs.example.test; open $A/start";
     assert!(!opens("shell-later-quiet", |_| quiet.to_owned()));
 }
+
+#[test]
+fn a_link_built_from_separately_reassigned_names_is_refused() {
+    for command in [
+        "A=hol-guard; A=notes; B=notes; B=desktop; A=hol-guard; open \"$A-$B://requests/req-synthetic-1\"",
+        "A=hol-guard; B=notes; if true; then B=desktop; else A=notes; fi; open \"$A-$B://requests/req-synthetic-1\"",
+        "A=hol-guard; A=notes; B=notes; B=desktop; A=hol-guard; printf %s \"$A-$B://requests/req-synthetic-1\" > link; xargs open < link",
+    ] {
+        assert!(
+            opens("shell-separate-values", |_| command.to_owned()),
+            "{command}"
+        );
+    }
+    let quiet =
+        "A=docs; A=notes; B=one; B=two; open \"https://$A.example.test/$B\"; echo \"$A-$B\"";
+    assert!(!opens("shell-separate-quiet", |_| quiet.to_owned()));
+}

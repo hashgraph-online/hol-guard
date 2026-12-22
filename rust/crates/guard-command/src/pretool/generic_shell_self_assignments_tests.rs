@@ -2,7 +2,8 @@ use super::super::segments;
 use super::*;
 
 fn readings(command: &str) -> Result<Vec<String>, TooLarge> {
-    let readings = with_assignments_expanded(command, &segments(command));
+    let readings =
+        with_assignments_expanded(command, &segments(command)).map(|readings| readings.texts);
     if let Ok(texts) = &readings {
         let written: usize = texts.iter().map(String::len).sum();
         assert!(written <= command.len() + EXPANSION_BUDGET, "{command}");
@@ -93,4 +94,36 @@ fn every_value_of_a_name_is_read() {
     };
     assert_eq!(values(MAX_READINGS).unwrap().len(), MAX_READINGS);
     assert_eq!(values(MAX_READINGS + 1), Err(TooLarge));
+}
+
+#[test]
+fn a_command_is_read_with_every_mix_of_the_values_it_uses() {
+    let mixes = |command: &str| {
+        with_assignments_expanded(command, &segments(command)).map(|readings| {
+            let mut commands: Vec<String> = readings
+                .commands
+                .iter()
+                .map(|words| words.join(" "))
+                .filter(|text| text.starts_with("echo"))
+                .collect();
+            commands.sort();
+            commands
+        })
+    };
+    let command = "A=one; A=two; B='$C'; C=x; C=y; D=1; D=2; echo $A-$B";
+    assert_eq!(
+        mixes(command).unwrap(),
+        ["echo one-x", "echo one-y", "echo two-x", "echo two-y"]
+    );
+    // One reassigned name is already covered by the readings of the whole text.
+    assert_eq!(mixes("A=one; A=two; B=x; echo $A-$B"), Ok(Vec::new()));
+    let names = |count: usize| {
+        let assigned: String = (0..count)
+            .map(|name| format!("N{name}=a; N{name}=b; "))
+            .collect();
+        let used: String = (0..count).map(|name| format!("$N{name} ")).collect();
+        mixes(&format!("{assigned}echo {used}"))
+    };
+    assert_eq!(names(8).unwrap().len(), MAX_MIXES);
+    assert_eq!(names(9), Err(TooLarge));
 }
