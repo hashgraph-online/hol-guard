@@ -57738,6 +57738,60 @@
       "expect": "review"
     },
     {
+      "id": "loop-file-read-through-input-redirect-in-substitution-allows",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in *.md; do echo \"$f $(wc -l < \"$f\")\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "loop-over-unmatched-glob-reading-through-input-redirect-reviews",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in notes-*.txt; do wc -l < \"$f\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "read-loop-file-names-through-input-redirect-reviews",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "printf '%s\\n' README.md > files.txt; while read -r f; do wc -l < \"$f\"; done < files.txt"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
       "id": "copy-loop-after-uppercase-path-setting-reviews",
       "fix_area": "shell",
       "harnesses": [
