@@ -83,6 +83,7 @@ fn runs_without_review(call: &Call<'_>, command: &str, deadline: Instant) -> boo
         call.context,
         call.execution_environment,
     );
+    eprintln!("SCRATCH-SUGGEST {command} => {} {}", decided.minimum_action, decided.reason_code);
     matches!(
         decided.minimum_action.as_str(),
         "allow" | "warn" | "sandbox-required"
