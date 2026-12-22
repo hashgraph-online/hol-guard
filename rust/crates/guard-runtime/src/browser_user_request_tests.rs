@@ -193,6 +193,7 @@ fn a_quoted_tabbed_or_assigned_secret_is_hidden_whole() {
         ),
         ("The password is 'don't tell bird'.", "The [hidden]"),
         ("The pin is 'blue bird", "The pin is [hidden]"),
+        ("Use pin \"code blue bird\" now", "Use pin [hidden] now"),
         ("Use PIN=4821 to sign in", "Use PIN=[hidden] to sign in"),
         ("Use pin:\"blue bird\" here", "Use pin:[hidden] here"),
     ] {
