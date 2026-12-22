@@ -1,0 +1,163 @@
+use super::*;
+use std::os::unix::fs::symlink;
+
+fn repository(name: &str, config: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("guard-post-merge-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join(".git/hooks")).unwrap();
+    fs::write(root.join(".git/config"), config).unwrap();
+    root.canonicalize().unwrap()
+}
+
+fn hook(path: &Path) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, "#!/bin/sh\n").unwrap();
+}
+
+#[test]
+fn the_default_hook_is_refused_and_hidden() {
+    let root = repository("default", "");
+    let file = root.join(".git/hooks/post-merge");
+    hook(&file);
+    let found = resolve(&root);
+    assert!(found.sandbox_safe);
+    assert_eq!(found.refused, vec![file.clone()]);
+    assert_eq!(found.hidden, vec![file]);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_tracked_hooks_folder_keeps_the_review_even_before_it_holds_the_hook() {
+    let root = repository("tracked", "[core]\n\thooksPath = .githooks\n");
+    assert!(!resolve(&root).sandbox_safe);
+    hook(&root.join(".githooks/post-merge"));
+    let found = resolve(&root);
+    assert!(!found.sandbox_safe);
+    assert!(found.hidden.is_empty());
+    assert_eq!(found.refused, vec![root.join(".githooks/post-merge")]);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_self_ignored_hooks_folder_hides_only_its_post_merge() {
+    let root = repository("husky", "[core]\n\thooksPath = .husky/_\n");
+    hook(&root.join(".husky/_/post-merge"));
+    hook(&root.join(".husky/_/pre-commit"));
+    fs::write(root.join(".husky/_/.gitignore"), "*").unwrap();
+    let found = resolve(&root);
+    assert!(found.sandbox_safe);
+    assert_eq!(found.hidden, vec![root.join(".husky/_/post-merge")]);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_linked_hook_hides_nothing_tracked_and_never_refuses_outside_the_repository() {
+    let root = repository("linked", "");
+    let script = root.join("scripts/after-merge.sh");
+    hook(&script);
+    let link = root.join(".git/hooks/post-merge");
+    symlink(&script, &link).unwrap();
+    let found = resolve(&root);
+    assert_eq!(found.sandbox_safe, cfg!(target_os = "macos"));
+    assert!(found.hidden.is_empty());
+    assert_eq!(found.refused, vec![link.clone(), script]);
+    fs::remove_file(&link).unwrap();
+    symlink("/bin/sh", &link).unwrap();
+    let found = resolve(&root);
+    assert!(!found.sandbox_safe);
+    assert!(found.refused.is_empty());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn configuration_that_cannot_be_resolved_keeps_the_review() {
+    for (name, config) in [
+        ("include", "[include]\n\tpath = extra\n"),
+        ("outside", "[core]\n\thooksPath = /usr/bin\n"),
+        ("tilde", "[core]\n\thooksPath = ~/hooks\n"),
+        ("sameline", "[core] hooksPath = x\n"),
+    ] {
+        let root = repository(name, config);
+        assert!(!resolve(&root).sandbox_safe, "{name}");
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn only_a_directory_option_naming_the_root_itself_is_the_same_repository() {
+    let root = repository("directory", "");
+    hook(&root.join(".git/hooks/post-merge"));
+    fs::create_dir_all(root.join("vendor")).unwrap();
+    for (command, keeps) in [
+        ("git merge --ff-only origin/main", false),
+        ("git -C . merge --ff-only origin/main", false),
+        ("git -C vendor merge --ff-only origin/main", true),
+        ("git -c core.hooksPath=.githooks merge origin/main", true),
+    ] {
+        let model = crate::parse_command(&crate::CommandModelRequestV1 {
+            command: command.into(),
+            dialect: "posix".into(),
+            transport: "shell_string".into(),
+            extraction_provenance: "test".into(),
+        })
+        .unwrap();
+        assert_eq!(keeps_review(&model, &root), keeps, "{command}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_wrapper_does_not_hide_the_merge_it_starts() {
+    let root = repository(
+        "wrapper",
+        "[core]\n\thooksPath = .githooks\n[alias]\n\tup = merge --ff-only\n\tsync = !git pull\n",
+    );
+    hook(&root.join(".githooks/post-merge"));
+    let keeps = [
+        "command git merge x",
+        "exec git merge x",
+        "nohup git merge x",
+        "nice git merge x",
+        "time git merge x",
+        "timeout 30 git merge x",
+        "env git merge x",
+        "env A=b timeout 5 git pull",
+        "xargs git merge < refs.txt",
+        "sh -c 'git merge x'",
+        "bash -c 'git merge x'",
+        "zsh -c 'git merge x'",
+        "nohup /usr/bin/git pull",
+        "find . -maxdepth 0 -exec git merge x ;",
+        "python3 -c 'import os; os.system(\"git merge x\")'",
+        "git up",
+        "git sync",
+        "git -c alias.m=merge m x",
+        "env git up",
+        "xargs git sync < refs.txt",
+        "env git -c alias.m=merge m x",
+        "git merge x < answers.txt",
+    ];
+    let passes = [
+        "git status",
+        "env git status",
+        "echo merge",
+        "git commit -m 'merge notes'",
+        "git log --merges",
+        "env git log --merges",
+    ];
+    for (command, expected) in keeps
+        .iter()
+        .map(|c| (*c, true))
+        .chain(passes.iter().map(|c| (*c, false)))
+    {
+        let model = crate::parse_command(&crate::CommandModelRequestV1 {
+            command: command.into(),
+            dialect: "posix".into(),
+            transport: "shell_string".into(),
+            extraction_provenance: "test".into(),
+        })
+        .unwrap();
+        assert_eq!(keeps_review(&model, &root), expected, "{command}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}

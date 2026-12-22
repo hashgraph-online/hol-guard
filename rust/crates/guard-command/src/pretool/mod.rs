@@ -159,6 +159,7 @@ pub(crate) use workspace_contained::Shape;
 pub(crate) use workspace_contained::PROFILE as WORKSPACE_PROFILE;
 pub(crate) use workspace_contained::{command_shape, init_arguments};
 pub(crate) mod directory_targets;
+pub(crate) mod post_merge_hook;
 pub(crate) mod workspace_git_config;
 pub(crate) mod workspace_git_environment;
 pub(crate) use directory_targets::safe_directory_target;

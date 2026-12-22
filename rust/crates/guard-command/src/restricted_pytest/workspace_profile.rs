@@ -583,6 +583,14 @@ pub(super) fn compose_with(
     if let Some(linked) = linked {
         lines.extend(git_seal::rules(&linked.common)?);
     }
+    // A configured or linked `post-merge` hook is not under `.git/hooks`.
+    let post_merge = crate::pretool::post_merge_hook::resolve(workspace).refused;
+    if !post_merge.is_empty() {
+        lines.push(format!(
+            "(deny process-exec* {})",
+            filter(&post_merge, "literal")
+        ));
+    }
     for pattern in denial_patterns(workspace, &input.write_denials)? {
         lines.push(regex_rule("file-write*", &pattern));
     }

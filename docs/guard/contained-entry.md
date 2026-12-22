@@ -2,9 +2,9 @@
 
 Contained entry sends a local command Guard cannot prove safe into the workspace sandbox as issued,
 instead of asking you about it. It is part of the [silent sandbox program](silent-sandbox-prd.md)
-(PR 3, GSB-T030 to GSB-T040). It is **off by default**, except for a harness whose pair with your
-platform has passed conformance (see [The plan to make it the default](#the-plan-to-make-it-the-default)).
-No pair has passed yet. You turn it on or off per harness.
+(PR 3, GSB-T030 to GSB-T040). It is **on by default on macOS** for Claude Code, Codex and Oh My Pi
+(see [Which harnesses have it on](#which-harnesses-have-it-on)) and off everywhere else until you turn
+it on. You turn it on or off per harness, and a harness you turned off stays off.
 
 ```bash
 hol-guard sandbox entry on --harness claude-code
@@ -302,7 +302,7 @@ Contained entry is available on macOS and on Linux hosts whose bubblewrap passes
 probe, for the harnesses whose hooks reach the contained sink. Turning it on does not change the
 enforcement mode Guard reports for a harness and platform pair
 ([ADR 0023](adr/0023-enforcement-modes.md)): that stays `advisory` until the pair passes the
-enforcement gate, and only then can contained entry become the default.
+enforcement gate.
 
 ### Where it takes effect
 
@@ -321,21 +321,34 @@ Cursor's `beforeShellExecution` hook cannot rewrite a call, so a command that ar
 its review. Windows has no workspace-write sandbox yet (PRD phase 6), so the setting has no effect
 there.
 
-### The plan to make it the default
+### Which harnesses have it on
 
-Contained entry stays opt-in until two gates pass, in order:
+`DEFAULT_ON_PAIRS` (`contained_entry`) lists the pairs that have contained entry on when you have not
+chosen: Claude Code, Codex and Oh My Pi (both of its names) on macOS. A fresh install and an existing
+install with no saved setting are treated the same. A harness you turned off stays off, and a damaged
+setting is off for every harness. Older builds did not always record a turn-off, so a setting they
+saved turns on only the harnesses it names, and a Guard home where they removed the setting stays off
+for every harness. `entry off` records itself even before anything else created the Guard home.
 
-1. **Phase 1 gate** (PRD section 14). The asks Guard raises fall by the measured local share on the
-   box compatibility corpus in CI, box-induced failures stay under target, and both hold over at
-   least one week of real use with the setting on.
-2. **Enforcement gate, per harness and platform pair.** The escape suite and the conformance kit are
-   green, a live Gauntlet lane for that harness passes in enforced mode on that platform, and the
-   external review is clear.
+| Left off | Why |
+| --- | --- |
+| Pi, Grok, Qoder, ZCode | the hook route exists, but no live lane has run a contained call through it |
+| Cursor | only the `preToolUse` shell route can rewrite a call |
+| Devin, OpenCode | their hooks cannot name contained entry |
+| Every harness on Linux | not every protection case can be proven with the box on there, and project tests cannot run in the box |
+| Every harness on Windows | there is no box |
 
-Two lists in `guard-command` hold the result, and they are separate. A pair on `DEFAULT_ON_PAIRS`
-(`contained_entry`) has contained entry on whenever you have not chosen, read from that list by the
-hook and the sandbox (GSB-T233), and `hol-guard sandbox entry off` stays the way to turn it off for
-good: a declined pair stays off after it is listed. A pair is labeled `enforced` only when
-`ENFORCED_PAIRS` (`enforcement_mode`) lists it too, so turning contained entry on by default never
-moves the label on its own. Every other pair keeps the opt-in setting and its reviews. No pair is
-listed yet.
+Codex runs its own sandbox by default. That sandbox does not withhold credential files and Guard's box
+cannot start inside it, so such a turn keeps its reviews. Contained entry takes effect for Codex only
+on turns it does not confine. A Claude Code session with Claude Code's own sandbox turned on in its
+settings keeps its reviews for the same reason; a setting passed only on its command line is not seen.
+A call also keeps its review when macOS refuses to start the box, or does not answer in 200 ms.
+In Watch, an admitted command runs as issued and is only recorded.
+
+A default-on pair is not labeled `enforced`. That label has its own list, `ENFORCED_PAIRS`
+(`enforcement_mode`), which is empty ([ADR 0023](adr/0023-enforcement-modes.md)).
+
+A few reviews remain because the command discards work. For `git reset --hard` and for removing one
+folder, the review also names a command that keeps a copy and the one that brings it back. Both run
+without a review. The decision, Allow once and Always allow do not change, and Guard runs nothing the
+agent did not issue. `git clean` and discarding one file's changes name none.

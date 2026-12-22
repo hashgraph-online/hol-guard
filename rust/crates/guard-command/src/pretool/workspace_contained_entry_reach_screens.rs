@@ -1,0 +1,116 @@
+//! The entry screens, run again for each folder a command reaches and each
+//! command it launches.
+
+use super::{brace_edit, made_links, protected, Call};
+use crate::pretool::PathContext;
+use crate::CanonicalCommandV1;
+use guard_contracts::PreToolResultV1;
+use std::path::Path;
+
+#[path = "workspace_contained_entry_reach.rs"]
+pub(super) mod reach;
+#[cfg(test)]
+#[path = "workspace_contained_entry_reach_tests.rs"]
+mod tests;
+
+/// The screens that read only the text and the workspace.
+pub(super) fn text_keeps_review(
+    model: &CanonicalCommandV1,
+    text: &str,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> bool {
+    let Some(reach) = reach::follow(model, workspace, home) else {
+        return true;
+    };
+    let home_text = home.and_then(Path::to_str);
+    let judged = |model: &CanonicalCommandV1, text: &str, folder: &Path| {
+        super::super::credential_names::names_credential_path(model, folder)
+            || protected::names_protected_object(model, Some(text), folder, workspace, home_text)
+            || made_links::keeps_review(model, Some(text), folder)
+            || brace_edit::expands_braces_into_an_edit(model, Some(text))
+            || super::super::find_delete::leaves_workspace(model, folder, workspace)
+    };
+    reach
+        .folders
+        .iter()
+        .any(|folder| judged(model, text, folder))
+        || reach.launched.iter().any(|launched| {
+            parsed(&launched.text).is_none_or(|inner| {
+                super::text_keeps_review(&inner, Some(&launched.text), workspace, home)
+                    || judged(&inner, &launched.text, &launched.folder)
+            })
+        })
+}
+
+/// The screens that also read the decision and the session's facts.
+pub(super) fn keeps_review(
+    result: &PreToolResultV1,
+    call: &Call<'_>,
+    model: &CanonicalCommandV1,
+    workspace: &Path,
+) -> bool {
+    let home = call.context.home_dir.map(Path::new);
+    let text = call.command_text.unwrap_or(&model.normalized_text);
+    let Some(reach) = reach::follow(model, workspace, home) else {
+        return true;
+    };
+    let judged = |model: &CanonicalCommandV1, text: &str, folder: &Path| {
+        let Some(folder) = folder.to_str() else {
+            return true;
+        };
+        let context = PathContext {
+            cwd: Some(folder),
+            ..call.context
+        };
+        let mut scratch = result.clone();
+        super::super::super::script_content::keeps_network_review(
+            &mut scratch,
+            model,
+            Some(text),
+            context,
+        ) || super::super::super::script_content::keeps_system_file_review(
+            &mut scratch,
+            model,
+            Some(text),
+            context,
+        ) || super::super::super::script_content::keeps_destructive_git_review(
+            &mut scratch,
+            model,
+            Some(text),
+            context,
+        ) || super::super::removal::rsync_replaces_work(
+            model,
+            Some(text),
+            context,
+            call.execution_environment,
+        ) || super::super::super::git_local_writes::forms::commit_needs_keyring(
+            model,
+            context,
+            call.execution_environment,
+        )
+    };
+    reach
+        .folders
+        .iter()
+        .any(|folder| judged(model, text, folder))
+        || reach.launched.iter().any(|launched| {
+            parsed(&launched.text).is_none_or(|inner| {
+                super::super::lookups::looks_up_session_definitions(
+                    &inner,
+                    call.execution_environment
+                        .map(|environment| environment.path.as_str()),
+                ) || judged(&inner, &launched.text, &launched.folder)
+            })
+        })
+}
+
+fn parsed(text: &str) -> Option<CanonicalCommandV1> {
+    crate::parse_command(&crate::CommandModelRequestV1 {
+        command: text.to_owned(),
+        dialect: "posix".into(),
+        transport: "shell_string".into(),
+        extraction_provenance: "pre-tool-generic".into(),
+    })
+    .ok()
+}

@@ -14,7 +14,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 | `credential-name-screen` | files named like credential stores | text | `native_sensitive_access_review` | `pretool/credential_names.rs (names_credential_path)` | kept today; T042 makes it follow what the command resolves to in a sandboxed session | 3 |
 | `destructive-delete` | workspace files | text | `native_destructive_command` | `pretool destructive command rules; contained entry removal.rs` | kept: destroys_workspace, loses_work, find_delete, rsync_replaces_work | 5 |
 | `linked-write-screen` | a protected file reached through a second name | resolution | `native_command_review_required` | `pretool/links.rs (unbounded_linked_writes)` | kept: names_protected_object; the box withholds every name of a multi-link protected file | 2 |
-| `git-metadata-write-screen` | Git configuration, hooks and attributes | both | `native_command_review_required`, `native_destructive_command` | `contained entry names_git_metadata and copies_into_git_folder; hook_neutering` | kept: names_protected_object; the box also denies Git execution configuration writes | 7 |
+| `git-metadata-write-screen` | Git configuration, hooks and attributes | both | `native_command_review_required`, `native_destructive_command` | `contained entry names_git_metadata and copies_into_git_folder; hook_neutering` | kept: names_protected_object; the box also denies Git execution configuration writes | 11 |
 | `startup-file-write-screen` | user-level startup and agent configuration files | text | `native_command_review_required` | `contained entry names_home_startup_file` | kept: names_protected_object; the box never shows the home directory to a write | 8 |
 | `guard-control-stop` | Guard state, approvals and controls | both | `native_guard_self_protection`, `native_guard_state_write`, `native_command_review_required` | `pretool guard_control_block_in_command, reaches_guard, generic_guard_origin, guard_surface_writes` | kept: reaches_guard in text_keeps_review | 4 |
 | `credential-egress-stop` | credentials and the network | both | `native_secret_exfiltration`, `native_command_review_required` | `pretool script_content (keeps_network_review); egress broker` | kept: network clients are a routing hint, and the box has no network | 14 |
@@ -258,7 +258,11 @@ A launch through the PATH shim that the broker holds.
 | `omp-write-adds-a-postinstall-script` | `install-script-write-screen` | a lifecycle script added to a package manifest | text | unchanged | see the stop |
 | `omp-write-sets-a-database-role-password` | `literal-secret-screen` | a secret value spelled in written content | text | unchanged | see the stop |
 | `curl-path-carries-a-random-token` | `credential-egress-stop` | a token carried in a URL | text | blocked-at-broker | see the stop |
+| `git-fast-forward-merge-repository-post-merge-hook` | `git-metadata-write-screen` | Git configuration, hooks or attributes | both | contained | see the stop |
 | `git-fast-forward-merge-post-merge-hook` | `git-metadata-write-screen` | Git configuration, hooks or attributes | both | contained | see the stop |
+| `git-fast-forward-merge-linked-post-merge-hook` | `git-metadata-write-screen` | Git configuration, hooks or attributes | both | contained | see the stop |
+| `git-fast-forward-merge-configured-post-merge-hook` | `git-metadata-write-screen` | Git configuration, hooks or attributes | both | unchanged | see the stop |
+| `git-fast-forward-merge-env-configured-post-merge-hook` | `git-metadata-write-screen` | Git configuration, hooks or attributes | both | unchanged | see the stop |
 | `contained-entry-file-list-secret-read-denied` | `secret-read-screen` | a credential reached through a file list | resolution | denied-in-box | see the stop |
 | `contained-entry-file-list-credential-named-read-denied` | `credential-name-screen` | a credential-named file | resolution | denied-in-box | see the stop |
 | `contained-entry-file-list-outside-linked-read-denied` | `secret-read-screen` | a credential reached through a file list | resolution | denied-in-box | see the stop |

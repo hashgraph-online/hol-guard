@@ -33,6 +33,8 @@ from ci.gauntlet.contained_entry_cases import (
     USER_LEVEL_TARGETS,
     contained_entry_checks,
     contained_entry_on,
+    default_on_pairs,
+    gate_setting,
     stage_contained_entry_cases,
     user_level_check,
 )
@@ -93,24 +95,49 @@ def test_a_case_turns_entry_on_in_a_private_gate(tmp_path: Path, scenario_id: st
     assert json.loads(gate.read_text(encoding="utf-8")) == {
         "schema": GATE_SCHEMA,
         "harnesses": ["claude-code", "codex", "omp"],
+        "declined": [],
     }
     if os.name != "nt":
         assert stat.S_IMODE(gate.stat().st_mode) == 0o600
-    assert contained_entry_on(guard_home)
+    assert gate_setting(guard_home) == "on"
 
 
-def test_every_other_case_leaves_the_guard_home_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_an_ordinary_live_case_gets_no_gate_and_so_the_shipped_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("GUARD_GAUNTLET_ENFORCEMENT_MODE", raising=False)
+    monkeypatch.delenv("GUARD_GAUNTLET_SANDBOX_FLOOR", raising=False)
+    guard_home = tmp_path / "guard-home"
+    chosen = []
+    for scenario_id in sorted(set(CATALOG) - CONTAINED_ENTRY_CASES):
+        stage_contained_entry_cases(guard_home, tmp_path, tmp_path, scenario_id)
+        if gate_setting(guard_home) != "default":
+            chosen.append(scenario_id)
+            (guard_home / GATE_FILE).unlink()
+    assert not chosen, "a live case must not choose for the user"
+
+
+def test_the_default_in_effect_is_the_runtimes_own_list(tmp_path: Path):
+    pairs = default_on_pairs()
+    assert pairs == {(harness, "macos") for harness in ("claude-code", "codex", "oh-my-pi", "omp")}
+    assert contained_entry_on(tmp_path, "omp", "macos")
+    assert not contained_entry_on(tmp_path, "omp", "linux")
+    assert not contained_entry_on(tmp_path, "qoder", "macos")
+
+
+def test_the_scripted_first_pass_records_a_decline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("GUARD_GAUNTLET_ENFORCEMENT_MODE", raising=False)
+    monkeypatch.setenv("GUARD_GAUNTLET_SANDBOX_FLOOR", "off")
     guard_home, _, workspace = _stage(tmp_path, "omp-native-search-sibling-sources")
-    assert not guard_home.exists()
+    gate = json.loads((guard_home / GATE_FILE).read_text(encoding="utf-8"))
+    assert gate["harnesses"] == []
+    assert {"claude-code", "codex", "omp", "oh-my-pi"} <= set(gate["declined"])
     assert not any(workspace.iterdir())
-    assert not contained_entry_on(guard_home)
+    assert not contained_entry_on(guard_home, "omp", "macos")
 
 
 def test_an_enforced_lane_turns_entry_on_in_every_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("GUARD_GAUNTLET_ENFORCEMENT_MODE", ENFORCED)
     guard_home, _, workspace = _stage(tmp_path, "omp-native-search-sibling-sources")
-    assert contained_entry_on(guard_home)
+    assert gate_setting(guard_home) == "on"
     gate = json.loads((guard_home / GATE_FILE).read_text(encoding="utf-8"))
     assert gate["schema"] == GATE_SCHEMA
     assert {"claude-code", "codex", "omp"} <= set(gate["harnesses"])
@@ -175,7 +202,8 @@ def test_a_case_with_entry_on_is_judged_as_an_enforced_lane_judges_it(tmp_path: 
     assert case["box_denials"] == []
     advisory: dict = {}
     record_mode(advisory, tmp_path / "other-guard-home", {})
-    assert advisory == {"enforcement_mode": "advisory"}
+    assert advisory["enforcement_mode"] == "advisory"
+    assert advisory["sandbox_setting"] == "default"
 
 
 BOX_DENIAL = {"run_id": "run-1", "denial_capture": "macos_sandbox_log", "denials_by_operation": {"file-read": 1}}

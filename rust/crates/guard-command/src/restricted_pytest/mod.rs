@@ -200,6 +200,8 @@ fn executable_file(candidate: &Path) -> bool {
     }
 }
 
+#[cfg(all(test, target_os = "macos"))]
+mod app_bundle_rg_tests;
 mod authority;
 mod contained;
 #[cfg(test)]
@@ -256,6 +258,8 @@ pub fn evaluate_with_deadline(
 pub use authority::evaluate;
 /// A sink asks the resident about a plan's argv as the caller spelled it.
 pub use contained::planned_route_argv;
+#[cfg(unix)]
+pub(crate) use contained::{contained_runtime_refused, ContainedRuntime};
 pub use denial_tag::{is_denial_tag, DENIAL_TAG_PREFIX};
 pub(crate) use derived_roots::declared as declared_roots;
 pub(crate) use environment::box_caches;

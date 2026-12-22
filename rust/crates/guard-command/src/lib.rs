@@ -352,6 +352,7 @@ mod environment_name_filters;
 pub mod environment_secret_dump;
 mod extension_discovery;
 pub mod pretool;
+pub use pretool::post_merge_hook::skipped_post_merge_notice;
 pub mod runtime_artifact_identity;
 #[cfg(test)]
 mod runtime_artifact_identity_tests;
@@ -620,6 +621,8 @@ pub mod contained_argv;
 pub mod contained_box_fit;
 pub mod contained_box_view;
 pub mod contained_entry;
+#[cfg(test)]
+mod contained_entry_tests_support;
 #[cfg(unix)]
 pub mod contained_execution;
 pub mod contained_expectation;

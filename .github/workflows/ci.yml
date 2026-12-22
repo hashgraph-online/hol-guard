@@ -834,14 +834,20 @@ jobs:
           # A collection failure must fail the step even when grep still prints nodes.
           set -o pipefail
           gates=(tests/test_guard_benign_false_positive_gate.py
+                 tests/test_guard_benign_gate_entry_on.py
                  tests/test_guard_gauntlet_replay_gate.py
                  tests/test_guard_cli_hook_rpc_budget.py
                  tests/test_guard_command_corpus_benign_allow.py)
-          uv run --no-sync pytest --collect-only -q "${gates[@]}" | grep '::' > gate-nodes.txt
+          # Keep the whole listing: a collection error is printed on stdout.
+          uv run --no-sync pytest --collect-only -q "${gates[@]}" > gate-collect.log || { cat gate-collect.log; exit 1; }
+          grep '::' gate-collect.log > gate-nodes.txt
           # Every shard collects the same sorted list and keeps every
           # SHARD_COUNT-th node, so the shards are disjoint and together cover
           # the whole gate.
           sort gate-nodes.txt | awk -v n="$SHARD_COUNT" -v i="$SHARD_INDEX" '(NR - 1) % n == i' > gate-shard.txt
+          rows=$(grep -c 'test_guard_benign_gate_entry_on.py::' gate-nodes.txt)
+          echo "entry-on pass: $rows rows across all shards"
+          test "$rows" -gt 1000
           test -s gate-shard.txt
           echo "shard $SHARD_INDEX runs $(wc -l < gate-shard.txt) of $(wc -l < gate-nodes.txt) gate cases"
           uv run --no-sync python scripts/ci/run_projection_shard.py gate-shard.txt -- \
@@ -914,6 +920,7 @@ jobs:
             --dist loadfile --max-worker-restart 0 \
             --reruns 1 --reruns-delay 2 \
             --deselect tests/test_guard_benign_false_positive_gate.py \
+            --deselect tests/test_guard_benign_gate_entry_on.py \
             --deselect tests/test_guard_gauntlet_replay_gate.py \
             --deselect tests/test_guard_cli_hook_rpc_budget.py \
             --deselect tests/test_guard_daemon_storage_liveness.py::test_locked_storage_hook_burst_fails_safe_without_stranding_daemon \

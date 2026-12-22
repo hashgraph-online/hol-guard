@@ -12,11 +12,11 @@
 //! * effects the sandbox cannot undo: removing the workspace, losing work
 //!   Git does not hold, a destructive Git verb, a rule whose risk the
 //!   sandbox does not bound;
-//! * Guard's own state, programs and controls, which stay a review so an
-//!   agent never reaches them silently;
+//! * Guard's own state, programs and controls, never reached silently;
 //! * text that is already disclosure: a literal secret or a printed
 //!   identification number lands in the transcript whether or not it runs;
-//! * a hook switched off or a commit that needs the user's keyring;
+//! * a hook switched off, a commit that needs the user's keyring or a program
+//!   outside the roots the box executes from;
 //! * a lookup such as `which NAME` that may print a session function or
 //!   alias the sandbox's fresh shell does not have, and an in-place edit whose
 //!   words the shell rewrites by brace expansion;
@@ -27,16 +27,14 @@
 //!   `brand-github-token.txt`. The sandbox withholds only the fixed secret
 //!   class by path, so it would hand such a file's contents back where the
 //!   read review holds it;
-//! * package installs and one-shot executions, which supply-chain admission
-//!   owns;
+//! * package installs and one-shot executions (supply-chain admission's);
 //! * network clients and privilege escalation. Both would only fail in the
 //!   sandbox, so the review is the better answer for now. This is a routing
 //!   hint, not a boundary: a command that hides either one fails inside the
 //!   sandbox and never escapes it.
 //!
-//! Every other generic review becomes the same `sandbox-required` receipt
-//! the classifier route produces, and the sink re-derives it from the exact
-//! bytes before launch.
+//! Every other generic review becomes the classifier route's own
+//! `sandbox-required` receipt, which the sink re-derives before launch.
 //!
 //! A review Guard raised because its check against the user's command rules
 //! ran out of time takes the same route. The screens above still run, on a
@@ -108,6 +106,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         || result.action.action_type != PreToolActionTypeV1::Command
         || result.action.sensitive_target
         || !crate::contained_entry::enabled(call.context.guard_home.map(Path::new), call.harness)
+        || call.payload.get(crate::contained_entry::UNREACHABLE_FIELD) == Some(&Value::Bool(true))
         || !host_eligible(call.harness, call.event, call.payload)
         || crate::contained_entry::runtime_sink_off(
             std::env::var_os(crate::contained_entry::RUNTIME_SINK_SWITCH).as_deref(),
@@ -173,6 +172,8 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             }),
             &workspace,
         )
+        // A program the box cannot execute would only fail inside it.
+        || super::launch::outside(model, &workspace, call.context, call.execution_environment)
         // The sandbox's fresh shell has none of the session's definitions.
         || super::lookups::looks_up_session_definitions(
             model,
@@ -187,6 +188,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
                     .and_then(serde_json::Value::as_str)
             }),
         )
+        || super::super::post_merge_hook::keeps_review(model, &workspace)
         || removal::destroys_workspace(result, model, &workspace)
         || removal::loses_work(result, model, call.context, call.execution_environment)
         || find_delete::leaves_workspace(model, Path::new(cwd), &workspace)
@@ -212,7 +214,11 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             )
         })
         .is_none()
+        || reach_screens::keeps_review(result, call, model, &workspace)
+        // Last, since it may ask Git what a command would replace.
+        || harm::keeps_review(call, model, &workspace)
     {
+        redirect::suggest(result, call, model, Path::new(cwd));
         return;
     }
     // Last, so a check above that keeps the review keeps its own reason.
@@ -231,7 +237,8 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         model,
         call.command_text,
         call.context,
-    ) {
+    ) || !box_probe::starts()
+    {
         return;
     }
     // The launch searches the whole folder and its refusal has no buttons, so
@@ -382,6 +389,8 @@ pub(crate) fn text_keeps_review(
         || super::scratch::entered(model, text, workspace, home).is_err()
         // The box has no stored login to give, and reading one is a review.
         || super::login::reads_a_stored_login(text)
+        // Each part again, from the folder and the program it really runs.
+        || reach_screens::text_keeps_review(model, text, workspace, home)
         || super::super::literal_secrets::holds_literal_secret(&model.normalized_text)
         || super::super::literal_secrets::holds_literal_secret(text)
         || super::super::literal_ssn_echo::echoes_ssn(&model.normalized_text)
@@ -448,14 +457,25 @@ pub(crate) fn raw_shape(text: &str, workspace: &Path, home: Option<&Path>) -> Op
     })
 }
 
+#[path = "workspace_contained_entry_box.rs"]
+mod box_probe;
+
 #[path = "workspace_contained_entry_brace_edit.rs"]
 mod brace_edit;
 
+#[path = "workspace_contained_entry_harm.rs"]
+mod harm;
 #[path = "workspace_contained_entry_made_links.rs"]
 mod made_links;
 
+#[path = "workspace_contained_entry_reach_screens.rs"]
+mod reach_screens;
+
 #[path = "workspace_contained_entry_protected.rs"]
 mod protected;
+
+#[path = "workspace_contained_entry_redirect.rs"]
+mod redirect;
 #[path = "workspace_contained_entry_remote.rs"]
 mod remote;
 pub(in crate::pretool) use protected::searches_a_linked_secret;

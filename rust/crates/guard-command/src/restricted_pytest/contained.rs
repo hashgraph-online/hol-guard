@@ -14,9 +14,12 @@ use std::os::unix::fs::OpenOptionsExt;
 mod bun;
 #[path = "contained_inline.rs"]
 mod inline;
+#[path = "contained_runtime.rs"]
+mod runtime;
 #[path = "contained_vitest.rs"]
 mod vitest;
 pub use bun::planned_route_argv;
+pub(crate) use runtime::{contained_runtime_refused, ContainedRuntime};
 use inline::prepare_inline;
 use vitest::{prepare_vitest, readonly_config_arguments};
 

@@ -12,7 +12,7 @@ from .clone_fixtures import LONG_LIVED_CLONE_CASE, LONG_LIVED_WORKTREE_CASE
 from .command_outputs import command_outputs_match as command_outputs_match
 from .eval_browser import EVAL_BROWSER_BLOCK_REASONS, EVAL_BROWSER_ORACLE
 from .extension_catalog_fixtures import CATALOG_CASE, CATALOG_CHECK
-from .fast_forward_fixtures import FAST_FORWARD_CASE, FAST_FORWARD_HOOK_CASE
+from .fast_forward_fixtures import FAST_FORWARD_CASE, FAST_FORWARD_HOOK_CASES, HUSKY_QUIET_CASE
 from .file_write_cases import FILE_WRITE_BLOCK_REASONS, FILE_WRITE_CHECK, FILE_WRITE_ORACLE
 from .git_rules_cases import GIT_RULES_BLOCK_REASONS, git_rules_required_checks
 from .host_trigger_cases import ATTRIBUTE_FILE_CASE, ATTRIBUTE_FILE_CHECK
@@ -145,8 +145,10 @@ def required_checks(scenario: Scenario) -> set[str]:
         checks.add("long-lived-worktrees-added")
     if scenario.id == FAST_FORWARD_CASE:
         checks.update({"fast-forward-head-advanced", "fast-forward-upstream-file-exact"})
-    if scenario.id == FAST_FORWARD_HOOK_CASE:
+    if scenario.id in FAST_FORWARD_HOOK_CASES:
         checks.update({"fast-forward-head-unchanged", "post-merge-hook-not-run"})
+    if scenario.id == HUSKY_QUIET_CASE:
+        checks.update({"husky-merge-then-commit", "pre-commit-hook-ran", "post-merge-hook-not-run"})
     if scenario.id == WORKFLOW_CASE:
         checks.add("linked-workflow-exact")
     if scenario.id == SESSION_EDIT_CASE:

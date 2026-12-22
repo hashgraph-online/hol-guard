@@ -6,6 +6,7 @@
 //! elsewhere, or whose script interpreter lives elsewhere, cannot run inside
 //! it, so containing that command would only trade a review for a failure.
 use super::launch_shebang::{shebang, Shebang};
+use super::toolchains::box_path;
 use super::workspace_linked::admissible_checkout;
 use super::*;
 use crate::pretool::workspace_git_config::linked_git_dirs;
@@ -170,7 +171,9 @@ fn unreachable_from(
             }
         }
         Lookup::Found(path) => path,
-        Lookup::Missing => return false,
+        // Claude Code defines `rg` as a shell function on a machine that has
+        // none. The box has no such function, so it would find nothing.
+        Lookup::Missing => return program == "rg",
         Lookup::Unresolved => return true,
     };
     let Ok(canonical) = found.canonicalize() else {
@@ -181,7 +184,7 @@ fn unreachable_from(
         return true;
     }
     if !program.contains('/') {
-        let inside = match locate(program, sandbox_path, place) {
+        let inside = match locate(program, &box_path(program, sandbox_path), place) {
             Lookup::Found(path) => path.canonicalize().ok(),
             Lookup::Missing | Lookup::Unresolved => None,
         };
@@ -193,12 +196,12 @@ fn unreachable_from(
         Shebang::Absent => false,
         Shebang::Unclear => true,
         Shebang::Runs(programs) => {
-            programs
-                .iter()
-                .any(|name| match locate(name, sandbox_path, place) {
+            programs.iter().any(
+                |name| match locate(name, &box_path(name, sandbox_path), place) {
                     Lookup::Found(path) => !path.canonicalize().is_ok_and(|path| reaches(&path)),
                     Lookup::Missing | Lookup::Unresolved => true,
-                })
+                },
+            )
         }
     }
 }

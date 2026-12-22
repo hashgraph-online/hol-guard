@@ -896,7 +896,7 @@
    "file": "rust/crates/guard-command/src/pretool/workspace_contained_entry.rs",
    "item": "fn admit -- cfg! expression",
    "cfg": "unix",
-   "body": "905d8ffa44cc"
+   "body": "3ea9066e2973"
   },
   {
    "verdict": "windows-unsupported",

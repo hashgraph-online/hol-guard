@@ -654,3 +654,33 @@ fn the_self_check_refuses_a_box_on_the_host_network() {
     ])));
     assert!(!holds_no_host_network(&argv(&["bwrap", "--", "sh"])));
 }
+
+/// A real box cannot signal a process it did not start.
+#[test]
+fn a_real_box_cannot_signal_a_process_outside_it() {
+    if !available() {
+        return;
+    }
+    let root = root("signal");
+    let (_, bwrap) = select_backend("linux", None, "/usr/bin:/bin").unwrap();
+    let mut outside = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+    let pid = outside.id();
+    let mut request = input(
+        &root,
+        &[
+            "/bin/sh",
+            "-c",
+            &format!("echo ran; kill -TERM {pid} && echo sent; kill -KILL {pid} && echo sent"),
+        ],
+    );
+    request.backend_executable = bwrap;
+    let argv = workspace_argv(&request).unwrap();
+    let output = Command::new(&argv[0]).args(&argv[1..]).output().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let alive = outside.try_wait().unwrap().is_none();
+    let _ = outside.kill();
+    let _ = outside.wait();
+    super::remove_overlay_root(&root.join("overlay"));
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "ran");
+    assert!(alive, "the box signalled a process outside it");
+}
