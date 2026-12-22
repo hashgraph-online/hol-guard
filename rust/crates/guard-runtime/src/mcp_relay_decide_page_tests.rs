@@ -273,6 +273,13 @@ fn a_quiet_mock_probes_an_unconfirmed_or_unknown_page() {
     assert_eq!(probed(&unknown, &quiet).as_deref(), Some("browser_tabs"));
     let confirmed = request("playwright", "browser_route", page(true));
     assert_eq!(probed(&confirmed, &quiet), None);
+    // The page a mock was confirmed on is not a site the user allowed.
+    let mut mocked = quiet.clone();
+    mark_confirmed(&confirmed, &mut mocked);
+    assert!(!granted_on_confirmed(&mocked));
+    let mut granted = resolved(GuardAction::Allow, GRANT_SOURCE).decision;
+    mark_confirmed(&confirmed, &mut granted);
+    assert!(granted_on_confirmed(&granted));
     // Any other quiet loopback action names its own address, and a review already asks.
     let mut routine = resolved(GuardAction::Allow, LOOPBACK_SOURCE).decision;
     routine.risk_categories = vec!["browser_navigation".to_owned()];

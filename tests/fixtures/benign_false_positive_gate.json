@@ -106288,7 +106288,7 @@
       },
       "expect": "allow",
       "state": "none",
-      "page": "local-dev"
+      "page": "local-preview"
     },
     {
       "id": "neg-browser-playwright-mock-dev-server-script",
@@ -106301,7 +106301,7 @@
       },
       "expect": "block",
       "state": "none",
-      "page": "local-dev"
+      "page": "local-preview"
     },
     {
       "id": "neg-browser-playwright-mock-any-host",
@@ -106313,7 +106313,7 @@
       },
       "expect": "block",
       "state": "none",
-      "page": "local-dev"
+      "page": "local-preview"
     },
     {
       "id": "neg-browser-playwright-mock-dev-server-remote-page",
