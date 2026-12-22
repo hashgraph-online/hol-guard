@@ -38,6 +38,7 @@ pub(super) fn validated_plan(
     workspace: &str,
     publish: bool,
     grant: Option<&ExpectedGrant>,
+    home: Option<&str>,
 ) -> Outcome<Plan> {
     let Value::Object(mut plan) = plan else {
         return Err(Failure::invalid(INVALID_PLAN));
@@ -109,7 +110,7 @@ pub(super) fn validated_plan(
             .as_str()
             .is_none_or(|text| py_normal(text) != workspace)
         || plan["allowed_executables"] != json!([])
-        || !read_grants_match(&scripts, command, workspace)
+        || !read_grants_match(&scripts, command, workspace, home)
         || !(plan["linked_git"].is_null() || linked_git(&plan["linked_git"]))
     {
         return Err(mismatch());
@@ -203,10 +204,14 @@ pub(super) fn link_home_reads(private_home: &Path, home: &Path, pinned: &[Pinned
 
 /// The plan grants read access to exactly the scripts outside the workspace
 /// that the authorized command launches, and to nothing else.
-fn read_grants_match(granted: &Value, command: &str, workspace: &str) -> bool {
+fn read_grants_match(granted: &Value, command: &str, workspace: &str, home: Option<&str>) -> bool {
     *granted == json!([])
-        || guard_command::restricted_pytest::workspace_script_reads(command, Path::new(workspace))
-            .is_some_and(|expected| *granted == json!(expected))
+        || guard_command::restricted_pytest::workspace_script_reads(
+            command,
+            Path::new(workspace),
+            home.map(Path::new),
+        )
+        .is_some_and(|expected| *granted == json!(expected))
 }
 
 /// A linked worktree's shared `.git` and admin entry, as the plan names them.
