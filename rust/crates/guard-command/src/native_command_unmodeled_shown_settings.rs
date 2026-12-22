@@ -1,0 +1,115 @@
+//! `for t in a b; do CARGO_INCREMENTAL=0 cargo test $t; done`: a simple
+//! command whose literal settings the text shows in full.
+
+use super::{is_assignment, substitution};
+
+/// Keywords that may stand in front of a simple command. After `command` or
+/// `nohup` a `NAME=value` word is a program name, so they are not here.
+const KEYWORDS: &[&str] = &[
+    "do", "then", "else", "elif", "while", "until", "if", "!", "time",
+];
+
+/// Builtins that bind names themselves: a setting in front of one does not
+/// show what the builtin goes on to set.
+const BINDERS: &[&str] = &[
+    "export", "declare", "typeset", "readonly", "local", "unset", "alias",
+];
+
+/// Whether every setting `piece` makes is one the text shows and a person can
+/// judge, so the command beside it reads as if the setting were not there.
+///
+/// `CARGO_INCREMENTAL=0 cargo test` alone reaches a review. Inside a loop, or
+/// beside a redirect, the same words looked as if they moved data and the
+/// command blocked with no approval left to give it. Three forms pass:
+///
+/// - settings in front of a program, each one
+///   [`crate::pretool::shown_prefix_setting`] accepts for that program. No
+///   name that steers lookup, loading, a compiler, Git, a home or a
+///   credential does (`PATH`, `LD_PRELOAD`, `CC`, `GIT_SSH_COMMAND`), and a
+///   search path such as `PYTHONPATH` only in front of its own toolchain;
+/// - `unset` of names whose absence changes no program, loader or
+///   configuration ([`crate::pretool::shown_cleared_setting`]);
+/// - a statement of quoted literals for ordinary shell variables, such as
+///   `M="two words"`, which the unquoted spelling already passes.
+///
+/// A value that keeps a substitution's output is not shown, one that expands
+/// a parameter only as the `$PWD` or `$HOME` root of such a search path, and an option (`unset -f`) or a program built from an expansion is
+/// not read here.
+pub(super) fn shows_its_settings(piece: &str) -> bool {
+    let Some(words) = shell_words(piece) else {
+        return false;
+    };
+    let mut words = words
+        .into_iter()
+        .skip_while(|word| KEYWORDS.contains(word))
+        .peekable();
+    if words.next_if_eq(&"unset").is_some() {
+        return words.peek().is_some() && words.all(crate::pretool::shown_cleared_setting);
+    }
+    let mut settings = Vec::new();
+    while let Some(word) = words.next_if(|word| is_assignment(word)) {
+        let Some((name, value)) = word.split_once('=') else {
+            return false;
+        };
+        let Some(value) = plain(value) else {
+            return false;
+        };
+        settings.push((name, value));
+    }
+    if settings.is_empty() {
+        return false;
+    }
+    match words.next() {
+        Some(program) => {
+            plain(program.strip_prefix("~/").unwrap_or(program)).is_some_and(|program| {
+                program.starts_with(|first: char| {
+                    first.is_ascii_alphanumeric() || matches!(first, '.' | '/' | '_')
+                }) && !program.contains('$')
+                    && !BINDERS.contains(&program)
+                    && settings.iter().all(|(name, value)| {
+                        crate::pretool::shown_prefix_setting(name, value, program)
+                    })
+            })
+        }
+        None => settings.iter().all(|(name, value)| {
+            !value.contains('$')
+                && crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(
+                    name,
+                )
+        }),
+    }
+}
+
+/// `value` without the double quotes around it, when it runs nothing and
+/// holds no other quoting. A parameter stays for the caller to judge.
+fn plain(value: &str) -> Option<&str> {
+    let bare = value
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .unwrap_or(value);
+    (!bare.contains(['`', '~', '\\', '"']) && !bare.contains(substitution::OUTPUT)).then_some(bare)
+}
+
+/// The words of `piece`, split at the spaces outside double quotes. `None`
+/// for an open quote or a backslash.
+fn shell_words(piece: &str) -> Option<Vec<&str>> {
+    let mut words = Vec::new();
+    let (mut start, mut quoted) = (None, false);
+    for (index, character) in piece.char_indices() {
+        if character == '\\' {
+            return None;
+        }
+        quoted ^= character == '"';
+        if character.is_whitespace() && !quoted {
+            words.extend(start.take().map(|start: usize| &piece[start..index]));
+        } else {
+            start.get_or_insert(index);
+        }
+    }
+    words.extend(start.map(|start| &piece[start..]));
+    (!quoted).then_some(words)
+}
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_shown_settings_tests.rs"]
+mod tests;

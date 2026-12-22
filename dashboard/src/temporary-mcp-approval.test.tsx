@@ -73,6 +73,15 @@ const refreshedSelection = validTemporaryMcpSelection(refreshedOptions, "server"
 assert(refreshedSelection.target === "exact", "refreshed options replace a stale target");
 assert(refreshedSelection.duration === "once", "a stale duration falls back to this call only, never to another grant");
 
+const openedGate = {
+  ...refreshedOptions,
+  allowed_targets: ["session-site", "site-verb"] as const,
+  allowed_durations: ["session", "always"] as const,
+};
+const replaced = validTemporaryMcpSelection(openedGate, "own-browser-session", "session");
+assert(replaced.target !== "own-browser-session", "a target the card stopped offering is replaced");
+assert(replaced.duration === "once", "the replacement never takes over the duration of the reviewer's pick");
+
 const siteRequest = {
   request_id: "site-request",
   temporary_mcp_approval: {
