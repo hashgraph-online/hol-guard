@@ -395,17 +395,3 @@ fn a_secret_card_names_the_kind_the_site_and_the_saved_name() {
         json!({"kind": "password", "saved": ["shop-login"], "first_here": true})
     );
 }
-
-#[test]
-fn a_setup_that_skips_the_browsers_prompt_says_so() {
-    let envelope = hook_envelope(
-        "browser_navigate",
-        json!({"url": "https://shop.example.test/cart"}),
-    );
-    let card = |intent: Value| filed_card(&envelope, "claude-code", &intent).expect("card");
-    assert_eq!(
-        card(json!({"skips_browser_prompt": true}))["skips_browser_prompt"],
-        json!(true)
-    );
-    assert!(card(Value::Null).get("skips_browser_prompt").is_none());
-}

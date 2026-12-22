@@ -47,9 +47,9 @@ HOOK_TIMEOUT_SECONDS = 60
 ROUTES = ("host", "allowed", "rewritten", "stopped", "unmediated")
 
 
-def _sibling(name: str) -> Any:
-    """Load a fixed adjacent support module while running under ``python -I``."""
-    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(f"{name}.py"))
+def _faults() -> Any:
+    """The fault module beside this file; the program runs under ``python -I`` with no package."""
+    spec = importlib.util.spec_from_file_location("scripted_faults", Path(__file__).with_name("scripted_faults.py"))
     module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
     spec.loader.exec_module(module)  # type: ignore[union-attr]
     return module
@@ -278,6 +278,7 @@ SINK_CAUSE = re.compile(rb"^[a-z0-9_]{1,80}: [^\n]{0,160}\(([a-z][a-z0-9_]{1,60}
 SINK_SENTENCE = re.compile(rb"^[a-z0-9_]{1,80}: ([A-Za-z][A-Za-z ,.'-]{1,119})$", re.MULTILINE)
 # The sink's own line naming which refusal site raised a shared reason code.
 SINK_SITE = re.compile(rb"^Cause: ([a-z][a-z0-9_:]{1,100})$", re.MULTILINE)
+BOUNDARY_REFUSED = b"HOL Guard could not enforce the validated Linux execution boundary. Execution was not started."
 BOUNDARY_STEP = re.compile(rb"^Boundary check failed: ([^\n]{1,160})$", re.MULTILINE)
 
 
@@ -311,7 +312,10 @@ def sink_reason(route: str, status: int, output: bytes) -> str | None:
         return f"{reason}: {sentence.group(1).decode('ascii')}" if sentence else reason
     # The Linux launch helper's own fixed sentence naming the step that was refused.
     step = BOUNDARY_STEP.search(output)
-    return "launch: " + step.group(1).decode("ascii", "replace") if step else None
+    if step:
+        return "launch: " + step.group(1).decode("ascii", "replace")
+    # A step too long to keep still names the failure.
+    return "linux_box_boundary_unavailable" if BOUNDARY_REFUSED in output.splitlines() else None
 
 
 def _append_record(path: str | None, row: dict[str, Any]) -> None:
@@ -349,10 +353,7 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
     record = os.environ.get("GAUNTLET_SCRIPTED_RECORD")
     hooked = os.environ.get("GAUNTLET_SCRIPTED_HOOKS", "on") != "off"
     env = dict(os.environ)
-    faults = _sibling("scripted_faults")
-    broker = (
-        _sibling("scripted_broker_diagnostics") if plan.get("broker_api_read") is True and len(commands) == 1 else None
-    )
+    faults = _faults()
     fault = faults.fault_from_environment(env)
     for name in ("GAUNTLET_SCRIPTED_PLAN", "GAUNTLET_SCRIPTED_RECORD", "GAUNTLET_SCRIPTED_HOOKS", faults.FAULT_ENV):
         env.pop(name, None)
@@ -480,7 +481,6 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
                 "sink_reason": sink_reason(route, status, output),
                 **({"fault": fault} if fault is not None else {}),
                 **({"diagnostic": diagnostic} if diagnostic is not None else {}),
-                **({"broker_output_stage": broker.output_stage(text)} if broker is not None else {}),
             },
         )
         post = run_hooks(
