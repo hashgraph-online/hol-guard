@@ -4,103 +4,25 @@ on:
   workflow_dispatch:
 
 permissions:
-  actions: read
   contents: read
 
-env:
-  UV_HTTP_TIMEOUT: "300"
-  CARGO_PROFILE_RELEASE_LTO: "false"
-  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
-  CI_UV_CACHE_DEPENDENCY_GLOB: |
-    pyproject.toml
-    uv.lock
-    requirements.txt
-    docker-requirements.txt
-
 jobs:
-  linux-box-timing:
-    name: linux box timing (${{ matrix.side }})
+  node-path:
+    name: node path on the lane image
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        side: [branch, main]
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
-          ref: ${{ matrix.side == 'main' && 'd2c8580017f5aea2b2bc1ae55e8853bc401bd35e' || github.sha }}
-      - uses: ./.github/actions/ci-job-native-command-build
-        if: matrix.side == 'main'
-      - uses: ./.github/actions/setup-ci-python
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          python-version: "3.12.14"
-          cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
-      - name: Prepare the public directory for the built evaluators
-        if: matrix.side == 'main'
-        env:
-          HOL_GUARD_NATIVE: force
-          HOL_GUARD_NATIVE_BINARY: ${{ github.workspace }}/rust/target/release/hol-guard-runtime
-        run: uv run --no-sync python scripts/prepare_extension_directory.py --compiler rust/target/release/guard-command-source --write-and-check
-      - name: Download the evaluators the pull request run built
-        if: matrix.side == 'branch'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: pytest-native-command-evaluators
-          path: rust/target/release
-          run-id: 51071001317
-          github-token: ${{ github.token }}
-      - name: Download the projections the pull request run built
-        if: matrix.side == 'branch'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: pytest-native-command-projections
-          path: .
-          run-id: 51071001317
-          github-token: ${{ github.token }}
-      - name: Point the tests at the evaluators
+          bun-version: "1.3.14"
+      - name: Show the Node and Bun the lane jobs resolve
         run: |
-          chmod 0755 rust/target/release/guard-command-source rust/target/release/hol-guard-runtime
-          {
-            echo "HOL_GUARD_NATIVE_SOURCE_COMPILER=$GITHUB_WORKSPACE/rust/target/release/guard-command-source"
-            echo "HOL_GUARD_NATIVE_BINARY=$GITHUB_WORKSPACE/rust/target/release/hol-guard-runtime"
-            echo "HOL_GUARD_NATIVE_REGRESSION=1"
-          } >> "$GITHUB_ENV"
-          git fetch -q --depth=1 origin "$GITHUB_SHA"
-          git show "$GITHUB_SHA:tests/test_guard_restricted_linux_box.py" > tests/test_guard_restricted_linux_box.py
-      - uses: ./.github/actions/setup-bubblewrap
-      - name: Box tests in the state the job leaves the disk
-        env:
-          HOL_GUARD_REQUIRE_LINUX_BOX: "1"
-        run: uv run --no-sync pytest -q --tb=line --durations=0 tests/test_guard_restricted_linux_box.py || true
-      - name: Box tests after dropping the page cache
-        env:
-          HOL_GUARD_REQUIRE_LINUX_BOX: "1"
-        run: |
-          sync && echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
-          uv run --no-sync pytest -q --tb=line --durations=0 tests/test_guard_restricted_linux_box.py || true
-      - name: Box tests again with the cache warm
-        env:
-          HOL_GUARD_REQUIRE_LINUX_BOX: "1"
-        run: uv run --no-sync pytest -q --tb=line --durations=0 tests/test_guard_restricted_linux_box.py || true
-      - name: Size and cold read time of each folder a launch indexes
-        run: |
-          base=$(uv run --no-sync python -c 'import sys; print(sys.base_prefix)')
-          for root in /lib /lib64 /usr/lib /usr/lib64 /usr/share /usr/local/lib "$base" "$GITHUB_WORKSPACE"; do
-            [ -d "$root/" ] || continue
-            sync && echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
-            start=$(date +%s.%N)
-            entries=$(find "$root/" -xdev -printf '%y\n' 2>/dev/null | wc -l)
-            middle=$(date +%s.%N)
-            find "$root/" -xdev -printf '%y\n' >/dev/null 2>&1 || true
-            end=$(date +%s.%N)
-            echo "$root entries=$entries cold=$(echo "$middle - $start" | bc)s warm=$(echo "$end - $middle" | bc)s"
+          sudo chmod -R go-w /usr/local/bin /usr/local/lib/node_modules
+          for tool in node npm npx bun; do
+            path=$(command -v "$tool")
+            echo "$tool: $path -> $(readlink -f "$path") version=$("$tool" --version)"
+            stat -c '%U:%G %a %n' "$(readlink -f "$path")" "$(dirname "$(readlink -f "$path")")"
           done
-          echo "cpus=$(nproc)"
-      - name: New protection cases, entry off
-        run: |
-          git show --stat --format= "$GITHUB_SHA" >/dev/null
-          git checkout -q "$GITHUB_SHA" -- tests
-          uv run --no-sync pytest -q --tb=line -p no:cacheprovider tests/test_guard_benign_false_positive_gate.py \
-            -k 'neg-busybox-rm-tree or neg-caffeinate or neg-unlisted-wrapper or neg-xcrun-git or neg-git-worktree-add-from-python or neg-entry-on-ksh' || true
