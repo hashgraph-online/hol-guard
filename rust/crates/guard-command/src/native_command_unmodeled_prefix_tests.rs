@@ -34,6 +34,7 @@ fn a_scheduling_prefix_reaches_its_owners_floor() {
 fn a_prefix_hiding_an_interpreter_keeps_the_failure() {
     let controls = controls(github("enabled", None), false);
     for command in [
+        "nice -n 10 sh -c 'npm run build'",
         "timeout -k 5 30 bash -lc 'pwd'",
         "stdbuf -oL python3 deploy.py",
         "setsid node server.js",
@@ -45,11 +46,6 @@ fn a_prefix_hiding_an_interpreter_keeps_the_failure() {
     // Without a prefix, a shell carrying its whole script hides nothing: the
     // script's own words name the program, which reaches its own owner.
     assert_eq!(decision(&controls, "sh -c 'npm run build'").0, "review");
-    // Behind a prefix the script is read the same way.
-    assert_eq!(
-        decision(&controls, "nice -n 10 sh -c 'npm run build'").0,
-        "review"
-    );
     // An `env` carrying a live assignment reaches the installer's own owner,
     // which reviews it. Reading the prefixes must not turn that into an allow.
     assert_eq!(decision(&controls, "env FOO=1 npm run build").0, "review");

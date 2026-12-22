@@ -91,73 +91,22 @@ fn the_cli_op_answers_the_state_and_the_text() {
     assert_eq!(
         on["text"],
         "Guard set Codex to sum up older turns once a session passes 100,000 tokens.\n\
-Every request sends the whole chat again, so long chats cost less this way. \
-After a summary Codex knows older turns only from that summary.\n\
+Summing up sooner keeps the chat small but can raise the bill: Codex reads again, \
+at full price, the files it had already read.\n\
 Remove it with: hol-guard context lean off\n"
     );
     let refused = ask(json!({
-        "switch": "lean", "action": "enable", "home_dir": home_dir,
-        "limit": 5, "text": true,
+        "switch": "lean", "action": "enable", "home_dir": home_dir, "text": true,
     }));
     assert_eq!(refused["ok"], false);
-    assert_eq!(refused["code"], "codex_lean_limit_invalid");
-    assert!(config_text(&homes).contains("model_auto_compact_token_limit = 100000"));
+    assert_eq!(refused["code"], "codex_lean_limit_required");
+    assert!(refused["text"].as_str().unwrap().starts_with("Pick a size"));
     for bad in [
         json!({"switch": "lean", "action": "ensure", "home_dir": home_dir}),
         json!({"switch": "other", "action": "status", "home_dir": home_dir}),
         json!({"switch": "lean", "action": "status", "home_dir": "relative"}),
     ] {
         assert!(dispatch(&bad, &guard_home).is_err(), "{bad}");
-    }
-}
-
-#[test]
-fn lean_on_without_a_size_takes_the_tested_one() {
-    for limit in [json!({}), json!({"limit": null})] {
-        let root = TempDir::new().unwrap();
-        let homes = homes(&root);
-        let guard_home = homes.guard_home.to_string_lossy().into_owned();
-        let mut args = json!({
-            "switch": "lean", "action": "enable", "text": true,
-            "home_dir": homes.home_dir.to_string_lossy(),
-        });
-        args.as_object_mut()
-            .unwrap()
-            .extend(limit.as_object().unwrap().clone());
-        let on = dispatch(&args, &guard_home).unwrap();
-        assert_eq!(on["state"]["limit"], 60_000, "{on}");
-        assert!(on["text"]
-            .as_str()
-            .unwrap()
-            .contains("passes 60,000 tokens"));
-        assert!(config_text(&homes).contains("model_auto_compact_token_limit = 60000"));
-    }
-}
-
-#[test]
-fn lean_on_without_a_size_leaves_a_users_own_limit() {
-    let root = TempDir::new().unwrap();
-    let homes = homes(&root);
-    let own = "model_auto_compact_token_limit = 200000\n";
-    fs::write(homes.home_dir.join(".codex/config.toml"), own).unwrap();
-    let args = json!({
-        "switch": "lean", "action": "enable",
-        "home_dir": homes.home_dir.to_string_lossy(),
-    });
-    let kept = dispatch(&args, &homes.guard_home.to_string_lossy()).unwrap();
-    assert_eq!(kept["state"]["state"], "yours", "{kept}");
-    assert_eq!(config_text(&homes), own);
-}
-
-#[test]
-fn a_small_size_says_the_bill_may_not_drop() {
-    let text = |limit: u64| render_lean(&json!({"state": "on", "limit": limit}));
-    assert!(text(30_000).contains("the bill may not drop"));
-    assert!(!text(45_000).contains("the bill may not drop"));
-    for limit in [30_000, 45_000, 60_000] {
-        let shown = text(limit);
-        assert!(shown.contains("long chats cost less"), "{shown}");
-        assert!(shown.contains("only from that summary"), "{shown}");
     }
 }
 
