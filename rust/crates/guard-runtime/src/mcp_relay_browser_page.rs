@@ -170,9 +170,8 @@ impl BrowserPage {
         self.in_flight += 1;
     }
 
-    /// A call decided on the confirmed page `url` is about to be written. The
-    /// page probe is only asked for when a site grant allowed the call, so
-    /// that page's site is the one the user allowed.
+    /// A call a site grant allowed on the confirmed page `url` is about to be
+    /// written, so that page's site is the one the user allowed.
     pub(crate) fn forwarding_on_confirmed(&mut self, url: &str) {
         self.granted_origin = web_page_origin(url);
         self.forwarding();
