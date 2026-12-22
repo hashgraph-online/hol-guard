@@ -7,7 +7,7 @@
 //! words, they are written in its place, and the rules read that spelling as
 //! extra evidence. It never replaces the text the decision is made on.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::nested::LEADING_WORDS;
 
@@ -20,9 +20,10 @@ pub(super) fn with_bound_programs(text: &str) -> Option<String> {
     let mut bound: HashMap<String, String> = HashMap::new();
     let mut out = String::with_capacity(text.len());
     let mut replaced = false;
-    let mut open = Open::new(text);
+    let mut open = Open::default();
     let mut at = 0;
     while at < text.len() {
+        open.leave_bodies(at);
         let rest = &text[at..];
         // Only a name, a `$` or the quote before one can start either form,
         // so a long run of spaces is not looked back over at every step.
@@ -68,33 +69,65 @@ enum Opened {
     /// `$(`, or a parenthesis inside one.
     Parenthesis,
     Backtick,
+    /// A heredoc body that ends at this offset, where only a substitution
+    /// runs.
+    Body(usize),
 }
 
 /// Everything open at one point of a text, innermost last.
+#[derive(Default)]
 struct Open {
     stack: Vec<Opened>,
-    /// A text with a heredoc is read throughout, since an apostrophe in its
-    /// body opens no string.
-    heredoc: bool,
+    /// The heredocs whose bodies start on the next line.
+    heredocs: Vec<Heredoc>,
+    /// The first offset at which a body on the stack ends.
+    next_end: Option<usize>,
+    /// Heredocs with no delimiter line in the rest of the text, so it is not
+    /// searched for each of them again.
+    unended: HashSet<Heredoc>,
+}
+
+/// The delimiter of a heredoc, and how the shell reads its body.
+#[derive(PartialEq, Eq, Hash)]
+struct Heredoc {
+    delimiter: String,
+    quoted: bool,
+    strips_tabs: bool,
 }
 
 impl Open {
-    fn new(text: &str) -> Self {
-        Self {
-            stack: Vec::new(),
-            heredoc: text.contains("<<"),
+    /// Closes every heredoc body that ends at or before `at`, with whatever
+    /// its text left open.
+    fn leave_bodies(&mut self, at: usize) {
+        if self.next_end.is_none_or(|end| end > at) {
+            return;
         }
+        if let Some(ended) = self
+            .stack
+            .iter()
+            .position(|opened| matches!(opened, Opened::Body(end) if *end <= at))
+        {
+            self.stack.truncate(ended);
+        }
+        self.next_end = self
+            .stack
+            .iter()
+            .filter_map(|opened| match opened {
+                Opened::Body(end) => Some(*end),
+                _ => None,
+            })
+            .min();
     }
 
     fn reads_code(&self) -> bool {
-        self.stack.last() != Some(&Opened::Data)
+        !matches!(self.stack.last(), Some(Opened::Data | Opened::Body(_)))
     }
 
     /// Whether a program is named right after `before`, which the first word
     /// of a string run as a script does too.
     fn at_a_command(&self, before: &str) -> bool {
         match self.stack.last() {
-            Some(Opened::Data) => false,
+            Some(Opened::Data | Opened::Body(_)) => false,
             Some(Opened::Script(quote)) if before.ends_with(*quote) => true,
             _ => starts_a_command(before),
         }
@@ -121,7 +154,7 @@ impl Open {
             '"' | '\'' if top == Some(Opened::Script(next)) => {
                 self.stack.pop();
             }
-            '"' | '\'' if self.reads_code() && !self.heredoc => {
+            '"' | '\'' if self.reads_code() => {
                 if runs_its_text(before) {
                     self.stack.push(Opened::Script(next));
                 } else if let Some(close) = closing_quote(&rest[1..], next) {
@@ -144,31 +177,141 @@ impl Open {
             ')' if top == Some(Opened::Parenthesis) => {
                 self.stack.pop();
             }
+            '<' if self.reads_code() && rest.starts_with("<<") => {
+                if rest.starts_with("<<<") {
+                    return 3;
+                }
+                let (heredoc, length) = Heredoc::read(rest);
+                self.heredocs.push(heredoc);
+                return length;
+            }
+            '\n' if !self.heredocs.is_empty() => {
+                return one + self.bodies(&rest[one..], before);
+            }
             _ => {}
         }
         one
     }
 
+    /// The length to step over for the heredoc bodies that start `text`,
+    /// after the line that ends `before`. A body handed to a shell is a
+    /// script, so it is read like the text around it.
+    fn bodies(&mut self, text: &str, before: &str) -> usize {
+        let line = before.rsplit('\n').next().unwrap_or(before);
+        let feeds_a_shell = line
+            .split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | '<'))
+            .filter_map(|word| word.rsplit('/').next())
+            .any(|word| matches!(word, "sh" | "bash" | "dash" | "ksh" | "zsh"));
+        let heredocs = std::mem::take(&mut self.heredocs);
+        let mut end = 0;
+        let mut substituted = false;
+        for heredoc in heredocs {
+            if self.unended.contains(&heredoc) {
+                continue;
+            }
+            // Without its delimiter this is no heredoc the text shows, such
+            // as the shift in `$((1 << 2))`.
+            if let Some(length) = heredoc.end(&text[end..]) {
+                substituted |= !heredoc.quoted && substitutes(&text[end..end + length]);
+                end += length;
+            } else {
+                self.unended.insert(heredoc);
+            }
+        }
+        if end == 0 || feeds_a_shell {
+            return 0;
+        }
+        if !substituted {
+            return end;
+        }
+        let end = before.len() + 1 + end;
+        self.stack.push(Opened::Body(end));
+        self.next_end = Some(self.next_end.map_or(end, |next| next.min(end)));
+        0
+    }
+
     /// The length of the comment that starts `rest`. It ends with the line,
-    /// or with the string or backtick it is written in.
+    /// or with the script or backtick it is written in.
     fn comment(&self, rest: &str) -> usize {
-        rest.find(|c: char| {
-            c == '\n'
-                || self.stack.iter().any(|opened| match opened {
-                    Opened::Script(quote) => c == *quote,
-                    Opened::Backtick => c == '`',
-                    Opened::Data => c == '"',
-                    Opened::Parenthesis => false,
-                })
+        // A comment in a substitution may hold the quote of the string around
+        // it, so only these end it early.
+        let closes = |quote: char| {
+            self.stack.iter().any(|opened| match opened {
+                Opened::Script(open) => *open == quote,
+                Opened::Backtick => quote == '`',
+                Opened::Data | Opened::Parenthesis | Opened::Body(_) => false,
+            })
+        };
+        let ends = ['"', '\'', '`'].map(|quote| (quote, closes(quote)));
+        rest.find(|c: char| c == '\n' || ends.contains(&(c, true)))
+            .unwrap_or(rest.len())
+    }
+}
+
+impl Heredoc {
+    /// The heredoc whose `<<` starts `text`, and the length of its operator
+    /// and delimiter.
+    fn read(text: &str) -> (Self, usize) {
+        let strips_tabs = text.starts_with("<<-");
+        let operator = if strips_tabs { 3 } else { 2 };
+        let after = &text[operator..];
+        let word = after.trim_start_matches([' ', '\t']);
+        let mut quote = None;
+        let length = word
+            .find(|c: char| {
+                match quote {
+                    Some(open) if c == open => quote = None,
+                    Some(_) => return c == '\n',
+                    None if matches!(c, '"' | '\'') => quote = Some(c),
+                    None => {
+                        return c.is_whitespace()
+                            || matches!(c, ';' | '&' | '|' | '<' | '>' | '(' | ')')
+                    }
+                }
+                false
+            })
+            .unwrap_or(word.len());
+        let written = &word[..length];
+        let delimiter = written.replace(['"', '\'', '\\'], "");
+        let heredoc = Self {
+            quoted: delimiter.len() < written.len(),
+            delimiter,
+            strips_tabs,
+        };
+        (heredoc, operator + after.len() - word.len() + length)
+    }
+
+    /// Where the body that starts `text` ends, past the delimiter's line.
+    fn end(&self, text: &str) -> Option<usize> {
+        let mut end = 0;
+        text.split_inclusive('\n').find_map(|line| {
+            end += line.len();
+            let mut written = line.strip_suffix('\n').unwrap_or(line);
+            if self.strips_tabs {
+                written = written.trim_start_matches('\t');
+            }
+            (written == self.delimiter).then_some(end)
         })
-        .unwrap_or(rest.len())
     }
 }
 
 /// Whether a string written after `before` is run as a script: by `eval`,
 /// `trap`, or an option such as the `-c` of a shell.
 fn runs_its_text(before: &str) -> bool {
-    let word = before.split_whitespace().next_back().unwrap_or_default();
+    // Every word that counts is short, so a long one is not read back over
+    // for each quote it holds.
+    let start = before
+        .trim_end()
+        .char_indices()
+        .rev()
+        .take(16)
+        .find(|(_, c)| c.is_whitespace())
+        .map(|(at, c)| at + c.len_utf8());
+    let word = match start {
+        Some(start) => before[start..].trim_end(),
+        None if before.len() <= 16 => before.trim_end(),
+        None => return false,
+    };
     matches!(word, "eval" | "trap" | "--")
         || (word.starts_with('-') && !word.starts_with("--") && word.ends_with('c'))
 }
@@ -218,8 +361,8 @@ fn starts_a_command(before: &str) -> bool {
 /// A `NAME=value` that starts `text`: its name, the words it binds when they
 /// are plain, and the length it takes.
 fn binding(text: &str) -> Option<(&str, Option<&str>, usize)> {
-    let (name, _) = text.split_once('=')?;
-    if !is_name(name) {
+    let name = leading_name(text);
+    if !is_name(name) || !text[name.len()..].starts_with('=') {
         return None;
     }
     let start = name.len() + 1;
@@ -265,23 +408,31 @@ fn binding(text: &str) -> Option<(&str, Option<&str>, usize)> {
 /// its own: the name and the length it takes.
 fn expansion(text: &str) -> Option<(&str, usize)> {
     let (name, length) = if let Some(inside) = text.strip_prefix("\"${") {
-        let name = &inside[..inside.find("[@]}\"")?];
+        let name = leading_name(inside);
+        inside[name.len()..].strip_prefix("[@]}\"")?;
         (name, 3 + name.len() + 5)
     } else if let Some(inside) = text.strip_prefix("${") {
-        let name = &inside[..inside.find('}')?];
+        let name = leading_name(inside);
+        inside[name.len()..].strip_prefix('}')?;
         (name, name.len() + 3)
     } else {
         let inside = text.strip_prefix('$')?;
-        let end = inside
-            .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-            .unwrap_or(inside.len());
-        (&inside[..end], end + 1)
+        let name = leading_name(inside);
+        (name, name.len() + 1)
     };
     let alone = text[length..]
         .chars()
         .next()
         .is_none_or(|c| c.is_whitespace() || matches!(c, ';' | '&' | '|' | ')'));
     (is_name(name) && alone).then_some((name, length))
+}
+
+/// The letters, digits and underscores `text` starts with.
+fn leading_name(text: &str) -> &str {
+    let end = text
+        .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .unwrap_or(text.len());
+    &text[..end]
 }
 
 fn is_name(name: &str) -> bool {

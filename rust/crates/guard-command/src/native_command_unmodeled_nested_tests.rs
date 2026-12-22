@@ -313,6 +313,14 @@ fn a_named_program_is_followed_through_quotes_and_comments() {
         "S='ssh web-1'; n=\"$($S uptime)\"",
         "S='ssh web-1'; n=`$S uptime`",
         "S='ssh web-1'; n=$((1 + (2))); $S uptime",
+        "S='ssh web-1'; n=$((1 << 2))\n$S uptime",
+        "S='ssh web-1'; echo \"$(echo ok # \"\n$S uptime\n)\"",
+        "S='ssh web-1'; cat <<END\nit's $(date; $S uptime)\nEND",
+        "S='ssh web-1'; cat <<END; echo ok\nit's $(echo \"x)\nEND\n$S uptime",
+        "S='ssh web-1'; cat <<A <<-'B'\nit's\nA\n\tit's\n\tB\n$S uptime",
+        "S='ssh web-1'; cat <<< it; $S uptime",
+        "cat <<'END' | bash\nS='ssh web-1'\n$S uptime\nEND",
+        "n=$(cat <<'END'\nit's (\nEND\n); S='ssh web-1'; $S uptime",
     ] {
         let written = with_bound_programs(text).unwrap_or_default();
         assert!(written.contains("ssh web-1 uptime"), "{text}: {written}");
@@ -323,6 +331,9 @@ fn a_named_program_is_followed_through_quotes_and_comments() {
         "S='ssh web-1'; echo \"a; $S uptime\"",
         "S='ssh web-1'; echo \"$(date); $S uptime\"",
         "# S='ssh web-1'\n$S uptime",
+        "S='ssh web-1'; cat <<'END'\n$S uptime\n$($S uptime)\nEND",
+        "S='ssh web-1'; cat <<END\n$S uptime\nEND",
+        "cat <<END\nS='ssh web-1'\nEND\n$S uptime",
     ] {
         assert_eq!(with_bound_programs(text), None, "{text}");
     }
@@ -332,6 +343,9 @@ fn a_named_program_is_followed_through_quotes_and_comments() {
     ] {
         assert!(nested_commands(text).is_empty(), "{text}");
     }
+    // A line of a heredoc body binds nothing, so the earlier value stands.
+    let written = with_bound_programs("S=ls; cat <<END\nS='ssh web-1'\nEND\n$S x");
+    assert!(written.is_some_and(|written| written.ends_with("\nls x")));
     // What follows a handler does not hide it.
     assert!(
         nested_commands("trap 'ssh web-1 uptime' EXIT >\"$(echo case)\"")
@@ -341,4 +355,56 @@ fn a_named_program_is_followed_through_quotes_and_comments() {
         nested_commands("diff a#b # <(sort x)\n<(sort a)"),
         ["sort a"]
     );
+}
+
+/// No spelling makes the reader fail or take long, however it is nested.
+#[test]
+fn any_text_is_read_quickly_and_without_failing() {
+    use super::bound::with_bound_programs;
+    let parts = [
+        "S='ssh web-1'",
+        "$S x",
+        "'",
+        "\"",
+        "`",
+        "$(",
+        "(",
+        ")",
+        "\\",
+        "#",
+        "<<E",
+        "<<-'E'",
+        "\nE",
+        "\n",
+        " ",
+        ";",
+        "é",
+        "trap ",
+        "bash -c ",
+        "=",
+        "${S}",
+        "\"${S[@]}\"",
+    ];
+    let mut seed = 7_u32;
+    let mut next = || {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        parts[(seed >> 16) as usize % parts.len()]
+    };
+    for _ in 0..20_000 {
+        let text: String = (0..14).map(|_| next()).collect();
+        with_bound_programs(&text);
+        nested_commands(&text);
+    }
+    for part in [
+        "$(", "`$(", "\"$(", "$( #\n", "<<E\n", "'", "trap '", "S=\"$(",
+    ] {
+        let text = format!("S='ssh web-1'; {}$S", part.repeat(20_000 / part.len()));
+        let started = std::time::Instant::now();
+        with_bound_programs(&text);
+        let took = started.elapsed();
+        assert!(
+            took < std::time::Duration::from_secs(5),
+            "{part:?}: {took:?}"
+        );
+    }
 }
