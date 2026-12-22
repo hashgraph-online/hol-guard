@@ -3,8 +3,9 @@ use std::os::unix::fs::symlink;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
 
-use super::{identity, Answer, Listener, VERB};
+use super::{identity, Answer, Listener, SOCKET_NAME, VERB};
 
 fn built_runtime() -> std::path::PathBuf {
     let runtime = std::env::current_exe()
