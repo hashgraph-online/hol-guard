@@ -348,6 +348,7 @@
       "src/native_command_unmodeled_listed_script.rs",
       "src/native_command_unmodeled_literal_redirects.rs",
       "src/native_command_unmodeled_loadable.rs",
+      "src/native_command_unmodeled_named_targets.rs",
       "src/native_command_unmodeled_nested.rs",
       "src/native_command_unmodeled_own.rs",
       "src/native_command_unmodeled_operands.rs",

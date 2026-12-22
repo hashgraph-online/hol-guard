@@ -1,0 +1,143 @@
+//! Output redirects into a file whose name holds a variable.
+//!
+//! `./rig run a > out/a.txt` reviews, since the redirect names a literal path.
+//! Agents write the same line with the file named by the loop variable or by
+//! a setting: `while read -r h; do ./rig run "$h" > "out/$h.txt"; done`. The
+//! projection takes literal targets only, so the whole command failed
+//! evaluation and was blocked with no approval left to give it.
+//!
+//! The text still shows every program that runs and that a file is written,
+//! so the review can ask about it. Each variable is read here as one plain
+//! path word. The answer this feeds is never quieter than a review, and the
+//! command that runs is the raw text.
+//!
+//! What the text can tell about the file still decides. A target that shows a
+//! hidden, credential or startup name keeps the evaluation failure and its
+//! block, and so does one beside such a name anywhere in the command, because
+//! a variable may carry it: `for f in ~/.zshrc; do echo x >> "$f"; done`.
+
+use std::sync::OnceLock;
+
+use regex::Regex;
+
+/// What a variable is read as.
+const STAND_IN: &str = "named";
+
+/// Names that only say where temporary files go.
+const FOLDER_NAMES: &[&str] = &["TMPDIR", "RUNNER_TEMP"];
+
+/// The path the projection should read for a redirect `target` of `command`
+/// that holds a variable or a quoted part, or `None` to leave it as written.
+pub(super) fn named_target(target: &str, command: &str) -> Option<String> {
+    let computed = target.contains('$');
+    if !computed && !target.contains('"') {
+        return None;
+    }
+    let target = super::super::expansion::as_plain_parameters(target);
+    let mut path = String::with_capacity(target.len());
+    let mut rest = target.as_str();
+    let mut quoted = false;
+    let leads = rest.trim_start_matches('"').starts_with('$');
+    while let Some(character) = rest.chars().next() {
+        rest = &rest[character.len_utf8()..];
+        match character {
+            '"' => quoted = !quoted,
+            '$' => {
+                rest = after_parameter(rest, command)?;
+                path.push_str(STAND_IN);
+            }
+            _ if character.is_ascii_alphanumeric() || "._-/+@%,=:".contains(character) => {
+                path.push(character);
+            }
+            _ => return None,
+        }
+    }
+    let hidden = path
+        .split('/')
+        .any(|part| part.starts_with('.') && !matches!(part, "." | ".."));
+    (!quoted
+        && !path.is_empty()
+        && !path.starts_with('-')
+        && !hidden
+        && !crate::pretool::sensitive_read_path_argument(&path)
+        && !(computed && names_a_guarded_file(command, leads)))
+    .then_some(path)
+}
+
+/// The text after the parameter whose `$` was just read: an ordinary name the
+/// command itself sets, braced or not, a script argument or the shell's own
+/// process number.
+fn after_parameter<'a>(rest: &'a str, command: &str) -> Option<&'a str> {
+    if let Some(after) = rest.strip_prefix('$') {
+        return Some(after);
+    }
+    let braced = rest.strip_prefix('{');
+    let body = braced.unwrap_or(rest);
+    let end = body
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or(body.len());
+    let end = if braced.is_none() && body.starts_with(|c: char| c.is_ascii_digit()) {
+        1
+    } else {
+        end
+    };
+    let (name, after) = body.split_at(end);
+    let after = match braced {
+        Some(_) => after.strip_prefix('}')?,
+        // zsh reads `$f:h` and `$f[1]` as more than the name.
+        None if after.starts_with([':', '[']) => return None,
+        None => after,
+    };
+    let positional = !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_digit());
+    let ordinary = !name.is_empty()
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(name)
+        && sets(command, name);
+    (positional || ordinary || FOLDER_NAMES.contains(&name)).then_some(after)
+}
+
+/// Whether the command gives `name` its value: an assignment, a loop over it
+/// or a `read` into it. A name only the caller's environment could set says
+/// nothing about the file, so `npm start > "$TARGET"` keeps its block.
+fn sets(command: &str, name: &str) -> bool {
+    Regex::new(&format!(
+        r"(?:^|[\s;&|(){{}}])(?:{name}\+?=|(?:for|select)\s+{name}\b|read\s(?:[^;&|\n]*\s)?{name}\b)"
+    ))
+    .is_ok_and(|binding| binding.is_match(command))
+}
+
+/// Whether the command names a file that a program or shell reads on its own,
+/// or a credential, which one of its variables could carry into the target.
+/// A home path counts too when the variable `leads` the target, unless the
+/// path is a plain one a literal redirect could write. Each `${NAME}` is read
+/// as `$NAME` first, since the split at braces would part it from its path.
+fn names_a_guarded_file(command: &str, leads: bool) -> bool {
+    static GUARDED: OnceLock<Regex> = OnceLock::new();
+    let guarded = GUARDED.get_or_init(|| {
+        Regex::new(
+            r"(?i)(?:^|/)(?:\.[a-z_]*(?:rc|profile|login|logout|aliases|env)|\.(?:config|git|ssh|aws|kube|gnupg|docker|hol-guard)|launch(?:agents|daemons)|authorized_keys|crontab)(?:/|$)",
+        )
+        .expect("guarded file names")
+    });
+    super::super::expansion::as_bare_parameters(command)
+        .split(|c: char| c.is_whitespace() || "'\"`(){}[],;|&<>=".contains(c))
+        .filter(|word| !word.is_empty())
+        .any(|word| {
+            let home = ["~", "$HOME", "HOME"]
+                .iter()
+                .any(|prefix| word.split('/').next() == Some(prefix));
+            guarded.is_match(word)
+                || (word.contains(['/', '.']) && crate::pretool::sensitive_read_path_argument(word))
+                || (leads && home && !plain_home_word(word))
+        })
+}
+
+/// A home path spelled `~/notes` or `$HOME/notes`.
+fn plain_home_word(word: &str) -> bool {
+    word.split_once('/')
+        .is_some_and(|(_, rest)| super::plain_home_relative(&format!("~/{rest}")).is_some())
+}
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_named_targets_tests.rs"]
+mod tests;
