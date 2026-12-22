@@ -100,6 +100,7 @@ from .realism_fixtures import (
     write_windows_launcher,
 )
 from .realism_venv import add_worktree_venv
+from .report_script_fixture import add_report_script_checkout
 from .restorable import add_restorable_shape, restorable_checks
 from .review_fixtures import (
     CODEX_HOOKS,
@@ -577,6 +578,7 @@ def create_fixture(
     add_tool_checkouts(home, environment, scenario_id)
     add_linked_package(home, workspace, scenario_id)
     add_built_checkout(home, environment, scenario_id)
+    add_report_script_checkout(home, scenario_id)
     if scenario_id == "omp-native-shell-grep-globs-below-missing-folders":
         for folder in ("scripts", "lib"):
             path = workspace / folder
