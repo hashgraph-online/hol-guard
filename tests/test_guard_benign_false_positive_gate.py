@@ -32,7 +32,7 @@ from ci.gauntlet.input_evidence import redact_value
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
-from tests.benign_fp_gate_case import GateCase, contained_entry
+from tests.benign_fp_gate_case import GateCase, contained_entry, set_case_environment
 from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import allow_ready_cli, assert_connector_setup, connector_groups
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
@@ -216,6 +216,7 @@ def _expand() -> list[GateCase]:
                     sandbox_does_not_protect=bool(entry.get("sandbox_does_not_protect", False)),
                     mcp_server=entry.get("mcp_server"),
                     skill_context=entry.get("skill_context"),
+                    input_copies=entry.get("input_copies"),
                     contained_entry=bool(entry.get("contained_entry", False)),
                 )
             )
@@ -377,6 +378,10 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
     payload.update(omp_session_fields(case.case_id, fixture.home))
     if case.tool_response is not None:
         payload["tool_response"] = case.tool_response
+    if case.input_copies is not None:
+        copies = redact_value(case.input_copies, fixture.tokens())
+        assert isinstance(copies, dict)
+        payload.update(copies)
     if case.mcp_server is not None:
         payload["mcp_server"] = case.mcp_server
     if case.skill_context is not None:
@@ -563,8 +568,7 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
 ) -> None:
     fixture, worker = gate_environment
     with pytest.MonkeyPatch.context() as patch:
-        for name, value in case.environment:
-            patch.setenv(name, value)
+        set_case_environment(case, fixture.tokens(), patch)
         result, approvals = _review(case, fixture, worker)
     description = _describe(case, result, approvals)
     if case.expect == "not_allow":

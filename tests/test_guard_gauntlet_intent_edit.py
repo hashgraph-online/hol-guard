@@ -11,6 +11,7 @@ from ci.gauntlet.evidence import assess_case
 from ci.gauntlet.host_process import clean_environment
 from ci.gauntlet.input_evidence import input_digest
 from ci.gauntlet.native_tools import INTENT_EDIT_CASE, native_tools_scope_error
+from ci.gauntlet.piece_fault_cases import PIECE_FAULT_CASES
 from tests.test_guard_gauntlet import observed_case
 
 EDIT = "[notes/status.md#0AC4]\nPUT 1.=1:\n+status: ready\n"
@@ -130,6 +131,7 @@ def test_session_note_proof_is_required_only_on_supported_hosts() -> None:
         "omp-native-edit-local-scratch-note",
         "omp-native-shell-enters-skill-folder-then-reads",
         *BROKER_CASES,
+        *PIECE_FAULT_CASES,  # They need the broker, which Windows does not have.
         # Both cases move into a folder under `/tmp`.
         *TEMP_FOLDERS,
     }

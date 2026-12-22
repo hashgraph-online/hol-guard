@@ -16,12 +16,14 @@ from .fast_forward_fixtures import FAST_FORWARD_CASE, FAST_FORWARD_HOOK_CASES, H
 from .file_write_cases import FILE_WRITE_BLOCK_REASONS, FILE_WRITE_CHECK, FILE_WRITE_ORACLE
 from .git_rules_cases import GIT_RULES_BLOCK_REASONS, git_rules_required_checks
 from .guard_name_cases import GUARD_NAME_CASES, GUARD_NAME_CHECK
+from .hook_fault_cases import required_checks as hook_fault_required_checks
 from .host_trigger_cases import ATTRIBUTE_FILE_CASE, ATTRIBUTE_FILE_CHECK
 from .input_evidence import edit_headers, input_digest, input_matches, post_input_matches
 from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
 from .isolated_account import PUSH_CHECKS as ISOLATED_ACCOUNT_PUSH_CHECKS
 from .native_routes import native_route_error
 from .nested_hook_cases import NESTED_HOOK_CHECKS
+from .piece_fault_cases import REQUIRED_CHECKS as PIECE_FAULT_REQUIRED_CHECKS
 from .pointed_git_cases import MOVED_LINK_CASE, MOVED_LINK_CHECK
 from .post_checkout_cases import POST_CHECKOUT_CASE
 from .pytest_box_git_cases import PYTEST_BOX_CHECKS
@@ -126,6 +128,8 @@ def required_checks(scenario: Scenario) -> set[str]:
         checks.update(ISOLATED_ACCOUNT_PUSH_CHECKS)
     if scenario.id in BROKER_CASES:
         checks.update({BROKER_CHECK, SELF_CHECK})
+    checks.update(PIECE_FAULT_REQUIRED_CHECKS.get(scenario.id, ()))
+    checks.update(hook_fault_required_checks(scenario.id))
     if scenario.id == GITHUB_REVIEW_CASE:
         checks.add("github-stub-calls-exact")
     if scenario.id == GITHUB_DIRECTORY_CHANGE_CASE:

@@ -37,6 +37,8 @@ pub(crate) use omp::{
 };
 #[path = "generic_browser_mcp.rs"]
 mod browser_mcp;
+#[path = "generic_call_directory.rs"]
+pub mod call_directory;
 #[path = "generic_claude_host_tools.rs"]
 mod claude_host_tools;
 #[path = "generic_cline_view.rs"]
@@ -423,6 +425,7 @@ fn evaluate_as_written(
         guard_home: context.guard_home,
         ..super::PathContext::for_session(context.home_dir, context.cwd, execution_environment)
     };
+    let _climb = super::git_session_directory::scope(payload, &context);
     let (projected_payload, cline_payload);
     let mut payload = payload;
     let within;

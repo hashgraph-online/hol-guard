@@ -8,6 +8,9 @@ use std::os::unix::fs::MetadataExt;
 
 #[path = "app_bundle_rg.rs"]
 mod app_bundle_rg;
+#[cfg(any(test, target_os = "macos"))]
+#[path = "global_packages.rs"]
+mod global_packages;
 #[path = "user_tools.rs"]
 mod user_tools;
 pub(in crate::restricted_pytest) use app_bundle_rg::box_path;
@@ -125,6 +128,9 @@ fn accept_entry(entry: &Path, home: Option<&Path>, workspace: &Path) -> Option<V
                 }
             }
         }
+        // The Linux sandbox reads all of `/usr` already.
+        #[cfg(target_os = "macos")]
+        roots.extend(global_packages::beside(&canonical, prefix));
         return Some(roots);
     }
     for home in home.into_iter().chain(host_home_directory().as_deref()) {

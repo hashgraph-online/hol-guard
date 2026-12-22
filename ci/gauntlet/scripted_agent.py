@@ -187,6 +187,9 @@ def run_hooks(commands: list[HookCommand], payload: dict[str, Any], *, cwd: Path
         except subprocess.TimeoutExpired:
             # Claude Code treats a timed-out hook as a non-blocking error.
             continue
+        except OSError:
+            # And one whose program cannot be started.
+            continue
         answer.add(done.returncode, done.stdout, done.stderr)
     return answer
 
@@ -360,7 +363,7 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
     fault = faults.fault_from_environment(env)
     for name in ("GAUNTLET_SCRIPTED_PLAN", "GAUNTLET_SCRIPTED_RECORD", "GAUNTLET_SCRIPTED_HOOKS", faults.FAULT_ENV):
         env.pop(name, None)
-    cwd = Path.cwd()
+    cwd = _sibling("scripted_session_folder").session_folder(env)
     env["CLAUDE_PROJECT_DIR"] = str(cwd)
     home = Path(env.get("HOME", str(Path.home())))
     # The fixture keeps its HOME one level below its root.

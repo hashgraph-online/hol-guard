@@ -8,7 +8,7 @@
 //!
 //! The shell cannot verify the signed posture, so the daemon's posture commit
 //! leaves [`WATCH_FILE`] while Codex is in Watch and every new snapshot
-//! removes it. The file lives in Guard's home, which agents cannot write. It
+//! removes it. `claude_hook_fail_closed` uses the same pieces for Claude Code. The file lives in Guard's home, which agents cannot write. It
 //! counts only while it is no older than the policy snapshot beside it, so
 //! one that a release without this guard left behind is ignored. Missing,
 //! unreadable or older means not Watch. A publish removes the file and puts
@@ -25,24 +25,67 @@ use crate::local_mcp_grant_identity::shlex_split;
 use crate::policy_store::persist_private_bytes;
 
 pub(crate) const WATCH_FILE: &str = "codex-watch-v1";
-const SHELL: &str = "/bin/sh";
-const LABEL: &str = "hol-guard-hook";
+/// The harnesses a shell guard stands in front of, each with its Watch file.
+/// Hooks in Claude Code's settings also run in Cursor, which has a posture of
+/// its own.
+pub(crate) const WATCH_FILES: [(&str, &str); 3] = [
+    ("codex", WATCH_FILE),
+    ("claude-code", "claude-code-watch-v1"),
+    ("cursor", "cursor-watch-v1"),
+];
+pub(crate) const SHELL: &str = "/bin/sh";
+pub(crate) const LABEL: &str = "hol-guard-hook";
 const BRIDGE_COMMAND: &str = "codex-hook-bridge";
+
+/// Guard's answer is one JSON object with exit 0, allow and deny alike, so it
+/// is held until Guard has ended and printed only when it is whole. `$o` is
+/// what Guard printed and `$s` how it ended.
+macro_rules! pass_a_whole_answer {
+    () => {
+        r#"[ "$s" -eq 0 ] && case "$o" in "{"*"}") printf "%s\n" "$o"; exit 0;; esac; "#
+    };
+}
+pub(crate) use pass_a_whole_answer;
+
+/// Read what is left of the hook input, so the harness's write cannot fail.
+macro_rules! drain_the_input {
+    () => {
+        r#"command -p cat >/dev/null 2>&1; "#
+    };
+}
+pub(crate) use drain_the_input;
+
+/// `w` answers whether the Watch file `$f` counts now.
+macro_rules! define_watch_check {
+    () => {
+        concat!(
+            r#"p="${f%/*}/policy-snapshot-v3.json"; "#,
+            r#"w() { [ -f "$p" ] && read -r m d 2>/dev/null <"$f" && [ "$m" = watch ] || return 1; "#,
+            r#"[ "$p" -nt "$f" ] && return 1; [ "$d" = 0 ] && return 0; "#,
+            r#"[ "$(command -p date +%s)" -lt "$d" ] 2>/dev/null; }; "#,
+        )
+    };
+}
+pub(crate) use define_watch_check;
+
+/// Leave a watched call alone, looking twice because a publish replaces the
+/// file.
+macro_rules! pass_under_watch {
+    () => {
+        r#"w && exit 0; command -p sleep 1; w && exit 0; "#
+    };
+}
+pub(crate) use pass_under_watch;
 
 /// `$1` is the Watch file, `$2` the Codex config, the rest is Guard's argv.
 /// Kept on one line with no single quote or `!`, so that every login shell
-/// passes it to `/bin/sh` unchanged. Guard's answer is one JSON object with
-/// exit 0, allow and deny alike, so it is held until Guard has ended and
-/// printed only when it is whole. Guard's stderr is never held.
+/// passes it to `/bin/sh` unchanged. Guard's stderr is never held.
 const SCRIPT: &str = concat!(
     r#"f=$1; c=$2; shift 2; o=$("$@"); s=$?; "#,
-    r#"[ "$s" -eq 0 ] && case "$o" in "{"*"}") printf "%s\n" "$o"; exit 0;; esac; "#,
-    r#"command -p cat >/dev/null 2>&1; "#,
-    r#"p="${f%/*}/policy-snapshot-v3.json"; "#,
-    r#"w() { [ -f "$p" ] && read -r m d 2>/dev/null <"$f" && [ "$m" = watch ] || return 1; "#,
-    r#"[ "$p" -nt "$f" ] && return 1; [ "$d" = 0 ] && return 0; "#,
-    r#"[ "$(command -p date +%s)" -lt "$d" ] 2>/dev/null; }; "#,
-    r#"w && exit 0; command -p sleep 1; w && exit 0; "#,
+    pass_a_whole_answer!(),
+    drain_the_input!(),
+    define_watch_check!(),
+    pass_under_watch!(),
     r#"printf "HOL Guard could not run its check for this action, so the action was stopped. "#,
     r#"Retry once. If it keeps happening, run: hol-guard install codex. If HOL Guard was "#,
     r#"removed from this computer, open %s and delete the hook entries whose command contains "#,
@@ -90,25 +133,32 @@ pub(crate) fn watch_file(config_argument: &str) -> Option<PathBuf> {
     Some(state.parent()?.join("native-runtime").join(WATCH_FILE))
 }
 
-/// Remove the Watch file when the posture it stands for can change.
+/// Remove every Watch file when the postures they stand for can change. All
+/// are tried, so one that cannot be removed does not keep another.
 pub(crate) fn retire_watch(state_base: &Path) -> Result<(), String> {
-    match fs::remove_file(state_base.join(WATCH_FILE)) {
-        Err(error) if error.kind() != ErrorKind::NotFound => {
-            Err("native_policy_snapshot_watch_retire_failed".to_owned())
+    let mut result = Ok(());
+    for (_, file) in WATCH_FILES {
+        match fs::remove_file(state_base.join(file)) {
+            Err(error) if error.kind() != ErrorKind::NotFound => {
+                result = Err("native_policy_snapshot_watch_retire_failed".to_owned());
+            }
+            _ => {}
         }
-        _ => Ok(()),
     }
+    result
 }
 
-/// Record that Codex is in Watch until `ends_at_us`, or until changed.
-pub(crate) fn publish_watch(
+/// Record in `file` that its harness is in Watch until `ends_at_us`, or until
+/// changed.
+pub(crate) fn publish_watch_file(
     state_base: &Path,
+    file: &str,
     guard_home: &Path,
     ends_at_us: Option<u64>,
 ) -> Result<(), String> {
     let line = format!("watch {}\n", ends_at_us.map_or(0, |at| at / 1_000_000));
     persist_private_bytes(
-        &state_base.join(WATCH_FILE),
+        &state_base.join(file),
         line.as_bytes(),
         64,
         "harness_watch",
@@ -116,6 +166,20 @@ pub(crate) fn publish_watch(
     )
 }
 
+/// [`publish_watch_file`] for Codex.
+#[cfg(all(test, unix))]
+fn publish_watch(
+    state_base: &Path,
+    guard_home: &Path,
+    ends_at_us: Option<u64>,
+) -> Result<(), String> {
+    publish_watch_file(state_base, WATCH_FILE, guard_home, ends_at_us)
+}
+
 #[cfg(all(test, unix))]
 #[path = "codex_hook_fail_closed_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "codex_hook_fail_closed_script_tests.rs"]
+mod script_tests;

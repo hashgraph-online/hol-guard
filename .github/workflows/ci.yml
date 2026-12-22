@@ -1737,6 +1737,8 @@ jobs:
           set -euo pipefail
           sudo chmod -R go-w /usr/local/bin /usr/local/lib/node_modules
           stat -c '%U:%G %a %n' /usr/local/bin /usr/local/lib/node_modules
+      - name: Give the cluster and database cases their stand-in address
+        uses: ./.github/actions/setup-gauntlet-stand-in
       - name: Scripted Gauntlet gate and box compatibility corpus
         env:
           SHARD: ${{ matrix.shard-index }}/6

@@ -6,7 +6,7 @@ use std::path::Path;
 
 /// Whether the sink's own prepare step takes `command` from `workspace`.
 #[cfg(unix)]
-fn prepares(command: &str, workspace: &Path, home: &str, entry: bool) -> bool {
+pub(super) fn prepares(command: &str, workspace: &Path, home: &str, entry: bool) -> bool {
     crate::restricted_pytest::evaluate(
         "prepare_workspace_contained",
         &serde_json::json!({

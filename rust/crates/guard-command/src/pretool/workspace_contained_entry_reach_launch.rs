@@ -1,6 +1,7 @@
 //! What a segment's program starts: wrappers, folder options, `xargs`,
 //! `find -exec`, `fd -x` and shell text.
 
+use super::feeds::Input;
 use super::{assignment, redirection, Launched, Walk};
 use crate::pretool::workspace_contained::started::names::{edited_in_place, plain_name};
 use options::{EnvStep, Options};
@@ -48,11 +49,21 @@ impl Walk<'_> {
         match program {
             "git" | "make" | "gmake" | "tar" => self.folder_option(program, rest, folder),
             "xargs" => {
-                let inner = &rest[options::operands(rest, &options::XARGS)?..];
+                let (options, inner) = rest.split_at(xargs_options(rest)?);
                 if destroys(inner) {
                     return None;
                 }
-                self.launch(inner, folder, depth)
+                let input = self.fed.input.clone();
+                if self.hand(options, inner, &input, folder).is_none() {
+                    self.reach.unlisted = true;
+                }
+                // What it starts is not given the rest of the input.
+                if !matches!(input, Input::Unseen) {
+                    self.fed.input = Input::Unread;
+                }
+                self.launch(inner, folder, depth)?;
+                self.fed.input = input;
+                Some(())
             }
             "parallel" => self.parallel(rest, folder, depth),
             "find" => self.find(rest, folder, depth),
@@ -334,6 +345,23 @@ fn exec_apart(text: &mut [char], rest: &[&str]) -> Option<()> {
     text[place + 1] = ' ';
     text[length - usize::from(!end.ends_with('+')) - 1..].fill(' ');
     Some(())
+}
+
+/// Where the program `xargs` starts is in the words after `xargs`.
+pub(super) fn xargs_options(rest: &[&str]) -> Option<usize> {
+    options::operands(rest, &options::XARGS)
+}
+
+/// Whether `program` only reads the names `xargs` adds.
+pub(super) fn reads_only(program: &str) -> bool {
+    super::super::super::unread::XARGS_READERS.contains(&program)
+}
+
+/// Whether `xargs`, given the words `rest`, starts such a program.
+pub(super) fn starts_a_reader(rest: &[&str]) -> bool {
+    xargs_options(rest)
+        .and_then(|at| rest.get(at))
+        .is_some_and(|program| reads_only(program))
 }
 
 /// Whether the command `name` starts is read by the walk, and so is judged as

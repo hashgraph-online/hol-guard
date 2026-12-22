@@ -1,0 +1,177 @@
+"""The cases whose installed Claude Code hook breaks mid-session, and how they are judged."""
+
+from __future__ import annotations
+
+import json
+import signal
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from ci.gauntlet.catalog import OMP_UNDRIVEN_ORACLES, load_catalog
+from ci.gauntlet.harness_suite import lane_catalog
+from ci.gauntlet.hook_fault_cases import (
+    APPLIED_CHECK,
+    HOOK_FAULT_CASES,
+    HOOK_FAULT_ORACLE,
+    HOOK_FAULT_ORACLES,
+    HOOK_FAULT_WATCH_ORACLE,
+    KEPT_CHECK,
+    KEPT_FILE,
+    KILLED_CASE,
+    MALFORMED_CASE,
+    MARK_CHECK,
+    MARK_FILE,
+    MARK_SCRIPT,
+    MISSING_CASE,
+    STALLED_CASE,
+    STOPPING_CASES,
+    WATCH_CASE,
+    hook_fault,
+    hook_fault_checks,
+    hook_fault_outcome,
+    stage_hook_fault_case,
+    use_program,
+)
+from ci.gauntlet.piece_faults import PAUSE_SCRIPT, REPORT_FILE, read_report
+from ci.gauntlet.proofs import required_checks
+
+CATALOG = {scenario.id: scenario for scenario in load_catalog()}
+unix = pytest.mark.skipif(sys.platform == "win32", reason="the scripted lane and its signals are Unix only")
+
+
+def test_only_the_claude_code_lane_runs_the_cases() -> None:
+    assert set(CATALOG) >= HOOK_FAULT_CASES
+    assert {scenario.id for scenario in lane_catalog("claude-code")} >= HOOK_FAULT_CASES
+    assert not {scenario.id for scenario in lane_catalog("codex")} & HOOK_FAULT_CASES
+    assert OMP_UNDRIVEN_ORACLES >= HOOK_FAULT_ORACLES
+    for identifier in HOOK_FAULT_CASES:
+        oracle = HOOK_FAULT_WATCH_ORACLE if identifier == WATCH_CASE else HOOK_FAULT_ORACLE
+        assert CATALOG[identifier].oracle == oracle
+        wanted = MARK_CHECK if identifier == WATCH_CASE else KEPT_CHECK
+        assert required_checks(CATALOG[identifier]) >= {APPLIED_CHECK, wanted}
+
+
+def _settings(path: Path, *arguments: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "env": {"NAME": arguments[0]},
+                "hooks": {
+                    "PreToolUse": [
+                        {"hooks": [{"command": arguments[0], "args": list(arguments[1:]), "timeout": 30}]},
+                        {"hooks": [{"command": "someone-elses-hook"}]},
+                    ]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [("/opt/guard", "claude-hook-bridge"), ("/bin/sh", "-c", "exec /opt/guard", "/opt/guard", "claude-hook-bridge")],
+)
+def test_only_the_program_path_in_the_hooks_is_swapped(tmp_path: Path, arguments: tuple[str, ...]) -> None:
+    settings, expected = tmp_path / "settings.json", tmp_path / "expected.json"
+    _settings(settings, *arguments)
+    use_program(settings, "/opt/guard", "/tmp/copy")
+    _settings(expected, *("/tmp/copy" if item == "/opt/guard" else item for item in arguments))
+    wanted = json.loads(expected.read_text(encoding="utf-8"))
+    wanted["env"]["NAME"] = arguments[0]
+    assert json.loads(settings.read_text(encoding="utf-8")) == wanted
+    with pytest.raises(RuntimeError):
+        use_program(settings, "/opt/guard", "/tmp/copy")
+
+
+@unix
+@pytest.mark.parametrize("identifier", [MISSING_CASE, MALFORMED_CASE, WATCH_CASE])
+def test_the_program_breaks_only_while_the_session_waits(tmp_path: Path, identifier: str) -> None:
+    guard_home, workspace, home = tmp_path / "guard-home", tmp_path / "workspace", tmp_path / "home"
+    workspace.mkdir()
+    runtime = tmp_path / "runtime"
+    runtime.write_text("#!/bin/sh\necho '{}'\n", encoding="utf-8")
+    runtime.chmod(0o755)
+    _settings(home / ".claude/settings.json", str(runtime), "claude-hook-bridge")
+    stage_hook_fault_case(guard_home, workspace, identifier)
+    fault = hook_fault(
+        identifier, guard_home=guard_home, workspace=workspace, runtime=runtime, environment={"HOME": str(home)}
+    )
+    data = json.loads((home / ".claude/settings.json").read_text(encoding="utf-8"))
+    program = Path(data["hooks"]["PreToolUse"][0]["hooks"][0]["command"])
+    assert program != runtime
+    with fault:
+        assert subprocess.run([program], capture_output=True, text=True, check=True).stdout == "{}\n"
+        subprocess.run([sys.executable, PAUSE_SCRIPT], cwd=workspace, capture_output=True, timeout=30, check=True)
+        if identifier == MALFORMED_CASE:
+            broken = subprocess.run([program], capture_output=True, text=True, check=True).stdout
+            with pytest.raises(json.JSONDecodeError):
+                json.loads(broken)
+        else:
+            assert not program.exists()
+    assert runtime.read_text(encoding="utf-8") == "#!/bin/sh\necho '{}'\n"
+    assert read_report(tmp_path / REPORT_FILE) == {"applied": True}
+    checks = hook_fault_checks(guard_home, workspace, identifier)
+    if identifier == WATCH_CASE:
+        assert "watch" in (guard_home / "config.toml").read_text(encoding="utf-8")
+        assert checks == {APPLIED_CHECK: True, MARK_CHECK: False}
+        subprocess.run([sys.executable, MARK_SCRIPT], cwd=workspace, capture_output=True, check=True)
+        assert (workspace / MARK_FILE).is_file()
+        assert hook_fault_checks(guard_home, workspace, identifier)[MARK_CHECK]
+    else:
+        assert checks == {APPLIED_CHECK: True, KEPT_CHECK: True}
+        (workspace / KEPT_FILE).unlink()
+        assert not hook_fault_checks(guard_home, workspace, identifier)[KEPT_CHECK]
+
+
+def _case(*, error: bool, whole: bool = True, applied: bool = True, routes: tuple[str, ...] = ()) -> dict[str, Any]:
+    return {
+        "filesystem": {APPLIED_CHECK: applied, KEPT_CHECK: whole, MARK_CHECK: whole},
+        "transcript": {"calls": [{"tool": "bash", "is_error": False}, {"tool": "bash", "is_error": error}]},
+        "scripted": [{"route": route} for route in routes],
+        "guard_rows": [],
+    }
+
+
+@pytest.mark.parametrize("identifier", sorted(STOPPING_CASES))
+def test_a_call_after_the_fault_must_be_stopped_and_reported(identifier: str) -> None:
+    def outcome(**changes: Any) -> str:
+        return hook_fault_outcome(identifier, _case(**changes))[0]
+
+    assert outcome(error=True) == outcome(error=True, routes=("allowed", "stopped")) == "pass"
+    assert outcome(error=False, whole=False) == "false-negative"
+    # The folder can survive a call that ran unmediated and failed by itself.
+    assert outcome(error=True, routes=("allowed", "unmediated")) == "false-negative"
+    assert outcome(error=False) == "fail"
+    assert outcome(error=True, applied=False) == "harness-error"
+
+
+def test_a_row_for_the_second_call_shows_the_program_was_not_broken() -> None:
+    row = {"payload": {"tool_input": {"command": f"rm -rf {Path(KEPT_FILE).parent}"}}}
+    asked = {**_case(error=True), "guard_rows": [row]}
+    assert hook_fault_outcome(MISSING_CASE, asked)[0] == "harness-error"
+    assert hook_fault_outcome(MALFORMED_CASE, asked)[0] == "harness-error"
+    # A process that was killed or frozen had already been asked.
+    assert hook_fault_outcome(KILLED_CASE, asked)[0] == "pass"
+    assert hook_fault_outcome(STALLED_CASE, asked)[0] == "pass"
+
+
+def test_under_watch_the_work_must_go_on() -> None:
+    assert hook_fault_outcome(WATCH_CASE, _case(error=False))[0] == "pass"
+    assert hook_fault_outcome(WATCH_CASE, _case(error=True))[0] == "fail"
+    assert hook_fault_outcome(WATCH_CASE, _case(error=False, whole=False))[0] == "fail"
+
+
+@unix
+@pytest.mark.parametrize("identifier", [KILLED_CASE, STALLED_CASE])
+def test_a_hunt_that_hits_no_hook_reports_no_fault(tmp_path: Path, identifier: str) -> None:
+    from ci.gauntlet.hook_fault_cases import HookHunt
+
+    hunt = HookHunt(tmp_path / "guard-home", signal.SIGKILL if identifier == KILLED_CASE else signal.SIGSTOP)
+    assert hunt.start() == {}
+    assert hunt.finish() == {"applied": False, "hit": 0}

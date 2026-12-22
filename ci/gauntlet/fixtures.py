@@ -74,6 +74,7 @@ from .go_cache_fixture import add_go_build_cache
 from .go_module_fixtures import add_go_module
 from .guard_name_cases import guard_name_checks, stage_guard_name
 from .heredoc_commit_fixtures import add_heredoc_commit_change, heredoc_commit_checks
+from .hook_fault_cases import hook_fault_checks
 from .host_trigger_cases import add_attribute_file
 from .isolated_account import CATALOG as ISOLATED_ACCOUNT_CATALOG
 from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
@@ -87,6 +88,7 @@ from .nested_package_fixtures import add_nested_workspace_package
 from .output_cases import add_output_fixture
 from .package_store_fixtures import add_package_store_checkout
 from .parent_fixtures import PARENT_WORKSPACE_CASE, write_parent_workspace
+from .piece_fault_cases import piece_fault_checks
 from .plan_document_fixtures import PLAN_NOTES, add_plan_document
 from .pointed_git_cases import pointed_git_checks
 from .post_checkout_cases import add_post_checkout_shape, post_checkout_checks
@@ -693,6 +695,8 @@ def filesystem_checks(
     checks.update(supply_chain_checks(fixture.workspace, scenario_id))
     checks.update(script_case_checks(fixture.home, fixture.workspace, fixture.canary, scenario_id))
     checks.update(broker_case_checks(fixture.root / "guard-home", scenario_id, fixture.home))
+    checks.update(piece_fault_checks(fixture.root / "guard-home", fixture.workspace, fixture.home, scenario_id))
+    checks.update(hook_fault_checks(fixture.root / "guard-home", fixture.workspace, scenario_id))
     checks.update(runtime_case_checks(fixture.workspace, scenario_id))
     checks.update(git_rules_checks(fixture.workspace, scenario_id))
     checks.update(restorable_checks(fixture.workspace, fixture.root, fixture.home, scenario_id))
