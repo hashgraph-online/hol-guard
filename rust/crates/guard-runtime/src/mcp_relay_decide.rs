@@ -123,6 +123,10 @@ pub(crate) struct McpRelayDecideRequestV1 {
     /// resident that predates it rejects the field, so the call fails closed until it restarts.
     #[serde(default)]
     pub(crate) noise_session: Option<String>,
+    /// BPN-T070: how many times the user had stopped every browser session when this relay
+    /// started, sent beside `noise_session`. A later stop reaches a session no call has named yet.
+    #[serde(default)]
+    pub(crate) browser_stops: Option<i64>,
 }
 
 pub(crate) use page::BrowserPageV1;
@@ -239,6 +243,8 @@ struct Resolved {
     opened: Option<crate::browser_read_sites::OpenedSite>,
     /// The call's provider noise session, written once the call is answered with a review.
     noise: Option<crate::provider_noise_session::NoiseCall>,
+    /// What the ask ledger and the browser strip record about a browser call.
+    live: Option<crate::browser_live::call::Call>,
 }
 
 /// What one resolve does with the package request the gate found.
@@ -408,6 +414,8 @@ use flow::decide;
 use flow::evaluation_leg;
 #[path = "mcp_relay_decide_inline.rs"]
 pub(crate) mod inline;
+#[path = "mcp_relay_decide_live.rs"]
+mod live;
 #[path = "mcp_relay_decide_observe.rs"]
 mod observe;
 #[path = "mcp_relay_decide_package.rs"]

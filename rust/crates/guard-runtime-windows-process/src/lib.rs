@@ -32,6 +32,8 @@ mod registry;
 #[cfg(windows)]
 mod secure_storage;
 #[cfg(windows)]
+mod socket_io;
+#[cfg(windows)]
 mod trusted_directories;
 #[cfg(all(test, windows))]
 #[path = "../../../test_support/unique_nanos.rs"]
@@ -66,6 +68,8 @@ pub use windows::{
 
 #[cfg(windows)]
 pub use boot_environment::{boot_identifier, tick_count_ms};
+#[cfg(windows)]
+pub use socket_io::cancel_socket_io;
 
 #[cfg(windows)]
 pub use console_input::with_raw_console_input;
