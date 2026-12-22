@@ -1,5 +1,5 @@
 //! Dependency-closure evidence fails closed on malformed or oversized images.
-use super::evaluate_with_deadline;
+use super::{evaluate_with_deadline, mapping::OPENED};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -245,6 +245,43 @@ fn the_mapping_budget_fails_closed() {
         &[],
         json!({"max_mapping_bytes": size - 1}),
     ));
+}
+
+#[test]
+fn a_spent_budget_leaves_later_optional_modules_unopened() {
+    let (_directory, root) = root();
+    let runner = image(&root.join("runner"), Image::default());
+    let library = |name: &str| {
+        image(
+            &root.join(name),
+            Image {
+                library: true,
+                ..Image::default()
+            },
+        )
+    };
+    let (first, second, third) = (library("a.so"), library("b.so"), library("c.so"));
+    let size = |path: &Path| fs::metadata(path).unwrap().len();
+    let full = size(&runner) + size(&first);
+    // A full budget opens nothing more. With a byte left, the second module is
+    // read and refused, and that ends it for the third.
+    for (budget, opened) in [
+        (full, vec![&runner, &first]),
+        (full + 1, vec![&runner, &first, &second]),
+    ] {
+        OPENED.take();
+        let result = evidence(
+            &root,
+            &[&runner],
+            &[&first, &second, &third],
+            json!({"max_mapping_bytes": budget}),
+        );
+        assert_eq!(
+            mapped(&result),
+            [first.to_str().unwrap(), runner.to_str().unwrap()]
+        );
+        assert_eq!(OPENED.take().iter().collect::<Vec<_>>(), opened);
+    }
 }
 
 #[test]
