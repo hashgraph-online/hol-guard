@@ -131,14 +131,6 @@
       {
         "module": "codex_plugin_scanner.guard.runtime.surface_server",
         "surface": "mcp_proxy_surface_tool_calls"
-      },
-      {
-        "module": "codex_plugin_scanner.guard.mcp_tool_call_evaluation",
-        "surface": "mcp_proxy_surface_tool_calls"
-      },
-      {
-        "module": "codex_plugin_scanner.guard.mcp_tool_calls",
-        "surface": "mcp_proxy_surface_tool_calls"
       }
     ],
     "exclusions": [
@@ -669,7 +661,7 @@
           "src/codex_plugin_scanner/guard/trust_metadata_boundary.py",
           "src/codex_plugin_scanner/guard/policy_bundle_decisions.py"
         ],
-        "reason": "Reviewed: shared policy, inventory, store and consumer modules: consumer/service (runtime runner), capabilities, local_cli_* trust decisions (native_mcp_tool_policy), business_policy_document_import (policy snapshot publisher and recovery), store_* mixins on the policy/MCP/extension paths, skill_document_evidence, trust_metadata_boundary, inventory_item_description and policy_bundle_decisions (local_supply_chain policy-bundle handling)."
+        "reason": "Reviewed: shared policy, inventory, store and consumer modules: consumer/service (runtime runner), capabilities, local_cli_* trust decisions (native MCP relay), business_policy_document_import (policy snapshot publisher and recovery), store_* mixins on the policy/MCP/extension paths, skill_document_evidence, trust_metadata_boundary, inventory_item_description and policy_bundle_decisions (local_supply_chain policy-bundle handling)."
       },
       {
         "path": [

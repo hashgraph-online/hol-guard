@@ -13,6 +13,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from .linked_skill_fixture import HOME_SKILL_HELPERS_CASE
 from .realism_fixtures import VITE_BUILD_MARKER
 from .search_diff_fixtures import LINKED_RG_CASE
 
@@ -21,6 +22,7 @@ Reader = Callable[[dict[str, Any]], "str | None"]
 Check = Callable[[Calls, tuple[str, ...], Reader], bool]
 
 CLEAN_THEN_BUILD_CASE = "omp-native-shell-cd-then-clean-output-then-build"
+SHELL_PID_REPORT_CASE = "omp-native-shell-reports-its-own-and-parent-process"
 _RAIL_SOURCE = "src/rail.ts:1:export const railStage = 1;"
 _RAIL_TEST = "tests/rail.test.tsx:1:export const railStage = 2;"
 _AWK_SED_PATTERNS = (r"[0-9]+\n?", r"[0-9a-f]{4,64}\n?", r"\S+\n?")
@@ -139,6 +141,38 @@ def _skill_folder_reads(calls: Calls, commands: tuple[str, ...], read: Reader) -
     return listing and piped and printed
 
 
+def _shell_pid_reports(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # A successful cut is not proof that the upstream ps printed a process.
+    # Bind outputs to the exact ordered calls and require all three reports.
+    if tuple(call.get("args", {}).get("command") for call in calls) != commands or len(calls) != 3:
+        return False
+    if any(call.get("name") != "bash" or call.get("is_error") is True for call in calls):
+        return False
+    first, shell, parent = ((read(call) or "").splitlines() for call in calls)
+
+    def command_line(rows: list[str]) -> bool:
+        if len(rows) != 1 or not rows[0].strip():
+            return False
+        # ps diagnostics may be folded into the tool's text output, including
+        # procps' "error:" messages and shells' "command not found" messages.
+        line = rows[0].lstrip().lower()
+        return not line.startswith(
+            ("ps:", "bash:", "sh:", "zsh:", "error:", "usage:", "permission denied", "operation not permitted")
+        )
+
+    if not command_line(first) or not command_line(shell) or len(parent) != 2:
+        return False
+    # If a shell tail-execs ps, the report does not identify the shell. Oh My Pi
+    # runs commands in a shell inside its own Bun process, so there `$$` is Bun.
+    shell_name = shell[0].strip().rsplit("/", 1)[-1].lstrip("-")
+    if shell_name not in {"bash", "sh", "dash", "zsh", "ksh", "ash", "fish", "bun"}:
+        return False
+    columns, row = parent[0].split(), parent[1].split()
+    if "PID" not in columns or "PPID" not in columns or len(row) < len(columns):
+        return False
+    return row[columns.index("PID")].isdigit() and row[columns.index("PPID")].isdigit()
+
+
 def _single_output_containing(marker: str) -> Check:
     def check(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
         return len(calls) == 1 and marker in (read(calls[0]) or "")
@@ -149,6 +183,30 @@ def _single_output_containing(marker: str) -> Check:
 def _commit_subject(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
     # tail can succeed after a failed commit. Check the separate git log result.
     return len(calls) == len(commands) == 4 and read(calls[-1]) == "Document cache checks\n"
+
+
+def _scratch_script_counts(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # `tail` succeeds after a failed stdin read; both runs must print the count,
+    # and in the listed order, so each count belongs to its own command.
+    if len(calls) != len(commands) or len(commands) != 4:
+        return False
+    for call, command in zip(calls, commands, strict=True):
+        args = call.get("args")
+        if not isinstance(args, dict) or args.get("command") != command:
+            return False
+    return all((read(call) or "").strip() == "3" for call in calls[2:])
+
+
+def _home_skill_helpers(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # Each helper prints one word; `tail` succeeds even when the run before it
+    # failed, so every helper run must print it.
+    helpers = (0, 1, 3)
+    guide = "".join(_SKILL_GUIDE.splitlines(keepends=True)[:3])
+    return (
+        len(calls) == len(commands) == 4
+        and all((read(calls[index]) or "").strip() == "check" for index in helpers)
+        and read(calls[2]) == guide
+    )
 
 
 def _packed_member_reads(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
@@ -172,12 +230,22 @@ def _packed_member_reads(calls: Calls, commands: tuple[str, ...], read: Reader) 
     )
 
 
+def _scratch_shell_listing(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # `tail` succeeds after a failed script run; both runs must reach the end.
+    return len(calls) == len(commands) == 3 and all(
+        (read(call) or "").rstrip().endswith("listing done") for call in calls[1:]
+    )
+
+
 PRINTED_OUTPUT_CHECKS: dict[str, Check] = {
+    "omp-native-scratch-shell-script-outside-the-project": _scratch_shell_listing,
     "omp-native-print-macos-packed-members": _packed_member_reads,
     "git-commit-output-lines": _commit_subject,
     "omp-native-shell-cd-quoted-route-folder-then-grep": _quoted_route_grep,
     LINKED_RG_CASE: _linked_rg,
+    HOME_SKILL_HELPERS_CASE: _home_skill_helpers,
     CLEAN_THEN_BUILD_CASE: _clean_then_build,
+    SHELL_PID_REPORT_CASE: _shell_pid_reports,
     "omp-native-echo-several-values": _echo_several_values,
     "omp-native-shell-loops-piped-into-awk-and-sed": _loops_into_awk_and_sed,
     # The program exits 0 even when its stderr line is lost; require the line.
@@ -187,4 +255,5 @@ PRINTED_OUTPUT_CHECKS: dict[str, Check] = {
     "omp-native-column-cut-test-summary-line": _single_output_containing('{"tests_pass": tru'),
     PRINTED_VALUES_AFTER_CD_CASE: _printed_values_after_cd,
     SKILL_FOLDER_READ_CASE: _skill_folder_reads,
+    "omp-native-scratch-script-reads-the-data-it-is-handed": _scratch_script_counts,
 }

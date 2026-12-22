@@ -371,7 +371,9 @@ def test_hook_worker_routes_out_of_scope_events_to_native_fail_safe(
         workspace=tmp_path / "workspace",
     )
     assert result["reason_code"] == "native_hook_event_unavailable"
-    assert result["hookSpecificOutput"]["decision"]["behavior"] == "deny"
+    output = result["hookSpecificOutput"]
+    assert isinstance(output, dict)
+    assert output["decision"]["behavior"] == "deny"
     grok_session = worker.review_http_payload(
         payload={"hookEventName": "session_start"},
         params={},
@@ -488,7 +490,4 @@ def test_hook_worker_uses_rust_for_permission_lifecycle(
         event_name="PermissionRequest",
     )
     assert result == {"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}
-    if projection == "settled":
-        assert not calls
-    else:
-        assert len(calls) == 1 and calls[0]["lifecycle_only"] is True
+    assert not calls

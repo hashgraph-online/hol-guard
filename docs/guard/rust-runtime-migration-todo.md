@@ -4,15 +4,20 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 ## Hook migration completion
 
-Keep one delivery branch through merge. Batch the remaining worker, CLI, control-plane and evidence changes with their tests in #10707. Run focused checks locally between commits. Push the combined changes together, then record the source inventory, packaged upgrade results and hosted checks against the same commit.
+Use one PR for the remaining worker, CLI, control-plane and evidence changes, including their tests and Python deletions. Run focused checks locally between commits. Push the combined changes together, then record the source inventory, packaged upgrade results and hosted checks against the same commit.
 
-- [ ] Confirm that inherited ignored SIGTERM keeps the daemon serving, normal retirement closes intake before draining, and the installed shutdown probe observes a requested stop before counting evidence after restart.
+- [x] Consolidate delivery in [PR #10731](https://github.com/hashgraph-online/hol-guard/pull/10731). At `fb456cc010`, 528 installed checks passed with each of the current and earlier runtimes. All 1,293 packaged modules matched source. All 27 probes reached the resident and eight daemon fault scenarios passed. Ordered evidence survived restart and library replacement.
+- [ ] Rebuild after the contract split and Python query removal. Verify both packaged plans against Rust, exercise dashboard queueing with a bound command receipt and confirm the isolated dashboard resident retires before cleanup.
 
-- [ ] Verify cold replacement under the earlier daemon on the final candidate. At `f85466bf45` all 1,294 installed modules matched, 27 of 27 routes used the resident, and 319 tests passed with each runtime. After interrupting the inner library, one older-daemon run returned `daemon_hook_deadline_exhausted`. An isolated repeat preserved both verdicts and persisted two distinct activities. Keep the original deadline and require `output_scan_allow` before and after replacement.
+- [x] Confirm shutdown behavior at `3f1a765f01`. Ignored SIGTERM preserved intake and ordinary retirement refused new connections. The installed macOS probe verified a requested stop and six native requests. Two activities survived the first shutdown and three survived the second, in order. All eight daemon fault scenarios passed.
+
+- [x] Verify cold replacement under the earlier daemon at `3f1a765f01`. The earlier daemon started the current evidence relay. Both verdicts remained `output_scan_allow` across library replacement and two distinct activities persisted within the original deadline. Each resident passed 323 installed checks.
+
+- [x] Compare the installed package at `3f1a765f01` to its source. All 1,294 modules matched and 27 of 27 probes used the resident. The broad inventory includes 104 Python files with 852 functions, including test helpers and transport. Review those files before claiming removal of all Python hook logic.
 
 - [x] Recheck the installed shutdown probe after the Rust daemon drains pending submissions. At `99e02fc4bd`, the final tool after restart remained unconfirmed on macOS despite 271 passing checks with each resident. At `f85466bf45`, four consecutive installed runs each used six native requests, confirmed two activities at shutdown and three after restart, and preserved linked evidence. The probe waits for worker initialization before sampling routes. It never polls for evidence before shutdown.
 
-[PR #10628](https://github.com/hashgraph-online/hol-guard/pull/10628) merged at `9e37581716`. Combine the remaining hook changes and installed lifecycle verification in [PR #10707](https://github.com/hashgraph-online/hol-guard/pull/10707). Group migration and review fixes into locally tested commits and push them together to reduce hosted check runs. Verify the final candidate before merging.
+[PR #10707](https://github.com/hashgraph-online/hol-guard/pull/10707) merged at `44a8e2163f` after 241 successful checks and 40 skips. Its installed evidence covers delivery and restart. Repeat those tests after removing the remaining Python paths.
 
 - [ ] Recheck the combined package after review fixes. Cover long workspace receipts, cold Windows directories, older Watch responses after review expiry, prompt and tool failure messages, evidence ordering after reply, descriptor cancellation and bounded ACK retirement with and without a consumer. Saturate the delivery queue and verify that replies proceed immediately and lost batches are reported without request data. Keep earlier results as historical evidence until this passes.
 
@@ -47,6 +52,11 @@ Keep one delivery branch through merge. Batch the remaining worker, CLI, control
 - [x] Render CLI worker exceptions in one Rust response on the current resident. Check prompt denial and post-tool destination withholding. Keep the separate overlay path for older residents until the upgrade checks cover its replacement.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [x] Exercise the native approval delivery plan on the combined wheel with current and earlier clients. Both returned the same three channels and write reserve. Focused queue tests checked the reserve across the key read and one-write delivery.
+- [x] Retire the duplicate claimed-approval path in the Python retry adapter. The Rust selector requires the exact claim. The earlier settlement operation can consume an inbox approval instead, so keep separate deadline and single-use tests for both operations.
+- [x] Derive permitted approval replies and fallback actions from the Rust pause plan. Check expired replies, contradictory containment receipts and lost terminal replies before returning an answer.
+- [x] Use the Rust writer order for split post-tool handoffs. A writer without a discovery continuation can still submit an outstanding receipt, but must never repeat discovery.
+- [x] Move deferred claim evidence selection and the completed pre-tool no-op into the Rust writer plan. Preserve the recorded receipt as the link for any outstanding activity.
+- [x] Check the review policy binding against the queue input in Rust before connector lookup. Remove the Python verification switch and separate binding request. The edge still validates review evidence for earlier stores, and the Bash owner verifies its prepared reply.
 - [x] Render failed queue writes from the fixed Rust denial contract. Give older resident renderers an empty verdict object and use the bundled renderer without submitting another write.
 - [x] Complete exact-command checks in Rust. Deny missing required commands, contradictory replies and unfinished lookups.
 - [x] Select admission evidence routes in Rust for worker, pause, and live reviews. Hold borrowed claims until final settlement and stop after any uncertain store write.
@@ -62,6 +72,9 @@ Keep one delivery branch through merge. Batch the remaining worker, CLI, control
 - [x] Verify evidence ordering and persistence across restart and shutdown using the default runtime selection on the installed upgrade path. Reopen the stores read-only after shutdown and check invocation order, distinct activity IDs and increasing timestamps.
 - [x] Verify the installed removal controller reconstructs the complete receipt chain from the initial request and a compact acknowledgement. A lost reply preserves recovery data. The installed macOS upgrade preserved the user hook and original backup and retired the completed receipts.
 - [ ] Audit generated hook launchers, installation, repair, and removal against the Rust paths. Exercise installed hooks from each supported harness.
+- [x] Require a fresh Rust post-removal scan. An empty roster, active installation, malformed settings or remaining hook cannot certify removal. Keep the older plan operation limited to previews.
+- [x] Deliver a complete failure envelope from the CLI without merging an earlier worker's destination fields. A checked optional destination stays optional only within the original deadline.
+- [x] Remove the CLI's second admission of captured stdin. Choose a Rust reader before consuming bytes, use the verified bundled helper for a capture-only runtime and keep the original deadline when projecting a large environment.
 - [x] Require Rust-rendered removal reports at dispatch. Use the verified bundled controller if the selected executable lacks the rendered-report contract. A malformed reply may trigger read-only receipt recovery and cannot trigger another removal.
 - [x] Exercise bundled removal against the previous installed macOS resident, which predates removal receipts. The Rust controller obtained its own locks, preserved the user hook and original backup, and left the resident selected. The installed CLI preview preserved input and an unattended removal was refused. A separate terminal test exercised the verified Rust prompt.
 - [x] Keep tentative and verified backup paths separate through removal reporting. Rust may display a tentative location only for an unconfirmed outcome without a verified directory.
@@ -150,9 +163,12 @@ The remaining production paths to verify and retire in this pull request are:
   publish or promote after a concurrent registration. Verify the packaged
   program with an earlier publisher and a late arrival during publication.
 - `cli/commands_hook_native_authority.py` handles deferred CLI reviews.
-  Rust now selects a continuation after attempting question settlement.
-  Check that the installed worker neither repeats the transaction nor
-  claims a saved grant, even when it still needs the event name.
+  Rust selects the continuation after question settlement and packages
+  the route for an uncertain reply. Test the installed worker with a lost
+  answer, an earlier resident and missing event metadata. It must neither
+  repeat the transaction nor claim a saved grant. A confirmed pre-send
+  refusal must still allow one settlement attempt. Verify that stateless
+  permissions use the packaged reply without another resident call.
   Rust supplies complete structured replies for a missing CLI worker and
   expired worker fallback. Verify the original event name, reason code and
   withheld destination on the installed package. Earlier replies can still

@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_artifact
 from codex_plugin_scanner.guard.runtime.extension_control_contract import ControlLayerKind, ControlState
 from codex_plugin_scanner.guard.runtime.mcp_protection import build_mcp_server_identity
 from codex_plugin_scanner.guard.runtime.mcp_server_contribution import _normalized_tool_name, validate_mcp_contribution
 from tests import mcp_contribution_loader as mcp_loader
+from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_artifact
 from tests.mcp_contribution_loader import load_mcp_contribution_payloads
 
 from .mcp_contribution_client import mcp_tool_state
@@ -423,9 +423,7 @@ def test_lienzo_ui_stays_inert_until_local_admin_enable() -> None:
         server_identity=identity,
     )
     assert apply_contributed_mcp_decision(_AuthorityStore(), artifact, "allow") is None
-    enabled = _AuthorityStore(
-        (_layer(ControlLayerKind.LOCAL_ADMIN, "command.mcp-lienzo-ui", ControlState.ENABLED),)
-    )
+    enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, "command.mcp-lienzo-ui", ControlState.ENABLED),))
     decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
     assert decision is not None
     assert decision[:2] == ("review", "catalog-mcp-extension")
@@ -989,10 +987,10 @@ def test_design_guard_local_opt_in_and_device_local_grant_precedence(
     """Require local-admin opt-in, review unknown tools, and let device-local grants override in production."""
     from codex_plugin_scanner.guard.config import GuardConfig
     from codex_plugin_scanner.guard.local_cli_trust import utc_now
-    from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_hash, evaluate_tool_call
     from codex_plugin_scanner.guard.runtime.local_cli_commands import LocalCliCommand
     from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity
     from codex_plugin_scanner.guard.store import GuardStore
+    from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_hash, evaluate_tool_call
 
     from .mcp_policy_catalog_fixture import admit_mcp_layers
 

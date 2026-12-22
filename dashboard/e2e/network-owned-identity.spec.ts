@@ -47,6 +47,29 @@ for (const identified of [true, false]) test(`the local task composer respects t
   expect(calls).toEqual([]);
 });
 
+test("a missing local task bundle keeps manual pairing editable", async ({ page }) => {
+  await openNetwork(page);
+  await page.route("**/assets/chunks/swarm-workspace-*.js", route => route.abort());
+  await page.route("**/v1/swarm", route => route.fulfill({ json: {
+    schema: "guard-swarm-snapshot.v1", epoch: "one", observed_at_ms: 1,
+    adapters: [{ id: "codex", label: "Codex", installed: true, launch_supported: true, detail: "" }],
+    discovery: { state: "ready", limited: false, detail: "" }, agents: [],
+  } }));
+  const cluster = new URL(page.url());
+  cluster.pathname = "/clusters/alpha";
+  await page.goto(cluster.href);
+  await page.getByRole("button", { name: "Add an agent" }).click();
+  await page.getByRole("button", { name: "Pair manually" }).click();
+  const draft = page.getByLabel("Agent id", { exact: true });
+  await draft.fill("pending");
+  await page.getByRole("button", { name: "Start a local task" }).click();
+  await expect(page.getByText(/Finish your edits before reloading Guard/)).toBeVisible();
+  await expect(draft).toHaveValue("pending");
+  await draft.fill("");
+  await page.getByRole("button", { name: "Reload Guard", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Add an agent" })).toBeVisible();
+});
+
 test("creating a Cluster leads straight to one scoped choice without registering an agent", async ({ page }) => {
   const { calls } = await openNetwork(page);
   const created = { network_id: "private-id", display_name: "Design", can_invite: true, mls_epoch: 1 };

@@ -111,13 +111,6 @@ from ..local_supply_chain import (
     resolve_package_firewall_entitlement_with_refresh,
     sync_supply_chain_cloud_state,
 )
-from ..mcp_tool_calls import (
-    allow_tool_call,
-    block_tool_call,
-    build_tool_call_artifact,
-    build_tool_call_hash,
-    evaluate_tool_call,
-)
 from ..models import GUARD_ACTION_VALUES, SEVERITY_RANK, GuardArtifact, HarnessDetection, PolicyDecision
 from ..native_cisco_preflight import (
     build_cisco_deep_scan_payload,

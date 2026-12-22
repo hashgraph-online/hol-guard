@@ -2058,6 +2058,10 @@
     grid-template-columns: repeat(12, minmax(0, 1fr));
   }
 
+  .grid-cols-\[1fr_auto\] {
+    grid-template-columns: 1fr auto;
+  }
+
   .grid-cols-\[1fr_auto_1fr\] {
     grid-template-columns: 1fr auto 1fr;
   }
@@ -8396,6 +8400,10 @@
 
     .sm\:w-full {
       width: 100%;
+    }
+
+    .sm\:max-w-40 {
+      max-width: calc(var(--spacing) * 40);
     }
 
     .sm\:max-w-\[9rem\] {

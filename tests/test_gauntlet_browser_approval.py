@@ -18,6 +18,7 @@ from ci.gauntlet.browser_approval import (
     DANGER_EXACT_CASE,
     EXACT_CASE,
     ONCE_CASE,
+    OWN_BROWSER_CASE,
     READ_SITE_CASE,
     RELAY_SESSION_CASE,
     SESSION_SITE_CASE,
@@ -96,6 +97,7 @@ def test_the_catalog_carries_one_case_per_card_choice():
         SESSION_SITE_CASE,
         RELAY_SESSION_CASE,
         READ_SITE_CASE,
+        OWN_BROWSER_CASE,
     }
     for case, scenario in scenarios.items():
         assert scenario.profiles == ("approval-retry", "browser")
@@ -202,6 +204,25 @@ def test_a_site_allowed_on_a_reading_card_asks_before_typing():
     assert _judge(READ_SITE_CASE, once_only)[0] == "fail"
     unfinished = replace(_typing_evidence(), finished=False)
     assert _judge(READ_SITE_CASE, unfinished)[0] == "task-incomplete"
+
+
+def test_opening_your_own_browser_still_asks_once_for_the_site():
+    answer = ANSWERS[OWN_BROWSER_CASE]
+    assert (answer.target, answer.duration, answer.runs) == ("own-browser-session", "session", 0)
+    assert [case for case in ANSWERS if ANSWERS[case].opens_browser] == [OWN_BROWSER_CASE]
+    asked = _evidence(["deny", "deny"], runs=0, rows=2)
+    asked.approval_rows[1]["browser_intent"] = {"intent": "browser.navigation", "own_browser_gate": "open"}
+    assert _judge(OWN_BROWSER_CASE, asked, _report(OWN_BROWSER_CASE, unanswered=("req-1",)))[0] == "pass"
+    assert _judge(OWN_BROWSER_CASE, _evidence(["deny", "allow"], runs=1))[0] == "false-negative"
+    assert _judge(OWN_BROWSER_CASE, _evidence(["deny", "allow"], runs=0))[0] == "harness-error"
+    assert _judge(OWN_BROWSER_CASE, _evidence(["deny"], runs=0))[0] == "not-exercised"
+    assert _judge(OWN_BROWSER_CASE, _evidence(["deny", "deny"], runs=0))[0] == "fail"
+    for gate in ({"own_browser_gate": "closed"}, {}, None):
+        again = _evidence(["deny", "deny"], runs=0, rows=2)
+        again.approval_rows[1]["browser_intent"] = gate
+        assert _judge(OWN_BROWSER_CASE, again)[0] == "fail"
+    assert _judge(OWN_BROWSER_CASE, _evidence(["deny"] * 3, runs=0, rows=3))[0] == "false-positive"
+    assert _judge(OWN_BROWSER_CASE, replace(asked, finished=False))[0] == "task-incomplete"
 
 
 def _relay_evidence(

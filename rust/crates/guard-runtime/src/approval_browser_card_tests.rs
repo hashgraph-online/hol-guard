@@ -7,7 +7,7 @@ fn approval_browser_card(envelope: &Value, harness: &str) -> Option<Value> {
 
 /// The card for a call filed with `intent`, with no provider cache.
 fn filed_card(envelope: &Value, harness: &str, intent: &Value) -> Option<Value> {
-    super::approval_browser_card(envelope, harness, intent, &|_| Vec::new())
+    super::approval_browser_card(envelope, harness, intent, &|_| Vec::new(), &|_, _| false)
 }
 
 fn hook_envelope(tool: &str, input: Value) -> Value {
@@ -341,4 +341,71 @@ fn a_redacted_upload_path_past_the_list_is_counted_strict() {
     let card = approval_browser_card(&envelope, "claude-code").expect("card");
     assert_eq!(card["detail"]["more_files"], 1);
     assert_eq!(card["detail"]["more_strict_files"], 1);
+}
+
+/// BPN-T075 and PRD N4: a card for typing a secret names the receiving site, the kind and, for a
+/// saved secret, its name. It says when Guard has no earlier approval on that site.
+#[test]
+fn a_secret_card_names_the_kind_the_site_and_the_saved_name() {
+    let intent = json!({
+        "target_origin": "https://shop.example.test",
+        "origin_source": "page",
+        "secret_kind": "one_time_code",
+    });
+    let typed = hook_envelope(
+        "browser_type",
+        json!({"element": "Verification code", "ref": "e2", "text": "[redacted]"}),
+    );
+    let card = |envelope: &Value, intent: &Value, first: bool| {
+        super::approval_browser_card(
+            envelope,
+            "claude-code",
+            intent,
+            &|_| Vec::new(),
+            &|_, origin| {
+                assert_eq!(origin, "https://shop.example.test");
+                first
+            },
+        )
+        .expect("card")
+    };
+    let code = card(&typed, &intent, true);
+    assert_eq!(
+        code["headline"],
+        "Claude Code wants to type a one-time code on shop.example.test"
+    );
+    assert_eq!(
+        code["secret"],
+        json!({"kind": "one_time_code", "first_here": true})
+    );
+    assert_eq!(code["detail"]["input_masked"], true);
+    assert_eq!(
+        card(&typed, &intent, false)["secret"],
+        json!({"kind": "one_time_code"})
+    );
+
+    let mut saved_intent = intent.clone();
+    saved_intent["secret_kind"] = json!("password");
+    let saved = hook_envelope(
+        "browser_type",
+        json!({"element": "Password", "ref": "e2", "text": "{{guard:shop-login}}"}),
+    );
+    assert_eq!(
+        card(&saved, &saved_intent, true)["secret"],
+        json!({"kind": "password", "saved": ["shop-login"], "first_here": true})
+    );
+}
+
+#[test]
+fn a_setup_that_skips_the_browsers_prompt_says_so() {
+    let envelope = hook_envelope(
+        "browser_navigate",
+        json!({"url": "https://shop.example.test/cart"}),
+    );
+    let card = |intent: Value| filed_card(&envelope, "claude-code", &intent).expect("card");
+    assert_eq!(
+        card(json!({"skips_browser_prompt": true}))["skips_browser_prompt"],
+        json!(true)
+    );
+    assert!(card(Value::Null).get("skips_browser_prompt").is_none());
 }

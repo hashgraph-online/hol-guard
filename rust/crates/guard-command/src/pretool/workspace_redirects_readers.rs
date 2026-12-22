@@ -31,15 +31,23 @@
 //! (`pytest`, `python -m pytest`, `python -m unittest`, `python tests/x.py`):
 //! the program could prepare what they run, but the sandbox bounds both the
 //! same way it bounds `python -c '…'; python -m pytest`, which already runs
-//! there. Other modules, `-c` text and options stay out. Git stays out of the tail: its configuration and
-//! attributes can name a pager, a diff driver or a monitor that the program
-//! may just have written. The trailing readers take no redirect either, so
+//! there. Other modules, `-c` text and options stay out. Git's read-only
+//! subcommands may follow as well (`python3 - <<'EOF' … EOF` and then
+//! `git diff`), with the options the lead refuses still refused. A pager, diff
+//! driver or monitor needs Git configuration to name it, and the sandbox
+//! denies writes to `.git/config` and hides the user's own configuration, so
+//! the program cannot add one. A driver the repository already names runs in
+//! the same sandbox, as it does after `python -c '…'; git diff` and after a
+//! test run, which already run there. The trailing readers take no redirect either, so
 //! nothing they print reaches a file. They may also be piped from the
 //! program on the heredoc's own first line (`python3 - <<'EOF' 2>&1 | grep
 //! -v Warning`), where the shell runs them beside it just the same. The
 //! whole command still runs in the workspace sandbox.
 
 use serde_json::Value;
+
+#[path = "workspace_redirects_data_writes.rs"]
+mod data_writes;
 
 const READERS: &[&str] = &["ls", "cat", "head", "tail", "wc", "grep", "rg", "pwd"];
 
@@ -63,10 +71,15 @@ const GIT_STARTS_OR_WRITES: &[&str] = &["--output", "--ext-diff"];
 const RG_STARTS: &[&str] = &["--pre", "--search-zip", "--hostname-bin"];
 
 /// Whether the program in `projected` is Python alone after a `cd` into the
-/// hook's directory or after plain readers, the two chains the projection
-/// hands to the workspace route.
+/// hook's directory, after plain readers or after writes of data files, the
+/// chains the projection hands to the workspace route.
 pub(super) fn python_after_lead(projected: &str, workspace: Option<&std::path::Path>) -> bool {
-    super::cd::python_after_cd(projected, workspace) || python_beside_readers(projected)
+    super::cd::python_after_cd(projected, workspace)
+        || python_beside_readers(projected)
+        || data_writes::after_projected(projected).is_some_and(|rest| {
+            crate::pretool::script_content::fed::python_alone(rest, workspace)
+                || python_beside_readers(rest)
+        })
 }
 
 /// Whether the lead of `projected` leaves the program where the checks on
@@ -79,6 +92,18 @@ pub(super) fn lead_admitted(
     command: &str,
     context: crate::pretool::PathContext<'_>,
 ) -> bool {
+    let root = context.cwd.map(std::path::Path::new);
+    let written = root.and_then(|root| {
+        data_writes::after(command, projected, root, |program| {
+            crate::pretool::script_content::fed::stays_in_workspace(program, context)
+        })
+    });
+    if let Some((_, rest)) = written {
+        if crate::pretool::script_content::fed::python_alone(rest, root) {
+            return true;
+        }
+    }
+    let (command, projected) = written.unwrap_or((command, projected));
     match readers_text(projected) {
         Some(readers) => {
             readers.spelled_in(command)
@@ -91,8 +116,16 @@ pub(super) fn lead_admitted(
 /// [`lead_admitted`] for the sandbox, which runs in `workspace` and has no
 /// hook context: readers exactly as `command` runs them, or a `cd` to
 /// `workspace` itself. The sandbox confines whatever the readers start, so the
-/// ripgrep configuration the decision checked needs no second look here.
+/// ripgrep configuration the decision checked needs no second look here, nor
+/// does the text of a data file written first, which is part of `command`.
 pub(super) fn lead_runs_in(projected: &str, command: &str, workspace: &std::path::Path) -> bool {
+    let written = data_writes::after(command, projected, workspace, |_| true);
+    if written.is_some_and(|(_, rest)| {
+        crate::pretool::script_content::fed::python_alone(rest, Some(workspace))
+    }) {
+        return true;
+    }
+    let (command, projected) = written.unwrap_or((command, projected));
     match readers_text(projected) {
         Some(readers) => readers.spelled_in(command),
         None => super::cd::enters_workspace(projected, workspace),
@@ -215,12 +248,11 @@ pub(super) fn readers_after_program(projected: &str) -> Option<usize> {
     .then_some(*program_end)
 }
 
-/// Whether one command after the program is a plain reader or a printer.
-/// Git is not: see the module note.
+/// Whether one command after the program is a plain reader, a printer, or the
+/// project's tests: see the module note.
 fn trailing_reader(segment: &str) -> bool {
     let words = shell_words(segment);
     match words.first().map(String::as_str) {
-        Some("git") => false,
         Some(program) if PRINTERS.contains(&program) => true,
         _ if python_test_or_script(&words)
             && !crate::native_command_controls::python_stdin(segment) =>
@@ -263,9 +295,23 @@ fn python_test_or_script(words: &[String]) -> bool {
     }
 }
 
+/// Whether a comment starts at `index` and has a quote in it. The shell ends
+/// the comment at the newline and opens no quote, so reading that quote as one
+/// would hide the command on the next line.
+fn comment_holds_quote(bytes: &[u8], index: usize) -> bool {
+    let starts_word =
+        index == 0 || matches!(bytes[index - 1], b' ' | b'\t' | b'\n' | b';' | b'&' | b'|');
+    starts_word
+        && bytes[index..]
+            .iter()
+            .take_while(|byte| **byte != b'\n')
+            .any(|byte| matches!(byte, b'\'' | b'"'))
+}
+
 /// The commands of `projected` as `(start, end, piped)`, where `piped` says
 /// a pipe feeds the command. `None` when anything but plain words, quotes and
-/// the separators `;`, `&&`, a newline and a pipe appears.
+/// the separators `;`, `&&`, a newline and a pipe appears, or a comment
+/// holds a quote.
 fn plain_commands(projected: &str) -> Option<Vec<(usize, usize, bool)>> {
     let bytes = projected.as_bytes();
     let (mut quote, mut start, mut piped) = (None, 0usize, false);
@@ -291,6 +337,7 @@ fn plain_commands(projected: &str) -> Option<Vec<(usize, usize, bool)>> {
                 quote = Some(byte);
                 0
             }
+            b'#' if comment_holds_quote(bytes, index) => return None,
             b';' | b'\n' => 1,
             b'&' if bytes.get(index + 1) == Some(&b'&') => 2,
             b'|' if bytes.get(index + 1) != Some(&b'|') => 1,

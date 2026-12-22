@@ -327,11 +327,9 @@ fn load_local_rows(
             |row| row.get::<_, bool>(0),
         )
         .map_err(|_| UNAVAILABLE)?;
-    let sql = format!(
-        "select {} from policy_decisions where source not in ({remote}) order by updated_at desc",
-        ROW_COLUMNS.join(", ")
-    );
-    let mut statement = connection.prepare(&sql).map_err(|_| UNAVAILABLE)?;
+    let mut statement = connection
+        .prepare(&local_rows_sql(&remote))
+        .map_err(|_| UNAVAILABLE)?;
     let mut cursor = statement
         .query(rusqlite::params_from_iter(REMOTE_POLICY_SOURCES.iter()))
         .map_err(|_| UNAVAILABLE)?;
@@ -345,6 +343,15 @@ fn load_local_rows(
         rows.push(Value::Object(object));
     }
     Ok(LocalRows { rows, has_legacy })
+}
+
+/// Reads the rows in stored order: the decision only counts them, and sorting a large store
+/// makes SQLite write a temporary file on every call.
+fn local_rows_sql(remote: &str) -> String {
+    format!(
+        "select {} from policy_decisions where source not in ({remote})",
+        ROW_COLUMNS.join(", ")
+    )
 }
 
 fn cell_value(cell: ValueRef<'_>) -> Result<Value, &'static str> {

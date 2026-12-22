@@ -5,7 +5,7 @@ import json
 import os
 import shutil
 import sys
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from importlib import import_module
 from pathlib import Path
 from unittest.mock import patch
@@ -25,6 +25,9 @@ from codex_plugin_scanner.cli import main
 discovery = import_module("codex_plugin_scanner.guard.extension_builder.discover")
 discovery_native = import_module("codex_plugin_scanner.guard.extension_builder.discovery_native")
 offline_authoring_native = import_module("codex_plugin_scanner.guard.extension_builder.offline_authoring_native")
+kit_module = import_module("codex_plugin_scanner.guard.extension_builder.kit")
+source_compiler_module = import_module("codex_plugin_scanner.guard.extension_builder.native_source_compiler")
+lifecycle = import_module("codex_plugin_scanner.guard.catalog_delivery.lifecycle")
 milestone("imports", "done")
 root = Path(sys.argv[1])
 universal = sys.argv[2] == "universal"
@@ -48,10 +51,53 @@ if universal:
             continue
         raise AssertionError("Universal wheel unexpectedly contains a packaged runtime")
 
+def tracked_call(phase, call):
+    def invoke(*args, **kwargs):
+        milestone(phase, "start")
+        answer = call(*args, **kwargs)
+        milestone(phase, "done")
+        return answer
+    return invoke
+
+
+@contextmanager
+def tracked_copy(verify):
+    milestone("verified-copy", "start")
+    with verify() as value:
+        milestone("verified-copy", "done")
+        try:
+            yield value
+        finally:
+            milestone("copy-release", "start")
+    milestone("copy-release", "done")
+
+
+@contextmanager
+def trace_native():
+    run_process = offline_authoring_native._run_native_process
+    verify = lifecycle.verified_packaged_runtime
+
+    def run(path, args, **kwargs):
+        phase = {
+            ("capabilities", "--json"): "offline-capabilities",
+            ("extension-discovery",): "offline-discovery",
+            ("listing-metadata",): "offline-listing",
+        }.get(args, "offline-process")
+        return tracked_call(phase, run_process)(path, args, **kwargs)
+
+    with (
+        patch.object(lifecycle, "verified_packaged_runtime", side_effect=lambda: tracked_copy(verify)),
+        patch.object(offline_authoring_native, "_run_native_process", side_effect=run),
+        patch.object(kit_module, "run_source_compiler", tracked_call("kit-compiler", kit_module.run_source_compiler)),
+        patch.object(source_compiler_module, "_run_bounded", tracked_call("compiler-process", source_compiler_module._run_bounded)),
+    ):
+        yield
+
+
 def run(args, route):
     stdout, stderr = io.StringIO(), io.StringIO()
     argv = ["extensions", "generate", *args, "--json"]
-    with redirect_stdout(stdout), redirect_stderr(stderr):
+    with redirect_stdout(stdout), redirect_stderr(stderr), trace_native():
         if route == "native":
             with (
                 patch.object(discovery, "_discover_python", side_effect=AssertionError("Native discovery fell back")),
@@ -90,23 +136,26 @@ def files(directory):
     return {p.relative_to(directory).as_posix(): p.read_bytes()
             for p in directory.rglob("*") if p.is_file()}
 
-def compare(adapter, source, target, flags, route, expected_error=None):
+def compare(label, adapter, source, target, flags, route, expected_error=None):
+    # Keep every fixed fixture label distinct, including its snapshot replay.
+    milestone(label, "start")
     original = source.read_bytes()
     args = ["--from", adapter, "--input", str(source), "--output", str(target), *flags]
-    milestone(f"{adapter}-reference", "start")
+    milestone(f"{label}-reference", "start")
     expected = run(args, "compatibility-oracle" if route == "native" else "python")
-    milestone(f"{adapter}-reference", "done")
+    milestone(f"{label}-reference", "done")
     code, stdout, _ = expected
     if expected_error is not None:
         if code != 2 or json.loads(stdout)["error"]["code"] != expected_error or target.exists():
             raise AssertionError(f"{adapter}: compatibility result did not match the refusal contract")
         if route == "native":
-            milestone(f"{adapter}-native-refusal", "start")
+            milestone(f"{label}-native-denied", "start")
             if run(args, "native") != expected or target.exists():
                 raise AssertionError(f"{adapter}: native refusal changed diagnostics or output")
-            milestone(f"{adapter}-native-refusal", "done")
+            milestone(f"{label}-native-denied", "done")
         if source.read_bytes() != original:
             raise AssertionError(f"{adapter}: refusal changed its source input")
+        milestone(label, "done")
         return json.loads(stdout)["error"]
     if code != 0 or not target.is_dir():
         raise AssertionError(f"{adapter}: compatibility generation failed")
@@ -115,12 +164,13 @@ def compare(adapter, source, target, flags, route, expected_error=None):
         raise AssertionError(f"{adapter}: missing discovery snapshot")
     if route == "native":
         shutil.rmtree(target)
-        milestone(f"{adapter}-native", "start")
+        milestone(f"{label}-native", "start")
         if run(args, "native") != expected or files(target) != before:
             raise AssertionError(f"{adapter}: native discovery changed CLI output or kit bytes")
-        milestone(f"{adapter}-native", "done")
+        milestone(f"{label}-native", "done")
     if source.read_bytes() != original:
         raise AssertionError(f"{adapter}: discovery changed its input")
+    milestone(label, "done")
     return before
 
 def hashes(contents):
@@ -160,8 +210,8 @@ for label, adapter, data, flags in fixtures:
     kit = root / f"{label}-kit"
     fresh_route = "python" if adapter == "mcp" else "native"
     replay_route = "python" if universal else "native"
-    contents = compare(adapter, src, kit, [*(mcp_flags if adapter == "mcp" else cli_flags), *flags], fresh_route)
-    replay = compare("snapshot", kit / "discovery.json", root / f"{label}-replay", [], replay_route)
+    contents = compare(label, adapter, src, kit, [*(mcp_flags if adapter == "mcp" else cli_flags), *flags], fresh_route)
+    replay = compare(f"{label}-replay", "snapshot", kit / "discovery.json", root / f"{label}-replay", [], replay_route)
     if replay != contents:
         raise AssertionError(f"{adapter}: replay changed the kit bytes")
     report.append({
@@ -180,7 +230,7 @@ for label, adapter, data, flags, code in refusals:
     if not included(label) or (universal and adapter not in ("mcp", "snapshot")):
         continue
     route = "python" if universal or adapter == "mcp" else "native"
-    matched_refusals[label] = compare(adapter, write(label, data), root / f"{label}-kit", flags, route, code)
+    matched_refusals[label] = compare(label, adapter, write(label, data), root / f"{label}-kit", flags, route, code)
     completed.add(label)
 result = {"examples": report, "matchedRefusals": matched_refusals}
 if not universal and included("large-transport"):
@@ -222,6 +272,7 @@ if not universal and included("large-transport"):
     with (
         patch.object(discovery, "_discover_python", side_effect=AssertionError("Large native discovery fell back")),
         patch.object(offline_authoring_native, "_run_native_process", side_effect=track_process),
+        trace_native(),
     ):
         actual = discovery.discover("cli", source, metadata)
     if len(caps) != 1 or not MAX_INPUT_BYTES < caps[0][1] <= caps[0][0]:
@@ -248,7 +299,6 @@ if not universal and included("cli-reviewed"):
         close_native_residents, native_resident_client_failure_code,
     )
 
-    kit_module = import_module("codex_plugin_scanner.guard.extension_builder.kit")
     reviewed_bridge = import_module("codex_plugin_scanner.guard.native_reviewed_invocation_bindings")
     source_module = import_module("codex_plugin_scanner.guard.extension_builder.native_source_compiler")
 
@@ -329,6 +379,7 @@ if not universal and included("cli-reviewed"):
     # Reviewed invocation binding is an actual native resident operation. Seed
     # only this test's owner-private verifier key, never a keychain or the
     # normal HOME; retain the existing no-HOME-state assertion for discovery.
+    milestone("reviewed-home", "start")
     guard_home = root / "reviewed-cli-guard"
     guard_home.mkdir(mode=0o700)
     if os.name == "nt":
@@ -345,6 +396,8 @@ if not universal and included("cli-reviewed"):
         key = state / NATIVE_POLICY_VERIFIER_KEY_NAME
         key.write_bytes(b"\x07" * 32)
         key.chmod(0o600)
+
+    milestone("reviewed-home", "done")
 
     def reviewed_failure(code, stdout, stderr, projection_count):
         # --json reports BuilderError on stdout, not stderr. Keep only known

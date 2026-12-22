@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.native_mcp_extension_input import _caller_launcher_path, build_extension_input
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.legacy_mcp_driver.legacy_extension_input import _caller_launcher_path, build_extension_input
 
 from .local_cli_native_fixture import native_local_cli_grant_resident  # noqa: F401
 from .test_guard_local_mcp_grants import _artifact, _identity

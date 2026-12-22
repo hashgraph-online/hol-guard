@@ -147,6 +147,7 @@ pub(crate) use contained_exact_shape::{
 };
 #[cfg(unix)]
 pub(crate) use workspace_contained::entry::raw_shape as workspace_entry_shape;
+pub(crate) use workspace_contained::with_session_home as workspace_session_home;
 #[cfg(unix)]
 pub(crate) use workspace_contained::Shape;
 #[cfg(unix)]
@@ -458,6 +459,7 @@ pub use generic::{bindable_setting, reviewable_setting_name};
 pub use generic::{
     bounded_task_metadata_output, claude_host_tool_output, evaluate_pre_tool_envelope,
 };
+pub(crate) use generic::{shown_cleared_setting, shown_prefix_setting, shown_setting};
 pub use git_push::{
     install_git_push_verdict, push_environment_git, GitPushRequest, GitPushVerdict,
 };
@@ -1672,6 +1674,26 @@ fn interpreter_runs_unread_file(model: &CanonicalCommandV1) -> bool {
         }
         false
     })
+}
+
+/// Whether Guard stops this command outright before any extension is asked:
+/// a destructive command, a secret sent out, or a change to Guard itself.
+pub(crate) fn is_stopped_outright(
+    request: &CommandModelRequestV1,
+    context: PathContext<'_>,
+    deadline: Option<std::time::Instant>,
+    environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> bool {
+    evaluate_rewritten(
+        request,
+        context.home_dir,
+        context.cwd,
+        deadline,
+        environment,
+        context.guard_home,
+        0,
+    )
+    .map_or(true, |decision| decision.minimum_action == "block")
 }
 
 fn evaluate_single_command(

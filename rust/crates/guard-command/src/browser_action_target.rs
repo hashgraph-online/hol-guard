@@ -199,7 +199,7 @@ pub(crate) fn input_preview_class(text: &str) -> BrowserInputPreviewClassV1 {
     BrowserInputPreviewClassV1::Plain
 }
 
-fn looks_like_card_number(text: &str) -> bool {
+pub(crate) fn looks_like_card_number(text: &str) -> bool {
     if !text
         .chars()
         .all(|ch| ch.is_ascii_digit() || ch == ' ' || ch == '-')

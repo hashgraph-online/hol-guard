@@ -190,7 +190,7 @@ fn expand_user(value: &str) -> PathBuf {
 /// `Path.resolve()` (non-strict): canonical when it exists, else absolute.
 fn absolute(path: &Path) -> PathBuf {
     if let Ok(canonical) = path.canonicalize() {
-        return canonical;
+        return guard_command::windows_path_spelling::realpath_spelling(path, canonical);
     }
     if path.is_absolute() {
         return path.to_path_buf();

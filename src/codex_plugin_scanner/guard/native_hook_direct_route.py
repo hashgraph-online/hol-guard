@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 class _WorkerEvidence(TypedDict):
     edge: str
     receipt: list[str]
+    claimed: list[list[list[str]]]
     settled_activity: bool
 
 

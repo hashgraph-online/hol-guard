@@ -24,11 +24,8 @@ from codex_plugin_scanner.guard.config import GuardConfig, risk_action_config_fa
 from codex_plugin_scanner.guard.harness_posture import config_for_harness, harness_posture_override
 from codex_plugin_scanner.guard.models import GuardArtifact
 from codex_plugin_scanner.guard.native_context import _resolve_digest_home
-from codex_plugin_scanner.guard.native_mcp_proxy_decision import (
-    MCP_SENSITIVE_READ_ARTIFACT_FEATURE,
-    NativeMcpProxyDecisionError,
-    native_mcp_proxy_decide,
-)
+from codex_plugin_scanner.guard.native_mcp_proxy_decision import NativeMcpProxyDecisionError
+from tests.legacy_mcp_proxy_decision_driver import MCP_SENSITIVE_READ_ARTIFACT_FEATURE, native_mcp_proxy_decide
 
 
 def _config_facts(config: object, *, artifact: GuardArtifact, harness: str) -> dict[str, object] | None:

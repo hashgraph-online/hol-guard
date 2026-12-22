@@ -13,6 +13,9 @@ use crate::hook_evidence_writer_op::{
 use serde_json::{json, Value};
 
 fn pre(receipt: bool, activity: bool, settled: bool) -> Vec<&'static str> {
+    if !receipt && !activity {
+        return vec![];
+    }
     let mut steps = vec!["edge"];
     if activity && settled {
         steps.push("final");
@@ -105,6 +108,8 @@ mod tests {
 
     #[test]
     fn split_writes_are_ordered_and_never_follow_a_final_activity() {
+        assert!(pre(false, false, false).is_empty());
+        assert!(pre(false, false, true).is_empty());
         assert_eq!(pre(true, true, true), ["edge", "final", "receipt", "pre"]);
         assert_eq!(pre(false, true, false), ["edge", "pre"]);
         assert_eq!(pre(true, false, true), ["edge", "receipt"]);

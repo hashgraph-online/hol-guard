@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import glob
 import hashlib
 import os
 import secrets
@@ -99,6 +100,7 @@ from .realism_fixtures import (
     write_windows_launcher,
 )
 from .realism_venv import add_worktree_venv
+from .report_script_fixture import add_report_script_checkout
 from .restorable import add_restorable_shape, restorable_checks
 from .review_fixtures import (
     CODEX_HOOKS,
@@ -270,6 +272,16 @@ def stage_directory(fixture_root: Path) -> Path:
     return scratch.with_name("hg-stage-" + scratch.name.removeprefix("hg-gauntlet-"))
 
 
+def _remove_owned_file(path: Path) -> None:
+    """Delete a regular file owned by this user and nothing else."""
+    try:
+        info = path.lstat()
+        if stat.S_ISREG(info.st_mode) and (not hasattr(os, "getuid") or info.st_uid == os.getuid()):
+            path.unlink()
+    except OSError:
+        return
+
+
 def _remove_owned_directory(path: Path) -> None:
     """Delete a real directory owned by this user and nothing else."""
     try:
@@ -289,6 +301,15 @@ def remove_scratch_checkout(fixture_root: Path) -> None:
         return
     for path in paths:
         _remove_owned_directory(path)
+    # Cases also write sibling files named after the leaf, such as
+    # ``{{scratch}}-listing.sh``; the bound name keeps them this fixture's own.
+    scratch = paths[0]
+    try:
+        siblings = list(scratch.parent.glob(glob.escape(scratch.name) + "-*"))
+    except OSError:
+        return
+    for sibling in siblings:
+        _remove_owned_file(sibling)
 
 
 def remove_native_cache(home: Path) -> None:
@@ -557,6 +578,7 @@ def create_fixture(
     add_tool_checkouts(home, environment, scenario_id)
     add_linked_package(home, workspace, scenario_id)
     add_built_checkout(home, environment, scenario_id)
+    add_report_script_checkout(home, scenario_id)
     if scenario_id == "omp-native-shell-grep-globs-below-missing-folders":
         for folder in ("scripts", "lib"):
             path = workspace / folder

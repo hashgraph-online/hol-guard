@@ -2,7 +2,13 @@
 //! store, however it reached the interpreter: a script file, or text fed on
 //! standard input.
 
-use super::{code_lines, python_network, Language, CREDENTIAL_STORE, NODE_NETWORK};
+use super::{
+    code_lines, constant_import, python_network, Language, CREDENTIAL_STORE, NODE_NETWORK,
+    PYTHON_IMPORT,
+};
+use regex::Regex;
+use std::path::Path;
+use std::sync::LazyLock;
 
 /// Whether `source` needs neither the network nor a credential store, the
 /// bar a script launched in the workspace sandbox has to meet.
@@ -13,6 +19,17 @@ pub(in crate::pretool) fn source_clean(language: Language, source: &str) -> bool
         Language::Node => NODE_NETWORK.is_match(&code),
     };
     !network && !CREDENTIAL_STORE.is_match(&code)
+}
+
+/// Whether the Python program that is the first of `sources` imports a module,
+/// with a statement or a call that names it (`__import__('helper')`).
+/// After a directory change the scan has no folder to look for it in, so what
+/// that module does is unread.
+pub(super) fn imports(sources: &[String]) -> bool {
+    sources.first().is_some_and(|source| {
+        let code = code_lines(Language::Python, source);
+        PYTHON_IMPORT.is_match(&code) || constant_import::names(&code).next().is_some()
+    })
 }
 
 /// Whether the projected command is only the Python interpreter, or that
@@ -85,16 +102,109 @@ pub(in crate::pretool) fn text_reaches_host_only_by_computed_import_or_library_t
     })
 }
 
+/// Whether `command` is Python fed on standard input that reaches nothing
+/// past the workspace, itself or through a local module it imports. A command
+/// that cannot be read as such a program does not pass.
+pub(in crate::pretool) fn stays_in_workspace(
+    command: &str,
+    context: crate::pretool::PathContext<'_>,
+) -> bool {
+    findings(command, context)
+        .is_some_and(|found| !found.is_empty() && found.iter().all(|found| !found.host_reach))
+}
+
 fn assessed(
     command: &str,
     context: crate::pretool::PathContext<'_>,
     needs: impl Fn(&super::Findings) -> bool,
 ) -> bool {
+    findings(command, context).is_some_and(|found| found.iter().any(needs))
+}
+
+/// What each program `command` launches does, or `None` when the command
+/// cannot be parsed.
+fn findings(
+    command: &str,
+    context: crate::pretool::PathContext<'_>,
+) -> Option<Vec<super::Findings>> {
     crate::parse_command(&crate::CommandModelRequestV1 {
         command: command.to_owned(),
         dialect: "posix".to_owned(),
         transport: "shell_string".to_owned(),
         extraction_provenance: "guard-shell".to_owned(),
     })
-    .is_ok_and(|model| super::assess(&model, context).iter().any(needs))
+    .ok()
+    .map(|model| super::assess(&model, context))
 }
+
+/// Whether a shell script's `text` names none of `network_clients` anywhere
+/// and names no credential store: the bar a shell script outside the
+/// workspace has to meet before the sandbox may read it. The sandbox, not this
+/// screen, bounds what the script can reach, exactly as it does for a script in
+/// the workspace; the screen keeps the review a user expects for a script that
+/// visibly fetches or reads keys. Words are read without regard to quoting or
+/// comments, so a client named only in a comment or a string keeps it too.
+/// Python or Node code the script carries inline (`python3 -c`, a heredoc,
+/// `node -e`) is held to the same network screens as a script file, and an
+/// interpreter whose network calls those screens do not read keeps the review.
+/// A git command that discards work keeps the review too: the sandbox lets the
+/// script write the workspace, so it could not undo the loss.
+pub(in crate::pretool) fn shell_source_clean(text: &str, network_clients: &[&str]) -> bool {
+    // The shell joins continued lines and adjacent quoted fragments before a
+    // command or an interpreter sees them, so `brand-to''ken.txt` and
+    // `python3 -c 'im''port socket'` are read with those marks removed. The
+    // code after `-c` then starts its own line, as the import screen expects.
+    let unescaped = text.replace("\\\n", "").replace('\\', "");
+    let joined = unescaped.replace(['\'', '"'], "");
+    let inline = INLINE_CODE_FLAG
+        .replace_all(&joined, "\n")
+        .replace(';', "\n");
+    // `python3 -c 'import urllib.request; ...'` starts its import after a
+    // quote or a semicolon, so each such piece is read as its own line too.
+    let pieces = text.replace(['\'', '"', ';', '`'], "\n");
+    !CREDENTIAL_STORE.is_match(text)
+        && !CREDENTIAL_STORE.is_match(&joined)
+        && ![text, &pieces, &unescaped, &inline]
+            .into_iter()
+            .any(python_network)
+        && !NODE_NETWORK.is_match(text)
+        && !NODE_NETWORK.is_match(&unescaped)
+        && !names_withheld_word(text, network_clients)
+        && !names_withheld_word(&joined, network_clients)
+        && !super::destructive_git::shell_text_spells_destructive_git(text)
+}
+
+/// The option that hands an interpreter inline code, alone (`-c`) or at the
+/// end of a cluster (`-Ic`), with the space after it.
+static INLINE_CODE_FLAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)(?:^|\s)-[A-Za-z]*c\s*").unwrap());
+
+/// Whether a word of `text` names a file by a credential name, such as
+/// `brand-github-token.txt`, one of `network_clients`, or an interpreter whose
+/// code is not screened. `ruby3.1` and `perl5.34` are the interpreters.
+fn names_withheld_word(text: &str, network_clients: &[&str]) -> bool {
+    text.split(|c: char| c.is_whitespace() || ";&|()<>`$'\"{}=#".contains(c))
+        .filter(|word| !word.is_empty())
+        .any(|word| {
+            let program = word.rsplit('/').next().unwrap_or(word);
+            let program = program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+            guard_secure_fs::credential_named_path(Path::new(word))
+                || network_clients.contains(&program)
+                || UNSCREENED_INTERPRETERS.contains(&program)
+        })
+}
+
+/// Interpreters a shell script can hand inline code to whose network calls
+/// no screen here reads.
+const UNSCREENED_INTERPRETERS: &[&str] = &[
+    "perl",
+    "ruby",
+    "php",
+    "lua",
+    "tclsh",
+    "wish",
+    "Rscript",
+    "osascript",
+    "jshell",
+    "groovy",
+];

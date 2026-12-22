@@ -124,10 +124,12 @@ fn an_unavailable_resident_asks_for_one_retry_of_the_same_action() {
 
 #[test]
 fn evidence_delivery_matches_the_packaged_upgrade_paths() {
-    let contract: Value =
-        serde_json::from_str(crate::hook_fail_closed_envelopes::ENVELOPES).unwrap();
+    let contract: Value = serde_json::from_str(include_str!(
+        "../../../../src/codex_plugin_scanner/guard/contracts/hook-evidence-delivery.v1.json"
+    ))
+    .unwrap();
     let plan = super::cli(br#"{"kind":"evidence_delivery_plan"}"#).unwrap();
-    assert_eq!(contract["evidence_delivery"], plan);
+    assert_eq!(contract, plan);
     assert!(super::cli(br#"{"kind":"evidence_delivery_plan","payload":{}}"#).is_err());
 }
 
@@ -137,10 +139,12 @@ fn evidence_delivery_matches_the_packaged_upgrade_paths() {
 fn offline_availability_matches_native_rules() {
     use crate::hook_direct::pi;
 
-    let contract: Value =
-        serde_json::from_str(crate::hook_fail_closed_envelopes::ENVELOPES).unwrap();
+    let contract: Value = serde_json::from_str(include_str!(
+        "../../../../src/codex_plugin_scanner/guard/contracts/hook-offline-availability.v1.json"
+    ))
+    .unwrap();
     let plan = super::cli(br#"{"kind":"offline_availability"}"#).unwrap();
-    assert_eq!(contract["offline_availability"], plan);
+    assert_eq!(contract, plan);
     let activity = plan["activity"].as_array().unwrap();
     for event in plan["worker_aliases"]
         .as_object()

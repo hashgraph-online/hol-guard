@@ -78,21 +78,23 @@ fn prepare(input: &Input) -> Result<Value, RestrictedPytestError> {
     } else {
         (input.text.clone(), None)
     };
-    let shape = exact_shape(&contained, &workspace)
-        .filter(|shape| {
-            native_suffix.is_none()
-                || (shape.bootstrap.is_none()
-                    && shape.prefix.is_none()
-                    && shape.remainder.is_none())
-        })
-        .or_else(|| {
-            // Contained entry runs only the whole issued text: never with a
-            // host-side Git suffix, and never widened by a grant.
-            (input.contained_entry && native_suffix.is_none() && input.grant.is_none())
-                .then(|| entry_shape(&contained, &workspace, input.home.as_deref()))
-                .flatten()
-        })
-        .ok_or_else(|| invalid("The command is not eligible for the workspace sandbox."))?;
+    // A home tool script is granted under the session's home, as the
+    // decision granted it, not the runtime's.
+    let shape = crate::pretool::workspace_session_home(input.home.as_deref(), || {
+        exact_shape(&contained, &workspace)
+    })
+    .filter(|shape| {
+        native_suffix.is_none()
+            || (shape.bootstrap.is_none() && shape.prefix.is_none() && shape.remainder.is_none())
+    })
+    .or_else(|| {
+        // Contained entry runs only the whole issued text: never with a
+        // host-side Git suffix, and never widened by a grant.
+        (input.contained_entry && native_suffix.is_none() && input.grant.is_none())
+            .then(|| entry_shape(&contained, &workspace, input.home.as_deref()))
+            .flatten()
+    })
+    .ok_or_else(|| invalid("The command is not eligible for the workspace sandbox."))?;
     let variables: GitVariables = input
         .git_environment
         .iter()
@@ -200,8 +202,14 @@ fn sole_program(text: &str) -> Option<String> {
 /// The scripts outside `workspace` that `text` runs and the sandbox may read,
 /// or `None` when the workspace sandbox cannot bound the command. A sink
 /// compares a plan's read grants with these, so a plan can add no other file.
-pub fn workspace_script_reads(text: &str, workspace: &Path) -> Option<Vec<PathBuf>> {
-    exact_shape(text, workspace).map(|shape| shape.read_files)
+/// `home` is the session home the decision and the plan read scripts under.
+pub fn workspace_script_reads(
+    text: &str,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> Option<Vec<PathBuf>> {
+    crate::pretool::workspace_session_home(home, || exact_shape(text, workspace))
+        .map(|shape| shape.read_files)
 }
 
 /// Whether this run has a reason to read the Go module cache.
@@ -294,7 +302,33 @@ const PROGRAM_PREFIXES: &[&str] = &[
     "exec", "nice", "ionice", "stdbuf",
 ];
 
+/// `workspace_script_reads` for the Python sink, which compares a plan's read
+/// grants with this answer. `null` is a command the sandbox cannot bound.
+fn script_reads(input: &Value) -> Value {
+    #[derive(serde::Deserialize)]
+    struct Request {
+        command_text: String,
+        workspace: PathBuf,
+        home: Option<PathBuf>,
+    }
+    match serde_json::from_value::<Request>(input.clone()) {
+        Ok(request) => json!({
+            "value": workspace_script_reads(
+                &request.command_text,
+                &request.workspace,
+                request.home.as_deref(),
+            )
+        }),
+        Err(_) => {
+            crate::restricted_command::error_reply(invalid("Invalid restricted execution request."))
+        }
+    }
+}
+
 pub(super) fn evaluate(operation: &str, input: &Value) -> Option<Value> {
+    if operation == "workspace_script_reads" {
+        return Some(script_reads(input));
+    }
     if operation != "prepare_workspace_contained" {
         return None;
     }
@@ -314,3 +348,7 @@ mod sole_tests;
 #[cfg(test)]
 #[path = "workspace_entry_tests.rs"]
 mod entry_tests;
+
+#[cfg(all(test, unix))]
+#[path = "workspace_script_reads_tests.rs"]
+mod script_reads_tests;
