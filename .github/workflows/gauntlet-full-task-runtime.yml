@@ -38,7 +38,8 @@ jobs:
           HOL_GUARD_NATIVE_REGRESSION: "1"
         run: |
           set -o pipefail
-          uv run --no-sync pytest --collect-only -q tests/test_guard_benign_gate_entry_on.py | grep '::' > gate-nodes.txt
+          uv run --no-sync pytest --collect-only -q tests/test_guard_benign_gate_entry_on.py > collect.log 2>&1 || { tail -60 collect.log; exit 1; }
+          grep '::' collect.log > gate-nodes.txt
           echo "collected $(wc -l < gate-nodes.txt)"
           sort gate-nodes.txt | awk -v n=4 -v i="$SHARD" '(NR - 1) % n == i' > gate-shard.txt
           test -s gate-shard.txt
