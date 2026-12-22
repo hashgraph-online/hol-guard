@@ -66,8 +66,9 @@ pub(in crate::pretool) fn contained(
     }
     let (word, program) = cd::split_cd(command)?;
     let folder = folder_below(word, &root)?;
+    let launch = cd::split_cd(&projected)?.1;
     if cd::verified_target(&projected, context)? != folder
-        || fed::imports_only_from(program, &root, &folder)
+        || fed::imports_only_from(program, launch, &root, &folder)
     {
         return None;
     }
@@ -137,7 +138,7 @@ pub(super) fn runs_in(projected: &str, command: &str, workspace: &Path) -> bool 
     };
     program_after_cd(projected, workspace)
         && folder_below(word, workspace).is_some_and(|folder| {
-            !fed::imports_only_from(program, workspace, &folder)
+            !fed::imports_only_from(program, rest, workspace, &folder)
                 && (fed::python_alone(rest, Some(&folder))
                     || readers::lead_runs_in(rest, program, &folder))
         })

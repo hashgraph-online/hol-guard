@@ -125,3 +125,48 @@ fn a_module_only_the_root_has_is_not_taken_from_a_folder() {
         assert!(!runs(line), "{line}");
     }
 }
+
+/// The folder's own copy counts whichever way it is laid out: a file or a
+/// package, below the folder or below the `PYTHONPATH` of the one program.
+#[test]
+fn a_module_the_folder_finds_its_own_way_is_taken_from_it() {
+    let root = workspace("module-layouts");
+    for folder in ["api/src", "api/lib", "api/both", "packed", "pkg", "api/pkg"] {
+        std::fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    for file in [
+        "both.py",
+        "api/both/__init__.py",
+        "packed/__init__.py",
+        "api/packed.py",
+        "shared.py",
+        "api/src/shared.py",
+        "pkg/__init__.py",
+        "pkg/sub.py",
+        "api/pkg/__init__.py",
+    ] {
+        std::fs::write(root.join(file), "X = 1\n").unwrap();
+    }
+    let runs = |lead: &str, line: &str| {
+        let command = format!("cd api && {lead} <<'EOF'\n{line}\nEOF");
+        runs_in(&format!("cd api && {lead}"), &command, &root)
+    };
+    for (lead, line) in [
+        ("python3 -", "import both, packed, pkg"),
+        ("PYTHONPATH=src python3 -", "import shared"),
+        ("PYTHONPATH=lib:src python3 -", "import shared, both"),
+        ("PYTHONPATH=src python3 - | tee out.txt", "import shared"),
+    ] {
+        assert!(runs(lead, line), "{lead}: {line}");
+    }
+    for (lead, line) in [
+        ("python3 -", "import shared"),
+        ("PYTHONPATH=lib python3 -", "import shared"),
+        ("PYTHONPATH=missing python3 -", "import shared"),
+        ("PYTHONPATH=src python3 -I -", "import shared"),
+        ("PYTHONPATH=src python3 -", "import pkg.sub"),
+        ("PYTHONPATH=src python3 - && echo ok", "import shared"),
+    ] {
+        assert!(!runs(lead, line), "{lead}: {line}");
+    }
+}
