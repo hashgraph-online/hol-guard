@@ -8,6 +8,8 @@
 //! * the backend executable (`sandbox-exec`, `bwrap`) is checked before the
 //!   launcher starts, so a missing or unusable one never spawns;
 //! * the launcher exits 126 after writing [`LAUNCH_FAILED`] as its only line;
+//! * the Linux launch helper, inside the box, exits 126 after writing
+//!   [`REFUSED_LINE`] first when it cannot enforce the boundary;
 //! * the backend writes its own name as the first word of standard error and
 //!   exits with its own failure status: `sandbox-exec` 65 for a profile it
 //!   cannot compile and 71 when it cannot apply the profile, `bwrap` 1 for
@@ -24,6 +26,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use super::super::{Failure, Outcome, SANDBOX_UNAVAILABLE};
+use crate::restricted_linux_launch::REFUSED_LINE;
+
+/// The reason code of a run the Linux launch helper refused to start.
+pub(super) const BOUNDARY_UNAVAILABLE: &str = "linux_box_boundary_unavailable";
 
 /// The launcher's message for a run it could not start.
 pub(super) const LAUNCH_FAILED: &str =
@@ -47,6 +53,15 @@ pub(super) fn failure() -> Failure {
     Failure::new(
         SANDBOX_UNAVAILABLE,
         "The workspace sandbox could not start, so the command did not run.",
+    )
+}
+
+/// The failure a run the Linux launch helper refused to start ends with. It
+/// carries the code alone; the helper's own line names the refused step.
+pub(super) fn boundary_failure() -> Failure {
+    Failure::new(
+        BOUNDARY_UNAVAILABLE,
+        "The Linux sandbox could not enforce its boundary, so the command did not run.",
     )
 }
 
@@ -76,6 +91,14 @@ pub(super) fn never_started(code: i32, first: &[u8]) -> bool {
             && first
                 .strip_prefix(BACKEND.1)
                 .is_some_and(|rest| !rest.starts_with(MISSING_PROGRAM)))
+}
+
+/// Whether the Linux launch helper refused to start the command. No other
+/// platform has the helper, so there the line is the command's own output.
+pub(super) fn boundary_refused(code: i32, first: &[u8]) -> bool {
+    cfg!(target_os = "linux")
+        && code == LAUNCH_FAILED_EXIT
+        && first.starts_with(REFUSED_LINE.as_bytes())
 }
 
 #[cfg(test)]

@@ -11,8 +11,7 @@
 //! Commands that run before the program have finished when it starts, so
 //! they cannot run anything it prepares. Only readers are taken, so they also
 //! write nothing the checks on the program's source and its local imports
-//! would miss: `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `pwd`,
-//! `test` (also spelled `[`), a
+//! would miss: `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `pwd`, a
 //! `sed -n` that only prints line ranges and Git's read-only subcommands, joined by `;`, `&&`, a newline or a pipe, with
 //! no redirect (in the raw text, not only the projection), substitution,
 //! variable, assignment or option that writes a file or starts another
@@ -43,21 +42,15 @@
 //! nothing they print reaches a file. They may also be piped from the
 //! program on the heredoc's own first line (`python3 - <<'EOF' 2>&1 | grep
 //! -v Warning`), where the shell runs them beside it just the same. The
-//! whole command still runs in the workspace sandbox. Readers on both sides of
-//! one program keep their review (`readers_text`).
+//! whole command still runs in the workspace sandbox.
 
 use serde_json::Value;
 use std::path::Path;
 
 #[path = "workspace_redirects_data_writes.rs"]
 mod data_writes;
-#[path = "workspace_redirects_readers_text.rs"]
-mod readers_text;
-use readers_text::Readers;
 
-const READERS: &[&str] = &[
-    "ls", "cat", "head", "tail", "wc", "grep", "rg", "pwd", "test", "[",
-];
+const READERS: &[&str] = &["ls", "cat", "head", "tail", "wc", "grep", "rg", "pwd"];
 
 const GIT_READS: &[&str] = &[
     "diff",
@@ -119,10 +112,10 @@ pub(super) fn lead_admitted(
         }
     }
     let (command, projected) = written.unwrap_or((command, projected));
-    match Readers::of(projected) {
+    match readers_text(projected) {
         Some(readers) => {
             readers.spelled_in(command)
-                && (context.ripgrep_config_absent || !readers.run_configured_ripgrep())
+                && (context.ripgrep_config_absent || !runs_configured_ripgrep(readers.text()))
         }
         None => {
             super::cd::python_after_cd(projected, root) && super::cd::enters_cwd(projected, context)
@@ -142,7 +135,7 @@ pub(super) fn lead_runs_in(projected: &str, command: &str, workspace: &Path) -> 
         return true;
     }
     let (command, projected) = written.unwrap_or((command, projected));
-    match Readers::of(projected) {
+    match readers_text(projected) {
         Some(readers) => readers.spelled_in(command),
         None => {
             (super::cd::python_after_cd(projected, Some(workspace))
@@ -173,13 +166,99 @@ fn shell_words(segment: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether `command` runs `tail` at the end of its first line, after the
+/// one heredoc that feeds the program, and then only that heredoc's body:
+/// `python3 - <<'EOF' 2>&1 | grep -v Warning`, the body and `EOF`. The shell
+/// reads the body after that line, so the readers there still run beside the
+/// program exactly as projected. A command after the body ends the text with
+/// something other than the delimiter and is not taken here.
+fn tail_on_heredoc_line(command: &str, tail: &str) -> bool {
+    let Some((head, body)) = command.trim_start().split_once('\n') else {
+        return false;
+    };
+    let Some(before) = head.trim_end().strip_suffix(tail) else {
+        return false;
+    };
+    let Some((_, operator)) = before.split_once("<<") else {
+        return false;
+    };
+    let (strip_tabs, word) = match operator.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, operator),
+    };
+    let delimiter = word
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .trim_matches(['\'', '"']);
+    let last = body.trim_end_matches('\n').rsplit('\n').next();
+    let last = if strip_tabs {
+        last.map(|line| line.trim_start_matches('\t'))
+    } else {
+        last
+    };
+    !tail.contains('\n')
+        && !operator.contains("<<")
+        && !delimiter.is_empty()
+        && last == Some(delimiter)
+}
+
 /// Programs that only print their own words, read after the program.
 const PRINTERS: &[&str] = &["echo", "printf"];
 
 /// Whether `projected` is Python fed on standard input standing next to
-/// plain readers, before it or after it.
+/// plain readers, before them or after them.
 pub(super) fn python_beside_readers(projected: &str) -> bool {
-    Readers::of(projected).is_some()
+    program_after_readers(projected).is_some() || readers_after_program(projected).is_some()
+}
+
+/// The readers `projected` runs around the program, as the raw text spells
+/// them: the lead before it, or the tail after it.
+fn readers_text(projected: &str) -> Option<Readers<'_>> {
+    if let Some(cut) = program_after_readers(projected) {
+        return Some(Readers::Lead(&projected[..cut]));
+    }
+    readers_after_program(projected).map(|cut| Readers::Tail(&projected[cut..]))
+}
+
+enum Readers<'a> {
+    Lead(&'a str),
+    Tail(&'a str),
+}
+
+impl Readers<'_> {
+    /// Whether `command` runs exactly these readers, at the same end.
+    fn spelled_in(&self, command: &str) -> bool {
+        match self {
+            Readers::Lead(lead) => command.trim_start().starts_with(lead),
+            Readers::Tail(tail) => {
+                let tail = tail.trim_end();
+                command.trim_end().ends_with(tail) || tail_on_heredoc_line(command, tail)
+            }
+        }
+    }
+
+    fn text(&self) -> &str {
+        match self {
+            Readers::Lead(text) | Readers::Tail(text) => text,
+        }
+    }
+}
+
+/// The byte offset where the readers start when `projected` is Python fed on
+/// standard input as the whole first command, followed only by plain readers
+/// and printers. The offset is the separator that ends the program, so the
+/// tail is spelled exactly as the raw text ends.
+pub(super) fn readers_after_program(projected: &str) -> Option<usize> {
+    let commands = plain_commands(projected)?;
+    let ((program_start, program_end, _), tail) = commands.split_first()?;
+    let program = projected[*program_start..*program_end].trim();
+    (!tail.is_empty()
+        && crate::native_command_controls::python_stdin(program)
+        && tail
+            .iter()
+            .all(|(start, end, _)| trailing_reader(&projected[*start..*end])))
+    .then_some(*program_end)
 }
 
 /// Whether one command after the program is a plain reader, a printer, or the
@@ -303,6 +382,22 @@ fn literal_backslash(next: Option<&u8>) -> bool {
     next.is_some_and(|byte| !matches!(byte, b'$' | b'`' | b'"' | b'\\' | b'\n'))
 }
 
+/// The byte offset where the program starts when `projected` is plain
+/// readers followed by Python fed on standard input as the whole last
+/// command.
+pub(super) fn program_after_readers(projected: &str) -> Option<usize> {
+    let commands = plain_commands(projected)?;
+    let ((start, end, piped), lead) = commands.split_last()?;
+    let program = projected[*start..*end].trim();
+    (!lead.is_empty()
+        && !piped
+        && crate::native_command_controls::python_stdin(program)
+        && lead
+            .iter()
+            .all(|(start, end, _)| reader(&projected[*start..*end])))
+    .then_some(*start)
+}
+
 /// Whether one command of the lead is a plain reader. Empty commands, as
 /// between two separators, read nothing.
 fn reader(segment: &str) -> bool {
@@ -375,16 +470,6 @@ fn quote_spans_whitespace(segment: &str) -> bool {
     quote.is_some()
 }
 
-/// Whether `reason` is what a program that needs its review earns from
-/// [`reviewed_payload`]. A program judged without the readers around it can
-/// also earn the read-only evaluation sandbox, which it gets when only a local
-/// library it imports loads code under a computed name. `text_needs_withheld`
-/// already kept the review of a program that does so in its own text.
-pub(super) fn reviewed_alone(reason: &str, entered: bool) -> bool {
-    reason == "native_command_review_required"
-        || (entered && reason == "native_python_eval_readonly_containment_required")
-}
-
 /// The payload the raw text is reviewed from. Once the readers are proved
 /// plain, the raw text is the program after them, which earns the review the
 /// same program earns alone. Anything else is reviewed as the `cd` route
@@ -395,9 +480,13 @@ pub(super) fn reviewed_payload(
     projected: &str,
     entered: bool,
 ) -> Value {
-    let program = Readers::of(projected)
+    let program = readers_text(projected)
         .filter(|_| entered)
-        .and_then(|readers| readers.program(command));
+        .and_then(|readers| match readers {
+            Readers::Lead(lead) => command.trim_start().strip_prefix(lead),
+            Readers::Tail(tail) => command.trim_end().strip_suffix(tail.trim_end()),
+        })
+        .map(str::trim);
     match program {
         Some(program) => {
             super::super::command_rewrite::payload_with_command(payload, command, program)

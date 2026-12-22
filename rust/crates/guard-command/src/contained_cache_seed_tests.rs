@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{session_caches, CACHE_DIRECTORY, SEEDS};
+use super::{could_install, session_caches, wanted, CACHE_DIRECTORY, SEEDS};
 
 #[test]
 fn every_seeded_cache_is_one_a_session_run_selects() {
@@ -22,6 +22,70 @@ fn every_seeded_cache_is_one_a_session_run_selects() {
         );
         // Gradle's home keeps credentials beside its caches.
         assert!(!host.contains("gradle"), "{host}");
+    }
+}
+
+#[test]
+fn only_a_command_that_fetches_asks_for_a_cache() {
+    let names = |command: &str| -> Vec<&str> {
+        wanted(
+            &["/bin/sh".into(), "-c".into(), command.into()],
+            std::path::Path::new("/nonexistent"),
+        )
+        .into_iter()
+        .map(|(relative, _)| relative)
+        .collect()
+    };
+    for command in [
+        "npm test",
+        "npm run build && git add .",
+        "make",
+        "node scripts/build.js",
+        "bash build.sh",
+        "yarn test",
+        "cat pip.conf",
+    ] {
+        assert!(names(command).is_empty(), "{command}");
+    }
+    assert_eq!(names("npm ci"), ["npm/_cacache"]);
+    assert_eq!(names("cd web && npm --silent install"), ["npm/_cacache"]);
+    assert_eq!(names("npx prettier --check ."), ["npm/_cacache"]);
+    assert_eq!(names("yarn"), ["yarn"]);
+    assert_eq!(names("pnpm install"), ["pnpm-store"]);
+    assert_eq!(names(".venv/bin/python -m pip install -e ."), ["pip"]);
+    assert_eq!(names("uv sync"), ["uv"]);
+}
+
+#[test]
+fn only_a_run_of_plain_tools_could_not_install() {
+    let could = |command: &str| could_install(&["/bin/sh".into(), "-c".into(), command.into()]);
+    for command in [
+        "ls",
+        "git status && git log --oneline -3 2>&1 | head -5",
+        "grep -rn 'a|b;c' src | sort | uniq -c",
+        "cd web && cat package.json",
+        "for f in *.rs; do wc -l \"$f\"; done",
+        "LANG=C /usr/bin/find . -name '*.py' &>/dev/null",
+        "sed -n 1,20p notes.txt > out.txt",
+    ] {
+        assert!(!could(command), "{command}");
+    }
+    for command in [
+        "npm test",
+        "make",
+        "just build",
+        "bash build.sh",
+        "./ls",
+        "scripts/setup",
+        "python3 -c 'print(1)'",
+        "node build.js",
+        "ls && ./install.sh",
+        "echo \"$(pip install x)\"",
+        "find . -name '*.sh' -exec sh {} ;",
+        "some-unknown-tool",
+        "xargs npm ci < list",
+    ] {
+        assert!(could(command), "{command}");
     }
 }
 
@@ -56,12 +120,17 @@ mod clones {
         crate::contained_session_tmp::create("claude-code", &session).unwrap()
     }
 
+    /// A run that fetches with every manager, with no spare ready.
+    fn clone(tmp: &Path, home: &Path) -> Vec<&'static str> {
+        seed_from(tmp, home, &home.join("no-guard-home"), SEEDS, (true, SEEDS))
+    }
+
     #[test]
     fn a_session_gets_a_clone_of_each_host_cache_once() {
         let home = home("once");
         let tmp = session("once");
         assert_eq!(
-            seed_from(&tmp, &home, SEEDS),
+            clone(&tmp, &home),
             ["npm/_cacache", "pip"],
             "both caches seed the first run"
         );
@@ -73,7 +142,7 @@ mod clones {
         let host = home.join("npm-cache/index/entry");
         assert_eq!(fs::read_to_string(host).unwrap(), "npm-cache");
         // The session keeps what it has: a later run seeds nothing.
-        assert!(seed_from(&tmp, &home, SEEDS).is_empty());
+        assert!(clone(&tmp, &home).is_empty());
         assert_eq!(fs::read_to_string(&npm).unwrap(), "changed in the box");
         fs::remove_dir_all(tmp).unwrap();
         fs::remove_dir_all(home).unwrap();
@@ -99,7 +168,6 @@ mod clones {
         };
         assert!(place(
             &parent_fd,
-            &parent,
             &cache_fd,
             Path::new("pip"),
             &home.join("pip-cache")
@@ -107,7 +175,6 @@ mod clones {
         assert_eq!(staged(), 0);
         assert!(!place(
             &parent_fd,
-            &parent,
             &cache_fd,
             Path::new("gone"),
             &home.join("missing")
@@ -125,13 +192,13 @@ mod clones {
         fs::remove_dir_all(home.join("pip-cache")).unwrap();
         symlink(&elsewhere, home.join("pip-cache")).unwrap();
         let tmp = session("links");
-        assert_eq!(seed_from(&tmp, &home, SEEDS), ["npm/_cacache"]);
+        assert_eq!(clone(&tmp, &home), ["npm/_cacache"]);
         fs::remove_dir_all(tmp.join(CACHE_DIRECTORY)).unwrap();
         // A run swaps a link in for the session's cache directory.
         let target = home.join("target");
         fs::create_dir_all(&target).unwrap();
         symlink(&target, tmp.join(CACHE_DIRECTORY)).unwrap();
-        assert!(seed_from(&tmp, &home, SEEDS).is_empty());
+        assert!(clone(&tmp, &home).is_empty());
         assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
         fs::remove_dir_all(tmp).unwrap();
         fs::remove_dir_all(home).unwrap();
@@ -146,7 +213,7 @@ mod clones {
         let cache_fd = directory(None, &cache).unwrap();
         assert!(!present(&cache_fd, Path::new("npm/_cacache")));
         assert!(!present(&cache_fd, Path::new("pip")));
-        assert_eq!(seed_from(&tmp, &home, SEEDS), ["npm/_cacache", "pip"]);
+        assert_eq!(clone(&tmp, &home), ["npm/_cacache", "pip"]);
         assert!(present(&cache_fd, Path::new("npm/_cacache")));
         assert!(present(&cache_fd, Path::new("pip")));
         fs::remove_dir_all(tmp).unwrap();
@@ -162,4 +229,31 @@ mod clones {
         assert!(!within_entries(&cache, 1));
         fs::remove_dir_all(home).unwrap();
     }
+}
+
+#[test]
+fn an_npx_of_an_installed_tool_names_no_cache() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join("node_modules/.bin")).unwrap();
+    std::fs::write(project.path().join("node_modules/.bin/tsc"), "").unwrap();
+    let fetches = |command: &str| !wanted(&[command.into()], project.path()).is_empty();
+    assert!(!fetches("npx tsc --noEmit"));
+    assert!(!fetches("npx --no-install tsc"));
+    assert!(fetches("npx eslint ."));
+    assert!(fetches("npx -p typescript@5 tsc"));
+    assert!(fetches("npx tsc && npm ci"));
+}
+
+/// The command the sink runs is a shell and its text.
+#[test]
+fn a_shell_run_is_read_by_its_text_for_both_answers() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join("node_modules/.bin")).unwrap();
+    std::fs::write(project.path().join("node_modules/.bin/tsc"), "").unwrap();
+    let argv = |text: &str| ["/bin/sh".to_owned(), "-c".to_owned(), text.to_owned()];
+    assert!(wanted(&argv("npx tsc"), project.path()).is_empty());
+    assert!(!wanted(&argv("npx eslint ."), project.path()).is_empty());
+    assert!(!wanted(&argv("npx tsc && npm ci"), project.path()).is_empty());
+    assert!(could_install(&argv("npm ci")));
+    assert!(!could_install(&argv("ls")));
 }
