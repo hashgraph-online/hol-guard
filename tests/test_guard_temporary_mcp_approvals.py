@@ -7,17 +7,17 @@ import pytest
 
 from codex_plugin_scanner.guard.approvals import apply_approval_resolution, queue_blocked_approvals
 from codex_plugin_scanner.guard.config import GuardConfig
-from codex_plugin_scanner.guard.mcp_tool_calls import (
-    build_tool_call_artifact,
-    build_tool_call_hash,
-    evaluate_tool_call,
-)
 from codex_plugin_scanner.guard.models import GuardApprovalRequest, GuardArtifact, HarnessDetection, PolicyDecision
 from codex_plugin_scanner.guard.runtime.mcp_protection import build_mcp_server_identity
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.temporary_mcp_approvals import (
     parse_temporary_mcp_grant_selection,
     temporary_mcp_approval_payload,
+)
+from tests.legacy_mcp_driver.legacy_tool_calls import (
+    build_tool_call_artifact,
+    build_tool_call_hash,
+    evaluate_tool_call,
 )
 from tests.mcp_call_projection_support import McpCallProjection, McpCallProjector
 

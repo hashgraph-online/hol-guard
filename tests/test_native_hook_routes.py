@@ -60,6 +60,57 @@ def test_hook_worker_uses_native_library_harness_override(
     assert result == {"harness": expected_harness}
 
 
+@pytest.mark.parametrize(
+    ("case", "retries"),
+    [("lost", 0), ("invalid", 0), ("legacy", 0), ("refused", 1), ("early", 1)],
+)
+def test_cli_question_resumes_only_before_settlement(tmp_path, monkeypatch, case, retries):
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard import native_hook_direct as direct
+    from codex_plugin_scanner.guard.cli import commands_hook_native_authority as authority
+
+    features = ["hook-worker-route-v1"]
+    if case != "legacy":
+        features.append("hook-worker-continuation-v1")
+    status = SimpleNamespace(identity=SimpleNamespace(sha256="a" * 64), capabilities=SimpleNamespace(features=features))
+    monkeypatch.setattr(direct, "native_runtime_status", lambda **kw: status)
+    monkeypatch.setattr(direct, "native_record_resident_success", lambda *args: None)
+    monkeypatch.setattr(direct, "native_record_resident_failure", lambda *args, **kw: None)
+    attempts = []
+
+    def request(*, on_send, **kwargs):
+        on_send()
+        if case == "refused":
+            direct.record_native_resident_client_failure_code("native_client_start_failed")
+        if case == "invalid":
+            return {"outcome": "answer", "edge": None}
+        if case in ("legacy", "early"):
+            return {"outcome": "defer", "worker_route": "claude_question"}
+        return None
+
+    monkeypatch.setattr(direct, "_resident_request", request)
+    monkeypatch.setattr(direct, "native_hook_direct", lambda **kw: attempts.append(kw["lifecycle_only"]))
+    monkeypatch.setattr(
+        hook_worker, "native_worker_event_route", lambda *a, **kw: ("PostToolUse", "claude_question", None)
+    )
+    monkeypatch.setattr(HookWorker, "_review_native_edge", lambda self, **kw: {"claim": kw["claim_saved_approval"]})
+    store = GuardStore(tmp_path)
+    monkeypatch.setattr(authority, "ResidentEvidenceClient", lambda **kw: None)
+    monkeypatch.setattr(authority, "HookWorker", lambda **kw: HookWorker(store=store, publish_native_policy=False))
+    result = authority.try_native_hook_authority(
+        payload={"event": "PostToolUse", "tool_name": "AskUserQuestion"},
+        harness="claude-code",
+        home_dir=tmp_path,
+        guard_home=tmp_path,
+        workspace=None,
+        store=store,
+        event_name="PostToolUse",
+    )
+    assert result == {"claim": False}
+    assert attempts == [True] * retries
+
+
 @pytest.mark.parametrize("event", ["PostToolUse", None])
 def test_question_continuation_does_not_replay_settlement_or_claim(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str | None

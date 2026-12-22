@@ -2,7 +2,9 @@
 
 use std::collections::{hash_map::Entry, HashMap, HashSet};
 
-use super::nested::{is_assignment, NESTING_DEPTH};
+use super::nested::{is_assignment, ENV_VALUE_OPTIONS, NESTING_DEPTH};
+use super::nested::{nested_command, runs_interpreter};
+use super::{opener, operands, program_name, LAUNCHERS, OPENERS, PREFIXES};
 
 fn identifier_start(c: u8) -> bool {
     c.is_ascii_alphabetic() || c == b'_'
@@ -19,7 +21,7 @@ pub(super) fn with_assignments_expanded(
     command: &str,
     commands: &[Vec<String>],
     inputs: &[&str],
-) -> Result<Option<String>, ()> {
+) -> Result<Option<Vec<Vec<String>>>, ()> {
     if !inputs.iter().any(|word| word.contains('$')) {
         return Ok(None);
     }
@@ -36,7 +38,7 @@ pub(super) fn with_assignments_expanded(
     let mut values: HashMap<&str, Option<String>> = HashMap::new();
     for words in commands {
         for (name, value) in bindings(words) {
-            let value = value.replace(['\'', '"'], "");
+            let value = value.to_owned();
             match values.entry(name) {
                 Entry::Vacant(entry) => {
                     entry.insert(Some(value));
@@ -68,40 +70,91 @@ pub(super) fn with_assignments_expanded(
     if values.is_empty() {
         return Ok(None);
     }
-    let mut text = command.to_owned();
+    // Substitute into a copy of each decoded word, never into the shell source.
+    // Operators and quotes in a value remain data at this layer. Only the separate
+    // nested-command reader may interpret a word explicitly selected as shell code.
+    let mut changed = false;
+    let mut bytes = 0usize;
+    let mut expanded = Vec::with_capacity(commands.len());
+    for words in commands {
+        let mut segment = Vec::with_capacity(words.len());
+        for word in words {
+            let projected = project_word(word, &values)?;
+            changed |= projected.is_some();
+            let word = projected.unwrap_or_else(|| word.clone());
+            bytes = bytes.saturating_add(word.len()).saturating_add(1);
+            if bytes > crate::MAX_COMMAND_BYTES {
+                return Err(());
+            }
+            segment.push(word);
+        }
+        expanded.push(segment);
+    }
+    Ok(changed.then_some(expanded))
+}
+
+fn project_word(word: &str, values: &HashMap<&str, Option<String>>) -> Result<Option<String>, ()> {
+    let mut text = word.to_owned();
     for _ in 0..NESTING_DEPTH {
-        let Some(next) = expand_round(&text, &values)? else {
-            return Ok((text != command).then_some(text));
+        let Some(next) = expand_round(&text, values)? else {
+            return Ok((text != word).then_some(text));
         };
         if next == text {
             return Err(());
         }
         text = next;
     }
-    // The last allowed round may have fully resolved the text.
-    match expand_round(&text, &values)? {
+    match expand_round(&text, values)? {
         None => Ok(Some(text)),
         Some(_) => Err(()),
     }
 }
 
-fn bindings(words: &[String]) -> impl Iterator<Item = (&str, &str)> {
-    let (declaration, words) = match words.split_first() {
-        Some((first, rest))
-            if matches!(
-                first.as_str(),
-                "export" | "readonly" | "declare" | "typeset" | "local"
-            ) =>
-        {
-            (true, rest)
+fn bindings(words: &[String]) -> Vec<(&str, &str)> {
+    let mut bindings = Vec::new();
+    let mut words = words.iter().peekable();
+    while let Some(word) = words.next_if(|word| is_assignment(word)) {
+        bindings.extend(word.split_once('='));
+    }
+    let first = loop {
+        let Some(word) = words.next() else {
+            return bindings;
+        };
+        let name = program_name(word);
+        if name == "env" || !PREFIXES.contains(&name.as_str()) {
+            break name;
         }
-        _ => (false, words),
     };
-    words
-        .iter()
-        .skip_while(move |word| declaration && word.starts_with('-'))
-        .take_while(|word| is_assignment(word))
-        .filter_map(|word| word.split_once('='))
+    if matches!(
+        first.as_str(),
+        "export" | "readonly" | "declare" | "typeset" | "local"
+    ) {
+        // A bare declaration operand does not end the declaration.
+        bindings.extend(
+            words
+                .filter(|word| is_assignment(word))
+                .filter_map(|word| word.split_once('=')),
+        );
+    } else if first == "env" {
+        let mut options = true;
+        while let Some(word) = words.next() {
+            if options && word == "--" {
+                options = false;
+            } else if options && ENV_VALUE_OPTIONS.contains(&word.as_str()) {
+                words.next();
+            } else if is_assignment(word) {
+                bindings.extend(word.split_once('='));
+            } else if !options
+                || !word.starts_with('-')
+                || word.starts_with("-S")
+                || word == "--split-string"
+                || word.starts_with("--split-string=")
+            {
+                break;
+            }
+        }
+    }
+    bindings
 }
 
 struct Reference<'a> {
@@ -149,7 +202,11 @@ fn expand_round(text: &str, values: &HashMap<&str, Option<String>>) -> Result<Op
             continue;
         };
         append_bounded(&mut output, &text[copied..reference.at])?;
-        append_bounded(&mut output, value.as_deref().ok_or(())?)?;
+        let value = value.as_deref().ok_or(())?;
+        if value.chars().any(char::is_whitespace) {
+            return Err(());
+        }
+        append_bounded(&mut output, value)?;
         copied = reference.after;
     }
     if copied == 0 {
@@ -165,4 +222,117 @@ fn append_bounded(output: &mut String, part: &str) -> Result<(), ()> {
     }
     output.push_str(part);
     Ok(())
+}
+
+/// An opener can use a projected executable or destination. A known inline interpreter can
+/// use projected code or arguments. A command that only receives ordinary data does not make
+/// the Guard-surface screen responsible for all shell expansions in the surrounding script.
+pub(super) fn projection_inputs(commands: &[Vec<String>]) -> Vec<&str> {
+    let mut inputs = Vec::new();
+    let mut reads_input = false;
+    for words in commands {
+        let start = words.iter().take_while(|word| is_assignment(word)).count();
+        let execution = &words[start..];
+        let Some(program) = execution.first() else {
+            continue;
+        };
+        let name = program_name(program);
+        let first_program = execution
+            .iter()
+            .enumerate()
+            .find(|(_, word)| {
+                !PREFIXES.contains(&program_name(word).as_str()) && !is_assignment(word)
+            })
+            .map(|(index, word)| (index, program_name(word)));
+        let launched = first_program
+            .as_ref()
+            .is_some_and(|(_, name)| LAUNCHERS.contains(&name.as_str()));
+        reads_input |= first_program.as_ref().is_some_and(|(index, name)| {
+            matches!(name.as_str(), "xargs" | "parallel")
+                && execution[index + 1..].iter().any(|word| {
+                    OPENERS.contains(&program_name(word).as_str()) || word.contains('$')
+                })
+        });
+        if let Some(opener) = opener(execution) {
+            inputs.extend(operands(&opener, execution).map(String::as_str));
+        } else if program.contains('$')
+            || PREFIXES.contains(&name.as_str())
+            || launched
+            || runs_interpreter(execution)
+            || nested_command(execution).is_some()
+        {
+            inputs.extend(
+                execution
+                    .iter()
+                    .filter(|word| !is_assignment(word))
+                    .map(String::as_str),
+            );
+        }
+    }
+    if reads_input {
+        // A pipeline producer can put an expanded destination in the launcher’s stdin.
+        inputs.extend(commands.iter().flat_map(|words| {
+            words
+                .iter()
+                .skip_while(|word| is_assignment(word))
+                .map(String::as_str)
+        }));
+    }
+    inputs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| (*value).to_owned()).collect()
+    }
+
+    #[test]
+    fn declaration_operands_keep_all_structurally_known_bindings() {
+        for builtin in ["export", "readonly", "declare", "typeset", "local"] {
+            let line = words(&[builtin, "UNUSED", "URL=blue", "SECOND=green"]);
+            assert_eq!(bindings(&line), [("URL", "blue"), ("SECOND", "green")]);
+        }
+        let line = words(&["printf", "UNUSED", "URL=blue"]);
+        assert!(bindings(&line).is_empty());
+    }
+
+    #[test]
+    fn environment_bindings_stop_before_utility_arguments() {
+        let line = words(&[
+            "command",
+            "env",
+            "-u",
+            "LABEL",
+            "URL=blue",
+            "printf",
+            "DATA=green",
+        ]);
+        assert_eq!(bindings(&line), [("URL", "blue")]);
+    }
+
+    #[test]
+    fn projection_does_not_turn_query_data_into_shell_segments() {
+        let value = "https://example.test/?scope=alpha&order=beta";
+        let assignment = format!("URL={value}");
+        let commands = vec![words(&[&assignment]), words(&["open", "$URL"])];
+        let projected = with_assignments_expanded("URL=value; open $URL", &commands, &["$URL"])
+            .unwrap()
+            .unwrap();
+        assert_eq!(projected.len(), commands.len());
+        assert_eq!(projected[1], words(&["open", value]));
+    }
+
+    #[test]
+    fn launcher_path_variables_keep_producer_references() {
+        for name in ["xargs", "parallel"] {
+            let commands = vec![
+                words(&["printf", "%s", "$VALUE"]),
+                words(&[name, "/usr/bin/$PROGRAM"]),
+            ];
+            assert!(projection_inputs(&commands).contains(&"$VALUE"));
+        }
+    }
 }

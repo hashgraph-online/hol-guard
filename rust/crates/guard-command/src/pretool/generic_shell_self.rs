@@ -21,8 +21,8 @@ mod heredoc;
 #[path = "generic_shell_nested.rs"]
 mod nested;
 
-use assignments::with_assignments_expanded;
-use nested::{is_assignment, nested_command, runs_interpreter, NESTING_DEPTH};
+use assignments::{projection_inputs, with_assignments_expanded};
+use nested::{nested_command, runs_interpreter, NESTING_DEPTH};
 
 /// The scheme HOL Guard Desktop registers for its request links.
 pub(crate) const DESKTOP_LINK_SCHEME: &str = "hol-guard-desktop";
@@ -77,68 +77,22 @@ pub(super) fn opens_guard_surface(command: &str) -> bool {
     }
     let inputs = projection_inputs(&commands);
     match with_assignments_expanded(command, &commands, &inputs) {
-        Ok(Some(expanded)) => opens_in(&expanded, &segments(&expanded), &homes),
+        Ok(Some(expanded)) => {
+            let Some(expanded) = with_nested_segments(expanded, true) else {
+                return true;
+            };
+            let text = expanded
+                .iter()
+                .flatten()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(" ");
+            opens_in(&text, &expanded, &homes)
+        }
         Ok(None) => false,
         // A partial projection cannot establish that the shell stays away from Guard.
         Err(()) => true,
     }
-}
-
-/// An opener can use a projected executable or destination. A known inline interpreter can
-/// use projected code or arguments. A command that only receives ordinary data does not make
-/// the Guard-surface screen responsible for all shell expansions in the surrounding script.
-fn projection_inputs(commands: &[Vec<String>]) -> Vec<&str> {
-    let mut inputs = Vec::new();
-    let mut reads_input = false;
-    for words in commands {
-        let start = words.iter().take_while(|word| is_assignment(word)).count();
-        let execution = &words[start..];
-        let Some(program) = execution.first() else {
-            continue;
-        };
-        let name = program_name(program);
-        let first_program = execution
-            .iter()
-            .enumerate()
-            .find(|(_, word)| {
-                !PREFIXES.contains(&program_name(word).as_str()) && !is_assignment(word)
-            })
-            .map(|(index, word)| (index, program_name(word)));
-        let launched = first_program
-            .as_ref()
-            .is_some_and(|(_, name)| LAUNCHERS.contains(&name.as_str()));
-        reads_input |= first_program.as_ref().is_some_and(|(index, name)| {
-            matches!(name.as_str(), "xargs" | "parallel")
-                && execution[index + 1..].iter().any(|word| {
-                    OPENERS.contains(&program_name(word).as_str()) || word.starts_with('$')
-                })
-        });
-        if let Some(opener) = opener(execution) {
-            inputs.extend(operands(&opener, execution).map(String::as_str));
-        } else if program.contains('$')
-            || PREFIXES.contains(&name.as_str())
-            || launched
-            || runs_interpreter(execution)
-            || nested_command(execution).is_some()
-        {
-            inputs.extend(
-                execution
-                    .iter()
-                    .filter(|word| !is_assignment(word))
-                    .map(String::as_str),
-            );
-        }
-    }
-    if reads_input {
-        // A pipeline producer can put an expanded destination in the launcher’s stdin.
-        inputs.extend(commands.iter().flat_map(|words| {
-            words
-                .iter()
-                .skip_while(|word| is_assignment(word))
-                .map(String::as_str)
-        }));
-    }
-    inputs
 }
 
 fn opens_in(command: &str, commands: &[Vec<String>], homes: &[PathBuf]) -> bool {
@@ -246,6 +200,11 @@ fn segments(command: &str) -> Vec<Vec<String>> {
                 .collect::<Vec<_>>()
         }));
     }
+    with_nested_segments(segments, false).expect("unbounded legacy parser")
+}
+
+fn with_nested_segments(mut segments: Vec<Vec<String>>, bounded: bool) -> Option<Vec<Vec<String>>> {
+    let mut bytes = 0usize;
     // `env -S 'open …'`, `eval 'open …'` and `sh -c 'open …'` run their text as a command,
     // and that text may nest another one.
     let mut pending: Vec<Vec<String>> = segments.clone();
@@ -258,10 +217,18 @@ fn segments(command: &str) -> Vec<Vec<String>> {
         if nested.is_empty() {
             break;
         }
+        if bounded {
+            for word in nested.iter().flatten() {
+                bytes = bytes.saturating_add(word.len()).saturating_add(1);
+                if bytes > crate::MAX_COMMAND_BYTES {
+                    return None;
+                }
+            }
+        }
         segments.extend(nested.iter().cloned());
         pending = nested;
     }
-    segments
+    Some(segments)
 }
 
 /// Splits `command` into simple commands and words: at newlines and

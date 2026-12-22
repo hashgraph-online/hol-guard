@@ -7541,6 +7541,10 @@
     "expectation": "allow",
     "sha256": "2aac6373bf56b1ad8d8873fb1823294881b487b011cd20321be7d3f088499e17"
    },
+   "omp-native-scratch-shell-script-outside-the-project": {
+    "expectation": "allow",
+    "sha256": "dd78bf835425fd410c58ab4a96402f6d5c16c982f1ea0629e989a4eab6560f00"
+   },
    "omp-native-shell-quoted-path-slug": {
     "expectation": "allow",
     "sha256": "ae9b08ce4765e3d0a29b801eac0d817e237ef7146195686aefd43c127c518321"
@@ -8680,8 +8684,8 @@
     "reason": "Bash lifecycle journal evidence imports the unchanged local authority verifier from the source-only fixture after retiring the installed transport; verification and verdict semantics are unchanged."
    },
    {
-    "sha256": "bc46d9109deb93d6b8e5f6b774565c21bae26cc7cf49cb053561fc6abea143fd",
-    "reason": "Accept the exact approval-forgery daemon route's terminal native_guard_control_surface hard block only with a matching command, validated deny receipt and block action; preserve every original case and verdict pin."
+    "sha256": "c36eb1c1072dc1b8a0f6a12109cd356d98f09bad103f8c01d00e743c8c69dacc",
+    "reason": "Record terminal Guard-origin approval proof and extract unchanged harness judges; preserve every protection verdict and case pin."
    }
   ]
  }

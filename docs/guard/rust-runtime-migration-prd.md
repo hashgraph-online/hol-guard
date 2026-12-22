@@ -10,6 +10,10 @@ Keep `hol-guard` primarily a Python-facing package while moving latency-sensitiv
 
 Python remains the control plane for CLI and API presentation, configuration and policy authoring, approvals, SQLite migrations and durable receipts, dashboard, cloud sync, MDM, MCP, Cisco/LiteLLM integration, and containment orchestration.
 
+The hook cutover includes hook-specific control flow and evidence in those shared components. Check the normal CLI, daemon, generated launchers and installed upgrade paths for Python decisions, including failure and recovery paths. A native fast path alone does not complete the migration.
+
+Keep implementation, deletion, review fixes and installed checks together in [PR #10731](https://github.com/hashgraph-online/hol-guard/pull/10731). Test dashboard presentation and receipt redaction through the same raw facts that production sends to the Rust queue. Compare both packaged delivery and offline availability contracts with their Rust producers.
+
 The bundled standalone Rust runtime now provides:
 
 - Bounded PostToolUse payload traversal and secret scanning.
@@ -66,7 +70,7 @@ Require the same installed restart proof on the combined candidate. Wait for wor
 
 On normal retirement, stop accepting requests before draining admitted connections and evidence. Reserve 250 ms of the default one-second retirement wait for teardown. A shorter caller deadline can end the process sooner. Evidence still in the process-local queue at exit can be lost. The drain does not guarantee durable delivery after a forced kill. An inherited ignored termination signal must leave the daemon serving.
 
-[PR #10628](https://github.com/hashgraph-online/hol-guard/pull/10628) merged at `9e37581716`. Combine the remaining hook changes and installed lifecycle verification in [PR #10707](https://github.com/hashgraph-online/hol-guard/pull/10707). Keep the Rust implementation, compatibility cutover, Python deletions, parity tests, and completion evidence on the same branch. Batch locally verified changes before triggering hosted checks. Complete local tests, required hosted checks, installed-runtime verification, and review on the final candidate before merging.
+[PR #10628](https://github.com/hashgraph-online/hol-guard/pull/10628) merged at `9e37581716`. [PR #10707](https://github.com/hashgraph-online/hol-guard/pull/10707) merged hook delivery and installed lifecycle verification at `44a8e2163f`. Combine the remaining Rust implementation, compatibility cutover, Python deletions, parity tests and completion evidence in one PR. Batch locally verified changes before triggering hosted checks. Complete local tests, required hosted checks, installed-runtime verification and review on the final candidate before merging.
 
 The package evaluator's block must take precedence over a saved allow, an inconsistent settlement or a missing explanation. Deliver the packaged Rust denial immediately without another resident call or an approval request.
 
@@ -111,6 +115,8 @@ The installed package must carry the Rust pause planner's decisions for both an 
 When an approval is already queued, completing its reply must never enqueue it again. Rust selects the connector wording on readback and attaches transition observations to settled replies. The compatibility helper receives only the relevant stamp. Its reply cannot change the decision or approval link. A missing helper leaves the original verdict in force.
 
 Treat the combined branch as the release candidate. Keep review fixes with the migration they cover. A newer candidate supersedes earlier installation results. Verify cold Windows readiness, long UTF-8 workspace receipts, cancellation during descriptor transfer, and ordered evidence delivery to older daemons. Publisher shutdown must share one deadline across readiness release, ACK retirement and thread exit. Retain ownership for a retry when retirement is unconfirmed.
+
+Require one evidence handoff per decision across upgrade. After the policy fence, the Rust plan must distinguish split and combined writers. A combined writer links an outstanding activity to its receipt even when the receipt was already recorded. A failed settlement must flush an outstanding receipt without inventing an activity. An uncertain post-tool submission must never replay, and a completed pair must make no further writer call.
 
 Rust may settle a stateless permission prompt while classifying its event. A prompt that can settle an outstanding question still goes through the store. Verify both paths on the combined candidate.
 

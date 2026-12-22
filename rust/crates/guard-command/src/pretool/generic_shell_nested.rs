@@ -113,7 +113,7 @@ fn shell_command_text<'a>(words: impl Iterator<Item = &'a String>) -> Option<Str
 }
 
 /// The `env` options whose value is the next word.
-const ENV_VALUE_OPTIONS: &[&str] = &["-u", "--unset", "-C", "--chdir"];
+pub(super) const ENV_VALUE_OPTIONS: &[&str] = &["-u", "--unset", "-C", "--chdir"];
 
 /// Whether `word` is a `NAME=value` assignment.
 pub(super) fn is_assignment(word: &str) -> bool {

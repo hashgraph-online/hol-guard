@@ -25,7 +25,7 @@ def _answer(monkeypatch: pytest.MonkeyPatch, payload: object) -> list[dict[str, 
             raise payload
         return payload
 
-    monkeypatch.setattr(decision, "native_mcp_proxy_decide", decide)
+    monkeypatch.setattr(decision, "_archive_decide", decide)
     return queries
 
 
@@ -78,3 +78,47 @@ def test_no_authoritative_answer_demands_the_binding(monkeypatch: pytest.MonkeyP
     _ = _answer(monkeypatch, payload)
 
     assert decision.native_external_archive_binding_required(object(), guard_home=Path("/tmp/g")) is True
+
+
+@pytest.mark.parametrize("need", ["package_policy", False, 0, {}])
+def test_archive_transport_cannot_supply_a_legacy_proxy_fact(monkeypatch: pytest.MonkeyPatch, need: object) -> None:
+    requests: list[tuple[dict[str, object], str]] = []
+
+    def round_trip(query: dict[str, object], _home: Path, feature: str):
+        requests.append((query, feature))
+        return {"need": need}, "digest", "request"
+
+    def unexpected_circuit_change(*_args: object) -> None:
+        pytest.fail("an unsupplied fact must not change resident availability")
+
+    monkeypatch.setattr(decision, "_round_trip", round_trip)
+    monkeypatch.setattr(decision, "_record_success", unexpected_circuit_change)
+    monkeypatch.setattr(decision, "_record_failure", unexpected_circuit_change)
+    home = Path("/tmp/g")
+    assert decision.native_external_archive_binding_required(object(), guard_home=home) is True
+    with pytest.raises(decision.NativeMcpProxyDecisionError, match="native_mcp_proxy_decision_need_unsupplied"):
+        decision.native_external_archive_bind(
+            ["pip", "install", "synthetic"], (), requires_binding=True, guard_home=home
+        )
+    assert [(query["check"], feature) for query, feature in requests] == [
+        ("external_archive_binding_required", decision.MCP_PROXY_ARCHIVE_BINDING_REQUIRED_FEATURE),
+        ("external_archive_bind", decision.MCP_PROXY_ARCHIVE_VERIFY_FEATURE),
+    ]
+
+
+def test_shipped_archive_transport_does_not_expose_retired_mcp_drivers() -> None:
+    assert all(
+        not hasattr(decision, name)
+        for name in (
+            "native_mcp_proxy_decide",
+            "tool_facts",
+            "package_facts",
+            "cursor_fact",
+            "native_package_answer",
+            "native_inline_approval_reply",
+            "_inline_approval_payload",
+            "_block_matches",
+        )
+    )
+    assert callable(decision.native_external_archive_bind)
+    assert callable(decision.native_external_archive_binding_required)
