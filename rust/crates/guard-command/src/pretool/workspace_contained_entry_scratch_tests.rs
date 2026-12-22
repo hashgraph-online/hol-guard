@@ -115,7 +115,7 @@ fn folders_the_box_already_sees_stay_quiet() {
     let other = own.with_file_name("session-b");
     std::fs::create_dir_all(&own).unwrap();
     std::fs::create_dir_all(&other).unwrap();
-    let guard = guard_home(&ws);
+    let guard = guard_home("scratch-seen", &[]);
     let _view =
         crate::contained_box_view::open(Some(&guard), "claude-code", Some("session-a"), &ws, None);
     assert!(!keeps(&format!("cd {} && ls", own.display()), &ws));
