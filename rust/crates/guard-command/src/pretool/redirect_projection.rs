@@ -7,8 +7,8 @@
 use crate::CommandModelRequestV1;
 use guard_contracts::PreToolResultV1;
 use targets::{
-    bounded_write, instruction_file, plan_note_beside_directory_makes, plan_note_output_target,
-    relative_saved_reads, safe_output_target, sibling_heredoc_target,
+    bounded_write, files_in_made_folders, instruction_file, plan_note_beside_directory_makes,
+    plan_note_output_target, relative_saved_reads, safe_output_target, sibling_heredoc_target,
 };
 
 #[path = "redirect_git_chain.rs"]
@@ -50,7 +50,7 @@ pub(super) struct RedirectProjection {
     /// directory, and a write after the `cd` lands in the new repository.
     init_chain: bool,
     /// The literal targets the removed redirects write.
-    written: Vec<String>,
+    pub(super) written: Vec<String>,
     /// Every redirect removed was an inert sink: a descriptor copy (`2>&1`)
     /// or a write to `/dev/null`. No file is opened and no standard input is
     /// supplied, so the projected text runs exactly the programs the raw text
@@ -311,7 +311,9 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
     // `chain_temporary_cd`.
     let temporary_chain =
         temporary_writes && super::super::chain_temporary_cd::temporary_peers_after_cd(&model);
-    let chain = writes_file && model.segments.len() != 1 && !temporary_chain;
+    let made_folders = files_in_made_folders(&model, &targets, context);
+    let bounded_writes = bounded_writes || made_folders;
+    let chain = writes_file && model.segments.len() != 1 && !temporary_chain && !made_folders;
     let leading_write = chain && bounded_writes && !late_write && leading_chain::admits(&model);
     // Plain peers cannot change directory, rename a file or create a link,
     // so a write that follows one still opens the file the target check
@@ -369,7 +371,7 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
     // relative one would land wherever the `cd` leads. What comes before the
     // `cat` stays, so the rest of the pipeline proves it.
     let cd_then_cat = (temporary_chain && stdin::is_cd_then_bare_cat(&model))
-        || (plan_chain && stdin::ends_with_bare_cat(&model));
+        || ((plan_chain || made_folders) && stdin::ends_with_bare_cat(&model));
     let command = if saw_stdin_data
         && (bare_cat || cd_then_cat)
         && bounded_writes

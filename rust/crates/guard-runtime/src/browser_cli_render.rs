@@ -141,9 +141,6 @@ pub(super) fn card(answer: &Map<String, Value>) -> String {
     let origin = site.get("origin").and_then(Value::as_str).unwrap_or("none");
     text.push_str(&format!("  Site: {origin}\n"));
     text.push_str(&format!("  Browser: {}\n", show(card.get("profile_line"))));
-    if card.get("skips_browser_prompt") == Some(&Value::Bool(true)) {
-        text.push_str("  This setup skips the browser's own permission prompt.\n");
-    }
     if let Some(chips) = listed(card.get("risk_chips")) {
         text.push_str(&format!("  Can reach: {chips}\n"));
     }

@@ -1,0 +1,161 @@
+//! A box is chosen for a Python command only when it can read the
+//! workspace's installed packages. A command with no sign of using the
+//! environment keeps its route: the box hides what it cannot read.
+
+use super::{PathContext, PreToolDecisionV1};
+use crate::restricted_pytest::venv_record::{environments, venv_links_admissible};
+use guard_contracts::PreToolResultV1;
+use std::path::{Path, PathBuf};
+
+const REVIEW: &str = "native_command_review_required";
+const REASON: &str = "HOL Guard requires review because its sandbox cannot read this \
+    project's installed packages: they are shared with a package store and are too many, \
+    or do not match what was installed.";
+/// Programs that start the project's Python, whatever the environment holds.
+const PYTHON_TOOLS: [&str; 12] = [
+    "py.test", "pytest", "pip", "pip3", "uv", "uvx", "activate", "tox", "nox", "poetry", "pdm",
+    "hatch",
+];
+/// The largest file read for those names, and the most files and bytes one
+/// command has read. Past a bound the command may use Python.
+const MAX_SCRIPT: u64 = 64 * 1024;
+const MAX_SCRIPTS: usize = 32;
+const MAX_SCRIPT_BYTES: u64 = 256 * 1024;
+
+/// Turns a sandbox requirement into the ordinary review.
+pub(super) fn review_result(
+    result: &mut PreToolResultV1,
+    command: Option<&str>,
+    context: PathContext<'_>,
+) {
+    if result.minimum_action == "sandbox-required" && unreadable(command, context) {
+        result.decision = "deny".into();
+        result.minimum_action = "review".into();
+        result.policy_action = "review".into();
+        result.explicitly_benign = false;
+        result.reason_code = REVIEW.into();
+        result.reason = REASON.into();
+    }
+}
+
+/// [`review_result`] for a command judged without its envelope.
+pub(super) fn reviewed_if_unreadable(
+    mut decision: PreToolDecisionV1,
+    command: &str,
+    context: PathContext<'_>,
+) -> PreToolDecisionV1 {
+    if decision.minimum_action == "sandbox-required" && unreadable(Some(command), context) {
+        decision.decision = "deny".into();
+        decision.minimum_action = "review".into();
+        decision.explicitly_benign = false;
+        decision.reason_code = REVIEW.into();
+        decision.reason = REASON.into();
+    }
+    decision
+}
+
+fn unreadable(command: Option<&str>, context: PathContext<'_>) -> bool {
+    let (Some(command), Some(cwd)) = (command, context.cwd) else {
+        return false;
+    };
+    let cwd = Path::new(cwd);
+    let Some(workspace) =
+        crate::workspace_roots::workspace_admissible(cwd, context.home_dir.map(Path::new))
+    else {
+        return false;
+    };
+    let environments = environments(&workspace);
+    !environments.is_empty()
+        && uses_environment(command, cwd, &environments)
+        && !venv_links_admissible(&workspace)
+}
+
+/// Whether `command`, or a script or task file it names, names Python, a
+/// program of one of `environments`, or one of their folders.
+fn uses_environment(command: &str, cwd: &Path, environments: &[PathBuf]) -> bool {
+    let mut files = Vec::new();
+    for word in words(command) {
+        if names_python(word, environments) {
+            return true;
+        }
+        let tasks: &[&str] = match word {
+            "make" | "gmake" => &["Makefile", "makefile", "GNUmakefile"],
+            "npm" | "pnpm" | "yarn" | "bun" => &["package.json"],
+            "just" => &["justfile", "Justfile"],
+            "task" => &["Taskfile.yml", "Taskfile.yaml"],
+            _ => &[],
+        };
+        files.extend(tasks.iter().map(|name| cwd.join(name)));
+        files.push(cwd.join(word));
+    }
+    let (mut read, mut bytes) = (0usize, 0u64);
+    for file in files {
+        let Ok(metadata) = std::fs::metadata(&file) else {
+            continue;
+        };
+        if !metadata.is_file() {
+            continue;
+        }
+        if metadata.len() > MAX_SCRIPT {
+            // A large data file is not run; a large script or task file is.
+            if is_script(&file) {
+                return true;
+            }
+            continue;
+        }
+        read += 1;
+        bytes += metadata.len();
+        if read > MAX_SCRIPTS || bytes > MAX_SCRIPT_BYTES {
+            return true;
+        }
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        if words(&text).any(|word| names_python(word, environments)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether `file` is one a command runs: a task file, a shell script or
+/// anything starting with `#!`.
+fn is_script(file: &Path) -> bool {
+    let name = file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    let extension = file.extension().and_then(|end| end.to_str()).unwrap_or("");
+    matches!(
+        name,
+        "Makefile" | "makefile" | "GNUmakefile" | "package.json" | "justfile" | "Justfile"
+    ) || name.starts_with("Taskfile.")
+        || matches!(extension, "sh" | "bash" | "zsh" | "mk")
+        || std::fs::File::open(file).is_ok_and(|mut opened| {
+            let mut start = [0u8; 2];
+            std::io::Read::read_exact(&mut opened, &mut start).is_ok() && &start == b"#!"
+        })
+}
+
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| c.is_whitespace() || ";&|()<>\"'`${}=,:[]".contains(c))
+        .filter(|word| !word.is_empty())
+}
+
+fn names_python(word: &str, environments: &[PathBuf]) -> bool {
+    let name = word.rsplit('/').next().unwrap_or(word);
+    if name.starts_with("python") || name.ends_with(".py") || PYTHON_TOOLS.contains(&name) {
+        return true;
+    }
+    environments.iter().any(|environment| {
+        let folder = environment.file_name().and_then(|folder| folder.to_str());
+        folder.is_some_and(|folder| word.split('/').any(|part| part == folder))
+            || (!name.is_empty()
+                && !name.starts_with('.')
+                && environment.join("bin").join(name).is_file())
+    })
+}
+
+#[cfg(test)]
+#[path = "venv_links_tests.rs"]
+mod tests;
