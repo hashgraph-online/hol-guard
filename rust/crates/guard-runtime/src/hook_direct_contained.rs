@@ -139,6 +139,7 @@ fn route_on(
     let projected = projected_input(original, workspace, home_dir);
     let original = projected.as_ref().unwrap_or(original);
     let decided = directory_input(original, workspace, home_dir);
+    let _view = projection::payload_view(target, payload);
     let native = (host.native)(
         response,
         decided.as_ref().unwrap_or(original),
@@ -268,10 +269,9 @@ fn native_shape(
 
 /// Whether a leading `cd` leaves the call as both sinks run it: one target
 /// word (`leading_word`), then `&&`, naming a directory strictly inside the
-/// workspace, the workspace root, or a sibling repository's root. A directory
-/// strictly inside runs whole, `cd` included, from the workspace root. At a
-/// root the sinks peel the `cd` and ask about the rest again from there. One
-/// below a sibling's root runs from that root (`entered_sibling`).
+/// workspace, its root, or a sibling repository's root. One strictly inside
+/// runs whole, `cd` included, from the workspace root. At a root the sinks
+/// peel the `cd` and ask about the rest again (else see `entered_sibling`).
 #[cfg(any(target_os = "macos", target_os = "linux", all(unix, test)))]
 fn leading_directory_change(command: &str, workspace: &str, home: &str) -> bool {
     let Some(rest) = command.trim_start_matches([' ', '\t']).strip_prefix("cd") else {
@@ -291,7 +291,7 @@ fn leading_directory_change(command: &str, workspace: &str, home: &str) -> bool 
     else {
         return false;
     };
-    strictly_inside(workspace, target) || projection::project_root(workspace, home, target)
+    projection::followed_from(command, workspace, home, target)
 }
 
 /// The first word of `text` as the shell reads it, and the text after it,
@@ -465,6 +465,7 @@ fn routed_response(original: &Map<String, Value>, command: &[String]) -> Value {
 mod projection;
 #[cfg(unix)]
 pub(crate) use projection::only_the_runtime_sink_launches;
+pub(crate) use projection::session_view;
 
 #[cfg(unix)]
 #[path = "hook_direct_contained_request.rs"]
