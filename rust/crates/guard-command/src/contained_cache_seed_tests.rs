@@ -84,12 +84,17 @@ mod clones {
         crate::contained_session_tmp::create("claude-code", &session).unwrap()
     }
 
+    /// A run that fetches with every manager, with no spare ready.
+    fn clone(tmp: &Path, home: &Path) -> Vec<&'static str> {
+        seed_from(tmp, home, &home.join("no-guard-home"), SEEDS, SEEDS)
+    }
+
     #[test]
     fn a_session_gets_a_clone_of_each_host_cache_once() {
         let home = home("once");
         let tmp = session("once");
         assert_eq!(
-            seed_from(&tmp, &home, SEEDS),
+            clone(&tmp, &home),
             ["npm/_cacache", "pip"],
             "both caches seed the first run"
         );
@@ -101,7 +106,7 @@ mod clones {
         let host = home.join("npm-cache/index/entry");
         assert_eq!(fs::read_to_string(host).unwrap(), "npm-cache");
         // The session keeps what it has: a later run seeds nothing.
-        assert!(seed_from(&tmp, &home, SEEDS).is_empty());
+        assert!(clone(&tmp, &home).is_empty());
         assert_eq!(fs::read_to_string(&npm).unwrap(), "changed in the box");
         fs::remove_dir_all(tmp).unwrap();
         fs::remove_dir_all(home).unwrap();
@@ -151,13 +156,13 @@ mod clones {
         fs::remove_dir_all(home.join("pip-cache")).unwrap();
         symlink(&elsewhere, home.join("pip-cache")).unwrap();
         let tmp = session("links");
-        assert_eq!(seed_from(&tmp, &home, SEEDS), ["npm/_cacache"]);
+        assert_eq!(clone(&tmp, &home), ["npm/_cacache"]);
         fs::remove_dir_all(tmp.join(CACHE_DIRECTORY)).unwrap();
         // A run swaps a link in for the session's cache directory.
         let target = home.join("target");
         fs::create_dir_all(&target).unwrap();
         symlink(&target, tmp.join(CACHE_DIRECTORY)).unwrap();
-        assert!(seed_from(&tmp, &home, SEEDS).is_empty());
+        assert!(clone(&tmp, &home).is_empty());
         assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
         fs::remove_dir_all(tmp).unwrap();
         fs::remove_dir_all(home).unwrap();
@@ -172,7 +177,7 @@ mod clones {
         let cache_fd = directory(None, &cache).unwrap();
         assert!(!present(&cache_fd, Path::new("npm/_cacache")));
         assert!(!present(&cache_fd, Path::new("pip")));
-        assert_eq!(seed_from(&tmp, &home, SEEDS), ["npm/_cacache", "pip"]);
+        assert_eq!(clone(&tmp, &home), ["npm/_cacache", "pip"]);
         assert!(present(&cache_fd, Path::new("npm/_cacache")));
         assert!(present(&cache_fd, Path::new("pip")));
         fs::remove_dir_all(tmp).unwrap();

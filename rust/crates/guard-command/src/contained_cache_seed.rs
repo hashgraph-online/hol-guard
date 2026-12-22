@@ -6,7 +6,8 @@
 //! session's shared temporary directory, and the session's first run that
 //! fetches with a package manager gets a copy-on-write clone of that
 //! manager's host content cache there. A run that fetches nothing clones
-//! nothing, because the clone takes seconds on a large cache. The clone shares
+//! nothing, because the clone takes seconds on a large cache, unless a spare
+//! clone is ready: see [`crate::contained_cache_spare`]. The clone shares
 //! blocks with the host cache until one side writes, so seeding costs no
 //! space, and a write in the box never reaches a cache a host tool reads or
 //! executes from.
@@ -115,24 +116,40 @@ fn fetching_managers(command: &str) -> Vec<&'static str> {
         .collect()
 }
 
-/// Seed the caches a run of `argv` may fetch from, in the session whose shared
-/// temporary directory is `session_tmp`, from the host caches below `home`,
-/// and name the ones seeded now. A cache the session already has is left
-/// alone, so only the first such run pays for the clone. Any failure leaves
-/// that cache empty.
+/// Give the session whose shared temporary directory is `session_tmp` the
+/// caches it lacks, and name the ones seeded now. Each takes the spare kept in
+/// `guard_home` when one is ready, whatever `argv` is; without a spare, only a
+/// cache `argv` fetches with is cloned from the host's below `home`. A cache
+/// the session already has is left alone. Any failure leaves that cache empty.
 #[cfg(target_os = "macos")]
-pub fn seed(session_tmp: &Path, home: &Path, argv: &[String]) -> Vec<&'static str> {
-    seed_from(session_tmp, home, &wanted(argv))
+pub fn seed(
+    session_tmp: &Path,
+    home: &Path,
+    guard_home: &Path,
+    argv: &[String],
+) -> Vec<&'static str> {
+    seed_from(session_tmp, home, guard_home, SEEDS, &wanted(argv))
 }
 
 /// Seeding needs copy-on-write clones, which only macOS provides here.
 #[cfg(not(target_os = "macos"))]
-pub fn seed(_session_tmp: &Path, _home: &Path, _argv: &[String]) -> Vec<&'static str> {
+pub fn seed(
+    _session_tmp: &Path,
+    _home: &Path,
+    _guard_home: &Path,
+    _argv: &[String],
+) -> Vec<&'static str> {
     Vec::new()
 }
 
 #[cfg(target_os = "macos")]
-fn seed_from(session_tmp: &Path, home: &Path, seeds: &[(&'static str, &str)]) -> Vec<&'static str> {
+pub(crate) fn seed_from(
+    session_tmp: &Path,
+    home: &Path,
+    guard_home: &Path,
+    seeds: &[(&'static str, &str)],
+    fetching: &[(&str, &str)],
+) -> Vec<&'static str> {
     use std::os::unix::fs::MetadataExt;
     let Some(session) = crate::contained_session_tmp::checked(session_tmp) else {
         return Vec::new();
@@ -151,15 +168,28 @@ fn seed_from(session_tmp: &Path, home: &Path, seeds: &[(&'static str, &str)]) ->
     else {
         return Vec::new();
     };
+    let spares = crate::contained_cache_spare::open_root(guard_home);
     seeds
         .iter()
         .filter(|(relative, host)| {
             // A cache the session already has is skipped before the host
             // cache is walked, so later runs never pay for that walk.
             let host = home.join(host);
-            !present(&cache_fd, Path::new(relative))
-                && source(&host, device, home)
-                && place(&parent_fd, &cache_fd, Path::new(relative), &host)
+            if present(&cache_fd, Path::new(relative)) {
+                return false;
+            }
+            let spare = spares.as_ref().is_some_and(|spares| {
+                parent_of(&cache_fd, Path::new(relative)).is_some_and(|(at, leaf)| {
+                    let at = at.as_ref().unwrap_or(&cache_fd);
+                    crate::contained_cache_spare::take(
+                        spares, guard_home, relative, &host, at, leaf,
+                    )
+                })
+            });
+            spare
+                || (fetching.iter().any(|(wanted, _)| wanted == relative)
+                    && source(&host, device, home)
+                    && place(&parent_fd, &cache_fd, Path::new(relative), &host))
         })
         .map(|(relative, _)| *relative)
         .collect()
@@ -189,7 +219,10 @@ fn present(cache_fd: &std::os::fd::OwnedFd, relative: &Path) -> bool {
 
 /// A directory opened without following a link, relative to `at` when given.
 #[cfg(target_os = "macos")]
-fn directory(at: Option<&std::os::fd::OwnedFd>, path: &Path) -> Option<std::os::fd::OwnedFd> {
+pub(crate) fn directory(
+    at: Option<&std::os::fd::OwnedFd>,
+    path: &Path,
+) -> Option<std::os::fd::OwnedFd> {
     use nix::fcntl::OFlag;
     use nix::sys::stat::Mode;
     let flags = OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
@@ -216,7 +249,7 @@ fn subdirectory(at: &std::os::fd::OwnedFd, name: &str) -> Option<std::os::fd::Ow
 /// Whether `host` may seed a session: a real directory this user owns on
 /// the session's volume `device`, not secret-classed, and small enough.
 #[cfg(target_os = "macos")]
-fn source(host: &Path, device: u64, home: &Path) -> bool {
+pub(crate) fn source(host: &Path, device: u64, home: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     let Ok(metadata) = std::fs::symlink_metadata(host) else {
         return false;
@@ -267,20 +300,9 @@ fn place(
     relative: &Path,
     host: &Path,
 ) -> bool {
-    let Some(leaf) = relative.file_name() else {
+    let Some((at, leaf)) = parent_of(cache_fd, relative) else {
         return false;
     };
-    // Every directory between the cache and the seeded one, opened in turn.
-    let mut at = None;
-    if let Some(middle) = relative.parent() {
-        for part in middle.iter().filter_map(|part| part.to_str()) {
-            let from = at.as_ref().unwrap_or(cache_fd);
-            let Some(next) = subdirectory(from, part) else {
-                return false;
-            };
-            at = Some(next);
-        }
-    }
     let at = at.as_ref().unwrap_or(cache_fd);
     if nix::sys::stat::fstatat(at, leaf, nix::fcntl::AtFlags::AT_SYMLINK_NOFOLLOW).is_ok() {
         return false;
@@ -296,22 +318,39 @@ fn place(
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>()
     );
-    // One `clonefile` of the whole directory, many times faster than a clone
-    // per file. Links are cloned as links. A filesystem without clones fails
-    // here rather than copying the cache byte by byte.
-    let Some(source) = directory(None, host) else {
-        return false;
-    };
-    let cloned = rustix::fs::fclonefileat(
-        &source,
-        parent_fd,
-        staging_name.as_str(),
-        rustix::fs::CloneFlags::NOFOLLOW,
-    )
-    .is_ok();
     // A run killed in between leaves the clone under its staging name, which
     // the session prune removes.
-    cloned && nix::fcntl::renameat(parent_fd, staging_name.as_str(), at, leaf).is_ok()
+    clone_directory(host, parent_fd, &staging_name)
+        && nix::fcntl::renameat(parent_fd, staging_name.as_str(), at, leaf).is_ok()
+}
+
+/// The directory below `cache_fd` that holds `relative`, each part opened in
+/// turn and made if missing, with the name `relative` takes in it. No
+/// descriptor means `cache_fd` itself.
+#[cfg(target_os = "macos")]
+fn parent_of<'a>(
+    cache_fd: &std::os::fd::OwnedFd,
+    relative: &'a Path,
+) -> Option<(Option<std::os::fd::OwnedFd>, &'a std::ffi::OsStr)> {
+    let leaf = relative.file_name()?;
+    let mut at = None;
+    if let Some(middle) = relative.parent() {
+        for part in middle.iter() {
+            let from = at.as_ref().unwrap_or(cache_fd);
+            at = Some(subdirectory(from, part.to_str()?)?);
+        }
+    }
+    Some((at, leaf))
+}
+
+/// One `clonefile` of the whole directory `host` to `name` in `into`, many
+/// times faster than a clone per file. Links are cloned as links. A filesystem
+/// without clones fails here rather than copying the cache byte by byte.
+#[cfg(target_os = "macos")]
+pub(crate) fn clone_directory(host: &Path, into: &std::os::fd::OwnedFd, name: &str) -> bool {
+    directory(None, host).is_some_and(|source| {
+        rustix::fs::fclonefileat(&source, into, name, rustix::fs::CloneFlags::NOFOLLOW).is_ok()
+    })
 }
 
 #[cfg(test)]

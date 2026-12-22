@@ -114,7 +114,8 @@ impl Launch<'_> {
         environment.insert("GIT_TERMINAL_PROMPT".into(), "0".into());
         if let Some(tmp) = self.session_tmp {
             let home = Path::new(self.home);
-            session_environment(Path::new(tmp), home, argv, &mut environment);
+            let (tmp, guard_home) = (Path::new(tmp), self.guard_home);
+            session_environment(tmp, home, guard_home, argv, &mut environment);
         }
         if let Some(git) = trusted_git(self.workspace) {
             environment.extend(identity(self.workspace, &git, self.private));

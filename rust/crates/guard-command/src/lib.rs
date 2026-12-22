@@ -633,6 +633,8 @@ pub mod agent_network_transport;
 pub mod cloud_actions_offline_display;
 #[cfg(unix)]
 pub mod contained_cache_seed;
+#[cfg(unix)]
+pub mod contained_cache_spare;
 mod contained_node_tool;
 mod contained_package_test;
 pub mod contained_path_classes;

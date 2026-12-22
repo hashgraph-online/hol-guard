@@ -24,7 +24,7 @@ fn a_session_run_moves_its_temp_and_box_caches_to_the_session() {
         ),
         ("LANG".to_owned(), "C".to_owned()),
     ]);
-    session_environment(&tmp, home.path(), &[], &mut environment);
+    session_environment(&tmp, home.path(), home.path(), &[], &mut environment);
     let text = |path: &Path| path.to_string_lossy().into_owned();
     for name in ["TMPDIR", "TMP", "TEMP"] {
         assert_eq!(environment[name], text(&tmp), "{name}");
@@ -45,7 +45,7 @@ fn a_run_with_no_box_cache_gets_only_the_session_temp() {
     let tmp = session("temp-only");
     let home = tempfile::tempdir().unwrap();
     let mut environment = BTreeMap::new();
-    session_environment(&tmp, home.path(), &[], &mut environment);
+    session_environment(&tmp, home.path(), home.path(), &[], &mut environment);
     assert_eq!(environment.len(), 3);
     assert!(!tmp.join("cache").exists());
     std::fs::remove_dir_all(tmp).unwrap();
