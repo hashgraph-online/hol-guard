@@ -193,3 +193,84 @@ fn a_redirect_on_a_quiet_command_adds_no_block() {
         assert_ne!(action(command).0, "block", "{command}");
     }
 }
+
+fn judged(command: &str) -> guard_contracts::PreToolResultV1 {
+    evaluate_pre_tool_envelope_with_context(
+        "claude-code",
+        "PreToolUse",
+        &json!({"tool_name": "Bash", "tool_input": {"command": command}}),
+        None,
+        None,
+        Some("/home/tester"),
+        Some("/home/tester/project"),
+    )
+}
+
+fn answer(action: &str, reason: &str) -> guard_contracts::PreToolResultV1 {
+    let mut result = judged("ls");
+    result.minimum_action = action.to_owned();
+    result.reason_code = reason.to_owned();
+    result
+}
+
+/// Judges `command` with every reading answering `reading`, and the deadline
+/// passing after `readings_in_time` of them.
+fn kept(
+    command: &str,
+    reading: (&str, &str),
+    readings_in_time: usize,
+) -> (guard_contracts::PreToolResultV1, usize) {
+    let calls = std::cell::Cell::new(0);
+    let result = super::keep_blocks(
+        answer("allow", "native_read_only"),
+        &json!({"tool_name": "Bash", "tool_input": {"command": command}}),
+        || calls.get() >= readings_in_time,
+        |_| {
+            calls.set(calls.get() + 1);
+            answer(reading.0, reading.1)
+        },
+    );
+    (result, calls.get())
+}
+
+const TIMED_OUT: &str = "native_command_extension_evaluation_timed_out";
+
+#[test]
+fn a_reading_that_cannot_finish_leaves_an_approvable_review() {
+    let command = "{ ls; pwd; } & wait";
+    for (reading, in_time, calls) in [
+        // The deadline passed before the first reading.
+        (("block", "native_destructive_command"), 0, 0),
+        // It passed between readings, and during one.
+        (("allow", "native_read_only"), 1, 1),
+        (("block", TIMED_OUT), 9, 1),
+        (("block", super::UNREAD), 1, 1),
+    ] {
+        let (result, made) = kept(command, reading, in_time);
+        assert_eq!(
+            (result.minimum_action.as_str(), result.reason_code.as_str()),
+            ("review", TIMED_OUT),
+            "{reading:?} {in_time}"
+        );
+        assert_eq!(made, calls, "{reading:?} {in_time}");
+    }
+    let (result, _) = kept(command, ("block", "native_destructive_command"), 1);
+    assert_eq!(result.reason_code, "native_destructive_command");
+}
+
+#[test]
+fn more_jobs_than_are_read_leave_a_review() {
+    let jobs = |count: usize| {
+        let each: Vec<String> = (0..count).map(|job| format!("ls d{job}")).collect();
+        each.join(" & ")
+    };
+    let allow = ("allow", "native_read_only");
+    let (result, few) = kept(&jobs(super::MAX_JOBS), allow, usize::MAX);
+    assert_eq!(result.minimum_action, "allow");
+    assert!(few > 1);
+    for count in [super::MAX_JOBS + 1, 2000] {
+        let (result, made) = kept(&jobs(count), allow, usize::MAX);
+        assert_eq!(result.minimum_action, "review", "{count}");
+        assert!(made <= 4, "{count}: {made}");
+    }
+}

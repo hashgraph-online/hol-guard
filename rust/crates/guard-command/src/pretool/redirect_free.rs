@@ -14,14 +14,20 @@
 //! without them is a different one.
 
 use super::{extract_generic_signals, payload_with_command};
+use crate::native_command_controls::strengthen;
 use guard_contracts::{PreToolActionTypeV1, PreToolResultV1};
 use serde_json::Value;
 
 /// The decision for `payload`, raised to the block of its redirect-free
 /// command when that one is blocked and `judged` is not.
+///
+/// A check that cannot finish, because `expired` turns true or the command
+/// holds more background jobs than are read, leaves at least a review. It
+/// never turns into a block the user cannot approve.
 pub(super) fn keep_blocks(
-    judged: PreToolResultV1,
+    mut judged: PreToolResultV1,
     payload: &Value,
+    expired: impl Fn() -> bool,
     evaluate: impl Fn(&Value) -> PreToolResultV1,
 ) -> PreToolResultV1 {
     let named = judged.minimum_action == "block" && judged.reason_code != UNREAD;
@@ -34,17 +40,33 @@ pub(super) fn keep_blocks(
     else {
         return judged;
     };
-    for bare in bare_readings(&command) {
+    let (readings, unread_jobs) = bare_readings(&command);
+    for bare in readings {
         // Copies and `/dev/null` sinks are on most commands. An allowed one is
         // not judged twice for them.
         if !bare.wrapped && bare.targets.is_empty() && judged.minimum_action == "allow" {
             continue;
         }
+        if expired() {
+            strengthen(&mut judged, "review", TIMED_OUT);
+            return judged;
+        }
         let mut blocked = evaluate(&payload_with_command(payload, &command, &bare.text));
+        let unread = blocked.reason_code == UNREAD;
+        let timed_out = blocked.reason_code == TIMED_OUT;
+        // A named finding stands however late it came. Anything else that
+        // came out of a spent deadline is not an answer.
+        let named = blocked.minimum_action == "block" && !unread && !timed_out;
+        if !named
+            && !matches!(blocked.minimum_action.as_str(), "allow" | "warn")
+            && (timed_out || expired())
+        {
+            strengthen(&mut judged, "review", TIMED_OUT);
+            return judged;
+        }
         // A command that uses the file it writes, or that silenced output to
         // close a lookup, is not the same command without the redirect, so
         // only a named finding carries over to it.
-        let unread = blocked.reason_code == UNREAD;
         if blocked.minimum_action != "block"
             || (unread
                 && (judged.minimum_action == "block"
@@ -57,17 +79,26 @@ pub(super) fn keep_blocks(
         blocked.action.sensitive_target |= judged.action.sensitive_target;
         return blocked;
     }
+    if unread_jobs {
+        strengthen(&mut judged, "review", "native_command_extension_uncertain");
+    }
     judged
 }
 
 /// The block for a command Guard could not read, as opposed to a named finding.
 const UNREAD: &str = "native_command_extension_evaluation_failed";
+const TIMED_OUT: &str = "native_command_extension_evaluation_timed_out";
+
+/// The most background jobs read one by one. Each costs a whole evaluation.
+const MAX_JOBS: usize = 16;
 
 /// The readings of `command` to judge beside it: every output redirect out
 /// first, then only the ordinary ones, because a command can be blocked for
 /// where one of its own redirects writes. Each then loses its groups, and the
-/// last readings are each of its background jobs on its own.
-fn bare_readings(command: &str) -> Vec<Stripped> {
+/// last readings are each of its background jobs on its own. The flag says
+/// there were more jobs than [`MAX_JOBS`], so none was read on its own.
+fn bare_readings(command: &str) -> (Vec<Stripped>, bool) {
+    let mut unread_jobs = false;
     let mut readings: Vec<Stripped> = Vec::new();
     for (all, split) in [(true, false), (false, false), (true, true), (false, true)] {
         let mut bare = strip(command, all).unwrap_or_else(|| Stripped {
@@ -85,7 +116,10 @@ fn bare_readings(command: &str) -> Vec<Stripped> {
         // Backgrounding left in a reading means an unreadable verdict is not
         // the plain command's, so only a named finding carries over.
         bare.split |= !jobs.is_empty();
-        let texts = if split {
+        let texts = if split && jobs.len() > MAX_JOBS {
+            unread_jobs = true;
+            Vec::new()
+        } else if split {
             jobs
         } else {
             vec![std::mem::take(&mut bare.text)]
@@ -102,7 +136,7 @@ fn bare_readings(command: &str) -> Vec<Stripped> {
             }
         }
     }
-    readings
+    (readings, unread_jobs)
 }
 
 /// A command with redirects taken out, and the files they would have written.

@@ -386,7 +386,8 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
             execution_environment,
         )
     };
-    redirect_free::keep_blocks(evaluate(payload), payload, evaluate)
+    let expired = || deadline.is_some_and(|limit| Instant::now() >= limit);
+    redirect_free::keep_blocks(evaluate(payload), payload, expired, evaluate)
 }
 
 fn evaluate_as_written(
