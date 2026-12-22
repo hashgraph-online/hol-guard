@@ -144,3 +144,39 @@ fn an_ordinary_link_still_runs_contained() {
         "{command}"
     );
 }
+
+/// A link the command makes can be what a later read opens, so no spelling of
+/// that runs, with contained entry off or on. The single command whose file is
+/// open before its link exists asks the user, both times.
+#[test]
+fn a_link_made_beside_an_input_file_is_never_allowed() {
+    let ws = workspace("made-links-input", true);
+    std::fs::create_dir_all(ws.join("notes")).unwrap();
+    std::fs::write(ws.join("notes/plan.md"), "plan\n").unwrap();
+    std::fs::write(ws.join("notes/names.txt"), "shown.md\n").unwrap();
+    let off = guard_home("input-off", &[]);
+    let on = guard_home("input-on", &["omp"]);
+    for command in [
+        "ln -s .env shown.md; cat < shown.md",
+        "ln -s .env shown.md && cat < shown.md",
+        "ln -s .env shown.md & cat < shown.md",
+        "ln -sf .env shown.md | cat < shown.md",
+        "$(ln -s .env shown.md) < shown.md",
+        "ln -s notes/plan.md shown.md; cat < shown.md",
+        "ln -s notes/plan.md shown.md && cat < shown.md",
+        "ln -s notes/plan.md shown.md & cat < shown.md",
+        "ln -sf notes/plan.md shown.md | cat < shown.md",
+        "$(ln -s notes/plan.md shown.md) < shown.md",
+    ] {
+        for home in [&off, &on] {
+            let found = decide(command, &ws, home);
+            assert_eq!(found.decision, "deny", "{command}: {}", found.reason_code);
+            assert_ne!(found.minimum_action, "allow", "{command}");
+        }
+    }
+    let quiet = "xargs -I{} ln -sf ../notes/plan.md {} < notes/names.txt";
+    for home in [&off, &on] {
+        let found = decide(quiet, &ws, home);
+        assert_eq!(found.minimum_action, "review", "{}", found.reason_code);
+    }
+}
