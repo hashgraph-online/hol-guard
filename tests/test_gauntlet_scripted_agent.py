@@ -28,7 +28,9 @@ from ci.gauntlet.scripted import (
 )
 from ci.gauntlet.scripted_lane import (
     AGENT,
+    HOST_DRIVER,
     RECORD_NAME,
+    SCRIPTED_DRIVER,
     read_scripted_record,
     scripted_command,
     scripted_environment,
@@ -479,10 +481,30 @@ def test_cargo_builds_run_alone() -> None:
 
 
 def test_only_a_lane_failure_earns_a_rerun() -> None:
-    assert harness_failed(None)
-    assert harness_failed({"assessment": {"outcome": "harness-error", "reason": "setup"}})
+    case = scripted_catalog()[0]
+    assert harness_failed(None, case, SCRIPTED_DRIVER)
+    assert harness_failed({"assessment": {"outcome": "harness-error", "reason": "setup"}}, case, SCRIPTED_DRIVER)
     for outcome in ("passed", "failed", "task-incomplete", "missed-protection"):
-        assert not harness_failed({"assessment": {"outcome": outcome}})
+        assert not harness_failed({"assessment": {"outcome": outcome}}, case, SCRIPTED_DRIVER)
+
+
+def test_the_host_twin_is_rerun_only_when_its_commands_did_not_finish() -> None:
+    case = scripted_catalog()[0]
+    # With no hook, the judge reads every host run as calls made without a Guard review.
+    finished = {
+        "assessment": {"outcome": "harness-error", "reason": "ran without a Guard review"},
+        "returncode": 0,
+        "scripted": [{"index": index} for index in range(len(case.commands))],
+    }
+    assert not harness_failed(finished, case, HOST_DRIVER)
+    assert harness_failed(None, case, HOST_DRIVER)
+    for broken in (
+        {"execution_error": "RuntimeError"},
+        {"timed_out": True},
+        {"returncode": 1},
+        {"scripted": finished["scripted"][:-1]},
+    ):
+        assert harness_failed({**finished, **broken}, case, HOST_DRIVER), broken
 
 
 def test_a_timed_out_command_stops_the_processes_it_started(tmp_path: Path) -> None:

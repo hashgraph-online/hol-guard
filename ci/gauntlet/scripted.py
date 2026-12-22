@@ -291,13 +291,24 @@ def runs_alone(scenario: Scenario) -> bool:
     return any(CARGO_BUILD.search(command) for command in scenario.commands)
 
 
-def harness_failed(result: dict[str, Any] | None) -> bool:
+def harness_failed(result: dict[str, Any] | None, scenario: Scenario, driver: str) -> bool:
     """Whether the lane, not Guard, failed this run, so the case earns one quiet re-run.
 
     A loaded runner sometimes fails a case's setup (policy import, daemon start)
     before any command reaches Guard. The re-run starts from a fresh fixture root
     and runs alone; a second failure stands, and the summary names every re-run.
+
+    The host twin runs with no hook, so the judge always reads it as calls made
+    without a Guard review. Only its command records are used, so it is re-run
+    when the lane did not finish them, not for that outcome.
     """
+    if result and driver == HOST_DRIVER:
+        return bool(
+            result.get("execution_error")
+            or result.get("timed_out")
+            or result.get("returncode") != 0
+            or len(result.get("scripted") or []) != len(scenario.commands)
+        )
     return not result or (result.get("assessment") or {}).get("outcome") == "harness-error"
 
 
@@ -395,7 +406,7 @@ def run_scripted_suite(
         results += run_scheduled(alone, jobs=1, spawn=spawn, worker_died=died)
         for index, result in enumerate(results):
             retain_diagnostics(index, result, 1)
-        again = [index for index, result in enumerate(results) if harness_failed(result)]
+        again = [index for index, result in enumerate(results) if harness_failed(result, *ordered[index])]
         if again:
             for driver in (SCRIPTED_DRIVER, HOST_DRIVER, FLOOR_PASS):
                 (root / "retry" / driver).mkdir(mode=0o700, parents=True, exist_ok=True)
