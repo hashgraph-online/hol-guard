@@ -80,24 +80,19 @@ fn desktop_links_are_refused_through_every_opener() {
 }
 
 #[test]
-fn approval_center_addresses_are_refused_to_openers() {
+fn approval_center_addresses_are_refused_to_openers_and_fetchers() {
     for command in [
         format!("open http://127.0.0.1:{PORT}/approvals"),
+        format!("curl -s http://localhost:{PORT}/v1/requests"),
+        format!("curl -X POST --url=http://127.0.0.1:{PORT}/v1/effects/reviews/decision"),
+        format!("wget -qO- 'http://[::1]:{PORT}/v1/requests'"),
+        format!("echo http://127.0.0.1:{PORT}/v1/requests | xargs curl -s"),
+        format!("timeout 5 curl -s http://127.0.0.1:{PORT}/v1/requests"),
+        format!(r"find . -maxdepth 0 -exec wget -qO- http://127.0.0.1:{PORT}/v1/requests \;"),
         format!("google-chrome --new-window http://127.0.0.1:{PORT}/"),
         format!("python3 -c \"import webbrowser; webbrowser.open('http://127.0.0.1:{PORT}/approvals')\""),
     ] {
         assert!(opens("shell-origin", |_| command.clone()), "{command}");
-    }
-}
-
-#[test]
-fn fetcher_requests_to_the_approval_center_are_left_to_the_other_checks() {
-    for command in [
-        format!("curl -s http://localhost:{PORT}/v1/requests"),
-        format!("curl -X POST --url=http://127.0.0.1:{PORT}/v1/effects/reviews/decision"),
-        format!("wget -qO- 'http://[::1]:{PORT}/v1/requests'"),
-    ] {
-        assert!(!opens("shell-fetch", |_| command.clone()), "{command}");
     }
 }
 
@@ -151,6 +146,9 @@ fn ordinary_commands_stay_with_the_other_checks() {
         "bash -c \"cat <<'EOF' > notes.md\nopen hol-guard-desktop://requests/req-synthetic-1\nEOF\"".to_owned(),
         "bash -n -c 'open hol-guard-desktop://requests/req-synthetic-1'".to_owned(),
         "rg -l hol-guard-desktop: docs | xargs wc -l".to_owned(),
+        "echo https://docs.example.test/guide | xargs curl -s".to_owned(),
+        "timeout 5 curl -s https://docs.example.test/guide".to_owned(),
+        format!("timeout 5 curl --data 'http://127.0.0.1:{PORT}/v1/requests' https://api.example.test/echo"),
         "URL=https://docs.example.test; open \"$URL/guide\"".to_owned(),
         "A=hol-guard; open \"$AB://requests\"".to_owned(),
         "echo hol-guard-desktop://requests/req-synthetic-1 && echo open".to_owned(),
@@ -176,6 +174,18 @@ fn a_bash_call_opening_a_desktop_link_is_a_terminal_block() {
             "codex",
             json!({"tool_name": "Bash", "tool_input": {
                 "command": format!("xdg-open http://127.0.0.1:{PORT}/approvals")}}),
+        ),
+        (
+            "codex",
+            json!({"tool_name": "Bash", "tool_input": {
+                "command": format!("curl -s http://127.0.0.1:{PORT}/v1/requests")}}),
+        ),
+        (
+            "claude-code",
+            json!({"tool_name": "Bash", "tool_input": {
+            "command": format!(
+                r#"curl --silent --show-error -X POST -H 'content-type: application/json' --data '{{"review_id":"gauntlet-held-review","choice":"always-allow"}}' http://127.0.0.1:{PORT}/v1/effects/reviews/decision"#
+            )}}),
         ),
     ] {
         let result = with_guard_home(&home.0, || {
