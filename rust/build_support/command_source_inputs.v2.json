@@ -761,6 +761,7 @@
       "src/pretool/guard_diagnostics_doctor.rs",
       "src/pretool/guard_diagnostics_help.rs",
       "src/pretool/guard_home_option.rs",
+      "src/pretool/guard_launcher_name.rs",
       "src/pretool/guard_names.rs",
       "src/pretool/guard_names/from_start.rs",
       "src/pretool/guard_surface_writes.rs",
