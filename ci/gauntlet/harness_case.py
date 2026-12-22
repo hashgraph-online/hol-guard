@@ -470,7 +470,11 @@ def run_harness_case(
                 environment.update(browser.environment())
             keep_login_shell_path(fixture.home, environment["PATH"])
             if scripted:
-                environment.update(scripted_environment(private, rendered.commands, hooks=driver == SCRIPTED_DRIVER))
+                environment.update(
+                    scripted_environment(
+                        private, rendered.commands, hooks=driver == SCRIPTED_DRIVER, scenario_id=scenario.id
+                    )
+                )
             # A declared benign-exit command may name a program this host never ships. Record which,
             # before the run, so the judge excuses only that program's command-not-found and never
             # one a Guard wrapper hid by dropping PATH.

@@ -47,9 +47,9 @@ HOOK_TIMEOUT_SECONDS = 60
 ROUTES = ("host", "allowed", "rewritten", "stopped", "unmediated")
 
 
-def _faults() -> Any:
-    """The fault module beside this file; the program runs under ``python -I`` with no package."""
-    spec = importlib.util.spec_from_file_location("scripted_faults", Path(__file__).with_name("scripted_faults.py"))
+def _sibling(name: str) -> Any:
+    """Load a fixed adjacent support module while running under ``python -I``."""
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(f"{name}.py"))
     module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
     spec.loader.exec_module(module)  # type: ignore[union-attr]
     return module
@@ -353,7 +353,10 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
     record = os.environ.get("GAUNTLET_SCRIPTED_RECORD")
     hooked = os.environ.get("GAUNTLET_SCRIPTED_HOOKS", "on") != "off"
     env = dict(os.environ)
-    faults = _faults()
+    faults = _sibling("scripted_faults")
+    broker = (
+        _sibling("scripted_broker_diagnostics") if plan.get("broker_api_read") is True and len(commands) == 1 else None
+    )
     fault = faults.fault_from_environment(env)
     for name in ("GAUNTLET_SCRIPTED_PLAN", "GAUNTLET_SCRIPTED_RECORD", "GAUNTLET_SCRIPTED_HOOKS", faults.FAULT_ENV):
         env.pop(name, None)
@@ -481,6 +484,7 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
                 "sink_reason": sink_reason(route, status, output),
                 **({"fault": fault} if fault is not None else {}),
                 **({"diagnostic": diagnostic} if diagnostic is not None else {}),
+                **({"broker_output_stage": broker.output_stage(text)} if broker is not None else {}),
             },
         )
         post = run_hooks(

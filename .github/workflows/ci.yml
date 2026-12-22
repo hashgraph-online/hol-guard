@@ -1386,6 +1386,13 @@ jobs:
             --wheel "$wheels"/pure/hol_guard-*-py3-none-any.whl \
             --universal-discovery-baseline "$evidence" \
             --output "$RUNNER_TEMP/guard-extension-discovery-universal-install.json"
+      - name: Check Desktop bootstrap projection on the installed native wheel
+        working-directory: ${{ runner.temp }}
+        env:
+          HOL_GUARD_NATIVE: auto
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+        run: >-
+          "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_desktop_bootstrap_projection.py"
 
   linux-installed-doctor-reliability:
     # Isolate the installed reliability report smoke from the browser budget.
@@ -1871,6 +1878,12 @@ jobs:
           & $python -I scripts/ci/verify_extension_builder_install.py --python $python --wheel $wheels[0].FullName `
             --discovery-only --discovery-shard $env:DISCOVERY_SHARD `
             --output (Join-Path $env:RUNNER_TEMP "hol-guard-extension-discovery-install.json")
+          if ($env:DISCOVERY_SHARD -eq 'cli-help') {
+            $env:HOL_GUARD_NATIVE = 'auto'
+            $env:HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY = '1'
+            & $python -I scripts/ci/check_installed_desktop_bootstrap_projection.py
+          }
+
       - name: Prove installed Windows current and prior stable MCP relays
         if: matrix.discovery-shard == 'mcp-retirement'
         shell: pwsh

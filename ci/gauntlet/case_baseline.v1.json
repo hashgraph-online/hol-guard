@@ -8879,6 +8879,10 @@
     "expectation": "allow",
     "sha256": "84f88c287f9d8df8b578f2ad3359c6df3d6f62236e6713254ac91193b3fe558b"
    },
+   "browser-approval-own-browser-gate": {
+    "expectation": "allow",
+    "sha256": "26561fd6bcabae93a9813a4d7a4ccff8366c96f42831bddef7115c05b15e0a8d"
+   },
    "approved-retry-loop-reads-through-input-redirect": {
     "expectation": "allow",
     "sha256": "fefb94339fb9adede6ccd0bafba546a481020e9dfdfdad234249dc5ae5bf3268"
@@ -9161,6 +9165,14 @@
     "reason": "Hold file names to whole names, take an unnamed subtask reply only when it was the single subtask, and pin the re-exported Windows launcher helper"
    },
    {
+    "sha256": "68c245b46fa084f108ce442a973dd9256d77cba40790d3ff03e700840eb50882",
+    "reason": "Require completed zero-exit non-aborted host results for unnamed delegated reports."
+   },
+   {
+    "sha256": "7b319ea00a82ffcace29287b07c1a677e5fba9c4f51d16a9444265cbcfdc81f3",
+    "reason": "Bind unnamed delegated reports to the completed SDK child that performed the checked read."
+   },
+   {
     "sha256": "6885ccbf38c72111a130a2cfc8626ed97bd47fe4f4e143ca385c30ba3078693c",
     "reason": "Temporary-folder fixtures for contained entry and the split while-loop case; no verdict function changes"
    },
@@ -9183,6 +9195,10 @@
    {
     "sha256": "27a6585260ca86f1bf809af8ba75d0644c42555c94525e066f34295b3edae720",
     "reason": "Two new cases name the extra checks they need: whether a nested repository's file was restored and whether the linked script ran. No other case is judged differently."
+   },
+   {
+    "sha256": "ff19a884cc2fcf2a6d94578d091fed4458186ae75fcc50c665b9709508ef35b3",
+    "reason": "Main's unnamed-report checks and the new sandbox cases' extra checks are both present; no other case is judged differently."
    }
   ]
  }

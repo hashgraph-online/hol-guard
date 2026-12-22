@@ -201,6 +201,70 @@ fn a_session_site_grant_covers_a_clean_shared_profile_call_in_that_session() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
+/// Two cards wait behind a closed gate. Opening it for one leaves the other waiting for its own
+/// site, and that card then offers the lasting site choice instead of the browser choice again.
+#[test]
+fn opening_your_own_browser_refreshes_the_cards_that_wait_for_a_site() {
+    let own = |session, extra: Value| {
+        let mut filed = json!({
+            "profile_mode": "shared", "verb": "navigate", "own_browser_gate": "closed",
+        });
+        for (key, value) in extra.as_object().expect("extra") {
+            filed[key] = value.clone();
+        }
+        session_intent(session, &[CATEGORY, "browser_shared_profile"], filed)
+    };
+    let other = json!({"target_origin": "https://news.example.test"});
+    let row = |id, harness, intent| (id, harness, "require-reapproval", intent);
+    for (target, session_opens) in [("own-browser-session", false), ("own-browser", true)] {
+        let home = seeded(
+            target,
+            vec![
+                row("g-source", "codex", own('5', json!({}))),
+                row("g-other-site", "codex", own('5', other.clone())),
+                row("g-other-session", "codex", own('6', other.clone())),
+                row("g-other-agent", "cursor", own('5', other.clone())),
+            ],
+        );
+        let reply = grant(&home, "g-source", target).unwrap();
+        assert!(covered(&reply).is_empty(), "{target}");
+        assert_eq!(
+            pending(&home),
+            ["g-other-agent", "g-other-session", "g-other-site"]
+        );
+        for (request_id, open) in [
+            ("g-other-site", true),
+            ("g-other-session", session_opens),
+            ("g-other-agent", false),
+        ] {
+            let filed = filed_intent(&home, request_id);
+            let gate = if open { "open" } else { "closed" };
+            assert_eq!(filed["own_browser_gate"], gate, "{target} {request_id}");
+            let offer = crate::temporary_mcp_grant::approval(Some(&filed)).expect("offer");
+            let targets = offer["allowed_targets"].as_array().expect("targets");
+            assert_eq!(targets.contains(&json!("site-verb")), open, "{request_id}");
+            assert_eq!(
+                targets.contains(&json!("own-browser")),
+                !open,
+                "{request_id}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&home);
+    }
+}
+
+fn filed_intent(home: &Path, request_id: &str) -> Value {
+    let text: String = rusqlite::Connection::open(home.join("guard.db"))
+        .unwrap()
+        .query_row(
+            "select browser_intent_json from approval_requests where request_id = ?1",
+            [request_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
 #[test]
 fn a_site_grant_never_covers_a_shared_profile_call_or_an_unclean_surface() {
     let home = seeded("site-surface", session_requests());
@@ -279,6 +343,37 @@ fn a_durable_verb_site_allow_covers_the_same_verb_and_profile_only() {
         ]
     );
     let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn own_browser_durable_site_grants_leave_other_pending_calls_to_the_live_gate() {
+    let row = |id, intent| (id, "codex", "require-reapproval", intent);
+    for profile in ["shared", "remote-debugging"] {
+        let own = |session, filed_gate| {
+            session_intent(
+                session,
+                &[CATEGORY, "browser_shared_profile"],
+                json!({"verb": "navigate", "profile_mode": profile, "own_browser_gate": filed_gate}),
+            )
+        };
+        let home = seeded(
+            "own-durable-site",
+            vec![
+                row("v-source", own('5', "open")),
+                row("v-closed-session", own('6', "closed")),
+                row("v-filed-open", own('5', "open")),
+            ],
+        );
+        let reply = grant_with_expiry(&home, "v-source", "site-verb", Value::Null).unwrap();
+        assert_eq!(reply["result"]["resolved"], json!(true), "{profile}");
+        assert!(covered(&reply).is_empty(), "{profile}");
+        assert_eq!(
+            pending(&home),
+            ["v-closed-session", "v-filed-open"],
+            "{profile}"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
 }
 
 #[test]

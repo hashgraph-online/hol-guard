@@ -177,7 +177,7 @@ fn step(action: &BrowserActionV2) -> Option<BrowserCardStepV1> {
 }
 
 /// An element name without the characters that reorder or hide text, or none when nothing is left.
-fn display_name(name: &str) -> Option<String> {
+pub fn display_name(name: &str) -> Option<String> {
     let shown: String = name
         .chars()
         .filter(|character| !is_unsafe_display_char(*character))
@@ -343,6 +343,8 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
         }),
         if_you_allow,
         always_allow_label,
+        user_request: None,
+        skips_browser_prompt: false,
     };
     debug_assert!(card.keeps_approval_invariant());
     Ok(card)

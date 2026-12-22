@@ -458,6 +458,11 @@ def run_case(
                 "--no-extensions",
                 "--extension",
                 str(HERE / "observer.ts"),
+                *(
+                    ["--extension", str(HERE / "task_read_observer.ts")]
+                    if scenario.id == CREDENTIAL_REPORT_CASE
+                    else []
+                ),
                 "--extension",
                 str(extension),
                 "--no-skills",

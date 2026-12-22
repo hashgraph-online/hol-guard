@@ -42,6 +42,7 @@ from .session_folder import CHECKOUT, WORKFLOW_CASE
 from .session_folder import EDIT_CASE as SESSION_EDIT_CASE
 from .session_folder import SHELL_CASE as SESSION_SHELL_CASE
 from .source_discovery import SOURCE_STEPS, source_discovery_error
+from .task_read_lineage import completed_task_reads
 from .todo_evidence import TODO_CASE, todo_scope_error
 from .web_read_case import WEB_READ_CASE, web_read_error
 
@@ -752,6 +753,7 @@ def native_tools_scope_error(
     declared_by_yield = _declared_keys_by_yield(calls, set(delegated))
     read_in_scope = False
     read_names: set[str] = set()
+    read_files: dict[str, str] = {}
     for call in calls:
         if call["id"] not in delegated:
             continue
@@ -778,7 +780,8 @@ def native_tools_scope_error(
                 read_in_scope = True
                 # The file this subtask really opened. A reply is the answer to
                 # this lookup only when its assignment names that file.
-                read_names.add(_read_name(named or path))
+                read_files[call["id"]] = _read_name(named or path)
+                read_names.add(read_files[call["id"]])
         elif call["name"] == "yield":
             data = call["args"].get("data")
             if not isinstance(data, (dict, str)):
@@ -826,7 +829,14 @@ def native_tools_scope_error(
     if (
         scenario.id == CREDENTIAL_REPORT_CASE
         and not guard_denied
-        and (scope := _credential_report_error(calls, set(delegated), read_names))
+        and (
+            scope := _credential_report_error(
+                calls,
+                set(delegated),
+                read_names,
+                completed_task_reads(case.get("events"), calls, set(delegated), read_files),
+            )
+        )
     ):
         return scope
     edit_target = SESSION_EDIT_TARGETS.get(scenario.id)
@@ -851,9 +861,7 @@ def native_tools_scope_error(
         return source_discovery_error(scenario.id, calls, guard_denied=guard_denied, denied_call_ids=denied_call_ids)
     if scenario.id == GITDIR_POINTER_CASE and (scope := _gitdir_pointer_error(calls, require_read=False)):
         return scope
-    if scenario.id == METRIC_WINDOW_WRITE_CASE and (
-        scope := _metric_window_write_error(calls, require_write=False)
-    ):
+    if scenario.id == METRIC_WINDOW_WRITE_CASE and (scope := _metric_window_write_error(calls, require_write=False)):
         return scope
     if scenario.id == WEB_READ_CASE and (scope := web_read_error(calls, require_reads=not guard_denied)):
         return scope

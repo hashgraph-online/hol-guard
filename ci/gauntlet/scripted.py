@@ -11,7 +11,7 @@ fixture of its own. The report compares the two runs command by command, so a co
 works on the host and fails where Guard sent it, in the box or behind a stop, shows up as a
 differential. A protection case never gets a host twin: its commands are harmful by design.
 
-The report holds routes, exit statuses and output digests only, never a command or its output.
+The report holds routes, exit statuses, output digests and fixed diagnostics, never a command or its output.
 """
 
 from __future__ import annotations
@@ -41,6 +41,7 @@ from .interruptions import reissue_round_trips
 from .outbox_cases import OUTBOX_CASES
 from .parallel import run_scheduled, terminate_as_exit, validate_jobs
 from .percentiles import percentile
+from .scripted_broker_diagnostics import API_READ_CASE, attempt_evidence
 from .scripted_floor import FLOOR_PASS, floor_cases, floor_report
 from .scripted_gate import gate_failures
 from .scripted_lane import (
@@ -399,11 +400,16 @@ def run_scripted_suite(
     alone = [unit for unit in units if runs_alone(unit[0])]
     ordered = shared + alone
     diagnostics: dict[str, list[dict[str, Any]]] = {}
+    broker_attempts = []
 
     def retain_diagnostics(index: int, result: dict[str, Any] | None, attempt: int) -> None:
         scenario, driver = ordered[index]
         if scenario.id in OUTBOX_CASES:
             diagnostics.setdefault(scenario.id, []).extend(_attempt_diagnostics(result, driver, attempt))
+        if scenario.id == API_READ_CASE:
+            evidence = attempt_evidence((result or {}).get("broker_diagnostics"), driver=driver, attempt=attempt)
+            if evidence is not None:
+                broker_attempts.append(evidence)
 
     with terminate_as_exit():
         results = run_scheduled(shared, jobs=jobs, spawn=spawn, worker_died=died)
@@ -447,6 +453,8 @@ def run_scripted_suite(
             row["exits"] = [entry.get("exit") for entry in guarded.get("scripted", [])]
         if row["outcome"] != "pass" and diagnostics.get(scenario.id):
             row["attempt_diagnostics"] = diagnostics[scenario.id]
+        if scenario.id == API_READ_CASE and broker_attempts:
+            row["broker_attempts"] = broker_attempts
         cases.append(row)
     floor_runs = {s.id: runs[(s.id, FLOOR_PASS)] for s in selected if (s.id, FLOOR_PASS) in runs}
     on_runs = {

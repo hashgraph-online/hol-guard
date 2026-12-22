@@ -525,6 +525,10 @@ pub(super) fn run() -> Result<(), String> {
             let response = device_key_helper::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        [command, flag] if command == crate::desktop_bootstrap_projection::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::desktop_bootstrap_projection::project(&bytes)?)
+        }
         [command, flag] if desktop_foreign_installs::is_command(command) && flag == "--stdin" => {
             let response = desktop_foreign_installs::run_command(io::stdin().lock())?;
             write_bytes_response(&response)

@@ -13,7 +13,10 @@ use serde_json::{json, Value};
 
 use crate::browser_grant_eligibility::{grant_tier, surface_clean, GrantTier};
 use crate::browser_grant_scope::is_current_driver;
-use crate::browser_site_grant::{is_site_target, site_covers, site_scope, SiteScope};
+use crate::browser_own_gate::{gate_selector, in_own_browser, GATE_FIELD, OPEN};
+use crate::browser_site_grant::{
+    is_site_target, site_covers, site_scope, SiteScope, DURABLE_TARGET,
+};
 use crate::context_digest::python_strip;
 use crate::guard_store_approval_page_reads::ORDER;
 use crate::guard_store_approval_queue_result::{
@@ -85,6 +88,7 @@ pub(crate) fn apply_temporary_mcp_grant(
 
     let covered = covered_request_ids(connection, guard_home, request_id, &source, args, owner)?;
     let next_control_state = write_decision(connection, args, resolved_at)?;
+    show_open_gate(connection, args.str("grant_target")?, &source)?;
     let resolution = [
         Value::from(RESOLUTION_ACTION),
         Value::from(RESOLUTION_SCOPE),
@@ -94,6 +98,39 @@ pub(crate) fn apply_temporary_mcp_grant(
     let result = queue_result(connection, guard_home, request_id, &resolution, cwd, owner)?;
     resolve_covered(connection, &covered, &resolution)?;
     settled(result, covered, next_control_state)
+}
+
+/// The waiting cards an own-browser choice opens the gate for stay waiting, each for its own site.
+/// Their filed intent said the gate was closed; it now says open, so they offer the lasting site
+/// choice instead of the browser choice the user just made.
+fn show_open_gate(connection: &Connection, target: &str, source: &Value) -> StoreResult<()> {
+    let intent = &source["browser_intent"];
+    let gate = |intent: &Value| gate_selector(intent.as_object()?, target);
+    let Some(opened) = gate(intent) else {
+        return Ok(());
+    };
+    let rows = query_all(
+        connection,
+        "select request_id, browser_intent_json from approval_requests \
+         where status = 'pending' and harness = ? and browser_intent_json is not null",
+        &[source["harness"].clone()],
+    )?;
+    for row in rows {
+        let filed = row["browser_intent_json"]
+            .as_str()
+            .and_then(|text| serde_json::from_str::<Value>(text).ok());
+        let Some(mut filed) = filed.filter(|filed| gate(filed).as_ref() == Some(&opened)) else {
+            continue;
+        };
+        filed[GATE_FIELD] = Value::from(OPEN);
+        exec(
+            connection,
+            "update approval_requests set browser_intent_json = ? \
+             where request_id = ? and status = 'pending'",
+            &[Value::from(filed.to_string()), row["request_id"].clone()],
+        )?;
+    }
+    Ok(())
 }
 
 /// The reply: what the queue says now, which other requests the grant
@@ -155,7 +192,7 @@ fn covered_request_ids(
     owner: Option<&PolicySnapshotStore>,
 ) -> StoreResult<Vec<String>> {
     let target = args.str("grant_target")?;
-    if target == "exact" {
+    if !allows_bulk_settlement(target, &source["browser_intent"]) {
         return Ok(Vec::new());
     }
     let server = args.str("grant_server_identity_hash")?;
@@ -204,6 +241,15 @@ fn covered_request_ids(
         covered.push(candidate_id.to_owned());
     }
     Ok(covered)
+}
+
+/// A browser-wide gate answers no separate site request. Own-browser durable
+/// site grants also wait for the normal live decision, which checks each
+/// candidate's browser gate. A pending row's filed gate value is not authority.
+fn allows_bulk_settlement(target: &str, intent: &Value) -> bool {
+    target != "exact"
+        && !crate::browser_own_gate::GATE_TARGETS.contains(&target)
+        && (target != DURABLE_TARGET || !intent.as_object().is_some_and(in_own_browser))
 }
 
 /// What a broad grant was filed for.

@@ -66,7 +66,9 @@ The choices are:
   | All routine actions on this site | Every routine action by this driver on this origin | 15 minutes, 1 hour, 5 hours |
   | All routine actions on this site group | Every routine action on the registrable domain, for example every `*.example.test` origin | 15 minutes, 1 hour, 5 hours |
   | This session on this site | Routine actions on this origin for this agent session only. Offered for shared profiles. From a card about opening or reading a page, it covers opening and reading only. | Session (at most 5 hours) |
-  | Always allow this action on this site | One routine verb, for example click, on this origin, with no time limit. Offered in `isolated` and `dedicated` profiles. | Until you remove it |
+  | Always allow this action on this site | One routine verb, for example click, on this origin, with no time limit. Offered in `isolated` and `dedicated` profiles, and in your own browser once you let the agent use it. | Until you remove it |
+  | Your own browser, this session | Lets the agent work in your own browser. It names no site, so each site still asks once. | Until the agent session ends (at most 8 hours) |
+  | Your own browser, always | The same, for this agent and this browser setup. | Until you remove it |
 
 - **Block on this site** stops every browser call on this origin until you forget the block.
 - **Deny** refuses this call. Deny is never hidden.
@@ -91,6 +93,34 @@ A browser that holds your sign-ins can reach your accounts. For `shared`, `remot
 with it in that same browser. The request waits in the Guard app and approval queue, and the agent's
 reply carries the link for you to open yourself. If you have not set up an approval password, authenticator or Pulse, the card asks
 you to do so.
+
+A browser counts as your own when the agent attaches to it by a debugging port, through the browser's
+own remote-debugging prompt, or through a browser extension. There Guard asks in two steps:
+
+1. The first call asks whether the agent may use your own browser. You can answer for this session or
+   for good, or allow only the site on the card.
+2. After that, each site asks once. "Always allow" for a routine action on that site keeps it quiet in
+   later sessions too, for as long as the agent may use your own browser. If you allowed the browser for
+   one session only, the site choice counts again once you allow the browser again.
+
+Listing the open pages shows the address of every one of them, so neither answer covers it. It asks on
+its own card.
+
+No site choice covers the actions that matter most, such as paying, publishing, deleting, typing a
+password or running a script. They ask, unless you chose "Always allow" for that exact action. Guard cannot see you close a browser it did not start, so the session answer ends with
+the agent's session or after 8 hours, whichever comes first.
+
+Some setups carry a token that skips the browser's own permission prompt. The card then says "This
+setup skips the browser's own permission prompt". Guard tells this from the name of the setting. It
+never reads or keeps the token.
+
+### What you asked for
+
+Where the AI tool tells Guard about your last request, the card shows one line of it after "You
+asked:". The line is shortened and stays on this device. Guard hides what it recognizes as a password or
+key, but it can miss one, so do not rely on it to clean a request. Guard
+stops showing it after seven days. Tools that do not pass the request show no line. A call that only Guard's MCP relay sees
+has none either.
 
 ## The Browser area
 
