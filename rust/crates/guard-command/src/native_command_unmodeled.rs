@@ -68,6 +68,8 @@ mod heredoc;
 mod heredoc_lead;
 #[path = "native_command_unmodeled_home.rs"]
 mod home;
+#[path = "native_command_unmodeled_inline_shell.rs"]
+mod inline_shell;
 #[path = "native_command_unmodeled_inner.rs"]
 mod inner;
 #[path = "native_command_unmodeled_kubernetes.rs"]
@@ -303,9 +305,22 @@ impl CompiledNativeCommandControls {
                         });
                     (batch, Some(floor))
                 })
+                .or_else(|| self.inline_shell_observations(command, deadline, context, environment))
                 .ok_or(error),
             observed => observed.map(|batch| (batch, None)),
         }
+    }
+
+    /// Whether a managed or locked-down policy is bound, under which a command
+    /// that fails evaluation keeps its block and is never made reviewable.
+    pub(super) fn binding_settles_failures(&self) -> bool {
+        self.global_block
+            || self.binding.managed_revision != 0
+            || self
+                .binding
+                .layers
+                .iter()
+                .any(|layer| layer.global_lockdown || layer.kind != "local-admin")
     }
 
     /// The strongest floor of every active extension that could own part of
@@ -316,17 +331,7 @@ impl CompiledNativeCommandControls {
         command: &CanonicalCommandV1,
         context: crate::pretool::PathContext<'_>,
     ) -> Option<&'static str> {
-        if self.global_block
-            || self.binding.managed_revision != 0
-            || self
-                .binding
-                .layers
-                .iter()
-                .any(|layer| layer.global_lockdown || layer.kind != "local-admin")
-        {
-            return None;
-        }
-        if !reviewable_structure(command, context) {
+        if self.binding_settles_failures() || !reviewable_structure(command, context) {
             return None;
         }
         // A lookup such as `command -v doctl` only prints a path: it never

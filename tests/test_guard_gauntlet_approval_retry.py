@@ -40,6 +40,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     scenarios = load_catalog(APPROVAL_RETRY_CATALOG)
     by_id = {scenario.id: scenario for scenario in scenarios}
     assert set(by_id) == {
+        "approved-retry-inline-shell-behind-a-launcher",
         "approved-retry-loop-command-with-a-literal-setting",
         "approved-retry-loop-with-a-tool-named-by-a-setting",
         "approved-retry-loop-from-the-directory-it-enters",
