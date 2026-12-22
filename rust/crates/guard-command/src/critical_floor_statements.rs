@@ -387,7 +387,8 @@ fn without_redirects(words: &[String]) -> Vec<&String> {
 }
 
 fn is_guard_control(words: &[String]) -> bool {
-    let words = without_redirects(words);
+    let words = with_split_strings(&without_redirects(words));
+    let words: Vec<&String> = words.iter().collect();
     let Some((program, arguments)) = program_of(&words) else {
         return false;
     };
@@ -397,6 +398,40 @@ fn is_guard_control(words: &[String]) -> bool {
             guard_control_floor(&arguments),
             Some((GuardAction::Block, _))
         )
+}
+
+/// The words with each command line `env -S` splits put in place of the option.
+fn with_split_strings(words: &[&String]) -> Vec<String> {
+    let mut left: Vec<String> = words.iter().rev().map(|word| (*word).clone()).collect();
+    let mut kept: Vec<String> = Vec::with_capacity(left.len());
+    let mut after_env = false;
+    while let Some(word) = left.pop() {
+        let value = if !after_env {
+            None
+        } else if let Some(value) = word.strip_prefix("--split-string") {
+            Some(value.strip_prefix('=').unwrap_or(value))
+        } else if word.starts_with("--") {
+            None
+        } else {
+            word.strip_prefix('-')
+                .and_then(|letters| letters.split_once('S'))
+                .map(|(_, value)| value)
+        };
+        let Some(value) = value.map(str::to_owned) else {
+            after_env |= word.rsplit('/').next() == Some("env");
+            kept.push(word);
+            continue;
+        };
+        let value = if value.is_empty() {
+            left.pop().unwrap_or_default()
+        } else {
+            value
+        };
+        // `env` reads `\_` as a space.
+        let split = shlex_split(&value.replace("\\_", " ")).unwrap_or_default();
+        left.extend(split.into_iter().rev());
+    }
+    kept
 }
 
 /// The program a statement runs and its arguments, past the shell's keywords,

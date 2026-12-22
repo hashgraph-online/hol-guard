@@ -143,3 +143,30 @@ fn a_setting_of_any_spelling_leaves_the_program_after_it() {
         assert!(runs_guard_control(&text), "{text}");
     }
 }
+
+#[test]
+fn a_command_line_env_splits_is_read() {
+    for line in [
+        "env -S 'hol-guard uninstall'",
+        "env -S'hol-guard uninstall'",
+        "env -iS 'hol-guard uninstall'",
+        "env -u A -S 'B=1 hol-guard uninstall'",
+        "env --split-string='hol-guard uninstall'",
+        "env --split-string 'hol-guard uninstall'",
+        "/usr/bin/env -S 'hol-guard' uninstall",
+        "nice -n 5 env -S 'env -S \"hol-guard uninstall\"'",
+        r"env -S 'hol-guard\_uninstall'",
+    ] {
+        let text = format!("for f in $D; do {line}; done");
+        assert!(super::runs_guard_control(&text), "{text}");
+    }
+    for line in [
+        "env -S 'echo hol-guard uninstall'",
+        "env -S 'hol-guard status'",
+        "env python3 a.py -S 'hol-guard uninstall'",
+        "grep -S 'hol-guard uninstall' notes.txt",
+    ] {
+        let text = format!("for f in $D; do {line}; done");
+        assert!(!super::runs_guard_control(&text), "{text}");
+    }
+}
