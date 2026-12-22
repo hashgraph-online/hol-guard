@@ -45,6 +45,9 @@ pub(crate) use failure_record::run;
 mod filters;
 #[path = "contained_workspace_sink_folder_refusal.rs"]
 mod folder_refusal;
+#[cfg(not(target_os = "linux"))]
+#[path = "contained_workspace_sink_git_watch.rs"]
+mod git_watch;
 #[path = "contained_workspace_sink_grant.rs"]
 mod grant;
 #[path = "contained_workspace_sink_journal.rs"]
@@ -118,6 +121,9 @@ pub(crate) use readonly::readonly_route;
 pub(crate) use readonly::readonly_shape;
 #[cfg(test)]
 pub(crate) use split::PUBLISH_REASON;
+
+#[cfg(target_os = "macos")]
+pub(crate) use runner::{close_for_launcher, open_for_launcher};
 
 pub(crate) const SINK_COMMAND: &str = "contained-workspace-sink";
 pub(crate) const LAUNCH_COMMAND: &str = "contained-workspace-launch";
@@ -568,6 +574,7 @@ fn run_in_box(
         journal: &journal,
         upstream_refused: std::cell::Cell::new(None),
         config_refused: std::cell::Cell::new(None),
+        git_unchecked: std::cell::Cell::new(false),
     };
     // Declared after the box's values, so on every exit it drops first and
     // the teardown interval covers their drops, early returns included.
@@ -578,6 +585,9 @@ fn run_in_box(
         let exit_code = launch.contained(&["/bin/sh".into(), "-c".into(), prefix.clone()])?;
         if exit_code != 0 {
             return Ok(exit_code);
+        }
+        if launch.git_unchecked.get() {
+            return Err(unchecked_git());
         }
     }
     if let Some(arguments) = &plan.bootstrap {
@@ -590,6 +600,13 @@ fn run_in_box(
     let ran = launch.contained(&plan.argv);
     signals.want_terminal(false);
     let mut exit_code = ran?;
+    if launch.git_unchecked.get() {
+        // Everything below may start Git outside the box.
+        return match &plan.suffix {
+            Some(_) if exit_code == 0 => Err(unchecked_git()),
+            _ => Ok(exit_code),
+        };
+    }
     if exit_code == 0 {
         if let Some(note) = guard_command::skipped_hook_notice(command, workspace) {
             let _ =
@@ -637,6 +654,14 @@ fn native(operation: &str, mut input: Value) -> Outcome<Value> {
         Ok(reply) => envelope(reply),
         Err(code) => Err(unavailable(code)),
     }
+}
+
+/// The checks of a chain ran, but Git's data after them is not known.
+fn unchecked_git() -> Failure {
+    Failure::new(
+        SANDBOX_UNAVAILABLE,
+        "The first part of this command ran. The Git steps after it did not run, because HOL Guard could not finish checking Git's data first.",
+    )
 }
 
 fn native_budget() -> crate::request_context_op::Budget {

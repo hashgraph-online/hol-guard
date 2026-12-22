@@ -28,7 +28,6 @@ const PHASES: [&str; 8] = [
 ];
 
 fn phase(step: usize) {
-    crate::trial_diag::note(format_args!("phase {step}"));
     PHASE.store(step, Ordering::Relaxed);
 }
 

@@ -88,7 +88,6 @@ EFFECTIVE_LOCK_WAIT_SECONDS = 0.5
 _EXTENSION_CONTROL_API_SCHEMA = "guard.daemon.extension-controls.v1"
 _MAX_PENDING_PROOFS = 128
 _MAX_APPLIED_MUTATIONS = 128
-_MAX_INSPECTION_COMMAND_CHARS = 4096
 # Why the resident names no digest for an apply request itself: no preview was
 # ever issued for a request that could not be encoded or sent whole.
 _UNDIGESTABLE_REQUEST_CODES = frozenset(
@@ -324,7 +323,7 @@ class ExtensionControlApiService:
     def inspect_command(self, payload: dict[str, object]) -> dict[str, object]:
         raw_command = payload.get("command")
         command = raw_command.strip() if isinstance(raw_command, str) else ""
-        if not command or len(command) > _MAX_INSPECTION_COMMAND_CHARS or "\x00" in command:
+        if not command or command_inspection.exceeds_inspection_limit(command) or "\x00" in command:
             raise ExtensionControlApiError(400, "invalid_inspection_command")
         paths: dict[str, Path] = {}
         for field in ("cwd", "home_dir"):

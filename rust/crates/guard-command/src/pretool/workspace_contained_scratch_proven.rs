@@ -353,6 +353,9 @@ fn python(tokens: &[Token]) -> bool {
     let Some((bound, imports)) = python_imports(tokens) else {
         return false;
     };
+    if path_class_escapes(tokens, &imports) {
+        return false;
+    }
     tokens.iter().enumerate().all(|(at, token)| {
         if imports[at] {
             return true;
@@ -390,6 +393,48 @@ fn python(tokens: &[Token]) -> bool {
     })
 }
 
+/// Whether a script that calls a `replace` also hands the path class around:
+/// `Path.replace(a, b)` moves a file, in the shape of a `str.replace`. Only a
+/// call of the class and an annotation leave it where it is.
+fn path_class_escapes(tokens: &[Token], imports: &[bool]) -> bool {
+    let named = |word: &str| tokens.iter().any(|token| name(Some(token)) == Some(word));
+    if !named("replace") {
+        return false;
+    }
+    let lambda = named("lambda");
+    tokens.iter().enumerate().any(|(at, token)| {
+        if imports[at] || !matches!(name(Some(token)), Some("Path" | "PurePath")) {
+            return false;
+        }
+        let before = |back: usize| at.checked_sub(back).and_then(|index| tokens.get(index));
+        let result = mark(before(1), '>') && mark(before(2), '-');
+        let parameter = !lambda
+            && mark(before(1), ':')
+            && name(before(2)).is_some()
+            && (mark(before(3), '(') || mark(before(3), ','))
+            && enclosing(&tokens[..at]) == Some('(');
+        !(mark(tokens.get(at + 1), '(') || result || parameter)
+    })
+}
+
+/// The bracket still open at the end of `tokens`.
+fn enclosing(tokens: &[Token]) -> Option<char> {
+    let mut closed = 0usize;
+    for token in tokens.iter().rev() {
+        match token {
+            Token::Mark(')' | ']' | '}') => closed += 1,
+            Token::Mark(open @ ('(' | '[' | '{')) => {
+                if closed == 0 {
+                    return Some(*open);
+                }
+                closed -= 1;
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// Whether the member `word` at `tokens[at]` is one that only reads.
 fn python_member(tokens: &[Token], at: usize, word: &str, called: bool) -> bool {
     let owner = at.checked_sub(2).and_then(|index| name(tokens.get(index)));
@@ -401,7 +446,15 @@ fn python_member(tokens: &[Token], at: usize, word: &str, called: bool) -> bool 
         // A folder added to the import path could stand in for a module.
         "path" if owner == Some("sys") => false,
         // `str.replace` takes two arguments; a path's takes one and moves it.
-        "replace" => called && arguments(tokens, at + 1).is_some_and(|given| given.len() >= 2),
+        // An unpacked argument could be none at all.
+        "replace" => {
+            called
+                && arguments(tokens, at + 1).is_some_and(|given| {
+                    given.len() >= 2 && !given.iter().any(|one| mark(one.first(), '*'))
+                })
+        }
+        // A list's or a dict's `copy` takes nothing; a path's writes its target.
+        "copy" => called && arguments(tokens, at + 1).is_some_and(|given| given.is_empty()),
         "write" => {
             called
                 && matches!(owner, Some("stdout" | "stderr"))

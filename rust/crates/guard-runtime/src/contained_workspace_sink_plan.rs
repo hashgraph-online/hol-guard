@@ -200,11 +200,13 @@ pub(super) fn pin_for_test(path: &Path) -> Vec<Pinned> {
     pin(&serde_json::json!([path]))
 }
 
-/// Whether every granted path is still the one the plan was checked with.
+/// Whether every granted path is still the one the plan was checked with. A
+/// path that was not there to check has nothing to compare, so it is never
+/// unchanged: the profile grants the name, and a file could appear under it.
 pub(super) fn reads_unchanged(pinned: &[Pinned]) -> bool {
     pinned
         .iter()
-        .all(|read| identity(&read.path) == read.identity)
+        .all(|read| read.identity.is_some() && identity(&read.path) == read.identity)
 }
 
 /// Links each granted file under the account home into the private home at
@@ -309,3 +311,7 @@ pub(crate) fn entered_sibling(command: &str, workspace: &str, home: &str) -> Opt
 #[cfg(test)]
 #[path = "contained_workspace_sink_sibling_tests.rs"]
 mod sibling_tests;
+
+#[cfg(test)]
+#[path = "contained_workspace_sink_pin_tests.rs"]
+mod pin_tests;
