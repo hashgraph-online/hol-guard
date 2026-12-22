@@ -1195,12 +1195,10 @@ fn read_graph_files(
         }
     };
     let mut queue = VecDeque::new();
-    if language == Language::Python {
-        python_search_paths::queue_startup_modules(paths, &mut seen, &mut queue);
-    }
+    let mut complete = language != Language::Python
+        || python_search_paths::queue_startup_modules(paths, &mut seen, &mut queue);
     let mut sources = Vec::new();
     let mut total = 0usize;
-    let mut complete = true;
     let mut next = Some(first);
     // Directories the program adds to `sys.path`, which every later import
     // searches too.
