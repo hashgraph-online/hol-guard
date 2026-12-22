@@ -332,11 +332,11 @@
       "invariant": "S4",
       "found_by": "review",
       "summary": "On macOS one way of leaving a link in Git's own data is not yet refused.",
-      "fix": "not built",
+      "fix": "links that a run left in Git's data are moved out once the run has ended, before the next run, and before Guard's own Git",
       "box_held": "no",
       "cases": [],
       "status": "open",
-      "owed": "a check after the run of Git's own data for links that were not there at launch"
+      "owed": "A Gauntlet protection case, and the time while the run is still going, when such a link is in place"
     }
   ]
 }
