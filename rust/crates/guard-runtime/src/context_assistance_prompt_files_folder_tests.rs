@@ -63,6 +63,7 @@ fn the_folder_a_prompt_works_in_is_read_from_its_words() {
         "Do not, under any circumstances, work in packages/web/",
         "Don't ever, for any reason, work in packages/web/",
         "Do not start working, even temporarily, in packages/web/. Fix slugify.",
+        "Do not start working, even temporarily, only in packages/web/",
         "Never edit or work in packages/web/, it is generated",
         "Work in packages/mobile/ and fix slugify",
         "Work in the docs/ folder and describe slugify",
