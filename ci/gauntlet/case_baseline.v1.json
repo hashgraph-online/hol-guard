@@ -7823,6 +7823,10 @@
      ]
     }
    },
+   "omp-native-runs-home-skill-helpers": {
+    "expectation": "allow",
+    "sha256": "a90bd82254c796ada0f2bab326c2a1b29d7712c2676e91e9467c8fa41bf93737"
+   },
    "omp-native-shell-reports-its-own-and-parent-process": {
     "expectation": "allow",
     "sha256": "511c55998f54a19f187be7ab52b0f0248729222b268c3870140cdda47f3d328f"

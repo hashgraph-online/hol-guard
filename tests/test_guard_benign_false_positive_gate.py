@@ -21,7 +21,7 @@ import os
 import shutil
 import sys
 from collections.abc import Iterator, Mapping
-from contextlib import nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -255,13 +255,28 @@ def _tool_input(case: GateCase, fixture: BenignFixture) -> dict[str, object]:
     return resolved
 
 
-@pytest.fixture(scope="module")
-def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[BenignFixture, HookWorker]]:
+@contextmanager
+def isolated_gate_environment(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[tuple[BenignFixture, HookWorker]]:
+    """A gate home, store and worker of its own, for a test that must not see another test's grants."""
     root = (
         claim_fixture_root("benign-fp-gate-") if sys.platform == "darwin" else tmp_path_factory.mktemp("benign-fp-gate")
     )
-    fixture = build_fixture(root)
-    patch = pytest.MonkeyPatch()
+    with ExitStack() as cleanup:
+        if sys.platform == "darwin":
+            # Anything worker.close() missed must not outlive the run.
+            cleanup.callback(shutil.rmtree, root, ignore_errors=True)
+            cleanup.callback(stop_processes_naming, root)
+        fixture = build_fixture(root)
+        cleanup.callback(fixture.cleanup)
+        patch = cleanup.enter_context(pytest.MonkeyPatch.context())
+        worker = _start_gate_worker(fixture, patch)
+        cleanup.callback(worker.close)
+        yield fixture, worker
+
+
+def _start_gate_worker(fixture: BenignFixture, patch: pytest.MonkeyPatch) -> HookWorker:
     patch.setenv("HOME", str(fixture.home))
     # Git finds the fixture ~/.gitconfig through HOME, as on a real host. The
     # native Git proofs fail closed on any GIT_*, LD_* or DYLD_* override in
@@ -277,23 +292,21 @@ def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple
     # module or engine directory, which keeps the digest cases on review.
     for name in list(os.environ):
         upper = name.upper()
-        if (
-            upper.startswith(("GIT_", "LD_", "DYLD_", "NPM_CONFIG_", "NODE_", "PIP_", "CARGO_", "OPENSSL_"))
-            or upper
-            in {
-                "RIPGREP_CONFIG_PATH",
-                "TAR_OPTIONS",
-                "TAR_READER_OPTIONS",
-                "TAPE",
-                "GZIP",
-                "BZIP",
-                "BZIP2",
-                "XZ_OPT",
-                "XZ_DEFAULTS",
-                "UNZIP",
-                "UNZIPOPT",
-            }
-        ):
+        if upper.startswith(
+            ("GIT_", "LD_", "DYLD_", "NPM_CONFIG_", "NODE_", "PIP_", "CARGO_", "OPENSSL_")
+        ) or upper in {
+            "RIPGREP_CONFIG_PATH",
+            "TAR_OPTIONS",
+            "TAR_READER_OPTIONS",
+            "TAPE",
+            "GZIP",
+            "BZIP",
+            "BZIP2",
+            "XZ_OPT",
+            "XZ_DEFAULTS",
+            "UNZIP",
+            "UNZIPOPT",
+        }:
             patch.delenv(name)
     patch.setenv("XDG_CONFIG_HOME", str(fixture.home / ".config"))
     # Hosted runners and devcontainers export CARGO_HOME at the place Cargo
@@ -316,17 +329,13 @@ def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple
     store = GuardStore(fixture.guard_home)
     allow_ready_cli(store, fixture.home)
     # Deliberately no prepare_workspace_policy/register_workspace: first contact.
-    worker = HookWorker(store=store, workspace=fixture.worktree)
-    try:
-        yield fixture, worker
-    finally:
-        worker.close()
-        patch.undo()
-        fixture.cleanup()
-        if sys.platform == "darwin":
-            # Anything worker.close() missed must not outlive the run.
-            stop_processes_naming(root)
-            shutil.rmtree(root, ignore_errors=True)
+    return HookWorker(store=store, workspace=fixture.worktree)
+
+
+@pytest.fixture(scope="module")
+def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[BenignFixture, HookWorker]]:
+    with isolated_gate_environment(tmp_path_factory) as environment:
+        yield environment
 
 
 def _prompt_payload(case: GateCase, fixture: BenignFixture) -> dict[str, object]:

@@ -109,10 +109,10 @@ class StoreApprovalsMixin:
     ) -> dict[str, object] | None:
         """Queue a paused native review and answer the row it was stored as.
 
-        ``review`` is the ``review_request`` query (``native_review_query``):
-        the resident builds the approval request from it and queues it in the
-        same call, and reads the row back in the queue write's own
-        transaction. A row it could not read is read separately.
+        Hooks pass raw facts in ``review_input``. The resident builds the
+        review query and approval request, then queues and reads the row in
+        one transaction. Older callers can supply a prepared query in
+        ``review``. A row the resident could not read is read separately.
 
         ``hint`` carries the hook's remaining time in milliseconds, or a null
         deadline for the resident's default budget. The resident reserves

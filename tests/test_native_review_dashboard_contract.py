@@ -1,14 +1,18 @@
 """The native queue producer and dashboard parser share a wire fixture."""
 
+import hashlib
 import json
 import uuid
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import native_hook_adapter
+from codex_plugin_scanner.guard.native_hook_review_input import native_review_input
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.native_pretool_edge_fixtures import canonical_receipt_bytes
+from tests.test_native_command_observations import _edge, _observations, _receipt, _rehash
 
 
 @pytest.fixture(autouse=True)
@@ -18,9 +22,9 @@ def _bound_native_runtime(native_approval_reuse_runtime: Path) -> Path:
     return native_approval_reuse_runtime
 
 
-def _query(harness: str, payload: dict[str, object], native_result: dict[str, object] | None = None) -> dict:
+def _query(harness: str, payload: Mapping[str, object]) -> dict[str, object]:
     review = {
-        "result": {"decision": "review", **(native_result or {})},
+        "result": {"decision": "review"},
         "native_receipt": None,
         "request_id": uuid.uuid4().hex,
         "approval_center_url": "http://127.0.0.1:4781/approvals",
@@ -31,24 +35,22 @@ def _query(harness: str, payload: dict[str, object], native_result: dict[str, ob
         "queue_group_id": None,
         "bound_bash": None,
     }
-    return native_hook_adapter.native_review_query(harness, payload, review, workspace=None, home_dir=None)
+    return native_review_input(harness, payload, review, workspace=None, home_dir=None)
 
 
 def _queued_envelope(root: Path, query: dict[str, object]) -> dict[str, object]:
     """The envelope of the request the resident builds and queues from ``query``."""
 
     store = GuardStore(root / uuid.uuid4().hex)
-    row = store.queue_native_review(query, datetime.now(tz=timezone.utc).isoformat())
+    row = store.queue_native_review(None, datetime.now(tz=timezone.utc).isoformat(), review_input=query)
     assert row is not None
     envelope = row["action_envelope_json"]
     assert isinstance(envelope, dict)
     return envelope
 
 
-def _envelope(
-    root: Path, harness: str, payload: dict[str, object], native_result: dict[str, object] | None = None
-) -> dict[str, object]:
-    return _queued_envelope(root, _query(harness, payload, native_result))
+def _envelope(root: Path, harness: str, payload: dict[str, object]) -> dict[str, object]:
+    return _queued_envelope(root, _query(harness, payload))
 
 
 def test_native_review_produces_dashboard_wire_contract(tmp_path: Path) -> None:
@@ -101,22 +103,22 @@ def test_native_review_preserves_configuration_classification(tmp_path: Path) ->
 
 
 def test_native_review_sets_command_category_from_command_extension_observations(tmp_path: Path) -> None:
-    envelope = _envelope(
-        tmp_path,
+    query = _query(
         "omp",
         {"tool_name": "Bash", "tool_input": {"command": "docker version --format '{{.Server.Version}}'"}},
-        {
-            "command_extensions": {
-                "observations": [
-                    {
-                        "extension_id": "command.container-runtime",
-                        "rule_id": "command.container-runtime.docker-sensitive",
-                        "effective_segment_indexes": [0],
-                    }
-                ]
-            }
-        },
     )
+    observations = _observations()
+    observation = observations["observations"][0]
+    observation["extension_id"] = "command.container-runtime"
+    observation["rule_id"] = "command.container-runtime.docker-sensitive"
+    observation["matcher_evidence"][0]["executable"] = "docker"
+    _rehash(observations)
+    receipt = _receipt(observations)
+    receipt["harness"] = "omp"
+    receipt["decision_id"] = hashlib.sha256(canonical_receipt_bytes(receipt)).hexdigest()
+    query["result"] = _edge(observations)["result"]
+    query["native_receipt"] = receipt
+    envelope = _queued_envelope(tmp_path, query)
     assert envelope["command_category"] == "command.container-runtime"
 
 
@@ -133,5 +135,7 @@ def test_native_review_redacts_code_without_filesystem_io(tmp_path: Path, monkey
             scoped.setattr(Path, method, forbidden)
         query = _query("omp", payload)
     envelope = _queued_envelope(tmp_path, query)
-    assert envelope["raw_payload_redacted"]["tool_input"]["code"] == code
+    redacted = envelope["raw_payload_redacted"]
+    assert isinstance(redacted, dict)
+    assert redacted["tool_input"]["code"] == code
     assert "fixture-private-value" not in json.dumps(envelope)

@@ -389,7 +389,10 @@ fn install_launches_the_proxy_through_the_native_relay_when_one_is_selected() {
     let home = Home::new();
     write(&global(&home).join("opencode.json"), SERVERS);
     let mut stamp = launch();
-    stamp["native_runtime"]["features"] = json!(["mcp-stdio-relay-v1", "bounded-hook-bridge-v1"]);
+    stamp["native_runtime"]["features"] = json!([
+        "mcp-stdio-relay-no-python-handoff-v1",
+        "bounded-hook-bridge-v1"
+    ]);
     let config = managed_config(&home, &install_with(&home, stamp));
     assert_eq!(
         json!(
@@ -401,7 +404,7 @@ fn install_launches_the_proxy_through_the_native_relay_when_one_is_selected() {
     );
     // A frozen launcher is relayed whole, through the durable runtime copy.
     let (mut stamp, copy) = frozen_with_runtime(&home);
-    stamp["native_runtime"]["features"] = json!(["mcp-stdio-relay-v1"]);
+    stamp["native_runtime"]["features"] = json!(["mcp-stdio-relay-no-python-handoff-v1"]);
     stamp["executable_resolved"] = json!("/py/bin/python");
     let config = managed_config(&home, &install_with(&home, stamp));
     assert_eq!(
