@@ -78,10 +78,9 @@ pub(super) fn queue_startup_modules(
     for directory in directories {
         for name in ["sitecustomize", "usercustomize"] {
             for file in super::python_module_files(directory, name) {
-                if let Ok(file) = std::fs::canonicalize(file) {
-                    if seen.insert(file.clone()) {
-                        queue.push_back(file);
-                    }
+                let file = super::linked_modules::target(file);
+                if seen.insert(file.clone()) {
+                    queue.push_back(file);
                 }
             }
         }

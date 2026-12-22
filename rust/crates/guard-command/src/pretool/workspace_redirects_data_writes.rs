@@ -12,15 +12,14 @@
 //! visible, plainly spelled file with a data extension: Python never imports
 //! `.md`, `.txt`, `.csv`, `.tsv` or `.json`. The file may not be reached
 //! through a link, symbolic or hard, since that could be a module under
-//! another name. One `mkdir -p` of a plain directory may stand before each
+//! another name; a module that is itself a link to a data file counts as
+//! unread in the import scan (`linked_modules`). One `mkdir -p` of a plain directory may stand before each
 //! write. What follows the writes has to be admitted as it would be without
 //! them. The program could write the same file itself, and the whole command
 //! still runs in the workspace sandbox.
 
+use crate::pretool::script_content::linked_modules::DATA;
 use std::path::Path;
-
-/// Extensions Python's import system never loads.
-const DATA: &[&str] = &["md", "txt", "csv", "tsv", "json"];
 
 /// What `projected` runs after its leading `cat` heredocs, each with an
 /// optional `mkdir -p`. `None` without one. The projection has lost the

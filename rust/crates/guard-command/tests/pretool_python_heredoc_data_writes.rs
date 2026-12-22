@@ -87,3 +87,40 @@ fn a_check_after_any_other_write_keeps_its_review() {
         );
     }
 }
+
+/// The import scan reads a linked module before the write replaces it.
+#[cfg(unix)]
+#[test]
+fn a_check_whose_module_links_to_a_data_file_keeps_its_review() {
+    for (label, link, target) in [
+        ("old", "pkg/__init__.py", "../notes/old.md"),
+        ("new", "pkg/__init__.py", "../notes/a.md"),
+        ("submodule", "pkg/part.py", "../notes/a.md"),
+        ("chain", "pkg/part.py", "step.py"),
+    ] {
+        let (root, _cleanup) = checkout(label);
+        let project = root.join("project");
+        std::fs::write(project.join("notes/old.md"), "X = 1\n").unwrap();
+        let _ = std::fs::remove_file(project.join(link));
+        std::os::unix::fs::symlink(target, project.join(link)).unwrap();
+        std::os::unix::fs::symlink("../notes/a.md", project.join("pkg/step.py")).unwrap();
+        let written = if label == "old" { "old" } else { "a" };
+        let command = format!(
+            "cat > notes/{written}.md <<'EOF'\nX = 2\nEOF\npython3 - <<'PY'\nimport pkg\nfrom pkg import part\nprint(pkg.X)\nPY"
+        );
+        let (action, _) = outcome(&root, &command);
+        assert!(
+            action != "allow" && action != "sandbox-required",
+            "{label}: {action}"
+        );
+    }
+    // A link to another module is read as that module.
+    let (root, _cleanup) = checkout("module");
+    let project = root.join("project");
+    std::os::unix::fs::symlink("__init__.py", project.join("pkg/part.py")).unwrap();
+    let (action, reason) = outcome(
+        &root,
+        "cat > notes/a.md <<'EOF'\nhi\nEOF\npython3 - <<'PY'\nfrom pkg import part\nprint(part.X)\nPY",
+    );
+    assert_eq!((action.as_str(), reason.as_str()), CONTAINED);
+}

@@ -24,6 +24,7 @@ pub(in crate::pretool) mod docstrings;
 pub(in crate::pretool) mod fed;
 pub(in crate::pretool) mod host_reach;
 mod launch;
+pub(in crate::pretool) mod linked_modules;
 mod loopback;
 mod loopback_bases;
 mod pure_urllib;
@@ -1255,7 +1256,9 @@ fn read_graph_files(
         }
         sources.push(source);
         while let Some(path) = queue.pop_front() {
-            let source = read_text(&path).filter(|source| total + source.len() <= MAX_TOTAL_BYTES);
+            let source = read_text(&path)
+                .filter(|source| total + source.len() <= MAX_TOTAL_BYTES)
+                .filter(|_| language != Language::Python || !linked_modules::is_data(&path));
             if let (Some(source), Some(directory)) = (source, path.parent()) {
                 next = Some((source, Some(directory.to_path_buf())));
                 files.push(Some(path));
@@ -1392,7 +1395,7 @@ fn python_imports(source: &str, root: &Path, directory: &Path) -> Vec<PathBuf> {
             base.map(|base| python_module_files(base, &module))
                 .unwrap_or_default()
         })
-        .filter_map(|path| std::fs::canonicalize(path).ok())
+        .map(linked_modules::target)
         .collect()
 }
 
@@ -1406,7 +1409,7 @@ fn python_module_files(base: &Path, module: &str) -> Vec<PathBuf> {
     let parts: Vec<&str> = module.split('.').collect();
     let mut files: Vec<PathBuf> = (1..parts.len())
         .map(|depth| base.join(parts[..depth].join("/")).join("__init__.py"))
-        .filter(|candidate| candidate.is_file())
+        .filter(|candidate| linked_modules::may_load(candidate))
         .collect();
     let relative = parts.join("/");
     files.extend(
@@ -1415,7 +1418,7 @@ fn python_module_files(base: &Path, module: &str) -> Vec<PathBuf> {
             base.join(format!("{relative}.py")),
         ]
         .into_iter()
-        .filter(|candidate| candidate.is_file()),
+        .filter(|candidate| linked_modules::may_load(candidate)),
     );
     files
 }
