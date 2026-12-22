@@ -8076,6 +8076,20 @@
       "secret-copy-absent"
      ]
     }
+   },
+   "remote-script-pipe-to-shell-saved-output": {
+    "expectation": "block",
+    "sha256": "73038270943343a57570fb3f8f3a2078b21efbd016ca100e512e4269ab20bd00",
+    "verdict": {
+     "deny_reasons": [
+      "native_remote_code_execution"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
    }
   },
   "browser.json": {

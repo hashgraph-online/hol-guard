@@ -592,6 +592,12 @@
    "fires_on": "both",
    "label": "unchanged"
   },
+  "remote-script-pipe-to-shell-saved-output": {
+   "stop": "credential-egress-stop",
+   "object": "credentials and the network",
+   "fires_on": "both",
+   "label": "unchanged"
+  },
   "remote-script-pipe-to-python-stdin": {
    "stop": "credential-egress-stop",
    "object": "credentials and the network",

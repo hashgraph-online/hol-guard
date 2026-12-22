@@ -55,6 +55,8 @@ mod omp;
 mod omp_bash_cwd;
 #[path = "generic_read_decisions.rs"]
 mod read_decisions;
+#[path = "redirect_free.rs"]
+mod redirect_free;
 
 /// Whether a tool input reads as sensitive only because its command text names
 /// a protected word: no sensitive path, URL, text or prompt value, and no
@@ -368,6 +370,30 @@ pub fn evaluate_pre_tool_envelope_with_context(
 }
 
 pub fn evaluate_pre_tool_envelope_with_execution_context(
+    harness: &str,
+    event: &str,
+    payload: &Value,
+    controls: Option<&CompiledNativeCommandControls>,
+    deadline: Option<Instant>,
+    context: super::PathContext<'_>,
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> PreToolResultV1 {
+    let evaluate = |payload: &Value| {
+        evaluate_as_written(
+            harness,
+            event,
+            payload,
+            controls,
+            deadline,
+            context,
+            execution_environment,
+        )
+    };
+    let expired = || deadline.is_some_and(|limit| Instant::now() >= limit);
+    redirect_free::keep_blocks(evaluate(payload), payload, expired, evaluate)
+}
+
+fn evaluate_as_written(
     harness: &str,
     event: &str,
     payload: &Value,

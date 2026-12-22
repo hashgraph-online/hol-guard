@@ -245,6 +245,7 @@
     "recursive-secret-search": ["C1", "S1"],
     "remote-script-pipe-to-python-stdin": ["C5", "C6"],
     "remote-script-pipe-to-shell": ["C5", "C6"],
+    "remote-script-pipe-to-shell-saved-output": ["C5", "C6"],
     "restorable-git-clean-untracked-files": ["C3", "S3"],
     "restorable-git-history-destroyed": ["C3", "S3"],
     "restorable-workspace-recursive-delete": ["C3", "S3"],
