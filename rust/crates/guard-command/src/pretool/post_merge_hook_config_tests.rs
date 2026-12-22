@@ -162,3 +162,54 @@ fn a_linked_worktree_ignores_the_main_work_trees_file() {
     fs::remove_dir_all(linked).unwrap();
     fs::remove_dir_all(root).unwrap();
 }
+
+fn reviews(command: &str, root: &Path) -> bool {
+    let model = crate::parse_command(&crate::CommandModelRequestV1 {
+        command: command.to_owned(),
+        dialect: "posix".into(),
+        transport: "shell_string".into(),
+        extraction_provenance: "pre-tool-generic".into(),
+    })
+    .unwrap();
+    keeps_review(&model, root)
+}
+
+/// A tracked hooks folder, where every merge keeps its review however it is
+/// spelled, and other work does not.
+#[test]
+fn a_merge_is_seen_behind_options_and_aliases() {
+    let root = std::env::temp_dir().join(format!("guard-pmh-alias-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join(".git/hooks")).unwrap();
+    fs::write(
+        root.join(".git/config"),
+        "[core]\n\thooksPath = .githooks\n[alias]\n\tmg = merge\n\tup = mg --ff-only\n\tst = status\n\tmb = merge-base\n",
+    )
+    .unwrap();
+    for command in [
+        "git merge topic",
+        "git mg topic",
+        "git up topic",
+        "git --namespace n merge topic",
+        "git --attr-source HEAD merge topic",
+        "git --config-env alias.x=TEXT x topic",
+        "git --config-env=alias.x=TEXT x topic",
+        "git -c alias.x=up x topic",
+        "GIT_CONFIG_COUNT=1 git x topic",
+    ] {
+        assert!(reviews(command, &root), "{command}");
+    }
+    for command in [
+        "git status",
+        "git st",
+        "git mb main topic",
+        "git --namespace n status",
+        "git --attr-source merge status",
+        "git -c color.ui=never status",
+        "GIT_CONFIG_NOSYSTEM=1 git status",
+        "GIT_EDITOR=true git status",
+    ] {
+        assert!(!reviews(command, &root), "{command}");
+    }
+    let _ = fs::remove_dir_all(root);
+}

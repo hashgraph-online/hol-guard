@@ -216,6 +216,7 @@ mod environment;
 mod executables;
 mod framework_grants;
 mod git_folders;
+pub use git_folders::is_git_folder_head;
 mod git_plan;
 #[cfg(target_os = "linux")]
 mod image_owner;
