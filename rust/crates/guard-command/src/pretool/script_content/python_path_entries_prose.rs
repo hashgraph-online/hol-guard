@@ -105,7 +105,7 @@ static ENCODING: LazyLock<Regex> =
 
 /// Whether the text declares an encoding under which its ASCII bytes may not
 /// say what they show. `utf-7` spells a quote as `+ACI-`.
-fn other_encoding(code: &str) -> bool {
+pub(in crate::pretool::script_content) fn other_encoding(code: &str) -> bool {
     code.lines()
         .take(2)
         .filter_map(|line| ENCODING.captures(line))
@@ -205,7 +205,7 @@ fn blanked(code: &str) -> Option<String> {
 
 /// The string prefix letters directly before a quote, or nothing when the
 /// word there is a longer name (`if'x'`), after which the string is plain.
-fn prefix_before(before: &[u8]) -> &[u8] {
+pub(in crate::pretool::script_content) fn prefix_before(before: &[u8]) -> &[u8] {
     let length = before
         .iter()
         .rev()
@@ -219,13 +219,22 @@ fn prefix_before(before: &[u8]) -> &[u8] {
     }
 }
 
-fn closes(bytes: &[u8], at: usize, quote: u8, quotes: usize) -> bool {
+pub(in crate::pretool::script_content) fn closes(
+    bytes: &[u8],
+    at: usize,
+    quote: u8,
+    quotes: usize,
+) -> bool {
     bytes.get(at..at + quotes) == Some(&[quote; 3][..quotes])
 }
 
 /// The index just past a plain string opened at `start`. A backslash keeps
 /// the next character from ending it, raw or not.
-fn plain_end(bytes: &[u8], start: usize, quotes: usize) -> Option<usize> {
+pub(in crate::pretool::script_content) fn plain_end(
+    bytes: &[u8],
+    start: usize,
+    quotes: usize,
+) -> Option<usize> {
     let quote = bytes[start];
     let mut at = start + quotes;
     loop {

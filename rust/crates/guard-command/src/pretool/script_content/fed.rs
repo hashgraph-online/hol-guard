@@ -3,11 +3,12 @@
 //! standard input.
 
 use super::{
-    code_lines, constant_import, python_network, Language, CREDENTIAL_STORE, NODE_NETWORK,
-    PYTHON_IMPORT,
+    code_lines, constant_import, python_imports, python_network, python_search_paths, Language,
+    CREDENTIAL_STORE, NODE_NETWORK, PYTHON_IMPORT,
 };
 use regex::Regex;
-use std::path::Path;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 /// Whether `source` needs neither the network nor a credential store, the
@@ -30,6 +31,52 @@ pub(super) fn imports(sources: &[String]) -> bool {
         let code = code_lines(Language::Python, source);
         PYTHON_IMPORT.is_match(&code) || constant_import::names(&code).next().is_some()
     })
+}
+
+/// Whether the Python text in `command` imports a module that `root` has and
+/// a run in `folder` does not find there. Such a program gets that module from
+/// a place neither folder shows, such as an installed copy. The shell text
+/// around the program is read too, which can only find more imports.
+///
+/// The run finds a module below `folder` or, when `launch` is that one program
+/// alone, below a folder its own `PYTHONPATH` names. In a chain the setting
+/// belongs to one link and not to the others, so it adds nothing there.
+pub(in crate::pretool) fn imports_only_from(
+    command: &str,
+    launch: &str,
+    root: &Path,
+    folder: &Path,
+) -> bool {
+    let mut places = vec![folder.to_path_buf()];
+    if python_alone(launch, Some(folder)) {
+        places.extend(python_search_paths::search_paths(launch.trim(), folder).directories);
+    }
+    [command, &code_lines(Language::Python, command)]
+        .into_iter()
+        .any(|text| {
+            let found: BTreeSet<PathBuf> = places
+                .iter()
+                .flat_map(|place| {
+                    python_imports(text, place, place)
+                        .into_iter()
+                        .filter_map(|file| module_below(&file, place))
+                })
+                .collect();
+            python_imports(text, root, root)
+                .iter()
+                .any(|file| module_below(file, root).is_none_or(|module| !found.contains(&module)))
+        })
+}
+
+/// The module `file` holds as a path below `place`: `pkg/sub` for both
+/// `pkg/sub.py` and `pkg/sub/__init__.py`. Nothing for a file elsewhere.
+fn module_below(file: &Path, place: &Path) -> Option<PathBuf> {
+    let name = file.strip_prefix(place).ok()?;
+    if name.ends_with("__init__.py") {
+        name.parent().map(Path::to_path_buf)
+    } else {
+        Some(name.with_extension(""))
+    }
 }
 
 /// Whether the projected command is only the Python interpreter, or that

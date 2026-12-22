@@ -28,6 +28,7 @@ pub(in crate::pretool) mod linked_modules;
 mod loopback;
 mod loopback_bases;
 mod pure_urllib;
+mod python_comments;
 mod python_path_entries;
 mod workspace_imports;
 pub(in crate::pretool) use workspace_imports::clean_within;
@@ -808,16 +809,13 @@ fn assess_programs(
             continue;
         };
         // An earlier directory change moves a relative path out of reach.
-        let moved = segments[..index].iter().any(|prior| {
-            prior.executable.as_deref().is_some_and(|value| {
-                matches!(super::executable_basename(value), "cd" | "pushd" | "popd")
-            })
-        });
+        let moved = segments[..index].iter().any(launch::changes_directory);
         let reachable = |path: &str| !moved || Path::new(path).is_absolute();
+        let elsewhere = moved && !launch::enters_own_directory(&segments[..index], context);
         // Imports resolve against the working directory for inline source,
         // and inside the container for a remote program, so they are not read.
         let imports_from = || {
-            (!moved && !remote)
+            (!elsewhere && !remote)
                 .then(|| context.cwd.and_then(|cwd| std::fs::canonicalize(cwd).ok()))
                 .flatten()
         };
@@ -888,7 +886,7 @@ fn assess_programs(
         else {
             continue;
         };
-        let complete = complete && !(fed_python && moved && !remote && fed::imports(&sources));
+        let complete = complete && !(fed_python && elsewhere && !remote && fed::imports(&sources));
         let mut found = Findings::default();
         let workspace = super::workspace_contained::sandbox_directory(context);
         let graph = host_reach::Graph::of(&sources).within(workspace.as_deref());
