@@ -177,3 +177,111 @@ fn saved_reads_are_respelled_at_shell_separators_outside_quotes() {
         );
     }
 }
+
+/// `mkdir -p` of a new temporary folder and a write below a present one were
+/// each allowed, while a write into the folder just made asked for review.
+#[test]
+fn a_file_in_a_temporary_folder_the_command_makes_is_allowed() {
+    let workspace = Workspace::new("made-folder");
+    let run = format!("/tmp/guard-made-folder-{}", std::process::id());
+    let _ = std::fs::remove_dir_all(&run);
+    for harness in HARNESSES {
+        for command in [
+            format!("mkdir -p {run} && echo hi > {run}/a.txt"),
+            format!("mkdir -p {run}/logs/out; printf 'x' > {run}/logs/out/a.txt"),
+            format!("mkdir -p {run} && cat > {run}/a.py <<'EOF'\nprint(1)\nEOF"),
+            // Nothing makes the folder, so the shell reports it missing.
+            format!("echo hi > {run}/a.txt"),
+        ] {
+            let (action, reason) = workspace.action(harness, &command);
+            assert_eq!(action, "allow", "{harness} {command}: {reason}");
+        }
+    }
+}
+
+#[test]
+fn a_file_outside_a_plain_new_temporary_folder_keeps_its_review() {
+    use std::os::unix::fs::symlink;
+    let workspace = Workspace::new("made-folder-kept");
+    let run = format!("/tmp/guard-made-kept-{}", std::process::id());
+    let _ = std::fs::remove_dir_all(&run);
+    std::fs::create_dir_all(format!("{run}/open")).unwrap();
+    std::fs::set_permissions(
+        format!("{run}/open"),
+        std::fs::Permissions::from_mode(0o777),
+    )
+    .unwrap();
+    symlink(workspace.root.join("elsewhere"), format!("{run}/link")).unwrap();
+    let new = format!("{run}/new");
+    for harness in HARNESSES {
+        for command in [
+            format!("mkdir -p {new}/.ssh && echo hi > {new}/.ssh/config"),
+            format!("mkdir -p {new} && echo hi > {new}/../../../etc/hosts"),
+            format!("mkdir -p {new} && echo hi > {new}/*/a.txt"),
+            format!("mkdir -p {new} && echo hi > ${{RUN}}/a.txt"),
+            // Another user may write in this folder, and this one is a link.
+            format!("mkdir -p {run}/open/new && echo hi > {run}/open/new/a.txt"),
+            format!("mkdir -p {run}/link/new && echo hi > {run}/link/new/a.txt"),
+            // A copied tree or a made link may lead out of the new folder.
+            format!("cp -R out {new}; echo hi > {new}/a.txt"),
+            format!("ln -s ../elsewhere {new}; echo hi > {new}/a.txt"),
+            format!("mkdir -p {new} && echo hi > {new}/a.sh && sh {new}/a.sh"),
+        ] {
+            let (action, reason) = workspace.action(harness, &command);
+            assert_ne!(action, "allow", "{harness} {command}: {reason}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&run);
+}
+
+/// The mode of a temporary script is no secret and starts nothing.
+#[test]
+fn a_temporary_script_of_the_users_own_may_be_made_runnable() {
+    use std::os::unix::fs::symlink;
+    let workspace = Workspace::new("made-runnable");
+    let run = format!("/tmp/guard-made-runnable-{}", std::process::id());
+    let _ = std::fs::remove_dir_all(&run);
+    std::fs::create_dir_all(format!("{run}/open")).unwrap();
+    std::fs::create_dir_all(format!("{run}/.ssh")).unwrap();
+    for name in ["a.sh", "b.sh", "open/a.sh", ".ssh/a.sh"] {
+        std::fs::write(format!("{run}/{name}"), "echo hi\n").unwrap();
+    }
+    std::fs::hard_link(format!("{run}/b.sh"), format!("{run}/twin.sh")).unwrap();
+    symlink(format!("{run}/a.sh"), format!("{run}/link.sh")).unwrap();
+    std::fs::set_permissions(
+        format!("{run}/open"),
+        std::fs::Permissions::from_mode(0o777),
+    )
+    .unwrap();
+    for harness in HARNESSES {
+        for command in [
+            format!("chmod +x {run}/a.sh"),
+            format!("chmod u+x {run}/a.sh"),
+        ] {
+            let (action, reason) = workspace.action(harness, &command);
+            assert_eq!(action, "allow", "{harness} {command}: {reason}");
+        }
+        for command in [
+            format!("chmod +x {run}/a.sh && {run}/a.sh"),
+            format!("chmod +x {run}/a.sh; bash {run}/a.sh"),
+            format!("chmod 777 {run}/a.sh"),
+            format!("chmod u+s {run}/a.sh"),
+            format!("chmod -R +x {run}"),
+            format!("chmod +x {run}/open"),
+            format!("chmod +x {run}/missing.sh"),
+            format!("chmod +x {run}/link.sh"),
+            format!("chmod +x {run}/twin.sh"),
+            format!("chmod +x {run}/open/a.sh"),
+            format!("chmod +x {run}/.ssh/a.sh"),
+            format!("chmod +x {run}/open/../a.sh"),
+            format!("chmod +x {run}/*.sh"),
+            format!("chmod +x ${{RUN}}/a.sh"),
+            format!("cd {run} && chmod +x a.sh"),
+            "chmod +x .git/hooks/post-merge".to_owned(),
+        ] {
+            let (action, reason) = workspace.action(harness, &command);
+            assert_ne!(action, "allow", "{harness} {command}: {reason}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&run);
+}
