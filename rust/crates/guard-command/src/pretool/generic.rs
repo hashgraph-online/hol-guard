@@ -25,6 +25,9 @@ mod windows_host_steps;
 #[cfg(unix)]
 pub(super) use env_prefix_projection::project_heredoc_script;
 pub use env_prefix_projection::{bindable_setting, reviewable_setting_name};
+pub(crate) use env_prefix_projection::{
+    shown_cleared_setting, shown_prefix_setting, shown_setting,
+};
 pub(in crate::pretool) use omp::local_scratch_file;
 #[cfg(test)]
 pub(crate) use omp::loopback_browser_program;

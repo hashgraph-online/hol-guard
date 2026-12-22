@@ -51,12 +51,28 @@ fn prints_a_stored_login(inner: &str) -> bool {
     let Some(options) = words.strip_prefix(&["gh", "auth", "token"]) else {
         return false;
     };
-    match options {
-        [] => true,
-        ["-u" | "--user", account] => account_name(account),
-        [option] => option.strip_prefix("--user=").is_some_and(account_name),
-        _ => false,
+    let (mut account, mut host) = (false, false);
+    let mut rest = options.iter();
+    while let Some(option) = rest.next() {
+        let (name, value) = match option.split_once('=') {
+            Some((name, value)) if name.starts_with("--") => (name, Some(value)),
+            _ => (*option, rest.next().copied()),
+        };
+        let Some(value) = value else {
+            return false;
+        };
+        let (seen, known) = match name {
+            "-u" | "--user" => (&mut account, account_name(value)),
+            // Any other host has a login of its own, which `GH_TOKEN` would
+            // then send to github.com.
+            "-h" | "--hostname" => (&mut host, value.trim_matches('"') == "github.com"),
+            _ => return false,
+        };
+        if std::mem::replace(seen, true) || !known {
+            return false;
+        }
     }
+    true
 }
 
 fn account_name(account: &str) -> bool {

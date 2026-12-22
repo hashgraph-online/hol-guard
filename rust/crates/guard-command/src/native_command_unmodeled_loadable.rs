@@ -109,7 +109,7 @@ pub(super) fn loadable_words(bare: &str) -> Option<Vec<&str>> {
 /// The leading words of one stage that could name a program it loads, or
 /// `None` when the stage is neither a plain reader nor an interpreter with a
 /// leading script.
-fn loadable_prefix<'a, 'b>(words: &'b [&'a str]) -> Option<&'b [&'a str]> {
+pub(super) fn loadable_prefix<'a, 'b>(words: &'b [&'a str]) -> Option<&'b [&'a str]> {
     let program = *words.first()?;
     let name = program.rsplit('/').next().unwrap_or(program);
     if DATA_READERS.contains(&name) {

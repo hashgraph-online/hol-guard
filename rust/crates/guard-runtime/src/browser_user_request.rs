@@ -258,7 +258,9 @@ fn mask_named_secrets(line: &str) -> String {
         }
         let bare = word.trim_matches(|c: char| !c.is_alphanumeric());
         let lower = bare.to_lowercase();
-        if SECRET_WORDS.contains(&lower.as_str()) {
+        // After one label, a quoted word is the value, also when it is itself a label.
+        let quoted_value = left > 0 && quote_of(word).is_some();
+        if !quoted_value && SECRET_WORDS.contains(&lower.as_str()) {
             (left, linked) = (3, word.ends_with([':', '=']));
             words.push(word.to_owned());
             continue;
