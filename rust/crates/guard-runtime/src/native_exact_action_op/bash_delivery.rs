@@ -152,6 +152,21 @@ pub(crate) fn require_owner(
     result
 }
 
+/// A variable that only adds places the loader looks for a library in.
+#[cfg(target_os = "macos")]
+fn loader_search_path(name: &str) -> bool {
+    matches!(
+        name,
+        "LD_LIBRARY_PATH"
+            | "DYLD_LIBRARY_PATH"
+            | "DYLD_FRAMEWORK_PATH"
+            | "DYLD_FALLBACK_LIBRARY_PATH"
+            | "DYLD_FALLBACK_FRAMEWORK_PATH"
+            | "DYLD_VERSIONED_LIBRARY_PATH"
+            | "DYLD_VERSIONED_FRAMEWORK_PATH"
+    )
+}
+
 /// Whether a script the native check already placed in the workspace sandbox
 /// stays there. The owner starts Bash with the host's environment, so it can
 /// never take a call from a shell that sets a loader search path such as
@@ -169,9 +184,7 @@ fn keeps_the_workspace_sandbox(envelope: &GuardHookEnvelopeV2, result: &PreToolR
             .as_ref()
             .is_some_and(|environment| {
                 let names = &environment.environment_names;
-                names
-                    .iter()
-                    .any(|name| name.starts_with("DYLD_") || name.starts_with("LD_"))
+                names.iter().any(|name| loader_search_path(name))
                     && !names.iter().any(|name| startup_code_variable(name))
             })
 }

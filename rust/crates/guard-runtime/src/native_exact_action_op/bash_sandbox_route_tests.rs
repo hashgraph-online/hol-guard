@@ -38,6 +38,28 @@ pub(super) fn check(
         route(&plain, &contained).reason_code,
         NATIVE_BASH_DELIVERY_REASON
     );
+    for search_path in [
+        "LD_LIBRARY_PATH",
+        "DYLD_FRAMEWORK_PATH",
+        "DYLD_FALLBACK_LIBRARY_PATH",
+        "DYLD_FALLBACK_FRAMEWORK_PATH",
+        "DYLD_VERSIONED_LIBRARY_PATH",
+        "DYLD_VERSIONED_FRAMEWORK_PATH",
+    ] {
+        let mut searching = envelope.clone();
+        names(&mut searching, search_path);
+        assert_eq!(route(&searching, &contained), contained, "{search_path}");
+    }
+    // Any other loader variable is not a search path.
+    for other in ["LD_DEBUG", "DYLD_PRINT_LIBRARIES", "DYLD_ROOT_PATH"] {
+        let mut unlisted = envelope.clone();
+        names(&mut unlisted, other);
+        assert_eq!(
+            route(&unlisted, &contained).minimum_action,
+            "block",
+            "{other}"
+        );
+    }
     // A host the owner does not know, a variable that loads code, a review and
     // any other sandbox answer all keep the owner's refusal.
     let mut unknown_host = envelope.clone();
