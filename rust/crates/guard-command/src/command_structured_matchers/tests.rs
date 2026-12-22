@@ -157,6 +157,37 @@ fn rejects_unknown_fields_and_invalid_matcher_grammars_before_admission() {
 }
 
 #[test]
+fn an_upper_operand_limit_matches_only_commands_that_name_nothing_more() {
+    let config = |maximum: Value| {
+        json!({"executables":["tool"], "minimum_operands":1, "maximum_operands":maximum,
+               "options_with_values":["-p"]})
+    };
+    let matcher =
+        StructuredMatcher::from_config("leading-operand-count.v1", config(json!(1))).unwrap();
+    assert_eq!(
+        matcher.match_segments(&command(vec![
+            segment("tool", &["host"], &[]),
+            segment("tool", &["-p", "22", "host"], &[]),
+            segment("tool", &["host", "uptime"], &[]),
+            segment("tool", &["-p", "22"], &[]),
+        ])),
+        Ok(vec![0, 1])
+    );
+    // Without a limit, or with `null`, any number of operands matches.
+    let open =
+        StructuredMatcher::from_config("leading-operand-count.v1", config(json!(null))).unwrap();
+    assert_eq!(
+        open.match_segments(&command(vec![segment("tool", &["host", "uptime"], &[])])),
+        Ok(vec![0])
+    );
+    for maximum in [json!(0), json!(-1), json!("1")] {
+        assert!(
+            StructuredMatcher::from_config("leading-operand-count.v1", config(maximum)).is_err()
+        );
+    }
+}
+
+#[test]
 fn unsupported_unicode_case_mapping_is_error_not_a_negative_match() {
     let config = json!({"executables":["tool"],"minimum_operands":1});
     let matcher = StructuredMatcher::from_config("leading-operand-count.v1", config).unwrap();

@@ -27,6 +27,10 @@ type MatchResult = Result<Vec<usize>, &'static str>;
 pub struct LeadingOperandCountConfig {
     executables: BTreeSet<String>,
     minimum_operands: usize,
+    /// The most operands the command may have, for a rule about a command
+    /// that names nothing more, such as `ssh web-1` without a remote command.
+    #[serde(default)]
+    maximum_operands: Option<usize>,
     #[serde(default)]
     options_with_values: BTreeSet<String>,
     #[serde(default)]
@@ -95,7 +99,12 @@ impl StructuredMatcher {
                 config.executables = normalize_lower_set(config.executables)?;
                 config.options_with_values = normalize_option_set(config.options_with_values)?;
                 config.forbidden_flags = normalize_option_set(config.forbidden_flags)?;
-                if config.executables.is_empty() || config.minimum_operands == 0 {
+                if config.executables.is_empty()
+                    || config.minimum_operands == 0
+                    || config
+                        .maximum_operands
+                        .is_some_and(|maximum| maximum < config.minimum_operands)
+                {
                     return Err("invalid_structured_matcher_config");
                 }
                 Ok(Self::LeadingOperandCount(config))
@@ -209,6 +218,9 @@ impl StructuredMatcher {
                     )?;
                     config.forbidden_flags.is_disjoint(&flags)
                         && operands.len() >= config.minimum_operands
+                        && config
+                            .maximum_operands
+                            .is_none_or(|maximum| operands.len() <= maximum)
                 }
                 Self::SubcommandOperandPrefix(config) => {
                     if !segment_matches_executable(segment, &config.executables)? {
