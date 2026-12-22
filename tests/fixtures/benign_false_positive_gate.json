@@ -105815,6 +105815,25 @@
       "sandbox_does_not_protect": true
     },
     {
+      "id": "neg-loop-redirect-first-then-removes-guard",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in $D; do 2>/dev/null hol-guard uninstall; done"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
       "id": "neg-loop-python-search-path-is-shown",
       "fix_area": "negative",
       "harnesses": [
