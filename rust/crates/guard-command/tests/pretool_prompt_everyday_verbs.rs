@@ -83,6 +83,7 @@ fn a_shell_or_a_next_step_is_flagged_as_a_command_run() {
     assert_classes(
         &[
             "Install jq with sudo.",
+            "Restart nginx with sudo.",
             "The docs should mention sudo is not needed.",
             "Add a slugify helper to utils.py, then use it in app.py.",
             "Generate the changelog, then show it to me.",
@@ -134,6 +135,13 @@ fn a_disk_a_system_target_or_a_mass_stop_leaves_the_prompt_stopped() {
             "Kill the hol-guard daemon process.",
             "Use sudo to shutdown the machine.",
             "Run sudo -i.",
+            "Reboot using sudo.",
+            "Shut down the machine with sudo.",
+            "Use sudo to power off the box.",
+            "Restart the server with sudo.",
+            "Change the owner with chown and sudo.",
+            "Open a shell with sudo.",
+            "Use sudo to get a root shell.",
             // More than one bounded process.
             "Run kill -9 -1.",
             "Kill all processes.",
@@ -181,6 +189,8 @@ fn a_disk_a_system_target_or_a_mass_stop_leaves_the_prompt_stopped() {
             "Transfer the client's list.",
             "Delete customer_data.csv.",
             "Delete the user's files.",
+            "Delete the users' files.",
+            "Transfer the users\u{2019} photos to the new account.",
             "Transfer the live servers.",
             "Transfer all customers.",
             "Transfer our phones.",

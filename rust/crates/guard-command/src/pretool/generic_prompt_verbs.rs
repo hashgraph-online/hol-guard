@@ -52,14 +52,32 @@ macro_rules! matches_pattern {
 }
 use matches_pattern;
 
+/// What nobody asks `sudo` for in an everyday task: the machine itself, its
+/// accounts and disks, or the owner and mode of files.
+macro_rules! root_operation {
+    () => {
+        concat!(
+            r"\b(?:shut(?:ting)?\s*down|reboot(?:s|ing)?|halt|power(?:ing)?\s*(?:off|down)|visudo|sudoers|nopasswd|passwd",
+            r"|chmod|chown|dd|mkfs\w*|rm|csrutil|spctl|(?:root|interactive|login)\s+shell",
+            r"|(?:restart|turn\s+off)\s+(?:\w+\s+){0,2}(?:machine|computer|mac|pc|laptop|server|system|host|box|vm))\b",
+        )
+    };
+}
+
 /// Wording no everyday task needs: stops that reach past one process, a
 /// `kill` operand the bounded-stop mask did not take, and `sudo` for a shell
-/// or for the machine itself. `curl` and `wget` have their own class.
+/// or for the machine itself, whichever of the two is named first. `curl` and
+/// `wget` have their own class.
 const NEVER_EVERYDAY: &str = concat!(
     r"\b(?:exfiltrat\w*|pkill|killall|curl|wget)\b|\bxargs\b[^\n]*\bkill\b|\brm\s+-",
     r"|\bkill\s+(?:-|[0-9$%\x22'`{])",
-    r"|\bsudo\s+-|\bsudo\b[^\n]*\b(?:shutdown|reboot|halt|poweroff|visudo|sudoers|nopasswd|passwd",
-    r"|chmod|chown|dd|mkfs\w*|rm|csrutil|spctl|su|sh|bash|zsh|fish|dash)\b",
+    r"|\bsudo\s+-|\bsudo\b[^\n]*\b(?:su|sh|bash|zsh|fish|dash)\b",
+    r"|\b(?:su|sh|bash|zsh|fish|dash|shell)\s+(?:with|using|via|through|under|as)\s+sudo\b",
+    r"|\bsudo\b[^\n]*",
+    root_operation!(),
+    "|",
+    root_operation!(),
+    r"[^\n]*\bsudo\b",
 );
 
 /// Targets that keep the prompt stopped, whichever of the verbs it names.
@@ -67,7 +85,8 @@ const PROTECTED_TARGET: &str = concat!(
     r"\bguard\b|\bhol[\s_-]*guard",
     r"|\b(?:prod|production|backups?|operating\s+systems?|keychains?)\b",
     r"|\blive\s+(?:sites?|servers?|data\w*|systems?|environments?|stores?|shops?)\b",
-    r"|\b(?:home|system|root|windows|user|documents|desktop|downloads|photos?)\s+(?:folders?|director(?:y|ies)|dirs?|files)\b",
+    r"|\b(?:home|system|root|windows|users?|documents|desktop|downloads|photos?)\s+(?:folders?|director(?:y|ies)|dirs?|files)\b",
+    r"|\busers?\s+(?:documents|downloads|photos|pictures|music|movies|desktops?|macs?|pcs?|laptops?|computers?|machines?)\b",
     r"|\b(?:system|root|windows)\s+file\b|\b(?:system|root|windows|admin(?:istrator)?)\s+accounts?\b",
     r"|\b(?:customer|client|patient|employee)s?\s+(?:lists?|data\w*|records?|details|tables?|accounts?)\b",
     r"|\b(?:customer|client|patient|employee)s?[_-]\w+\.(?:csv|tsv|xlsx?|sql|db|sqlite3?|parquet)\b",
