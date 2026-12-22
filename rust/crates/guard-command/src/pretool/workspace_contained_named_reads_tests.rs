@@ -77,8 +77,38 @@ fn a_command_that_could_change_the_file_is_not_admitted() {
     let command = format!("cat notes.txt > {shown}");
     assert_eq!(grants(&command, &workspace), Some(Vec::new()), "{command}");
     assert!(crate::pretool::workspace_contained::redirect_leaves(
-        &command, &workspace
+        &command,
+        &workspace,
+        &[]
     ));
+    // Reading the file does not excuse writing it.
+    let command = format!("cat {shown} > {shown}");
+    assert!(crate::pretool::workspace_contained::redirect_leaves(
+        &command,
+        &workspace,
+        &[]
+    ));
+    let launched = crate::parse_command(&crate::CommandModelRequestV1 {
+        command: command.clone(),
+        dialect: "posix".into(),
+        transport: "shell_string".into(),
+        extraction_provenance: "pre-tool-generic".into(),
+    })
+    .unwrap();
+    assert!(launched.segments.iter().all(|segment| {
+        super::super::reach::reaches_outside(
+            segment,
+            "cat",
+            &workspace,
+            &super::super::reach::Settled {
+                temp_fixed: true,
+                home_fixed: true,
+                granted: &[],
+                granted_reads: &[(shown.to_string(), log.clone())],
+            },
+            0,
+        )
+    }));
 }
 
 #[test]

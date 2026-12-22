@@ -59,7 +59,7 @@ const WRITE_METHOD: &str = "add_native_review_approval_request";
 const SILENT_WRITE_METHOD: &str = "add_silent_native_review_approval_request";
 const CLAUDE_WRITE_METHOD: &str = "add_claude_native_review_approval_request";
 /// `asks_for_approval`: the mode that pauses the hook for the inbox.
-const ASK_MODE: &str = "ask";
+pub(super) const ASK_MODE: &str = "ask";
 /// The harness whose paused review also records a permission notice.
 const CLAUDE_CODE: &str = "claude-code";
 /// The harness whose native bridge can hold a paused hook open.
