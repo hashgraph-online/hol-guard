@@ -141,4 +141,9 @@ fn a_chain_may_pass_through_the_bin_spelling_but_not_another_linked_folder() {
     symlink("/usr/bin", &folder).unwrap();
     let own = linked(&workspace, "own", &folder.join("env"));
     assert!(!approved(&own));
+    // A target that is spelled under `/bin` and climbs out of it again is
+    // judged by where it ends.
+    let climbed = fixture.0.strip_prefix("/").unwrap().join("evil");
+    let climbing = linked(&workspace, "climbing", &Path::new("/bin/..").join(climbed));
+    assert!(!approved(&climbing));
 }

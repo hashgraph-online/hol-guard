@@ -228,7 +228,9 @@ pub(super) fn executable_symlink_chain_is_approved(
             // Where `/bin` links to `usr/bin`, the check above compares a link
             // spelled `/bin/python3` with the resolved `/usr/bin` and misses
             // it. The root's own spelling is trusted too.
-            && !TRUSTED_EXECUTABLE_ROOTS.iter().any(|root| current.starts_with(root))
+            && !TRUSTED_EXECUTABLE_ROOTS
+                .iter()
+                .any(|root| path_absolute(&current).starts_with(root))
             && !approved_user_python_runtime(&current)
             && !venv_root.is_some_and(|root| {
                 venv::in_launcher(&current, root, executable)
