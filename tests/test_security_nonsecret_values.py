@@ -264,6 +264,8 @@ def _test_assignment(*parts: str) -> str:
         ("test-", "secret-", "1"),
         ("123:", "relay-", "bot-", "token"),
         ("DUMMY_", "SESSION"),
+        ("456:", "other-", "bot-", "token"),
+        ("expired-", "refresh-", "token"),
     ],
 )
 def test_self_described_test_values_are_not_credentials(path, parts):
@@ -280,6 +282,15 @@ def test_self_described_test_values_are_not_credentials(path, parts):
         ("test-", "Xk9fQ2", "vLm8Rt"),
         ("test-", "QbEo", "tUaR"),
         ("prod-", "bot-", "token"),
+        ("secret-", "hunt", "er2"),
+        ("token-", "qaei", "uzop"),
+        ("fake-", "qaei", "uzop"),
+        ("token-", "velvet", "otter"),
+        ("bot-", "token", "42"),
+        ("old-", "current"),
+        ("test-", "ABEO", "TUAR"),
+        ("test-", "secret ", "prod-", "credential"),
+        ("test-", "secret ", "Zk4p", "Vw8s"),
         ("live-", "test-", "secret"),
         ("correct-", "horse-", "battery"),
         ("privatephrase",),
@@ -299,3 +310,15 @@ def test_self_described_values_outside_tests_remain_findings(path):
 def test_self_described_value_does_not_hide_a_later_secret():
     content = _test_assignment("fake-", "bot-", "token") + "\n" + _test_assignment("Zk4p", "Vw8s", "Tn2x", "Hc6b")
     assert _first_hardcoded_secret_line(Path("tests/test_relay.py"), content) == 2
+
+
+@pytest.mark.parametrize("tail", ["", ' + "a" * 32', " + suffix", ', other="x"'])
+def test_complete_test_literal_may_be_padded(tail):
+    content = "token = " + '"test-' + 'secret-"' + tail
+    assert _first_hardcoded_secret_line(Path("tests/test_relay.py"), content) is None
+
+
+@pytest.mark.parametrize("joint", [" + ", " ", " + 'a' * 4 + ", " \\\n", " . "])
+def test_test_literal_joined_to_another_literal_remains_a_finding(joint):
+    content = "token = " + '"test-' + 'secret-"' + joint + '"Zk4p' + 'Vw8s"'
+    assert _first_hardcoded_secret_line(Path("tests/test_relay.py"), content) == 1

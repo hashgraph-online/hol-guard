@@ -39,6 +39,7 @@ from .security_secret_patterns import (
     _token_union_spans,
 )
 from .security_shell_reads import ShellCredentialRead, _runtime_credential_findings, _shell_credential_reads
+from .security_test_values import TEST_FILE_RE, is_complete_literal, is_self_described_test_value, is_test_surface
 
 EXAMPLE_PATH_HINTS = {
     "docs",
@@ -64,13 +65,6 @@ EXAMPLE_PATH_HINTS = {
     "fixtures",
     "fixture",
 }
-TEST_FILE_RE = re.compile(r"(?:^test_|\.test\.[^.]+$|\.spec\.[^.]+$|_test\.[^.]+$)", re.I)
-TEST_PATH_PARTS = {"tests", "test", "__tests__", "fixtures", "fixture"}
-TEST_VALUE_WORDS = frozenset(
-    {"test", "tests", "testing", "fake", "dummy", "mock", "stub", "fixture", "sample", "example", "placeholder"}
-    | {"invalid", "bogus", "token", "secret", "password", "credential"}
-)
-LIVE_VALUE_WORDS = frozenset({"prod", "production", "live", "real", "staging", "admin", "root", "master"})
 PLACEHOLDER_MARKERS = (
     "redacted",
     "changeme",
@@ -427,34 +421,6 @@ def _looks_like_example_generic_secret(value: str) -> bool:
     return normalized in EXAMPLE_GENERIC_VALUES
 
 
-def _is_test_surface(relative_path: Path) -> bool:
-    return bool({part.lower() for part in relative_path.parts[:-1]} & TEST_PATH_PARTS) or bool(
-        TEST_FILE_RE.search(relative_path.name)
-    )
-
-
-def _is_self_described_test_value(value: str) -> bool:
-    """Recognize short readable words that say they are a stand-in, such as ``fake-bot-token``.
-
-    Every part must read as a word or a short number, so a random value keeps
-    its finding even when a label such as ``test`` is attached to it.
-    """
-    normalized = _normalize_secret_candidate(value)
-    parts = [part for part in re.split(r"[-_.:]", normalized) if part]
-    if len(normalized) > 48 or not 2 <= len(parts) <= 6:
-        return False
-    words = []
-    for part in parts:
-        word = re.fullmatch(r"(?P<word>[a-z]{1,12}|[A-Z]{1,12})[0-9]{0,3}|[0-9]{1,6}", part)
-        if word is None:
-            return False
-        if word["word"]:
-            words.append(word["word"].lower())
-    if any(re.search(r"[bcdfghjklmnpqrstvwxz]{5}", word) for word in words):
-        return False
-    return bool(TEST_VALUE_WORDS.intersection(words)) and not LIVE_VALUE_WORDS.intersection(words)
-
-
 def _newline_offsets(content: str) -> tuple[int, ...]:
     return tuple(match.start() for match in re.finditer("\n", content))
 
@@ -586,7 +552,9 @@ def _should_skip_secret_match(
         effective_kind = "provider"
     if effective_kind == "generic":
         return _looks_like_example_generic_secret(candidate) or (
-            _is_test_surface(relative_path) and _is_self_described_test_value(candidate)
+            is_test_surface(relative_path)
+            and is_complete_literal(content, *match.span(detector.value_group))
+            and is_self_described_test_value(_normalize_secret_candidate(candidate))
         )
     if effective_kind == "provider":
         if not _has_illustrative_context(relative_path, content, match.start(), lines=lines, offsets=offsets):

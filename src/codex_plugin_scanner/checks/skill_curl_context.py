@@ -80,7 +80,11 @@ def read_only_curl_spans(content: str) -> tuple[tuple[int, int], ...]:
 
 
 def _pipeline(line: str) -> list[list[str]] | None:
-    """Split one line at unquoted pipes; any other shell composition is refused."""
+    """Split one line at unquoted pipes; any other shell composition is refused.
+
+    An unquoted filename pattern after a pipe is refused too, because the shell
+    could turn it into file names for the next command to read.
+    """
     command = line.rstrip("\r\n")
     if len(command) > 16384 or any(char in command for char in "$`\\"):
         return None
@@ -96,7 +100,7 @@ def _pipeline(line: str) -> list[list[str]] | None:
         elif char == "|":
             stages.append("")
             continue
-        elif char in ";&<>(){}":
+        elif char in ";&<>(){}" or (len(stages) > 1 and char in "*?[~"):
             return None
         stages[-1] += char
     try:
