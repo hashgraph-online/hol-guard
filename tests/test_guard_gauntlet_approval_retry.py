@@ -64,6 +64,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-substitution-value-for-loop-read",
         "approved-retry-exported-substitution-then-status",
         "approved-retry-case-arms-in-substitution-loop",
+        "approved-retry-two-substitutions-in-one-value",
         "approved-retry-python-heredoc-import-after-cd",
         "approved-retry-loop-saving-exit-status",
         "approved-retry-xargs-kill-of-listed-processes",

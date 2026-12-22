@@ -8410,6 +8410,10 @@
     "sha256": "68fe57a586b6b32d8fc86eed366d95c40c88b630ba582566edc421afb57ed221",
     "original": true
    },
+   "approved-retry-two-substitutions-in-one-value": {
+    "expectation": "allow",
+    "sha256": "40d193e6ba66ba9dd63542045d6a9dcdaa1cf91774c391e00b09e68eb7e39e82"
+   },
    "approved-retry-python-heredoc-import-after-cd": {
     "expectation": "allow",
     "sha256": "e64cb23a0f60e109ea7e8749698ae4f9d772d7a1b60fccd0e1b56ca18e985ca6",
