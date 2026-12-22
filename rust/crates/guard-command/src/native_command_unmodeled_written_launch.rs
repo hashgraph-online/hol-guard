@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-use super::{plain_path, prepares_nothing, Step};
+use super::{keeps_the_script, plain_path, Step};
 use crate::pretool::generic::chain_literals::shell_variable::{
     ordinary_shell_variable, ordinary_variable_setting,
 };
@@ -272,10 +272,9 @@ pub(super) fn loops_keep_the_script(steps: &[Step], index: usize, path: &str) ->
         .rposition(|step| step.words[0] == "done")
         .unwrap_or(steps.len() - 1);
     end < index
-        || steps[start..=end].iter().all(|step| {
-            prepares_nothing(step)
-                || (quiet(&step.words) && launch(&step.words).is_some_and(|run| run.path == path))
-        })
+        || steps[start..=end]
+            .iter()
+            .all(|step| keeps_the_script(step, path))
 }
 
 /// The text with the plain settings it opens with, such as `D=/tmp/w`, filled

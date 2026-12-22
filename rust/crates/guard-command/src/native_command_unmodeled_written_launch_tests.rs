@@ -139,6 +139,7 @@ fn a_loop_counts_the_steps_after_the_launch() {
         "for i in 1 2 3; do python3 {d}/g.py $i; done",
         "for i in 1 2 3; do echo $i; timeout 9 python3 {d}/g.py $i | tail -1; done; git status",
         "while ! python3 {d}/g.py; do sleep 1; done",
+        "for i in 1 2; do python3 {d}/g.py; cd sub; done",
     ] {
         let text = format!("{write}{}", rest.replace("{d}", DIR));
         assert!(accepted(&text), "{text:?}");
@@ -149,6 +150,13 @@ fn a_loop_counts_the_steps_after_the_launch() {
         "for i in 1 2; do python3 {d}/g.py $(cp old.py {d}/g.py); done",
     ] {
         let text = format!("{write}{}", rest.replace("{d}", DIR));
+        assert!(!accepted(&text), "{text:?}");
+    }
+    // The next round would run the file of that name in another folder.
+    for script in ["g.py", "/proc/self/cwd/g.py"] {
+        let text = format!(
+            "cat > {script} <<'PY' && while echo on && python3 {script}; do cd sub; done\nprint(1)\nPY"
+        );
         assert!(!accepted(&text), "{text:?}");
     }
     // A loop that ended before the script was written changes nothing here.
