@@ -10,7 +10,7 @@
 //! `*** Begin Patch` / `*** End Patch`, and hands every section to the full
 //! evaluation as an ordinary patch. The whole patch is allowed only when
 //! every section is proven an ordinary file write. Anything else (a section
-//! still past the bound, a delete, a protected file, an unknown line, too many
+//! still past the bound, a move, a protected file, an unknown line, too many
 //! files) leaves the original bounds refusal in place.
 
 use serde_json::Value;
@@ -78,14 +78,14 @@ fn sections(patch: &str) -> Option<Vec<Vec<&str>>> {
         };
         match header(candidate) {
             Header::End => mode = Mode::Ended,
-            Header::Add(_) | Header::Update(_) => {
+            Header::Add(_) | Header::Update(_) | Header::Delete(_) => {
                 if sections.len() == MAX_PATCH_TARGETS {
                     return None;
                 }
-                mode = if matches!(header(candidate), Header::Add(_)) {
-                    Mode::AddFile
-                } else {
-                    Mode::UpdateFile
+                mode = match header(candidate) {
+                    Header::Add(_) => Mode::AddFile,
+                    Header::Delete(_) => Mode::DeleteFile,
+                    _ => Mode::UpdateFile,
                 };
                 sections.push(vec![line]);
             }

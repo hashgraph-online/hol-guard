@@ -110,16 +110,8 @@ pub fn admissible(
         && !crate::workspace_roots::workspace_is_broad_or_sensitive_for_home(&root, home)
         && !crate::secret_path_probe::is_request_secret_path(text, None, home)
         && !guard_secure_fs::credential_named_path(&root)
-        && !secret_class(text))
+        && !crate::credential_patterns::withholds(text))
     .then_some(root)
-}
-
-/// Whether the box's own secret class withholds `path`.
-fn secret_class(path: &str) -> bool {
-    static CLASS: std::sync::LazyLock<Option<regex::RegexSet>> = std::sync::LazyLock::new(|| {
-        regex::RegexSet::new(crate::credential_patterns::patterns()).ok()
-    });
-    CLASS.as_ref().is_none_or(|class| class.is_match(path))
 }
 
 /// The recorded grants that still pass [`admissible`] when a backend

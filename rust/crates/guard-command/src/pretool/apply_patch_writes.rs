@@ -3,9 +3,11 @@
 //! Codex sends the whole patch as `tool_input.command`. That text is an edit
 //! description, not a shell command, so it gets its own bounded proof: every
 //! header must name an added or updated file that the native file write
-//! proof accepts and that is not agent instruction or VCS metadata. Deletes,
-//! moves, environment selectors, unknown lines and malformed or oversized
-//! patches stay unproven.
+//! proof accepts and that is not agent instruction or VCS metadata. A delete
+//! is held to those screens and must also name one regular file inside the
+//! workspace, which is what the workspace sandbox already lets a plain `rm`
+//! take. Moves, environment selectors, unknown lines and malformed or
+//! oversized patches stay unproven.
 //!
 //! The parser mirrors the grammar of Codex's own streaming `apply_patch`
 //! parser, including where it trims lines before matching hunk headers, so
@@ -37,14 +39,16 @@ pub(super) enum Mode {
     Started,
     AddFile,
     UpdateFile,
+    DeleteFile,
     Ended,
 }
 
 pub(super) enum Header<'a> {
     Add(&'a str),
     Update(&'a str),
+    Delete(&'a str),
     End,
-    // Deletes and remote environment selectors are never proven.
+    // Remote environment selectors are never proven.
     Unprovable,
     Content,
 }
@@ -56,22 +60,31 @@ pub(super) fn header(line: &str) -> Header<'_> {
         Header::Add(path)
     } else if let Some(path) = line.strip_prefix(UPDATE_FILE) {
         Header::Update(path)
-    } else if line.starts_with("*** Delete File: ") || line.starts_with("*** Environment ID:") {
+    } else if let Some(path) = line.strip_prefix(DELETE_FILE) {
+        Header::Delete(path)
+    } else if line.starts_with("*** Environment ID:") {
         Header::Unprovable
     } else {
         Header::Content
     }
 }
 
-/// Files an `apply_patch` body adds or updates, or `None` when the body is
-/// not a well-formed patch limited to those two operations.
-pub(super) fn apply_patch_targets(patch: &str) -> Option<Vec<String>> {
+/// One file an `apply_patch` body names, and whether it removes that file.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct PatchTarget {
+    pub(super) path: String,
+    pub(super) deleted: bool,
+}
+
+/// Files an `apply_patch` body adds, updates or deletes, or `None` when the
+/// body is not a well-formed patch limited to those operations.
+pub(super) fn apply_patch_targets(patch: &str) -> Option<Vec<PatchTarget>> {
     patch_paths(patch, false)
 }
 
-/// Every file a well-formed patch names. With `removals`, a deleted file and
-/// the destination of a move count too; without it either one ends the read.
-fn patch_paths(patch: &str, removals: bool) -> Option<Vec<String>> {
+/// Every file a well-formed patch names. With `moves`, the destination of a
+/// move counts too; without it a move ends the read.
+fn patch_paths(patch: &str, moves: bool) -> Option<Vec<PatchTarget>> {
     // The generic extractor already rejects longer strings; keep the same cap.
     if patch.len() > crate::MAX_COMMAND_BYTES || patch.contains('\0') {
         return None;
@@ -96,25 +109,18 @@ fn patch_paths(patch: &str, removals: bool) -> Option<Vec<String>> {
         } else {
             line.trim()
         };
-        let removed = removals
-            .then(|| candidate.strip_prefix(DELETE_FILE))
-            .flatten()
-            .map(|path| (path, Mode::Started))
-            .or_else(|| {
-                (removals && mode == Mode::UpdateFile)
-                    .then(|| candidate.strip_prefix(MOVE_TO))
-                    .flatten()
-                    .map(|path| (path, Mode::UpdateFile))
-            });
-        let (path, next) = match removed.map_or_else(|| header(candidate), |_| Header::Content) {
+        let moved = (moves && mode == Mode::UpdateFile)
+            .then(|| candidate.strip_prefix(MOVE_TO))
+            .flatten();
+        let (path, next) = match moved.map_or_else(|| header(candidate), Header::Update) {
             Header::End => {
                 mode = Mode::Ended;
                 continue;
             }
             Header::Add(path) => (path, Mode::AddFile),
             Header::Update(path) => (path, Mode::UpdateFile),
+            Header::Delete(path) => (path, Mode::DeleteFile),
             Header::Unprovable => return None,
-            Header::Content if removed.is_some() => removed?,
             Header::Content => {
                 let content = match mode {
                     Mode::AddFile => line.starts_with('+'),
@@ -125,7 +131,8 @@ fn patch_paths(patch: &str, removals: bool) -> Option<Vec<String>> {
                             || line.is_empty()
                             || line.starts_with([' ', '+', '-'])
                     }
-                    Mode::Started | Mode::Ended => false,
+                    // A delete is its header alone.
+                    Mode::Started | Mode::DeleteFile | Mode::Ended => false,
                 };
                 if !content {
                     return None;
@@ -136,7 +143,10 @@ fn patch_paths(patch: &str, removals: bool) -> Option<Vec<String>> {
         if path.trim().is_empty() || targets.len() == MAX_PATCH_TARGETS {
             return None;
         }
-        targets.push(path.to_owned());
+        targets.push(PatchTarget {
+            path: path.to_owned(),
+            deleted: next == Mode::DeleteFile,
+        });
         mode = next;
     }
     (mode == Mode::Ended && !targets.is_empty()).then_some(targets)
@@ -146,30 +156,51 @@ fn patch_paths(patch: &str, removals: bool) -> Option<Vec<String>> {
 /// host Write and Edit tools would also be allowed: the workspace, a linked
 /// worktree, the verified home or a private user-owned temporary directory,
 /// with home execution-control files and the agent-instruction and VCS names
-/// below still reviewed.
+/// below still reviewed. A file the patch deletes must be a regular file
+/// inside the workspace.
 pub(super) fn routine_apply_patch(patch: &str, home_dir: Option<&str>, cwd: Option<&str>) -> bool {
-    apply_patch_targets(patch).is_some_and(|targets| ordinary_targets(&targets, home_dir, cwd))
+    apply_patch_targets(patch)
+        .is_some_and(|targets| ordinary_targets(&targets, home_dir, cwd, true))
 }
 
-/// True when the patch also removes or moves files and every file it names is
-/// an ordinary one. Such a patch is not proven, but its body is still file
-/// content, so it takes a file write review and no command reading.
+/// True when every file a patch adds, updates, deletes or moves is an ordinary
+/// one. A patch that is not proven but passes this still has file content for
+/// its body, so it takes a file write review and no command reading.
 pub(super) fn ordinary_patch(patch: &str, home_dir: Option<&str>, cwd: Option<&str>) -> bool {
-    patch_paths(patch, true).is_some_and(|targets| ordinary_targets(&targets, home_dir, cwd))
+    patch_paths(patch, true).is_some_and(|targets| ordinary_targets(&targets, home_dir, cwd, false))
 }
 
-fn ordinary_targets(targets: &[String], home_dir: Option<&str>, cwd: Option<&str>) -> bool {
+fn ordinary_targets(
+    targets: &[PatchTarget],
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+    proving: bool,
+) -> bool {
     let Some(workspace) = cwd.and_then(|root| std::fs::canonicalize(root).ok()) else {
         return false;
     };
-    targets.iter().all(|target| {
+    targets.iter().all(|PatchTarget { path, deleted }| {
+        let target = path.as_str();
         // Codex resolves patch paths literally against cwd and never expands
         // `~`, so a tilde target would be screened as a different file.
         !target.starts_with('~')
             && (super::safe_writes::bounded_native_file_write_target(target, home_dir, cwd)
                 || super::safe_writes::bounded_native_temporary_write_target(target, home_dir, cwd))
             && !protected_target(target, &workspace, home_dir, cwd)
+            && (!proving || !deleted || deletes_workspace_file(target, &workspace))
     })
+}
+
+/// Whether `target` is one regular file inside the workspace, itself and not
+/// a link to it. A file elsewhere, a folder or a missing name keeps the
+/// review, as it would for `rm` outside the workspace sandbox.
+fn deletes_workspace_file(target: &str, workspace: &Path) -> bool {
+    let joined = workspace.join(target);
+    joined
+        .symlink_metadata()
+        .is_ok_and(|metadata| metadata.is_file())
+        && super::worktree_writes::canonical_write_target(&joined)
+            .is_some_and(|canonical| canonical.starts_with(workspace))
 }
 
 pub(super) fn protected_target(

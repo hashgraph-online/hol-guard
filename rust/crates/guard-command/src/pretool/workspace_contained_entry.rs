@@ -46,7 +46,7 @@
 
 use super::{
     extensions_contain, find_delete, host_eligible, mark_contained, removal, workspace_admissible,
-    EXTENSION_REVIEW, NETWORK_CLIENTS,
+    EXTENSION_REVIEW,
 };
 use crate::native_command_controls::CompiledNativeCommandControls;
 use crate::pretool::PathContext;
@@ -62,8 +62,6 @@ const GENERIC_REVIEW: &str = "native_command_review_required";
 const TIMED_OUT_REVIEW: &str = "native_command_extension_evaluation_timed_out";
 /// How long the entry screens may run once the decision's own budget is spent.
 const UNFINISHED_SCREEN_BUDGET: Duration = Duration::from_millis(250);
-/// Programs whose only purpose is a privilege the sandbox never grants.
-const PRIVILEGE_PROGRAMS: [&str; 5] = ["sudo", "doas", "su", "login", "pkexec"];
 /// The receipt's reason sentence for a command that entered as issued.
 pub(crate) const ENTRY_REASON_TEXT: &str = concat!(
     "HOL Guard runs this command as issued in its workspace sandbox, ",
@@ -114,6 +112,14 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     else {
         return;
     };
+    let session = crate::contained_box_view::session_of(call.harness, call.payload);
+    let _view = crate::contained_box_view::open(
+        call.context.guard_home.map(Path::new),
+        call.harness,
+        session,
+        &workspace,
+        call.context.home_dir.map(Path::new),
+    );
     // A check that finished must find only risks the sandbox bounds. One that
     // ran out of time found nothing either way; the sink's second check
     // settles it before launch.
@@ -127,6 +133,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             call.context.home_dir.map(Path::new),
         )
         || super::credential_names::names_credential_path(model, Path::new(cwd))
+        || super::scratch::over_guard_home(model, &workspace, call.context)
         // The sandbox would deny these too, but it is a second wall, never a
         // stand-in for the stop Guard gives them with the sandbox off.
         || protected::names_protected_object(
@@ -336,6 +343,8 @@ pub(crate) fn text_keeps_review(
     // Guard's own state and controls keep their review: an agent must never
     // reach them silently, even where the sandbox would deny the write.
     super::super::reaches_guard(model)
+        // A `cd` the box cannot follow would fail inside it.
+        || super::scratch::entered(model, text, workspace, home).is_err()
         || super::super::literal_secrets::holds_literal_secret(&model.normalized_text)
         || super::super::literal_secrets::holds_literal_secret(text)
         || super::super::literal_ssn_echo::echoes_ssn(&model.normalized_text)
@@ -377,85 +386,10 @@ pub(crate) fn text_keeps_review(
         .is_some()
 }
 
-/// Programs that exist to act on a remote service. The sandbox has no network
-/// and no cloud credential, so a run there could only fail.
-const REMOTE_SERVICE_PROGRAMS: [&str; 30] = [
-    "ansible",
-    "ansible-playbook",
-    "aws",
-    "az",
-    "cdk",
-    "cdktf",
-    "crane",
-    "doctl",
-    "firebase",
-    "flyctl",
-    "gcloud",
-    "gh",
-    "glab",
-    "gsutil",
-    "helm",
-    "heroku",
-    "kubectl",
-    "netlify",
-    "pulumi",
-    "railway",
-    "rclone",
-    "s3cmd",
-    "serverless",
-    "skopeo",
-    "supabase",
-    "terraform",
-    "terragrunt",
-    "tofu",
-    "twine",
-    "vercel",
-];
-/// Programs that run locally unless a subcommand reaches a remote, with the
-/// subcommands that do.
-const REMOTE_SUBCOMMANDS: [(&[&str], &[&str]); 2] = [
-    (&["git"], &["clone", "fetch", "ls-remote", "pull", "push"]),
-    (
-        &[
-            "bun", "cargo", "gem", "just", "make", "npm", "pnpm", "poetry", "uv", "yarn",
-        ],
-        &["deploy", "login", "publish", "push", "yank"],
-    ),
-];
-
-/// Whether `segment` is a remote, publish or deploy call. The first two
-/// operands are read, so `npm run deploy` and `git -C ../lib pull` count.
-fn acts_on_a_remote_service(segment: &crate::CommandSegmentV1) -> bool {
-    let words = || {
-        segment
-            .executable
-            .iter()
-            .chain(&segment.wrapper_chain)
-            .chain(segment.tokens.first())
-            .map(|word| super::super::executable_basename(word))
-    };
-    words().any(|name| REMOTE_SERVICE_PROGRAMS.contains(&name))
-        || REMOTE_SUBCOMMANDS.iter().any(|(programs, subcommands)| {
-            words().any(|name| programs.contains(&name))
-                && segment
-                    .arguments
-                    .iter()
-                    .filter(|argument| !argument.starts_with('-'))
-                    .take(2)
-                    .any(|argument| subcommands.contains(&argument.as_str()))
-        })
-}
-
 /// The shape the sink runs a command that entered as issued: the exact
 /// bytes, whole, with no script read outside the workspace. `None` when the
 /// text no longer parses or one of the text screens keeps its review, so a
 /// command edited after its decision cannot reach the sandbox this way.
-/// A network client or a privilege program: either would only fail in the
-/// sandbox, so the review is the better answer.
-fn hint_program(name: &str) -> bool {
-    NETWORK_CLIENTS.contains(&name) || PRIVILEGE_PROGRAMS.contains(&name)
-}
-
 #[cfg(unix)]
 pub(crate) fn raw_shape(text: &str, workspace: &Path, home: Option<&Path>) -> Option<super::Shape> {
     let model = crate::parse_command(&crate::CommandModelRequestV1 {
@@ -490,8 +424,14 @@ mod protected;
 
 #[path = "workspace_contained_entry_redirect.rs"]
 mod redirect;
+#[path = "workspace_contained_entry_remote.rs"]
+mod remote;
 pub(in crate::pretool) use protected::searches_a_linked_secret;
+use remote::{acts_on_a_remote_service, hint_program};
 
+#[cfg(test)]
+#[path = "workspace_contained_entry_scratch_tests.rs"]
+mod scratch_tests;
 #[cfg(test)]
 #[path = "workspace_contained_entry_shapes_tests.rs"]
 mod shapes_tests;

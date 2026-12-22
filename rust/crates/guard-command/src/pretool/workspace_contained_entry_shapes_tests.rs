@@ -69,9 +69,7 @@ fn a_remote_service_call_keeps_its_decision() {
     let off = guard_home("remote-off", &[]);
     let on = guard_home("remote-on", &["omp"]);
     for command in [
-        "cdk deploy",
         "cd ../infra && cdk synth",
-        "terraform apply -auto-approve",
         "kubectl get pods --kubeconfig ../shared/config",
         "gh pr list --repo ../shared",
         "git -C ../lib pull",
@@ -82,6 +80,16 @@ fn a_remote_service_call_keeps_its_decision() {
         let before = decide("omp", command, &ws, &off);
         let after = decide("omp", command, &ws, &on);
         assert_ne!(after.reason_code, CONTAINED, "{command}");
+        assert_eq!(after.minimum_action, before.minimum_action, "{command}");
+        assert_eq!(after.reason_code, before.reason_code, "{command}");
+    }
+    // These two run in the box whether or not entry is on, so entry changes
+    // nothing about them; neither may ever be a plain allow.
+    for command in ["cdk deploy", "terraform apply -auto-approve"] {
+        let before = decide("omp", command, &ws, &off);
+        let after = decide("omp", command, &ws, &on);
+        assert_ne!(before.minimum_action, "allow", "{command}");
+        assert_ne!(after.minimum_action, "allow", "{command}");
         assert_eq!(after.minimum_action, before.minimum_action, "{command}");
         assert_eq!(after.reason_code, before.reason_code, "{command}");
     }

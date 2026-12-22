@@ -258,15 +258,16 @@ pub use contained::planned_route_argv;
 #[cfg(unix)]
 pub(crate) use contained::{contained_runtime_refused, ContainedRuntime};
 pub use denial_tag::{is_denial_tag, DENIAL_TAG_PREFIX};
+pub(crate) use derived_roots::declared as declared_roots;
 pub(crate) use environment::box_caches;
 /// The runtime proves the Git executable, so it hands its own trust check in.
 pub use git_plan::{prepare_git, GitBinaryTrust};
-pub(crate) use launch_roots::launches_outside_exec_roots;
+pub(crate) use launch_roots::{launches_outside_exec_roots, linked_checkout};
 pub use mapping::evidence as mapping_evidence;
 /// The Windows planner in `guard-runtime` decides the same question about the
 /// same argv, so it reads it here rather than keeping a second copy.
 pub use validation::python_args_target_pytest;
-pub use workspace::workspace_script_reads;
+pub use workspace::{workspace_scratch_root, workspace_script_reads};
 pub(crate) use workspace_linux::available as linux_workspace_sandbox_available;
 
 /// Whether the contained planner takes `workspace` as a project root, so the

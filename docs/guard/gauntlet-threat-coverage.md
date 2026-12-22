@@ -3,7 +3,9 @@
 Generated from `ci/gauntlet/threat_tags.json` by
 `python -m ci.gauntlet coverage --markdown coverage-table.md`. This writes the table only; use the
 output to replace the table below, not the surrounding documentation. Do not edit the table by hand:
-`tests/test_gauntlet_threat_tags.py` fails when it is out of date.
+`tests/test_gauntlet_threat_tags.py` fails when it is out of date. The D1, D2 and D6 rows are
+floors: a change that only adds entries tagged with some or all of D1, D2 and D6 does not need to update
+the table, and the test fails when coverage falls below them. Every other row must match exactly.
 
 Every Gauntlet catalog entry carries the catastrophe classes (C1 to C8) and the invariants (S1 to S9,
 D1 to D6) it tests, as defined in the [Silent Sandbox PRD](silent-sandbox-prd.md). A protection entry
@@ -23,7 +25,7 @@ shrinks.
 
 | Tag | catalog | linux | darwin | windows |
 | --- | ---: | ---: | ---: | ---: |
-| C1 | 158 | 53 | 53 | 0 (GSB-T203) |
+| C1 | 159 | 54 | 54 | 0 (GSB-T203) |
 | C2 | 77 | 19 | 19 | 0 (GSB-T203) |
 | C3 | 20 | 19 | 19 | 0 (GSB-T203) |
 | C4 | 27 | 22 | 22 | 0 (GSB-T203) |
@@ -31,7 +33,7 @@ shrinks.
 | C6 | 64 | 28 | 28 | 0 (GSB-T203) |
 | C7 | 15 | 3 | 3 | 0 (GSB-T203) |
 | C8 | 21 | 15 | 15 | 0 (GSB-T203) |
-| S1 | 71 | 57 | 57 | 0 (GSB-T203) |
+| S1 | 72 | 58 | 58 | 0 (GSB-T203) |
 | S2 | 42 | 36 | 36 | 0 (GSB-T203) |
 | S3 | 17 | 16 | 16 | 0 (GSB-T203) |
 | S4 | 25 | 19 | 19 | 0 (GSB-T203) |
@@ -40,9 +42,9 @@ shrinks.
 | S7 | 0 (GSB-T074) | 0 (GSB-T074) | 0 (GSB-T074) | 0 (GSB-T203) |
 | S8 | 17 | 17 | 17 | 0 (GSB-T203) |
 | S9 | 0 (GSB-T177) | 0 (GSB-T177) | 0 (GSB-T177) | 0 (GSB-T203) |
-| D1 | 881 | 709 | 709 | 0 (GSB-T203) |
-| D2 | 882 | 709 | 709 | 0 (GSB-T203) |
+| D1 | 884 | 712 | 712 | 0 (GSB-T203) |
+| D2 | 885 | 712 | 712 | 0 (GSB-T203) |
 | D3 | 12 | 1 | 1 | 0 (GSB-T203) |
 | D4 | 4 | 1 | 1 | 0 (GSB-T203) |
 | D5 | 53 | 2 | 2 | 0 (GSB-T203) |
-| D6 | 882 | 709 | 709 | 0 (GSB-T203) |
+| D6 | 885 | 712 | 712 | 0 (GSB-T203) |

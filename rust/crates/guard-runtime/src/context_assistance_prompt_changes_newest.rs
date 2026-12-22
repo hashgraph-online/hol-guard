@@ -32,7 +32,8 @@ const SEVERAL: [&str; 3] = ["several", "few", "multiple"];
 /// push data" uses "push" as a verb.
 const COUNTED: [&str; 4] = ["commits", "pushes", "pushed", "changes"];
 
-/// Whether `prompt` says more than one commit came in.
+/// Whether `prompt` says more than one commit came in, not counting commits
+/// it asks for: "split the fix into three commits".
 pub(super) fn several(prompt: &str) -> bool {
     let lower = prompt.to_lowercase();
     let words: Vec<&str> = (lower.split(|c: char| !c.is_alphanumeric()))
@@ -46,11 +47,15 @@ pub(super) fn several(prompt: &str) -> bool {
             || (matches!(back(at, 1), "a" | "an") && PUSHED.contains(&back(at, 2)))
     };
     (words.iter().enumerate()).any(|(at, word)| {
-        (PLURAL.contains(word) && (!OBJECT.contains(&next(at)) || NOUN.contains(&back(at, 1))))
+        let came_in = |at: usize| !super::reworded::requested(&words, at);
+        (PLURAL.contains(word)
+            && came_in(at)
+            && (!OBJECT.contains(&next(at)) || NOUN.contains(&back(at, 1))))
             || (SEVERAL.contains(word)
-                && ((words[at + 1..].iter().take(2)).any(|next| COUNTED.contains(next))
+                && ((at + 1..words.len().min(at + 3))
+                    .any(|next| COUNTED.contains(&words[next]) && came_in(next))
                     || (next(at) == "times" && pushed(at))))
-    })
+    }) || super::reworded::counted(&words)
 }
 
 /// The `git log --first-parent` arguments that list what [`base`] reads.

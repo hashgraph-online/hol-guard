@@ -447,6 +447,15 @@ fn run_workspace_contained(
         }
         None => None,
     };
+    // Planning and the plan's check see what the hook's check saw.
+    let view_payload = Value::Object(payload.clone());
+    let _view = guard_command::contained_box_view::open(
+        Some(&authority.arguments.guard_home),
+        &authority.arguments.harness,
+        crate::contained_prompt_grants::session_of(&authority.arguments.harness, &view_payload),
+        Path::new(&root),
+        Some(Path::new(&home)),
+    );
     let plan = clock::time(Stage::Profile, || {
         let plan = native("prepare_workspace_contained", input)?;
         validated_plan(

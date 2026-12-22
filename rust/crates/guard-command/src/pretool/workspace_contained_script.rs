@@ -48,6 +48,26 @@ pub(super) fn outside_script(
 /// name no network client and no credential store; inside the sandbox it then
 /// reaches only what a script in the workspace could.
 fn outside_shell_script(segment: &CommandSegmentV1, workspace: &Path) -> Option<(String, PathBuf)> {
+    let operand = shell_operand(segment)?;
+    let extension = Path::new(operand).extension()?.to_str()?;
+    if !matches!(extension, "sh" | "bash") {
+        return None;
+    }
+    let canonical = grantable_file(operand, workspace)
+        .or_else(|| home::home_tool_script(operand, workspace))?;
+    // Read once through the descriptor checks: no link, a regular file, at
+    // most the grant's size, so a file swapped in after the metadata check
+    // can neither block this read nor exceed the bound.
+    let read = guard_secure_fs::read_bounded(&canonical, MAX_SCRIPT_BYTES as usize).ok()?;
+    let text = std::str::from_utf8(&read.bytes).ok()?;
+    (script_content::fed::shell_source_clean(text, super::NETWORK_CLIENTS)
+        && !super::credential_names::script_patterns_reach_credential(text, workspace))
+    .then(|| (operand.to_owned(), canonical))
+}
+
+/// The script operand of a `sh`, `bash` or `dash` launch with nothing but
+/// plain strict-mode flags before it.
+pub(super) fn shell_operand(segment: &CommandSegmentV1) -> Option<&str> {
     let shell = super::super::executable_basename(segment.executable.as_deref()?);
     if !matches!(shell, "sh" | "bash" | "dash") {
         return None;
@@ -66,20 +86,7 @@ fn outside_shell_script(segment: &CommandSegmentV1, workspace: &Path) -> Option<
             script => break script,
         }
     };
-    let extension = Path::new(operand).extension()?.to_str()?;
-    if !matches!(extension, "sh" | "bash") {
-        return None;
-    }
-    let canonical = grantable_file(operand, workspace)
-        .or_else(|| home::home_tool_script(operand, workspace))?;
-    // Read once through the descriptor checks: no link, a regular file, at
-    // most the grant's size, so a file swapped in after the metadata check
-    // can neither block this read nor exceed the bound.
-    let read = guard_secure_fs::read_bounded(&canonical, MAX_SCRIPT_BYTES as usize).ok()?;
-    let text = std::str::from_utf8(&read.bytes).ok()?;
-    (script_content::fed::shell_source_clean(text, super::NETWORK_CLIENTS)
-        && !super::credential_names::script_patterns_reach_credential(text, workspace))
-    .then(|| (operand.to_owned(), canonical))
+    Some(operand)
 }
 
 /// The operand and canonical file of the message file `git commit -F <file>`

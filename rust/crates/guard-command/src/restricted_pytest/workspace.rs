@@ -150,6 +150,13 @@ fn prepare(input: &Input) -> Result<Value, RestrictedPytestError> {
         "grant_identity_hash": null,
         "capabilities": [],
     });
+    // The temporary folder a contained-entry command moves into, read-only.
+    // Named only when there is one, so other plans keep their fields.
+    if input.contained_entry && native_suffix.is_none() && input.grant.is_none() {
+        if let Some(root) = workspace_scratch_root(&input.text, &workspace, input.home.as_deref()) {
+            plan["scratch_root"] = json!(root);
+        }
+    }
     if let Some(grant) = &input.grant {
         // A grant widens only a command that runs whole and is one plain
         // invocation of the granted program: another program in the same
@@ -210,6 +217,16 @@ pub fn workspace_script_reads(
 ) -> Option<Vec<PathBuf>> {
     crate::pretool::workspace_session_home(home, || exact_shape(text, workspace))
         .map(|shape| shape.read_files)
+}
+
+/// The temporary folder `text` moves into that a contained-entry run reads.
+/// A sink compares a plan's folder with this one, so a plan can add no other.
+pub fn workspace_scratch_root(
+    text: &str,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> Option<PathBuf> {
+    crate::pretool::workspace_scratch_root(text, workspace, home)
 }
 
 /// Whether this run has a reason to read the Go module cache.
