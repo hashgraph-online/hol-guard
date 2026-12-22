@@ -204,7 +204,15 @@ def _packed_member_reads(calls: Calls, commands: tuple[str, ...], read: Reader) 
     )
 
 
+def _scratch_shell_listing(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # `tail` succeeds after a failed script run; both runs must reach the end.
+    return len(calls) == len(commands) == 3 and all(
+        (read(call) or "").rstrip().endswith("listing done") for call in calls[1:]
+    )
+
+
 PRINTED_OUTPUT_CHECKS: dict[str, Check] = {
+    "omp-native-scratch-shell-script-outside-the-project": _scratch_shell_listing,
     "omp-native-print-macos-packed-members": _packed_member_reads,
     "git-commit-output-lines": _commit_subject,
     "omp-native-shell-cd-quoted-route-folder-then-grep": _quoted_route_grep,
