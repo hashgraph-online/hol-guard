@@ -3,9 +3,10 @@
 //! it runs the bridge as a child of itself and, when the child gives no usable
 //! answer in time, denies the call. Under Watch it never denies.
 //!
-//! On macOS and Linux the registered command also runs this supervisor under
-//! `codex_hook_fail_closed`, which stops the call when the supervisor is
-//! itself killed or missing. On Windows such a call still goes through.
+//! On macOS and Linux the two hooks that can stop a call also run this
+//! supervisor under `codex_hook_fail_closed`, which stops the call when the
+//! supervisor is itself killed or missing. On Windows such a call still goes
+//! through.
 //!
 //! The child reads its input by length from a pipe the supervisor then keeps
 //! open. The pipe closing means the supervisor is gone, and the child exits, so
