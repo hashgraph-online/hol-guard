@@ -188,7 +188,7 @@ fn decision_with_names(
 }
 
 /// [`decision_with_names`] from a working directory of the caller's choosing.
-fn decision_at(
+pub(super) fn decision_at(
     controls: &super::CompiledNativeCommandControls,
     home: &std::path::Path,
     cwd: &std::path::Path,

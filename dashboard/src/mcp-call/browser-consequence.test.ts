@@ -1,5 +1,6 @@
 import type { GuardBrowserVerbV1 } from "../guard-types";
-import { browserConsequence, browserPasswordEntryConsequence } from "./browser-card";
+import { browserConsequence } from "./browser-card";
+import { browserSecretEntryConsequence } from "./browser-secret";
 import { codeOf } from "./mcp-input";
 
 function assert(condition: boolean, message: string): void {
@@ -58,11 +59,11 @@ assert(
   "T-BCQ-18: a navigation that runs page code says so instead of describing a visit",
 );
 assert(/buy, post or change settings/.test(scripted.text), "T-BCQ-19: running page code keeps the act-as-you warning");
-const away = browserPasswordEntryConsequence("other.test", "left-granted-site");
+const away = browserSecretEntryConsequence("password", "other.test", "left-granted-site");
 assert(away.tone === "danger" && /other\.test, outside the site you allowed/.test(away.text), "T-BCQ-20: a password typed outside the allowed site is danger and names the receiving site");
 assert(/sign in as you/.test(away.text), "T-BCQ-21: a password away from the allowed site says what a look-alike gets");
-const known = browserPasswordEntryConsequence("shop.example", null);
+const known = browserSecretEntryConsequence("password", "shop.example", null);
 assert(known.tone === "care" && /shop\.example/.test(known.text), "T-BCQ-22: a password on the allowed site stays care and names it");
-assert(/this page/.test(browserPasswordEntryConsequence(null, null).text), "T-BCQ-23: an unnamed site still reads as a sentence");
-const fresh = browserPasswordEntryConsequence("sign-in.example.invalid", "first-visit");
+assert(/this page/.test(browserSecretEntryConsequence("password", null, null).text), "T-BCQ-23: an unnamed site still reads as a sentence");
+const fresh = browserSecretEntryConsequence("password", "sign-in.example.invalid", "first-visit");
 assert(fresh.tone === "danger" && /sign-in\.example\.invalid, a site this task only just reached/.test(fresh.text), "T-BCQ-24: a password on a site first reached mid-task is danger and says so");
