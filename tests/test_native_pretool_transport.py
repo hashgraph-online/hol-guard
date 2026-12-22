@@ -3,7 +3,7 @@
 import pytest
 
 from codex_plugin_scanner.guard.native_hook_edge import _decode_edge
-from codex_plugin_scanner.guard.native_pretool import _decode_pre_tool
+from codex_plugin_scanner.guard.native_pretool import _decode_pre_tool, _model_answers_command
 from tests.native_pretool_edge_fixtures import _edge, _sync_receipt
 
 
@@ -110,6 +110,10 @@ def test_a_reply_about_an_inline_shell_script_answers_the_shell_command(command:
         "bash -co 'ssh web-1 uptime'",
         "bash -co pipefail 'ssh web-1 uptime'",
         "bash +c 'ssh web-1 uptime'",
+        "bash -o posix -c 'ssh web-1 uptime'",
+        "bash -O expand_aliases -c 'ssh web-1 uptime'",
+        "bash -O pipefail -c 'ssh web-1 uptime'",
+        "bash '-e -c' 'ssh web-1 uptime'",
         "/bin/sh -c 'ssh web-1 uptime'",
         "bash --rcfile -c 'ssh web-1 uptime'",
         "bash --init-file -c 'ssh web-1 uptime'",
@@ -134,3 +138,11 @@ def test_a_reply_about_another_command_is_still_refused(command: str) -> None:
 def test_an_uncertain_reply_must_name_the_whole_command() -> None:
     reply = _inline_reply("ssh web-1 uptime", confidence="uncertain")
     assert _decode_pre_tool(reply, command="bash -c 'ssh web-1 uptime'") is None
+
+
+@pytest.mark.parametrize(
+    ("command", "text"),
+    [("bash -c ;", ";"), ("bash -c ''", ""), ("bash -c '  '", ""), ("bash -c ls;rm", "ls;rm")],
+)
+def test_a_reply_cannot_name_an_operator_or_an_empty_script(command: str, text: str) -> None:
+    assert not _model_answers_command({"normalized_text": text, "confidence": "exact"}, command)

@@ -106,12 +106,22 @@ _COMMAND_REVIEW_ACTIONS = {"allow", "review", "require-reapproval", "sandbox-req
 # A reapproval or containment floor is a hold; a reply that pairs one with an
 # allow decision is malformed.
 REVIEW_TIER_ACTIONS = frozenset({"require-reapproval", "sandbox-required"})
-# The shells whose ``-c`` script the runtime models in place of the shell.
-_INLINE_SCRIPT_SHELLS = frozenset({"sh", "bash", "dash", "ash"})
-# Long options come first, `o`/`O` ends its group and takes one name, and the
-# first group holding `c` must be the last word before the script.
-_INLINE_SCRIPT_OPTIONS = re.compile(
-    r"(?:--(?:norc|noprofile) )*(?:[-+][euxvfCET]+ |[-+][euxvfCET]*[oO] [a-z_]+ )*-[euxvfCET]*c[euxvfCET]*"
+# ``sh [options] -c script`` as the runtime reads it in ``shell_options::carries_script``.
+# Matching the raw text keeps an operator, a quoted option or a second word from
+# passing as part of the script.
+_INLINE_SCRIPT = re.compile(
+    r"""
+    (?:sh|bash|dash|ash)[ \t]+
+    (?:--(?:norc|noprofile)[ \t]+)*
+    (?:
+        [-+][euxvfCET]+[ \t]+
+        | [-+][euxvfCET]*o[ \t]+(?:errexit|nounset|xtrace|verbose|noglob|noclobber|errtrace|functrace|pipefail)[ \t]+
+        | [-+][euxvfCET]*O[ \t]+(?:extglob|globstar|failglob|inherit_errexit|lastpipe)[ \t]+
+    )*
+    -[euxvfCET]*c[euxvfCET]*[ \t]+
+    (?P<script>(?:'[^']*' | "(?:[^"\\]|\\.)*" | \\' | [\w./-])+)
+    """,
+    re.VERBOSE | re.ASCII,
 )
 
 
@@ -190,30 +200,15 @@ def _model_answers_command(model: dict[str, Any], command: str) -> bool:
         return True
     if model.get("confidence") != "exact":
         return False
-    script = _inline_script(command)
-    return script is not None and script.strip() == text
+    return text == _inline_script(command)
 
 
 def _inline_script(command: str) -> str | None:
-    """The script of ``sh [options] -c script``, or None for any other shape.
-
-    Reads only the options the runtime reads in ``shell_options::carries_script``.
-    An expansion, a newline or an operator outside the quotes means the shell
-    runs more than the script, so none of them is a match.
-    """
-    if any(character in command for character in "$`\n\r"):
+    """The script of ``sh [options] -c script``, or None for any other shape."""
+    match = _INLINE_SCRIPT.fullmatch(command)
+    if match is None or any(character in command for character in "$`\n\r"):
         return None
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    try:
-        words = list(lexer)
-    except ValueError:
-        return None
-    if len(words) < 3 or words[0] not in _INLINE_SCRIPT_SHELLS:
-        return None
-    *options, script = words[1:]
-    return script if _INLINE_SCRIPT_OPTIONS.fullmatch(" ".join(options)) else None
+    return shlex.split(match["script"])[0].strip() or None
 
 
 def _decode_pre_tool(payload: object, *, command: str) -> dict[str, Any] | None:
