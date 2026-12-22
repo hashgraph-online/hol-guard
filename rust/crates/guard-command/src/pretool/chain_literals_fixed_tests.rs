@@ -63,6 +63,14 @@ fn a_fixed_setting_is_written_where_it_is_used() {
             "T=/opt/rig; $T a 2>&1 | grep '$T'; echo \\$T $$T",
             "T=/opt/rig; /opt/rig a 2>&1 | grep '$T'; echo \\$T $$T",
         ),
+        (
+            "T=/opt/rig \\\n  U=/tmp/out\nfor f in a; do $T $f \\\n  > $U; done",
+            "T=/opt/rig \\\n  U=/tmp/out\nfor f in a; do /opt/rig $f \\\n  > /tmp/out; done",
+        ),
+        (
+            "T=/opt/rig; export M=1; while read -r l; do printf '%s\\n' \"$l\"; $T $l; done",
+            "T=/opt/rig; export M=1; while read -r l; do printf '%s\\n' \"$l\"; /opt/rig $l; done",
+        ),
     ] {
         assert_eq!(written_out(command).as_deref(), Some(expected), "{command}");
     }
@@ -110,6 +118,42 @@ fn a_setting_something_else_could_change_is_left() {
         "T=ls; $T=3 a",
         "T='a b'; x > $T",
         "T='a b'; x$T",
+        // A background or piped assignment whose operator ends its line.
+        "T=ls &\nfor f in a; do $T a; done",
+        "T=ls |\ncat; $T a",
+        "true ||\nT=ls; $T a",
+        "false &&\n\nT=ls; $T a",
+        "false && # note\nT=ls; $T a",
+        // An argument spelled like a closing keyword.
+        "if false; then echo done; T=ls; fi; $T a",
+        "while false; do echo done; T=ls; done; $T a",
+        "T=ls; if true; then echo fi; T=rm; fi; $T a",
+        // A name built where the text does not spell it.
+        "T=ls; N=AT; export \"${N:1}=rm\"; for f in a; do $T $f; done",
+        "T=ls; read \"$N\"; $T a",
+        "T=ls; read -r $N; $T a",
+        "T=ls; declare \"$N\"=rm; $T a",
+        "T=ls; if true; then local $N=rm; fi; $T a",
+        "T=ls; typeset -n R=X; $T a",
+        "T=ls; readonly \"$N\"; $T a",
+        "T=ls; unset \"$N\"; $T a",
+        "T=ls; printf -v \"$N\" rm; $T a",
+        "T=ls; print -v $N rm; $T a",
+        "T=ls; wait -p \"$N\"; $T a",
+        "T=ls; mapfile $N < x; $T a",
+        "T=ls; re'ad' \"$N\"; $T a",
+        "T=ls; command read \"$N\"; $T a",
+        "T=ls; : ${!N:=rm}; $T a",
+        "T=ls; : ${(P)N::=rm}; $T a",
+        "T=ls; (( $N = 1 )); $T a",
+        "T=ls; echo $((  $N = 1 )); $T a",
+        "T=read; $T N; $T a",
+        // One word that a joined line break runs through.
+        "T=ls\\\nX=rm; $T a",
+        "T=ls\\\nx; $T a",
+        // Text an operator reads.
+        "T=a; echo ${X/$T/b}",
+        "T=a; echo \"${X:-$T}\"",
     ] {
         assert_eq!(written_out(command), None, "{command}");
     }

@@ -23,7 +23,7 @@ use serde_json::Value;
 
 #[path = "chain_literals_fixed_scan.rs"]
 mod scan;
-use scan::{ends_statement, name_char, Kind, Scan};
+use scan::{binds, ends_statement, name_char, Kind, Scan};
 
 const MAX_COMMAND_CHARS: usize = 32_768;
 /// A setting may be built from an earlier one: `D=/opt/x; T=$D/bin/rig`.
@@ -119,10 +119,11 @@ fn one_pass(command: &str) -> Option<String> {
 
 impl Scan {
     /// The settings a top-level assignment that always runs fixes to literal
-    /// text.
+    /// text. Reading stops at the first word that could open a construct:
+    /// whether a later assignment stands inside it is not this reader's to
+    /// tell, since an argument may be spelled `done` as well.
     fn settings(&self) -> Vec<Setting> {
         let mut settings = Vec::new();
-        let mut inside = 0usize;
         let mut start = 0;
         let mut always = true;
         while start < self.chars.len() {
@@ -135,20 +136,35 @@ impl Scan {
             }
             let separator = self.text(end, after);
             let words = self.words(start, end);
-            for &(from, to) in &words {
-                match self.text(from, to).as_str() {
-                    "if" | "for" | "foreach" | "while" | "until" | "case" | "select" | "repeat"
-                    | "{" => inside += 1,
-                    "fi" | "done" | "esac" | "end" | "}" => inside = inside.saturating_sub(1),
-                    _ => {}
-                }
+            let opens = |&(from, to): &(usize, usize)| {
+                matches!(
+                    self.text(from, to).as_str(),
+                    "if" | "for"
+                        | "foreach"
+                        | "while"
+                        | "until"
+                        | "case"
+                        | "select"
+                        | "repeat"
+                        | "{"
+                )
+            };
+            if words.iter().any(opens) {
+                break;
             }
-            let holds = matches!(separator.trim(), "" | ";" | "&&") || separator.contains('\n');
-            if inside == 0 && always && holds {
+            start = after.max(start + 1);
+            // A blank line or a comment leaves an open `&&` or `|` open.
+            let Some(&(first, _)) = words.first() else {
+                continue;
+            };
+            if self.kinds[first] == Kind::Closed && self.chars[first] == '#' {
+                continue;
+            }
+            let operator = separator.trim_matches([' ', '\n']);
+            if always && matches!(operator, "" | ";" | "&&") {
                 settings.extend(self.assigned(&words));
             }
-            always = !matches!(separator.trim(), "&&" | "||" | "|" | "|&" | "&");
-            start = after.max(start + 1);
+            always = matches!(operator, "" | ";");
         }
         settings
     }
@@ -228,7 +244,9 @@ impl Scan {
             && value.len() <= MAX_VALUE_CHARS
             && value.chars().all(plain)
             && !(home && (value.contains(' ') || self.sets_home()))
-            && !value.split(' ').any(|word| listed(KEYWORDS, word)))
+            && !value
+                .split(' ')
+                .any(|word| listed(KEYWORDS, word) || binds(word)))
         .then(|| (value.to_owned(), home))
     }
 
@@ -309,6 +327,10 @@ impl Scan {
             }
             (at - 1, end)
         };
+        // In `${X/$T/}` the value would be read as part of the operator.
+        if self.in_parameter(start) {
+            return None;
+        }
         let quoted = self.kinds[at] == Kind::Double;
         let previous = start.checked_sub(1);
         let leads = previous.is_none_or(|index| {

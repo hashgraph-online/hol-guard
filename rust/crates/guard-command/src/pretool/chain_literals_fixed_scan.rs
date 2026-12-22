@@ -1,12 +1,26 @@
 //! How the shell reads each character of a command, for the settings reader.
 
-use super::super::{listed, KEYWORDS};
+use super::super::{identifier, listed, KEYWORDS};
 use crate::shell_structure::extract_heredocs;
 
 /// Words that run text as shell code, or that can set or hide a name without
 /// spelling an assignment this reader follows.
-const REBINDERS: &str = "alias emulate eval function getopts source trap unalias vared zmodload \
-    zparseopts zregexparse zstyle";
+const REBINDERS: &str = "alias emulate enable eval fc function getopts source strftime sysread \
+    trap unalias vared zmodload zparseopts zregexparse zstat zstyle";
+/// Builtins that bind the names their operands spell.
+const BINDERS: &str = "declare export float integer let local mapfile private read readarray \
+    readonly typeset unset";
+/// Builtins that bind a name only when an option asks for it.
+const OPTION_BINDERS: &str = "print printf wait";
+
+/// Whether a value would turn the word it is written over into one of the
+/// builtins this reader refuses.
+pub(super) fn binds(word: &str) -> bool {
+    [REBINDERS, BINDERS, OPTION_BINDERS]
+        .iter()
+        .any(|words| listed(words, word))
+        || word == "."
+}
 
 /// How the shell reads one character.
 #[derive(Clone, Copy, PartialEq)]
@@ -135,10 +149,33 @@ impl Scan {
         self.kinds[at] == Kind::Bare
     }
 
-    /// Whether a blank separates words at `at`.
+    /// Whether a blank separates words at `at`. A joined line break is only as
+    /// much of a gap as the blanks beside it: `T=ls\` before `X=rm` is one word.
     pub(super) fn blank(&self, at: usize) -> bool {
-        self.kinds[at] == Kind::Joined
-            || (self.bare(at) && self.chars[at].is_whitespace() && self.chars[at] != '\n')
+        let space =
+            |at: usize| self.bare(at) && self.chars[at].is_whitespace() && self.chars[at] != '\n';
+        let joined = |at: &usize| self.kinds[*at] == Kind::Joined;
+        if !joined(&at) {
+            return space(at);
+        }
+        (0..at).rev().find(|at| !joined(at)).is_some_and(space)
+            || (at..self.chars.len())
+                .find(|at| !joined(at))
+                .is_some_and(space)
+    }
+
+    /// Whether `at` stands inside an open `${...}`, where the text around it
+    /// is an operator's and not a word.
+    pub(super) fn in_parameter(&self, at: usize) -> bool {
+        let mut depth = 0usize;
+        for index in (0..at).filter(|&index| self.kinds[index] != Kind::Closed) {
+            match self.chars[index] {
+                '{' if index > 0 && self.chars[index - 1] == '$' => depth += 1,
+                '}' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+        depth > 0
     }
 
     pub(super) fn text(&self, start: usize, end: usize) -> String {
@@ -162,33 +199,84 @@ impl Scan {
         words
     }
 
-    /// Whether the command holds a word that could change a name out of this
-    /// reader's sight, wherever it stands outside quotes.
+    /// Whether the command holds something that could change a name out of
+    /// this reader's sight: code it runs from text, or a builtin or operator
+    /// that binds a name the text does not spell.
     pub(super) fn rebinds(&self) -> bool {
-        let mut word = String::new();
-        let mut leads = true;
-        for at in 0..=self.chars.len() {
-            let plain = at < self.chars.len()
-                && self.bare(at)
-                && (name_char(self.chars[at]) || matches!(self.chars[at], '.' | '-' | '/'));
-            if plain {
-                word.push(self.chars[at]);
-                continue;
-            }
-            if !word.is_empty() {
-                if listed(REBINDERS, &word) || (leads && word == ".") {
+        let text: String = self.chars.iter().collect();
+        if text.contains("${!") || text.contains("${(") {
+            return true;
+        }
+        let computed = |rest: &str| rest.split("))").next().unwrap_or(rest).contains('$');
+        if text.split("((").skip(1).any(computed) {
+            return true;
+        }
+        // The words read so far of the statement open at each depth.
+        let mut open: Vec<Vec<String>> = vec![vec![String::new()]];
+        for at in 0..self.chars.len() {
+            let depth = self.nested[at];
+            while open.len() > depth + 1 {
+                if open.pop().is_some_and(|words| statement_rebinds(&words)) {
                     return true;
                 }
-                leads = listed(KEYWORDS, &word) || word == "command" || word == "builtin";
-                word.clear();
             }
-            if at < self.chars.len()
-                && self.bare(at)
-                && (ends_statement(self.chars[at]) || self.chars[at] == '(')
-            {
-                leads = true;
+            while open.len() < depth + 1 {
+                open.push(vec![String::new()]);
+            }
+            let words = &mut open[depth];
+            let character = self.chars[at];
+            if self.bare(at) && (ends_statement(character) || character == ')') {
+                if statement_rebinds(&std::mem::replace(words, vec![String::new()])) {
+                    return true;
+                }
+            } else if self.blank(at) {
+                words.push(String::new());
+            } else if let Some(word) = words.last_mut() {
+                word.push(character);
             }
         }
-        false
+        open.iter().any(|words| statement_rebinds(words))
     }
+}
+
+fn statement_rebinds(words: &[String]) -> bool {
+    let plain: Vec<String> = words
+        .iter()
+        .map(|word| word.replace(['\'', '"', '\\', '\n'], ""))
+        .collect();
+    let words: Vec<(&String, &String)> = words
+        .iter()
+        .zip(&plain)
+        .filter(|(word, _)| !word.is_empty())
+        .collect();
+    let assigns = |word: &str| {
+        word.split_once('=')
+            .is_some_and(|(name, _)| identifier(name.trim_end_matches('+')))
+    };
+    let leads = words.iter().find(|(word, plain)| {
+        !(assigns(word)
+            || listed(KEYWORDS, plain)
+            || matches!(plain.as_str(), "command" | "builtin" | "exec" | "time"))
+    });
+    leads.is_some_and(|(_, plain)| *plain == ".")
+        || words.iter().enumerate().any(|(index, (_, plain))| {
+            let rest = &words[index + 1..];
+            if listed(BINDERS, plain) {
+                rest.iter().any(|(word, plain)| {
+                    (word.contains('$') && !assigns(word))
+                        || (plain.starts_with('-') && plain.contains('n'))
+                })
+            } else if listed(OPTION_BINDERS, plain) {
+                rest.iter()
+                    .take_while(|(_, plain)| *plain != "--")
+                    .enumerate()
+                    .any(|(at, (_, plain))| {
+                        (at == 0 && plain.starts_with('$'))
+                            || plain.starts_with("-v")
+                            || (plain.starts_with('-') && at == 0)
+                    })
+            } else {
+                listed(REBINDERS, plain)
+            }
+        })
 }
