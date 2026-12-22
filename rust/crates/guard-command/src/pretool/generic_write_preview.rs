@@ -14,10 +14,8 @@
 use guard_contracts::{PreToolActionTypeV1, PreToolResultV1};
 use serde_json::{Map, Value};
 
-use super::super::literal_secrets::{holds_literal_secret, holds_literal_secret_up_to, SCAN_LIMIT};
-use super::super::planted_instructions::{
-    plants_hidden_instruction, plants_hidden_instruction_up_to,
-};
+use super::super::literal_secrets::{holds_literal_secret, SCAN_LIMIT};
+use super::super::planted_instructions::plants_hidden_instruction;
 use super::content_reviews::argument_inputs;
 use super::result::review_reason;
 
@@ -106,17 +104,11 @@ fn removed_texts(input: &Map<String, Value>) -> Vec<&str> {
     texts
 }
 
-/// Screen all text again before displaying it, including removed text,
-/// control-stripped text and combined edits or argument aliases.
+/// Removed text is not part of the write-content screens. Screen it before
+/// displaying it, both separately and together across the displayed edits.
 /// Control stripping must not turn previously unrecognized text into a secret.
-fn text_is_unsafe(text: &str, limit: usize) -> bool {
-    let ordinary = limit == SCAN_LIMIT;
-    let unsafe_raw = if ordinary {
-        holds_literal_secret(text) || plants_hidden_instruction(text)
-    } else {
-        holds_literal_secret_up_to(text, limit) || plants_hidden_instruction_up_to(text, limit)
-    };
-    if unsafe_raw {
+fn removed_text_is_unsafe(text: &str) -> bool {
+    if holds_literal_secret(text) || plants_hidden_instruction(text) {
         return true;
     }
     if text.chars().any(|ch| ch.is_control() && ch != '\n') {
@@ -124,33 +116,29 @@ fn text_is_unsafe(text: &str, limit: usize) -> bool {
             .chars()
             .filter(|ch| !ch.is_control() || *ch == '\n')
             .collect();
-        return if ordinary || clean.char_indices().nth(SCAN_LIMIT).is_none() {
-            holds_literal_secret(&clean) || plants_hidden_instruction(&clean)
-        } else {
-            holds_literal_secret_up_to(&clean, limit)
-                || plants_hidden_instruction_up_to(&clean, limit)
-        };
+        return holds_literal_secret(&clean) || plants_hidden_instruction(&clean);
     }
     false
 }
 
-/// Keep each side within the ordinary scan budget, including its separators,
-/// and screen each body and each joined side before screening both together.
-fn screened_side<'a>(texts: impl Iterator<Item = &'a str>) -> Option<String> {
+fn removed_texts_are_unsafe(texts: &[&str]) -> bool {
     let mut joined = String::new();
     let mut remaining = SCAN_LIMIT;
-    for (index, text) in texts.enumerate() {
+    for (index, text) in texts.iter().enumerate() {
         if index > 0 {
-            remaining = remaining.checked_sub(1)?;
+            let Some(next) = remaining.checked_sub(1) else {
+                return true;
+            };
+            remaining = next;
             joined.push('\n');
         }
-        if text.char_indices().nth(remaining).is_some() || text_is_unsafe(text, SCAN_LIMIT) {
-            return None;
+        if text.char_indices().nth(remaining).is_some() || removed_text_is_unsafe(text) {
+            return true;
         }
         remaining -= text.chars().count();
         joined.push_str(text);
     }
-    (!text_is_unsafe(&joined, SCAN_LIMIT)).then_some(joined)
+    !joined.is_empty() && removed_text_is_unsafe(&joined)
 }
 
 /// The preview of the change a write makes, or `None` when the write is not
@@ -174,21 +162,8 @@ pub(super) fn preview(payload: &Value, path_values: &[String]) -> Option<String>
         added.extend(super::super::literal_secrets::written_bodies(input));
         removed.extend(removed_texts(input));
     }
-    let mut both = screened_side(removed.iter().copied())?;
-    let added_text = screened_side(added.iter().map(|body| &**body))?;
-    if !both.is_empty() && !added_text.is_empty() {
-        both.push('\n');
-        both.push_str(&added_text);
-        // Each side was fully screened and independently bounded. Both must
-        // also be scanned in full so a split secret or instruction is caught.
-        let limit = if both.char_indices().nth(SCAN_LIMIT).is_some() {
-            2 * SCAN_LIMIT + 1
-        } else {
-            SCAN_LIMIT
-        };
-        if text_is_unsafe(&both, limit) {
-            return None;
-        }
+    if removed_texts_are_unsafe(&removed) {
+        return None;
     }
     let (added, more_added) = marked(added.iter().map(|body| &**body), '+');
     let (removed, more_removed) = marked(removed.into_iter(), '-');

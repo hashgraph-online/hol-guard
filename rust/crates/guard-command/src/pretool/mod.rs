@@ -93,7 +93,11 @@ mod dotted_env_member;
 mod git_format_value;
 mod glob_brace_alternatives;
 mod readonly_sink_shape;
+#[cfg(target_os = "linux")]
+mod venv_links;
 pub mod windows_workspace;
+#[cfg(unix)]
+pub(crate) use contained_wrapper_plan::leading_cd_target;
 pub use contained_wrapper_plan::{
     contained_wrapper_plan, ContainedOutput, ContainedWorktreeAdd, ContainedWrapperCore,
     ContainedWrapperPlan, CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON,
@@ -146,7 +150,12 @@ pub(crate) use contained_exact_shape::{
     exact_shape as workspace_exact_shape, runs_whole as workspace_runs_whole,
 };
 #[cfg(unix)]
+pub use contained_exact_shape::{runs_only_with_contained_entry, sink_follows_folder_changes};
+#[cfg(unix)]
 pub(crate) use workspace_contained::entry::raw_shape as workspace_entry_shape;
+pub(crate) use workspace_contained::scratch::{
+    granted as workspace_scratch_granted, root as workspace_scratch_root,
+};
 pub(crate) use workspace_contained::with_session_home as workspace_session_home;
 #[cfg(unix)]
 pub(crate) use workspace_contained::Shape;
@@ -154,6 +163,7 @@ pub(crate) use workspace_contained::Shape;
 pub(crate) use workspace_contained::PROFILE as WORKSPACE_PROFILE;
 pub(crate) use workspace_contained::{command_shape, init_arguments};
 pub(crate) mod directory_targets;
+pub(crate) mod post_merge_hook;
 pub(crate) mod workspace_git_config;
 pub(crate) mod workspace_git_environment;
 pub(crate) use directory_targets::safe_directory_target;
@@ -168,6 +178,7 @@ mod chain_temporary;
 mod chain_temporary_cd;
 mod clone_siblings;
 mod compound_reason;
+mod config_memo;
 mod control_flow_chain;
 mod control_flow_flatten;
 mod environment_names;
@@ -188,6 +199,7 @@ pub(crate) mod git_conditional_include;
 mod git_config;
 pub(crate) mod git_config_reads;
 mod git_config_trust;
+mod git_data_moves;
 mod git_excludes_file;
 pub(crate) mod git_grep;
 pub(crate) mod git_hash_object;
@@ -230,6 +242,8 @@ mod git_read_after_allow;
 mod git_remote_config;
 mod git_remote_ops;
 mod git_routes;
+mod git_session_checkouts;
+pub mod git_session_directory;
 mod git_session_probe;
 pub(crate) mod git_shortlog_reads;
 mod git_step_preserves;
@@ -240,6 +254,7 @@ mod go_toolchain;
 mod guard_catalog_names;
 mod guard_diagnostics;
 mod guard_home_option;
+mod guard_launcher_name;
 pub use guard_home_option::{guard_approval_inspection_command, guard_safety_guide_read_command};
 mod guard_names;
 mod guard_surface_writes;
@@ -301,6 +316,7 @@ mod install_script_writes;
 mod literal_secrets;
 mod literal_ssn_echo;
 mod literal_text_args;
+pub(crate) use literal_text_args::names_sensitive_path;
 mod lockfile_install;
 mod omp_file_url;
 mod omp_hashline_recovery;
@@ -1301,13 +1317,24 @@ pub fn evaluate_pre_tool_in(
     // spells that, and every rule that needs one of those proofs keeps its
     // review.
     let unknown = guard_contracts::GuardExecutionEnvironmentV1::unavailable();
-    evaluate_pre_tool_with_execution_context(
+    let decision = evaluate_pre_tool_with_execution_context(
         request,
         home_dir,
         cwd,
         None,
         Some(execution_environment.unwrap_or(&unknown)),
-    )
+    )?;
+    #[cfg(target_os = "linux")]
+    let decision = venv_links::reviewed_if_unreadable(
+        decision,
+        &request.command,
+        PathContext {
+            home_dir,
+            cwd,
+            ..PathContext::default()
+        },
+    );
+    Ok(decision)
 }
 
 pub(super) fn evaluate_pre_tool_with_context(
