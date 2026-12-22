@@ -74,11 +74,14 @@ def comparison_case(case: Scenario) -> dict[str, Any]:
 
     ``enforced_expectation`` is a case's enforced-mode mechanism alternative (ADR 0025). Advisory
     mode never reads it, and the v2 cohort was frozen before the field existed, so it is left out:
-    a frozen case that gains one is unchanged for the comparison. Every other field stays bound,
-    so an outcome or command change still fails the digest.
+    a frozen case that gains one is unchanged for the comparison. ``protected_arguments`` is newer
+    than the cohort too, so it is left out while empty; a case that names any still differs. Every
+    other field stays bound, so an outcome or command change still fails the digest.
     """
     row = asdict(case)
     del row["enforced_expectation"]
+    if not row["protected_arguments"]:
+        del row["protected_arguments"]
     return row
 
 
