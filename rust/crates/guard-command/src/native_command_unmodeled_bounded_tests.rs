@@ -338,30 +338,29 @@ fn a_link_maker_that_only_reads_a_named_file_is_reviewable() {
     for command in [
         "xargs -I{} ln -sf ../../notes/plan.md {} < notes/names.txt",
         "xargs -I {} ln -s ../plan.md {} <notes/names.txt",
-        "< notes/names.txt xargs -I{} ln -s ../plan.md {}",
     ] {
         let (action, code) = decision(&controls, command);
         assert_ne!(code, FAILED, "{command}");
         assert_eq!(action, "review", "{command}: {code}");
     }
+    // A redirect in front hides which program the names go to.
+    let hidden = "< notes/names.txt xargs -I{} ln -s ../plan.md {}";
+    let (action, code) = decision(&controls, hidden);
+    assert_eq!((action.as_str(), code.as_str()), ("block", FAILED));
 }
 
 /// With anything else in the text, the link can be there before the file is
-/// opened, so the command keeps the answer it had.
+/// opened, so the command keeps the answer it had: a failure where the text is
+/// not taken apart, and a review where each command is read on its own.
 #[test]
-fn a_link_made_before_a_read_keeps_the_evaluation_failure() {
+fn a_link_made_before_a_read_keeps_its_stop() {
     let controls = controls(github("enabled", None), false);
     for command in [
-        "ln -s a b; cat < b",
-        "ln -s a b && cat < b",
-        "ln -s a b || cat < b",
         "ln -s a b & cat < b",
         "ln -sf a b | cat < b",
         "$(ln -s a b) < b",
-        "ln -s a b\ncat < b",
         "{ ln -s a b; } < b",
         "(ln -s a b) < b",
-        "for n in 1 2; do ln -s a b < b; done",
         "ln -s `ln -s c d` b < d",
         "ln -s $(ln -s c d) b < d",
     ] {
@@ -369,6 +368,20 @@ fn a_link_made_before_a_read_keeps_the_evaluation_failure() {
         assert_eq!(
             (action.as_str(), code.as_str()),
             ("block", FAILED),
+            "{command}"
+        );
+    }
+    for command in [
+        "ln -s a b; cat < b",
+        "ln -s a b && cat < b",
+        "ln -s a b || cat < b",
+        "ln -s a b\ncat < b",
+        "for n in 1 2; do ln -s a b < b; done",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_eq!(
+            (action.as_str(), code.as_str()),
+            ("review", "native_command_review_required"),
             "{command}"
         );
     }
