@@ -19,12 +19,16 @@ fn a_declared_substitution_reaches_review_like_the_bare_assignment() {
         "readonly STAMP=$(date +%s)",
         "export X=$(date); git status",
     ] {
+        // With no repository to check, `git status` is held on its own. The
+        // review names that hold, which the hook looks at once more.
+        let reason = if command.ends_with("git status") {
+            "native_git_execution_context_review"
+        } else {
+            "native_command_review_required"
+        };
         assert_eq!(
             decision(&controls, command),
-            (
-                "review".to_owned(),
-                "native_command_review_required".to_owned()
-            ),
+            ("review".to_owned(), reason.to_owned()),
             "{command}"
         );
     }
