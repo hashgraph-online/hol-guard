@@ -176,6 +176,8 @@ pub(super) struct Findings {
     pub(super) host_reach_beyond_library_symbols: bool,
     /// The program's own `host_reach`, or a local module's beyond its text.
     pub(super) host_reach_kept: bool,
+    /// The program's own `host_reach_beyond_dynamic_code`.
+    pub(super) own_reach_beyond_dynamic_code: bool,
     /// The program's source and the local modules read with it.
     pub(super) sources: Vec<String>,
     /// The language the program is written in.

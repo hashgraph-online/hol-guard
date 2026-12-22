@@ -62,7 +62,9 @@ pub(in crate::pretool) fn python_alone(
 /// (`host_reach`), itself or by what a local module it imports does. What such
 /// a module's text only says (`re.compile`, a mention of `builtins`) is left
 /// out: `python -c` with the same program already runs in the same sandbox,
-/// so holding the fed spelling alone bought no protection. The sandbox withholds
+/// so holding the fed spelling alone bought no protection. The program's own
+/// text beside such a module is held to the computed name alone, as that
+/// spelling's is. The sandbox withholds
 /// the first two and does not take the third away, so a program that does
 /// any of them keeps the review of the text as sent. Only a client the
 /// program names counts (`names_network`), as for inline source
@@ -228,9 +230,13 @@ impl super::Findings {
         self.host_reach |= screened.host_reach;
         self.host_reach_beyond_dynamic_code |= screened.host_reach_beyond_dynamic_code;
         self.host_reach_beyond_library_symbols |= past_symbols;
+        if own {
+            self.own_reach_beyond_dynamic_code = beyond;
+        }
         // `beyond` alone is stricter in places (`re.compile` in any text), so
         // it only narrows what `host_reach` found, never adds to it.
-        self.host_reach_kept |= screened.host_reach && (own || beyond);
+        self.host_reach_kept |=
+            screened.host_reach && (own || beyond || self.own_reach_beyond_dynamic_code);
     }
 
     /// Counts a local module nobody read as one that reaches the host.
@@ -239,5 +245,6 @@ impl super::Findings {
         self.host_reach_beyond_dynamic_code = true;
         self.host_reach_beyond_library_symbols = true;
         self.host_reach_kept = true;
+        self.own_reach_beyond_dynamic_code = true;
     }
 }

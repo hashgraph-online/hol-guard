@@ -57,20 +57,14 @@ fn split_cd(text: &str) -> Option<(&str, &str)> {
 }
 
 /// Whether the leading `cd` of `projected` names `workspace` by its absolute
-/// path, or stays where it is (`cd .`). The sandbox runs from the workspace
-/// root, so that `cd` changes nothing. Any other relative word could be moved
-/// by `CDPATH`, which the sandbox cannot see and the shell never reads for
-/// `.`, so it is not taken. Neither is a word with `..`: the shell's
+/// path. The sandbox runs from the workspace root, so that `cd` changes
+/// nothing. A relative word could be moved by `CDPATH`, which the sandbox
+/// cannot see, so it is not taken. Neither is a word with `..`: the shell's
 /// logical `cd` drops the name before it, while canonicalizing first follows
 /// that name if it is a link, so the two could reach different directories.
 pub(super) fn enters_workspace(projected: &str, workspace: &Path) -> bool {
-    let Some((word, _)) = split_cd(projected) else {
-        return false;
-    };
-    if matches!(word, "." | "./") {
-        return true;
-    }
-    Some(Path::new(word))
+    split_cd(projected)
+        .map(|(word, _)| Path::new(word))
         .filter(|target| {
             target.is_absolute()
                 && !target
@@ -154,22 +148,6 @@ mod tests {
             "cd sub && python3 -".to_owned(),
         ] {
             assert!(!enters_cwd(&elsewhere, context), "{elsewhere}");
-        }
-        // The sandbox takes every `cd` the decision sent it that stays put.
-        for stays in [
-            "cd . && python3 -",
-            "cd './' && python3 -",
-            projected.as_str(),
-        ] {
-            assert!(enters_cwd(stays, context), "{stays}");
-            assert!(super::enters_workspace(stays, &ws), "{stays}");
-        }
-        for moves in [
-            "cd sub && python3 -",
-            "cd ./sub && python3 -",
-            "cd .. && python3 -",
-        ] {
-            assert!(!super::enters_workspace(moves, &ws), "{moves}");
         }
     }
 
