@@ -3,7 +3,7 @@
   "id": "mcp.relay-workers",
   "version": "2.5.0",
   "name": "Relay Workers",
-  "description": "Windows + WSL2 copy-isolation workbench and MCP server for delegating coding tasks to local, open-source, or third-party models inside offline bwrap/Landlock/seccomp containers. Read-only inspection and wait tools inherit Guard's normal handling; tools that copy files, start or steer workers, merge outputs, install images/components, or mutate state require review. Covers direct relay-workers stdio launches; node server.mjs launches stay on Guard's default handling. Off until you turn it on.",
+  "description": "Relay Workers lets local or third-party models work on isolated project copies under WSL2 on Windows. Guard reviews tools that copy files, start or steer workers, merge outputs, install components, or save reports. This includes read-only calls to worker_inspect, worker_review, and worker_verify because all three can save reports with op=record. This opt-in rule covers direct relay-workers launches. Launches via node server.mjs keep Guard's usual handling.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -30,7 +30,7 @@
   ],
   "tools": [
     { "name": "worker_discover", "state": "inherit" },
-    { "name": "worker_inspect", "state": "inherit" },
+    { "name": "worker_inspect", "state": "review" },
     { "name": "worker_wait", "state": "inherit" },
     { "name": "worker_panel", "state": "inherit" },
     { "name": "worker_run", "state": "review" },
@@ -53,8 +53,8 @@
     { "name": "worker_diagnostics", "state": "inherit" },
     { "name": "worker_recover", "state": "inherit" },
     { "name": "worker_handoff", "state": "inherit" },
-    { "name": "worker_review", "state": "inherit" },
-    { "name": "worker_verify", "state": "inherit" },
+    { "name": "worker_review", "state": "review" },
+    { "name": "worker_verify", "state": "review" },
     { "name": "worker_extensions", "state": "inherit" },
     { "name": "assistant_create", "state": "review" },
     { "name": "assistant_config", "state": "review" },
@@ -81,7 +81,7 @@
   ],
   "saferAlternatives": [
     "Keep worker_run, worker_spawn, worker_batch, worker_continue, worker_collect, and worker_control on review because they copy workspace files into isolated containers, send vetted inputs to configured model endpoints, or merge outputs back.",
-    "Use worker_discover, worker_inspect, worker_list, worker_review, and worker_verify for read-only inspection before starting a worker or collecting patches.",
+    "Track a task with worker_wait in either profile. The full profile also offers worker_status, worker_list, and worker_events. These tools inherit Guard's usual policy.",
     "Relay Workers exposes 12 tools in default compact mode and 40 tools when RELAY_MCP_PROFILE=full; this manifest covers all 43 distinct tool names across both modes plus an 'other' review fallback.",
     "This direct-command binding matches an executable basename of relay-workers; setups launched via node server.mjs keep Guard's standard handling."
   ]
