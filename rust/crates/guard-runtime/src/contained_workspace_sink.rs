@@ -47,6 +47,8 @@ mod filters;
 mod grant;
 #[path = "contained_workspace_sink_journal.rs"]
 mod journal;
+#[path = "contained_workspace_sink_launcher.rs"]
+pub(super) mod launcher;
 #[path = "contained_workspace_sink_native_reply.rs"]
 mod native_reply;
 #[path = "contained_node_build_sink.rs"]

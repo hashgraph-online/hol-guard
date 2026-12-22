@@ -121,5 +121,7 @@ fn a_link_leading_elsewhere_or_a_file_others_can_write_stays_reviewed() {
 #[test]
 fn a_machine_with_no_rg_keeps_the_review() {
     let apps = Apps::new("absent");
-    assert!(apps.outside("rg", SYSTEM) || Path::new("/usr/bin/rg").exists());
+    // Only folders this test made, so the machine's own `rg` cannot answer.
+    let tools = apps.root.join("tools");
+    assert!(apps.outside("rg", tools.to_str().unwrap()));
 }

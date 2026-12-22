@@ -53,6 +53,7 @@ fn receipt() -> Map<String, Value> {
 
 impl Fixture {
     fn new(label: &str, entry_harness: Option<&str>) -> Self {
+        super::super::launcher::use_built_runtime();
         // A hidden folder name would refuse a scratch script its read grant.
         let root = tempfile::Builder::new()
             .prefix("entry-run-")
