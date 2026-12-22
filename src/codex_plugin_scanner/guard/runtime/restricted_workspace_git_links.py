@@ -1,8 +1,9 @@
-"""Have the native runtime check Git's data around a macOS sandboxed step."""
+"""Have the native runtime check Git's data around a sandboxed step."""
 
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 import tempfile
 from collections.abc import Iterator, Mapping
@@ -41,21 +42,45 @@ class GitDataWatch:
 
 
 @contextmanager
+def _spare_home() -> Iterator[Path]:
+    """Yield a temporary Guard home; it stays when the check moved something into it."""
+    spare = Path(tempfile.mkdtemp(prefix="hol-guard-git-check-")).resolve()
+    try:
+        yield spare
+    finally:
+        if not (spare / "quarantined-git-links").exists():
+            shutil.rmtree(spare, ignore_errors=True)
+
+
+@contextmanager
 def watched_git_data(
-    watch: GitDataWatch, plan: Mapping[str, object], *, workspace: Path, guard_home: Path | None
+    watch: GitDataWatch,
+    plan: Mapping[str, object],
+    *,
+    workspace: Path,
+    guard_home: Path | None,
+    new_repositories: bool = False,
 ) -> Iterator[dict[str, object]]:
     """Yield the profile fields that mark the box, and check Git's data after it.
 
     A link that arrived in Git's data while the box ran is moved out by the
     native check, which says how to put it back. A check that cannot finish is
-    reported and never replaces the command's own result.
+    reported and never replaces the command's own result. With
+    ``new_repositories`` the check also moves out a repository that was not
+    there before and holds a hook or a setting that may start a program.
     """
-    with tempfile.TemporaryDirectory(prefix="hol-guard-git-check-") as spare:
+    with _spare_home() as spare:
         # A caller with no Guard home still gets the check for this run.
-        home = guard_home if guard_home is not None else Path(spare).resolve()
+        home = guard_home if guard_home is not None else spare
         begun = restricted_native(
             "git_data_links_begin",
-            {"guard_home": home, "workspace": workspace, "linked_git": plan["linked_git"], "owner": os.getpid()},
+            {
+                "guard_home": home,
+                "workspace": workspace,
+                "linked_git": plan["linked_git"],
+                "owner": os.getpid(),
+                **({"new_repositories": True} if new_repositories else {}),
+            },
             dict,
         )
         _say(begun)
