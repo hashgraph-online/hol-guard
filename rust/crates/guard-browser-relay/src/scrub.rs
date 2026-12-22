@@ -27,6 +27,8 @@ pub(crate) struct Scrub {
     placeholder: String,
     /// The value as text: raw, as a form submits it, and escaped inside JSON or HTML. Longest first.
     texts: Vec<Zeroizing<String>>,
+    /// Whether the value has a space, which a submitted form may write as `+`.
+    spaced: bool,
     /// The value's core inside base64 text, one per alignment.
     encoded: Vec<Zeroizing<String>>,
     /// A run of letters and digits every text form holds; `None` when the value has none.
@@ -56,6 +58,7 @@ impl Scrub {
         Self {
             placeholder: placeholder.to_owned(),
             texts,
+            spaced: value.contains(' '),
             encoded: base64_cores(value.as_bytes()),
             probe: longest_run(value).map(|run| Zeroizing::new(run.to_owned())),
             number: number(value).map(Zeroizing::new),
@@ -96,14 +99,24 @@ impl Scrub {
             .is_some_and(|own| number(text) == Some(**own))
     }
 
-    /// Where `text` holds the value in one of its text forms, in order. Overlapping places are one.
+    /// Where `text`, read without its escapes, holds the value in one of its text forms, in order.
+    /// Overlapping places are one.
+    ///
+    /// A form may write one space as `+` and the next as `%20`, and by now a `%2B` reads as `+`
+    /// too. So for a value with a space, the two characters count as the same.
     fn found(&self, text: &str) -> Vec<Range<usize>> {
-        let found = self
-            .texts
-            .iter()
-            .flat_map(|form| text.match_indices(form.as_str()))
-            .map(|(start, form)| start..start + form.len())
-            .collect();
+        let folded = self.spaced.then(|| Zeroizing::new(text.replace('+', " ")));
+        let text = folded.as_ref().map_or(text, |folded| folded.as_str());
+        let mut found = Vec::new();
+        for form in &self.texts {
+            let form = if self.spaced {
+                Zeroizing::new(form.replace('+', " "))
+            } else {
+                form.clone()
+            };
+            let places = text.match_indices(form.as_str());
+            found.extend(places.map(|(start, _)| start..start + form.len()));
+        }
         apart(found)
     }
 

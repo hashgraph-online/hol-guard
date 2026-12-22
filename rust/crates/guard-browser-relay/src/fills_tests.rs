@@ -306,7 +306,8 @@ fn a_picture_set_by_a_style_sheet_counts_as_drawn() {
         "backgroundImage",
         "'::before'",
         "blob:",
-        r"data:(?!image\/svg)",
+        "some(words)",
+        "text|style|script|object|image|use",
     ] {
         assert!(script.contains(part), "{part}");
     }
