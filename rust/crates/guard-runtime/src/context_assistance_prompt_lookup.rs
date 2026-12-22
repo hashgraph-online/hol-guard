@@ -4,6 +4,7 @@
 //! loads the project, so the next prompt gets code instead of a file list.
 use super::{render, Rendered, Span};
 use crate::context_assistance_engine::PickedExcerpt;
+use crate::context_assistance_prompt_files::covers;
 use crate::context_assistance_service::{LaneMiss, LaneWatch, PromptLane, Service};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -88,6 +89,9 @@ pub(super) struct Request {
     pub(super) earlier: Vec<Span>,
     /// The project's names the prompt writes as code, which an answer holds.
     pub(super) names: Vec<String>,
+    /// The folders the prompt says to work in: CIGAR searches the whole
+    /// project, and only what these cover or the prompt matched is kept.
+    pub(super) folders: Vec<String>,
 }
 
 type Key = (PathBuf, String);
@@ -243,13 +247,21 @@ fn launch(
                 query,
                 words,
                 found,
+                folders,
                 ..
             } = request;
             let picked = actor
                 .call(move |runtime, engine| {
                     engine
                         .prompt_context(runtime, root, app, found.clone(), query, &words)
-                        .map(|picked| picked.map(|picked| Arc::new((picked, found))))
+                        .map(|picked| {
+                            picked.map(|mut picked| {
+                                picked.retain(|excerpt| {
+                                    covers(&folders, &excerpt.path) || found.contains(&excerpt.path)
+                                });
+                                Arc::new((picked, found))
+                            })
+                        })
                 })
                 .ok()
                 .flatten();

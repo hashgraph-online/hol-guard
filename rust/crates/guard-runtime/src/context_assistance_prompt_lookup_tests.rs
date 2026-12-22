@@ -9,6 +9,7 @@ fn request(root: &Path, query: &str) -> Request {
         found: vec!["src/cart.ts".into()],
         earlier: Vec::new(),
         names: Vec::new(),
+        folders: Vec::new(),
     }
 }
 

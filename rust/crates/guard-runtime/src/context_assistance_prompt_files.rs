@@ -187,6 +187,20 @@ pub(crate) fn walk_exact(
     terms: &[String],
     phrases: &[String],
     named: &[String],
+    exact: (&[String], &dyn Fn() -> Vec<String>),
+    budget: Duration,
+) -> Walk {
+    walk_in(&[], root, terms, phrases, named, exact, budget)
+}
+
+/// `walk_exact`, matching only what `folders`, the ones the prompt says to
+/// work in, cover, and reading them first.
+pub(crate) fn walk_in(
+    folders: &[String],
+    root: &Path,
+    terms: &[String],
+    phrases: &[String],
+    named: &[String],
     (exact, searched): (&[String], &dyn Fn() -> Vec<String>),
     budget: Duration,
 ) -> Walk {
@@ -198,7 +212,7 @@ pub(crate) fn walk_exact(
     let Ok(rules) = root_chain(root) else {
         return Walk::default();
     };
-    let mut reading = Reading::new(terms, phrases, named, exact);
+    let mut reading = Reading::new(terms, phrases, named, exact, folders);
     let mut stack = vec![(root.to_path_buf(), String::new(), 0_usize, rules.clone())];
     let (mut visited, mut stopped) = (0_usize, false);
     let mut prose = Vec::new();
@@ -243,7 +257,8 @@ pub(crate) fn walk_exact(
                     let path = entry.path();
                     if let Ok(inner) = extend(rules.clone(), &path.join(".gitignore"), &relative) {
                         let tests = TEST_DIRS.contains(&name.as_str());
-                        inside.push((tests, (path, relative, depth + 1, inner)));
+                        let asked = folder::leads_to(folders, &relative);
+                        inside.push(((asked, !tests), (path, relative, depth + 1, inner)));
                     } else {
                         reading.complete = false;
                     }
@@ -260,7 +275,7 @@ pub(crate) fn walk_exact(
             }
             reading.file(&entry.path(), relative, entry.metadata().ok());
         }
-        inside.sort_by_key(|(tests, _)| !tests);
+        inside.sort_by_key(|(order, _)| *order);
         stack.extend(inside.into_iter().map(|(_, dir)| dir));
     }
     // Prose is read last: a busy machine that runs out of time has then read
@@ -463,6 +478,9 @@ pub(crate) fn plain(path: PathBuf) -> PathBuf {
 mod drafts;
 #[path = "context_assistance_prompt_files_finish.rs"]
 mod finish;
+#[path = "context_assistance_prompt_files_folder.rs"]
+mod folder;
+pub(crate) use folder::{covers, worked_in};
 #[path = "context_assistance_prompt_files_read.rs"]
 mod read;
 use read::Reading;
