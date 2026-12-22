@@ -453,7 +453,12 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
             let settle = |payload: &Value| {
                 substituted_input::rejudge(judge(payload), payload, context, judge)
             };
-            inert_unquoted_heredocs::rejudge(settle(payload), payload, context, settle)
+            let judge = |payload: &Value| {
+                inert_unquoted_heredocs::rejudge(settle(payload), payload, context, settle)
+            };
+            // A setting fixed above a loop, a heredoc or a substitution is
+            // read as the text it holds, by the same judges.
+            chain_literals::fixed::rejudge(judge(payload), payload, judge)
         })
     });
     // Name what kept the extension controls from evaluating the command, a

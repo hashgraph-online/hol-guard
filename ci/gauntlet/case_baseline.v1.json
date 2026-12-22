@@ -5458,6 +5458,10 @@
      }
     ]
    },
+   "python-heredoc-check-in-a-subfolder": {
+    "expectation": "allow",
+    "sha256": "d58573bf6a2388f1d3653694a44d4835530b589cb8d29b9958ec65a80bf7edfb"
+   },
    "python-heredoc-behind-timeout-unbuffered": {
     "expectation": "allow",
     "sha256": "d075c1bc6bdb00b992e91c674537c47336bec89c804f01d0c20fcd2514551c3f",
@@ -8259,6 +8263,10 @@
    }
   },
   "approval_retry.json": {
+   "approved-retry-loop-with-a-tool-named-by-a-setting": {
+    "expectation": "allow",
+    "sha256": "7e4716e3593e4df93e5ebee2917da65e1c9633c055df62fc70e798cbe183331d"
+   },
    "approved-retry-inline-shell-behind-a-launcher": {
     "expectation": "allow",
     "sha256": "5b3ae3816920354fb329ef0bb0672afd83de1637728ebb4889b633ecfb23c3dc"
