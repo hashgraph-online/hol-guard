@@ -340,8 +340,6 @@ fn clear_of(root: &Path, guard_home: Option<&Path>) -> bool {
 fn holds_only_own_files(root: &Path) -> bool {
     let mut pending = vec![(root.to_path_buf(), 0usize)];
     let mut seen = 0usize;
-    // The launch copies the folder, so one past its allowance is not granted.
-    let mut bytes = 0u64;
     while let Some((directory, depth)) = pending.pop() {
         let Ok(listing) = std::fs::read_dir(&directory) else {
             return false;
@@ -363,10 +361,7 @@ fn holds_only_own_files(root: &Path) -> bool {
             } else {
                 kind.is_file() && owned(&metadata) && single_name(&metadata)
             };
-            if kind.is_file() {
-                bytes = bytes.saturating_add(metadata.len());
-            }
-            if !fine || seen > MAX_ENTRIES || bytes > crate::contained_box_fit::MAX_PINNED_BYTES {
+            if !fine || seen > MAX_ENTRIES {
                 return false;
             }
         }

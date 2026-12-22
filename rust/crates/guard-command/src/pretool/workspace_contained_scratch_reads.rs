@@ -114,6 +114,7 @@ fn clean_script(segment: &CommandSegmentV1, cwd: &Path, root: &Path, workspace: 
         Some(language) => {
             script_content::clean_within(language, &canonical, workspace)
                 && proven::reads_only(language, text)
+                && !(language == Language::Python && proven::shadowed(&canonical, text))
         }
     }
 }
@@ -132,11 +133,14 @@ fn shell_reads_only(text: &str) -> bool {
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .collect();
     body.iter().all(|line| {
-        super::parsed(line).is_some_and(|model| {
-            model.confidence == "exact"
-                && !model.path_overridden
-                && model.segments.iter().all(reader)
-        })
+        // A continued line is read with the next, not alone.
+        !line.ends_with('\\')
+            && super::parsed(line).is_some_and(|model| {
+                model.confidence == "exact"
+                    && !model.path_overridden
+                    && !model.segments.is_empty()
+                    && model.segments.iter().all(reader)
+            })
     })
 }
 
@@ -175,18 +179,43 @@ fn listed_reader(segment: &CommandSegmentV1, program: &str) -> bool {
     };
     match program {
         "find" => !has(&["-delete", "-exec", "-ok", "-fprint", "-fls"]),
-        "sort" => !has(&["-o", "--output", "--compress-program"]),
-        "rg" => !has(&["--pre", "--hostname-bin"]),
+        "sort" => !sort_writes(&segment.arguments),
+        "file" => !segment
+            .arguments
+            .iter()
+            .any(|argument| argument.starts_with("--comp") || short_option(argument, 'C')),
         "uniq" => {
             segment
                 .arguments
                 .iter()
-                .filter(|argument| !argument.starts_with('-'))
+                .filter(|argument| *argument == "-" || !argument.starts_with('-'))
                 .count()
                 <= 1
         }
         name => READERS.contains(&name),
     }
+}
+
+/// Whether `argument` is a cluster of short options holding `flag`.
+fn short_option(argument: &str, flag: char) -> bool {
+    argument.starts_with('-') && !argument.starts_with("--") && argument.contains(flag)
+}
+
+/// Whether `sort` is told to write a file or run a program, in a cluster or
+/// an abbreviated long option.
+fn sort_writes(arguments: &[String]) -> bool {
+    arguments.iter().any(|argument| {
+        let long = argument
+            .strip_prefix("--")
+            .map(|long| long.split('=').next().unwrap_or_default());
+        short_option(argument, 'o')
+            || long.is_some_and(|name| {
+                !name.is_empty()
+                    && ["output", "compress-program"]
+                        .iter()
+                        .any(|option| option.starts_with(name))
+            })
+    })
 }
 
 #[path = "workspace_contained_scratch_proven.rs"]

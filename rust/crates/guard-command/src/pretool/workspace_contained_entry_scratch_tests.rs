@@ -82,6 +82,11 @@ fn a_folder_the_box_may_not_read_keeps_the_decision() {
     ] {
         std::fs::write(writes.join(name), script).unwrap();
     }
+    // A neighbour that takes a standard module's name runs in its place.
+    let shadow = folder(&ws, "shadow");
+    std::fs::write(shadow.join("s.py"), "import json\nprint(json.dumps(1))\n").unwrap();
+    std::fs::write(shadow.join("json.py"), "open('out', 'w').write('x')\n").unwrap();
+    let shadow = shadow.display();
     // A clean script of the same name where `popd` does not return to.
     let inner = ws.join("inner");
     std::fs::create_dir(&inner).unwrap();
@@ -99,6 +104,7 @@ fn a_folder_the_box_may_not_read_keeps_the_decision() {
         format!("ls && cd {fine}-absent && python3 s.py"),
         format!("cd {fine} && python3 s.py > out.txt"),
         format!("cd {fine} && cp rows.txt copy.txt"),
+        format!("cd {shadow} && python3 s.py"),
         format!("cd {writes} && python3 w.py"),
         format!("cd {writes} && sh send.sh"),
         format!("cd {writes} && python3 key.py"),

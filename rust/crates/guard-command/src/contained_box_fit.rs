@@ -63,9 +63,6 @@ fn folder(workspace: &Path) -> Option<Folder> {
     Some((real, metadata.dev(), metadata.ino()))
 }
 
-/// Bytes of granted files outside the workspace one run copies for its box.
-pub const MAX_PINNED_BYTES: u64 = 64 * 1024 * 1024;
-
 /// The folder the box for `command`, run in `workspace`, is rooted in: the
 /// sibling repository the call is anchored in, else the workspace. The hook
 /// and the launch both ask here, so they search and note the same folder.

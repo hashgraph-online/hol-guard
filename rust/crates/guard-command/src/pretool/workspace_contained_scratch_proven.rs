@@ -1,14 +1,23 @@
 //! Whether a Python or Node script is proven to write no file. Everything it
 //! imports, calls and reaches as a member must be listed here; a form this
 //! cannot read is not proven.
+//!
+//! A proven script imports only the listed standard modules and leaves
+//! `sys.path` alone, so it runs no code of the workspace or of its folder, as
+//! long as nothing beside it takes a standard module's name ([`shadowed`]).
 
 use crate::pretool::script_content::Language;
+use std::path::Path;
 
 #[path = "workspace_contained_scratch_proven_lists.rs"]
 mod lists;
 use lists::{
-    PYTHON_BUILTINS, PYTHON_KEYWORDS, PYTHON_MEMBERS, PYTHON_MODULES, PYTHON_OS, PYTHON_REFUSED,
+    python_from, PYTHON_BUILTINS, PYTHON_KEYWORDS, PYTHON_MEMBERS, PYTHON_MODULES, PYTHON_OS,
+    PYTHON_REFUSED,
 };
+#[path = "workspace_contained_scratch_proven_stdlib.rs"]
+mod stdlib;
+use stdlib::PYTHON_STDLIB;
 
 #[derive(Clone, PartialEq)]
 enum Token {
@@ -20,7 +29,7 @@ enum Token {
 
 /// Whether the script `text` is proven to write no file.
 pub(super) fn reads_only(language: Language, text: &str) -> bool {
-    if !text.is_ascii() && text.chars().any(|c| !c.is_ascii() && c.is_control()) {
+    if reread_by_interpreter(language, text) {
         return false;
     }
     let mut tokens = Vec::new();
@@ -28,6 +37,79 @@ pub(super) fn reads_only(language: Language, text: &str) -> bool {
         Language::Python => scan_python(text, &mut tokens).is_some() && python(&tokens),
         Language::Node => node::scan(text, &mut tokens).is_some() && node::reads(&tokens),
     }
+}
+
+/// Whether the interpreter would split or decode `text` other than the scan
+/// here does: a byte order mark, a line ended by anything but a newline, a
+/// Python encoding cookie, or an HTML comment mark in Node.
+fn reread_by_interpreter(language: Language, text: &str) -> bool {
+    let lone_return = text
+        .match_indices('\r')
+        .any(|(at, _)| !text[at + 1..].starts_with('\n'));
+    let controls = text.chars().any(|c| !c.is_ascii() && c.is_control());
+    if text.starts_with('\u{feff}') || lone_return || controls {
+        return true;
+    }
+    match language {
+        Language::Python => text.split('\n').take(2).any(other_encoding),
+        Language::Node => ["<!--", "-->", "\u{2028}", "\u{2029}"]
+            .iter()
+            .any(|form| text.contains(form)),
+    }
+}
+
+/// Whether `line` is an encoding cookie naming anything but UTF-8.
+fn other_encoding(line: &str) -> bool {
+    let Some(comment) = line.trim_start().strip_prefix('#') else {
+        return false;
+    };
+    comment.match_indices("coding").any(|(at, word)| {
+        comment[at + word.len()..]
+            .strip_prefix([':', '='])
+            .is_some_and(|rest| {
+                let name: String = rest
+                    .trim_start_matches([' ', '\t'])
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c))
+                    .collect();
+                !name.eq_ignore_ascii_case("utf-8")
+            })
+    })
+}
+
+/// Whether the Python script at `script` imports anything while something
+/// beside it has a standard module's name, which Python would load first.
+pub(super) fn shadowed(script: &Path, text: &str) -> bool {
+    let mut tokens = Vec::new();
+    if scan_python(text, &mut tokens).is_none() {
+        return true;
+    }
+    if !tokens
+        .iter()
+        .any(|token| matches!(name(Some(token)), Some("import")))
+    {
+        return false;
+    }
+    let Some(Ok(listing)) = script.parent().map(std::fs::read_dir) else {
+        return true;
+    };
+    listing.into_iter().any(|entry| {
+        let Ok(entry) = entry else {
+            return true;
+        };
+        let file = entry.file_name();
+        let Some(file) = file.to_str() else {
+            return true;
+        };
+        let module = file.split('.').next().unwrap_or_default();
+        let importable = entry.path().is_dir()
+            || [".py", ".pyc", ".pyw", ".so", ".pyd"]
+                .iter()
+                .any(|end| file.ends_with(end));
+        importable
+            && file != "__pycache__"
+            && (module.starts_with('_') || PYTHON_STDLIB.contains(&module))
+    })
 }
 
 /// The tokens of Python `text`, with the expressions of an f-string read as
@@ -52,6 +134,13 @@ fn scan_python(text: &str, tokens: &mut Vec<Token>) -> Option<()> {
                     let name = name.to_ascii_lowercase();
                     tokens.pop();
                     name
+                }
+                // A prefix not listed, such as `t`, may run what it holds.
+                Some(Token::Name(_))
+                    if at > 0
+                        && (chars[at - 1].is_ascii_alphanumeric() || chars[at - 1] == '_') =>
+                {
+                    return None;
                 }
                 _ => String::new(),
             };
@@ -79,6 +168,10 @@ fn scan_python(text: &str, tokens: &mut Vec<Token>) -> Option<()> {
             tokens.push(Token::Text(body.clone()));
             if prefix.contains('f') {
                 for expression in braced(&body, "{")? {
+                    // A comment here would hide where the expression ends.
+                    if expression.contains('#') {
+                        return None;
+                    }
                     tokens.push(Token::Mark(';'));
                     scan_python(&expression, tokens)?;
                 }
@@ -171,9 +264,10 @@ fn arguments(tokens: &[Token], open: usize) -> Option<Vec<&[Token]>> {
     None
 }
 
-/// Whether an `open` call whose mode is the positional argument `position`, or
-/// `mode=`, names a literal mode that only reads.
-fn opens_to_read(tokens: &[Token], open: usize, position: usize) -> bool {
+/// Whether an `open` call names only literal read modes: in `mode=`, and in
+/// the positional argument `position`, or in every one when the owner of the
+/// call, and so where its mode stands, is not known.
+fn opens_to_read(tokens: &[Token], open: usize, position: Option<usize>) -> bool {
     let Some(arguments) = arguments(tokens, open) else {
         return false;
     };
@@ -189,7 +283,7 @@ fn opens_to_read(tokens: &[Token], open: usize, position: usize) -> bool {
             (Some("mode"), true) => reading(&argument[2..]),
             (Some("opener"), true) => false,
             (Some(_), true) => true,
-            _ => index != position || reading(argument),
+            _ => position.is_some_and(|position| index != position) || reading(argument),
         }
     })
 }
@@ -221,12 +315,7 @@ fn python_imports(tokens: &[Token]) -> Option<(Vec<&str>, Vec<bool>)> {
                     at += 1 + usize::from(grouped);
                     loop {
                         let imported = name(tokens.get(at))?;
-                        let listed = match module {
-                            "os" => PYTHON_OS.contains(&imported),
-                            "sys" => PYTHON_MEMBERS.contains(&imported),
-                            "io" => matches!(imported, "StringIO" | "BytesIO"),
-                            _ => !imported.starts_with('_') && imported != "open",
-                        };
+                        let listed = python_from(module).contains(&imported);
                         if !listed || name(tokens.get(at + 1)) == Some("as") {
                             return None;
                         }
@@ -289,7 +378,7 @@ fn python(tokens: &[Token]) -> bool {
                     return !matches!(word, "os" | "sys" | "io" | "pathlib" | "glob");
                 }
                 if word == "open" {
-                    return mark(next, '(') && opens_to_read(tokens, at + 1, 1);
+                    return mark(next, '(') && opens_to_read(tokens, at + 1, Some(1));
                 }
                 !mark(next, '(')
                     || PYTHON_KEYWORDS.contains(&word)
@@ -308,7 +397,9 @@ fn python_member(tokens: &[Token], at: usize, word: &str, called: bool) -> bool 
         return PYTHON_OS.contains(&word);
     }
     match word {
-        "open" => called && opens_to_read(tokens, at + 1, usize::from(owner == Some("io"))),
+        "open" => called && opens_to_read(tokens, at + 1, (owner == Some("io")).then_some(1)),
+        // A folder added to the import path could stand in for a module.
+        "path" if owner == Some("sys") => false,
         // `str.replace` takes two arguments; a path's takes one and moves it.
         "replace" => called && arguments(tokens, at + 1).is_some_and(|given| given.len() >= 2),
         "write" => {

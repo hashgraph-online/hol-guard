@@ -14,9 +14,6 @@ use guard_command::contained_stage_clock::{self as clock, Stage};
 mod box_marks;
 #[path = "contained_workspace_sink_environment.rs"]
 mod environment_setup;
-#[cfg(target_os = "linux")]
-#[path = "contained_workspace_sink_pinned.rs"]
-mod pinned;
 pub(super) use environment_setup::{restricted_environment, session_environment};
 
 /// Everything one contained run needs besides its argv.
@@ -269,8 +266,6 @@ impl Launch<'_> {
         let _removing_on_exit = removing.begin_on_drop();
         let workspace_text = path_text(&workspace)?;
         let upper = path_text(&overlay.upper())?;
-        let copies = pinned::copies(&self.plan.pinned_reads, &overlay.path.join("pinned"))
-            .ok_or_else(|| Failure::invalid(READS_CHANGED))?;
         let mut request = json!({
             "backend_executable": wire_path(Path::new(&self.plan.backend_executable)),
             "workspace": workspace_text,
@@ -287,7 +282,7 @@ impl Launch<'_> {
             "approved_reads": self.approved_reads,
             "session_tmp": self.session_tmp,
             "derive_roots": self.derive_roots,
-            "pinned_sources": copies,
+            "pinned": super::plan_check::pins_for_box(&self.plan.pinned_reads),
         });
         if let Some(route) = self
             .egress

@@ -117,7 +117,8 @@ const NODE_KEYWORDS: &[&str] = &[
 ];
 
 /// The tokens of Node `text`, with the expressions of a template read as code.
-/// A regular expression literal is not read.
+/// A `/` outside a comment is not read: it may open a regular expression,
+/// which would be taken for code and its quotes for strings.
 pub(super) fn scan(text: &str, tokens: &mut Vec<Token>) -> Option<()> {
     let chars: Vec<char> = text.chars().collect();
     let mut at = 0;
@@ -135,17 +136,12 @@ pub(super) fn scan(text: &str, tokens: &mut Vec<Token>) -> Option<()> {
             }
             at += 2;
         } else if c == '/' {
-            let divides = match tokens.last() {
-                Some(Token::Number | Token::Mark(')' | ']')) => true,
-                Some(Token::Name(name)) => !NODE_KEYWORDS.contains(&name.as_str()),
-                _ => false,
-            };
-            if !divides {
+            return None;
+        } else if matches!(c, '"' | '\'' | '`') {
+            // A template after a value calls it.
+            if c == '`' && tokens.last().is_some_and(value) {
                 return None;
             }
-            tokens.push(Token::Mark('/'));
-            at += 1;
-        } else if matches!(c, '"' | '\'' | '`') {
             let mut end = at + 1;
             loop {
                 if end >= chars.len() || (c != '`' && chars[end] == '\n') {
@@ -193,6 +189,15 @@ pub(super) fn scan(text: &str, tokens: &mut Vec<Token>) -> Option<()> {
         }
     }
     Some(())
+}
+
+/// Whether `token` can end a value that a `[`, or a template, would act on.
+fn value(token: &Token) -> bool {
+    match token {
+        Token::Name(word) => !NODE_KEYWORDS.contains(&word.as_str()),
+        Token::Text(_) | Token::Number | Token::Mark(')' | ']' | '}') => true,
+        Token::Mark(_) => false,
+    }
 }
 
 fn node_module(module: &str) -> &str {
@@ -259,6 +264,13 @@ pub(super) fn reads(tokens: &[Token]) -> bool {
         let next = tokens.get(at + 1);
         match token {
             Token::Mark('(') => !(mark(previous, ')') || mark(previous, ']')),
+            // A member named by anything but a plain number is not judged.
+            Token::Mark('[') if previous.is_some_and(value) || mark(previous, '.') => {
+                next == Some(&Token::Number) && mark(tokens.get(at + 2), ']')
+            }
+            // Nor is a computed or quoted key, which can take one apart.
+            Token::Mark(']') => !mark(next, ':'),
+            Token::Text(_) => !(mark(next, ':') && (mark(previous, '{') || mark(previous, ','))),
             Token::Name(word) if mark(previous, '.') => {
                 let word = word.as_str();
                 let from_fs = owner.is_some_and(|owner| modules.contains(&owner))
@@ -278,7 +290,10 @@ pub(super) fn reads(tokens: &[Token]) -> bool {
                 if NODE_REFUSED.contains(&word) {
                     return false;
                 }
-                if modules.contains(&word) && !mark(next, '=') {
+                let object = matches!(word, "process" | "console")
+                    || modules.contains(&word)
+                    || NODE_MODULES.contains(&word);
+                if object && !mark(next, '=') {
                     return mark(next, '.');
                 }
                 !mark(next, '(')
