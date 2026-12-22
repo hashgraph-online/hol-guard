@@ -108644,6 +108644,213 @@
       "cwd": "portal_web",
       "expect": "allow",
       "requires_sandbox": true
+    },
+    {
+      "id": "neg-sibling-cd-sort-output-outside",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project && node node_modules/jest/bin/jest.js 2>&1 | sort -o ${HOME}/notes.md"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-entry-on-output-option-outside",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg --no-ignore TODO src | sort -o ${HOME}/notes.md"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_entry": true
+    },
+    {
+      "id": "neg-entry-on-sed-script-writes-outside",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg --no-ignore TODO src | sed -n 's/a/b/w ${HOME}/notes.md'"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_entry": true
+    },
+    {
+      "id": "neg-private-tmp-node-after-newline",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PRIVATE_TMP}\nnode ${PRIVATE_TMP}/resume-phase1.mjs"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-private-tmp-node-after-failed-cd",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PRIVATE_TMP} || node ${PRIVATE_TMP}/resume-phase1.mjs"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-home-moved-before-returning-home",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd app && export HOME=/etc && cd ~ && cat passwd"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-move-aside-then-write-over-it",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mv test_calc.py spare.py && echo x > spare.py"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "move-aside-then-unrelated-write-quiet",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mv test_calc.py spare.py && echo x > fresh-note.txt"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "move-aside-then-new-folder-quiet",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mv test_calc.py spare.py && mkdir -p fresh-folder"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "entry-on-sort-output-inside-quiet",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg --no-ignore TODO src | sort -o fresh-list.txt"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true
+    },
+    {
+      "id": "entry-on-sed-script-writes-inside-quiet",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg --no-ignore TODO src | sed -n 's/a/b/w fresh-list.txt'"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true
+    },
+    {
+      "id": "entry-on-changed-folder-and-back-quiet",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd app && cd - && ls"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true
+    },
+    {
+      "id": "entry-on-quoted-dollar-separator-quiet",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg --no-ignore TODO src | sort -t$'\\t' -k2"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true
     }
   ],
   "mcp_cases": [
