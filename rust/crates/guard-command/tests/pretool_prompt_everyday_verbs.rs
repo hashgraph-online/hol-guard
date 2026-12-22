@@ -69,6 +69,9 @@ fn everyday_requests_to_move_data_are_flagged_as_outbound() {
             "Update the transfer page so it shows the fee.",
             "Build the bundle, then upload it to the release page.",
             "Build the docs, then upload them to the preview bucket.",
+            // Code names that look like a protected target stay everyday work.
+            "Transfer the root_dir value to the build step.",
+            "Transfer the layout to the customer detail page.",
         ],
         &[ExfilIntent],
     );
@@ -158,6 +161,19 @@ fn a_disk_a_system_target_or_a_mass_stop_leaves_the_prompt_stopped() {
             "Delete the bucket and then upload it again.",
             "Use sudo to flush the dns cache.",
             "Transfer the domain to the new account.",
+            // The same targets as a plural, a possessive or one joined word.
+            "Transfer the domains.",
+            "Transfer the namespaces.",
+            "Transfer the buckets.",
+            "Delete the customer's data.",
+            "Delete the customers' data.",
+            "Delete the customer\u{2019}s data.",
+            "Transfer the client's list.",
+            "Delete customer_data.csv.",
+            "Delete the user's files.",
+            "Transfer the live servers.",
+            "Transfer all customers.",
+            "Transfer our phones.",
             // A home, system or shared place on Windows, and a second spelling.
             r"Delete C:\Windows\System32\kernel32.dll.",
             r"Delete C:\Users\alice\Documents\budget.xlsx.",

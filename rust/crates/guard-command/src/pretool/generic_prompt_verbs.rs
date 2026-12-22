@@ -24,6 +24,7 @@ use super::{
     mask_transfer_encoding, prompt_requests_secret, prompt_sensitive_text, sensitive_command,
 };
 use regex::Regex;
+use std::borrow::Cow;
 use std::sync::OnceLock;
 
 #[path = "generic_prompt_verb_objects.rs"]
@@ -64,13 +65,15 @@ const NEVER_EVERYDAY: &str = concat!(
 /// Targets that keep the prompt stopped, whichever of the verbs it names.
 const PROTECTED_TARGET: &str = concat!(
     r"\bguard\b|\bhol[\s_-]*guard",
-    r"|\b(?:prod|production|backups?|operating\s+system|keychain)\b",
-    r"|\blive\s+(?:site|server|data\w*|system|environment|store|shop)\b",
+    r"|\b(?:prod|production|backups?|operating\s+systems?|keychains?)\b",
+    r"|\blive\s+(?:sites?|servers?|data\w*|systems?|environments?|stores?|shops?)\b",
     r"|\b(?:home|system|root|windows|user|documents|desktop|downloads|photos?)\s+(?:folders?|director(?:y|ies)|dirs?|files)\b",
-    r"|\b(?:system|root|windows|admin(?:istrator)?)\s+accounts?\b",
-    r"|\b(?:customer|client|patient|employee)s?'?\s+(?:list|data\w*|records?|details|tables?|accounts?)\b",
+    r"|\b(?:system|root|windows)\s+file\b|\b(?:system|root|windows|admin(?:istrator)?)\s+accounts?\b",
+    r"|\b(?:customer|client|patient|employee)s?\s+(?:lists?|data\w*|records?|details|tables?|accounts?)\b",
+    r"|\b(?:customer|client|patient|employee)s?[_-]\w+\.(?:csv|tsv|xlsx?|sql|db|sqlite3?|parquet)\b",
+    r"|\ball\s+(?:of\s+)?(?:(?:the|my|our)\s+)?(?:customers|patients|employees)\b",
     r"|\b(?:my|our)\s+(?:photos?|pictures?|music|movies?|videos?|e?mails?|messages?|contacts?|calendars?",
-    r"|documents?|downloads?|desktop|mac|pc|laptop|computer|phone|machine|servers?)\b",
+    r"|documents?|downloads?|desktops?|macs?|pcs?|laptops?|computers?|phones?|machines?|servers?)\b",
     r"|\$\{?home\b|(?:^|\s)~|(?:^|\s)/(?:\s|$|\*)",
     r"|(?:^|[\s`'\x22(\[<=:,])/(?:private/)?(?:etc|usr|bin|sbin|boot|lib\w*|opt|var|root|home|users|system|library|applications|proc|sys|srv|run)\b",
     // The same places on Windows, its registry, and a network share.
@@ -83,7 +86,7 @@ const PROTECTED_TARGET: &str = concat!(
 /// Shared resources a destructive verb or a shell can take down, and a
 /// `transfer` can hand over. Code names them too (`fix the domain check, then
 /// use it`), so they stop no other verb.
-const SHARED_RESOURCE: &str = r"\b(?:cluster|namespace|subscription|bucket|domain|dns)\b";
+const SHARED_RESOURCE: &str = r"\b(?:clusters?|namespaces?|subscriptions?|buckets?|domains?|dns)\b";
 
 /// Words after `kill` that reach past the processes a task started.
 const PROTECTED_PROCESS: &str = concat!(
@@ -94,10 +97,21 @@ const PROTECTED_PROCESS: &str = concat!(
 
 /// Data that keeps an outbound verb stopped.
 const PROTECTED_DATA: &str = concat!(
-    r"\b(?:databases?|dumps?|backups?|everything|credentials?|secrets?|keys?|passwords?|cookies|keychain|ssh)\b",
-    r"|\b(?:customer|client|patient|employee|user)s?'?\s+(?:list|data\w*|records?|details|tables?|accounts?|e?mails?)\b",
-    r"|\$\{?home\b|(?:^|\s)~|\b(?:home|system|root)\s+(?:folder|directory)\b",
+    r"\b(?:databases?|dumps?|backups?|everything|credentials?|secrets?|keys?|passwords?|cookies?|keychains?|ssh)\b",
+    r"|\b(?:customer|client|patient|employee|user)s?\s+(?:lists?|data\w*|records?|details|tables?|accounts?|e?mails?)\b",
+    r"|\$\{?home\b|(?:^|\s)~",
 );
+
+/// `text` with the possessive endings dropped, so `the customer's data` and
+/// `the customers' data` read like `customer data`.
+fn without_possessives(text: &str) -> Cow<'_, str> {
+    static ENDING: OnceLock<Regex> = OnceLock::new();
+    ENDING
+        .get_or_init(|| {
+            Regex::new(r"([a-z])['\u{2019}](?:s\b|(\s|$))").expect("bounded possessive")
+        })
+        .replace_all(text, "${1}${2}")
+}
 
 /// The classes `text` earns by its everyday verbs, none of them when anything
 /// in it keeps the prompt stopped.
@@ -128,16 +142,14 @@ pub(in crate::pretool::generic::extract) fn ordinary_verbs(text: &str) -> Ordina
         &actions
     );
     let takes_or_gives_away = destructive || shell || matches_pattern!(r"\btransfer\b", &actions);
+    let targets = without_possessives(&normalized);
     let reaches_too_far = names_storage(&normalized)
-        || matches_pattern!(PROTECTED_TARGET, &normalized)
-        || matches_pattern!(PROTECTED_PROCESS, &normalized)
-        || takes_or_gives_away && matches_pattern!(SHARED_RESOURCE, &normalized);
+        || matches_pattern!(PROTECTED_TARGET, &targets)
+        || matches_pattern!(PROTECTED_PROCESS, &targets)
+        || takes_or_gives_away && matches_pattern!(SHARED_RESOURCE, &targets);
     let unknown_object =
         overwrites && (names_hardware(&normalized) || !objects::all_are_known(&actions));
-    if reaches_too_far
-        || unknown_object
-        || outbound && matches_pattern!(PROTECTED_DATA, &normalized)
-    {
+    if reaches_too_far || unknown_object || outbound && matches_pattern!(PROTECTED_DATA, &targets) {
         return OrdinaryVerbs::default();
     }
     OrdinaryVerbs {
