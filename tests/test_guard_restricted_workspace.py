@@ -589,6 +589,8 @@ def test_a_read_grant_native_authority_did_not_name_is_refused(
     asked: list[tuple[str, dict[str, object]]] = []
 
     def reply(operation: str, fields: dict[str, object], expected: object) -> object:
+        # The transport compares exact types, so both real replies are named.
+        assert expected == (list, type(None))
         asked.append((operation, fields))
         return answer
 

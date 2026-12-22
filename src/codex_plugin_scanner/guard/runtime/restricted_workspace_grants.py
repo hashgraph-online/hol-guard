@@ -54,7 +54,7 @@ def read_grants_valid(value: object, command: str, *, workspace: Path, home: Pat
     fields: dict[str, object] = {"command_text": command, "workspace": workspace}
     if home is not None:
         fields["home"] = home
-    expected = restricted_native("workspace_script_reads", fields, object)
+    expected = restricted_native("workspace_script_reads", fields, (list, type(None)))
     return type(expected) is list and value == expected
 
 
