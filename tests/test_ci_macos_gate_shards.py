@@ -30,6 +30,7 @@ def test_macos_gates_require_every_disjoint_shard(node_count):
         name in command
         for name in (
             "test_guard_benign_false_positive_gate.py",
+            "test_guard_benign_gate_entry_on.py",
             "test_guard_gauntlet_replay_gate.py",
             "test_guard_command_corpus_benign_allow.py",
             "test_guard_benign_box_corpus.py",

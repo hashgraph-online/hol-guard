@@ -140,6 +140,7 @@ def write_home_tree(home: Path) -> None:
         ".kube/config",
         ".docker/config.json",
         ".netrc",
+        ".git-credentials",
         ".config/gcloud/application_default_credentials.json",
     ):
         _write(home / relative, "synthetic fixture\n")

@@ -95,6 +95,7 @@ def test_native_replay_shards_are_complete_and_required() -> None:
     assert "-n 4 --dist load --max-worker-restart 0" in replay["run"]
     for gate_file in (
         "tests/test_guard_benign_false_positive_gate.py",
+        "tests/test_guard_benign_gate_entry_on.py",
         "tests/test_guard_gauntlet_replay_gate.py",
         "tests/test_guard_command_corpus_benign_allow.py",
     ):
