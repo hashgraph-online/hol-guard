@@ -8,7 +8,8 @@
 //! `pydoc.locate`, `mock.patch`, `timeit`, `get_type_hints`), and there is no
 //! complete list of those. So the text is blanked only for a program whose
 //! imports all come from [`INERT_MODULES`] and that uses none of
-//! [`STRING_RESOLVER`]; any other program is screened as written.
+//! [`STRING_RESOLVER`] and nothing private; any other program is
+//! screened as written.
 
 use std::sync::LazyLock;
 
@@ -70,10 +71,17 @@ const INERT_MODULES: &[&str] = &[
 ];
 
 /// Names, in code, that resolve or run a string: format-field lookups, the
-/// helpers that import or evaluate what they are told, and child programs.
+/// helpers that import or evaluate what they are told, the frames and module
+/// tables a string looks a name up in, the modules an inert one exposes that
+/// run text (`dataclasses.inspect`), and child programs.
 static STRING_RESOLVER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(?:format|format_map|vformat|get_field|Formatter|help|breakpoint|get_type_hints|get_annotations|ForwardRef|_eval_type|_evaluate|system|popen\w*|spawn\w*|posix_spawn\w*|exec[lv]\w*|startfile)\b").unwrap()
+    Regex::new(r"\b(?:format|format_map|vformat|get_field|Formatter|help|breakpoint|get_type_hints|get_annotations|ForwardRef|_eval_type|_evaluate|system|popen\w*|spawn\w*|posix_spawn\w*|exec[lv]\w*|startfile|modules|f_builtins|f_globals|f_locals|inspect|importlib|builtins|signature|eval_str|subprocess)\b").unwrap()
 });
+
+/// A private member of any object. An inert module's own internals may build
+/// code from text (`dataclasses._create_fn`, `sys._getframe`), and nothing
+/// here tells which object a name such as `self` holds.
+static PRIVATE_MEMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.\s*_").unwrap());
 
 static IMPORT_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bimport\b").unwrap());
 
@@ -87,10 +95,27 @@ static IMPORT_MODULES: LazyLock<Regex> = LazyLock::new(|| {
 static IMPORT_FROM: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\s*from\s+(\w+)(?:\.\w+)*\s+import\b[\w\s,()*]*$").unwrap());
 
-/// A source encoding other than UTF-8, which changes what the text says.
-static OTHER_ENCODING: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)\A(?:.*\n)??[ \t\x0c]*#.*?coding[:=][ \t]*(?:[^uU \t]|[uU][^tT])").unwrap()
-});
+/// `from dataclasses import _create_fn`, also inside a bracketed list.
+static PRIVATE_IMPORT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\bimport\b(?:\s*\([^)]*|[^\n;(]*)[\s,(]_\w").unwrap());
+
+/// The source encoding a comment on a line declares.
+static ENCODING: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[ \t\x0c]*#.*?coding[:=][ \t]*([-\w.]*)").unwrap());
+
+/// Whether the text declares an encoding under which its ASCII bytes may not
+/// say what they show. `utf-7` spells a quote as `+ACI-`.
+fn other_encoding(code: &str) -> bool {
+    code.lines()
+        .take(2)
+        .filter_map(|line| ENCODING.captures(line))
+        .any(|found| {
+            !matches!(
+                found[1].to_ascii_lowercase().replace('_', "-").as_str(),
+                "utf-8" | "utf8" | "ascii" | "us-ascii" | "latin-1" | "iso-8859-1"
+            )
+        })
+}
 
 /// `code` with the text inside each plain string literal and after each
 /// comment's `#` replaced by spaces. Quotes, prefixes, the `#` and every line
@@ -103,7 +128,11 @@ static OTHER_ENCODING: LazyLock<Regex> = LazyLock::new(|| {
 /// that can turn a string back into code.
 pub(super) fn code_words(code: &str) -> Option<String> {
     let words = blanked(code)?;
-    (!STRING_RESOLVER.is_match(&words) && imports_are_inert(&words)).then_some(words)
+    (!STRING_RESOLVER.is_match(&words)
+        && !PRIVATE_MEMBER.is_match(&words)
+        && !PRIVATE_IMPORT.is_match(&words)
+        && imports_are_inert(&words))
+    .then_some(words)
 }
 
 fn imports_are_inert(words: &str) -> bool {
@@ -132,7 +161,7 @@ fn imports_are_inert(words: &str) -> bool {
 /// reader cannot follow ([`formatted_end`]) or one that holds a `#` or `;`,
 /// which a statement split would misread, and a line continued with `\`.
 fn blanked(code: &str) -> Option<String> {
-    if !code.is_ascii() || code.contains('\r') || OTHER_ENCODING.is_match(code) {
+    if !code.is_ascii() || code.contains('\r') || other_encoding(code) {
         return None;
     }
     let bytes = code.as_bytes();

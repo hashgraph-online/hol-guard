@@ -102,3 +102,43 @@ fn a_statement_split_cannot_turn_code_into_a_string() {
         assert!(!only_absolute(code), "{code}");
     }
 }
+
+#[test]
+fn an_inert_modules_internals_keep_the_review() {
+    for code in [
+        "import dataclasses\nf = dataclasses._create_fn('f', [], [\"return eval('1')\"])\nf()",
+        "import dataclasses as d\nd . _create_fn('f', [], [\"return eval('1')\"])()",
+        "from dataclasses import _create_fn\n_create_fn('f', [], [\"return eval('1')\"])()",
+        "from dataclasses import (\n    field,\n    _create_fn as build,\n)\nbuild('f', [], [\"return eval('1')\"])()",
+        "import sys\nsys._getframe().f_builtins['eval']('1')",
+        "import sys\nsys.modules['builtins']",
+        "import dataclasses\ndataclasses.inspect.signature(f, eval_str=True)",
+        "import dataclasses\ndataclasses.builtins",
+    ] {
+        assert_eq!(code_words(code), None, "{code}");
+    }
+}
+
+#[test]
+fn an_encoding_that_respells_ascii_keeps_the_review() {
+    for name in [
+        "utf-7",
+        "UTF_7",
+        "utf7",
+        "utf-16",
+        "unicode_escape",
+        "u7",
+        "",
+    ] {
+        let code = format!("# coding: {name}\nx = \"+ACI-;eval('1');+ACM-\"");
+        assert_eq!(code_words(&code), None, "{code}");
+    }
+    for line in [
+        "# -*- coding: utf-8 -*-",
+        "# vim: set fileencoding=UTF8 :",
+        "# coding=latin_1",
+    ] {
+        let code = format!("#!/usr/bin/env python3\n{line}\nlabel = 'eval'");
+        assert!(code_words(&code).is_some(), "{code}");
+    }
+}
