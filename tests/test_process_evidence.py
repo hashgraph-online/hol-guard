@@ -77,6 +77,29 @@ def check():
     assert not process_evidence(outside, ".py").lines
 
 
+def test_deferred_python_environment_reference_retains_original_finding(tmp_path):
+    source = """import os, subprocess
+KEEP = ('PATH',)
+def outer():
+    base = {name: os.environ[name] for name in KEEP if name in os.environ}
+    def run_later():
+        return subprocess.run(['git', 'status'], env={**base, 'LC_ALL': 'C'})
+    return run_later
+"""
+    path = tmp_path / "deferred.py"
+    path.write_text(source)
+    finding = Finding(
+        "COMMAND_INJECTION_OS_SYSTEM",
+        Severity.CRITICAL,
+        "security",
+        "match",
+        "review",
+        file_path=path.name,
+        line_number=6,
+    )
+    assert review_processes(tmp_path, [finding]) == [finding]
+
+
 def test_verified_forwarding_and_independent_matches():
     pytest.importorskip("tree_sitter_javascript")
     evidence = process_evidence(
@@ -99,6 +122,20 @@ setTimeout(other, 20);
     assert "{ ...process.env }" in evidence.masked
     assert "process.env.PATH_SECRET" in evidence.masked
     assert "setTimeout(other" in evidence.masked
+
+
+def test_filename_filter_with_a_non_log_consumer_stays_visible():
+    pytest.importorskip("tree_sitter_javascript")
+    source = (
+        JS
+        + """const files = /secret/;
+const flagged = names.filter(name => files.test(name));
+const count = flagged.length;
+"""
+    )
+    evidence = process_evidence(source, ".mjs")
+    assert evidence.lines == {1, 2}
+    assert "/secret/" in evidence.masked
 
 
 @pytest.mark.parametrize(
@@ -132,12 +169,15 @@ def test_uncertain_javascript_preserves_findings(source):
 def test_interpreter_requires_constant_code():
     pytest.importorskip("tree_sitter_javascript")
     source = """import {spawnSync} from 'child_process';
-const code = String.raw`import sys
+const code = `import sys
 sys.exit(0)`;
 spawnSync('python3', ['-I', '-S', '-c', code, path]);
 """
     assert process_evidence(source, ".js").lines == {1, 4}
-    assert not process_evidence("String.raw = other;\n" + source, ".js").lines
+    tagged = source.replace("const code = `", "const code = String.raw`")
+    assert not process_evidence(tagged, ".js").lines
+    quoted = source.replace("`import sys\nsys.exit(0)`", "'import sys; sys.exit(0)'")
+    assert process_evidence(quoted, ".js").lines == {1, 3}
     for prefix in (
         "globalThis.String = other;",
         "const root = global; root['String'] = other;",

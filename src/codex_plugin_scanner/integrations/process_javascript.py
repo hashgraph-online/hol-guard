@@ -40,15 +40,30 @@ def _fixed_python(ref: Any, nodes: list[Any], edits: dict[Any, str]) -> bool:
         return False
     if not _text(declaration.parent).startswith("const "):
         return False
-    value = declaration.child_by_field_name("value")
-    if value is None or value.type != "call_expression" or _text(value.named_children[0]) != "String.raw":
+    literal = declaration.child_by_field_name("value")
+    if literal is None or literal.type not in {"template_string", "string"}:
+        # An invocation, including a tagged template, depends on a runtime binding.
         return False
-    template = value.named_children[-1]
-    if template.type != "template_string" or any(n.type == "template_substitution" for n in template.named_children):
+    if any(n.type in {"template_substitution", "escape_sequence"} for n in literal.named_children):
         return False
-    # A fixed interpreter argument can still evaluate caller data.
-    body = ast.parse(_text(template)[1:-1])
-    protected = {"os", "sys", "stat", "json", "shutil", "zipfile", "eval", "exec", "compile", "__import__"}
+    raw = _text(literal)
+    payload = raw[1:-1]
+    # Do not guess how the runtime decodes escapes or normalizes line endings.
+    if "\\" in payload or "\r" in payload:
+        return False
+    body = ast.parse(payload)
+    protected = {
+        "os",
+        "sys",
+        "stat",
+        "json",
+        "shutil",
+        "zipfile",
+        "eval",
+        "exec",
+        "compile",
+        "__import__",
+    }
     protected.update(n.func.id for n in ast.walk(body) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name))
     for node in ast.walk(body):
         if isinstance(node, (ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Match)):
@@ -133,7 +148,7 @@ def _fixed_python(ref: Any, nodes: list[Any], edits: dict[Any, str]) -> bool:
         for node in ast.walk(body)
         if isinstance(node, ast.Call) and ast.unparse(node.func) == "json.dump"
     }
-    edits[template] = "`" + mask_python_spans(_text(template)[1:-1], calls) + "`"
+    edits[literal] = raw[0] + mask_python_spans(payload, calls) + raw[-1]
     return True
 
 
@@ -264,6 +279,26 @@ def _forwarded(call: Any, args: list[Any], nodes: list[Any], edits: dict[Any, st
     return True
 
 
+def _console_log_statement(node: Any) -> bool:
+    if node is None or node.type != "expression_statement" or len(node.named_children) != 1:
+        return False
+    call = node.named_children[0]
+    return call.type == "call_expression" and _text(call.named_children[0]) == "console.log"
+
+
+def _log_only_length(member: Any) -> bool:
+    condition = member.parent
+    if condition.type != "parenthesized_expression" or condition.named_children != [member]:
+        return False
+    check = condition.parent
+    return (
+        check.type == "if_statement"
+        and check.child_by_field_name("condition") == condition
+        and check.child_by_field_name("alternative") is None
+        and _console_log_statement(check.child_by_field_name("consequence"))
+    )
+
+
 def _filename_filter(regex: Any, nodes: list[Any]) -> bool:
     # Limit confirmation to a single predicate use. A positive match can also
     # select credentials, so keep arbitrary branches and escaping results visible.
@@ -327,6 +362,8 @@ def _filename_filter(regex: Any, nodes: list[Any]) -> bool:
         if member.type != "member_expression":
             return False
         if _text(member) == _text(result) + ".length":
+            if not _log_only_length(member):
+                return False
             continue
         if _text(member) != _text(result) + ".join" or member.parent.type != "call_expression":
             return False
@@ -334,7 +371,7 @@ def _filename_filter(regex: Any, nodes: list[Any]) -> bool:
         if (
             template.type != "template_substitution"
             or template.parent.parent.type != "arguments"
-            or _text(template.parent.parent.parent.named_children[0]) != "console.log"
+            or not _console_log_statement(template.parent.parent.parent.parent)
         ):
             return False
     return bool(refs)
@@ -410,14 +447,7 @@ def javascript_evidence(content: str) -> ProcessEvidence:
                 return ProcessEvidence()
             if _text(node) == "String":
                 parent = node.parent
-                if parent.type == "call_expression" and parent.named_children[0] == node:
-                    continue
-                if not (
-                    parent.type == "member_expression"
-                    and _text(parent) == "String.raw"
-                    and parent.parent.type == "call_expression"
-                    and parent.parent.named_children[0] == parent
-                ):
+                if parent.type != "call_expression" or parent.named_children[0] != node:
                     return ProcessEvidence()
     for n in nodes:
         if n.type == "identifier" and _text(n) in names and n.parent.type != "import_specifier":

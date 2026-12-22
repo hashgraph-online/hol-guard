@@ -137,7 +137,11 @@ def mask_python_spans(content: str, edits: dict[ast.expr, str]) -> str:
 
 
 def _inherited_env(
-    value: ast.expr, nodes: list[ast.AST], filters: set[ast.DictComp], edits: dict[ast.expr, str]
+    call: ast.Call,
+    value: ast.expr,
+    nodes: list[ast.AST],
+    filters: set[ast.DictComp],
+    edits: dict[ast.expr, str],
 ) -> bool:
     if not isinstance(value, ast.Dict) or len(value.keys) != 2 or value.keys[0] is not None:
         return False
@@ -162,7 +166,8 @@ def _inherited_env(
                 isinstance(assignment, ast.Assign)
                 and assignment.targets == refs
                 and assignment.value in filters
-                and value in ast.walk(statement)
+                and isinstance(statement, (ast.Expr, ast.Return, ast.Assign))
+                and statement.value is call
             ):
                 edits[assignment.value] = "{}"
                 return True
@@ -236,7 +241,7 @@ def _python(content: str) -> ProcessEvidence:
             if ast.unparse(n) == expected:
                 filters.add(n)
 
-    if any(k.arg == "env" and not _inherited_env(k.value, nodes, filters, edits) for c in calls for k in c.keywords):
+    if any(k.arg == "env" and not _inherited_env(c, k.value, nodes, filters, edits) for c in calls for k in c.keywords):
         return ProcessEvidence()
     return ProcessEvidence(lines, mask_python_spans(content, edits).removeprefix("#!/usr/bin/env python3\n"))
 
