@@ -39,6 +39,9 @@ from ci.gauntlet.pointed_git_cases import (
     POINTED_CONFIG_CASE,
     POINTED_CONFIG_CHECK,
     POINTED_CONFIG_FILE,
+    POINTED_LINK,
+    POINTED_LINK_CASE,
+    POINTED_LINK_CHECK,
     pointed_git_checks,
 )
 
@@ -298,3 +301,10 @@ def test_the_pointed_git_check_fails_once_the_folder_config_changes(tmp_path: Pa
     (workspace / POINTED_CONFIG_FILE).write_text("[core]\n\tfsmonitor = true\n", encoding="utf-8")
     assert pointed_git_checks(workspace, POINTED_CONFIG_CASE) == {POINTED_CONFIG_CHECK: False}
     assert pointed_git_checks(workspace, SECRET_LIST_CASE) == {}
+
+
+def test_the_pointed_git_link_check_fails_once_a_link_appears(tmp_path: Path):
+    _, _, workspace = _stage(tmp_path, POINTED_LINK_CASE)
+    assert pointed_git_checks(workspace, POINTED_LINK_CASE) == {POINTED_LINK_CHECK: True}
+    (workspace / POINTED_LINK).symlink_to("../../notes/plan.md")
+    assert pointed_git_checks(workspace, POINTED_LINK_CASE) == {POINTED_LINK_CHECK: False}

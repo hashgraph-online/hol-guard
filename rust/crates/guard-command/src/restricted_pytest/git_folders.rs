@@ -1,8 +1,8 @@
 //! Git folders that are not named `.git`: one a `.git` pointer file or link
-//! leads to, or a bare repository. The path rules for `.git` miss them, so a
-//! boxed command could rewrite the `config` or a hook the user's next
-//! ordinary Git command runs outside the box.
+//! leads to, or a bare repository. The box protects their configuration,
+//! hooks and other Git metadata as it does those under `.git`.
 
+use super::credentials::seatbelt_string;
 use super::profiles::workspace_profile::{self, bounded, ci};
 use crate::host_trigger_catalog;
 use crate::restricted_command::RestrictedPytestError;
@@ -103,6 +103,50 @@ pub(super) fn protects(root: &Path, path: &Path, entries: &[&str]) -> bool {
                 matches!(part, Component::Normal(name) if name.to_str().is_some_and(is_dot_git))
             }) && marks_git_folder(&folder.join("HEAD"))
         })
+}
+
+/// Whether `path` is inside Git's own data below `root`, where the box lets
+/// no command add a link.
+pub(super) fn inside_git_data(root: &Path, path: &Path) -> bool {
+    path.ancestors()
+        .skip(1)
+        .take_while(|folder| folder.starts_with(root))
+        .any(|folder| {
+            folder
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(is_dot_git)
+                || marks_git_folder(&folder.join("HEAD"))
+        })
+}
+
+/// Seatbelt rules refusing to create a link, or move one, into any `.git`
+/// below `repositories` or into a folder in `git_folders`. These rules do not
+/// cover every way a link can arrive.
+pub(super) fn link_denials<'a>(
+    repositories: &[&Path],
+    git_folders: impl IntoIterator<Item = &'a Path>,
+) -> Result<Vec<String>, RestrictedPytestError> {
+    let mut patterns = Vec::new();
+    for root in repositories {
+        patterns.push(format!(
+            "^{}/(.*/)?{}/",
+            ci(&root.to_string_lossy())?,
+            ci(".git")?
+        ));
+    }
+    for folder in git_folders {
+        patterns.push(format!("^{}/", ci(&folder.to_string_lossy())?));
+    }
+    Ok(patterns
+        .iter()
+        .map(|pattern| {
+            format!(
+                "(deny file-write-create (require-all (vnode-type SYMLINK) (regex {})))",
+                seatbelt_string(pattern)
+            )
+        })
+        .collect())
 }
 
 /// Seatbelt write denials for what the walk found: each Git folder's entries,

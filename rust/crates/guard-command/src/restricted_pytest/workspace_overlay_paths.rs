@@ -9,6 +9,42 @@ use std::path::{Path, PathBuf};
 
 use super::workspace_overlay::{changes, Kind};
 
+/// `path` lowercased, for comparisons that hold on a case-insensitive disk.
+pub(super) fn folded(path: &Path) -> PathBuf {
+    PathBuf::from(path.to_string_lossy().to_lowercase())
+}
+
+/// Whether `workspace` is on a disk that folds case: the same directory
+/// answers to its path with every letter's case flipped. A path with no
+/// letters cannot tell, so it is read as folding, the stricter reading.
+#[cfg(not(unix))]
+pub(super) fn folds_case(_workspace: &Path) -> bool {
+    true
+}
+
+#[cfg(unix)]
+pub(super) fn folds_case(workspace: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let text = workspace.to_string_lossy();
+    let flipped: String = text
+        .chars()
+        .map(|c| {
+            if c.is_ascii_lowercase() {
+                c.to_ascii_uppercase()
+            } else {
+                c.to_ascii_lowercase()
+            }
+        })
+        .collect();
+    if flipped == text {
+        return true;
+    }
+    match (std::fs::metadata(workspace), std::fs::metadata(&flipped)) {
+        (Ok(named), Ok(other)) => named.dev() == other.dev() && named.ino() == other.ino(),
+        _ => false,
+    }
+}
+
 /// Copy `source` into `output` and return the hex SHA-256 of the bytes
 /// written, so the caller records exactly what it installed.
 pub(super) fn copy_hashing(

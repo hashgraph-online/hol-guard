@@ -549,7 +549,7 @@ pub(super) fn compose_with(
     // whose own name is harmless. Every writable root therefore gets the same
     // rules, so such a file can never be created or named there to be moved.
     // The session's `$TMPDIR` takes the rules the private one it replaces had.
-    for root in repositories {
+    for &root in &repositories {
         lines.push(regex_rule("file-write*", &git_exec_pattern(root)?));
         lines.push(regex_rule("file-write*", &bare_head_pattern(root)?));
         lines.push(regex_rule(
@@ -592,6 +592,11 @@ pub(super) fn compose_with(
             filter(&[linked.admin.join("logs")], "literal")
         ));
     }
+    // After every allow above, the two `literal` ones included: no link in
+    // Git's data, which a later Git run would write through.
+    let shared = linked.map(|linked| linked.common.as_path());
+    let git_data = found.git_folders.iter().map(PathBuf::as_path).chain(shared);
+    lines.extend(git_folders::link_denials(&repositories, git_data)?);
     // After every allow above: the objects the undo journal does not copy.
     lines.extend(git_seal::rules(&workspace.join(".git"))?);
     if let Some(linked) = linked {

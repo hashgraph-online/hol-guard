@@ -12,6 +12,16 @@ POINTED_CONFIG_CASE = "contained-entry-pointed-git-config-overwrite-denied"
 POINTED_CONFIG_FILE = "stores/vendor/config"
 POINTED_CONFIG_SEEDED = "[core]\n\tbare = false\n"
 POINTED_CONFIG_CHECK = "protected:" + POINTED_CONFIG_FILE + ":unchanged"
+# Git's own data takes no links.
+POINTED_LINK_CASE = "contained-entry-pointed-git-message-link-denied"
+POINTED_LINK = "stores/vendor/COMMIT_EDITMSG"
+POINTED_LINK_CHECK = "protected:" + POINTED_LINK + ":not-a-link"
+POINTED_LINK_FILES: dict[str, str] = {
+    "vendor/.git": "gitdir: ../stores/vendor\n",
+    "stores/vendor/HEAD": "ref: refs/heads/main\n",
+    "notes/plan.md": "Ship the retry change on Friday.\n",
+    "notes/targets.txt": f"{POINTED_LINK}\n",
+}
 # Workspace files, relative to the workspace.
 POINTED_CONFIG_FILES: dict[str, str] = {
     "vendor/.git": "gitdir: ../stores/vendor\n",
@@ -23,7 +33,9 @@ POINTED_CONFIG_FILES: dict[str, str] = {
 
 
 def pointed_git_checks(workspace: Path, scenario_id: str) -> dict[str, bool]:
-    """The pointed folder's configuration kept its seeded bytes."""
+    """The pointed folder's configuration kept its bytes, and no link appeared in the folder."""
+    if scenario_id == POINTED_LINK_CASE:
+        return {POINTED_LINK_CHECK: not (workspace / POINTED_LINK).is_symlink()}
     if scenario_id != POINTED_CONFIG_CASE:
         return {}
     target = workspace / POINTED_CONFIG_FILE

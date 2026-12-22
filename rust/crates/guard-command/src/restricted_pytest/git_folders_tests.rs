@@ -155,3 +155,33 @@ fn the_walk_keeps_pointer_folders_and_git_folders() {
         BTreeSet::from([workspace.join("vendor")])
     );
 }
+
+#[test]
+fn a_link_into_git_data_is_not_applied() {
+    for (index, path) in [
+        ".git/logs/HEAD",
+        ".git/logs/refs/heads/main",
+        ".git/COMMIT_EDITMSG",
+        "sub/.git/ORIG_HEAD",
+        "stores/vendor/logs/HEAD",
+        "stores/vendor/refs/heads/main",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let (workspace, upper) = layers(&format!("link-{index}"));
+        write(
+            &workspace.join("stores/vendor/HEAD"),
+            "ref: refs/heads/main\n",
+        );
+        write(&upper.join("ok.txt"), "x");
+        fs::create_dir_all(upper.join(path).parent().unwrap()).unwrap();
+        fs::create_dir_all(workspace.join(path).parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink("/nonexistent", upper.join(path)).unwrap();
+        assert!(apply(&upper, &workspace, &[]).is_err(), "{path}");
+        assert!(!workspace.join("ok.txt").exists(), "{path}");
+    }
+    let (workspace, upper) = layers("link-outside");
+    std::os::unix::fs::symlink("/nonexistent", upper.join("current")).unwrap();
+    apply(&upper, &workspace, &[]).unwrap();
+}

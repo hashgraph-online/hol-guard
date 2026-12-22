@@ -99,9 +99,19 @@ fn a_boxed_command_cannot_rewrite_a_pointed_or_bare_git_folder() {
         "rm nest/stores/vendor/HEAD",
         "mv mirror.git/HEAD mirror.git/HEAD.old",
         "echo gone > nest/stores/vendor/HEAD",
+        // Git's own data takes no links.
+        "rm -f .git/logs/HEAD; ln -s ../hooks/pre-commit .git/logs/HEAD",
+        "ln -sf ../notes .git/COMMIT_EDITMSG",
+        "ln -s ../notes link && mv link .git/ORIG_HEAD",
+        "ln -s ../notes mirror.git/ORIG_HEAD",
     ] {
         assert!(!boxed(script), "{script}");
     }
+    assert!(boxed("ln -s nest a-link-outside-git-data"));
     assert!(boxed("echo a > nest/vendor/a && git -C nest/vendor add a"));
+    assert!(boxed(
+        "git -c user.name=Fixture -c user.email=f@example.invalid -c commit.gpgsign=false \
+         commit -q --allow-empty -m boxed"
+    ));
     assert!(boxed("git -C nest/vendor fetch -q ../../mirror.git"));
 }
