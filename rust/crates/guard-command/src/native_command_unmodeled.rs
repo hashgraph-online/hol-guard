@@ -1244,6 +1244,9 @@ fn declares_substituted_output(piece: &str) -> bool {
 /// chain only reaches review: the user still sees and approves it.
 fn keeps_substituted_output(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, value)| {
+        if substitution::holds_a_stored_login(name, value) {
+            return true;
+        }
         value.trim_matches('"') == substitution::OUTPUT
             && crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(
                 name,
@@ -2060,6 +2063,10 @@ mod expansion_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_expansion_copy_tests.rs"]
 mod expansion_copy_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_ordinary_shapes_tests.rs"]
+mod ordinary_shapes_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_clock_tests.rs"]
