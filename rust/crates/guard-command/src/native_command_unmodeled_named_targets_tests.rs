@@ -89,6 +89,9 @@ fn a_guarded_name_elsewhere_keeps_the_target_as_written() {
         "if false; then f=a; fi; ./rig > \"$f\"",
         "for f in; do :; done; ./rig > \"$f\"",
         "./rig > \"$f\"; f=a",
+        // A line of a file names the whole path, and the text shows none of it.
+        "while IFS= read -r a f; do ./rig > \"$f\"; done < x",
+        "cat x | while read -r f; do ./rig > \"$f\"; done",
         // What an expansion falls back to is a name the text shows.
         "f=${g:-.bashrc}; ./rig > \"$f\"",
         "f=${g:-~/.zshrc}; ./rig > \"$f\"",
@@ -108,13 +111,17 @@ fn a_guarded_name_elsewhere_keeps_the_target_as_written() {
         "mkdir -p out && f=out/a.txt && ./rig > \"$f\"",
         "f=\"out/a b.txt\"\n./rig > \"$f\"",
         "if [ -d out ]; then f=out/a; else f=a; fi; ./rig > \"$f\"",
-        "cat x | while read -r f; do ./rig > \"$f\"; done",
         "f=a; for i in 1 2; do ./rig $i; done; ./rig > \"$f\"",
         "f=${g:-out.txt}; ./rig > \"$f\"",
-        "while IFS= read -r a f; do ./rig > \"$f\"; done < x",
         "for f in a.txt b.txt; do ./rig > \"$f\"; done",
     ] {
         assert!(named_target("\"$f\"", command).is_some(), "{command}");
+    }
+    for command in [
+        "while IFS= read -r a f; do ./rig > \"out/$f\"; done < x",
+        "cat x | while read -r f; do ./rig > \"out/$f\"; done",
+    ] {
+        assert!(named_target("\"out/$f\"", command).is_some(), "{command}");
     }
     // A target that starts with its own folder takes no home path.
     let command = "f=a; ~/.local/bin/rig > \"out/$f\"";

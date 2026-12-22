@@ -46,7 +46,7 @@ pub(super) fn named_target(target: &str, command: &str) -> Option<String> {
         match character {
             '"' => quoted = !quoted,
             '$' => {
-                rest = after_parameter(rest, command)?;
+                rest = after_parameter(rest, command, path.is_empty())?;
                 path.push_str(STAND_IN);
             }
             _ if character.is_ascii_alphanumeric() || "._-/+@%,=:".contains(character) => {
@@ -69,8 +69,10 @@ pub(super) fn named_target(target: &str, command: &str) -> Option<String> {
 
 /// The text after the parameter whose `$` was just read: an ordinary name the
 /// command itself sets, braced or not, a script argument or the shell's own
-/// process number.
-fn after_parameter<'a>(rest: &'a str, command: &str) -> Option<&'a str> {
+/// process number. One that `leads` the target decides which folder it is
+/// in, so a line `read` from a file or a program does not count there: the
+/// text shows nothing of where it points.
+fn after_parameter<'a>(rest: &'a str, command: &str, leads: bool) -> Option<&'a str> {
     if let Some(after) = rest.strip_prefix('$') {
         return Some(after);
     }
@@ -95,7 +97,7 @@ fn after_parameter<'a>(rest: &'a str, command: &str) -> Option<&'a str> {
     let ordinary = !name.is_empty()
         && !name.starts_with(|c: char| c.is_ascii_digit())
         && crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(name)
-        && target_names::sets_before_use(command, name);
+        && target_names::sets_before_use(command, name, leads);
     (positional || ordinary || FOLDER_NAMES.contains(&name)).then_some(after)
 }
 

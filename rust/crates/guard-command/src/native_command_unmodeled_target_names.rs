@@ -6,6 +6,8 @@
 //! the caller's environment holds. Only an assignment, a loop variable or a
 //! `read` that runs in the same shell and reaches the first use counts.
 
+use std::ops::Range;
+
 use crate::shell_structure::extract_heredocs;
 
 /// Words a statement may follow.
@@ -18,7 +20,9 @@ fn name_char(c: char) -> bool {
 }
 
 /// Whether every use of `name` in `command` follows a statement that sets it.
-pub(super) fn sets_before_use(command: &str, name: &str) -> bool {
+/// With `shown_only`, a `read` does not count, since the text shows nothing of
+/// the value.
+pub(super) fn sets_before_use(command: &str, name: &str, shown_only: bool) -> bool {
     let raw: Vec<char> = command.chars().collect();
     let shown = without_text(command, &raw);
     let width = name.chars().count();
@@ -42,7 +46,7 @@ pub(super) fn sets_before_use(command: &str, name: &str) -> bool {
     };
     (0..used)
         .filter(|&at| spelled(&shown, at) && (at == 0 || !name_char(shown[at - 1])))
-        .any(|at| binds(&shown, at, at + width, used))
+        .any(|at| binds(&shown, at..at + width, used, shown_only))
 }
 
 /// The command with everything that is not shell syntax blanked: the inside of
@@ -94,8 +98,9 @@ fn without_text(command: &str, raw: &[char]) -> Vec<char> {
     shown
 }
 
-/// Whether the name at `start..end` is set there, for a use at `used`.
-fn binds(shown: &[char], start: usize, end: usize, used: usize) -> bool {
+/// Whether the name at `at` is set there, for a use at `used`.
+fn binds(shown: &[char], at: Range<usize>, used: usize, shown_only: bool) -> bool {
+    let Range { start, end } = at;
     let before: String = shown[..start].iter().collect();
     let statement = before
         .rfind([';', '\n', '|', '&', '(', '{'])
@@ -134,7 +139,7 @@ fn binds(shown: &[char], start: usize, end: usize, used: usize) -> bool {
     } else {
         let looped = matches!(words.as_slice(), ["for" | "select"]);
         let mut rest = words.iter().skip_while(|word| assignment(*word));
-        if !looped && rest.next() != Some(&"read") {
+        if !looped && (shown_only || rest.next() != Some(&"read")) {
             return false;
         }
         end
