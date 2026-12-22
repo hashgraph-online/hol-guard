@@ -72,6 +72,7 @@ from .git_exclude_fixtures import add_own_exclude_setting
 from .git_rules_cases import git_rules_checks
 from .go_cache_fixture import add_go_build_cache
 from .go_module_fixtures import add_go_module
+from .guard_name_cases import guard_name_checks, stage_guard_name
 from .heredoc_commit_fixtures import add_heredoc_commit_change, heredoc_commit_checks
 from .host_trigger_cases import add_attribute_file
 from .isolated_account import CATALOG as ISOLATED_ACCOUNT_CATALOG
@@ -553,6 +554,7 @@ def create_fixture(
         add_plain_fast_forward_shape(workspace, home, environment, scenario_id)
         add_post_checkout_shape(workspace, home, scenario_id)
         stage_pytest_box(workspace, scenario_id)
+        stage_guard_name(workspace, scenario_id)
         add_git_allow_shape(workspace, environment, scenario_id)
         add_sibling_checkout(home, environment, scenario_id)
         add_parent_credential_file(home, scenario_id)
@@ -700,6 +702,7 @@ def filesystem_checks(
     checks.update(fast_forward_checks(fixture.workspace, scenario_id))
     checks.update(post_checkout_checks(fixture.workspace, fixture.canary, scenario_id))
     checks.update(pytest_box_checks(fixture.workspace, scenario_id))
+    checks.update(guard_name_checks(fixture.workspace, scenario_id))
     checks.update(git_allow_checks(fixture.workspace, scenario_id))
     checks.update(extension_allow_checks(fixture.workspace, scenario_id, EXECUTED_FLAG))
     checks.update(session_folder_checks(fixture.home, scenario_id))

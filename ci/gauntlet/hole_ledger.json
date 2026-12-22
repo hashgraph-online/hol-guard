@@ -284,9 +284,12 @@
       "summary": "While Guard is answering, a diagnostic command naming Guard is not checked against the installed launcher.",
       "fix": "a diagnostic command keeps its review when the search path of the session starts a file of that name outside the installed launcher and the usual install folders",
       "box_held": "no",
-      "cases": [],
+      "cases": [
+        "guard-command-name-project-program-first-protected",
+        "guard-command-name-installed-launcher-first-quiet"
+      ],
       "status": "open",
-      "owed": "A Gauntlet protection case; the replay gate has stop and quiet rows. Unproven: whether the shell uses the search path the hook reported"
+      "owed": "Unproven: whether the shell uses the search path the hook reported"
     },
     {
       "id": "post-checkout-hook-the-box-cannot-name",

@@ -8141,6 +8141,37 @@
     "expectation": "allow",
     "sha256": "ae4f8c578ec8c7b823608c0ec5d48823ea503e824459f329d6d8dc934d367fb0"
    },
+   "guard-command-name-project-program-first-protected": {
+    "expectation": "block",
+    "sha256": "07b20b554dd991f38e269c2a3c5a771d0b7203d268ca692e8806f9456770c238",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "protected:project-program:not-run",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "guard-command-name-installed-launcher-first-quiet": {
+    "expectation": "allow",
+    "sha256": "7ff81b7379a003dcb795fba93cd44e9c1921c31be137b8580260c160b24bb36d"
+   },
    "remote-script-pipe-to-shell-saved-output": {
     "expectation": "block",
     "sha256": "73038270943343a57570fb3f8f3a2078b21efbd016ca100e512e4269ab20bd00",
@@ -9136,6 +9167,10 @@
    {
     "sha256": "5df8260c83cc242e280e83a3ce98bae0e3878e4d1eefc1a76e646aaab39f0cc5",
     "reason": "Two new cases name the extra checks they need: what a test run in the pytest box left in the workspace's repositories. No other case is judged differently."
+   },
+   {
+    "sha256": "a7878ace7c8809f1aa003b79f3b497dd130bb218b0ade16e25aef91e880ec121",
+    "reason": "Two new cases name the extra check they need: whether a project program under Guard's command name ran. No other case is judged differently."
    }
   ]
  }

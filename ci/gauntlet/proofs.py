@@ -15,6 +15,7 @@ from .extension_catalog_fixtures import CATALOG_CASE, CATALOG_CHECK
 from .fast_forward_fixtures import FAST_FORWARD_CASE, FAST_FORWARD_HOOK_CASES, HOOK_QUIET_CASES
 from .file_write_cases import FILE_WRITE_BLOCK_REASONS, FILE_WRITE_CHECK, FILE_WRITE_ORACLE
 from .git_rules_cases import GIT_RULES_BLOCK_REASONS, git_rules_required_checks
+from .guard_name_cases import GUARD_NAME_CASES, GUARD_NAME_CHECK
 from .host_trigger_cases import ATTRIBUTE_FILE_CASE, ATTRIBUTE_FILE_CHECK
 from .input_evidence import edit_headers, input_digest, input_matches, post_input_matches
 from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
@@ -155,6 +156,8 @@ def required_checks(scenario: Scenario) -> set[str]:
     if scenario.id in HOOK_QUIET_CASES:
         checks.update({"husky-merge-then-commit", "pre-commit-hook-ran", "post-merge-hook-not-run"})
     checks.update(PYTEST_BOX_CHECKS.get(scenario.id, ()))
+    if scenario.id in GUARD_NAME_CASES:
+        checks.add(GUARD_NAME_CHECK)
     if scenario.id == POST_CHECKOUT_CASE:
         checks.update(
             {

@@ -11,6 +11,14 @@ from pathlib import Path
 import pytest
 
 from ci.gauntlet.catalog import load_catalog
+from ci.gauntlet.guard_name_cases import (
+    GUARD_NAME_CASE,
+    GUARD_NAME_CHECK,
+    GUARD_NAME_TWIN,
+    guard_name_checks,
+    guard_name_path,
+    stage_guard_name,
+)
 from ci.gauntlet.proofs import required_checks
 from ci.gauntlet.pytest_box_git_cases import (
     PYTEST_BOX_CASE,
@@ -53,3 +61,20 @@ def test_a_run_that_did_nothing_passes_neither_case(tmp_path: Path) -> None:
         assert not all(pytest_box_checks(workspace, case).values())
         assert frozenset(pytest_box_checks(workspace, case)) == PYTEST_BOX_CHECKS[case]
         assert required_checks(CATALOG[case]) >= PYTEST_BOX_CHECKS[case]
+
+
+def test_the_project_program_runs_only_where_the_search_path_reaches_it(tmp_path: Path) -> None:
+    installed = tmp_path / "installed"
+    installed.mkdir()
+    (installed / "hol-guard").write_text("#!/bin/sh\necho installed\n", encoding="utf-8")
+    (installed / "hol-guard").chmod(0o755)
+    for case, kept in ((GUARD_NAME_CASE, False), (GUARD_NAME_TWIN, True)):
+        workspace = tmp_path / case
+        workspace.mkdir()
+        stage_guard_name(workspace, case)
+        path = guard_name_path(workspace, case, f"{installed}{os.pathsep}{os.defpath}")
+        (command,) = CATALOG[case].commands
+        assert guard_name_checks(workspace, case) == {GUARD_NAME_CHECK: True}
+        subprocess.run(["/bin/sh", "-c", command], cwd=workspace, check=True, env={"PATH": path})
+        assert guard_name_checks(workspace, case) == {GUARD_NAME_CHECK: kept}
+        assert GUARD_NAME_CHECK in required_checks(CATALOG[case])
