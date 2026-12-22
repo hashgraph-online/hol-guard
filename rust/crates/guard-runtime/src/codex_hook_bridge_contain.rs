@@ -165,10 +165,10 @@ fn contain(
     if let Some(original) = routable(response, &payload.value) {
         let profile = text(response, "required_execution_profile");
         match sandbox::launching_turn(&payload.value) {
-            sandbox::Turn::Unknown => {}
-            turn => {
+            (sandbox::Turn::Unknown, _) => {}
+            (turn, root) => {
                 return match turn.check_profile(profile) {
-                    Some(check) => sandbox::checked(original, &payload, Some(check)),
+                    Some(check) => sandbox::checked(original, &payload, check, root.as_deref()),
                     None => Contained::Unchanged,
                 }
             }

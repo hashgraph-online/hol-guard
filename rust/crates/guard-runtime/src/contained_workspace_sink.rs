@@ -448,7 +448,14 @@ fn run_workspace_contained(
     };
     let plan = clock::time(Stage::Profile, || {
         let plan = native("prepare_workspace_contained", input)?;
-        validated_plan(plan, command, &root, publish, expected.as_ref())
+        validated_plan(
+            plan,
+            command,
+            &root,
+            publish,
+            expected.as_ref(),
+            Some(&home),
+        )
     })?;
     // A second receipt taken after planning must still bind the same evidence.
     let second = authority

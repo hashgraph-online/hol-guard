@@ -488,6 +488,10 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
             .is_some_and(open_quote::leaves_quote_open)
         {
             result.reason = "HOL Guard blocked this command because it has a shell syntax error: it leaves a quote open, so the shell cannot run it as written. Close or remove the stray quote and run it again.".into();
+        } else if let Some(operator) = command.as_deref().and_then(open_quote::ends_on_operator) {
+            result.reason = format!(
+                "HOL Guard blocked this command because it is unfinished: it ends with `{operator}` and no command after it. Finish or remove that last part and run it again."
+            );
         }
     }
     result

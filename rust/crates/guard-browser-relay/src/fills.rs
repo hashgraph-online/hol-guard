@@ -1,15 +1,16 @@
 //! Site-bound fill (BPN-T074): the swap of a placeholder for a saved secret, at the protocol.
 //!
 //! The agent types a placeholder and the driver types it into the page. The driver never holds the
-//! value: this module recognises the driver's own typing commands and replaces them with one
-//! `Input.insertText` that carries the value. Playwright MCP types the placeholder with a single
+//! value: this module recognises the driver's own typing commands and answers them itself while
+//! it types the value. Playwright MCP types the placeholder with a single
 //! `Input.insertText`, or one key event per character when asked to type slowly; Chrome DevTools
 //! MCP always sends key events (BPN-T007).
 //!
 //! A swap needs an order: the runtime opens one for an allowed tool call as the call is written to
-//! the driver and closes it when the call is answered. Right before the swap the page itself is
-//! asked where it is and what has the focus. The value is typed only on the bound site, and only
-//! into a password field, so a screenshot shows dots. From then on the value is removed from every
+//! the driver and closes it when the call is answered. Guard types the value itself, with one
+//! script that reads the page's site and focus and types in the same step, so the page cannot move
+//! in between. The value is typed only on the bound site, and only into a password field, so a
+//! screenshot shows dots. From then on the value is removed from every
 //! message the browser sends the driver, and a screenshot of a page that shows it is held.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -18,7 +19,7 @@ use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
 use crate::command::{hold_reply, Command};
-use crate::scrub::{clean_message, clean_value, Scrub};
+use crate::scrub::{clean_message, clean_value, keeping_id, Scrub};
 
 pub use crate::scrub::MIN_SECRET_CHARS;
 
@@ -33,24 +34,64 @@ const PICTURES: [&str; 3] = [
 
 const OTHER_SITE: &str = "this saved secret belongs to another site, so it was not typed";
 const NOT_MASKED: &str = "a saved secret is typed only into a password field of the page itself";
-const UNKNOWN_PAGE: &str = "the page did not say which field has the focus, so nothing was typed";
+const NOT_CONFIRMED: &str = "the page did not confirm that the saved secret was typed";
+const NOT_OPEN: &str = "the call that may type this saved secret has ended, so it was not typed";
 const SHOWN: &str = "the page shows a saved secret, so it cannot be captured";
+const DRAWN: &str = "the page draws a picture next to a filled password field, and Guard cannot \
+read what it shows, so it cannot be captured";
 const UNCHECKED: &str = "Guard could not check the page for a saved secret";
 
-/// The page's own site and whether the focused element is an editable password field.
-const FOCUSED: &str = "(()=>{let e=document.activeElement;\
+/// Types a value into the focused element, when the page is on the bound site and the element is
+/// an editable password field. One script checks and types, so both see the same document. It is a
+/// function of the site and the value, and says what it did.
+const TYPE_VALUE: &str = "((site,value)=>{if(location.origin!==site)return 'site';\
+let e=document.activeElement;\
 while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;\
-return JSON.stringify([location.origin,!!e&&e.localName==='input'&&e.type==='password'\
-&&!e.disabled&&!e.readOnly])})()";
+if(!e||e.localName!=='input'||e.type!=='password'||e.disabled||e.readOnly)return 'field';\
+return document.execCommand('insertText',false,value)?'typed':'not typed'})";
 
-/// The text and unmasked field values the page shows, with those of the frames it can read.
+/// The text and unmasked field values the page shows, with those of the frames it can read. Text a
+/// style sheet puts before or after an element counts, also when it comes from an attribute. So
+/// does the address of an image that holds the image itself, which may be a drawing of text.
 const SHOWN_TEXT: &str = "(()=>{const out=[];const walk=(root)=>{\
 for(const e of root.querySelectorAll('*')){\
 if((e.localName==='input'&&e.type!=='password')||e.localName==='textarea')out.push(e.value);\
+if(e.localName==='svg')out.push(e.textContent);\
+if(e.localName==='img'&&e.currentSrc.startsWith('data:'))out.push(e.currentSrc);\
+const back=getComputedStyle(e).backgroundImage;if(back.includes('data:'))out.push(back);\
+for(const side of ['::before','::after']){const text=getComputedStyle(e,side).content;\
+if(text&&text!=='none'&&text!=='normal'){out.push(text);\
+if(text.includes('attr('))for(const a of e.attributes)out.push(a.value)}}\
 if(e.shadowRoot){out.push(e.shadowRoot.textContent);walk(e.shadowRoot)}\
 if(e.localName==='iframe'||e.localName==='frame'){let d=null;\
 try{d=e.contentDocument}catch{}if(d&&d.body){out.push(d.body.innerText);walk(d)}}}};\
 if(document.body){out.push(document.body.innerText);walk(document)}return out.join('\\n')})()";
+
+/// Whether a filled password field shares the page with something only a picture shows: a canvas,
+/// a video, or an image a script made. An image inside its own address counts when it is wide
+/// enough to read text in and is not a drawing, whose text `SHOWN_TEXT` reads. `no` when there is
+/// none.
+///
+/// The hold ends when the field is emptied or the page is left. A page that keeps a drawn copy
+/// after that is the site the secret belongs to, and it can send the value anywhere. Holding every
+/// later picture of a site with a chart on it would stop ordinary work and protect nothing more.
+///
+/// A style sheet can show such an image as well: behind, before or after any element.
+const DRAWS: &str = "(()=>{let held=false,drawn=false;\
+const styled=(e)=>e.getBoundingClientRect().width>=48&&[null,'::before','::after'].some((side)=>{\
+const s=getComputedStyle(e,side);\
+return [s.backgroundImage,s.content,s.borderImageSource,s.maskImage,s.listStyleImage]\
+.some((v)=>/url\\(.?(blob:|data:(?!image\\/svg))/i.test(v||''))});\
+const walk=(root)=>{\
+for(const e of root.querySelectorAll('*')){const n=e.localName;\
+if(n==='input'&&e.type==='password'&&e.value)held=true;\
+if((n==='canvas'||n==='video'||(n==='img'&&(e.currentSrc.startsWith('blob:')\
+||(e.currentSrc.startsWith('data:')&&!e.currentSrc.startsWith('data:image/svg')&&e.width>=48))))\
+&&e.getClientRects().length)drawn=true;\
+if(!drawn&&styled(e))drawn=true;\
+if(e.shadowRoot)walk(e.shadowRoot);\
+if(n==='iframe'||n==='frame'){let d=null;try{d=e.contentDocument}catch{}if(d)walk(d)}}};\
+walk(document);return held&&drawn?'yes':'no'})()";
 
 /// One saved secret an allowed call may type.
 pub struct FillOrder {
@@ -100,7 +141,7 @@ pub(crate) enum Step {
     Pass,
     /// Answer the driver with this and send the browser nothing.
     Answer(String),
-    /// Send the browser this instead. Never log it: it carries the value.
+    /// Send the browser this instead.
     Send(String),
 }
 
@@ -141,7 +182,9 @@ impl Fills {
     /// Replaces every typed secret in `value`, a message on its way to the agent.
     pub fn clean(&self, value: &mut Value) {
         let state = self.lock();
-        clean_value(&state.scrubs.iter().collect::<Vec<_>>(), value);
+        keeping_id(value, |value| {
+            clean_value(&state.scrubs.iter().collect::<Vec<_>>(), value)
+        });
     }
 
     /// `message` from the browser without any typed secret; `None` when it holds none.
@@ -166,7 +209,6 @@ impl Fills {
                 Typed::Whole(order) => order,
             }
         };
-        // The lock is not held here: the page's answer arrives through `clean_message`.
         self.swap(command, order, page_site, ask)
     }
 
@@ -181,35 +223,28 @@ impl Fills {
         if page_site != Some(order.site.as_str()) {
             return refuse(OTHER_SITE);
         }
-        let focus = ask(command.session_id.as_deref(), FOCUSED)
-            .and_then(|answer| serde_json::from_str::<(String, bool)>(&answer).ok());
-        match focus {
-            None => return refuse(UNKNOWN_PAGE),
-            Some((site, _)) if site != order.site => return refuse(OTHER_SITE),
-            Some((_, false)) => return refuse(NOT_MASKED),
-            Some((_, true)) => {}
+        if !self.lock().reserve(&order) {
+            return refuse(NOT_OPEN);
         }
-        let mut state = self.lock();
-        // Before the value leaves Guard, so no answer to it can pass unscrubbed.
-        state
-            .scrubs
-            .retain(|scrub| scrub.placeholder() != order.placeholder);
-        state
-            .scrubs
-            .push(Scrub::new(&order.placeholder, &order.value));
-        let left = state
-            .open
-            .iter_mut()
-            .flat_map(|open| open.orders.iter_mut())
-            .find(|(known, times)| known.placeholder == order.placeholder && *times < known.uses);
-        let Some((_, times)) = left else {
-            return refuse(UNKNOWN_PAGE);
+        // The lock is not held here: the page's answer arrives through `clean_message`.
+        let script = Zeroizing::new(format!(
+            "{TYPE_VALUE}({},{})",
+            Value::from(order.site.as_str()),
+            *Zeroizing::new(Value::from(order.value.as_str()).to_string()),
+        ));
+        let reason = match ask(command.session_id.as_deref(), &script).as_deref() {
+            Some("typed") => return done(command),
+            Some("site") => OTHER_SITE,
+            Some("field") => NOT_MASKED,
+            Some("not typed") => NOT_CONFIRMED,
+            // The page may have typed it and answered too late, so the use stays spent.
+            _ => return refuse(NOT_CONFIRMED),
         };
-        *times += 1;
-        Step::Send(typing(command, &order.value))
+        self.lock().give_back(&order);
+        refuse(reason)
     }
 
-    /// Holds a picture of a page that shows a typed secret.
+    /// Holds a picture of a page that shows a typed secret, or may show one where Guard cannot read.
     fn picture(&self, command: &Command, ask: &Ask<'_>) -> Step {
         if self.lock().scrubs.is_empty() {
             return Step::Pass;
@@ -220,7 +255,11 @@ impl Fills {
             Some(shown) if self.lock().scrubs.iter().any(|scrub| scrub.holds(&shown)) => {
                 hold(SHOWN)
             }
-            Some(_) => Step::Pass,
+            Some(_) => match ask(command.session_id.as_deref(), DRAWS).as_deref() {
+                None => hold(UNCHECKED),
+                Some("no") => Step::Pass,
+                Some(_) => hold(DRAWN),
+            },
         }
     }
 
@@ -247,6 +286,48 @@ enum Typed {
 }
 
 impl State {
+    /// Counts one use of `order` and learns its value; false when no call may type it any more.
+    /// The value is known before it leaves Guard, so no answer to it can pass unscrubbed. An earlier
+    /// value of the same name stays known: the page may still hold it.
+    fn reserve(&mut self, order: &Whole) -> bool {
+        let Some((_, times)) = self
+            .orders(&order.placeholder)
+            .find(|(known, times)| *times < known.uses)
+        else {
+            return false;
+        };
+        *times += 1;
+        if !self
+            .scrubs
+            .iter()
+            .any(|scrub| scrub.is_for(&order.placeholder, &order.value))
+        {
+            self.scrubs
+                .push(Scrub::new(&order.placeholder, &order.value));
+        }
+        true
+    }
+
+    /// Takes back a use whose value the page did not take.
+    fn give_back(&mut self, order: &Whole) {
+        if let Some((_, times)) = self
+            .orders(&order.placeholder)
+            .find(|(_, times)| *times > 0)
+        {
+            *times -= 1;
+        }
+    }
+
+    fn orders<'a>(
+        &'a mut self,
+        placeholder: &'a str,
+    ) -> impl Iterator<Item = &'a mut (FillOrder, usize)> {
+        self.open
+            .iter_mut()
+            .flat_map(|open| open.orders.iter_mut())
+            .filter(move |(known, _)| known.placeholder == placeholder)
+    }
+
     /// Reads one typing command against the placeholders still to be filled.
     fn type_on(&mut self, command: &Command) -> Typed {
         let text = |field: &str| command.params.get(field).and_then(Value::as_str);
