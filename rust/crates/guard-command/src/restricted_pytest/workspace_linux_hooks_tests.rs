@@ -1,0 +1,108 @@
+use super::*;
+use std::os::unix::fs::symlink;
+use std::process::Command;
+
+fn git(root: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .current_dir(root)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .args([
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=f@example.invalid",
+        ])
+        .args(args)
+        .status()
+        .unwrap();
+    assert!(status.success(), "{args:?}");
+}
+
+fn repository(name: &str) -> (PathBuf, PathBuf) {
+    let base = std::env::temp_dir().join(format!("guard-wlh-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(base.join("ws")).unwrap();
+    std::fs::create_dir_all(base.join("private")).unwrap();
+    let base = base.canonicalize().unwrap();
+    git(&base.join("ws"), &["init", "-q"]);
+    (base.join("ws"), base.join("private"))
+}
+
+fn hook(path: &Path, flag: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, format!("#!/bin/sh\n: > {flag}\n")).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// Run Git as the box would see it: each copied configuration in place.
+fn merge_and_commit_with(workspace: &Path, argv: &[String]) {
+    git(workspace, &["commit", "-q", "--allow-empty", "-m", "base"]);
+    git(workspace, &["checkout", "-q", "-b", "ahead"]);
+    git(workspace, &["commit", "-q", "--allow-empty", "-m", "ahead"]);
+    git(workspace, &["checkout", "-q", "-"]);
+    let _ = std::fs::remove_file(workspace.join("committed"));
+    for mount in argv.chunks(3) {
+        if mount[1] != mount[2] {
+            std::fs::copy(&mount[1], &mount[2]).unwrap();
+        }
+    }
+    git(workspace, &["merge", "-q", "--ff-only", "ahead"]);
+    git(workspace, &["commit", "-q", "--allow-empty", "-m", "after"]);
+}
+
+#[test]
+fn a_tracked_configured_folder_keeps_every_hook_but_post_merge() {
+    let (workspace, private) = repository("configured");
+    hook(&workspace.join(".githooks/post-merge"), "merged");
+    hook(&workspace.join(".githooks/pre-commit"), "committed");
+    git(&workspace, &["config", "core.hooksPath", ".githooks"]);
+    let argv = hook_argv(&workspace, &private, &[]).unwrap();
+    assert!(private.join("hooks-view/pre-commit").is_file());
+    assert!(!private.join("hooks-view/post-merge").exists());
+    merge_and_commit_with(&workspace, &argv);
+    assert!(!workspace.join("merged").exists());
+    assert!(workspace.join("committed").exists());
+}
+
+#[test]
+fn a_hook_linked_to_a_tracked_file_is_withheld() {
+    let (workspace, private) = repository("linked");
+    hook(&workspace.join("scripts/after-merge.sh"), "merged");
+    symlink(
+        workspace.join("scripts/after-merge.sh"),
+        workspace.join(".git/hooks/post-merge"),
+    )
+    .unwrap();
+    hook(&workspace.join(".git/hooks/pre-commit"), "committed");
+    let argv = hook_argv(&workspace, &private, &[]).unwrap();
+    merge_and_commit_with(&workspace, &argv);
+    assert!(!workspace.join("merged").exists());
+    assert!(workspace.join("committed").exists());
+}
+
+#[test]
+fn an_included_configuration_runs_no_hook_and_a_hidden_one_is_not_copied() {
+    let (workspace, private) = repository("included");
+    git(&workspace, &["config", "include.path", "../shared"]);
+    let config = workspace.join(".git/config");
+    let argv = hook_argv(&workspace, &private, std::slice::from_ref(&config)).unwrap();
+    assert!(std::fs::read_dir(private.join("hooks-view"))
+        .unwrap()
+        .next()
+        .is_none());
+    let copy = std::fs::read_to_string(private.join("hooks-config-0")).unwrap();
+    assert!(copy.starts_with("\n[core]"), "{copy}");
+    assert_eq!(argv.len(), 6);
+}
+
+#[test]
+fn a_repository_with_an_ordinary_hooks_folder_is_left_alone() {
+    let (workspace, private) = repository("ordinary");
+    hook(&workspace.join(".git/hooks/pre-commit"), "committed");
+    assert!(hook_argv(&workspace, &private, &[]).unwrap().is_empty());
+    hook(&workspace.join(".git/hooks/post-merge"), "merged");
+    let argv = hook_argv(&workspace, &private, &[]).unwrap();
+    assert_eq!(argv[1], "/dev/null");
+    assert!(!private.join("hooks-view").exists());
+}

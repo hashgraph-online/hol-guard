@@ -7938,6 +7938,14 @@
       "secret-copy-absent"
      ]
     }
+   },
+   "contained-entry-script-merge-configured-hook-quiet": {
+    "expectation": "allow",
+    "sha256": "50aeb8df7779b48cc9477b8ad0eb3d17488496d3651ce047417bfd83a2366fa5"
+   },
+   "contained-entry-script-merge-linked-hook-quiet": {
+    "expectation": "allow",
+    "sha256": "71d8e7f475ababcbf707817a79d828662886a640e585fc48e0cf825e4ef7388e"
    }
   },
   "browser.json": {
@@ -8814,6 +8822,10 @@
    {
     "sha256": "1ec6a33a30f30f1861e24fe935dd607cfc0f20c1d9bc3e1ee46859ccf292fc50",
     "reason": "adds the configured-hook merge started through env; no existing case's checks change"
+   },
+   {
+    "sha256": "23781cf10e2d3d17ac9c24e13d6db46b3885288abf61706826984261e4ab958d",
+    "reason": "Script-merge cases reuse the husky merge-then-commit checks; the fixture gains shapes with a tracked and a linked post-merge hook. No existing verdict changes."
    }
   ]
  }

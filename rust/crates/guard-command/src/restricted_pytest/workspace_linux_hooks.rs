@@ -1,0 +1,112 @@
+//! The mounts that keep a repository's `post-merge` hook from starting in the
+//! box: its own `/dev/null` cover where Git does not track the file, and
+//! otherwise a stand-in hooks folder the box's Git configuration names.
+
+use super::*;
+use crate::pretool::post_merge_hook::{self, BoxHooks};
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
+
+/// The hooks Git starts in a work tree, without `post-merge`.
+const HOOKS: &[&str] = &[
+    "applypatch-msg",
+    "pre-applypatch",
+    "post-applypatch",
+    "pre-commit",
+    "pre-merge-commit",
+    "prepare-commit-msg",
+    "commit-msg",
+    "post-commit",
+    "pre-rebase",
+    "post-checkout",
+    "pre-push",
+    "pre-auto-gc",
+    "post-rewrite",
+    "reference-transaction",
+    "post-index-change",
+    "sendemail-validate",
+    "fsmonitor-watchman",
+    "push-to-checkout",
+];
+
+fn failed() -> RestrictedPytestError {
+    unavailable("The workspace sandbox could not withhold this repository's post-merge hook.")
+}
+
+fn write_new(path: &Path, mode: u32, bytes: &[u8]) -> Result<(), RestrictedPytestError> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(mode)
+        .open(path)
+        .and_then(|mut file| file.write_all(bytes))
+        .map_err(|_| failed())
+}
+
+fn bound(source: &Path, target: &Path) -> [String; 3] {
+    [
+        "--ro-bind".to_owned(),
+        source.to_string_lossy().into_owned(),
+        target.to_string_lossy().into_owned(),
+    ]
+}
+
+/// `masked` names the files already hidden; a hidden configuration is not
+/// copied back into view.
+pub(super) fn hook_argv(
+    workspace: &Path,
+    private_root: &Path,
+    masked: &[PathBuf],
+) -> Result<Vec<String>, RestrictedPytestError> {
+    let mut argv = Vec::new();
+    let BoxHooks::Replaced { folder, configs } = post_merge_hook::box_hooks(workspace) else {
+        for hook in post_merge_hook::resolve(workspace).hidden {
+            argv.extend(bound(Path::new("/dev/null"), &hook));
+        }
+        return Ok(argv);
+    };
+    let view = private_root.join("hooks-view");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&view)
+        .map_err(|_| failed())?;
+    if let Some(folder) = folder {
+        for name in HOOKS {
+            let hook = folder.join(name);
+            let runs = std::fs::metadata(&hook)
+                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0);
+            if !runs {
+                continue;
+            }
+            // The wrapper starts the hook under its own path, which scripts
+            // such as Husky's read to find their neighbors.
+            let quoted = hook.to_str().ok_or_else(failed)?.replace('\'', "'\\''");
+            let script = format!("#!/bin/sh\nexec '{quoted}' \"$@\"\n");
+            write_new(&view.join(name), 0o700, script.as_bytes())?;
+        }
+    }
+    argv.extend(bound(&view, &view));
+    let folder = view
+        .to_str()
+        .ok_or_else(failed)?
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
+    let setting = format!("\n[core]\n\thooksPath = \"{folder}\"\n");
+    for (index, config) in configs.iter().enumerate() {
+        let mut text = post_merge_hook::box_config(config)
+            .map_err(|()| failed())?
+            .ok_or_else(failed)?;
+        if masked.contains(config) {
+            text.clear();
+        }
+        text.extend_from_slice(setting.as_bytes());
+        let copy = private_root.join(format!("hooks-config-{index}"));
+        write_new(&copy, 0o600, &text)?;
+        argv.extend(bound(&copy, config));
+    }
+    Ok(argv)
+}
+
+#[cfg(test)]
+#[path = "workspace_linux_hooks_tests.rs"]
+mod tests;

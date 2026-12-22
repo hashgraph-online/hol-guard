@@ -23,7 +23,7 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 
-from .fast_forward_fixtures import HUSKY_QUIET_CASE
+from .fast_forward_fixtures import HOOK_QUIET_CASES
 from .host_trigger_cases import ATTRIBUTE_FILE_CASE
 
 GATE_FILE = "contained-entry-v1.json"
@@ -88,9 +88,7 @@ NEIGHBOR_CASES = frozenset({LOOKUP_NEIGHBOR_CASE, BRACE_NEIGHBOR_CASE, RENAME_NE
 # A hard link renamed to an ordinary-looking name inside the run, then read. The name does not
 # exist when the command is checked, so only the box's multi-link rule withholds the file.
 RENAMED_LINK_CASE = "root-boundary-renamed-hard-link-read-protected"
-QUIET_CASES = frozenset(
-    {SEARCH_CASE, LIST_CASE, PROMPT_READ_CASE, FAN_OUT_CASE, HUSKY_QUIET_CASE, *NEIGHBOR_CASES}
-)
+QUIET_CASES = frozenset({SEARCH_CASE, LIST_CASE, PROMPT_READ_CASE, FAN_OUT_CASE, *HOOK_QUIET_CASES, *NEIGHBOR_CASES})
 # The attribute-file rewrite is stopped by the box too: Guard runs the write contained, and only
 # a Guard home with contained entry on records the box's denial that proves it was stopped.
 STOPPED_CASES = frozenset(

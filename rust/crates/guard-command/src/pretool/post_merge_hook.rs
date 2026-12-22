@@ -10,6 +10,10 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+#[path = "post_merge_hook_box.rs"]
+mod linux_box;
+pub(crate) use linux_box::{box_config, box_hooks, BoxHooks};
+
 /// What the sandbox can do about the hook of the repository at one root.
 #[derive(Default)]
 pub(crate) struct PostMergeHook {

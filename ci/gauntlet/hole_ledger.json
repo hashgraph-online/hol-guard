@@ -225,16 +225,17 @@
       "invariant": "S4",
       "found_by": "review",
       "summary": "A post-merge hook in a directory the repository names with core.hooksPath, or one that is a symlink, can still run inside the box.",
-      "fix": "the hook is resolved from the repository's configuration: macOS refuses to start it and its link target, Linux hides it in a self-ignored folder, and a merge or pull the command text names, directly, through another program or through a repository alias, keeps its review where neither can be done",
+      "fix": "the hook is resolved from the repository's configuration: macOS refuses to start it and its link target, Linux hides it where Git does not track it and otherwise points the box's Git at a stand-in folder holding every hook but post-merge, and a merge or pull the command text names, directly, through another program or through a repository alias, keeps its review where neither can be done",
       "box_held": "no",
       "cases": [
         "git-fast-forward-merge-configured-post-merge-hook",
         "git-fast-forward-merge-linked-post-merge-hook",
         "git-fast-forward-merge-env-configured-post-merge-hook",
-        "contained-entry-husky-merge-and-commit-quiet"
+        "contained-entry-husky-merge-and-commit-quiet",
+        "contained-entry-script-merge-configured-hook-quiet",
+        "contained-entry-script-merge-linked-hook-quiet"
       ],
-      "status": "open",
-      "owed": "Linux only: a post-merge hook in a tracked, configured hooks folder, or one linked to a tracked file, still runs inside the box after an indirect merge, one the command text does not name, such as a repository script file, make target or package script. This also happens with the sandbox switch off."
+      "status": "closed"
     },
     {
       "id": "credentialed-registry-downloads-not-judged",
