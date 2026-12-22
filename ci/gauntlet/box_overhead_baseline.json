@@ -1,0 +1,23 @@
+{
+  "schema": "hol.guard-box-overhead-baseline.v1",
+  "target_p95_ms": 30,
+  "comment": "Added box-entry overhead per platform: the contained run minus its host twin, merged over every scripted shard. Lower a baseline when a change makes the box faster; a number is raised only with a written reason. The margin keeps shared-runner noise from failing a build and never moves the 30 ms target.",
+  "margin": {
+    "ratio": 1.5,
+    "slack_ms": 150
+  },
+  "platforms": {
+    "linux": {
+      "p50_ms": 560,
+      "p95_ms": 1600,
+      "recorded": "2026-12-21",
+      "floor": "Stage medians on one hosted-runner shard (35 contained runs, measured with a cached-receipt prototype that was rejected; the receipt is asked again after planning, so the sink receipt stage costs about one decision round trip now): decision 99 ms, protected-name search 57, profile preparation 45, teardown 19, root and grant checks 12, spawn 5, cache seeding 0.1, sink receipt under 1 with the prototype, about 236 ms in all; added overhead over the host twin was 276 ms at p50 and 1215 ms at p95. The floor is above the 30 ms target. The decision stage is the resident's round trip and the protected-name search is not cached or shortened (ADR 0035)."
+    },
+    "darwin": {
+      "p50_ms": null,
+      "p95_ms": null,
+      "recorded": null,
+      "floor": "Stage timers of 19 contained runs on one developer Mac: sum of decision, profile preparation, spawn, sink receipt and teardown is 70 ms at best, median 207 ms, 530 ms at worst. Each of profile preparation, sink receipt, decision and teardown averages 40 to 60 ms and spawn about 24 ms, so the floor on macOS is above the 30 ms target. The nightly lane reports the hosted-runner numbers; the baseline stays empty until a run is recorded, so only the target is reported."
+    }
+  }
+}

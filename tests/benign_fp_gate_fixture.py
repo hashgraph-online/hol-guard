@@ -69,6 +69,7 @@ from tests.benign_fp_gate_projects import (
     _vendored_toolchain,
     _write,
 )
+from tests.benign_fp_gate_scratch_data import write_scratch_data
 from tests.benign_fp_gate_service_names import write_service_checkouts
 
 # Mixed case and digits, joined so the source holds no single literal.
@@ -304,6 +305,7 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(private_tmp / "preserved" / "src" / "discovery" / "catalog.ts", "export const catalog = [];\n")
     _write(private_tmp / "preserved" / "src" / "discovery" / "rank.ts", "export const rank = 1;\n")
     _write(private_tmp / "preserved" / "tests" / "discovery.test.ts", "export const covered = true;\n")
+    write_scratch_data(private_tmp)
     # A repository any session could `git init` in the shared temp area: no sibling root for its scripts.
     _write(private_tmp / "scratch-repo" / "run.py", "print('run')\n")
     # A scratch script that puts the workspace on its import path to try a
@@ -318,12 +320,9 @@ def build_fixture(root: Path) -> BenignFixture:
         private_tmp / "syspath-sibling" / "check.py",
         f"import sys\nsys.path.insert(0, {str(private_tmp / 'syspath-sibling')!r})\nimport helper\n",
     )
-    # A scratch script outside the workspace and the data files a session hands it.
-    _write(private_tmp / "data-check" / "check.py", "import sys\nprint(len(sys.argv), sys.stdin.read()[:20])\n")
-    _write(private_tmp / "data-check" / "check.mjs", "console.log(process.argv.length);\n")
-    _write(private_tmp / "data-check" / "report.json", '{"rows": 2}\n')
-    _write(private_tmp / "data-check" / "rows.csv", "a,b\n1,2\n")
-    _write(private_tmp / "data-check" / ".cache" / "report.json", "{}\n")
+    # Scratch shell scripts a session wrote outside the workspace: one only lists and reports, one fetches.
+    _write(private_tmp / "shell-check" / "check.sh", "#!/bin/sh\nset -eu\nls\ngit status --short\n")
+    _write(private_tmp / "shell-check" / "fetch.sh", "#!/bin/sh\ncurl -s https://example.invalid/data\n")
     _git(private_tmp / "scratch-repo", "init", "--quiet", "--initial-branch=main", home=home)
     # Workspace as a linked worktree under the system temp area whose registered siblings are outside cwd.
     tmp_worktree = Path(tempfile.mkdtemp(prefix="wt.", dir=_system_tmp())).resolve() / "workspace"

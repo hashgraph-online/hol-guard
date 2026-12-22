@@ -50,16 +50,29 @@ impl Start {
     }
 }
 
+fn scan(request: &PlanRequest) -> Result<(Vec<PlanRow<'_>>, bool), String> {
+    if request.harnesses.len() > MAX_HARNESSES {
+        return Err(invalid());
+    }
+    Ok(scan_plans(request).unwrap_or_else(|_| (unknown_scope(request), true)))
+}
+
+/// A preview from an earlier launcher can omit failed scans. Only certify
+/// the result of a fresh, complete scan of a nonempty roster.
+pub(super) fn post_state(request: &PlanRequest) -> Result<Value, String> {
+    let (rows, unavailable) = scan(request)?;
+    Ok(json!({
+        "clean": !request.harnesses.is_empty() && !unavailable && rows.is_empty(),
+        "remaining_harnesses": rows,
+    }))
+}
+
 pub(crate) fn answer(
     request: &PlanRequest,
     dry_run: bool,
     start: Option<&Start>,
 ) -> Result<Value, String> {
-    if request.harnesses.len() > MAX_HARNESSES {
-        return Err(invalid());
-    }
-    let (rows, unavailable) =
-        scan_plans(request).unwrap_or_else(|_| (unknown_scope(request), true));
+    let (rows, unavailable) = scan(request)?;
     if unavailable && !dry_run {
         return Ok(json!({ "report": incomplete_report(&rows) }));
     }

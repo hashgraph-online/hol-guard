@@ -9,6 +9,7 @@ import { initialWork, validWork, workDocument, WorkFields } from "./network-work
 import { deviceProfiles, type DeviceProfilePage } from "./network-enrollment-api";
 import { profileLabels } from "./network-choice-labels";
 import { noteByteLimit, noteSize } from "./network-note-draft";
+import { useNetworkDraft } from "./use-network-draft";
 import type { NetworkSenderSelection } from "./guard-api";
 
 type DeliveryState = import("./guard-api").AgentNetworkDeliveryState;
@@ -77,6 +78,7 @@ export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequir
   const [review, setReview] = useState<{ epoch: typeof epoch } | null>(null);
   const confirm = review !== null;
   const [busy, setBusy] = useState(false);
+  useNetworkDraft(busy || !!text || (!!work && !(envelope && state)));
   const title = useRef<HTMLHeadingElement>(null);
   const previousReceipt = useRef(receipt);
   useLayoutEffect(() => {

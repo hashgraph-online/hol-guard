@@ -204,7 +204,7 @@ def evidence(home: Path, workspace: Path, scenario_id: str, store: Any) -> dict[
     busy_calls: list[dict[str, Any]] = []
     journal_error: str | None = None
     try:
-        from codex_plugin_scanner.guard.local_authority_integrity import verify_local_authority_payload
+        from ci.gauntlet.local_authority_fixture import verify_local_authority_payload
 
         verifier_key, verifier_key_id = _journal_verifier(store)
         with store._connect() as connection:
