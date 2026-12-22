@@ -186,7 +186,7 @@ mod macos {
         fs::symlink_metadata(host).is_ok_and(|metadata| metadata.file_type().is_dir())
             && !recent(&mark(spares, relative, "skip"), REFRESH_AFTER)
             && !recent(&mark(spares, relative, "wait"), RETRY_AFTER)
-            && !ready(spares, relative, host).is_some_and(|spare| spare.age < REFRESH_AFTER)
+            && ready(spares, relative, host).is_none_or(|spare| spare.age >= REFRESH_AFTER)
     }
 
     /// Whether some host cache below `home` has no fresh spare. It reads only
