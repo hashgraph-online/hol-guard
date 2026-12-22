@@ -247,7 +247,7 @@ jobs:
         run: |
           set -euo pipefail
           command -v rg >/dev/null || brew install ripgrep
-          prefix="$(mktemp -d /private/tmp/agent-cli.XXXXXX)"
+          prefix="$(mktemp -d "$HOME/agent-cli.XXXXXX")"
           npm install --prefix "$prefix" @openai/codex@0.179.0 --ignore-scripts --no-audit --no-fund
           cli="$(find "$prefix/node_modules" -type f -path '*/vendor/aarch64-apple-darwin/bin/codex' | head -n 1)"
           test -x "$cli"
@@ -280,3 +280,25 @@ jobs:
           name: installer-check-${{ matrix.installer }}
           path: ${{ runner.temp }}/real-cli/summary.json
           if-no-files-found: warn
+
+  bundled-tool-tests:
+    name: bundled tool tests (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+      - uses: ./.github/actions/setup-bubblewrap
+        if: runner.os == 'Linux'
+      - name: Program roots
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --manifest-path rust/Cargo.toml --locked -p guard-command --test pretool_contained_exec_roots 2>&1 | tee roots.log
+          grep -E "test result: ok. [1-9][0-9]* passed" roots.log
