@@ -4,7 +4,7 @@ import { NetworkProfiles } from "./network-profiles";
 import { InviteCheck, OwnerCheck, OwnerCode, RequestCheck } from "./network-request-check";
 import { joinAgentNetwork, maxInviteLength, NetworkInviteProfileMismatch, NetworkInviteRejected, previewClusterInvite, readInvite } from "./network-enrollment-api";
 import type { GuardCloudUserProfile } from "./guard-types";
-
+import { useNetworkDraft } from "./use-network-draft";
 import { ActionButton } from "./approval-center-primitives";
 import {
   applyAgentNetworkMembershipUpdate,
@@ -13,9 +13,7 @@ import {
   listAgentNetworkMembershipUpdates,
   prepareAgentNetworkInvite,
   refreshAgentNetworkKeys,
-  type AgentNetworkJoinRequest,
-  type AgentNetworkMembershipUpdate,
-  type AgentNetworkPreparedInvite,
+  type AgentNetworkJoinRequest, type AgentNetworkMembershipUpdate, type AgentNetworkPreparedInvite,
 } from "./guard-api";
 
 const fieldClass = "mt-2 w-full rounded-lg border border-brand-dark/25 bg-white px-3 py-2 text-sm text-brand-dark";
@@ -53,7 +51,7 @@ function NetworkRelayConnect({ onConnected, onPending }: {
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<{ text: string; failed: boolean }>();
   const valid = /^hol_pair_[A-Za-z0-9_-]{32}$/.test(code.trim());
-
+  useNetworkDraft(!!code || pending);
   async function connect() {
     if (!valid || pending) return;
     const submitted = code.trim();
@@ -125,6 +123,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
     if (saving) setConfirmed(false);
   }, []);
   const busy = !!pending || profilePending || connecting;
+  useNetworkDraft(busy || !!request || !!inviteText);
   const [error, setError] = useState("");
   const invite = inviteText ? readInvite(inviteText) : null;
   const expiresAt = invite ? Date.parse(invite.expires_at) : NaN;
@@ -292,6 +291,7 @@ export function NetworkInvitePanel({ networkId, name }: { networkId: string; nam
   const [error, setError] = useState("");
   const joinRequest = readNetworkJoinRequest(request);
   const expired = useExpired(Date.parse(prepared?.invite.expires_at ?? ""));
+  useNetworkDraft(prepared ? !prepared.inviteQueued && !expired : !!request);
   let approveLabel = "Approve and create invite";
   if (pending) approveLabel = "Preparing invite…";
   else if (relayConfirmed) approveLabel = "Approve and send invite";
@@ -394,7 +394,7 @@ export function NetworkMembershipUpdatePanel({ networkId, onApplied }: { network
   const [text, setText] = useState("");
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState("");
-
+  useNetworkDraft(!!text);
   async function applyUpdate() {
     setPending(true);
     setResult("");

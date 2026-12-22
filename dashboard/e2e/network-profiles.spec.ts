@@ -472,6 +472,10 @@ test("editing a name keeps the profile and checks the original name", async ({ p
   await expect(save).toBeDisabled();
   await field.fill("Studio");
   await expect(save).toBeDisabled();
+  const canReload = () => page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  expect(await canReload()).toBe(false);
+  await field.fill("River");
+  expect(await canReload()).toBe(true);
   await panel.getByRole("button", { name: "Cancel" }).click();
   await expect(rename).toBeFocused();
   await rename.click();

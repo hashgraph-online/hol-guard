@@ -4,6 +4,10 @@ use super::*;
 fn relay_command_and_feature_names_are_stable() {
     assert_eq!(RELAY_COMMAND, "mcp-relay");
     assert_eq!(RELAY_FEATURE, "mcp-stdio-relay-v1");
+    assert_eq!(
+        NO_PYTHON_HANDOFF_FEATURE,
+        "mcp-stdio-relay-no-python-handoff-v1"
+    );
 }
 
 #[test]
@@ -12,6 +16,10 @@ fn the_relay_is_advertised() {
         .features
         .iter()
         .any(|feature| feature == RELAY_FEATURE));
+    assert!(crate::resident_protocol::capabilities()
+        .features
+        .iter()
+        .any(|feature| feature == NO_PYTHON_HANDOFF_FEATURE));
 }
 
 #[test]

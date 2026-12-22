@@ -11,15 +11,19 @@ import logging
 from collections.abc import Mapping
 from pathlib import Path
 
-from .models import GuardArtifact
-from .native_mcp_runtime_evidence import NativeMcpRuntimeEvidenceError, argument_entries, native_receipt_evidence
-from .native_mcp_tool_evidence import NativeMcpToolEvidenceError
-from .runtime.mcp_skill_firewall import enrich_artifact_with_mcp_skill_firewall
+from codex_plugin_scanner.guard.models import GuardArtifact
+from codex_plugin_scanner.guard.native_mcp_runtime_evidence import (
+    NativeMcpRuntimeEvidenceError,
+    argument_entries,
+    native_receipt_evidence,
+)
+from codex_plugin_scanner.guard.native_mcp_tool_evidence import NativeMcpToolEvidenceError
+from codex_plugin_scanner.guard.runtime.mcp_skill_firewall import enrich_artifact_with_mcp_skill_firewall
 
 _LOGGER = logging.getLogger(__name__)
 
 
-def receipt_evidence_for_mcp_tool_call(
+def legacy_receipt_evidence_for_mcp_tool_call(
     artifact: GuardArtifact,
     *,
     arguments: object,
@@ -55,3 +59,7 @@ def receipt_evidence_for_mcp_tool_call(
     if runtime_action is not None:
         evidence["runtimeAction"] = runtime_action
     return raw_command_text, evidence
+
+
+# Historical test-driver names; no production import uses these aliases.
+receipt_evidence_for_mcp_tool_call = legacy_receipt_evidence_for_mcp_tool_call

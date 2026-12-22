@@ -408,9 +408,9 @@ def _review_native_edge_once(
         if claimed_saved_allow_hash is not None:
             from .hook_worker_native import _record_native_pre_activity
 
-            plan = worker_evidence(event_name)
-            separate_receipt = plan["receipt"][int(final_pre_tool_handoff_supported(worker))] != "final"
-            if separate_receipt and not delivery.post_tool_evidence_uncertain:
+            writers = worker_evidence(event_name)["claimed"][int(delivery.post_tool_evidence_uncertain)]
+            steps = writers[int(final_pre_tool_handoff_supported(worker))]
+            if "receipt" in steps:
                 submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
             if handoff == "settle_after_check":
                 spent = native_review_settle_claimed_payload(
@@ -435,7 +435,7 @@ def _review_native_edge_once(
 
                     return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
                 if settlement != "deliver":
-                    if not separate_receipt:
+                    if "flush_on_failure" in steps:
                         submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
                     return _record_unavailable_native(
                         worker,
@@ -446,7 +446,7 @@ def _review_native_edge_once(
                         guard_home=guard_home,
                         structured_outage=StructuredOutage(workspace, deadline),
                     )
-            if plan["settled_activity"] and not delivery.post_tool_evidence_uncertain:
+            if "activity" in steps:
                 response = _record_native_pre_activity(
                     worker,
                     harness,
@@ -454,7 +454,7 @@ def _review_native_edge_once(
                     response,
                     delivery.receipt,
                     recorded=delivery.activity_recorded,
-                    receipt_recorded=delivery.receipt_recorded or separate_receipt,
+                    receipt_recorded=delivery.receipt_recorded or "receipt" in steps,
                 )
         if native_used:
             worker.metrics.record_route("native_resident")

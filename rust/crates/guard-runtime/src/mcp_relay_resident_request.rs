@@ -29,7 +29,7 @@ pub(super) fn relay_facts(
     };
     // `_normalized_tool_call_workspace(workspace_dir or Path.cwd())`.
     let anchor = args.workspace.clone().or_else(|| process.cwd.clone())?;
-    let hash_workspace = utf8(std::fs::canonicalize(anchor).ok()?)?;
+    let hash_workspace = crate::mcp_relay_ready::settled_directory(anchor.to_str()?).ok()?;
     let launch_env: Map<String, Value> = launch
         .launch_env
         .iter()
@@ -132,6 +132,7 @@ fn resolved_executable(args: &RelayArgs, identity: &Value) -> Option<Value> {
 
 /// `_caller_launcher_path(os.environ.get("PATH"))`: relative entries are
 /// anchored to the working directory. `Some(None)` is an unset `PATH`.
+#[cfg(not(windows))]
 pub(super) fn launcher_path(process: &ProcessFacts) -> Option<Option<String>> {
     let Some(path) = process.path.as_ref() else {
         return Some(None);
@@ -159,6 +160,51 @@ pub(super) fn launcher_path(process: &ProcessFacts) -> Option<Option<String>> {
         .collect();
     Some(Some(anchored.join(":")))
 }
+
+/// Windows follows the legacy proxy's os.pathsep/ntpath rules. Entries
+/// that carry a drive but not its root, or a root but no drive, depend on
+/// per-drive process state and can differ across Python versions; refuse
+/// them rather than manufacturing an identity for a different launcher.
+#[cfg(windows)]
+pub(super) fn launcher_path(process: &ProcessFacts) -> Option<Option<String>> {
+    use std::path::{Component, Path};
+
+    let Some(path) = process.path.as_ref() else {
+        return Some(None);
+    };
+    let path = path.to_str()?;
+    if path.contains('\0') {
+        return None;
+    }
+    let mut anchored = Vec::new();
+    for part in path.split(';') {
+        let entry = Path::new(part);
+        if part.is_empty() || entry.is_absolute() {
+            anchored.push(part.to_owned());
+            continue;
+        }
+        if entry.has_root() || matches!(entry.components().next(), Some(Component::Prefix(_))) {
+            return None;
+        }
+        let cwd = process.cwd.as_ref()?;
+        if !cwd.is_absolute() {
+            return None;
+        }
+        // ntpath.join does not resolve or normalize relative pieces: retain
+        // their spelling exactly, including mixed separators and "..".
+        let cwd = cwd.to_str()?;
+        anchored.push(if cwd.ends_with(['\\', '/']) {
+            format!("{cwd}{part}")
+        } else {
+            format!(r"{cwd}\{part}")
+        });
+    }
+    Some(Some(anchored.join(";")))
+}
+
+#[cfg(all(test, windows))]
+#[path = "mcp_relay_resident_path_windows_tests.rs"]
+mod windows_path_tests;
 
 /// `os.path.expanduser("~")` with `HOME` set.
 pub(super) fn launcher_home(home: &OsString) -> Option<String> {

@@ -11,16 +11,17 @@ from __future__ import annotations
 from collections.abc import Mapping, MutableMapping
 from typing import TYPE_CHECKING, Any
 
-from .native_mcp_tool_policy import FreshAuthorityProvider, native_evaluate_tool_call
+from .legacy_policy import FreshAuthorityProvider, native_evaluate_tool_call
 
 if TYPE_CHECKING:
-    from .config import GuardConfig
-    from .mcp_tool_calls import ToolCallDecision
-    from .models import GuardArtifact
-    from .store import GuardStore
+    from codex_plugin_scanner.guard.config import GuardConfig
+    from codex_plugin_scanner.guard.models import GuardArtifact
+    from codex_plugin_scanner.guard.store import GuardStore
+
+    from .legacy_tool_calls import ToolCallDecision
 
 
-def evaluate_tool_call(
+def legacy_evaluate_tool_call(
     *,
     store: GuardStore,
     config: GuardConfig,
@@ -38,7 +39,7 @@ def evaluate_tool_call(
     route for the decision in the same call and the verdict lands in
     ``proxy_out["proxy"]``.
     """
-    from .mcp_tool_calls import ToolCallAuthority, ToolCallDecision
+    from .legacy_tool_calls import ToolCallAuthority, ToolCallDecision
 
     result = native_evaluate_tool_call(
         store=store,
@@ -82,3 +83,7 @@ def evaluate_tool_call(
         connector_setup=payload.get("connector_setup"),
         effect_class=payload.get("effect_class"),
     )
+
+
+# Historical test-driver names; no production import uses these aliases.
+evaluate_tool_call = legacy_evaluate_tool_call
